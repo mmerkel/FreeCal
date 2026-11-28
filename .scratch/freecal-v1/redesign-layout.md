@@ -191,6 +191,8 @@ These files stay green from 173 to 214 with at most mechanical changes (174's ke
 
 **187.** The Sender (`sender.rs:132`) builds every resource with `ical/write.rs` from the Event Versions of the UID; `sync/caldav/resource/` and `caldav_server_object`'s text go; `Core::original_server_data` and the window's view of it go. Propagate (`event/mod.rs:904`) reads the fetched `ImportedEvent`s, not stored text, so it stays until 189.
 
+**218.** (added 2026-11-28, after 186 and 187) Ticket 122's rule moves from the patching writer (`Group::write`, `sync/caldav/resource/write.rs`, which 187 deletes) to the edit path that 186 sends through the `SnapshotWriter`. When a user's edit changes the description, one function removes the `ical:X-ALT-DESC` entries from the new Event Version's Unimplemented Fields. Every scope edit uses that function. Undo and the Incoming Sync don't drop anything.
+
 ### P3
 
 **188.** `event_version.server_mark`, its unique index, the delete trigger; Incoming Sync sets it on the rows it writes, the Sender moves it on success. The drop's root (185).
@@ -216,6 +218,8 @@ These files stay green from 173 to 214 with at most mechanical changes (174's ke
 ### P4
 
 **198.** `sync/plan.rs`: the merge branch, with `compare_event`'s combination; zero-length Event Versions through `IncomingSyncWriter`.
+
+**217.** (added 2026-11-28, after 198) Inside `compare_event` (`comparison/mod.rs`): when the base has no Exception for an Occurrence and both sides created one, the base's Recurring Event provides a stand-in base Exception. It's built by the same code an edit of one Occurrence uses (`Changing::occurrence`, `event/scope.rs:282`), shared rather than copied, and its Unimplemented Fields are what a new Exception holds after 186. If there's no stand-in (no Recurring Event, or the rule doesn't give that Occurrence), the result is a Conflict, as before.
 
 **199.** `history/conflict.rs`: what each side changed, per Field Group, from `last_agreed`.
 
