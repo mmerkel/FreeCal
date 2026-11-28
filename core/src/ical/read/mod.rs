@@ -37,6 +37,7 @@ use super::windows_zones::WINDOWS_ZONES;
 use super::{TIME_PARAMETERS, is_name, occurrence_order, tree_tzids};
 use crate::event::{RecurrenceId, StoredWhen, in_normal_form, instant, new_uid, rule};
 use crate::import::{ImportedEvent, ImportedWhen};
+use crate::logged::logged;
 use crate::unimplemented::{
     Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
 };
@@ -149,13 +150,13 @@ pub(crate) fn log_violations(source: &str, violations: &[RfcViolation]) {
         }
     }
     if !distinct.is_empty() {
-        let source: String = source.chars().take(LOGGED_SOURCE_LENGTH).collect();
-        log::info!("{source:?} breaks RFC 5545: {}", distinct.join("; "));
+        log::info!(
+            "{} breaks RFC 5545: {}",
+            logged(source),
+            distinct.join("; ")
+        );
     }
 }
-
-/// The most characters of a file name or href a Log line holds.
-const LOGGED_SOURCE_LENGTH: usize = 200;
 
 /// The Events of the iCalendar text `contents`, named `name` in errors.
 pub(crate) fn read_events(name: &str, contents: &[u8], display: Tz) -> Result<ReadFile> {

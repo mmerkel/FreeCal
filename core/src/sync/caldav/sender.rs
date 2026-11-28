@@ -19,9 +19,10 @@ use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 
 use super::resource::resource_to_send;
-use super::{deleted_by_sender, logged_uid, mirror};
+use super::{deleted_by_sender, mirror};
 use crate::event::{Loaded, ServerObject};
 use crate::journal::{self, SentEventRows};
+use crate::logged::logged;
 use crate::remote::{Precondition, Remote, WriteOutcome};
 use crate::store::{CalendarToSync, Store};
 use crate::sync::SendFailure;
@@ -223,12 +224,12 @@ impl ToSend<'_> {
     }
 
     /// The Log line for a UID whose resource couldn't be built, because of
-    /// `why`, with the untrusted UID escaped and cut ([`logged_uid`]).
+    /// `why`, with the untrusted UID escaped and cut ([`logged`]).
     fn unbuilt_line(&self, why: &str) -> String {
         format!(
             "Couldn't send the Events of UID {} in Calendar {}: {why:?}; their Unsent \
              Changes wait",
-            logged_uid(self.uid),
+            logged(self.uid),
             self.calendar_id.0
         )
     }
@@ -270,9 +271,9 @@ mod tests {
     use super::*;
     use crate::event::{EventFields, StoredWhen};
     use crate::journal::{TransactionOrigin, record};
+    use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
     use crate::store::StoredEvent;
-    use crate::sync::caldav::LOGGED_UID_LENGTH;
     use crate::{AvailableCalendar, ErrorCode, Provider};
 
     #[test]
@@ -298,7 +299,7 @@ mod tests {
 
     #[test]
     fn the_log_line_of_a_uid_that_cant_be_sent_escapes_and_cuts_it() {
-        let uid = format!("a\n{}", "x".repeat(LOGGED_UID_LENGTH));
+        let uid = format!("a\n{}", "x".repeat(LOGGED_LENGTH));
         let to_send = ToSend {
             calendar_id: CalendarId(7),
             url: "/user/work/",
@@ -312,7 +313,7 @@ mod tests {
             format!(
                 "Couldn't send the Events of UID \"a\\n{}\" in Calendar 7: \"bad\\ntime\"; \
                  their Unsent Changes wait",
-                "x".repeat(LOGGED_UID_LENGTH - 2)
+                "x".repeat(LOGGED_LENGTH - 2)
             )
         );
         assert!(!line.contains('\n'));

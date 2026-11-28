@@ -16,6 +16,7 @@ mod ical;
 mod import;
 mod journal;
 mod keyring;
+mod logged;
 mod mass_change_guard;
 mod read_only;
 mod remote;

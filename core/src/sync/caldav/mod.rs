@@ -22,6 +22,7 @@ use super::WRITE_PERMISSION;
 use crate::event::{Loaded, ServerObject};
 use crate::ical::read::{log_violations, read_events};
 use crate::journal::JournalTransaction;
+use crate::logged::logged;
 use crate::store::DatabaseTransaction;
 use crate::{CalendarId, ImportedEvent, Result};
 
@@ -162,17 +163,6 @@ fn delete_if_unkept(
 /// The most UIDs a Log line of [`ignore`] lists.
 const LOGGED_UIDS: usize = 5;
 
-/// The most characters of a UID a Log line holds ([`logged_uid`]).
-const LOGGED_UID_LENGTH: usize = 200;
-
-/// The untrusted UID `uid` as a Log line shows it: cut to
-/// [`LOGGED_UID_LENGTH`] characters and escaped in quotes, which keeps a
-/// newline in it from starting another line.
-fn logged_uid(uid: &str) -> String {
-    let cut: String = uid.chars().take(LOGGED_UID_LENGTH).collect();
-    format!("{cut:?}")
-}
-
 /// Why the Sync Engine ignored a CalDAV resource (ADR 0015).
 #[derive(Debug, Clone, Copy)]
 enum Ignored<'a> {
@@ -186,14 +176,14 @@ enum Ignored<'a> {
 /// The Log line of [`ignore`]. Addresses and UIDs are untrusted, so
 /// each is escaped, which keeps a newline in them from starting another
 /// line, and the line is kept short: the first [`LOGGED_UIDS`] UIDs, each
-/// cut to [`LOGGED_UID_LENGTH`] characters, and a count of the others.
+/// cut to [`LOGGED_LENGTH`](crate::logged::LOGGED_LENGTH) characters, and a count of the others.
 fn ignored_line(calendar_id: CalendarId, href: &str, why: Ignored) -> String {
     let reason = match why {
         Ignored::SeveralUids(uids) => {
             let listed: Vec<String> = uids
                 .iter()
                 .take(LOGGED_UIDS)
-                .map(|uid| logged_uid(uid))
+                .map(|uid| logged(uid))
                 .collect();
             let others = match uids.len().saturating_sub(LOGGED_UIDS) {
                 0 => String::new(),
@@ -207,7 +197,7 @@ fn ignored_line(calendar_id: CalendarId, href: &str, why: Ignored) -> String {
         Ignored::UidKept { uid, kept_by } => format!(
             "it holds the UID {} that the CalDAV resource {kept_by:?} holds, \
              which RFC 4791 §4.1 forbids",
-            logged_uid(uid)
+            logged(uid)
         ),
     };
     format!(
@@ -371,6 +361,7 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use crate::journal::{self, TransactionOrigin, record};
+    use crate::logged::LOGGED_LENGTH;
     use crate::store::Store;
 
     /// RFC 4791 §4.1: a CalDAV resource holds the components of one UID, so
@@ -458,7 +449,7 @@ mod tests {
     #[test]
     fn the_log_line_of_a_caldav_resource_holding_several_uids_escapes_and_cuts_what_the_server_gave()
      {
-        let long = "x".repeat(LOGGED_UID_LENGTH + 1);
+        let long = "x".repeat(LOGGED_LENGTH + 1);
         let uids: Vec<String> = ["a\nforged line", long.as_str(), "c", "d", "e", "f", "g"]
             .map(str::to_owned)
             .into();
@@ -471,7 +462,7 @@ mod tests {
                 "Ignored the CalDAV resource \"/two\\r\\n.ics\" of Calendar 7: it holds several \
                  UIDs, which RFC 4791 §4.1 forbids: \"a\\nforged line\", \"{}\", \"c\", \"d\", \
                  \"e\" and 2 more",
-                "x".repeat(LOGGED_UID_LENGTH)
+                "x".repeat(LOGGED_LENGTH)
             )
         );
         assert!(!line.contains('\n') && !line.contains('\r'));
@@ -491,7 +482,7 @@ mod tests {
 
     #[test]
     fn the_log_line_of_a_caldav_resource_holding_a_uid_kept_by_another_escapes_and_cuts() {
-        let long = format!("a\n{}", "x".repeat(LOGGED_UID_LENGTH));
+        let long = format!("a\n{}", "x".repeat(LOGGED_LENGTH));
 
         let line = ignored_line(
             CalendarId(7),
@@ -508,7 +499,7 @@ mod tests {
                 "Ignored the CalDAV resource \"/copy\\n.ics\" of Calendar 7: it holds the UID \
                  \"a\\n{}\" that the CalDAV resource \"/kept\\n.ics\" holds, which RFC 4791 \
                  §4.1 forbids",
-                "x".repeat(LOGGED_UID_LENGTH - 2)
+                "x".repeat(LOGGED_LENGTH - 2)
             )
         );
         assert!(!line.contains('\n'));
