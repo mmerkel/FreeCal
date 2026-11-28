@@ -156,9 +156,8 @@ fn edit_opened(
     exceptions_too: bool,
     change: Edit,
 ) -> Result<Edited> {
-    let not_found = || CoreError::OccurrenceNotFound;
     let exception = match opened.exception() {
-        Some(own) if own.rid != rid => return Err(not_found()),
+        Some(own) if own.rid != rid => return Err(CoreError::OccurrenceNotFound),
         Some(own) => Some(own),
         None => opened.loaded.exception_at(&rid),
     }
@@ -166,7 +165,7 @@ fn edit_opened(
     let loaded = &opened.loaded;
     let Some((_, fields)) = loaded.recurring() else {
         // An Exception whose Recurring Event is gone is an Event of its own.
-        let (id, fields) = exception.ok_or_else(not_found)?;
+        let (id, fields) = exception.ok_or(CoreError::OccurrenceNotFound)?;
         let changing = Changing {
             stored: Some(id),
             fields,
@@ -182,7 +181,7 @@ fn edit_opened(
             slot,
         },
         None => {
-            let when = slot.clone().ok_or_else(not_found)?;
+            let when = slot.clone().ok_or(CoreError::OccurrenceNotFound)?;
             Changing::occurrence(fields, rid.clone(), when, slot)?
         }
     };
@@ -556,8 +555,10 @@ fn following(
     change: Edit,
 ) -> Result<Edited> {
     let (id, recurring) = loaded.recurring_event();
-    let not_found = || CoreError::OccurrenceNotFound;
-    let slot = changing.slot.as_ref().ok_or_else(not_found)?;
+    let slot = changing
+        .slot
+        .as_ref()
+        .ok_or(CoreError::OccurrenceNotFound)?;
     let Some(ended) = rule::rule_until(recurring, rid.as_str()) else {
         return all(
             journal_transaction,

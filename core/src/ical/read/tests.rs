@@ -4,18 +4,18 @@ use super::*;
 use crate::ical::server_texts::SERVER_TEXTS;
 use crate::unimplemented::tests::{parameter, property};
 
-const STAMP: &str = "DTSTAMP:20261108T120000Z\r\n";
+pub(crate) const STAMP: &str = "DTSTAMP:20261108T120000Z\r\n";
 
 /// A text with one `VEVENT` of UID `a`, starting on 5 October 2026 at 7:00
 /// UTC, with `lines` after its start.
-fn vevent(lines: &str) -> String {
+pub(crate) fn vevent(lines: &str) -> String {
     format!(
         "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:a\r\n{STAMP}\
          DTSTART:20261005T070000Z\r\n{lines}END:VEVENT\r\nEND:VCALENDAR\r\n"
     )
 }
 
-fn read(text: &str) -> ReadFile {
+pub(crate) fn read(text: &str) -> ReadFile {
     read_events("test.ics", text.as_bytes(), Tz::UTC).unwrap()
 }
 

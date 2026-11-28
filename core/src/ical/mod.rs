@@ -9,7 +9,20 @@ pub(crate) mod write;
 
 use chrono::NaiveDateTime;
 
-use crate::unimplemented::{Component, EntryValue, Parameter, UnimplementedFields};
+use crate::event::RecurrenceId;
+use crate::unimplemented::{Component, Entry, EntryValue, Parameter};
+
+/// The parameters of a time that the managed time holds: the reader reads
+/// them into it, and the writer writes them from it, never from the tree.
+pub(crate) const TIME_PARAMETERS: &[&str] = &["TZID", "VALUE"];
+
+/// The order of the single Events of one resource by the Occurrence each is
+/// for: the Event that isn't an Exception first. The reader puts the
+/// calendar level on the first Event of this order, and the writer takes it
+/// from there.
+pub(crate) fn occurrence_order(recurrence_id: Option<&RecurrenceId>) -> Option<String> {
+    recurrence_id.map(|id| id.normal_form(None).into_string())
+}
 
 /// Whether `name` can name a property, parameter or component: an
 /// iCalendar name of letters, digits and dashes.
@@ -17,12 +30,14 @@ pub(crate) fn is_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-/// Each `TZID` a property of `tree` gives, nested ones too, unquoted, with
-/// the wall times of that property's value FreeCal can read.
-pub(crate) fn tree_tzids(tree: &UnimplementedFields) -> Vec<(String, Vec<NaiveDateTime>)> {
+/// Each `TZID` a property of `entries` gives, nested ones too, unquoted,
+/// with the wall times of that property's value FreeCal can read.
+pub(crate) fn tree_tzids<'a>(
+    entries: impl IntoIterator<Item = &'a Entry>,
+) -> Vec<(String, Vec<NaiveDateTime>)> {
     let mut properties: Vec<(&[Parameter], &str)> = Vec::new();
     let mut components: Vec<&Component> = Vec::new();
-    for entry in tree.entries() {
+    for entry in entries {
         match &entry.value {
             EntryValue::Property { parameters, value } => properties.push((parameters, value)),
             EntryValue::Parameters(_) => {}

@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::event::rule::{exdates_of, split_ids};
-use crate::event::{EventFields, NormalForm, RecurrenceId, StoredWhen};
+use crate::event::{EventFields, NormalForm, RecurrenceId, StoredWhen, normal_form};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
 
 /// What one Event Version holds that the comparison reads: the managed
@@ -97,7 +97,16 @@ impl EventVersionContent {
 /// a single Event), an Exception's recurrence ID in its Normal Form against
 /// that side's Recurring Event otherwise.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct UidVersions(BTreeMap<Option<NormalForm>, EventVersionContent>);
+pub(crate) struct UidVersions(BTreeMap<Option<NormalForm>, ContentWithGroupForms>);
+
+/// An Event Version Content with the form of each of its Field Groups,
+/// made once when it joins its [`UidVersions`], so that every comparison of
+/// it reads these instead of building them again.
+#[derive(Debug, Clone)]
+struct ContentWithGroupForms {
+    content: EventVersionContent,
+    forms: ByGroup<Value>,
+}
 
 impl UidVersions {
     /// The versions of one UID on one side; none when two of them are for
@@ -110,11 +119,12 @@ impl UidVersions {
             .and_then(|version| version.fields.when.to_imported().ok());
         let mut map = BTreeMap::new();
         for version in versions {
-            let key = version
-                .fields
-                .recurrence_id
-                .as_ref()
-                .map(|id| id.normal_form(recurring.as_ref()));
+            let key = normal_form(&version.fields, recurring.as_ref());
+            let forms = version.forms();
+            let version = ContentWithGroupForms {
+                content: version,
+                forms,
+            };
             if map.insert(key, version).is_some() {
                 return None;
             }
@@ -122,7 +132,7 @@ impl UidVersions {
         Some(Self(map))
     }
 
-    fn get(&self, key: &Option<NormalForm>) -> Option<&EventVersionContent> {
+    fn get(&self, key: &Option<NormalForm>) -> Option<&ContentWithGroupForms> {
         self.0.get(key)
     }
 }
@@ -237,9 +247,9 @@ fn conflict(keys: &BTreeSet<&Option<NormalForm>>, on_conflict: OnConflict) -> Ui
 
 /// The outcome for one Occurrence; none for a Conflict.
 fn occurrence_outcome(
-    base: Option<&EventVersionContent>,
-    ours: Option<&EventVersionContent>,
-    theirs: Option<&EventVersionContent>,
+    base: Option<&ContentWithGroupForms>,
+    ours: Option<&ContentWithGroupForms>,
+    theirs: Option<&ContentWithGroupForms>,
 ) -> Option<OccurrenceOutcome> {
     if same(ours, theirs) {
         return Some(match same(base, ours) {
@@ -258,21 +268,22 @@ fn occurrence_outcome(
     combined(base?, ours?, theirs?).map(|combined| OccurrenceOutcome::Combined(Box::new(combined)))
 }
 
-fn same(one: Option<&EventVersionContent>, other: Option<&EventVersionContent>) -> bool {
-    one.map(EventVersionContent::canonical) == other.map(EventVersionContent::canonical)
+/// Whether `one` and `other` are the same version: equal forms, as their
+/// canonical forms are equal.
+fn same(one: Option<&ContentWithGroupForms>, other: Option<&ContentWithGroupForms>) -> bool {
+    one.map(|version| &version.forms) == other.map(|version| &version.forms)
 }
 
 /// The combination of `ours` and `theirs`, each Field Group from the side
 /// that changed it; none where both changed one group, or one the times
 /// and the other another group but the Unimplemented Fields.
 fn combined(
-    base: &EventVersionContent,
-    ours: &EventVersionContent,
-    theirs: &EventVersionContent,
+    base: &ContentWithGroupForms,
+    ours: &ContentWithGroupForms,
+    theirs: &ContentWithGroupForms,
 ) -> Option<EventVersionContent> {
-    let base_forms = base.forms();
-    let ours_changed = base_forms.changed(&ours.forms());
-    let theirs_changed = base_forms.changed(&theirs.forms());
+    let ours_changed = base.forms.changed(&ours.forms);
+    let theirs_changed = base.forms.changed(&theirs.forms);
     let times_against_shown = |times: &ByGroup<bool>, other: &ByGroup<bool>| {
         times.times && (other.title || other.location || other.description)
     };
@@ -285,9 +296,9 @@ fn combined(
     let from =
         ByGroup::from_fn(
             |group| match (ours_changed.get(group), theirs_changed.get(group)) {
-                (true, _) => ours,
-                (_, true) => theirs,
-                _ => base,
+                (true, _) => &ours.content,
+                (_, true) => &theirs.content,
+                _ => &base.content,
             },
         );
     Some(from.combination())

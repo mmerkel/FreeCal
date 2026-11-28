@@ -185,11 +185,7 @@ fn samples_file() -> (String, Vec<String>) {
         interval: 2,
         end: RepeatEnd::Until { date: date(31) },
     };
-    let key = CombinedEventKey {
-        calendar_id: CalendarId(2),
-        uid: "dentist@example.org".to_owned(),
-        recurrence_id: None,
-    };
+    let key = CombinedEventKey::without_recurrence_id(CalendarId(2), "dentist@example.org");
     let exception_key = CombinedEventKey {
         recurrence_id: Some(RecurrenceId::read("2026-10-19T09:30:00[Europe/Berlin]").unwrap()),
         ..key.clone()

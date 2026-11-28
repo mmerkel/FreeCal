@@ -53,8 +53,8 @@ pub(crate) fn prefixes(provider: Provider) -> &'static [&'static str] {
 }
 
 /// The Unimplemented Fields of one Event Version, in canonical form.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "Vec<Entry>", into = "Vec<Entry>")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "Vec<Entry>")]
 pub(crate) struct UnimplementedFields {
     entries: Vec<Entry>,
 }
@@ -149,9 +149,10 @@ impl From<Vec<Entry>> for UnimplementedFields {
     }
 }
 
-impl From<UnimplementedFields> for Vec<Entry> {
-    fn from(fields: UnimplementedFields) -> Self {
-        fields.entries
+/// As its list of entries, without the copy `#[serde(into)]` would make.
+impl Serialize for UnimplementedFields {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.entries.serialize(serializer)
     }
 }
 
@@ -269,7 +270,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn entry(name: &str, value: EntryValue) -> Entry {
+    pub(crate) fn entry(name: &str, value: EntryValue) -> Entry {
         Entry {
             name: name.to_owned(),
             value,

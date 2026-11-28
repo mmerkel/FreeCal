@@ -429,7 +429,10 @@ impl Loaded {
                     };
                     journal_transaction.replace(*id, &event(fields_over(incoming, stored, rid)))?
                 }
-                None => _ = journal_transaction.create(&self.uid, &event(fields(incoming)))?,
+                None => {
+                    _ = journal_transaction
+                        .create(&self.uid, &event(EventFields::from(*incoming)))?
+                }
             }
         }
         Ok(())
@@ -1002,17 +1005,19 @@ pub(crate) fn new_uid() -> String {
 }
 
 /// An incoming version's fields, as the Local Store holds them.
-fn fields(incoming: &ImportedEvent) -> EventFields {
-    EventFields {
-        title: incoming.title.clone(),
-        when: StoredWhen::imported(&incoming.when),
-        location: incoming.location.clone(),
-        description: incoming.description.clone(),
-        description_html: incoming.description_html,
-        zone_pinned: incoming.zone_pinned,
-        rule: incoming.rule.clone(),
-        exdates: incoming.exdates.clone(),
-        recurrence_id: incoming.recurrence_id.clone(),
+impl From<&ImportedEvent> for EventFields {
+    fn from(incoming: &ImportedEvent) -> Self {
+        Self {
+            title: incoming.title.clone(),
+            when: StoredWhen::imported(&incoming.when),
+            location: incoming.location.clone(),
+            description: incoming.description.clone(),
+            description_html: incoming.description_html,
+            zone_pinned: incoming.zone_pinned,
+            rule: incoming.rule.clone(),
+            exdates: incoming.exdates.clone(),
+            recurrence_id: incoming.recurrence_id.clone(),
+        }
     }
 }
 
@@ -1031,7 +1036,7 @@ fn fields_over(
 ) -> EventFields {
     let fields = EventFields {
         recurrence_id,
-        ..fields(incoming)
+        ..EventFields::from(incoming)
     };
     if incoming.all_floating && previous.zone_pinned {
         EventFields {

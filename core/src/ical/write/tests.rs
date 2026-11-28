@@ -5,50 +5,21 @@ use std::collections::HashSet;
 use super::*;
 use crate::event::{RecurrenceId, StoredWhen};
 use crate::guests;
-use crate::ical::read::{ReadFile, read_events};
+use crate::ical::read::read_events;
+use crate::ical::read::tests::{STAMP, read, vevent};
 use crate::ical::server_texts::*;
 use crate::import::ImportedEvent;
-use crate::unimplemented::tests::{parameter, property};
+use crate::unimplemented::tests::{entry, parameter, property};
 use crate::unimplemented::{Entry, UnimplementedFields};
-
-const STAMP: &str = "DTSTAMP:20261108T120000Z\r\n";
 
 fn now() -> DateTime<Utc> {
     "2026-11-28T12:00:00Z".parse().unwrap()
-}
-
-/// A text with one `VEVENT` of UID `a`, starting on 5 October 2026 at 7:00
-/// UTC, with `lines` after its start.
-fn vevent(lines: &str) -> String {
-    format!(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:a\r\n{STAMP}\
-         DTSTART:20261005T070000Z\r\n{lines}END:VEVENT\r\nEND:VCALENDAR\r\n"
-    )
-}
-
-fn read(text: &str) -> ReadFile {
-    read_events("test.ics", text.as_bytes(), Tz::UTC).unwrap()
 }
 
 /// Every Event `text` holds, Exceptions after the others.
 fn events_of(text: &str) -> Vec<ImportedEvent> {
     let read = read(text);
     read.events.into_iter().chain(read.exceptions).collect()
-}
-
-/// An Event read, as managed fields.
-fn fields_of(event: &ImportedEvent) -> EventFields {
-    EventFields {
-        title: event.title.clone(),
-        when: StoredWhen::imported(&event.when),
-        location: event.location.clone(),
-        description: event.description.clone(),
-        description_html: event.description_html,
-        zone_pinned: event.zone_pinned,
-        rule: event.rule.clone(),
-        exdates: event.exdates.clone(),
-        recurrence_id: event.recurrence_id.clone(),
-    }
 }
 
 /// The resource of `uid` with `events`, each as fields and tree, of which
@@ -66,7 +37,7 @@ fn rewritten(text: &str) -> String {
     let events = events_of(text);
     let pairs: Vec<_> = events
         .iter()
-        .map(|event| (fields_of(event), event.unimplemented.clone()))
+        .map(|event| (EventFields::from(event), event.unimplemented.clone()))
         .collect();
     write(&events[0].uid, &pairs)
 }
@@ -129,7 +100,7 @@ fn assert_round_trip(uid: &str, events: &[(EventFields, UnimplementedFields)]) -
     }
     let read: Vec<_> = read
         .iter()
-        .map(|event| (fields_of(event), event.unimplemented.clone()))
+        .map(|event| (EventFields::from(event), event.unimplemented.clone()))
         .collect();
     assert_eq!(compared(&read, uid), compared(events, uid), "{text}");
     text
@@ -141,7 +112,7 @@ fn assert_text_round_trip(text: &str) -> String {
     let events = events_of(text);
     let pairs: Vec<_> = events
         .iter()
-        .map(|event| (fields_of(event), event.unimplemented.clone()))
+        .map(|event| (EventFields::from(event), event.unimplemented.clone()))
         .collect();
     assert_round_trip(&events[0].uid, &pairs)
 }
@@ -184,13 +155,6 @@ fn assert_well_formed(text: &str) {
         }
     }
     assert!(open.is_empty() && tops == 1, "{text}");
-}
-
-fn entry(name: &str, value: EntryValue) -> Entry {
-    Entry {
-        name: name.to_owned(),
-        value,
-    }
 }
 
 fn whole(name: &str, parameters: Vec<Parameter>, value: &str) -> Entry {
@@ -459,7 +423,7 @@ fn the_same_input_gives_the_same_text_in_any_order() {
         let events = events_of(server);
         let pairs: Vec<_> = events
             .iter()
-            .map(|event| (fields_of(event), event.unimplemented.clone()))
+            .map(|event| (EventFields::from(event), event.unimplemented.clone()))
             .collect();
         let mut reversed = pairs.clone();
         reversed.reverse();
@@ -977,7 +941,7 @@ fn whatever_doesnt_read_back_is_reported() {
                             let mut kept = kept.map(|e| UnimplementedFields::new(vec![e.clone()]));
                             let read_tree = read.unimplemented.entries();
                             kept.any(|e| !read_tree.contains(&e.entries()[0]))
-                                || compared(&[(fields_of(read), Default::default())], "a")
+                                || compared(&[(EventFields::from(read), Default::default())], "a")
                                     != compared(&[(fields.clone(), Default::default())], "a")
                         });
                 if lost {

@@ -34,7 +34,7 @@ use icalendar::parser::{
 use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 
 use super::windows_zones::WINDOWS_ZONES;
-use super::{is_name, tree_tzids};
+use super::{TIME_PARAMETERS, is_name, occurrence_order, tree_tzids};
 use crate::event::{RecurrenceId, StoredWhen, in_normal_form, instant, new_uid, rule};
 use crate::import::{ImportedEvent, ImportedWhen};
 use crate::unimplemented::{
@@ -88,9 +88,6 @@ pub(crate) const DROPPED: &[(&str, &str)] = &[
 #[allow(dead_code, reason = "until ticket 197's round-trip check reads it")]
 const TIME_RULE: &str = "the managed time holds its zone and whether it is a date; a TZID \
      FreeCal doesn't know reads as floating and is pinned (ADR 0007)";
-
-/// The parameters of a time that the managed time holds.
-const TIME_PARAMETERS: &[&str] = &["TZID", "VALUE"];
 
 /// What iCalendar text holds: its Events, without their `exists` yet, and
 /// the Exceptions of Recurring Events, each with the original start of the
@@ -318,7 +315,7 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
     }
     let unknown_zones = unknown_zones(roots);
     for event in read.events.iter_mut().chain(&mut read.exceptions) {
-        let used: HashSet<String> = tree_tzids(&event.unimplemented)
+        let used: HashSet<String> = tree_tzids(event.unimplemented.entries())
             .into_iter()
             .map(|(tzid, _)| tzid)
             .collect();
@@ -374,10 +371,7 @@ fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
     if !read.events.is_empty() {
         return read.events.iter_mut().collect();
     }
-    let occurrence = |exception: &ImportedEvent| {
-        let id = exception.recurrence_id.as_ref();
-        id.map(|id| id.normal_form(None).into_string())
-    };
+    let occurrence = |exception: &ImportedEvent| occurrence_order(exception.recurrence_id.as_ref());
     let earliest = read.exceptions.iter().map(occurrence).min();
     read.exceptions
         .iter_mut()
@@ -958,4 +952,4 @@ fn looks_like_html(text: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

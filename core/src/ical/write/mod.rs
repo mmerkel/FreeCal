@@ -36,11 +36,11 @@
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone, Utc};
 use chrono_tz::{OffsetComponents, OffsetName, Tz, TzOffset};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 use super::read::{Time, iana_zone, unquoted};
-use super::{is_name, tree_tzids};
+use super::{TIME_PARAMETERS, is_name, occurrence_order, tree_tzids};
 use crate::Result;
 use crate::event::{EventFields, rule};
 use crate::import::ImportedWhen;
@@ -50,10 +50,6 @@ use crate::unimplemented::{
 
 /// The `PRODID` of every resource FreeCal writes.
 const PRODID: &str = "-//FreeCal//FreeCal//EN";
-
-/// The parameters of a time that the writer writes from the managed time,
-/// so never from the tree.
-const TIME_PARAMETERS: &[&str] = &["TZID", "VALUE"];
 
 /// The iCalendar text of the CalDAV resource of the UID `uid`, holding
 /// `events`, its single Events, each as managed fields and tree, stamped
@@ -66,10 +62,8 @@ pub(crate) fn write_resource(
 ) -> Result<Written> {
     let mut events = events.to_vec();
     // Stable, so that revisions of one Occurrence keep their order.
-    events.sort_by_cached_key(|(fields, _)| {
-        let id = fields.recurrence_id.as_ref();
-        id.map(|id| id.normal_form(None).into_string())
-    });
+    let occurrence = |fields: &EventFields| occurrence_order(fields.recurrence_id.as_ref());
+    events.sort_by_cached_key(|(fields, _)| occurrence(fields));
     let recurring = match events.first() {
         Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.when.to_imported()?),
         _ => None,
@@ -85,10 +79,6 @@ pub(crate) fn write_resource(
     // The reader puts the calendar level on the first Event of this order.
     let level = events.first().map(|(_, tree)| calendar_level(tree));
     let (properties, components) = level.unwrap_or_default();
-    let occurrence = |fields: &EventFields| {
-        let id = fields.recurrence_id.as_ref();
-        id.map(|id| id.normal_form(None).into_string())
-    };
     let first = events.first().map(|(fields, _)| occurrence(fields));
     for (fields, tree) in events.iter().skip(1) {
         let other = calendar_level(tree);
@@ -193,37 +183,38 @@ fn kept_vtimezones(
 ) -> Vec<Component> {
     let mut kept: BTreeMap<String, Component> = BTreeMap::new();
     let is_zone = |entry: &&Entry| entry.name.strip_prefix(ICAL) == Some("VTIMEZONE");
-    let zones = events.iter().flat_map(|(_, tree)| {
+    for (_, tree) in events {
         let others = tree.entries().iter().filter(|entry| !is_zone(entry));
-        let used = tree_tzids(&UnimplementedFields::new(others.cloned().collect()));
-        let zones = tree.entries().iter().filter(is_zone);
-        zones.map(move |zone| (zone, used.clone()))
-    });
-    for (entry, used) in zones {
-        let EntryValue::Component {
-            properties,
-            components,
-        } = &entry.value
-        else {
-            out.leave_out(LeftOut::Misplaced);
-            continue;
-        };
-        let tzid = properties
-            .iter()
-            .find(|property| property.name.eq_ignore_ascii_case("TZID"))
-            .map(|property| unquoted(&property.value).to_owned())
-            .unwrap_or_default();
-        if fresh.iter().any(|(written, ..)| *written == tzid) {
-            out.leave_out(LeftOut::SetByWriter);
-        } else if !used.iter().any(|(named, _)| *named == tzid) {
-            // The reader keeps only the VTIMEZONE of a TZID the tree uses.
-            out.leave_out(LeftOut::Misplaced);
-        } else {
-            kept.entry(tzid).or_insert_with(|| Component {
-                name: "VTIMEZONE".to_owned(),
-                properties: properties.clone(),
-                components: components.clone(),
-            });
+        let used: HashSet<String> = tree_tzids(others)
+            .into_iter()
+            .map(|(tzid, _)| tzid)
+            .collect();
+        for entry in tree.entries().iter().filter(is_zone) {
+            let EntryValue::Component {
+                properties,
+                components,
+            } = &entry.value
+            else {
+                out.leave_out(LeftOut::Misplaced);
+                continue;
+            };
+            let tzid = properties
+                .iter()
+                .find(|property| property.name.eq_ignore_ascii_case("TZID"))
+                .map(|property| unquoted(&property.value).to_owned())
+                .unwrap_or_default();
+            if fresh.iter().any(|(written, ..)| *written == tzid) {
+                out.leave_out(LeftOut::SetByWriter);
+            } else if !used.contains(&tzid) {
+                // The reader keeps only the VTIMEZONE of a TZID the tree uses.
+                out.leave_out(LeftOut::Misplaced);
+            } else {
+                kept.entry(tzid).or_insert_with(|| Component {
+                    name: "VTIMEZONE".to_owned(),
+                    properties: properties.clone(),
+                    components: components.clone(),
+                });
+            }
         }
     }
     kept.into_values().collect()
@@ -586,7 +577,7 @@ impl Lines {
             ImportedWhen::AllDay { start, .. } => start.and_time(Default::default()),
             ImportedWhen::Timed { start, .. } => start,
         };
-        for (tzid, times) in tree_tzids(tree) {
+        for (tzid, times) in tree_tzids(tree.entries()) {
             let tzid = without_controls(&tzid).replace('"', "");
             if let Some(zone) = iana_zone(&tzid).filter(|zone| *zone != Tz::UTC) {
                 let from = times.into_iter().fold(start, NaiveDateTime::min);
