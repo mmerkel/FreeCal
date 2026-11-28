@@ -11,7 +11,7 @@
 
 Spec: "Local Store"; "Untrusted content". ADRs 0017 ("What the reader can't represent exactly"), 0018 ("Where the invariants are recorded"). Layout: "Tables (end state)"; "Seams for `/tdd`", 1 and 2; "By phase", P2, 216.
 
-**Blocked by:** 179
+**Blocked by:** 179, 220
 
 **Status:** ready-for-agent
 
@@ -20,6 +20,8 @@ Spec: "Local Store"; "Untrusted content". ADRs 0017 ("What the reader can't repr
 - [ ] The Store Check reports an Event Version whose time, zone, rule, excluded dates or recurrence ID doesn't read, or whose managed text holds a control character; a test per kind breaks it by hand and sees it reported
 - [ ] An edit through the core interface with a control character in the title, Location and description stores it without (test through the core interface)
 - [ ] `write_resource` reads its text back in tests and debug builds and panics on an RFC Violation; a test feeds it a tree that would break the RFC and sees the panic or the Left Out
+- [ ] The read-back also compares what it reads with the managed fields and the tree that went in, and panics on a difference; a test feeds it an entry the writer would write but the reader would read differently
+- [ ] The once-only rule and `METHOD`'s are columns of 220's `PROPERTIES` table, not new matches on property names
 - [ ] A second `DESCRIPTION`, `RRULE`, `UID` and `DTSTART` in a text read: left out, reported as `Repeated`, listed in `DROPPED`; the Server Texts' check of 175 still passes
 - [ ] A tree holding a second copy of a once-only property is written without it, and the writer returns it as Left Out
 - [ ] `METHOD` in a text read: left out and listed in `DROPPED`; one in a tree isn't written and is returned as Left Out; the Server Text with `METHOD:PUBLISH` still passes 175's check
@@ -29,3 +31,4 @@ Spec: "Local Store"; "Untrusted content". ADRs 0017 ("What the reader can't repr
 ## Comments
 
 - 2026-11-28: From the conformance discussion with the user (not a review), `.scratch/freecal-v1/conformance.md`. The user agreed: the store and the writer conform, the one exception being the content of properties and components FreeCal doesn't manage; a second copy of a once-only property isn't written. The user also agreed that the reader leaves it out, so the Local Store doesn't hold it; strongest con: a broken text's second `DESCRIPTION` is lost at the read already, and a change to it alone on the server is no longer seen. And that the reader leaves out `METHOD`; strongest con: the server whose text carries `METHOD:PUBLISH` gets it removed on FreeCal's next write, and an `.ics` round trip is no longer exact.
+- 2026-11-28: From the grilling on `/simplify`'s skipped items (Q2, Q8): blocked by 220, whose table holds the once-only and `METHOD` rules; the read-back compares the round trip too, since the RFC check alone misses an entry the reader reads as a managed field the writer didn't mean.

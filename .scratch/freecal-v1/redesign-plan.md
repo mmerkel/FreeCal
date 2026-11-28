@@ -60,6 +60,9 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 216, the Store Check reads every Event Version; the writer reads its own text back: from the conformance discussion of 2026-11-28 (`conformance.md`). Blocked by 179; runs after 179 and before 180, out of number order. 186 is blocked by it.
 - 217, an Exception created on both sides is compared with its Occurrence: from the build of 177 (with the user). Blocked by 198.
 - 218, an edited description drops its HTML: from the review of 177. Blocked by 186, 187. Ready for an agent.
+- 219, excluded dates are a set: from the grilling on `/simplify` over 174 to 177 (2026-11-28). Blocked by none; runs before 178. Ready for an agent.
+- 220, the rules per property name in one table: from the same grilling. Blocked by none; runs before 178. 216 is blocked by it. Ready for an agent.
+- 221, the window refreshes every Combined Event Key it holds: from the same grilling. Blocked by none; runs before 183. Ready for an agent.
 
 ## Ticket plan
 
@@ -121,8 +124,11 @@ Written by B1 (2026-11-28). B2 may adjust sizes and order where the layout shows
 | 213 | Write to Google Calendars | 26's boxes on writing: conditional writes from the Event Versions, Google's answer as the server's form, Undo, Conflicts, Mass-Change Guard and offline against the fake Google server, an Exception without its Recurring Event. | core | P6 | 193, 201, 212 | 26 (part) |
 | 214 | Google login expiry; exports keep Google's fields | 26's other boxes: an expired login is a Sync Error asking to log in again; `google:` entries exported as `X-` properties and read back on import. | core + window | P6 | 09, 213 | 26 (part) |
 | 217 | An Exception created on both sides is compared with its Occurrence | From 177's build: two new Exceptions for one Occurrence are compared with the Occurrence the base's Recurring Event gives, by Field Group, instead of always a Conflict. | core | P4 | 198 | none |
+| 219 | Excluded dates are a set | From `/simplify` over 174–177: `EventFields`' excluded dates are a set read once with the row; the column stays text in one canonical order. | core | P1 | none | none |
+| 220 | The rules per property name in one table | From `/simplify` over 174–177: one `PROPERTIES` table of Property Rules read by the reader, the writer and `entry_group`; the writer asks the reader's predicates what reads as managed. | core | P1 | none | none |
+| 221 | The window refreshes every Combined Event Key it holds | From `/simplify` over 174–177: the details, the editor and the grid's selection take the new key from one place; an Occurrence's recurrence ID is read when deserialized. | core + window | P1 | none | none |
 
-Implementation order is the numbering, except 216, which runs after 179 and before 180. 211 has no blocker in the redesign and can go anywhere.
+Implementation order is the numbering, except 216, which runs after 179 and before 180; 219 and 220, which run before 178; and 221, which runs before 183. 211 has no blocker in the redesign and can go anywhere.
 
 ### Old tickets in scope
 

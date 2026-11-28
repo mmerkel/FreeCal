@@ -167,7 +167,13 @@ These files stay green from 173 to 214 with at most mechanical changes (174's ke
 
 **179.** The Snapshot's origin and the line's rules: the insert and update triggers on `event_version`; `TransactionOrigin` (`journal/mod.rs:98`) becomes the Snapshot's origin type in `history/mod.rs`, First Sync pages write Incoming Sync Snapshots. `store/check.rs`, the Store Check, and the Harness running it. The core's part of removing a Calendar (`Core::remove_calendar`, `lib.rs` :693–804; `delete_local_copy` :753) deletes its Event Versions and empty Snapshots.
 
-**216.** (added 2026-11-28, runs after 179) `store/check.rs` gains a check in Rust that every Event Version's fields read; `ical/write/mod.rs`'s `write_resource` reads its text back in tests and debug builds; the reader leaves out a second copy of a once-only property (`DROPPED`). See `CODING_STANDARDS.md`, "Conformance".
+**216.** (added 2026-11-28, runs after 179) `store/check.rs` gains a check in Rust that every Event Version's fields read; `ical/write/mod.rs`'s `write_resource` reads its text back in tests and debug builds and compares the round trip with what went in; the reader leaves out a second copy of a once-only property, a column of 220's `PROPERTIES` (`DROPPED`).
+
+**219.** (added 2026-11-28, runs before 178) `EventFields.exdates` (`event/when.rs`) becomes a set read once with the row, as `RecurrenceId` is through `FromSql`; the column stays text, sorted without repeats; `rule::exdates_of`/`split_ids` go back to private once `comparison/` no longer needs them.
+
+**220.** (added 2026-11-28, runs before 178) `ical/mod.rs` gains `PROPERTIES: &[PropertyRule]`, one Property Rule per name with its `ManagedField`; the reader, the writer and `comparison::entry_group` (which maps a `ManagedField` to its Field Group) read it, and `DROPPED` is derived from it; the reader exports a predicate per managed property whose reading depends on its value, and the writer's `is_time` goes.
+
+**221.** (added 2026-11-28, runs before 183) The Window Model keeps the one current key of the open Event, which the details, the editor and the grid's selection read; `Core`'s Occurrence functions (`lib.rs`, `edit_occurrence` … `delete_occurrence`) take a `RecurrenceId` read when deserialized, as the key's is. See `CODING_STANDARDS.md`, "Conformance".
 
 **180.** `history/undo.rs`: `Core::undo_snapshot`, `Core::ctrl_z`, `Core::redo` (names for 180 to settle), using `compare_event` with `Base` = what the taken-back Snapshot left, `Ours` = current, `Theirs` = what it ended. New interface types, added to `typescript.rs:33` beside the old ones; the window doesn't call them until 183. Today's `Core::undo` (`lib.rs:1013`) and `journal/undo.rs` stay until 182.
 
