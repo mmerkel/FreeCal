@@ -369,16 +369,11 @@ fn a_tree_made_as_given_reads_back_equal() {
             "ical:UID",
             EntryValue::Parameters(vec![parameter("X-U", &["u"])]),
         ),
-        entry(
-            "ical:VALARM",
-            EntryValue::Component {
-                properties: alarm.properties.clone(),
-                components: alarm.components.clone(),
-            },
-        ),
+        entry("ical:VALARM", EntryValue::Component(alarm.clone())),
         entry(
             "ical:VCALENDAR",
-            EntryValue::Component {
+            EntryValue::Component(Component {
+                name: "VCALENDAR".to_owned(),
                 properties: vec![
                     property("X-WR-CALNAME", Vec::new(), "Work\\, mostly"),
                     property("CALSCALE", Vec::new(), "JULIAN"),
@@ -388,7 +383,7 @@ fn a_tree_made_as_given_reads_back_equal() {
                     vec![property("UID", Vec::new(), "todo")],
                     Vec::new(),
                 )],
-            },
+            }),
         ),
     ]);
     let text = assert_round_trip("a", &[(fields(), tree)]);
@@ -633,21 +628,23 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
         ),
         entry(
             "ical:VALARM",
-            EntryValue::Component {
+            EntryValue::Component(Component {
+                name: "VALARM".to_owned(),
                 properties: vec![property("ACTION", Vec::new(), breakout)],
                 components: vec![component("END:VALARM", Vec::new(), Vec::new())],
-            },
+            }),
         ),
         entry(
             "ical:VCALENDAR",
-            EntryValue::Component {
+            EntryValue::Component(Component {
+                name: "VCALENDAR".to_owned(),
                 properties: vec![property("X-D", Vec::new(), breakout)],
                 components: vec![component(
                     "VEVENT",
                     vec![property("UID", Vec::new(), "injected")],
                     Vec::new(),
                 )],
-            },
+            }),
         ),
     ]);
 
@@ -772,10 +769,11 @@ fn a_calendar_level_unlike_the_first_events_is_reported() {
     let level = |name: &str| {
         UnimplementedFields::new(vec![entry(
             "ical:VCALENDAR",
-            EntryValue::Component {
+            EntryValue::Component(Component {
+                name: "VCALENDAR".to_owned(),
                 properties: vec![property("X-WR-CALNAME", Vec::new(), name)],
                 components: Vec::new(),
-            },
+            }),
         )])
     };
     let (first, same, other) = (level("Work"), level("Work"), level("Home"));
@@ -890,13 +888,14 @@ fn enumerated_entries() -> Vec<Entry> {
             }
             entries.push(entry(
                 name,
-                EntryValue::Component {
+                EntryValue::Component(Component {
+                    name: name.split_once(':').unwrap().1.to_owned(),
                     properties: vec![
                         property("TZID", Vec::new(), "Custom/Zone"),
                         property("X-A", parameters.clone(), value),
                     ],
                     components: Vec::new(),
-                },
+                }),
             ));
         }
     }

@@ -132,10 +132,11 @@ fn components_go_into_the_tree_whole_alarms_nested_and_unknown() {
         ];
         properties.extend(more);
         properties.sort_by(|a, b| a.name.cmp(&b.name));
-        EntryValue::Component {
+        EntryValue::Component(Component {
+            name: "VALARM".to_owned(),
             properties,
             components: Vec::new(),
-        }
+        })
     };
     let soon = vec![property("DESCRIPTION", Vec::new(), "Soon")];
     assert_eq!(
@@ -145,14 +146,15 @@ fn components_go_into_the_tree_whole_alarms_nested_and_unknown() {
             &alarm("AUDIO", "-PT5M", Vec::new())
         ]
     );
-    let outer = EntryValue::Component {
+    let outer = EntryValue::Component(Component {
+        name: "X-OUTER".to_owned(),
         properties: vec![property("X-A", Vec::new(), "1")],
         components: vec![Component {
             name: "X-INNER".to_owned(),
             properties: vec![property("X-B", Vec::new(), "2")],
             components: Vec::new(),
         }],
-    };
+    });
     assert_eq!(entries(&event, "ical:X-OUTER"), [&outer]);
     assert_eq!(entries(&event, "ical:VLOCATION").len(), 1);
     // The alarm's description isn't the Event's.
@@ -337,10 +339,11 @@ fn names_that_arent_and_control_characters_are_left_out_and_reported() {
         [
             Entry {
                 name: "ical:VALARM".to_owned(),
-                value: EntryValue::Component {
+                value: EntryValue::Component(Component {
+                    name: "VALARM".to_owned(),
                     properties: vec![property("ACTION", Vec::new(), "DISPLAY")],
                     components: Vec::new(),
-                },
+                }),
             },
             Entry {
                 name: "ical:X-C".to_owned(),
@@ -392,14 +395,15 @@ fn calendar(events: &[(&str, &str)]) -> String {
 }
 
 fn calendar_level() -> EntryValue {
-    EntryValue::Component {
+    EntryValue::Component(Component {
+        name: "VCALENDAR".to_owned(),
         properties: vec![property("X-WR-CALNAME", Vec::new(), "Work")],
         components: vec![Component {
             name: "VTODO".to_owned(),
             properties: vec![property("UID", Vec::new(), "t")],
             components: Vec::new(),
         }],
-    }
+    })
 }
 
 /// The recurrence IDs (none for an Event that isn't an Exception) of the
@@ -541,10 +545,7 @@ fn property_form(property: &Property) -> String {
 }
 
 fn component_form(component: &Component) -> String {
-    let value = EntryValue::Component {
-        properties: component.properties.clone(),
-        components: component.components.clone(),
-    };
+    let value = EntryValue::Component(component.clone());
     whole_form(&component.name, value)
 }
 
@@ -613,10 +614,11 @@ fn parts_kept(read: &ReadFile) -> BTreeMap<Part, usize> {
         for entry in event.unimplemented.entries() {
             let name = entry.name.strip_prefix(ICAL).unwrap();
             match &entry.value {
-                EntryValue::Component {
+                EntryValue::Component(Component {
                     properties,
                     components,
-                } if name == "VCALENDAR" => {
+                    ..
+                }) if name == "VCALENDAR" => {
                     for property in properties {
                         count(
                             format!("VCALENDAR.{}", property.name),

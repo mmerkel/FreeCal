@@ -80,11 +80,9 @@ pub(crate) enum EntryValue {
     /// The parameters FreeCal doesn't know of a managed property, without
     /// its value, which the managed field holds.
     Parameters(Vec<Parameter>),
-    /// A component whole, such as an alarm.
-    Component {
-        properties: Vec<Property>,
-        components: Vec<Component>,
-    },
+    /// A component whole, such as an alarm, named as its entry is without
+    /// the format's prefix.
+    Component(Component),
 }
 
 /// An iCalendar property inside a component of the tree.
@@ -157,10 +155,16 @@ impl Serialize for UnimplementedFields {
 }
 
 impl Entry {
+    /// Its canonical form. A component's name is its entry's without the
+    /// format's prefix, so that the two can't differ.
     fn canonical(self) -> Self {
-        let name = match self.name.split_once(':') {
-            Some((prefix, name)) => format!("{prefix}:{}", name.to_ascii_uppercase()),
-            None => self.name.to_ascii_uppercase(),
+        let (prefix, bare) = match self.name.split_once(':') {
+            Some((prefix, bare)) => (Some(prefix), bare.to_ascii_uppercase()),
+            None => (None, self.name.to_ascii_uppercase()),
+        };
+        let name = match prefix {
+            Some(prefix) => format!("{prefix}:{bare}"),
+            None => bare.clone(),
         };
         let value = match self.value {
             EntryValue::Property { parameters, value } => EntryValue::Property {
@@ -170,13 +174,10 @@ impl Entry {
             EntryValue::Parameters(parameters) => {
                 EntryValue::Parameters(canonical_parameters(parameters))
             }
-            EntryValue::Component {
-                properties,
-                components,
-            } => EntryValue::Component {
-                properties: canonical_properties(properties),
-                components: canonical_components(components),
-            },
+            EntryValue::Component(component) => EntryValue::Component(Component {
+                name: bare,
+                ..component.canonical()
+            }),
         };
         Self { name, value }
     }
@@ -206,12 +207,14 @@ fn canonical_properties(properties: Vec<Property>) -> Vec<Property> {
     }))
 }
 
-fn canonical_components(components: Vec<Component>) -> Vec<Component> {
-    sorted(components.into_iter().map(|component| Component {
-        name: component.name.to_ascii_uppercase(),
-        properties: canonical_properties(component.properties),
-        components: canonical_components(component.components),
-    }))
+impl Component {
+    fn canonical(self) -> Self {
+        Self {
+            name: self.name.to_ascii_uppercase(),
+            properties: canonical_properties(self.properties),
+            components: sorted(self.components.into_iter().map(Self::canonical)),
+        }
+    }
 }
 
 /// Sorted by name; several of one name keep their order (a stable sort).
@@ -294,7 +297,8 @@ pub(crate) mod tests {
         let action = |name: &str| property(name, Vec::new(), "DISPLAY");
         entry(
             "ical:VEVENT-ALARMS",
-            EntryValue::Component {
+            EntryValue::Component(Component {
+                name: "VEVENT-ALARMS".to_owned(),
                 properties: vec![property("x-z", Vec::new(), "z"), action("Action")],
                 components: vec![
                     alarm(vec![
@@ -306,8 +310,26 @@ pub(crate) mod tests {
                         property("trigger", Vec::new(), second),
                     ]),
                 ],
-            },
+            }),
         )
+    }
+
+    #[test]
+    fn a_component_is_named_as_its_entry_is_without_the_prefix() {
+        let tree = UnimplementedFields::new(vec![entry(
+            "ical:valarm",
+            EntryValue::Component(Component {
+                name: "VEVENT".to_owned(),
+                properties: Vec::new(),
+                components: Vec::new(),
+            }),
+        )]);
+
+        let EntryValue::Component(component) = &tree.entries()[0].value else {
+            panic!("a component");
+        };
+        assert_eq!(tree.entries()[0].name, "ical:VALARM");
+        assert_eq!(component.name, "VALARM");
     }
 
     #[test]

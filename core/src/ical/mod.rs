@@ -41,16 +41,7 @@ pub(crate) fn tree_tzids<'a>(
         match &entry.value {
             EntryValue::Property { parameters, value } => properties.push((parameters, value)),
             EntryValue::Parameters(_) => {}
-            EntryValue::Component {
-                properties: p,
-                components: c,
-            } => {
-                properties.extend(
-                    p.iter()
-                        .map(|p| (p.parameters.as_slice(), p.value.as_str())),
-                );
-                components.extend(c);
-            }
+            EntryValue::Component(component) => components.push(component),
         }
     }
     while let Some(component) = components.pop() {

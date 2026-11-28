@@ -307,10 +307,7 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
         for level in &calendar_level {
             holder.unimplemented.push(Entry {
                 name: format!("{ICAL}VCALENDAR"),
-                value: EntryValue::Component {
-                    properties: level.properties.clone(),
-                    components: level.components.clone(),
-                },
+                value: EntryValue::Component(level.clone()),
             });
         }
     }
@@ -326,10 +323,7 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
         {
             event.unimplemented.push(Entry {
                 name: format!("{ICAL}VTIMEZONE"),
-                value: EntryValue::Component {
-                    properties: zone.properties.clone(),
-                    components: zone.components.clone(),
-                },
+                value: EntryValue::Component(zone.clone()),
             });
         }
     }
@@ -612,10 +606,7 @@ impl Properties {
                 .map(tree_component)
                 .map(|component| Entry {
                     name: format!("{ICAL}{}", component.name),
-                    value: EntryValue::Component {
-                        properties: component.properties,
-                        components: component.components,
-                    },
+                    value: EntryValue::Component(component),
                 }),
         );
         UnimplementedFields::new(entries)

@@ -190,15 +190,12 @@ fn kept_vtimezones(
             .map(|(tzid, _)| tzid)
             .collect();
         for entry in tree.entries().iter().filter(is_zone) {
-            let EntryValue::Component {
-                properties,
-                components,
-            } = &entry.value
-            else {
+            let EntryValue::Component(zone) = &entry.value else {
                 out.leave_out(LeftOut::Misplaced);
                 continue;
             };
-            let tzid = properties
+            let tzid = zone
+                .properties
                 .iter()
                 .find(|property| property.name.eq_ignore_ascii_case("TZID"))
                 .map(|property| unquoted(&property.value).to_owned())
@@ -209,11 +206,7 @@ fn kept_vtimezones(
                 // The reader keeps only the VTIMEZONE of a TZID the tree uses.
                 out.leave_out(LeftOut::Misplaced);
             } else {
-                kept.entry(tzid).or_insert_with(|| Component {
-                    name: "VTIMEZONE".to_owned(),
-                    properties: properties.clone(),
-                    components: components.clone(),
-                });
+                kept.entry(tzid).or_insert_with(|| zone.clone());
             }
         }
     }
@@ -225,16 +218,11 @@ fn calendar_level(tree: &UnimplementedFields) -> (Vec<Property>, Vec<Component>)
     let mut properties = Vec::new();
     let mut components = Vec::new();
     for entry in tree.entries() {
-        if let (
-            Some("VCALENDAR"),
-            EntryValue::Component {
-                properties: p,
-                components: c,
-            },
-        ) = (entry.name.strip_prefix(ICAL), &entry.value)
+        if let (Some("VCALENDAR"), EntryValue::Component(level)) =
+            (entry.name.strip_prefix(ICAL), &entry.value)
         {
-            properties.extend(p.iter().cloned());
-            components.extend(c.iter().cloned());
+            properties.extend(level.properties.iter().cloned());
+            components.extend(level.components.iter().cloned());
         }
     }
     (properties, components)
@@ -316,7 +304,7 @@ fn vevent(
     let (entries, outside): (Vec<_>, Vec<_>) =
         entries.partition(|(name, _)| !matches!(*name, "VCALENDAR" | "VTIMEZONE"));
     for (_, value) in outside {
-        if !matches!(value, EntryValue::Component { .. }) {
+        if !matches!(value, EntryValue::Component(_)) {
             out.leave_out(LeftOut::Misplaced);
         }
     }
@@ -355,17 +343,9 @@ fn vevent(
             });
         }
     }
-    for (name, value) in &entries {
-        if let EntryValue::Component {
-            properties,
-            components,
-        } = value
-        {
-            out.tree_component(&Component {
-                name: (*name).to_owned(),
-                properties: properties.clone(),
-                components: components.clone(),
-            });
+    for (_, value) in &entries {
+        if let EntryValue::Component(component) = value {
+            out.tree_component(component);
         }
     }
     out.end("VEVENT");

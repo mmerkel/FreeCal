@@ -70,13 +70,14 @@ fn starting(start: &str) -> EventVersionContent {
 fn alarm(trigger: &str) -> Entry {
     Entry {
         name: "ical:VALARM".to_owned(),
-        value: EntryValue::Component {
+        value: EntryValue::Component(Component {
+            name: "VALARM".to_owned(),
             properties: vec![
                 property("ACTION", Vec::new(), "DISPLAY"),
                 property("TRIGGER", Vec::new(), trigger),
             ],
             components: Vec::<Component>::new(),
-        },
+        }),
     }
 }
 
