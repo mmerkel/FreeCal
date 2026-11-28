@@ -224,13 +224,15 @@ impl ToSend<'_> {
     }
 
     /// The Log line for a UID whose resource couldn't be built, because of
-    /// `why`, with the untrusted UID escaped and cut ([`logged`]).
+    /// `why`. The UID and `why`, which may quote a stored field, are
+    /// untrusted, so each is [`logged`].
     fn unbuilt_line(&self, why: &str) -> String {
         format!(
-            "Couldn't send the Events of UID {} in Calendar {}: {why:?}; their Unsent \
+            "Couldn't send the Events of UID {} in Calendar {}: {}; their Unsent \
              Changes wait",
             logged(self.uid),
-            self.calendar_id.0
+            self.calendar_id.0,
+            logged(why)
         )
     }
 }
@@ -306,14 +308,17 @@ mod tests {
             uid: &uid,
         };
 
-        let line = to_send.unbuilt_line("bad\ntime");
+        let why = format!("bad\n{}", "y".repeat(LOGGED_LENGTH));
+
+        let line = to_send.unbuilt_line(&why);
 
         assert_eq!(
             line,
             format!(
-                "Couldn't send the Events of UID \"a\\n{}\" in Calendar 7: \"bad\\ntime\"; \
+                "Couldn't send the Events of UID \"a\\n{}\" in Calendar 7: \"bad\\n{}\"; \
                  their Unsent Changes wait",
-                "x".repeat(LOGGED_LENGTH - 2)
+                "x".repeat(LOGGED_LENGTH - 2),
+                "y".repeat(LOGGED_LENGTH - 4)
             )
         );
         assert!(!line.contains('\n'));
