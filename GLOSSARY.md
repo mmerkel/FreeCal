@@ -258,6 +258,9 @@ _Avoid_: Recurrence ID as given, raw recurrence ID, normalised recurrence ID
 The form of a recurrence ID that names its Occurrence against the Recurring Event: the Occurrence's wall time in the Recurring Event's Event Time Zone, or its date when the Recurring Event is all-day; without a Recurring Event, the recurrence ID as obtained. It exists only in memory, and the window gets an Occurrence's as its ID.
 _Avoid_: Normalised recurrence ID, canonical form
 
+**Original start**:
+The start an Occurrence has by its Recurring Event's repeat rule, before any change moves it; what its recurrence ID names.
+
 **Corresponding Server Object**:
 The one Server Object of a Calendar that a UID's Event Rows belong to. On CalDAV, the one CalDAV Server Object holding that UID, as any other resource holding it is an Ignored Resource; on Google, the Google Server Object holding that UID and Occurrence. Until the code follows ADR 0018 it is of Event Rows; then of Event Versions.
 _Avoid_: Owner, primary object, home object
