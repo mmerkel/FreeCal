@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::EndDate;
 use super::{
-    EventDraft, EventFields, Exception, Loaded, NormalForm, Opened, Source, StoredWhen, new_uid,
-    rule,
+    EventDraft, EventFields, Exception, Loaded, NormalForm, Opened, Source, Stored, StoredWhen,
+    new_uid, rule,
 };
 use crate::journal::{JournalTransaction, TransactionOrigin, UserAction};
 use crate::store::{CombinedEventKey, StoredEvent};
@@ -163,7 +163,7 @@ fn edit_opened(
     }
     .map(|exception| (exception.id, exception.fields.clone()));
     let loaded = &opened.loaded;
-    let Some((_, fields)) = loaded.recurring() else {
+    let Some(recurring) = loaded.recurring() else {
         // An Exception whose Recurring Event is gone is an Event of its own.
         let (id, fields) = exception.ok_or(CoreError::OccurrenceNotFound)?;
         let changing = Changing {
@@ -173,6 +173,7 @@ fn edit_opened(
         };
         return alone(journal_transaction, zone, loaded, &changing, None, change);
     };
+    let (_, fields) = recurring;
     let slot = rule::occurrence_at(fields, rid.as_str())?;
     let changing = match exception {
         Some((id, fields)) => Changing {
@@ -191,7 +192,7 @@ fn edit_opened(
             zone,
             loaded,
             &changing,
-            Some(&rid),
+            Some((recurring, &rid)),
             change,
         ),
         Scope::ThisAndFollowing => following(
@@ -779,19 +780,19 @@ impl Changes {
 /// which becomes a Recurring Event when the user gives it a repeat rule, or
 /// an Occurrence of the Recurring Event if there is one, which becomes an
 /// Exception, or an Event of its own when it moves to another Calendar, as
-/// an Exception lives in its Recurring Event's Calendar. `rid` is the
-/// Occurrence's, in the Normal Form, none for an Event that doesn't repeat
-/// or an Exception whose Recurring Event is gone.
+/// an Exception lives in its Recurring Event's Calendar. `recurring` is
+/// the Recurring Event with the Occurrence's recurrence ID in the Normal
+/// Form, none for an Event that doesn't repeat or an Exception whose
+/// Recurring Event is gone.
 fn alone(
     journal_transaction: &mut JournalTransaction,
     zone: Tz,
     loaded: &Loaded,
     changing: &Changing,
-    rid: Option<&NormalForm>,
+    recurring: Option<(&Stored, &NormalForm)>,
     change: Edit,
 ) -> Result<Edited> {
     let calendar_id = loaded.calendar_id;
-    let recurring = loaded.recurring().zip(rid);
     let repeat = recurring.and_then(|((_, fields), _)| rule::repeat_of(fields).0);
     let changes = Changes::of(change, changing, calendar_id, repeat, zone, false)?;
     let mut fields = changes.applied(&changing.fields);

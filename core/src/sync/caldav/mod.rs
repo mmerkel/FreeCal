@@ -173,10 +173,9 @@ enum Ignored<'a> {
     UidKept { uid: &'a str, kept_by: &'a str },
 }
 
-/// The Log line of [`ignore`]. Addresses and UIDs are untrusted, so
-/// each is escaped, which keeps a newline in them from starting another
-/// line, and the line is kept short: the first [`LOGGED_UIDS`] UIDs, each
-/// cut to [`LOGGED_LENGTH`](crate::logged::LOGGED_LENGTH) characters, and a count of the others.
+/// The Log line of [`ignore`]. Addresses and UIDs are untrusted, so each
+/// is [`logged`], and the line is kept short: the first [`LOGGED_UIDS`]
+/// UIDs and a count of the others.
 fn ignored_line(calendar_id: CalendarId, href: &str, why: Ignored) -> String {
     let reason = match why {
         Ignored::SeveralUids(uids) => {
@@ -195,13 +194,15 @@ fn ignored_line(calendar_id: CalendarId, href: &str, why: Ignored) -> String {
             )
         }
         Ignored::UidKept { uid, kept_by } => format!(
-            "it holds the UID {} that the CalDAV resource {kept_by:?} holds, \
+            "it holds the UID {} that the CalDAV resource {} holds, \
              which RFC 4791 §4.1 forbids",
-            logged(uid)
+            logged(uid),
+            logged(kept_by)
         ),
     };
     format!(
-        "Ignored the CalDAV resource {href:?} of Calendar {}: {reason}",
+        "Ignored the CalDAV resource {} of Calendar {}: {reason}",
+        logged(href),
         calendar_id.0
     )
 }
@@ -243,11 +244,12 @@ fn unreadable(
 }
 
 /// The Log line of [`unreadable`]. The address is untrusted, so it is
-/// escaped, which keeps a newline in it from starting another line.
+/// [`logged`].
 fn unreadable_line(calendar_id: CalendarId, href: &str) -> String {
     format!(
-        "Couldn't read the CalDAV resource {href:?} of Calendar {}: it is fetched on every \
+        "Couldn't read the CalDAV resource {} of Calendar {}: it is fetched on every \
          Incoming Sync until it reads",
+        logged(href),
         calendar_id.0
     )
 }
@@ -478,6 +480,16 @@ mod tests {
              fetched on every Incoming Sync until it reads"
         );
         assert!(!line.contains('\n') && !line.contains('\r'));
+    }
+
+    #[test]
+    fn the_log_line_of_a_caldav_resource_cuts_its_address() {
+        let long = format!("/{}", "x".repeat(LOGGED_LENGTH));
+
+        let line = unreadable_line(CalendarId(7), &long);
+
+        assert!(line.contains(&format!("\"/{}\"", "x".repeat(LOGGED_LENGTH - 1))));
+        assert!(!line.contains(&long));
     }
 
     #[test]

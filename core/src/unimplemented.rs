@@ -81,7 +81,10 @@ pub(crate) enum EntryValue {
     /// its value, which the managed field holds.
     Parameters(Vec<Parameter>),
     /// A component whole, such as an alarm, named as its entry is without
-    /// the format's prefix.
+    /// the format's prefix. The name is held twice, so that the reader and
+    /// the writer pass the component as it is rather than copying its parts;
+    /// the canonical form, which every tree gets as it is made or read,
+    /// keeps the two equal, rather than the type.
     Component(Component),
 }
 
@@ -158,13 +161,15 @@ impl Entry {
     /// Its canonical form. A component's name is its entry's without the
     /// format's prefix, so that the two can't differ.
     fn canonical(self) -> Self {
-        let (prefix, bare) = match self.name.split_once(':') {
-            Some((prefix, bare)) => (Some(prefix), bare.to_ascii_uppercase()),
-            None => (None, self.name.to_ascii_uppercase()),
-        };
-        let name = match prefix {
-            Some(prefix) => format!("{prefix}:{bare}"),
-            None => bare.clone(),
+        let (name, bare) = match self.name.split_once(':') {
+            Some((prefix, bare)) => {
+                let bare = bare.to_ascii_uppercase();
+                (format!("{prefix}:{bare}"), bare)
+            }
+            None => {
+                let bare = self.name.to_ascii_uppercase();
+                (bare.clone(), bare)
+            }
         };
         let value = match self.value {
             EntryValue::Property { parameters, value } => EntryValue::Property {
@@ -174,10 +179,7 @@ impl Entry {
             EntryValue::Parameters(parameters) => {
                 EntryValue::Parameters(canonical_parameters(parameters))
             }
-            EntryValue::Component(component) => EntryValue::Component(Component {
-                name: bare,
-                ..component.canonical()
-            }),
+            EntryValue::Component(component) => EntryValue::Component(component.canonical_as(bare)),
         };
         Self { name, value }
     }
@@ -209,8 +211,14 @@ fn canonical_properties(properties: Vec<Property>) -> Vec<Property> {
 
 impl Component {
     fn canonical(self) -> Self {
+        let name = self.name.to_ascii_uppercase();
+        self.canonical_as(name)
+    }
+
+    /// Its canonical form, named `name`.
+    fn canonical_as(self, name: String) -> Self {
         Self {
-            name: self.name.to_ascii_uppercase(),
+            name,
             properties: canonical_properties(self.properties),
             components: sorted(self.components.into_iter().map(Self::canonical)),
         }
