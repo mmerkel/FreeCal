@@ -171,7 +171,7 @@ fn edit_opened(
             fields,
             slot: None,
         };
-        return alone(journal_transaction, zone, loaded, &changing, &rid, change);
+        return alone(journal_transaction, zone, loaded, &changing, None, change);
     };
     let slot = rule::occurrence_at(fields, rid.as_str())?;
     let changing = match exception {
@@ -182,11 +182,18 @@ fn edit_opened(
         },
         None => {
             let when = slot.clone().ok_or(CoreError::OccurrenceNotFound)?;
-            Changing::occurrence(fields, rid.clone(), when, slot)?
+            Changing::occurrence(fields, &rid, when, slot)
         }
     };
     match scope {
-        Scope::This => alone(journal_transaction, zone, loaded, &changing, &rid, change),
+        Scope::This => alone(
+            journal_transaction,
+            zone,
+            loaded,
+            &changing,
+            Some(&rid),
+            change,
+        ),
         Scope::ThisAndFollowing => following(
             journal_transaction,
             zone,
@@ -230,10 +237,7 @@ pub(crate) fn edit_event(
         );
     }
     let fields = opened.fields();
-    // A Recurring Event's start is its first Occurrence's, in the Normal
-    // Form.
-    let start = NormalForm::computed(fields.when.start.clone());
-    let changing = match opened.loaded.recurring() {
+    let (changing, start) = match opened.loaded.recurring() {
         // An Event that doesn't repeat is changed as its start's Occurrence
         // alone would be.
         None => {
@@ -247,11 +251,17 @@ pub(crate) fn edit_event(
                 zone,
                 &opened.loaded,
                 &changing,
-                &start,
+                None,
                 change,
             );
         }
-        Some(_) => Changing::occurrence(fields, start.clone(), fields.when.clone(), None)?,
+        Some(_) => {
+            // A Recurring Event's start is its first Occurrence's, in the
+            // Normal Form.
+            let start = NormalForm::of(rule::first_original(&fields.when)?);
+            let changing = Changing::occurrence(fields, &start, fields.when.clone(), None);
+            (changing, start)
+        }
     };
     all(
         journal_transaction,
@@ -280,11 +290,11 @@ impl Changing {
     /// as the fields an Exception for it would start with.
     fn occurrence(
         recurring: &EventFields,
-        rid: NormalForm,
+        rid: &NormalForm,
         when: StoredWhen,
         slot: Option<StoredWhen>,
-    ) -> Result<Self> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             stored: None,
             fields: EventFields {
                 when,
@@ -292,11 +302,11 @@ impl Changing {
                 exdates: String::new(),
                 // FreeCal writes the recurrence IDs it makes in the normal
                 // form (ADR 0012).
-                recurrence_id: Some(rid.to_recurrence_id()?),
+                recurrence_id: Some(rid.to_recurrence_id()),
                 ..recurring.clone()
             },
             slot,
-        })
+        }
     }
 }
 
@@ -428,7 +438,7 @@ impl Loaded {
             if !carried(rid.as_str()) {
                 continue;
             }
-            let moved = rule::moved_id(rid.as_str(), first, &now.when).map(NormalForm::computed);
+            let moved = rule::moved_original(rid.as_str(), first, &now.when).map(NormalForm::of);
             // The Exception's new place, none when it is gone, and `Some(None)`
             // when it can't be told.
             let slot = match (&now.rule, &moved) {
@@ -474,7 +484,7 @@ impl Loaded {
                 .filter(|obtained| obtained.normal_form(recurring.as_ref()) == moved);
             exception.recurrence_id = Some(match as_obtained {
                 Some(as_obtained) => as_obtained,
-                None => moved.to_recurrence_id()?,
+                None => moved.to_recurrence_id(),
             });
             let written = self.write_exception(journal_transaction, Some(*id), new, exception)?;
             if Some(*id) == changing {
@@ -528,7 +538,7 @@ fn all(
             fields: fields.clone(),
         },
     )?;
-    let moved = rule::moved_id(rid.as_str(), was, &fields.when).map(NormalForm::computed);
+    let moved = rule::moved_original(rid.as_str(), was, &fields.when).map(NormalForm::of);
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
         journal_transaction,
@@ -603,7 +613,7 @@ fn following(
             fields: fields.clone(),
         },
     )?;
-    let moved = rule::moved_id(rid.as_str(), slot, &fields.when).map(NormalForm::computed);
+    let moved = rule::moved_original(rid.as_str(), slot, &fields.when).map(NormalForm::of);
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
         journal_transaction,
@@ -769,18 +779,20 @@ impl Changes {
 /// which becomes a Recurring Event when the user gives it a repeat rule, or
 /// an Occurrence of the Recurring Event if there is one, which becomes an
 /// Exception, or an Event of its own when it moves to another Calendar, as
-/// an Exception lives in its Recurring Event's Calendar.
+/// an Exception lives in its Recurring Event's Calendar. `rid` is the
+/// Occurrence's, in the Normal Form, none for an Event that doesn't repeat
+/// or an Exception whose Recurring Event is gone.
 fn alone(
     journal_transaction: &mut JournalTransaction,
     zone: Tz,
     loaded: &Loaded,
     changing: &Changing,
-    rid: &NormalForm,
+    rid: Option<&NormalForm>,
     change: Edit,
 ) -> Result<Edited> {
     let calendar_id = loaded.calendar_id;
-    let recurring = loaded.recurring();
-    let repeat = recurring.and_then(|(_, fields)| rule::repeat_of(fields).0);
+    let recurring = loaded.recurring().zip(rid);
+    let repeat = recurring.and_then(|((_, fields), _)| rule::repeat_of(fields).0);
     let changes = Changes::of(change, changing, calendar_id, repeat, zone, false)?;
     let mut fields = changes.applied(&changing.fields);
     match changes.repeat {
@@ -792,7 +804,7 @@ fn alone(
         Some(_) => return Err(CoreError::InvalidRepeat),
     }
     match (recurring, changes.calendar_id) {
-        (Some(_), Some(target)) => {
+        (Some((_, rid)), Some(target)) => {
             loaded.cancel(journal_transaction, rid)?;
             let event = StoredEvent {
                 calendar_id: target,
@@ -804,7 +816,7 @@ fn alone(
             let id = journal_transaction.create(&new_uid(), &event)?;
             Ok(edited(id, event, None))
         }
-        (Some((id, recurring)), None) if changes.is_empty() && changing.stored.is_none() => {
+        (Some(((id, recurring), rid)), None) if changes.is_empty() && changing.stored.is_none() => {
             Ok(edited(
                 *id,
                 StoredEvent {
@@ -829,8 +841,9 @@ fn alone(
             };
             // One without its Recurring Event, or changing none of its
             // Occurrences, is an Event of its own.
-            let recurrence_id =
-                (recurring.is_some() && changing.slot.is_some()).then(|| rid.clone().into_string());
+            let recurrence_id = recurring
+                .filter(|_| changing.slot.is_some())
+                .map(|(_, rid)| rid.clone().into_string());
             Ok(edited(id, event, recurrence_id))
         }
     }

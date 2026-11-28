@@ -14,7 +14,6 @@ use super::rule::start_of_id;
 use super::when::{instant, wall_text};
 use crate::ical::read::Time;
 use crate::import::ImportedWhen;
-use crate::{CoreError, Result};
 
 /// A recurrence ID as obtained: from a file or a server, from FreeCal in the
 /// Normal Form for the Exceptions it makes, or read back from a stored field
@@ -68,7 +67,7 @@ impl RecurrenceId {
     pub fn normal_form(&self, recurring: Option<&ImportedWhen>) -> NormalForm {
         match recurring {
             Some(recurring) => in_normal_form(&self.original, recurring),
-            None => NormalForm(recurrence_id_text(&self.original)),
+            None => NormalForm::of(self.original.clone()),
         }
     }
 }
@@ -89,30 +88,57 @@ pub(super) fn recurrence_id_text(original: &Time) -> String {
 /// Recurring Event, so two compare by Occurrence when they were computed
 /// against the same one. FreeCal writes the recurrence IDs of the
 /// Exceptions it makes in it, and the window gets an Occurrence's as its ID.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct NormalForm(String);
+/// Two are equal, and ordered, by their text alone; the original start it
+/// keeps is the one the text names.
+#[derive(Debug, Clone)]
+pub(crate) struct NormalForm {
+    text: String,
+    original: Time,
+}
 
 impl NormalForm {
-    /// `text` that the Event module computed in the Normal Form, such as a
-    /// start the repeat rule gives.
-    pub(super) fn computed(text: String) -> Self {
-        Self(text)
+    /// The Normal Form naming `original`, an original start that the Event
+    /// module computed in the Normal Form, such as one the repeat rule
+    /// gives.
+    pub(super) fn of(original: Time) -> Self {
+        Self {
+            text: recurrence_id_text(&original),
+            original,
+        }
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.text
     }
 
     /// The text, as the window gets it.
     pub fn into_string(self) -> String {
-        self.0
+        self.text
     }
 
-    /// The recurrence ID to store for it, as FreeCal writes those it makes;
-    /// an error when it was computed from a stored time that doesn't read.
-    pub fn to_recurrence_id(&self) -> Result<RecurrenceId> {
-        RecurrenceId::read(self.0.as_str())
-            .ok_or_else(|| CoreError::UnreadableEventTime(self.0.clone()))
+    /// The recurrence ID to store for it, as FreeCal writes those it makes.
+    pub fn to_recurrence_id(&self) -> RecurrenceId {
+        RecurrenceId::of_original(self.original.clone())
+    }
+}
+
+impl PartialEq for NormalForm {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for NormalForm {}
+
+impl PartialOrd for NormalForm {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for NormalForm {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.text.cmp(&other.text)
     }
 }
 
@@ -121,18 +147,21 @@ impl NormalForm {
 /// the Event Time Zone; a date for a timed Event means the Occurrence on
 /// that date.
 pub(crate) fn in_normal_form(original: &Time, recurring: &ImportedWhen) -> NormalForm {
-    NormalForm(match (*recurring, original) {
-        (ImportedWhen::AllDay { .. }, Time::Date(date)) => date.to_string(),
-        (ImportedWhen::AllDay { .. }, Time::Wall(wall, _)) => wall.date().to_string(),
+    NormalForm::of(match (*recurring, original) {
+        (ImportedWhen::AllDay { .. }, Time::Date(date)) => Time::Date(*date),
+        (ImportedWhen::AllDay { .. }, Time::Wall(wall, _)) => Time::Date(wall.date()),
         (ImportedWhen::Timed { start, .. }, Time::Date(date)) => {
-            wall_text(date.and_time(start.time()))
+            Time::Wall(date.and_time(start.time()), None)
         }
         (ImportedWhen::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)))
             if zone != start_zone =>
         {
-            wall_text(instant(wall, zone).with_timezone(&start_zone).naive_local())
+            Time::Wall(
+                instant(wall, zone).with_timezone(&start_zone).naive_local(),
+                None,
+            )
         }
-        (ImportedWhen::Timed { .. }, Time::Wall(wall, _)) => wall_text(*wall),
+        (ImportedWhen::Timed { .. }, Time::Wall(wall, _)) => Time::Wall(*wall, None),
     })
 }
 

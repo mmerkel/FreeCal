@@ -467,11 +467,23 @@ pub(super) fn moved_id(id: &str, from: &StoredWhen, to: &StoredWhen) -> Option<S
 /// [`moved_id`] moves it; none when `id` isn't one.
 pub(super) fn moved_original(id: &str, from: &StoredWhen, to: &StoredWhen) -> Option<Time> {
     let start = start_of_id(id)? + (first_start(to).ok()? - first_start(from).ok()?);
-    Some(if to.all_day {
+    Some(original_at(start, to.all_day))
+}
+
+/// The original start of the first Occurrence of an Event at `when`, in
+/// the Normal Form.
+pub(super) fn first_original(when: &StoredWhen) -> Result<Time> {
+    Ok(original_at(first_start(when)?, when.all_day))
+}
+
+/// The original start in the Normal Form of an Occurrence starting at
+/// `start`: its date when it is all-day.
+fn original_at(start: NaiveDateTime, all_day: bool) -> Time {
+    if all_day {
         Time::Date(start.date())
     } else {
         Time::Wall(start, None)
-    })
+    }
 }
 
 /// Whether the recurrence ID `id` names the same Occurrence as `split` or a
