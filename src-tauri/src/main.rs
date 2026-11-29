@@ -495,7 +495,7 @@ fn import_path(app: &AppHandle, title: String, filter: String) -> CommandResult<
         .file()
         .set_title(title)
         .add_filter(filter, &["ics", "zip"]);
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+    if let Some(window) = main_window(app) {
         dialog = dialog.set_parent(&window);
     }
     let Some(picked) = dialog.blocking_pick_file() else {
@@ -699,7 +699,7 @@ fn close_main_window(app: &AppHandle) {
         // The window is hidden rather than destroyed, so that it opens again
         // at once and as it was, open dialogs included (ADR 0016).
         Closing::ToBackground => {
-            if let Some(window) = app.get_webview_window(MAIN_WINDOW)
+            if let Some(window) = main_window(app)
                 && let Err(error) = window.hide()
             {
                 log::warn!("Couldn't hide the window: {error}");
@@ -752,7 +752,7 @@ fn on_tray_choice(app: &AppHandle, choice: tray::TrayChoice) {
         tray::TrayChoice::Quit => {
             // A window that can't tell is taken as hidden: FreeCal quits at
             // once, as the user asked.
-            let window_shown = app.get_webview_window(MAIN_WINDOW).is_some_and(|window| {
+            let window_shown = main_window(app).is_some_and(|window| {
                 window.is_visible().unwrap_or_else(|error| {
                     log::warn!(
                         "Couldn't tell whether the window is shown, quitting at once: {error}"
@@ -806,8 +806,18 @@ fn show_main_window_later(app: &AppHandle) {
     });
 }
 
+/// The window, which `tauri.conf.json` makes at startup and closing only
+/// hides. None is a bug, logged at `error`; the caller then goes on without.
+fn main_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    let window = app.get_webview_window(MAIN_WINDOW);
+    if window.is_none() {
+        log::error!("The window is missing");
+    }
+    window
+}
+
 fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
-    match app.get_webview_window(MAIN_WINDOW) {
+    match main_window(app) {
         Some(window) if !window.is_visible()? => {
             window.show()?;
             set_window_open(app, true);
@@ -837,9 +847,8 @@ fn set_window_open(app: &AppHandle, open: bool) {
 fn bring_to_front(app: &AppHandle, activation_token: Option<String>) {
     use gtk::prelude::*;
 
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
-        // `tauri.conf.json` makes the window at startup.
-        return log::error!("Couldn't bring the window to the front: there is none");
+    let Some(window) = main_window(app) else {
+        return;
     };
     set_window_open(app, true);
     // GTK only works on the main thread.

@@ -56,3 +56,18 @@ The shell's discards (`grep -nE "\.ok\(\)|unwrap_or|Err\(_\)|find_map|filter|let
 No Log line added holds Event content: they hold error messages, environment variable names and fixed text; the panic's message goes through `logged()`.
 
 Conformance Breaches: none.
+
+2026-11-29: Review of c24ff68..0372058.
+
+- Fixed: asking for the tray wrote a `warn` Log line at every close on a desktop without the tray service (GNOME without an extension), whose answer is "no tray", no failure by ADR 0021. `tray_host_registered` (`desktop_watch.rs`) now asks first whether the service is there, as `tray_appearances` does; only a desktop that can't be asked is logged.
+- Fixed: a missing window was an `error` Log line in `bring_to_front` and passed over silently in four other places (closing to the background, the tray's Quit, `show_main_window`, the import dialog's parent), which the ticket's grep didn't find. One function, `main_window` (`main.rs`), now gives the window and logs a missing one at `error`; every place goes through it.
+- Fixed: the tray icon was made without an image when FreeCal has no window icon, an icon that shows nothing (`tray::show`, `tray.rs`, outside the ticket's grep). It now fails, which `show_tray_icon` logs as for any other tray failure.
+- Fixed: a line of the module comment of `desktop_watch.rs` was left unwrapped.
+- Declined: logging a close's failures (the settings unreadable, the Unsent Changes uncountable, the desktop not answering about a tray) once rather than at every close, per ADR 0021's "Once per finding". A close is an action of the user, not a scheduled try, so its lines can't fill the Log; ticket 228 settles the repeating tries. Strongest con: a user who closes and reopens often while the cause lasts writes a line each time.
+- Declined: a guard against a panic while the Log's writer is held on the same thread, where the hook's write would wait or abort. The writer holds its lock only to write a line, which doesn't panic, and a panic inside the hook aborts rather than recurses. Strongest con: if it ever happens, FreeCal hangs instead of quitting.
+- Declined: logging the portal's error in `portal_outcome` (`autostart.rs`) besides failing as `StartAtLoginFailed`. The window shows the failure, and ADR 0021 takes a `map_err(|_| …)` that reports as no silence; logging it too would report it twice. Strongest con: the cause isn't kept for a bug report.
+- Declined: logging a panic from before the Log plugin starts. The plugin starts with the Builder; nothing earlier can write the Log. Strongest con: a panic while starting reaches stderr only, and the user sees FreeCal not start.
+- Declined: tests for the non-UTF-8 secret and the non-path pick. Both need a Secret Service or a file portal, which the tests don't have; the changes are a `map_err` each. Strongest con: they can regress unseen.
+- New terms, for review: **Panic line** (`panic_line`, `core/src/logged.rs`), the Log line of a panic: where it happened and its message through `logged()`; **Discard** (this ticket), code that drops a failure, as `.ok()` or `unwrap_or`; **Activation token** (`activation_token`, `handoff.rs`), the desktop's token that lets a second launch bring the window to the front on Wayland; **Second launch** (Log text in `main.rs`, `handoff.rs`), starting FreeCal while it runs, handed to the running one.
+
+Conformance Breaches: none.

@@ -5,8 +5,8 @@
 //! ending, from the Inhibit portal's session monitor for a logout and from
 //! logind for a shutdown. Each watch runs on a thread of its own for as
 //! long as FreeCal runs. Without a portal or logind, the watch writes a Log
-//! line and reports nothing: the network is then taken as available, and Offline is decided by each
-//! Account's requests. It also tells whether the desktop has a system tray,
+//! line and reports nothing: the network is then taken as available, and
+//! Offline is decided by each Account's requests. It also tells whether the desktop has a system tray,
 //! which decides what closing the window does (US-103, US-104), and when
 //! one comes up, so that FreeCal's icon can go in it.
 
@@ -98,7 +98,7 @@ const TRAY_CHECK_TIMEOUT: Duration = Duration::from_secs(1);
 /// with a host registered (spec: "Tray detection"). Asked at every window
 /// close, so that a tray turned on while FreeCal runs counts at the next
 /// one (US-105). When the desktop can't be asked, there is none, and that
-/// is logged.
+/// is logged; a desktop without the tray service has none either.
 pub fn tray_present() -> bool {
     zbus::blocking::connection::Builder::session()
         .and_then(|builder| builder.method_timeout(TRAY_CHECK_TIMEOUT).build())
@@ -109,7 +109,13 @@ pub fn tray_present() -> bool {
         })
 }
 
+/// A desktop without the tray service, as GNOME without an extension, has
+/// no tray: an answer, not a failure (ADR 0021).
 fn tray_host_registered(connection: &Connection) -> zbus::Result<bool> {
+    let bus = zbus::blocking::fdo::DBusProxy::new(connection)?;
+    if !bus.name_has_owner(TRAY_SERVICE.try_into()?)? {
+        return Ok(false);
+    }
     StatusNotifierWatcherProxyBlocking::builder(connection)
         // One reading, so no cache that would follow the changes.
         .cache_properties(zbus::proxy::CacheProperties::No)

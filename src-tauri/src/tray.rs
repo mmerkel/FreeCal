@@ -36,7 +36,7 @@ pub fn show(app: &AppHandle, on_choice: fn(&AppHandle, TrayChoice)) -> tauri::Re
             &MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?,
         ],
     )?;
-    let mut tray = TrayIconBuilder::with_id(TRAY)
+    let tray = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .tooltip("FreeCal")
         .on_menu_event(move |app, event| {
@@ -57,10 +57,11 @@ pub fn show(app: &AppHandle, on_choice: fn(&AppHandle, TrayChoice)) -> tauri::Re
                 on_choice(icon.app_handle(), TrayChoice::OpenFreeCal);
             }
         });
-    // FreeCal's own icon until the status icons of ticket 23.
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
+    // FreeCal's own icon until the status icons of ticket 23; the bundle
+    // always has one, and a tray icon without an image would show nothing.
+    let icon = app.default_window_icon().ok_or_else(|| {
+        tauri::Error::InvalidIcon(std::io::Error::other("FreeCal has no window icon"))
+    })?;
+    tray.icon(icon.clone()).build(app)?;
     Ok(())
 }
