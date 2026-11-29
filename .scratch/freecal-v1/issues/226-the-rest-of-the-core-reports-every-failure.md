@@ -50,7 +50,7 @@ Conformance Breaches: none.
 
 Second session, started from commit 15d2867.
 
-Decisions, for review:
+Decisions (approved by the user, 2026-11-29):
 
 - **A server answer the CalDAV client can't read fails the request with `CoreError::NotCalDavServer`**, which a sync shows as a Sync Error and adding an Account as its error, where it was skipped: a `response` without an href, an href FreeCal won't follow (another scheme, a login in it, `https` to `http`), a Calendar member on another server, a fetched object without its `calendar-data` (but one gone since the listing, status 404, which the next Incoming Sync finds), a calendar home FreeCal won't follow, and a `calendar-timezone` FreeCal can't read (it was taken as the Display Time Zone, which moves the Calendar's floating times). A stored href FreeCal won't follow against the Calendar's address fails the same way, as `Client::put` already did. The ticket's rule ("a server's answer that doesn't read is a Sync Error or a returned error"), one rule for every response. Strongest con: one odd response stops the whole Calendar from syncing (or the Account from being added), where skipping it synced the rest; a server with a custom `calendar-timezone` FreeCal can't map can't be synced at all until ticket 230-style remedies exist.
 - **An unknown system time zone is a `warn` Log line once per run of FreeCal** (`SystemClock::time_zone`, `clock.rs`), and FreeCal goes on in UTC (case 3: nothing in the core can act on it, the user sees the times in UTC). Strongest con: the user who wonders why the times are in UTC learns it only from the Log; a toast would need the window (227).
