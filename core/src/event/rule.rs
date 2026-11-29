@@ -18,13 +18,10 @@
 use std::str::FromStr;
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone};
-use chrono_tz::Tz;
 use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
-use super::when::{
-    EventFields, StoredRange, StoredWhen, WALL_TIME, date_seconds, instant, wall_text,
-};
+use super::when::{EventFields, StoredRange, StoredWhen, WALL_TIME, date_seconds, instant};
 use super::{ExcludedDates, NormalForm};
 use crate::ical::read::Time;
 use crate::{CoreError, Result};
@@ -106,7 +103,7 @@ pub(super) fn repeat_of(fields: &EventFields) -> Result<(Option<Repeat>, bool)> 
     let Some(frequency) = Frequency::of(rule.rrule.get_freq()) else {
         return Ok((None, true));
     };
-    let end = match (rule.rrule.get_count(), rule.until_wall(&fields.when)?) {
+    let end = match (rule.rrule.get_count(), rule.until_wall(&fields.when)) {
         (Some(count), _) => RepeatEnd::Count { count },
         (None, Some(until)) => RepeatEnd::Until { date: until.date() },
         (None, None) => RepeatEnd::Never,
@@ -125,7 +122,7 @@ pub(super) fn repeat_of(fields: &EventFields) -> Result<(Option<Repeat>, bool)> 
 /// weekly stays on Sunday and Tuesday. Rules keep their own `WKST`; new
 /// rules get RFC 5545's default, Monday.
 pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, when: &StoredWhen) -> Result<String> {
-    let start = first_start(when)?;
+    let start = when.first_start();
     let valid = repeat.interval >= 1
         && match repeat.end {
             RepeatEnd::Never => true,
@@ -153,15 +150,7 @@ pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, when: &StoredWhen) -
     if let RepeatEnd::Until { date } = repeat.end {
         // RFC 5545: a date for an all-day Event, otherwise the UTC instant,
         // here the end of that day in the Event Time Zone.
-        let until = if when.all_day {
-            date.format("%Y%m%d").to_string()
-        } else {
-            let zone = start_zone(when)?;
-            instant(end_of_day(date), zone)
-                .format("%Y%m%dT%H%M%SZ")
-                .to_string()
-        };
-        text.push_str(&format!(";UNTIL={until}"));
+        text.push_str(&format!(";UNTIL={}", until_value(end_of_day(date), when)));
     }
     Ok(text)
 }
@@ -175,8 +164,8 @@ pub(crate) fn imported(text: &str, when: &StoredWhen) -> Option<String> {
     let mut stored = rule.without(&[]);
     // No failure: each `None` is the answer "FreeCal can't expand it", and
     // the reader keeps the rule in the Unimplemented Fields.
-    if let Some(until) = rule.until_wall(when).ok()? {
-        stored.push_str(&format!(";UNTIL={}", until_value(until, when).ok()?));
+    if let Some(until) = rule.until_wall(when) {
+        stored.push_str(&format!(";UNTIL={}", until_value(until, when)));
     }
     OccurrenceStarts::new(Rule::parse(&stored)?, when).ok()?;
     Some(stored)
@@ -185,14 +174,13 @@ pub(crate) fn imported(text: &str, when: &StoredWhen) -> Option<String> {
 /// The `UNTIL` value for the last start `until`, a wall time in the start's
 /// zone of the Event at `when`, in the form RFC 5545 asks for it: a date for
 /// an all-day Event, otherwise the UTC instant.
-fn until_value(until: NaiveDateTime, when: &StoredWhen) -> Result<String> {
-    Ok(if when.all_day {
-        until.format("%Y%m%d").to_string()
-    } else {
-        instant(until, start_zone(when)?)
+fn until_value(until: NaiveDateTime, when: &StoredWhen) -> String {
+    match *when {
+        StoredWhen::AllDay { .. } => until.format("%Y%m%d").to_string(),
+        StoredWhen::Timed { start_zone, .. } => instant(until, start_zone)
             .format("%Y%m%dT%H%M%SZ")
-            .to_string()
-    })
+            .to_string(),
+    }
 }
 
 /// The last second of `date`: the last start an `UNTIL` date allows.
@@ -234,7 +222,7 @@ pub(crate) fn cancelled_starts(fields: &EventFields) -> Vec<NaiveDateTime> {
 /// its first Occurrence and the end of its last, `i64::MAX` when it never
 /// ends.
 pub(crate) fn span(fields: &EventFields) -> Result<(i64, i64)> {
-    let first = fields.when.instants()?;
+    let first = fields.when.instants();
     let Some(starts) = OccurrenceStarts::of(fields)? else {
         return Ok(first);
     };
@@ -246,7 +234,7 @@ pub(crate) fn span(fields: &EventFields) -> Result<(i64, i64)> {
         if index >= MAX_COUNTED {
             return Ok((first.0, i64::MAX));
         }
-        end = end.max(occurrence(&fields.when, start)?.instants()?.1);
+        end = end.max(occurrence(&fields.when, start).instants().1);
     }
     Ok((first.0, end))
 }
@@ -290,9 +278,9 @@ pub(super) fn occurrences_in(
         if skipped.contains(&start) {
             continue;
         }
-        let when = occurrence(&fields.when, start)?;
-        if range.overlaps(when.all_day, when.instants()?) {
-            found.push((when.start.clone(), when));
+        let when = occurrence(&fields.when, start);
+        if range.overlaps(when.is_all_day(), when.instants()) {
+            found.push((when.start_text(), when));
         }
     }
     Ok(Some(found))
@@ -310,7 +298,7 @@ pub(super) fn occurrence_at(fields: &EventFields, id: &str) -> Result<Option<Sto
     }
     for start in starts.into_iter().take(MAX_COUNTED) {
         if start == wanted {
-            return occurrence(&fields.when, start).map(Some);
+            return Ok(Some(occurrence(&fields.when, start)));
         }
         if start > wanted {
             break;
@@ -331,12 +319,12 @@ pub(super) fn rule_moved(
     end_date: EndDate,
 ) -> Result<String> {
     let rule = Rule::read(text)?;
-    let (from_start, to_start) = (first_start(from)?, first_start(to)?);
-    if to_start == from_start && from.all_day == to.all_day {
+    let (from_start, to_start) = (from.first_start(), to.first_start());
+    if to_start == from_start && from.is_all_day() == to.is_all_day() {
         return Ok(text.to_owned());
     }
     let days = (to_start.date() - from_start.date()).num_days();
-    let until = rule.until_wall(from)?.map(|until| {
+    let until = rule.until_wall(from).map(|until| {
         let moved = match end_date {
             EndDate::MovesWithStart if until == end_of_day(until.date()) => {
                 until + TimeDelta::days(days)
@@ -346,7 +334,6 @@ pub(super) fn rule_moved(
         };
         until_value(moved, to)
     });
-    let until = until.transpose()?;
     let mut parts = Vec::new();
     for (key, value) in &rule.parts {
         let value = match key.as_str() {
@@ -419,32 +406,18 @@ pub(super) fn gives_none(fields: &EventFields) -> Result<bool> {
 /// its start and its end moved by as much as theirs, in wall time. A change
 /// between all-day and timed puts `to` on `when`'s date instead.
 pub(super) fn shifted(when: &StoredWhen, from: &StoredWhen, to: &StoredWhen) -> Result<StoredWhen> {
-    if when.all_day != from.all_day || from.all_day != to.all_day {
-        let days = first_start(when)?.date() - first_start(from)?.date();
-        return occurrence(to, first_start(to)? + days);
+    let all_day = when.is_all_day();
+    if all_day != from.is_all_day() || from.is_all_day() != to.is_all_day() {
+        let days = when.first_start().date() - from.first_start().date();
+        return Ok(occurrence(to, to.first_start() + days));
     }
-    let start = first_start(when)? + (first_start(to)? - first_start(from)?);
-    let end = last_end(when)? + (last_end(to)? - last_end(from)?);
-    let valid = if when.all_day {
-        end > start
-    } else {
-        end >= start
-    };
+    let start = when.first_start() + (to.first_start() - from.first_start());
+    let end = when.last_end() + (to.last_end() - from.last_end());
+    let valid = if all_day { end > start } else { end >= start };
     if !valid {
         return Err(CoreError::EndBeforeStart);
     }
-    let text = |time: NaiveDateTime| {
-        if when.all_day {
-            time.date().to_string()
-        } else {
-            wall_text(time)
-        }
-    };
-    Ok(StoredWhen {
-        start: text(start),
-        end: text(end),
-        ..when.clone()
-    })
+    Ok(when.with_walls(start, end))
 }
 
 /// `when` changed as [`shifted`] changes it, but where that would end it
@@ -455,10 +428,10 @@ pub(super) fn shifted_or_moved(
     to: &StoredWhen,
 ) -> Result<StoredWhen> {
     match shifted(when, from, to) {
-        Err(CoreError::EndBeforeStart) => occurrence(
+        Err(CoreError::EndBeforeStart) => Ok(occurrence(
             when,
-            first_start(when)? + (first_start(to)? - first_start(from)?),
-        ),
+            when.first_start() + (to.first_start() - from.first_start()),
+        )),
         shifted => shifted,
     }
 }
@@ -466,12 +439,9 @@ pub(super) fn shifted_or_moved(
 /// The original start the recurrence ID `id` of a Recurring Event names,
 /// moved by as much as its first Occurrence moved from `from` to `to`;
 /// none when `id` isn't one.
-pub(super) fn moved_original(id: &str, from: &StoredWhen, to: &StoredWhen) -> Result<Option<Time>> {
-    let Some(start) = start_of_id(id) else {
-        return Ok(None);
-    };
-    let start = start + (first_start(to)? - first_start(from)?);
-    Ok(Some(original_at(start, to.all_day)))
+pub(super) fn moved_original(id: &str, from: &StoredWhen, to: &StoredWhen) -> Option<Time> {
+    let start = start_of_id(id)? + (to.first_start() - from.first_start());
+    Some(original_at(start, to.is_all_day()))
 }
 
 /// A Recurring Event's excluded dates `dates`, moved by as much as its
@@ -480,16 +450,16 @@ pub(super) fn moved_dates(
     dates: &ExcludedDates,
     from: &StoredWhen,
     to: &StoredWhen,
-) -> Result<ExcludedDates> {
-    let by = first_start(to)? - first_start(from)?;
-    let moved = |start| NormalForm::of(original_at(start + by, to.all_day));
-    Ok(dates.starts().map(moved).collect())
+) -> ExcludedDates {
+    let by = to.first_start() - from.first_start();
+    let moved = |start| NormalForm::of(original_at(start + by, to.is_all_day()));
+    dates.starts().map(moved).collect()
 }
 
 /// The original start of the first Occurrence of an Event at `when`, in
 /// the Normal Form.
-pub(super) fn first_original(when: &StoredWhen) -> Result<Time> {
-    Ok(original_at(first_start(when)?, when.all_day))
+pub(super) fn first_original(when: &StoredWhen) -> Time {
+    original_at(when.first_start(), when.is_all_day())
 }
 
 /// The original start in the Normal Form of an Occurrence starting at
@@ -547,7 +517,7 @@ pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<String
     else {
         return Ok(None);
     };
-    let until = until_value(last, &fields.when)?;
+    let until = until_value(last, &fields.when);
     Ok(Some(format!("{without_count};UNTIL={until}")))
 }
 
@@ -564,77 +534,23 @@ pub(super) fn start_of_id(id: &str) -> Option<NaiveDateTime> {
 /// the Event in wall time, so that a meeting from 9:00 to 10:00 keeps those
 /// times when the clocks change; one that ends in another zone, such as a
 /// flight, keeps its exact length.
-fn occurrence(when: &StoredWhen, start: NaiveDateTime) -> Result<StoredWhen> {
-    let first = first_start(when)?;
-    if when.all_day {
-        let length = when
-            .end
-            .parse::<NaiveDate>()
-            .map_err(|_| unreadable(when))?
-            - first.date();
-        return Ok(StoredWhen {
-            start: start.date().to_string(),
-            end: (start.date() + length).to_string(),
-            ..when.clone()
-        });
-    }
-    let end = NaiveDateTime::parse_from_str(&when.end, WALL_TIME).map_err(|_| unreadable(when))?;
-    let end = if when.start_zone == when.end_zone {
-        start + (end - first)
-    } else {
-        let zone = start_zone(when)?;
-        let end_zone: Tz = when
-            .end_zone
-            .as_deref()
-            .and_then(|name| name.parse().ok())
-            .ok_or_else(|| unreadable(when))?;
-        let length = instant(end, end_zone) - instant(first, zone);
-        (instant(start, zone) + length)
-            .with_timezone(&end_zone)
-            .naive_local()
+fn occurrence(when: &StoredWhen, start: NaiveDateTime) -> StoredWhen {
+    let first = when.first_start();
+    let end = match *when {
+        StoredWhen::Timed {
+            start_zone,
+            end,
+            end_zone,
+            ..
+        } if start_zone != end_zone => {
+            let length = instant(end, end_zone) - instant(first, start_zone);
+            (instant(start, start_zone) + length)
+                .with_timezone(&end_zone)
+                .naive_local()
+        }
+        _ => start + (when.last_end() - first),
     };
-    Ok(StoredWhen {
-        start: wall_text(start),
-        end: wall_text(end),
-        ..when.clone()
-    })
-}
-
-/// The start of an Event's first Occurrence, midnight for an all-day one.
-fn first_start(when: &StoredWhen) -> Result<NaiveDateTime> {
-    if when.all_day {
-        let date = when
-            .start
-            .parse::<NaiveDate>()
-            .map_err(|_| unreadable(when))?;
-        Ok(date.and_time(NaiveTime::MIN))
-    } else {
-        NaiveDateTime::parse_from_str(&when.start, WALL_TIME).map_err(|_| unreadable(when))
-    }
-}
-
-/// The end of an Event, midnight for an all-day one.
-fn last_end(when: &StoredWhen) -> Result<NaiveDateTime> {
-    if when.all_day {
-        let date = when
-            .end
-            .parse::<NaiveDate>()
-            .map_err(|_| unreadable(when))?;
-        Ok(date.and_time(NaiveTime::MIN))
-    } else {
-        NaiveDateTime::parse_from_str(&when.end, WALL_TIME).map_err(|_| unreadable(when))
-    }
-}
-
-fn start_zone(when: &StoredWhen) -> Result<Tz> {
-    when.start_zone
-        .as_deref()
-        .and_then(|name| name.parse().ok())
-        .ok_or_else(|| unreadable(when))
-}
-
-fn unreadable(when: &StoredWhen) -> CoreError {
-    CoreError::UnreadableEventTime(format!("{} – {}", when.start, when.end))
+    when.with_walls(start, end)
 }
 
 /// An Event's stored rule; none when it has none.
@@ -664,8 +580,8 @@ impl OccurrenceStarts {
     /// [`written`]) but a rule made by an edit can be.
     fn new(rule: Rule, when: &StoredWhen) -> Result<Self> {
         let ends = rule.rrule.get_count().is_some() || rule.until.is_some();
-        let start = first_start(when)?;
-        let until = rule.until_wall(when)?;
+        let start = when.first_start();
+        let until = rule.until_wall(when);
         let mut rrule = rule.rrule;
         if let Some(until) = until {
             rrule = rrule.until(dressed(until));
@@ -750,19 +666,15 @@ impl Rule {
 
     /// The last start `UNTIL` allows, as a wall time in the start's zone of
     /// the Event at `when`; a date allows its whole day.
-    fn until_wall(&self, when: &StoredWhen) -> Result<Option<NaiveDateTime>> {
-        let Some(until) = self.until.as_ref() else {
-            return Ok(None);
-        };
-        Ok(Some(match until {
-            Until::Utc(utc) if when.all_day => *utc,
-            Until::Utc(utc) => {
-                let zone = start_zone(when)?;
-                zone.from_utc_datetime(utc).naive_local()
+    fn until_wall(&self, when: &StoredWhen) -> Option<NaiveDateTime> {
+        Some(match (self.until.as_ref()?, when) {
+            (Until::Utc(utc), StoredWhen::AllDay { .. }) => *utc,
+            (Until::Utc(utc), StoredWhen::Timed { start_zone, .. }) => {
+                start_zone.from_utc_datetime(utc).naive_local()
             }
-            Until::Date(date) => end_of_day(*date),
-            Until::Floating(wall) => *wall,
-        }))
+            (Until::Date(date), _) => end_of_day(*date),
+            (Until::Floating(wall), _) => *wall,
+        })
     }
 }
 

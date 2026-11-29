@@ -61,7 +61,7 @@ fn compared(events: &[(EventFields, UnimplementedFields)], uid: &str) -> Vec<Com
     let recurring = events
         .iter()
         .find(|(fields, _)| fields.recurrence_id.is_none())
-        .map(|(fields, _)| fields.when.to_imported().unwrap());
+        .map(|(fields, _)| fields.when.to_imported());
     let mut compared: Vec<Compared> = events
         .iter()
         .map(|(fields, tree)| {
@@ -70,7 +70,7 @@ fn compared(events: &[(EventFields, UnimplementedFields)], uid: &str) -> Vec<Com
                 id.map(|id| id.normal_form(None).into_string())
                     .unwrap_or_default(),
                 uid.to_owned(),
-                fields.when.clone(),
+                fields.when,
                 [
                     fields.title.clone(),
                     fields.location.clone(),
@@ -174,13 +174,11 @@ fn component(name: &str, properties: Vec<Property>, components: Vec<Component>) 
 fn fields() -> EventFields {
     EventFields {
         title: "Yoga".to_owned(),
-        when: StoredWhen {
-            all_day: false,
-            start: "2026-10-12T09:00:00".to_owned(),
-            end: "2026-10-12T10:00:00".to_owned(),
-            start_zone: Some("Europe/Berlin".to_owned()),
-            end_zone: Some("Europe/Berlin".to_owned()),
-        },
+        when: StoredWhen::timed_in(
+            "2026-10-12T09:00:00",
+            "2026-10-12T10:00:00",
+            "Europe/Berlin",
+        ),
         location: "Room 1".to_owned(),
         description: "Bring a mat".to_owned(),
         description_html: false,
@@ -467,12 +465,11 @@ fn the_vtimezones_are_those_the_times_need() {
 #[test]
 fn a_flight_gets_the_vtimezone_of_each_end_and_a_utc_time_none() {
     let flight = EventFields {
-        when: StoredWhen {
-            all_day: false,
-            start: "2026-10-15T10:00:00".to_owned(),
-            end: "2026-10-15T13:00:00".to_owned(),
-            start_zone: Some("Europe/Berlin".to_owned()),
-            end_zone: Some("America/New_York".to_owned()),
+        when: StoredWhen::Timed {
+            start: "2026-10-15T10:00:00".parse().unwrap(),
+            start_zone: Tz::Europe__Berlin,
+            end: "2026-10-15T13:00:00".parse().unwrap(),
+            end_zone: Tz::America__New_York,
         },
         ..fields()
     };
@@ -699,43 +696,6 @@ fn a_rule_freecal_cant_expand_is_an_unreadable_field_and_fails_the_write() {
     }
 }
 
-#[test]
-fn a_rule_under_a_stored_time_that_doesnt_read_reports_the_time_not_the_rule() {
-    // The Local Store names the time's column, and the writer fails on the
-    // time, as it does without a rule.
-    for (when, column) in [
-        (
-            StoredWhen {
-                start: "soon".to_owned(),
-                ..fields().when
-            },
-            "start_at",
-        ),
-        (
-            StoredWhen {
-                start_zone: Some("Mars/Olympus".to_owned()),
-                ..fields().when
-            },
-            "start_zone",
-        ),
-    ] {
-        let fields = EventFields {
-            rule: Some("FREQ=DAILY;UNTIL=20261020T070000Z".to_owned()),
-            when,
-            ..fields()
-        };
-        assert_eq!(fields.unreadable_field(), Some(column));
-        assert!(
-            matches!(
-                crate::event::rule::written(&fields),
-                Err(crate::error::CoreError::UnreadableEventTime(_))
-            ),
-            "{:?}",
-            fields.when
-        );
-    }
-}
-
 /// A text with the calendar-level content `X-WR-CALNAME` and a `VTODO`, and
 /// a `VEVENT` of UID `a` starting on 5 October 2026 at 7:00 UTC for each of
 /// `events`, with those lines after its start.
@@ -939,10 +899,14 @@ fn a_duration_or_the_parameters_of_a_time_in_the_tree_are_set_by_the_writer() {
 /// asks for.
 fn shapes() -> Vec<(&'static str, Vec<EventFields>)> {
     let utc = |fields: EventFields| EventFields {
-        when: StoredWhen {
-            start_zone: Some("UTC".to_owned()),
-            end_zone: Some("UTC".to_owned()),
-            ..fields.when
+        when: match fields.when {
+            StoredWhen::Timed { start, end, .. } => StoredWhen::Timed {
+                start,
+                start_zone: Tz::UTC,
+                end,
+                end_zone: Tz::UTC,
+            },
+            all_day => all_day,
         },
         recurrence_id: fields.recurrence_id.map(|id| {
             let Time::Wall(wall, _) = id.original().clone() else {

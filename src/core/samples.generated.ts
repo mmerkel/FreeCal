@@ -1048,9 +1048,6 @@ export const samples = {
       "code": "occurrenceNotFound"
     },
     {
-      "code": "unreadableEventTime"
-    },
-    {
       "code": "unreadableServerObject"
     },
     {

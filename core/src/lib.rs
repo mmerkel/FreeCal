@@ -981,7 +981,7 @@ impl Core {
                 combined_event_key,
                 calendar_id: occurrence.calendar_id,
                 title: occurrence.title,
-                when: occurrence.when.to_when(zone)?,
+                when: occurrence.when.to_when(zone),
                 recurrence_id: occurrence.recurrence_id,
                 // The Change Journal changes no Event with guests.
                 has_guests: false,

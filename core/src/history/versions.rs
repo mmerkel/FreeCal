@@ -28,6 +28,7 @@ pub(super) fn insert(
     (start_utc, end_utc): (i64, i64),
 ) -> Result<EventId> {
     let fields = &event.fields;
+    let when = fields.when.columns();
     sql.execute(
         "INSERT INTO event_version (journal_event_id, uid, calendar_id, title, all_day, \
          start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
@@ -39,11 +40,11 @@ pub(super) fn insert(
             uid,
             event.calendar_id.0,
             fields.title,
-            fields.when.all_day,
-            fields.when.start,
-            fields.when.end,
-            fields.when.start_zone,
-            fields.when.end_zone,
+            when.all_day,
+            when.start,
+            when.end,
+            when.start_zone,
+            when.end_zone,
             start_utc,
             end_utc,
             fields.location,

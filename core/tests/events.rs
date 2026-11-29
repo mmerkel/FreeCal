@@ -755,6 +755,91 @@ fn an_unreadable_stored_time_stops_freecal() {
     );
 }
 
+/// A stored zone FreeCal doesn't know, and a time or zone not in the form
+/// FreeCal writes, stop FreeCal naming the field: the Local Store holds only
+/// what its reader reads back as the same text (ticket 231; ADR 0021, case 1).
+#[test]
+fn a_stored_time_or_zone_not_as_freecal_writes_it_stops_freecal() {
+    for (column, value) in [
+        ("start_zone", "Mars/Olympus"),
+        ("end_zone", "europe/berlin"),
+        ("start_at", "2026-10-5T09:00:00"),
+        ("end_at", "2026-10-05T10:00"),
+    ] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let created = core
+            .create_event(draft(
+                home.id,
+                "Broken",
+                timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
+            ))
+            .unwrap()
+            .value;
+        harness.arrange_local_store(&format!(
+            "UPDATE event_version SET {column} = '{value}' WHERE {}",
+            harness.event_row(&created.combined_event_key)
+        ));
+
+        assert_malfunction(
+            &panic_message(|| core.event(&created.combined_event_key)),
+            column,
+        );
+    }
+}
+
+/// Every time form FreeCal stores, an all-day Event's dates and a timed
+/// Event's wall times each with its Event Time Zone, is written back as the
+/// same text when an edit keeps it (ticket 231).
+#[test]
+fn a_stored_time_is_written_back_as_the_same_text() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let file = ImportFile::new(
+        "events.ics",
+        ics(&[
+            event(
+                "flight",
+                "DTSTART;TZID=America/New_York:20261005T183000",
+                "DTEND;TZID=Europe/Berlin:20261006T081500",
+            ),
+            event(
+                "holiday",
+                "DTSTART;VALUE=DATE:20261007",
+                "DTEND;VALUE=DATE:20261009",
+            ),
+        ]
+        .concat()),
+    );
+    let preview = core.preview_import(&file, home.id).unwrap();
+    core.run_import(&preview, ExistingEvents::Skip).unwrap();
+    const TIMES: &str = "SELECT start_at || '|' || end_at || '|' || coalesce(start_zone, '') \
+        || '|' || coalesce(end_zone, '') FROM event_version ORDER BY id";
+    let imported: Vec<String> = harness.read_local_store(TIMES);
+
+    for day in ["2026-10-06", "2026-10-07"] {
+        let key = support::on(&core, day).combined_event_key;
+        let shown = core.event(&key).unwrap();
+        let mut renamed = draft(home.id, "Renamed", shown.when);
+        renamed.location = "Elsewhere".to_owned();
+        core.edit_event(&key, renamed).unwrap();
+    }
+
+    assert_eq!(
+        imported,
+        [
+            "2026-10-05T18:30:00|2026-10-06T08:15:00|America/New_York|Europe/Berlin",
+            "2026-10-07|2026-10-09||",
+        ]
+    );
+    assert_eq!(
+        harness.read_local_store::<String>(TIMES),
+        [imported.clone(), imported].concat()
+    );
+}
+
 /// Moving an Event whose stored time doesn't read stops FreeCal and changes
 /// nothing, rather than giving it a new time in the Display Time Zone and
 /// losing its Event Time Zones (ticket 225; ADR 0021, case 1).

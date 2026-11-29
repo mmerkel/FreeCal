@@ -30,11 +30,6 @@ pub enum CoreError {
     InvalidRepeat,
     #[error("the Event has no such Occurrence")]
     OccurrenceNotFound,
-    /// An Event time that doesn't read. The Local Store stops FreeCal on a
-    /// stored one ([`crate::event::EventFields::unreadable_field`]), so only
-    /// a time FreeCal made can be one: a bug.
-    #[error("an Event time FreeCal can't read: {0:?}")]
-    UnreadableEventTime(String),
     /// The stored text of a Server Object, which was readable when it was
     /// mirrored (ADR 0015), can't be read as iCalendar any more.
     #[error("the Local Store has a Server Object FreeCal can't read")]
@@ -135,7 +130,6 @@ impl CoreError {
             CoreError::EndBeforeStart => ErrorCode::EndBeforeStart,
             CoreError::InvalidRepeat => ErrorCode::InvalidRepeat,
             CoreError::OccurrenceNotFound => ErrorCode::OccurrenceNotFound,
-            CoreError::UnreadableEventTime(_) => ErrorCode::UnreadableEventTime,
             CoreError::UnreadableServerObject => ErrorCode::UnreadableServerObject,
             CoreError::EmptyCalendarName => ErrorCode::EmptyCalendarName,
             CoreError::InvalidColour(_) => ErrorCode::InvalidColour,
@@ -202,7 +196,6 @@ pub enum ErrorCode {
     EndBeforeStart,
     InvalidRepeat,
     OccurrenceNotFound,
-    UnreadableEventTime,
     UnreadableServerObject,
     EmptyCalendarName,
     InvalidColour,
@@ -336,7 +329,6 @@ impl ErrorCode {
             ErrorCode::EndBeforeStart,
             ErrorCode::InvalidRepeat,
             ErrorCode::OccurrenceNotFound,
-            ErrorCode::UnreadableEventTime,
             ErrorCode::UnreadableServerObject,
             ErrorCode::EmptyCalendarName,
             ErrorCode::InvalidColour,

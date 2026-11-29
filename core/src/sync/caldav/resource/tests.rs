@@ -202,8 +202,8 @@ fn an_edited_title_changes_only_its_line_and_the_revision() {
 #[test]
 fn edited_times_replace_dtstart_dtend_and_add_the_vtimezone_they_need() {
     let mut rows = rows_of(EXCHANGE);
-    event(&mut rows).fields.when.start = "2026-10-15T16:00:00".to_owned();
-    event(&mut rows).fields.when.end = "2026-10-15T17:00:00".to_owned();
+    let when = &mut event(&mut rows).fields.when;
+    *when = when.moved_to("2026-10-15T16:00:00", "2026-10-15T17:00:00");
 
     let sent = send(rows.clone(), Some(EXCHANGE));
 
@@ -229,8 +229,8 @@ fn edited_times_replace_dtstart_dtend_and_add_the_vtimezone_they_need() {
 #[test]
 fn a_utc_time_is_written_in_utc_without_a_vtimezone() {
     let mut rows = rows_of(GOOGLE);
-    event(&mut rows).fields.when.start = "2026-10-13T15:00:00".to_owned();
-    event(&mut rows).fields.when.end = "2026-10-13T16:00:00".to_owned();
+    let when = &mut event(&mut rows).fields.when;
+    *when = when.moved_to("2026-10-13T15:00:00", "2026-10-13T16:00:00");
 
     let sent = send(rows.clone(), Some(GOOGLE));
 
@@ -250,7 +250,8 @@ fn a_duration_gives_way_to_an_end_and_new_groups_come_before_alarms() {
         )
         .replace("SUMMARY:Lunch\r\n", "");
     let mut rows = rows_of(&server);
-    event(&mut rows).fields.when.end = "2026-10-14T12:30:00".to_owned();
+    let when = &mut event(&mut rows).fields.when;
+    *when = when.with_walls(when.first_start(), "2026-10-14T12:30:00".parse().unwrap());
     event(&mut rows).fields.title = "Lunch".to_owned();
 
     let sent = send(rows.clone(), Some(&server));
@@ -303,8 +304,8 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
 fn an_exception_whose_recurring_event_moved_keeps_its_vevent() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows);
-    recurring.fields.when.start = "2026-10-12T10:00:00".to_owned();
-    recurring.fields.when.end = "2026-10-12T10:30:00".to_owned();
+    recurring.fields.when =
+        (recurring.fields.when).moved_to("2026-10-12T10:00:00", "2026-10-12T10:30:00");
     recurring.fields.exdates = ExcludedDates::read("2026-10-14T10:00:00").unwrap();
     let exception = rows
         .iter_mut()
@@ -335,11 +336,9 @@ fn an_exception_the_event_rows_add_gets_a_vevent_after_the_last() {
     fields.rule = None;
     fields.exdates = ExcludedDates::default();
     fields.recurrence_id = Some(RecurrenceId::read("2026-10-21T09:00:00").unwrap());
-    fields.when = StoredWhen {
-        start: "2026-10-21T11:00:00".to_owned(),
-        end: "2026-10-21T11:30:00".to_owned(),
-        ..fields.when
-    };
+    fields.when = fields
+        .when
+        .moved_to("2026-10-21T11:00:00", "2026-10-21T11:30:00");
     fields.title = "Standup, Wednesday".to_owned();
     rows.push(UidEvent {
         id: EventId(99),
@@ -450,12 +449,11 @@ fn a_create_writes_a_vcalendar_with_the_vtimezones_it_needs() {
 #[test]
 fn a_flight_gets_the_vtimezone_of_each_end() {
     let mut rows = rows_of(EXCHANGE);
-    event(&mut rows).fields.when = StoredWhen {
-        all_day: false,
-        start: "2026-10-15T10:00:00".to_owned(),
-        end: "2026-10-15T13:00:00".to_owned(),
-        start_zone: Some("Europe/Berlin".to_owned()),
-        end_zone: Some("America/New_York".to_owned()),
+    event(&mut rows).fields.when = StoredWhen::Timed {
+        start: "2026-10-15T10:00:00".parse().unwrap(),
+        start_zone: chrono_tz::Tz::Europe__Berlin,
+        end: "2026-10-15T13:00:00".parse().unwrap(),
+        end_zone: chrono_tz::Tz::America__New_York,
     };
 
     let sent = send(rows.clone(), None);

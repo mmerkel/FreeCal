@@ -109,7 +109,8 @@ impl DatabaseTransaction<'_> {
         hash: Option<Vec<u8>>,
     ) -> Result<()> {
         let fields = previous.map(|event| &event.fields);
-        let when = fields.map(|fields| &fields.when);
+        let when = fields.map(|fields| fields.when.columns());
+        let when = when.as_ref();
         self.tx.execute(
             &format!(
                 "INSERT INTO journal_event_modification \

@@ -67,7 +67,7 @@ pub(crate) fn write_resource(
     let occurrence = |fields: &EventFields| occurrence_order(fields.recurrence_id.as_ref());
     events.sort_by_cached_key(|(fields, _)| occurrence(fields));
     let recurring = match events.first() {
-        Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.when.to_imported()?),
+        Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.when.to_imported()),
         _ => None,
     };
     let mut vevents = Lines::default();
@@ -277,7 +277,7 @@ fn vevent(
         out.times("RECURRENCE-ID", &unknown("RECURRENCE-ID"), &[original]);
         managed.push("RECURRENCE-ID");
     }
-    let when = fields.when.to_imported()?;
+    let when = fields.when.to_imported();
     let (start, end) = match when {
         ImportedWhen::AllDay { start, end } => (Time::Date(start), Time::Date(end)),
         ImportedWhen::Timed {

@@ -54,12 +54,31 @@ impl When {
     }
 }
 
-/// How the Local Store records when an Event takes place (ADR 0007): a timed
-/// Event's start and end as wall-clock times (`YYYY-MM-DDTHH:MM:SS`), each
-/// with its own Event Time Zone, and an all-day Event's as dates. The UTC
-/// instants range queries use are derived from them by [`StoredWhen::instants`].
+/// When an Event takes place, as the Local Store records it (ADR 0007): a
+/// timed Event's start and end as wall-clock times, each with its own Event
+/// Time Zone, and an all-day Event's as dates. Ends are exclusive. The
+/// Local Store's reader parses them once ([`StoredWhen::read`]), so the code
+/// working with them meets only times that read. The UTC instants range
+/// queries use are derived from them by [`StoredWhen::instants`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StoredWhen {
+    AllDay {
+        start: NaiveDate,
+        end: NaiveDate,
+    },
+    Timed {
+        start: NaiveDateTime,
+        start_zone: Tz,
+        end: NaiveDateTime,
+        end_zone: Tz,
+    },
+}
+
+/// A [`StoredWhen`] as the text of its columns in the Local Store: dates as
+/// `YYYY-MM-DD`, wall times as `YYYY-MM-DDTHH:MM:SS`, zones by their IANA
+/// name, none for an all-day Event.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StoredWhen {
+pub(crate) struct WhenColumns {
     pub all_day: bool,
     pub start: String,
     pub end: String,
@@ -72,19 +91,12 @@ impl StoredWhen {
     pub fn new(when: When, display: Tz) -> Result<Self> {
         when.check()?;
         Ok(match when {
-            When::AllDay { start, end } => Self {
-                all_day: true,
-                start: start.to_string(),
-                end: end.to_string(),
-                start_zone: None,
-                end_zone: None,
-            },
-            When::Timed { start, end } => Self {
-                all_day: false,
-                start: wall_text(start),
-                end: wall_text(end),
-                start_zone: Some(display.name().to_owned()),
-                end_zone: Some(display.name().to_owned()),
+            When::AllDay { start, end } => Self::AllDay { start, end },
+            When::Timed { start, end } => Self::Timed {
+                start,
+                start_zone: display,
+                end,
+                end_zone: display,
             },
         })
     }
@@ -92,19 +104,92 @@ impl StoredWhen {
     /// An imported Event's time, as the file gives it.
     pub fn imported(when: &ImportedWhen) -> Self {
         match *when {
-            ImportedWhen::AllDay { start, end } => Self {
+            ImportedWhen::AllDay { start, end } => Self::AllDay { start, end },
+            ImportedWhen::Timed {
+                start,
+                start_zone,
+                end,
+                end_zone,
+            } => Self::Timed {
+                start,
+                start_zone,
+                end,
+                end_zone,
+            },
+        }
+    }
+
+    /// Reads the text of its columns as FreeCal writes them
+    /// ([`StoredWhen::columns`]); a value that doesn't read back as the same
+    /// text is the error, naming its column. The Local Store's reader stops
+    /// FreeCal on one (ADR 0021, case 1).
+    pub fn read(columns: &WhenColumns) -> std::result::Result<Self, &'static str> {
+        fn parsed<T>(
+            text: &str,
+            column: &'static str,
+            parse: impl Fn(&str) -> Option<T>,
+            write: impl Fn(&T) -> String,
+        ) -> std::result::Result<T, &'static str> {
+            parse(text)
+                .filter(|value| write(value) == text)
+                .ok_or(column)
+        }
+        let date = |text: &str, column| {
+            parsed(text, column, |text| text.parse().ok(), NaiveDate::to_string)
+        };
+        let wall = |text: &str, column| {
+            parsed(
+                text,
+                column,
+                |text| NaiveDateTime::parse_from_str(text, WALL_TIME).ok(),
+                |wall| wall_text(*wall),
+            )
+        };
+        let zone = |name: &Option<String>, column| {
+            parsed(
+                name.as_deref().unwrap_or_default(),
+                column,
+                |name| name.parse::<Tz>().ok(),
+                |zone| zone.name().to_owned(),
+            )
+        };
+        if columns.all_day {
+            if columns.start_zone.is_some() {
+                return Err("start_zone");
+            }
+            if columns.end_zone.is_some() {
+                return Err("end_zone");
+            }
+            return Ok(Self::AllDay {
+                start: date(&columns.start, "start_at")?,
+                end: date(&columns.end, "end_at")?,
+            });
+        }
+        Ok(Self::Timed {
+            start: wall(&columns.start, "start_at")?,
+            end: wall(&columns.end, "end_at")?,
+            start_zone: zone(&columns.start_zone, "start_zone")?,
+            end_zone: zone(&columns.end_zone, "end_zone")?,
+        })
+    }
+
+    /// The text of its columns, as the Local Store holds them and as
+    /// [`StoredWhen::read`] reads them back.
+    pub fn columns(&self) -> WhenColumns {
+        match *self {
+            Self::AllDay { start, end } => WhenColumns {
                 all_day: true,
                 start: start.to_string(),
                 end: end.to_string(),
                 start_zone: None,
                 end_zone: None,
             },
-            ImportedWhen::Timed {
+            Self::Timed {
                 start,
                 start_zone,
                 end,
                 end_zone,
-            } => Self {
+            } => WhenColumns {
                 all_day: false,
                 start: wall_text(start),
                 end: wall_text(end),
@@ -114,130 +199,194 @@ impl StoredWhen {
         }
     }
 
+    pub fn is_all_day(&self) -> bool {
+        matches!(self, Self::AllDay { .. })
+    }
+
+    /// The start as the Local Store writes it, the text of a recurrence ID
+    /// in the Normal Form.
+    pub fn start_text(&self) -> String {
+        self.columns().start
+    }
+
+    /// The start, midnight for an all-day Event.
+    pub fn first_start(&self) -> NaiveDateTime {
+        match *self {
+            Self::AllDay { start, .. } => start.and_time(NaiveTime::MIN),
+            Self::Timed { start, .. } => start,
+        }
+    }
+
+    /// The end, midnight for an all-day Event.
+    pub fn last_end(&self) -> NaiveDateTime {
+        match *self {
+            Self::AllDay { end, .. } => end.and_time(NaiveTime::MIN),
+            Self::Timed { end, .. } => end,
+        }
+    }
+
+    /// This time with the start and end `start` and `end`, wall times in
+    /// its zones, their dates for an all-day Event.
+    pub fn with_walls(&self, start: NaiveDateTime, end: NaiveDateTime) -> Self {
+        match *self {
+            Self::AllDay { .. } => Self::AllDay {
+                start: start.date(),
+                end: end.date(),
+            },
+            Self::Timed {
+                start_zone,
+                end_zone,
+                ..
+            } => Self::Timed {
+                start,
+                start_zone,
+                end,
+                end_zone,
+            },
+        }
+    }
+
     /// This time's wall times in the Event Time Zones of `pinned`, the time
     /// of an Event whose floating time was pinned before: a new version that
     /// is still floating keeps the zone it was pinned to (ADR 0007, rule 2).
-    /// Stays as it is when either is all-day or `pinned`'s zones can't be read.
+    /// Stays as it is when either is all-day.
     pub fn in_zones_of(self, pinned: &StoredWhen) -> Self {
-        if self.all_day || pinned.all_day || pinned.zones().is_err() {
-            return self;
-        }
-        Self {
-            start_zone: pinned.start_zone.clone(),
-            end_zone: pinned.end_zone.clone(),
-            ..self
+        match (self, *pinned) {
+            (
+                Self::Timed { start, end, .. },
+                Self::Timed {
+                    start_zone,
+                    end_zone,
+                    ..
+                },
+            ) => Self::Timed {
+                start,
+                start_zone,
+                end,
+                end_zone,
+            },
+            _ => self,
         }
     }
 
     /// This time edited to `when`, given in the Display Time Zone. A timed
     /// Event keeps its Event Time Zones, and a start or end left as shown
-    /// keeps its stored wall time exactly. A stored time that doesn't read
-    /// fails it, since its Event Time Zones would be lost.
+    /// keeps its stored wall time exactly.
     pub fn edit(&self, when: When, display: Tz) -> Result<Self> {
         when.check()?;
-        let shown = self.to_when(display)?;
         let (
             When::Timed { start, end },
             When::Timed {
                 start: was_start,
                 end: was_end,
             },
-        ) = (when, shown)
+            Self::Timed {
+                start: stored_start,
+                start_zone,
+                end: stored_end,
+                end_zone,
+            },
+        ) = (when, self.to_when(display), *self)
         else {
             return Self::new(when, display);
         };
-        let wall = |time: NaiveDateTime, was: NaiveDateTime, stored: &str, zone: Tz| {
+        let wall = |time: NaiveDateTime, was: NaiveDateTime, stored: NaiveDateTime, zone: Tz| {
             if time == was {
-                stored.to_owned()
+                stored
             } else {
-                wall_text(convert(time, display, zone))
+                convert(time, display, zone)
             }
         };
-        let (start_zone, end_zone) = self.zones()?;
-        Ok(Self {
-            all_day: false,
-            start: wall(start, was_start, &self.start, start_zone),
-            end: wall(end, was_end, &self.end, end_zone),
-            start_zone: self.start_zone.clone(),
-            end_zone: self.end_zone.clone(),
+        Ok(Self::Timed {
+            start: wall(start, was_start, stored_start, start_zone),
+            start_zone,
+            end: wall(end, was_end, stored_end, end_zone),
+            end_zone,
         })
     }
 
-    /// Reads it back as wall-clock times in the Display Time Zone. A value
-    /// FreeCal didn't write is an error, not a crash.
-    pub fn to_when(&self, display: Tz) -> Result<When> {
-        if self.all_day {
-            let (start, end) = self.dates()?;
-            Ok(When::AllDay { start, end })
-        } else {
-            let (start, end) = self.utc()?;
-            let shown = |instant: DateTime<Utc>| instant.with_timezone(&display).naive_local();
-            Ok(When::Timed {
-                start: shown(start),
-                end: shown(end),
-            })
+    /// Reads it back as wall-clock times in the Display Time Zone.
+    pub fn to_when(self, display: Tz) -> When {
+        match self {
+            Self::AllDay { start, end } => When::AllDay { start, end },
+            Self::Timed {
+                start,
+                start_zone,
+                end,
+                end_zone,
+            } => {
+                let shown = |wall, zone| instant(wall, zone).with_timezone(&display).naive_local();
+                When::Timed {
+                    start: shown(start, start_zone),
+                    end: shown(end, end_zone),
+                }
+            }
         }
     }
 
     /// The derived start and end as Unix seconds, under the time zone rules
     /// FreeCal was built with. All-day Events' dates count as midnight UTC,
     /// so that they compare with [`StoredRange`]'s dates.
-    pub fn instants(&self) -> Result<(i64, i64)> {
-        if self.all_day {
-            let (start, end) = self.dates()?;
-            Ok((date_seconds(start), date_seconds(end)))
-        } else {
-            let (start, end) = self.utc()?;
-            Ok((start.timestamp(), end.timestamp()))
+    pub fn instants(&self) -> (i64, i64) {
+        match *self {
+            Self::AllDay { start, end } => (date_seconds(start), date_seconds(end)),
+            Self::Timed {
+                start,
+                start_zone,
+                end,
+                end_zone,
+            } => (
+                instant(start, start_zone).timestamp(),
+                instant(end, end_zone).timestamp(),
+            ),
         }
     }
 
     /// Reads it back as an imported time is given, for pairing an imported
     /// Exception with a stored Recurring Event.
-    pub fn to_imported(&self) -> Result<ImportedWhen> {
-        if self.all_day {
-            let (start, end) = self.dates()?;
-            return Ok(ImportedWhen::AllDay { start, end });
+    pub fn to_imported(self) -> ImportedWhen {
+        match self {
+            Self::AllDay { start, end } => ImportedWhen::AllDay { start, end },
+            Self::Timed {
+                start,
+                start_zone,
+                end,
+                end_zone,
+            } => ImportedWhen::Timed {
+                start,
+                start_zone,
+                end,
+                end_zone,
+            },
         }
-        let (start_zone, end_zone) = self.zones()?;
-        let (start, end) = self.walls()?;
-        Ok(ImportedWhen::Timed {
-            start,
-            start_zone,
-            end,
-            end_zone,
-        })
+    }
+}
+
+#[cfg(test)]
+impl StoredWhen {
+    /// A timed Event's time from wall times as the Local Store writes them,
+    /// both in `zone`.
+    pub fn timed_in(start: &str, end: &str, zone: &str) -> Self {
+        Self::Timed {
+            start: start.parse().unwrap(),
+            start_zone: zone.parse().unwrap(),
+            end: end.parse().unwrap(),
+            end_zone: zone.parse().unwrap(),
+        }
     }
 
-    fn unreadable(&self) -> CoreError {
-        CoreError::UnreadableEventTime(format!("{} – {}", self.start, self.end))
+    /// This time with the start and end given as the Local Store writes
+    /// wall times, in its zones.
+    pub fn moved_to(&self, start: &str, end: &str) -> Self {
+        self.with_walls(start.parse().unwrap(), end.parse().unwrap())
     }
 
-    fn dates(&self) -> Result<(NaiveDate, NaiveDate)> {
-        let date = |text: &str| text.parse::<NaiveDate>().map_err(|_| self.unreadable());
-        Ok((date(&self.start)?, date(&self.end)?))
-    }
-
-    fn zones(&self) -> Result<(Tz, Tz)> {
-        let zone = |name: &Option<String>| {
-            name.as_deref()
-                .and_then(|name| name.parse::<Tz>().ok())
-                .ok_or_else(|| self.unreadable())
-        };
-        Ok((zone(&self.start_zone)?, zone(&self.end_zone)?))
-    }
-
-    fn walls(&self) -> Result<(NaiveDateTime, NaiveDateTime)> {
-        let wall = |text: &str| {
-            NaiveDateTime::parse_from_str(text, WALL_TIME).map_err(|_| self.unreadable())
-        };
-        Ok((wall(&self.start)?, wall(&self.end)?))
-    }
-
-    fn utc(&self) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
-        let (start_zone, end_zone) = self.zones()?;
-        let (start, end) = self.walls()?;
-        Ok((instant(start, start_zone), instant(end, end_zone)))
+    /// An all-day Event's time from its dates.
+    pub fn all_day(start: &str, end: &str) -> Self {
+        Self::AllDay {
+            start: start.parse().unwrap(),
+            end: end.parse().unwrap(),
+        }
     }
 }
 
@@ -274,36 +423,9 @@ impl EventFields {
     /// Local Store; none when all read. The Local Store asks it of every
     /// Event it reads and stops FreeCal on one (ADR 0021, case 1), so the
     /// code working with stored fields meets none that doesn't read. The
-    /// excluded dates and the recurrence ID are read as the row is.
+    /// times, the excluded dates and the recurrence ID are parsed as the row
+    /// is read; ticket 232 does the same for the rule.
     pub(crate) fn unreadable_field(&self) -> Option<&'static str> {
-        let when = &self.when;
-        let times = [(&when.start, "start_at"), (&when.end, "end_at")];
-        if when.all_day {
-            if let Some((_, column)) = times
-                .into_iter()
-                .find(|(text, _)| text.parse::<NaiveDate>().is_err())
-            {
-                return Some(column);
-            }
-        } else {
-            if let Some((_, column)) = times
-                .into_iter()
-                .find(|(text, _)| NaiveDateTime::parse_from_str(text, WALL_TIME).is_err())
-            {
-                return Some(column);
-            }
-            let zones = [
-                (&when.start_zone, "start_zone"),
-                (&when.end_zone, "end_zone"),
-            ];
-            if let Some((_, column)) = zones.into_iter().find(|(zone, _)| {
-                zone.as_deref()
-                    .and_then(|name| name.parse::<Tz>().ok())
-                    .is_none()
-            }) {
-                return Some(column);
-            }
-        }
         super::rule::written(self).is_err().then_some("rrule")
     }
 }
@@ -414,16 +536,6 @@ mod tests {
         }
     }
 
-    fn stored(start: &str, end: &str, zone: &str) -> StoredWhen {
-        StoredWhen {
-            all_day: false,
-            start: start.to_owned(),
-            end: end.to_owned(),
-            start_zone: Some(zone.to_owned()),
-            end_zone: Some(zone.to_owned()),
-        }
-    }
-
     fn utc(rfc3339: &str) -> i64 {
         DateTime::parse_from_rfc3339(rfc3339).unwrap().timestamp()
     }
@@ -436,14 +548,14 @@ mod tests {
 
         assert_eq!(
             new,
-            stored(
+            StoredWhen::timed_in(
                 "2026-10-05T09:00:00",
                 "2026-10-05T10:30:00",
                 "America/New_York"
             )
         );
         assert_eq!(
-            new.instants().unwrap(),
+            new.instants(),
             (utc("2026-10-05T13:00:00Z"), utc("2026-10-05T14:30:00Z"))
         );
     }
@@ -454,11 +566,11 @@ mod tests {
         let entered = timed("2026-03-29T02:30:00", "2026-03-29T04:00:00");
 
         let new = StoredWhen::new(entered, BERLIN).unwrap();
-        let shown = new.to_when(BERLIN).unwrap();
+        let shown = new.to_when(BERLIN);
         let edited = new.edit(shown, BERLIN).unwrap();
 
-        assert_eq!(new.start, "2026-03-29T02:30:00");
-        assert_eq!(new.instants().unwrap().0, utc("2026-03-29T01:30:00Z"));
+        assert_eq!(new.columns().start, "2026-03-29T02:30:00");
+        assert_eq!(new.instants().0, utc("2026-03-29T01:30:00Z"));
         assert_eq!(shown, timed("2026-03-29T03:30:00", "2026-03-29T04:00:00"));
         assert_eq!(edited, new);
     }
@@ -470,9 +582,9 @@ mod tests {
 
         let new = StoredWhen::new(entered, BERLIN).unwrap();
 
-        assert_eq!(new.start, "2026-10-25T02:30:00");
-        assert_eq!(new.instants().unwrap().0, utc("2026-10-25T00:30:00Z"));
-        assert_eq!(new.to_when(BERLIN).unwrap(), entered);
+        assert_eq!(new.columns().start, "2026-10-25T02:30:00");
+        assert_eq!(new.instants().0, utc("2026-10-25T00:30:00Z"));
+        assert_eq!(new.to_when(BERLIN), entered);
     }
 
     #[test]
@@ -490,7 +602,7 @@ mod tests {
 
         assert_eq!(
             edited,
-            stored(
+            StoredWhen::timed_in(
                 "2026-10-05T10:00:00",
                 "2026-10-05T11:30:00",
                 "America/New_York"
@@ -500,13 +612,13 @@ mod tests {
 
     #[test]
     fn an_edit_keeps_each_zone_and_the_wall_time_left_as_shown() {
-        let mut flight = stored(
-            "2026-03-29T02:30:00",
-            "2026-03-29T05:00:00",
-            "Europe/Berlin",
-        );
-        flight.end_zone = Some("Europe/London".to_owned());
-        let When::Timed { start, .. } = flight.to_when(NEW_YORK).unwrap() else {
+        let flight = StoredWhen::Timed {
+            start: "2026-03-29T02:30:00".parse().unwrap(),
+            start_zone: BERLIN,
+            end: "2026-03-29T05:00:00".parse().unwrap(),
+            end_zone: Tz::Europe__London,
+        };
+        let When::Timed { start, .. } = flight.to_when(NEW_YORK) else {
             unreachable!()
         };
 
@@ -521,10 +633,16 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(edited.start, "2026-03-29T02:30:00");
-        assert_eq!(edited.end, "2026-03-29T06:00:00");
-        assert_eq!(edited.start_zone.as_deref(), Some("Europe/Berlin"));
-        assert_eq!(edited.end_zone.as_deref(), Some("Europe/London"));
+        assert_eq!(
+            edited.columns(),
+            WhenColumns {
+                all_day: false,
+                start: "2026-03-29T02:30:00".to_owned(),
+                end: "2026-03-29T06:00:00".to_owned(),
+                start_zone: Some("Europe/Berlin".to_owned()),
+                end_zone: Some("Europe/London".to_owned()),
+            }
+        );
     }
 
     #[test]
@@ -544,12 +662,24 @@ mod tests {
 
         assert_eq!(
             edited,
-            stored(
+            StoredWhen::timed_in(
                 "2026-10-05T09:00:00",
                 "2026-10-05T10:00:00",
                 "Europe/Berlin"
             )
         );
-        assert_eq!(day.start_zone, None);
+        assert_eq!(day.columns().start_zone, None);
+    }
+
+    /// An all-day Event with a zone would lose it when written back, so it
+    /// doesn't read; the schema's `CHECK` keeps it out of the Local Store.
+    #[test]
+    fn an_all_day_time_with_a_zone_doesnt_read() {
+        let mut columns = StoredWhen::all_day("2026-10-05", "2026-10-06").columns();
+        assert!(StoredWhen::read(&columns).is_ok());
+
+        columns.end_zone = Some("Europe/Berlin".to_owned());
+
+        assert_eq!(StoredWhen::read(&columns), Err("end_zone"));
     }
 }

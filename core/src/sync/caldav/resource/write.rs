@@ -272,7 +272,7 @@ impl Group {
                     out.times("RECURRENCE-ID", &[original]);
                 }
             }
-            Group::When => match row.when.to_imported()? {
+            Group::When => match row.when.to_imported() {
                 ImportedWhen::AllDay { start, end } => {
                     out.times("DTSTART", &[Time::Date(start)]);
                     out.times("DTEND", &[Time::Date(end)]);
@@ -295,7 +295,7 @@ impl Group {
             Group::Cancelled => {
                 if rule::written(row)?.is_some() {
                     let starts = rule::cancelled_starts(row);
-                    let times: Vec<Time> = match row.when.to_imported()? {
+                    let times: Vec<Time> = match row.when.to_imported() {
                         ImportedWhen::AllDay { .. } => starts
                             .into_iter()
                             .map(|start| Time::Date(start.date()))

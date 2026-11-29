@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use chrono_tz::Tz;
 
 use super::*;
-use crate::CoreError;
 use crate::ical::read::Time;
 use crate::unimplemented::tests::{parameter, property};
 use crate::unimplemented::{Component, Entry, EntryValue};
@@ -11,13 +10,11 @@ use crate::unimplemented::{Component, Entry, EntryValue};
 fn fields() -> EventFields {
     EventFields {
         title: "Yoga".to_owned(),
-        when: StoredWhen {
-            all_day: false,
-            start: "2026-10-12T09:00:00".to_owned(),
-            end: "2026-10-12T10:00:00".to_owned(),
-            start_zone: Some("Europe/Berlin".to_owned()),
-            end_zone: Some("Europe/Berlin".to_owned()),
-        },
+        when: StoredWhen::timed_in(
+            "2026-10-12T09:00:00",
+            "2026-10-12T10:00:00",
+            "Europe/Berlin",
+        ),
         location: "Room 1".to_owned(),
         description: "Bring a mat".to_owned(),
         description_html: false,
@@ -60,10 +57,9 @@ fn located(location: &str) -> EventVersionContent {
 
 fn starting(start: &str) -> EventVersionContent {
     content(EventFields {
-        when: StoredWhen {
-            start: start.to_owned(),
-            ..fields().when
-        },
+        when: fields()
+            .when
+            .with_walls(start.parse().unwrap(), fields().when.last_end()),
         ..fields()
     })
 }
@@ -90,9 +86,7 @@ fn title_parameter(value: &str) -> Entry {
 }
 
 fn versions(contents: impl IntoIterator<Item = EventVersionContent>) -> UidVersions {
-    UidVersions::new(contents)
-        .unwrap()
-        .expect("one version per Occurrence")
+    UidVersions::new(contents).expect("one version per Occurrence")
 }
 
 /// The comparison of one single Event; `None` is no version on that side.
@@ -351,7 +345,7 @@ const TUESDAY: &str = "2026-10-13T09:00:00";
 const WEDNESDAY: &str = "2026-10-14T09:00:00";
 
 fn key(wall: &str) -> Option<NormalForm> {
-    let recurring = recurring().fields.when.to_imported().unwrap();
+    let recurring = recurring().fields.when.to_imported();
     let id = exception(wall, "").fields.recurrence_id.unwrap();
     Some(id.normal_form(Some(&recurring)))
 }
@@ -652,23 +646,7 @@ fn two_versions_for_one_occurrence_are_refused() {
         exception(TUESDAY, "a"),
         exception(TUESDAY, "b"),
     ];
-    assert!(UidVersions::new(twice).unwrap().is_none());
-}
-
-/// A Recurring Event whose time doesn't read is an error, not a time
-/// against which its Exceptions are paired as if there were none (ticket
-/// 225).
-#[test]
-fn a_recurring_event_whose_time_doesnt_read_is_an_error() {
-    let mut broken = recurring();
-    broken.fields.when.start = "not a time".to_owned();
-
-    let read = UidVersions::new([broken, exception(TUESDAY, "a")]);
-
-    assert!(
-        matches!(read, Err(CoreError::UnreadableEventTime(_))),
-        "{read:?}"
-    );
+    assert!(UidVersions::new(twice).is_none());
 }
 
 #[test]

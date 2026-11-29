@@ -33,8 +33,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use crate::Result;
-use crate::event::{EventFields, ExcludedDates, NormalForm, RecurrenceId, StoredWhen, normal_form};
+use crate::event::{
+    EventFields, ExcludedDates, NormalForm, RecurrenceId, StoredWhen, WhenColumns, normal_form,
+};
 use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
 
@@ -111,17 +112,14 @@ struct ContentWithGroupForms {
 
 impl UidVersions {
     /// The versions of one UID on one side; none when two of them are for
-    /// one Occurrence. A Recurring Event whose time doesn't read is an
-    /// error, since its Exceptions are paired by Occurrence against it.
-    pub(crate) fn new(
-        versions: impl IntoIterator<Item = EventVersionContent>,
-    ) -> Result<Option<Self>> {
+    /// one Occurrence. Its Exceptions are paired by Occurrence against the
+    /// Recurring Event's time.
+    pub(crate) fn new(versions: impl IntoIterator<Item = EventVersionContent>) -> Option<Self> {
         let versions: Vec<EventVersionContent> = versions.into_iter().collect();
         let recurring = versions
             .iter()
             .find(|version| version.fields.recurrence_id.is_none() && version.fields.rule.is_some())
-            .map(|version| version.fields.when.to_imported())
-            .transpose()?;
+            .map(|version| version.fields.when.to_imported());
         let mut map = BTreeMap::new();
         for version in versions {
             let key = normal_form(&version.fields, recurring.as_ref());
@@ -131,10 +129,10 @@ impl UidVersions {
                 forms,
             };
             if map.insert(key, version).is_some() {
-                return Ok(None);
+                return None;
             }
         }
-        Ok(Some(Self(map)))
+        Some(Self(map))
     }
 
     fn get(&self, key: &Option<NormalForm>) -> Option<&ContentWithGroupForms> {
@@ -431,13 +429,13 @@ impl Times {
             exdates,
             recurrence_id,
         } = self;
-        let StoredWhen {
+        let WhenColumns {
             all_day,
             start,
             end,
             start_zone,
             end_zone,
-        } = when;
+        } = when.columns();
         let recurrence_id = recurrence_id
             .as_ref()
             .map(|id| id.normal_form(None).into_string());

@@ -329,13 +329,11 @@ mod tests {
             calendar_id,
             fields: EventFields {
                 title: title.to_owned(),
-                when: StoredWhen {
-                    all_day: false,
-                    start: "2026-10-05T09:00:00".to_owned(),
-                    end: "2026-10-05T10:00:00".to_owned(),
-                    start_zone: Some("Europe/Berlin".to_owned()),
-                    end_zone: Some("Europe/Berlin".to_owned()),
-                },
+                when: StoredWhen::timed_in(
+                    "2026-10-05T09:00:00",
+                    "2026-10-05T10:00:00",
+                    "Europe/Berlin",
+                ),
                 location: String::new(),
                 description: String::new(),
                 description_html: false,

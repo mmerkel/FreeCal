@@ -34,7 +34,7 @@ use rusqlite::{OptionalExtension, Row, ToSql, params, params_from_iter};
 
 use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
 use crate::event::{
-    EventFields, ExcludedDates, RecurrenceId, ServerObject, StoredRange, StoredWhen,
+    EventFields, ExcludedDates, RecurrenceId, ServerObject, StoredRange, StoredWhen, WhenColumns,
 };
 use crate::guests;
 use crate::journal::{
@@ -272,20 +272,22 @@ fn column_name<'row>(row: &'row Row, index: usize) -> &'row str {
         .unwrap_or("a column past the query")
 }
 
-/// Reads [`EVENT_FIELDS`] starting at column `first` of the Event `at`. A
-/// value that doesn't read, as its column's type ([`stored`]) or as
-/// FreeCal stores it ([`EventFields::unreadable_field`]), is a Local Store
-/// Malfunction: FreeCal stops ([`malfunction`]).
+/// Reads [`EVENT_FIELDS`] starting at column `first` of the Event `at`,
+/// parsing its times once ([`StoredWhen::read`]). A value that doesn't
+/// read, as its column's type ([`stored`]) or as FreeCal stores it
+/// ([`StoredWhen::read`], [`EventFields::unreadable_field`]), is a Local
+/// Store Malfunction: FreeCal stops ([`malfunction`]).
 fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
+    let when = WhenColumns {
+        all_day: stored(row, first + 1, at),
+        start: stored(row, first + 2, at),
+        end: stored(row, first + 3, at),
+        start_zone: stored(row, first + 4, at),
+        end_zone: stored(row, first + 5, at),
+    };
     let fields = EventFields {
         title: stored(row, first, at),
-        when: StoredWhen {
-            all_day: stored(row, first + 1, at),
-            start: stored(row, first + 2, at),
-            end: stored(row, first + 3, at),
-            start_zone: stored(row, first + 4, at),
-            end_zone: stored(row, first + 5, at),
-        },
+        when: StoredWhen::read(&when).unwrap_or_else(|column| malfunction(at, column)),
         location: stored(row, first + 6, at),
         description: stored(row, first + 7, at),
         description_html: stored(row, first + 8, at),
