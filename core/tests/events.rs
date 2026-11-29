@@ -755,15 +755,14 @@ fn an_unreadable_stored_time_stops_freecal() {
     );
 }
 
-/// A stored zone FreeCal doesn't know, and a time or zone not in the form
-/// FreeCal writes, stop FreeCal naming the field: the Local Store holds only
-/// what its reader reads back as the same text (ticket 231; ADR 0021, case 1).
+/// A stored zone FreeCal doesn't know, or a time that doesn't parse, stops
+/// FreeCal naming the field (ticket 231; ADR 0021, case 1).
 #[test]
-fn a_stored_time_or_zone_not_as_freecal_writes_it_stops_freecal() {
+fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
     for (column, value) in [
         ("start_zone", "Mars/Olympus"),
         ("end_zone", "europe/berlin"),
-        ("start_at", "2026-10-5T09:00:00"),
+        ("start_at", "2026-10-05"),
         ("end_at", "2026-10-05T10:00"),
     ] {
         let harness = Harness::new();

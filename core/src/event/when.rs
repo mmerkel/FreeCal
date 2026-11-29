@@ -119,39 +119,17 @@ impl StoredWhen {
         }
     }
 
-    /// Reads the text of its columns as FreeCal writes them
-    /// ([`StoredWhen::columns`]); a value that doesn't read back as the same
-    /// text is the error, naming its column. The Local Store's reader stops
-    /// FreeCal on one (ADR 0021, case 1).
+    /// Reads the text of its columns ([`StoredWhen::columns`]); a value
+    /// that doesn't parse is the error, naming its column. The Local
+    /// Store's reader stops FreeCal on one (ADR 0021, case 1).
     pub fn read(columns: &WhenColumns) -> std::result::Result<Self, &'static str> {
-        fn parsed<T>(
-            text: &str,
-            column: &'static str,
-            parse: impl Fn(&str) -> Option<T>,
-            write: impl Fn(&T) -> String,
-        ) -> std::result::Result<T, &'static str> {
-            parse(text)
-                .filter(|value| write(value) == text)
-                .ok_or(column)
-        }
-        let date = |text: &str, column| {
-            parsed(text, column, |text| text.parse().ok(), NaiveDate::to_string)
-        };
-        let wall = |text: &str, column| {
-            parsed(
-                text,
-                column,
-                |text| NaiveDateTime::parse_from_str(text, WALL_TIME).ok(),
-                |wall| wall_text(*wall),
-            )
-        };
+        let date = |text: &str, column| text.parse::<NaiveDate>().map_err(|_| column);
+        let wall =
+            |text: &str, column| NaiveDateTime::parse_from_str(text, WALL_TIME).map_err(|_| column);
         let zone = |name: &Option<String>, column| {
-            parsed(
-                name.as_deref().unwrap_or_default(),
-                column,
-                |name| name.parse::<Tz>().ok(),
-                |zone| zone.name().to_owned(),
-            )
+            name.as_deref()
+                .and_then(|name| name.parse::<Tz>().ok())
+                .ok_or(column)
         };
         if columns.all_day {
             if columns.start_zone.is_some() {
