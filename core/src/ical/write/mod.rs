@@ -167,9 +167,10 @@ pub(crate) enum LeftOut {
     /// tree doesn't use.
     Misplaced,
     /// A stored rule FreeCal can't expand, with its excluded dates, which the
-    /// reader never stores (`CoreError::UnreadableRule`): the Event is sent
-    /// as its first Occurrence rather than not at all, as fixing it may take
-    /// a new version of FreeCal (decided 2026-11-29, ticket 225).
+    /// reader never stores (`CoreError::UnreadableRule`): a Local Store
+    /// malfunction (ADR 0021), so the Event is sent as its first Occurrence
+    /// rather than not at all, as fixing it may take a new version of
+    /// FreeCal (decided 2026-11-29, ticket 225).
     UnreadableRule,
 }
 

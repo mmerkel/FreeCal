@@ -384,14 +384,15 @@ pub(super) fn vtimezone(zone: Tz, from: NaiveDateTime, out: &mut Written) {
 }
 
 /// The `RRULE` value of `row` to send; none for a rule FreeCal can't expand,
-/// which the Log says with the fixed line `left_out`, once for the rule and
+/// a Local Store malfunction (ADR 0021), which the Log says at `error` with
+/// the fixed line `left_out`, once for the rule and
 /// once for its excluded dates, as either may be sent without the other
 /// (the writer of ticket 187 returns it as `LeftOut::UnreadableRule`
 /// instead).
 fn rule_to_send(row: &EventFields, left_out: &'static str) -> Result<Option<String>> {
     match rule::written(row) {
         Err(CoreError::UnreadableRule) => {
-            log::warn!("{left_out}");
+            log::error!("{left_out}");
             Ok(None)
         }
         written => written,

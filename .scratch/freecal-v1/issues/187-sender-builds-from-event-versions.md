@@ -30,3 +30,4 @@ Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content"
 ## Comments
 
 - 2026-11-28: From the review of 176: the writer (`write_resource`) returns, with the text, what of the fields and trees it left out (`Written::left_out`); the sender writes each distinct one to the Log with the href, as `log_violations` does for the reader. It is empty unless the Local Store holds what the reader never makes.
+- 2026-11-29: From the review of 225: what the writer leaves out (`Written::left_out`) is a Local Store malfunction (ADR 0021, case 1, amended in 225), as the comment above says, so the sender logs it at `error`, not `warn`. `LeftOut::UnreadableRule` replaces `rule_to_send`'s two `error` lines (`sync/caldav/resource/write.rs`).
