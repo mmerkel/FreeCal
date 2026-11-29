@@ -23,7 +23,6 @@ use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
 use super::NormalForm;
-use super::recurrence_id::recurrence_id_text;
 use super::when::{
     EventFields, StoredRange, StoredWhen, WALL_TIME, date_seconds, instant, wall_text,
 };
@@ -219,7 +218,7 @@ pub(crate) fn written(fields: &EventFields) -> Option<String> {
 /// recurrence IDs in the Normal Form, midnight for a date; those that
 /// aren't one are left out.
 pub(crate) fn cancelled_starts(fields: &EventFields) -> Vec<NaiveDateTime> {
-    split_ids(&fields.exdates).filter_map(start_of_id).collect()
+    fields.exdates.starts().collect()
 }
 
 /// The span of an Event's Occurrences: its derived start and end as Unix
@@ -262,9 +261,13 @@ pub(super) fn occurrences_in(
     let Some(starts) = OccurrenceStarts::of(fields) else {
         return Ok(None);
     };
-    let skipped: Vec<NaiveDateTime> = split_ids(&fields.exdates)
-        .chain(exceptions.iter().map(NormalForm::as_str))
-        .filter_map(start_of_id)
+    let skipped: Vec<NaiveDateTime> = (fields.exdates.starts())
+        .chain(
+            exceptions
+                .iter()
+                .map(NormalForm::as_str)
+                .filter_map(start_of_id),
+        )
         .collect();
     let last_day = range.to_day_seconds + TimeDelta::days(2).num_seconds();
     let mut found = Vec::new();
@@ -292,7 +295,7 @@ pub(super) fn occurrence_at(fields: &EventFields, id: &str) -> Result<Option<Sto
     let (Some(starts), Some(wanted)) = (OccurrenceStarts::of(fields), start_of_id(id)) else {
         return Ok(None);
     };
-    if split_ids(&fields.exdates).any(|cancelled| start_of_id(cancelled) == Some(wanted)) {
+    if fields.exdates.starts().any(|cancelled| cancelled == wanted) {
         return Ok(None);
     }
     for start in starts.into_iter().take(MAX_COUNTED) {
@@ -457,14 +460,9 @@ pub(super) fn shifted_or_moved(
     }
 }
 
-/// The recurrence ID `id` of a Recurring Event whose first Occurrence moved
-/// from `from` to `to`, moved by as much; none when `id` isn't one.
-pub(super) fn moved_id(id: &str, from: &StoredWhen, to: &StoredWhen) -> Option<String> {
-    moved_original(id, from, to).map(|original| recurrence_id_text(&original))
-}
-
-/// The original start the recurrence ID `id` names, moved as
-/// [`moved_id`] moves it; none when `id` isn't one.
+/// The original start the recurrence ID `id` of a Recurring Event names,
+/// moved by as much as its first Occurrence moved from `from` to `to`;
+/// none when `id` isn't one.
 pub(super) fn moved_original(id: &str, from: &StoredWhen, to: &StoredWhen) -> Option<Time> {
     let start = start_of_id(id)? + (first_start(to).ok()? - first_start(from).ok()?);
     Some(original_at(start, to.all_day))
@@ -493,24 +491,6 @@ pub(super) fn is_from(id: &str, split: &str) -> bool {
         (Some(id), Some(split)) => id >= split,
         _ => false,
     }
-}
-
-/// The recurrence IDs in `exdates` that `keep` keeps, changed by `map`.
-pub(super) fn exdates_where(
-    exdates: &str,
-    keep: impl Fn(&str) -> bool,
-    map: impl Fn(&str) -> Option<String>,
-) -> String {
-    exdates_of(split_ids(exdates).filter(|id| keep(id)).filter_map(map))
-}
-
-/// The recurrence IDs `ids` as a Recurring Event's cancelled Occurrences
-/// are stored: sorted, each once.
-pub(crate) fn exdates_of(ids: impl IntoIterator<Item = String>) -> String {
-    let mut ids: Vec<String> = ids.into_iter().collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids.join(",")
 }
 
 /// A Recurring Event's rule for its Occurrences from the one with the
@@ -556,19 +536,6 @@ pub(super) fn rule_until(fields: &EventFields, id: &str) -> Option<String> {
             .to_string()
     };
     Some(format!("{};UNTIL={until}", rule.without(&["COUNT"])))
-}
-
-/// `exdates` with `id` added, sorted and each once.
-pub(super) fn with_exdate(exdates: &str, id: &str) -> String {
-    let mut ids: Vec<&str> = split_ids(exdates).chain([id]).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids.join(",")
-}
-
-/// The recurrence IDs in a Recurring Event's stored excluded dates.
-pub(crate) fn split_ids(text: &str) -> impl Iterator<Item = &str> {
-    text.split(',').map(str::trim).filter(|id| !id.is_empty())
 }
 
 /// The start a recurrence ID in the Normal Form names, midnight for a

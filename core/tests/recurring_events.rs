@@ -412,6 +412,77 @@ fn deleting_one_occurrence_cancels_it_and_leaves_the_rest_and_can_be_undone() {
     assert_eq!(starts(&core, "2026-10-01", "2026-11-01").len(), 3);
 }
 
+/// A Recurring Event's excluded dates are a set: the Local Store writes
+/// them sorted, each once, whatever order and repeats its column had
+/// (ticket 219).
+#[test]
+fn the_excluded_dates_are_stored_sorted_and_each_once() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let id = create(
+        &core,
+        recurring(
+            home.id,
+            "Yoga",
+            timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
+            repeat(Frequency::Weekly, 1, count(5)),
+        ),
+    );
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET exdates = \
+         '2026-10-26T18:00:00, 2026-10-12T18:00:00,2026-10-26T18:00:00' WHERE {}",
+        harness.event_row(&id)
+    ));
+    let third = occurrences(&core, "2026-10-19", "2026-10-20").remove(0);
+
+    core.delete_occurrence(&id, third.recurrence_id.as_deref().unwrap())
+        .unwrap();
+
+    assert_eq!(
+        harness.read_local_store::<String>(&format!(
+            "SELECT exdates FROM event WHERE {}",
+            harness.event_row(&id)
+        )),
+        ["2026-10-12T18:00:00,2026-10-19T18:00:00,2026-10-26T18:00:00"]
+    );
+    assert_eq!(
+        starts(&core, "2026-10-01", "2026-11-30"),
+        ["2026-10-05 18:00:00", "2026-11-02 18:00:00"]
+    );
+}
+
+/// An excluded date that doesn't read is an error on reading the Event and
+/// listing its range, as an unreadable stored time is (ticket 219).
+#[test]
+fn an_unreadable_excluded_date_is_an_error_not_a_crash() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let id = create(
+        &core,
+        recurring(
+            home.id,
+            "Yoga",
+            timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
+            repeat(Frequency::Weekly, 1, count(3)),
+        ),
+    );
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET exdates = '2026-10-12T18:00:00,not a time' WHERE {}",
+        harness.event_row(&id)
+    ));
+
+    assert!(matches!(
+        core.event(&id),
+        Err(CoreError::UnreadableEventTime(_))
+    ));
+    assert!(matches!(
+        core.occurrences(date("2026-10-05"), date("2026-10-06")),
+        Err(CoreError::UnreadableEventTime(_))
+    ));
+}
+
 #[test]
 fn deleting_an_occurrence_with_a_recurrence_id_the_event_doesnt_have_is_refused() {
     let harness = Harness::new();

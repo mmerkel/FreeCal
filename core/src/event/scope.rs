@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::EndDate;
 use super::{
-    EventDraft, EventFields, Exception, Loaded, NormalForm, Opened, Source, Stored, StoredWhen,
-    new_uid, rule,
+    EventDraft, EventFields, Exception, ExcludedDates, Loaded, NormalForm, Opened, Source, Stored,
+    StoredWhen, new_uid, rule,
 };
 use crate::journal::{JournalTransaction, TransactionOrigin, UserAction};
 use crate::store::{CombinedEventKey, StoredEvent};
@@ -300,7 +300,7 @@ impl Changing {
             fields: EventFields {
                 when,
                 rule: None,
-                exdates: String::new(),
+                exdates: ExcludedDates::default(),
                 // FreeCal writes the recurrence IDs it makes in the normal
                 // form (ADR 0012).
                 recurrence_id: Some(rid.to_recurrence_id()),
@@ -523,12 +523,9 @@ fn all(
     let was = &recurring.when;
     let mut fields = loaded.changed(&changes, was, recurring.rule.clone())?;
     fields.exdates = match fields.rule {
-        Some(_) => rule::exdates_where(
-            &recurring.exdates,
-            |_| true,
-            |id| rule::moved_id(id, was, &fields.when),
-        ),
-        None => String::new(),
+        Some(_) => (recurring.exdates)
+            .filter_map(|id| rule::moved_original(id, was, &fields.when).map(NormalForm::of)),
+        None => ExcludedDates::default(),
     };
     let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
     let (id, uid) = loaded.write_over(
@@ -585,10 +582,11 @@ fn following(
     let carried = |id: &str| rule::is_from(id, rid.as_str());
     let mut fields = loaded.changed(&changes, slot, rule::rule_from(recurring, rid.as_str()))?;
     fields.exdates = match fields.rule {
-        Some(_) => rule::exdates_where(&recurring.exdates, carried, |id| {
-            rule::moved_id(id, slot, &fields.when)
+        Some(_) => recurring.exdates.filter_map(|id| {
+            let moved = || rule::moved_original(id, slot, &fields.when).map(NormalForm::of);
+            carried(id).then(moved).flatten()
         }),
-        None => String::new(),
+        None => ExcludedDates::default(),
     };
     journal_transaction
         .replace(
@@ -597,11 +595,7 @@ fn following(
                 calendar_id: loaded.calendar_id,
                 fields: EventFields {
                     rule: Some(ended),
-                    exdates: rule::exdates_where(
-                        &recurring.exdates,
-                        |id| !carried(id),
-                        |id| Some(id.to_owned()),
-                    ),
+                    exdates: recurring.exdates.filter(|id| !carried(id)),
                     ..recurring.clone()
                 },
             },

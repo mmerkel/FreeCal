@@ -10,6 +10,7 @@
 //! Loading from the Local Store serves reads; changes load from a Journal
 //! Transaction and write through it, never the Store (ADR 0009).
 
+mod excluded_dates;
 mod recurrence_id;
 pub(crate) mod rule;
 mod scope;
@@ -29,6 +30,7 @@ use crate::store::{
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, ImportedWhen, Result, StructuredText};
 
+pub(crate) use excluded_dates::ExcludedDates;
 pub(crate) use recurrence_id::{NormalForm, RecurrenceId, in_normal_form};
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use scope::{Edit, edit_event, edit_occurrence, exception_counts};
@@ -512,7 +514,7 @@ impl Loaded {
                 &StoredEvent {
                     calendar_id: self.calendar_id,
                     fields: EventFields {
-                        exdates: rule::with_exdate(&fields.exdates, rid.as_str()),
+                        exdates: fields.exdates.with(rid),
                         ..fields.clone()
                     },
                 },
@@ -823,7 +825,7 @@ pub(crate) fn create_event(
             description_html: false,
             zone_pinned: false,
             rule,
-            exdates: String::new(),
+            exdates: ExcludedDates::default(),
             recurrence_id: None,
         },
     };

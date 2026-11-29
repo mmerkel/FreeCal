@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use std::collections::HashSet;
 
 use super::*;
-use crate::event::{RecurrenceId, StoredWhen};
+use crate::event::{ExcludedDates, RecurrenceId, StoredWhen};
 use crate::guests;
 use crate::ical::read::read_events;
 use crate::ical::read::tests::{STAMP, read, vevent};
@@ -52,7 +52,7 @@ type Compared = (
     [String; 3],
     bool,
     Option<String>,
-    String,
+    ExcludedDates,
     Option<String>,
     String,
 );
@@ -186,7 +186,7 @@ fn fields() -> EventFields {
         description_html: false,
         zone_pinned: false,
         rule: None,
-        exdates: String::new(),
+        exdates: ExcludedDates::default(),
         recurrence_id: None,
     }
 }
@@ -242,7 +242,7 @@ fn a_single_event_is_one_vevent_in_one_vcalendar() {
 fn a_recurring_event_comes_first_then_its_exceptions_by_occurrence() {
     let recurring = EventFields {
         rule: Some("FREQ=DAILY;COUNT=5".to_owned()),
-        exdates: "2026-10-13T09:00:00".to_owned(),
+        exdates: ExcludedDates::read("2026-10-13T09:00:00").unwrap(),
         ..fields()
     };
     let later = exception("2026-10-15T09:00:00", "Later");
@@ -608,7 +608,6 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
         location: text("location"),
         description: text("description"),
         rule: Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned()),
-        exdates: "<b>,2026-10-21\r\nATTENDEE:x".to_owned(),
         ..fields()
     };
     let tree = UnimplementedFields::new(vec![
@@ -666,7 +665,6 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
     assert_well_formed(&sent);
     assert_eq!(guests::attendees(&sent), Vec::<String>::new(), "{sent}");
     assert!(!sent.contains("FREQ=DAILY"));
-    assert!(!sent.contains("EXDATE"));
     assert!(!sent.contains("injected"));
     let read = events_of(&sent);
     assert_eq!(read.len(), 1, "{sent}");

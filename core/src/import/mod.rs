@@ -18,7 +18,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use crate::event::{Loaded, RecurrenceId, latest, new_uid};
+use crate::event::{ExcludedDates, Loaded, RecurrenceId, latest, new_uid};
 use crate::ical::read::{ReadFile, log_violations, read_events};
 use crate::journal::{JournalTransaction, JournalTransactionId};
 use crate::unimplemented::UnimplementedFields;
@@ -138,9 +138,9 @@ pub struct ImportedEvent {
     pub exists: bool,
     /// A Recurring Event's repeat rule, as FreeCal stores it.
     pub rule: Option<String>,
-    /// A Recurring Event's cancelled Occurrences: their recurrence IDs,
-    /// separated by commas.
-    pub exdates: String,
+    /// A Recurring Event's excluded dates, the recurrence IDs of its
+    /// cancelled Occurrences.
+    pub(crate) exdates: ExcludedDates,
     /// Its `SEQUENCE`, which tells revisions of one Event apart: of several
     /// for one Occurrence, the highest is the latest.
     pub sequence: i64,

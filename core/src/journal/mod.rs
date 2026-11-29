@@ -617,7 +617,7 @@ fn hash(uid: &str, event: &StoredEvent) -> Vec<u8> {
     item(&[fields.description_html.into()]);
     item(&[fields.zone_pinned.into()]);
     item(&optional(&fields.rule));
-    item(fields.exdates.as_bytes());
+    item(fields.exdates.to_text().as_bytes());
     let recurrence_id = fields.recurrence_id.as_ref();
     item(&optional(
         &recurrence_id.map(|obtained| obtained.as_obtained().to_owned()),
@@ -628,7 +628,7 @@ fn hash(uid: &str, event: &StoredEvent) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{EventFields, RecurrenceId, ServerObject, StoredWhen};
+    use crate::event::{EventFields, ExcludedDates, RecurrenceId, ServerObject, StoredWhen};
     use crate::store::UnsentChangeRow;
     use crate::sync;
 
@@ -664,7 +664,7 @@ mod tests {
                 description_html: true,
                 zone_pinned: false,
                 rule: Some("FREQ=WEEKLY;INTERVAL=2".to_owned()),
-                exdates: "2026-10-19T09:00:00".to_owned(),
+                exdates: ExcludedDates::read("2026-10-19T09:00:00").unwrap(),
                 recurrence_id: None,
             },
         }

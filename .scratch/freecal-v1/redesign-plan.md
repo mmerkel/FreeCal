@@ -61,7 +61,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 216, the Store Check reads every Event Version; the writer reads its own text back: from the conformance discussion of 2026-11-28 (`conformance.md`). Blocked by 179; runs after 179 and before 180, out of number order. 186 is blocked by it.
 - 217, an Exception created on both sides is compared with its Occurrence: from the build of 177 (with the user). Blocked by 198.
 - 218, an edited description drops its HTML: from the review of 177. Blocked by 186, 187. Ready for an agent.
-- 219, excluded dates are a set: from the grilling on `/simplify` over 174 to 177 (2026-11-28). Blocked by none; runs before 178. Ready for an agent.
+- 219, excluded dates are a set: from the grilling on `/simplify` over 174 to 177 (2026-11-28). Blocked by none; ran after 178. Done.
 - 220, the rules per property name in one table: from the same grilling. Blocked by none; runs before 178. 216 is blocked by it. Ready for an agent.
 - 221, the window refreshes every Combined Event Key it holds: from the same grilling. Blocked by none; runs before 183. Ready for an agent.
 - 222, writes name Events by Combined Event Key: from the review of 178 (with the user, 2026-11-29). Blocked by 182; 188 is blocked by it, and 189 through 188. Ready for an agent.

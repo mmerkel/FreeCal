@@ -33,8 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use crate::event::rule::{exdates_of, split_ids};
-use crate::event::{EventFields, NormalForm, RecurrenceId, StoredWhen, normal_form};
+use crate::event::{EventFields, ExcludedDates, NormalForm, RecurrenceId, StoredWhen, normal_form};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
 
 /// What one Event Version holds that the comparison reads: the managed
@@ -413,7 +412,7 @@ struct Times {
     when: StoredWhen,
     zone_pinned: bool,
     rule: Option<String>,
-    exdates: String,
+    exdates: ExcludedDates,
     recurrence_id: Option<RecurrenceId>,
 }
 
@@ -436,8 +435,7 @@ impl Times {
         let recurrence_id = recurrence_id
             .as_ref()
             .map(|id| id.normal_form(None).into_string());
-        // A set: their order and repeats in the stored text mean nothing.
-        let exdates = exdates_of(split_ids(exdates).map(str::to_owned));
+        let exdates: Vec<&str> = exdates.ids().collect();
         json!([
             all_day,
             start,

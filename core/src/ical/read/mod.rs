@@ -426,7 +426,7 @@ fn read_vevent(
                 .iter()
                 .map(|single| {
                     let exdate = DatePerhapsTime::from_property(single)?;
-                    Some(in_normal_form(&zones.time(exdate), &when).into_string())
+                    Some(in_normal_form(&zones.time(exdate), &when))
                 })
                 .collect::<Option<Vec<_>>>()
         }),
@@ -464,7 +464,7 @@ fn read_vevent(
         all_floating: read_when.all_floating,
         exists: false,
         rule,
-        exdates: rule::exdates_of(exdates.into_iter().flatten()),
+        exdates: exdates.into_iter().flatten().collect(),
         sequence,
         exceptions: Vec::new(),
         recurrence_id,

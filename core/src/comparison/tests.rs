@@ -22,7 +22,7 @@ fn fields() -> EventFields {
         description_html: false,
         zone_pinned: false,
         rule: None,
-        exdates: String::new(),
+        exdates: ExcludedDates::default(),
         recurrence_id: None,
     }
 }
@@ -329,7 +329,7 @@ fn recurring() -> EventVersionContent {
 
 fn excluding(exdate: &str) -> EventVersionContent {
     content(EventFields {
-        exdates: exdate.to_owned(),
+        exdates: ExcludedDates::read(exdate).unwrap(),
         ..recurring().fields
     })
 }

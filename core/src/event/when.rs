@@ -4,7 +4,7 @@ use chrono::{
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use super::RecurrenceId;
+use super::{ExcludedDates, RecurrenceId};
 use crate::{CoreError, ImportedWhen, Result, StructuredText};
 
 /// An Event Row's ID. It changes with every edit (ADR 0018), so it stays
@@ -256,9 +256,9 @@ pub(crate) struct EventFields {
     pub zone_pinned: bool,
     /// A Recurring Event's repeat rule, an RFC 5545 `RRULE` value.
     pub rule: Option<String>,
-    /// A Recurring Event's cancelled Occurrences: their recurrence IDs,
-    /// separated by commas.
-    pub exdates: String,
+    /// A Recurring Event's excluded dates, the recurrence IDs of its
+    /// cancelled Occurrences.
+    pub exdates: ExcludedDates,
     /// For an Exception, the recurrence ID of the Occurrence it changed, as
     /// obtained (ADR 0012).
     pub recurrence_id: Option<RecurrenceId>,

@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
 use super::*;
-use crate::event::{EventId, RecurrenceId, Source, StoredWhen};
+use crate::event::{EventId, ExcludedDates, RecurrenceId, Source, StoredWhen};
 use crate::ical::server_texts::*;
 use crate::import::{self, ExistingEvents, ImportFile};
 use crate::journal::{self, TransactionOrigin};
@@ -305,7 +305,7 @@ fn an_exception_whose_recurring_event_moved_keeps_its_vevent() {
     let recurring = event(&mut rows);
     recurring.fields.when.start = "2026-10-12T10:00:00".to_owned();
     recurring.fields.when.end = "2026-10-12T10:30:00".to_owned();
-    recurring.fields.exdates = "2026-10-14T10:00:00".to_owned();
+    recurring.fields.exdates = ExcludedDates::read("2026-10-14T10:00:00").unwrap();
     let exception = rows
         .iter_mut()
         .find(|row| row.fields.recurrence_id.is_some())
@@ -333,7 +333,7 @@ fn an_exception_the_event_rows_add_gets_a_vevent_after_the_last() {
     let recurring = event(&mut rows).clone();
     let mut fields = recurring.fields.clone();
     fields.rule = None;
-    fields.exdates = String::new();
+    fields.exdates = ExcludedDates::default();
     fields.recurrence_id = Some(RecurrenceId::read("2026-10-21T09:00:00").unwrap());
     fields.when = StoredWhen {
         start: "2026-10-21T11:00:00".to_owned(),
@@ -401,7 +401,8 @@ fn an_edited_description_goes_without_its_html() {
 #[test]
 fn a_cancelled_occurrence_rewrites_the_excluded_dates() {
     let mut rows = rows_of(NEXTCLOUD);
-    event(&mut rows).fields.exdates = "2026-10-14T09:00:00,2026-10-26T09:00:00".to_owned();
+    event(&mut rows).fields.exdates =
+        ExcludedDates::read("2026-10-14T09:00:00,2026-10-26T09:00:00").unwrap();
 
     let sent = send(rows.clone(), Some(NEXTCLOUD));
 
@@ -525,14 +526,12 @@ fn hostile_event_rows_send_valid_icalendar() {
         }
         event(&mut rows).fields.rule =
             Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned());
-        event(&mut rows).fields.exdates = "<b>,2026-10-21\r\nATTENDEE:x".to_owned();
 
         let sent = send(rows.clone(), server);
 
         assert_well_formed(&sent);
         assert_eq!(guests::attendees(&sent), Vec::<String>::new(), "{sent}");
         assert!(!sent.contains("FREQ=DAILY"));
-        assert!(!sent.contains("EXDATE"));
         let read = read_events("sent.ics", sent.as_bytes(), Tz::UTC).unwrap();
         for event in read.events.iter().chain(&read.exceptions) {
             // An update keeps the Server Object's UID line.

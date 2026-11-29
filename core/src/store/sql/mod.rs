@@ -27,12 +27,14 @@ mod unguarded;
 
 use std::collections::HashSet;
 
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, Value, ValueRef};
-use rusqlite::{OptionalExtension, Row, params, params_from_iter};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Value, ValueRef};
+use rusqlite::{OptionalExtension, Row, ToSql, params, params_from_iter};
 
 use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
 use crate::error::UnreadableStoredTime;
-use crate::event::{EventFields, RecurrenceId, ServerObject, StoredRange, StoredWhen};
+use crate::event::{
+    EventFields, ExcludedDates, RecurrenceId, ServerObject, StoredRange, StoredWhen,
+};
 use crate::guests;
 use crate::journal::{
     JournalEventId, JournalEventModification, JournalTransactionId, TransactionOrigin,
@@ -85,15 +87,40 @@ fn text(row: &Row, index: usize) -> rusqlite::Result<Option<String>> {
     })
 }
 
+/// A Recurring Event's stored excluded dates, untrusted: a text with one
+/// that doesn't read, or a value that isn't text, fails the read as an
+/// unreadable stored time does (ticket 219).
+impl FromSql for ExcludedDates {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let text = stored_text(value);
+        match ExcludedDates::read(&text) {
+            Some(read) => Ok(read),
+            None => Err(FromSqlError::Other(Box::new(UnreadableStoredTime(text)))),
+        }
+    }
+}
+
+/// Excluded dates are stored as one text, sorted, each once.
+impl ToSql for ExcludedDates {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::Owned(Value::Text(self.to_text())))
+    }
+}
+
+/// The text of a stored time, for reading it or naming it in the error.
+fn stored_text(value: ValueRef<'_>) -> String {
+    match value {
+        ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
+        // Not its content, which can be any size.
+        _ => "a value that isn't text".to_owned(),
+    }
+}
+
 /// A stored recurrence ID, untrusted: one that doesn't read, or isn't text,
 /// fails the read as an unreadable stored time does (ticket 215).
 impl FromSql for RecurrenceId {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let text = match value {
-            ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
-            // Not its content, which can be any size.
-            _ => "a value that isn't text".to_owned(),
-        };
+        let text = stored_text(value);
         match RecurrenceId::read(text.as_str()) {
             Some(read) => Ok(read),
             None => Err(FromSqlError::Other(Box::new(UnreadableStoredTime(text)))),
