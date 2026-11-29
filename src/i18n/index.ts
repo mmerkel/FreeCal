@@ -43,7 +43,7 @@ const errorMessages: Record<ErrorCode['code'], MessageKey> = {
   invalidColour: 'error.invalidColour',
   localAccountCannotBeRemoved: 'error.localAccountCannotBeRemoved',
   newerLocalStore: 'error.newerLocalStore',
-  unknownProvider: 'error.unknownProvider',
+  invalidSidebarWidth: 'error.invalidSidebarWidth',
   importUnreadable: 'error.importUnreadable',
   importNotCalendar: 'error.importNotCalendar',
   importZipWithoutCalendars: 'error.importZipWithoutCalendars',

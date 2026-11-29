@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, params};
 
-use super::super::readable;
+use super::super::{StoredRow, stored};
 use crate::event::ServerObject;
 use crate::guests;
 use crate::store::{DatabaseTransaction, Store};
@@ -31,22 +31,31 @@ impl Store {
         calendar_id: CalendarId,
     ) -> Result<HashMap<String, KnownServerResource>> {
         let mut stmt = self.conn.prepare(
-            "SELECT href, etag, uid, FALSE FROM caldav_server_object \
+            "SELECT href, etag, uid, FALSE, rowid FROM caldav_server_object \
              WHERE calendar_id = ?1 \
-             UNION ALL SELECT href, etag, uid, TRUE FROM caldav_ignored_resource \
+             UNION ALL SELECT href, etag, uid, TRUE, rowid FROM caldav_ignored_resource \
              WHERE calendar_id = ?1",
         )?;
-        let known = readable(stmt.query_map([calendar_id.0], |row| {
-            Ok((
-                row.get(0)?,
-                KnownServerResource {
-                    etag: row.get(1)?,
-                    uid: row.get(2)?,
-                    ignored: row.get(3)?,
-                },
-            ))
-        })?)?;
-        Ok(known.into_iter().collect())
+        let known = stmt
+            .query_map([calendar_id.0], |row| {
+                let ignored = row.get(3)?;
+                let table = if ignored {
+                    "caldav_ignored_resource"
+                } else {
+                    "caldav_server_object"
+                };
+                let at = StoredRow::in_calendar(table, row.get(4)?, calendar_id.0);
+                Ok((
+                    stored(row, 0, at),
+                    KnownServerResource {
+                        etag: stored(row, 1, at),
+                        uid: stored(row, 2, at),
+                        ignored,
+                    },
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(known)
     }
 
     /// The UID that the CalDAV Server Object at `href` in a Calendar keeps,
@@ -55,9 +64,13 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT uid FROM caldav_server_object WHERE calendar_id = ?1 AND href = ?2",
+                "SELECT uid, id FROM caldav_server_object WHERE calendar_id = ?1 AND href = ?2",
                 params![calendar_id.0, href],
-                |row| row.get(0),
+                |row| {
+                    let at =
+                        StoredRow::in_calendar("caldav_server_object", row.get(1)?, calendar_id.0);
+                    Ok(stored(row, 0, at))
+                },
             )
             .optional()?)
     }
@@ -109,9 +122,15 @@ impl DatabaseTransaction<'_> {
         Ok(self
             .tx
             .query_row(
-                &format!("SELECT etag FROM {table} WHERE calendar_id = ?1 AND href = ?2"),
+                &format!("SELECT etag, rowid FROM {table} WHERE calendar_id = ?1 AND href = ?2"),
                 params![calendar_id.0, href],
-                |row| row.get(0),
+                |row| {
+                    Ok(stored(
+                        row,
+                        0,
+                        StoredRow::in_calendar(table, row.get(1)?, calendar_id.0),
+                    ))
+                },
             )
             .optional()?)
     }

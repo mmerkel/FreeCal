@@ -217,7 +217,15 @@ impl DatabaseTransaction<'_> {
         Ok(())
     }
 
+    /// Fails on a width that isn't a positive number, which the reader
+    /// couldn't read back.
     pub fn set_sidebar(&self, sidebar: SidebarState) -> Result<()> {
+        if sidebar
+            .width
+            .is_some_and(|width| !(width.is_finite() && width > 0.0))
+        {
+            return Err(CoreError::InvalidSidebarWidth);
+        }
         self.tx.execute(
             "UPDATE app_state SET sidebar_shown = ?1, sidebar_width = ?2",
             params![sidebar.shown, sidebar.width],

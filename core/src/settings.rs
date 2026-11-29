@@ -22,13 +22,12 @@ impl Appearance {
         }
     }
 
-    /// A stored appearance is untrusted like every stored field; anything
-    /// unknown is the default.
-    pub(crate) fn parse(stored: &str) -> Self {
+    /// A stored appearance, untrusted like every stored field: none when
+    /// unknown.
+    pub(crate) fn parse(stored: &str) -> Option<Self> {
         [Appearance::System, Appearance::Light, Appearance::Dark]
             .into_iter()
             .find(|appearance| appearance.as_str() == stored)
-            .unwrap_or_default()
     }
 }
 

@@ -35,7 +35,8 @@ impl Colour {
 }
 
 impl Default for Colour {
-    /// The colour of a Calendar whose stored colour is unusable.
+    /// The colour of a server Calendar whose server gives none FreeCal can
+    /// use.
     fn default() -> Self {
         Self("#808080".to_owned())
     }

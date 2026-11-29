@@ -83,25 +83,20 @@ pub(crate) fn stored(addresses: &[String]) -> String {
     serde_json::to_string(addresses).expect("a list of strings is JSON")
 }
 
+/// Addresses as [`stored`] keeps them, untrusted: none when they aren't a
+/// JSON array of texts, which the Local Store's reader takes as a Local
+/// Store Malfunction.
+pub(crate) fn read_stored(text: &str) -> Option<Vec<String>> {
+    serde_json::from_str(text).ok()
+}
+
 /// Whether an Event has guests, from the attendees of its Corresponding
-/// Server Object and its Account's Own Addresses as stored: untrusted, so
-/// attendees FreeCal can't read count as a Guest, and Own Addresses it
-/// can't read as none, which keeps the Event read-only. None for an Event
-/// without a Server Object.
-pub(crate) fn has_guests(attendees: Option<&str>, own_addresses: Option<&str>) -> bool {
-    let Some(attendees) = attendees else {
-        return false;
-    };
-    let Ok(attendees) = serde_json::from_str::<Vec<String>>(attendees) else {
-        return true;
-    };
-    if attendees.is_empty() {
-        return false;
-    }
-    let own: Vec<String> = own_addresses
-        .and_then(|own| serde_json::from_str(own).ok())
-        .unwrap_or_default();
-    attendees.iter().any(|attendee| !own.contains(attendee))
+/// Server Object and its Account's Own Addresses: an attendee that isn't
+/// one of them is a Guest.
+pub(crate) fn has_guests(attendees: &[String], own_addresses: &[String]) -> bool {
+    attendees
+        .iter()
+        .any(|attendee| !own_addresses.contains(attendee))
 }
 
 #[cfg(test)]
@@ -149,20 +144,19 @@ mod tests {
 
     #[test]
     fn a_guest_is_an_attendee_without_an_own_address() {
-        let own = stored(&["anna@example.com".to_owned()]);
-        let only_anna = stored(&["anna@example.com".to_owned()]);
-        let with_bob = stored(&["anna@example.com".to_owned(), "bob@example.com".to_owned()]);
-        assert!(!has_guests(None, Some(&own)));
-        assert!(!has_guests(Some("[]"), None));
-        assert!(!has_guests(Some(&only_anna), Some(&own)));
-        assert!(has_guests(Some(&with_bob), Some(&own)));
-        assert!(has_guests(Some(&only_anna), None));
+        let own = ["anna@example.com".to_owned()];
+        let with_bob = ["anna@example.com".to_owned(), "bob@example.com".to_owned()];
+        assert!(!has_guests(&[], &own));
+        assert!(!has_guests(&own, &own));
+        assert!(has_guests(&with_bob, &own));
+        assert!(has_guests(&own, &[]));
     }
 
     #[test]
-    fn stored_values_freecal_can_t_read_keep_the_event_read_only() {
-        assert!(has_guests(Some("not JSON"), None));
-        let only_anna = stored(&["anna@example.com".to_owned()]);
-        assert!(has_guests(Some(&only_anna), Some("{\"not\": \"a list\"}")));
+    fn stored_addresses_read_back_and_others_dont() {
+        let with_bob = ["anna@example.com".to_owned(), "bob@example.com".to_owned()];
+        assert_eq!(read_stored(&stored(&with_bob)), Some(with_bob.to_vec()));
+        assert_eq!(read_stored("not JSON"), None);
+        assert_eq!(read_stored("{\"not\": \"a list\"}"), None);
     }
 }

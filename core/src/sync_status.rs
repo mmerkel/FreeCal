@@ -86,7 +86,7 @@ impl SyncOutcome {
         serde_json::to_string(self).expect("a Sync Outcome always serializes")
     }
 
-    fn from_stored(json: &str) -> Option<Self> {
+    pub(crate) fn from_stored(json: &str) -> Option<Self> {
         match serde_json::from_str(json).ok()? {
             SyncOutcome::SyncError { error } => Some(SyncOutcome::SyncError {
                 error: error.checked()?,
@@ -114,24 +114,6 @@ impl SyncOutcome {
 pub(crate) struct SyncRecord {
     pub last: Option<(DateTime<FixedOffset>, SyncOutcome)>,
     pub last_synced: Option<DateTime<FixedOffset>>,
-}
-
-impl SyncRecord {
-    /// A Sync Record as the Local Store keeps it, untrusted: a time in Unix
-    /// seconds, or an outcome, that can't be read leaves its part out.
-    pub fn from_stored(
-        last_at: Option<i64>,
-        last_outcome: Option<&str>,
-        last_synced_at: Option<i64>,
-    ) -> Self {
-        let time = |seconds: Option<i64>| {
-            DateTime::from_timestamp(seconds?, 0).map(|at| at.fixed_offset())
-        };
-        SyncRecord {
-            last: time(last_at).zip(last_outcome.and_then(SyncOutcome::from_stored)),
-            last_synced: time(last_synced_at),
-        }
-    }
 }
 
 /// The last sync of an Account or Calendar that finished.

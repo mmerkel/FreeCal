@@ -121,14 +121,8 @@ impl UnsentChange {
             rid.map(|rid| rid.normal_form(recurring)).as_ref() == key
         })?;
         Some(Self {
-            since: found
-                .since
-                .and_then(|since| DateTime::from_timestamp(since, 0))
-                .unwrap_or(DateTime::UNIX_EPOCH),
-            send_failure: found
-                .send_failure
-                .as_deref()
-                .and_then(SendFailure::from_stored),
+            since: found.since,
+            send_failure: found.send_failure.clone(),
         })
     }
 }

@@ -1066,7 +1066,7 @@ export const samples = {
       "code": "newerLocalStore"
     },
     {
-      "code": "unknownProvider"
+      "code": "invalidSidebarWidth"
     },
     {
       "code": "importUnreadable",

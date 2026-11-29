@@ -21,11 +21,13 @@ pub(crate) use sql::{CalendarToSync, ServerCalendarState, StoredJournalTransacti
 use std::ops::Deref;
 use std::path::Path;
 
+use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::event::{EventFields, RecurrenceId};
 use crate::history::HistoryWritePermission;
+use crate::sync::SendFailure;
 use crate::{CalendarId, EventId, Result};
 
 pub struct Store {
@@ -55,8 +57,8 @@ pub struct RangeEvent {
 /// yet.
 pub struct KeptUnsentChange {
     pub recurrence_id: Option<RecurrenceId>,
-    pub since: Option<i64>,
-    pub send_failure: Option<String>,
+    pub since: DateTime<Utc>,
+    pub send_failure: Option<SendFailure>,
 }
 
 /// Which Events [`Store::events_with_uid`] gives.

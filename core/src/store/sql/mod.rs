@@ -27,6 +27,8 @@ mod unguarded;
 
 use std::collections::HashSet;
 
+use chrono::{DateTime, Utc};
+
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Value, ValueRef};
 use rusqlite::{OptionalExtension, Row, ToSql, params, params_from_iter};
 
@@ -40,7 +42,8 @@ use crate::journal::{
 };
 use crate::read_only::ReadOnly;
 use crate::remote::SyncPoint;
-use crate::sync_status::SyncRecord;
+use crate::sync::SendFailure;
+use crate::sync_status::{SyncOutcome, SyncRecord};
 use crate::{
     Account, AccountId, Appearance, Calendar, CalendarId, Colour, CoreError, EventId, Provider,
     Result, ServerLogin, Settings, SidebarState, View,
@@ -68,24 +71,6 @@ pub(crate) struct StoredModificationOutline {
     pub made: Option<(CalendarId, Option<String>)>,
 }
 
-/// The integer in column `index` of `row`, untrusted: none for a value of
-/// another type, as one that can't be read.
-fn integer(row: &Row, index: usize) -> rusqlite::Result<Option<i64>> {
-    Ok(match row.get(index)? {
-        Value::Integer(value) => Some(value),
-        _ => None,
-    })
-}
-
-/// The text in column `index` of `row`, untrusted: none for a value of
-/// another type, as one that can't be read.
-fn text(row: &Row, index: usize) -> rusqlite::Result<Option<String>> {
-    Ok(match row.get(index)? {
-        Value::Text(value) => Some(value),
-        _ => None,
-    })
-}
-
 /// A Recurring Event's stored excluded dates, untrusted: a text with one
 /// that doesn't read, or a value that isn't text, doesn't read, a Local
 /// Store Malfunction ([`event_fields`]).
@@ -110,33 +95,75 @@ impl FromSql for RecurrenceId {
     }
 }
 
-/// The Sync Record in columns 1 to 3 of `row`; a part with a value of
-/// another type is left out, as one that can't be read.
-fn sync_record(row: &Row) -> rusqlite::Result<SyncRecord> {
-    Ok(SyncRecord::from_stored(
-        integer(row, 1)?,
-        text(row, 2)?.as_deref(),
-        integer(row, 3)?,
-    ))
+/// A stored value read by its own reader, untrusted: one the reader gives
+/// none for, or that isn't text, doesn't read, a Local Store Malfunction
+/// ([`stored`]).
+fn read_text<T>(value: ValueRef<'_>, read: impl FnOnce(&str) -> Option<T>) -> FromSqlResult<T> {
+    read(value.as_str()?).ok_or(FromSqlError::InvalidType)
 }
 
-/// The rows whose values have the types asked for. A row with a value of
-/// another type is skipped rather than keeping the Local Store from opening;
-/// it reads as unreadable later, like any value FreeCal didn't write.
-fn readable<T>(rows: impl Iterator<Item = rusqlite::Result<T>>) -> Result<Vec<T>> {
-    let mut readable = Vec::new();
-    for row in rows {
-        match row {
-            Ok(row) => readable.push(row),
-            Err(
-                rusqlite::Error::InvalidColumnType(..)
-                | rusqlite::Error::FromSqlConversionFailure(..)
-                | rusqlite::Error::IntegralValueOutOfRange(..),
-            ) => {}
-            Err(error) => return Err(error.into()),
+impl FromSql for Provider {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        read_text(value, Provider::parse)
+    }
+}
+
+impl FromSql for Colour {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        read_text(value, |text| Colour::parse(text).ok())
+    }
+}
+
+impl FromSql for View {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        read_text(value, View::parse)
+    }
+}
+
+impl FromSql for Appearance {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        read_text(value, Appearance::parse)
+    }
+}
+
+impl FromSql for SyncOutcome {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        read_text(value, SyncOutcome::from_stored)
+    }
+}
+
+impl FromSql for SendFailure {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        read_text(value, SendFailure::from_stored)
+    }
+}
+
+/// A stored on/off switch, untrusted: anything but 0 or 1 doesn't read.
+struct Switch(bool);
+
+impl FromSql for Switch {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        match value.as_i64()? {
+            0 => Ok(Switch(false)),
+            1 => Ok(Switch(true)),
+            _ => Err(FromSqlError::InvalidType),
         }
     }
-    Ok(readable)
+}
+
+/// The Sync Record in columns 1 to 3 of the Stored Row `at`: the last
+/// sync's time and outcome, kept both or neither, and the last successful
+/// one's time.
+fn sync_record(row: &Row, at: StoredRow) -> SyncRecord {
+    let last = match (stored_instant(row, 1, at), stored(row, 2, at)) {
+        (Some(last_at), Some(outcome)) => Some((last_at.fixed_offset(), outcome)),
+        (None, None) => None,
+        _ => malfunction(at, column_name(row, 2)),
+    };
+    SyncRecord {
+        last,
+        last_synced: stored_instant(row, 3, at).map(|at| at.fixed_offset()),
+    }
 }
 
 /// The columns [`event_fields`] reads, in its order, which the Change
@@ -146,67 +173,126 @@ const EVENT_FIELDS: &str = "title, all_day, start_at, end_at, start_zone, end_zo
 
 /// What tells whether a UID's Events have guests ([`guests::has_guests`]):
 /// the attendees of its Corresponding Server Object and the Own Addresses
-/// of its Account, in a query joining both.
-const GUESTS_COLUMNS: &str = "caldav_server_object.attendees, account.own_addresses";
+/// of its Account, each after its row ID, in a query joining both.
+const GUESTS_COLUMNS: &str = "caldav_server_object.id, caldav_server_object.attendees, \
+     account.id, account.own_addresses";
 
-/// Whether the UID's Events have guests, from [`GUESTS_COLUMNS`] at
-/// `first` in `row`: none for a UID without a Server Object, whose
-/// attendees are NULL as the join found none. Untrusted, so a value of
-/// another type than text is taken as one FreeCal can't read.
-fn has_guests(row: &Row, first: usize) -> rusqlite::Result<bool> {
-    let attendees = match row.get(first)? {
-        Value::Null => None,
-        Value::Text(text) => Some(text),
-        _ => Some(String::new()),
+/// Addresses as the Local Store keeps them ([`guests::stored`]).
+struct Addresses(Vec<String>);
+
+impl FromSql for Addresses {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        read_text(value, guests::read_stored).map(Addresses)
+    }
+}
+
+/// Whether the UID's Events in the Calendar `calendar_id` have guests, from
+/// [`GUESTS_COLUMNS`] at `first` in `row`: none for a UID without a Server
+/// Object, whose row ID is NULL as the join found none. An Account without
+/// Own Addresses, as the Local Account, has none.
+fn has_guests(row: &Row, first: usize, calendar_id: i64) -> rusqlite::Result<bool> {
+    let Some(object) = row.get(first)? else {
+        return Ok(false);
     };
-    let own_addresses = text(row, first + 1)?;
+    let at = StoredRow::in_calendar("caldav_server_object", object, calendar_id);
+    let Addresses(attendees) = stored(row, first + 1, at);
+    let own: Option<Addresses> = stored(
+        row,
+        first + 3,
+        StoredRow::of("account", row.get(first + 2)?),
+    );
     Ok(guests::has_guests(
-        attendees.as_deref(),
-        own_addresses.as_deref(),
+        &attendees,
+        &own.map(|Addresses(own)| own).unwrap_or_default(),
     ))
 }
 
 /// A Stored Row, named when one of its values doesn't read: its table, its
-/// ID there (an Event's ID; in `journal_event_modification`, the Journal
-/// Event ID; in `unsent_change`, its row ID) and its Calendar's ID.
+/// row ID there, and its Calendar's ID where it belongs to one.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct StoredRow {
     pub table: &'static str,
     pub id: i64,
-    pub calendar_id: i64,
+    pub calendar_id: Option<i64>,
 }
 
 impl StoredRow {
     fn event(id: i64, calendar_id: i64) -> Self {
+        Self::in_calendar("event", id, calendar_id)
+    }
+
+    fn in_calendar(table: &'static str, id: i64, calendar_id: i64) -> Self {
         Self {
-            table: "event",
+            table,
             id,
-            calendar_id,
+            calendar_id: Some(calendar_id),
         }
+    }
+
+    /// A row of `table` that belongs to no Calendar, as an Account's.
+    fn of(table: &'static str, id: i64) -> Self {
+        Self {
+            table,
+            id,
+            calendar_id: None,
+        }
+    }
+
+    /// A Calendar's own row.
+    fn calendar(id: i64) -> Self {
+        Self::in_calendar("calendar", id, id)
     }
 }
 
+/// The value in column `index` of the Stored Row `at`, untrusted like every
+/// stored field: one that doesn't read as `T`, as its type or as FreeCal
+/// stores it, is a Local Store Malfunction, and FreeCal stops
+/// ([`malfunction`]), naming the column. Every stored value but a row ID,
+/// which SQLite keeps an integer, is read through it.
+fn stored<T: FromSql>(row: &Row, index: usize, at: StoredRow) -> T {
+    row.get(index)
+        .unwrap_or_else(|_| malfunction(at, column_name(row, index)))
+}
+
+/// The instant in Unix seconds in column `index` of the Stored Row `at`,
+/// none for NULL; one outside the times FreeCal holds doesn't read either
+/// ([`stored`]).
+fn stored_instant(row: &Row, index: usize, at: StoredRow) -> Option<DateTime<Utc>> {
+    let seconds: Option<i64> = stored(row, index, at);
+    seconds.map(|seconds| {
+        DateTime::from_timestamp(seconds, 0)
+            .unwrap_or_else(|| malfunction(at, column_name(row, index)))
+    })
+}
+
+/// The name of column `index` of `row`'s query, for [`malfunction`].
+fn column_name<'row>(row: &'row Row, index: usize) -> &'row str {
+    row.as_ref()
+        .column_name(index)
+        .unwrap_or("a column past the query")
+}
+
 /// Reads [`EVENT_FIELDS`] starting at column `first` of the Event `at`. A
-/// value that doesn't read, as its column's type or as FreeCal stores it
-/// ([`EventFields::unreadable_field`]), is a Local Store Malfunction:
-/// FreeCal stops ([`malfunction`]).
+/// value that doesn't read, as its column's type ([`stored`]) or as
+/// FreeCal stores it ([`EventFields::unreadable_field`]), is a Local Store
+/// Malfunction: FreeCal stops ([`malfunction`]).
 fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
     let fields = EventFields {
-        title: column(row, first, 0, at),
+        title: stored(row, first, at),
         when: StoredWhen {
-            all_day: column(row, first, 1, at),
-            start: column(row, first, 2, at),
-            end: column(row, first, 3, at),
-            start_zone: column(row, first, 4, at),
-            end_zone: column(row, first, 5, at),
+            all_day: stored(row, first + 1, at),
+            start: stored(row, first + 2, at),
+            end: stored(row, first + 3, at),
+            start_zone: stored(row, first + 4, at),
+            end_zone: stored(row, first + 5, at),
         },
-        location: column(row, first, 6, at),
-        description: column(row, first, 7, at),
-        description_html: column(row, first, 8, at),
-        zone_pinned: column(row, first, 9, at),
-        rule: column(row, first, 10, at),
-        exdates: column(row, first, 11, at),
-        recurrence_id: column(row, first, 12, at),
+        location: stored(row, first + 6, at),
+        description: stored(row, first + 7, at),
+        description_html: stored(row, first + 8, at),
+        zone_pinned: stored(row, first + 9, at),
+        rule: stored(row, first + 10, at),
+        exdates: stored(row, first + 11, at),
+        recurrence_id: stored(row, first + 12, at),
     };
     if let Some(field) = fields.unreadable_field() {
         malfunction(at, field);
@@ -214,14 +300,12 @@ fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
     fields
 }
 
-/// The value of the `index`th of [`EVENT_FIELDS`], read from column `first
-/// + index` of the Event `at`; FreeCal stops when it doesn't read.
-fn column<T: FromSql>(row: &Row, first: usize, index: usize, at: StoredRow) -> T {
-    row.get(first + index).unwrap_or_else(|_| {
-        let name = EVENT_FIELDS.split(", ").nth(index);
-        malfunction(at, name.unwrap_or("a column past EVENT_FIELDS"))
-    })
-}
+/// The one `app_state` row.
+const APP_STATE: StoredRow = StoredRow {
+    table: "app_state",
+    id: 1,
+    calendar_id: None,
+};
 
 /// Stops FreeCal on the stored value `field` of the row `at` that doesn't
 /// read: a Local Store Malfunction, a bug or a hand-made change, from which
@@ -235,16 +319,20 @@ pub(crate) fn malfunction(at: StoredRow, field: &str) -> ! {
 /// The panic's message for [`malfunction`]: the IDs and the field, no Event
 /// content. The panic hook passes it through `logged()` (`panic_line`).
 fn malfunction_line(at: StoredRow, field: &str) -> String {
+    let calendar = at
+        .calendar_id
+        .map(|id| format!(" in Calendar {id}"))
+        .unwrap_or_default();
     format!(
-        "Local Store Malfunction: the field {} of {} {} in Calendar {} doesn't read",
-        field, at.table, at.id, at.calendar_id,
+        "Local Store Malfunction: the field {} of {} {}{} doesn't read",
+        field, at.table, at.id, calendar,
     )
 }
 
 /// Reads `calendar_id` at column `first` and [`EVENT_FIELDS`] after it, of
 /// the Event `event_id`.
 fn stored_event(row: &Row, first: usize, event_id: i64) -> rusqlite::Result<StoredEvent> {
-    let calendar_id = row.get(first)?;
+    let calendar_id = stored(row, first, StoredRow::of("event", event_id));
     Ok(StoredEvent {
         calendar_id: CalendarId(calendar_id),
         fields: event_fields(row, first + 1, StoredRow::event(event_id, calendar_id)),
@@ -253,11 +341,13 @@ fn stored_event(row: &Row, first: usize, event_id: i64) -> rusqlite::Result<Stor
 
 /// An Event read as `id, calendar_id, uid,` then [`EVENT_FIELDS`].
 fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
-    let (id, calendar_id) = (row.get(0)?, row.get(1)?);
+    let id = row.get(0)?;
+    let calendar_id = stored(row, 1, StoredRow::of("event", id));
+    let at = StoredRow::event(id, calendar_id);
     Ok(UidEvent {
         id: EventId(id),
         calendar_id: CalendarId(calendar_id),
-        uid: row.get(2)?,
+        uid: stored(row, 2, at),
         fields: event_fields(row, 3, StoredRow::event(id, calendar_id)),
     })
 }
@@ -267,28 +357,22 @@ impl Store {
         let mut stmt = self
             .conn
             .prepare("SELECT id, provider, url, username FROM account ORDER BY id")?;
-        let rows = stmt
+        let accounts = stmt
             .query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows.into_iter()
-            .map(|(id, provider, url, username)| {
+                let id = row.get(0)?;
+                let at = StoredRow::of("account", id);
+                let url: Option<String> = stored(row, 2, at);
+                let username: Option<String> = stored(row, 3, at);
                 Ok(Account {
                     id: AccountId(id),
-                    provider: Provider::parse(&provider)
-                        .ok_or(CoreError::UnknownProvider(provider))?,
+                    provider: stored(row, 1, at),
                     server: url
                         .zip(username)
                         .map(|(url, username)| ServerLogin { url, username }),
                 })
-            })
-            .collect()
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(accounts)
     }
 
     /// Where the keyring keeps the Account's secret; none for the Local
@@ -299,7 +383,7 @@ impl Store {
             .query_row(
                 "SELECT keyring_key FROM account WHERE id = ?1",
                 [id.0],
-                |row| row.get(0),
+                |row| Ok(stored(row, 0, StoredRow::of("account", id.0))),
             )
             .optional()?
             .flatten())
@@ -319,15 +403,18 @@ impl Store {
         )?;
         let calendars = stmt
             .query_map([], |row| {
+                let id = row.get(0)?;
+                let at = StoredRow::calendar(id);
+                let server_read_only = stored(row, 6, at);
                 Ok(Calendar {
-                    id: CalendarId(row.get(0)?),
-                    account_id: AccountId(row.get(1)?),
-                    name: row.get(2)?,
-                    // A stored colour is untrusted like every stored field.
-                    colour: Colour::parse(&row.get::<_, String>(3)?).unwrap_or_default(),
-                    shown: row.get(4)?,
-                    read_only: ReadOnly::calendar(row.get(5)?, row.get(6)?).calendar_read_only(),
-                    server_read_only: row.get(6)?,
+                    id: CalendarId(id),
+                    account_id: AccountId(stored(row, 1, at)),
+                    name: stored(row, 2, at),
+                    colour: stored(row, 3, at),
+                    shown: stored(row, 4, at),
+                    read_only: ReadOnly::calendar(stored(row, 5, at), server_read_only)
+                        .calendar_read_only(),
+                    server_read_only,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -339,9 +426,13 @@ impl Store {
     pub fn calendar_urls(&self, account_id: AccountId) -> Result<HashSet<String>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT url FROM calendar WHERE account_id = ?1 AND url IS NOT NULL")?;
-        let urls = readable(stmt.query_map([account_id.0], |row| row.get(0))?)?;
-        Ok(urls.into_iter().collect())
+            .prepare("SELECT id, url FROM calendar WHERE account_id = ?1 AND url IS NOT NULL")?;
+        let urls = stmt
+            .query_map([account_id.0], |row| {
+                Ok(stored(row, 1, StoredRow::calendar(row.get(0)?)))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(urls)
     }
 
     /// Each Calendar of a server Account with its address on the server and
@@ -351,16 +442,21 @@ impl Store {
             "SELECT id, url, synced, sync_token FROM calendar \
              WHERE account_id = ?1 AND url IS NOT NULL ORDER BY id",
         )?;
-        readable(stmt.query_map([account_id.0], |row| {
-            let synced: bool = row.get(2)?;
-            Ok((
-                CalendarId(row.get(0)?),
-                row.get(1)?,
-                synced
-                    .then(|| row.get(3).map(|token| SyncPoint { token }))
-                    .transpose()?,
-            ))
-        })?)
+        let calendars = stmt
+            .query_map([account_id.0], |row| {
+                let id = row.get(0)?;
+                let at = StoredRow::calendar(id);
+                let synced: bool = stored(row, 2, at);
+                Ok((
+                    CalendarId(id),
+                    stored(row, 1, at),
+                    synced.then(|| SyncPoint {
+                        token: stored(row, 3, at),
+                    }),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(calendars)
     }
 
     /// The Server Calendar State of each server Account's Calendar, in the
@@ -374,18 +470,23 @@ impl Store {
              FROM calendar JOIN account ON account.id = calendar.account_id \
              WHERE account.provider != 'local' ORDER BY calendar.id",
         )?;
-        readable(stmt.query_map([], |row| {
-            // Read as `server_calendars` reads it, so that the Sync Status
-            // and the next sync agree.
-            let synced: bool = row.get(6)?;
-            Ok(ServerCalendarState {
-                calendar_id: CalendarId(row.get(0)?),
-                account_id: AccountId(row.get(4)?),
-                record: sync_record(row)?,
-                unsent_changes: row.get(5)?,
-                first_sync_unfinished: !synced,
-            })
-        })?)
+        let states = stmt
+            .query_map([], |row| {
+                let id = row.get(0)?;
+                let at = StoredRow::calendar(id);
+                // Read as `server_calendars` reads it, so that the Sync Status
+                // and the next sync agree.
+                let synced: bool = stored(row, 6, at);
+                Ok(ServerCalendarState {
+                    calendar_id: CalendarId(id),
+                    account_id: AccountId(stored(row, 4, at)),
+                    record: sync_record(row, at),
+                    unsent_changes: stored(row, 5, at),
+                    first_sync_unfinished: !synced,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(states)
     }
 
     /// Each server Account with its Sync Record, in the order they were
@@ -395,7 +496,16 @@ impl Store {
             "SELECT id, last_sync_at, last_sync_outcome, last_synced_at FROM account \
              WHERE provider != 'local' ORDER BY id",
         )?;
-        readable(stmt.query_map([], |row| Ok((AccountId(row.get(0)?), sync_record(row)?)))?)
+        let records = stmt
+            .query_map([], |row| {
+                let id = row.get(0)?;
+                Ok((
+                    AccountId(id),
+                    sync_record(row, StoredRow::of("account", id)),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(records)
     }
 
     /// The Corresponding Server Object of the UID `uid` in a Calendar, the
@@ -410,14 +520,16 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT href, etag, data FROM caldav_server_object \
+                "SELECT href, etag, data, id FROM caldav_server_object \
                  WHERE calendar_id = ?1 AND uid = ?2",
                 params![calendar_id.0, uid],
                 |row| {
+                    let at =
+                        StoredRow::in_calendar("caldav_server_object", row.get(3)?, calendar_id.0);
                     Ok(ServerObject {
-                        href: row.get(0)?,
-                        etag: row.get(1)?,
-                        data: row.get(2)?,
+                        href: stored(row, 0, at),
+                        etag: stored(row, 1, at),
+                        data: stored(row, 2, at),
                     })
                 },
             )
@@ -439,7 +551,7 @@ impl Store {
                      AND caldav_server_object.uid = ?2"
                 ),
                 params![calendar_id.0, uid],
-                |row| has_guests(row, 0),
+                |row| has_guests(row, 0, calendar_id.0),
             )
             .optional()?;
         Ok(has.unwrap_or(false))
@@ -462,7 +574,10 @@ impl Store {
             .query_row(
                 "SELECT read_only, server_read_only FROM calendar WHERE id = ?1",
                 [id.0],
-                |row| Ok(ReadOnly::calendar(row.get(0)?, row.get(1)?)),
+                |row| {
+                    let at = StoredRow::calendar(id.0);
+                    Ok(ReadOnly::calendar(stored(row, 0, at), stored(row, 1, at)))
+                },
             )
             .optional()?
             .ok_or(CoreError::CalendarNotFound(id))
@@ -512,9 +627,13 @@ impl Store {
     pub fn event_uids(&self, calendar_id: CalendarId) -> Result<HashSet<String>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT uid FROM event WHERE calendar_id = ?1")?;
-        let uids = readable(stmt.query_map([calendar_id.0], |row| row.get(0))?)?;
-        Ok(uids.into_iter().collect())
+            .prepare("SELECT uid, id FROM event WHERE calendar_id = ?1")?;
+        let uids = stmt
+            .query_map([calendar_id.0], |row| {
+                Ok(stored(row, 0, StoredRow::event(row.get(1)?, calendar_id.0)))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(uids)
     }
 
     /// The Events of shown Calendars that overlap `range`, found by their
@@ -533,14 +652,16 @@ impl Store {
                     range.to_instant
                 ],
                 |row| {
-                    let (id, calendar_id) = (row.get(0)?, row.get(1)?);
+                    let id = row.get(0)?;
+                    let calendar_id = stored(row, 1, StoredRow::of("event", id));
+                    let at = StoredRow::event(id, calendar_id);
                     Ok(RangeEvent {
                         id: EventId(id),
                         calendar_id: CalendarId(calendar_id),
-                        uid: row.get(2)?,
-                        start_utc: row.get(3)?,
-                        has_guests: has_guests(row, 4)?,
-                        fields: event_fields(row, 6, StoredRow::event(id, calendar_id)),
+                        uid: stored(row, 2, at),
+                        start_utc: stored(row, 3, at),
+                        has_guests: has_guests(row, 4, calendar_id)?,
+                        fields: event_fields(row, 8, at),
                     })
                 },
             )?
@@ -549,34 +670,36 @@ impl Store {
     }
 
     pub fn last_used_view(&self) -> Result<View> {
-        let stored: String = self
+        Ok(self
             .conn
-            .query_row("SELECT view FROM app_state", [], |row| row.get(0))?;
-        Ok(View::parse(&stored))
+            .query_row("SELECT view FROM app_state", [], |row| {
+                Ok(stored(row, 0, APP_STATE))
+            })?)
     }
 
     pub fn sidebar(&self) -> Result<SidebarState> {
         let (shown, width) = self.conn.query_row(
             "SELECT sidebar_shown, sidebar_width FROM app_state",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((stored(row, 0, APP_STATE), stored(row, 1, APP_STATE))),
         )?;
         Ok(sidebar_state(shown, width))
     }
 
     pub fn settings(&self) -> Result<Settings> {
-        let (appearance, run_in_background, start_at_login): (String, Value, Value) =
-            self.conn.query_row(
-                "SELECT appearance, run_in_background, start_at_login FROM app_state",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?;
-        let defaults = Settings::default();
-        Ok(Settings {
-            appearance: Appearance::parse(&appearance),
-            run_in_background: stored_switch(run_in_background, defaults.run_in_background),
-            start_at_login: stored_switch(start_at_login, defaults.start_at_login),
-        })
+        Ok(self.conn.query_row(
+            "SELECT appearance, run_in_background, start_at_login FROM app_state",
+            [],
+            |row| {
+                let (Switch(run_in_background), Switch(start_at_login)) =
+                    (stored(row, 1, APP_STATE), stored(row, 2, APP_STATE));
+                Ok(Settings {
+                    appearance: stored(row, 0, APP_STATE),
+                    run_in_background,
+                    start_at_login,
+                })
+            },
+        )?)
     }
 
     /// The Event `id` with its UID.
@@ -586,7 +709,11 @@ impl Store {
             .query_row(
                 &format!("SELECT uid, calendar_id, {EVENT_FIELDS} FROM event WHERE id = ?1"),
                 [id.0],
-                |row| Ok((row.get(0)?, stored_event(row, 1, id.0)?)),
+                |row| {
+                    let event = stored_event(row, 1, id.0)?;
+                    let at = StoredRow::event(id.0, event.calendar_id.0);
+                    Ok((stored(row, 0, at), event))
+                },
             )
             .optional()?)
     }
@@ -621,7 +748,7 @@ impl Store {
             .query_row(
                 "SELECT journal_event_id FROM event WHERE id = ?1",
                 [id.0],
-                |row| Ok(JournalEventId(row.get(0)?)),
+                |row| Ok(JournalEventId(stored(row, 0, StoredRow::of("event", id.0)))),
             )
             .optional()?
             .ok_or(CoreError::EventNotFound)
@@ -633,18 +760,20 @@ impl Store {
         let uids = self
             .conn
             .prepare(
-                "SELECT uid FROM unsent_change WHERE calendar_id = ?1 \
+                "SELECT uid, MIN(rowid) FROM unsent_change WHERE calendar_id = ?1 \
                  GROUP BY uid ORDER BY MIN(rowid)",
             )?
-            .query_map([calendar_id.0], |row| row.get(0))?
+            .query_map([calendar_id.0], |row| {
+                let at = StoredRow::in_calendar("unsent_change", row.get(1)?, calendar_id.0);
+                Ok(stored(row, 0, at))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(uids)
     }
 
     /// The Unsent Changes of the UID `uid` in a Calendar, whatever their
     /// recurrence IDs, as the Local Store keeps them, untrusted, in the
-    /// order they were added. A Send Failure that isn't text counts as none;
-    /// a recurrence ID that doesn't read stops FreeCal ([`malfunction`]).
+    /// order they were added.
     pub(crate) fn unsent_changes_of(
         &self,
         calendar_id: CalendarId,
@@ -657,17 +786,12 @@ impl Store {
                  WHERE calendar_id = ?1 AND uid = ?2 ORDER BY rowid",
             )?
             .query_map(params![calendar_id.0, uid], |row| {
-                let at = StoredRow {
-                    table: "unsent_change",
-                    id: row.get(3)?,
-                    calendar_id: calendar_id.0,
-                };
+                let at = StoredRow::in_calendar("unsent_change", row.get(3)?, calendar_id.0);
                 Ok(KeptUnsentChange {
-                    recurrence_id: row
-                        .get(0)
-                        .unwrap_or_else(|_| malfunction(at, "recurrence_id")),
-                    since: integer(row, 1)?,
-                    send_failure: text(row, 2)?,
+                    recurrence_id: stored(row, 0, at),
+                    since: stored_instant(row, 1, at)
+                        .unwrap_or_else(|| malfunction(at, column_name(row, 1))),
+                    send_failure: stored(row, 2, at),
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -762,43 +886,44 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT journal_transaction.id, origin, made_at, undoes, undone, \
                calendar_id, title, made_calendar_id, made_title, user_action, \
-               undo_changed_nothing \
+               undo_changed_nothing, journal_event_modification.id \
              FROM journal_transaction JOIN journal_event_modification \
                ON journal_transaction.id = journal_event_modification.journal_transaction_id \
              ORDER BY journal_transaction.id DESC, journal_event_modification.id",
         )?;
         let mut rows = stmt.query([])?;
-        let mut stored: Vec<StoredJournalTransaction> = Vec::new();
+        let mut transactions: Vec<StoredJournalTransaction> = Vec::new();
         while let Some(row) = rows.next()? {
-            let id = JournalTransactionId(row.get(0)?);
-            if stored.last().is_none_or(|last| last.id != id) {
-                stored.push(StoredJournalTransaction {
-                    id,
+            let id = row.get(0)?;
+            let transaction = StoredRow::of("journal_transaction", id);
+            let at = StoredRow::of("journal_event_modification", row.get(11)?);
+            if transactions.last().is_none_or(|last| last.id.0 != id) {
+                transactions.push(StoredJournalTransaction {
+                    id: JournalTransactionId(id),
                     origin: TransactionOrigin::recorded(
-                        &text(row, 1)?.unwrap_or_default(),
-                        text(row, 9)?.as_deref(),
+                        &stored::<String>(row, 1, transaction),
+                        stored::<Option<String>>(row, 9, transaction).as_deref(),
                     ),
-                    made_at: integer(row, 2)?.unwrap_or_default(),
-                    undoes: integer(row, 3)?.map(JournalTransactionId),
-                    undo_changed_nothing: integer(row, 10)?.unwrap_or_default() != 0,
+                    made_at: stored(row, 2, transaction),
+                    undoes: stored::<Option<i64>>(row, 3, transaction).map(JournalTransactionId),
+                    undo_changed_nothing: stored(row, 10, transaction),
                     modifications: Vec::new(),
                 });
             }
-            let version = |calendar, title| -> rusqlite::Result<_> {
-                let title = text(row, title)?;
-                Ok(integer(row, calendar)?.map(|calendar| (CalendarId(calendar), title)))
+            let version = |calendar, title| {
+                stored::<Option<i64>>(row, calendar, at)
+                    .map(|calendar| (CalendarId(calendar), stored(row, title, at)))
             };
-            let previous = version(5, 6)?;
-            let made = version(7, 8)?;
-            if let Some(last) = stored.last_mut() {
-                last.modifications.push(StoredModificationOutline {
-                    undone: integer(row, 4)?.unwrap_or_default() != 0,
-                    previous,
-                    made,
-                });
+            let outline = StoredModificationOutline {
+                undone: stored(row, 4, at),
+                previous: version(5, 6),
+                made: version(7, 8),
+            };
+            if let Some(last) = transactions.last_mut() {
+                last.modifications.push(outline);
             }
         }
-        Ok(stored)
+        Ok(transactions)
     }
 
     /// The Journal Event Modifications that match `condition`, in the order
@@ -820,37 +945,35 @@ impl Store {
         ))?;
         let modifications = stmt
             .query_map(params, |row| {
-                let created = row.get::<_, Option<i64>>(11)?.is_none();
-                let made_calendar = integer(row, 9)?;
-                let made_title = text(row, 10)?;
+                let id = row.get(0)?;
+                let at = StoredRow::of("journal_event_modification", id);
+                let transaction_id = row.get(1)?;
+                let transaction = StoredRow::of("journal_transaction", transaction_id);
+                let made_calendar: Option<i64> = stored(row, 9, at);
+                let previous_calendar: Option<i64> = stored(row, 11, at);
                 Ok(JournalEventModification {
-                    id: row.get(0)?,
-                    journal_transaction: JournalTransactionId(row.get(1)?),
+                    id,
+                    journal_transaction: JournalTransactionId(transaction_id),
                     origin: TransactionOrigin::recorded(
-                        &row.get::<_, String>(2)?,
-                        text(row, 4)?.as_deref(),
+                        &stored::<String>(row, 2, transaction),
+                        stored::<Option<String>>(row, 4, transaction).as_deref(),
                     ),
-                    made_at: row.get(3)?,
-                    event_id: JournalEventId(row.get(5)?),
-                    uid: row.get(6)?,
-                    hash: row.get(7)?,
-                    undone: row.get(8)?,
-                    made: made_calendar
-                        .map(|calendar| (CalendarId(calendar), made_title.unwrap_or_default())),
-                    previous: if created {
-                        None
-                    } else {
-                        let calendar_id = row.get(11)?;
-                        let at = StoredRow {
-                            table: "journal_event_modification",
-                            id: row.get(5)?,
-                            calendar_id,
-                        };
-                        Some(StoredEvent {
+                    made_at: stored(row, 3, transaction),
+                    event_id: JournalEventId(stored(row, 5, at)),
+                    uid: stored(row, 6, at),
+                    hash: stored(row, 7, at),
+                    undone: stored(row, 8, at),
+                    made: made_calendar.map(|calendar| (CalendarId(calendar), stored(row, 10, at))),
+                    // None where the Journal Event Modification created the
+                    // Event.
+                    previous: previous_calendar.map(|calendar_id| {
+                        let at =
+                            StoredRow::in_calendar("journal_event_modification", id, calendar_id);
+                        StoredEvent {
                             calendar_id: CalendarId(calendar_id),
                             fields: event_fields(row, 12, at),
-                        })
-                    },
+                        }
+                    }),
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -864,7 +987,7 @@ impl Store {
             [id.0],
             |row| row.get(0),
         )?;
-        Ok(count.try_into().unwrap_or_default())
+        Ok(count.try_into().expect("a count is never negative"))
     }
 
     /// The Calendars of an Account.
@@ -882,7 +1005,7 @@ impl Store {
         Ok(self
             .conn
             .query_row("SELECT time_zone_rules FROM app_state", [], |row| {
-                row.get(0)
+                Ok(stored(row, 0, APP_STATE))
             })?)
     }
 
@@ -893,7 +1016,8 @@ impl Store {
         ))?;
         let events = stmt
             .query_map([], |row| {
-                let (id, calendar_id) = (row.get(0)?, row.get(1)?);
+                let id = row.get(0)?;
+                let calendar_id = stored(row, 1, StoredRow::of("event", id));
                 Ok((
                     EventId(id),
                     event_fields(row, 2, StoredRow::event(id, calendar_id)),
@@ -931,28 +1055,27 @@ pub struct UnsentChangeRow {
     pub since: i64,
 }
 
-/// A stored on/off setting is untrusted like every stored field; anything
-/// but 0 or 1 is its default.
-fn stored_switch(stored: Value, default: bool) -> bool {
-    match stored {
-        Value::Integer(0) => false,
-        Value::Integer(1) => true,
-        _ => default,
+/// The sidebar's stored columns: whether it is shown, and its width, none
+/// for the default.
+fn sidebar_state(Switch(shown): Switch, width: Option<SidebarWidth>) -> SidebarState {
+    SidebarState {
+        shown,
+        width: width.map(|SidebarWidth(width)| width),
     }
 }
 
-/// Reads the sidebar's stored columns, which are untrusted like every stored
-/// field: anything but 0 shows the sidebar, and anything but a positive number
-/// is the default width.
-fn sidebar_state(shown: Value, width: Value) -> SidebarState {
-    let width = match width {
-        Value::Real(width) if width.is_finite() && width > 0.0 => Some(width),
-        Value::Integer(width) if width > 0 => Some(width as f64),
-        _ => None,
-    };
-    SidebarState {
-        shown: !matches!(shown, Value::Integer(0)),
-        width,
+/// A stored sidebar width, untrusted: anything but a positive number
+/// doesn't read ([`stored`]); `set_sidebar` stores no other.
+struct SidebarWidth(f64);
+
+impl FromSql for SidebarWidth {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let width = f64::column_result(value)?;
+        if width.is_finite() && width > 0.0 {
+            Ok(SidebarWidth(width))
+        } else {
+            Err(FromSqlError::InvalidType)
+        }
     }
 }
 
@@ -996,12 +1119,21 @@ mod tests {
         let at = StoredRow {
             table: "event",
             id: 12,
-            calendar_id: 3,
+            calendar_id: Some(3),
+        };
+        let account = StoredRow {
+            table: "account",
+            id: 2,
+            calendar_id: None,
         };
 
         assert_eq!(
             malfunction_line(at, "rrule"),
             "Local Store Malfunction: the field rrule of event 12 in Calendar 3 doesn't read"
+        );
+        assert_eq!(
+            malfunction_line(account, "provider"),
+            "Local Store Malfunction: the field provider of account 2 doesn't read"
         );
     }
 

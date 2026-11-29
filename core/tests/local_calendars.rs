@@ -1,7 +1,7 @@
 mod support;
 
 use freecal_core::{AccountId, CalendarId, Colour, Core, CoreError, Signal};
-use support::{Harness, all_day, draft};
+use support::{Harness, all_day, assert_malfunction, draft, panic_message};
 
 fn local_account(core: &Core) -> AccountId {
     core.list_accounts().unwrap()[0].id
@@ -345,7 +345,7 @@ fn a_hostile_calendar_name_is_stored_and_returned_as_plain_text() {
 }
 
 #[test]
-fn an_invalid_stored_colour_is_read_as_the_default_colour() {
+fn an_invalid_stored_colour_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let local = local_account(&core);
@@ -357,5 +357,5 @@ fn an_invalid_stored_colour_is_read_as_the_default_colour() {
         created.id.0
     ));
 
-    assert_eq!(core.list_calendars().unwrap()[0].colour, Colour::default());
+    assert_malfunction(&panic_message(|| core.list_calendars()), "colour");
 }

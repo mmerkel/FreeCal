@@ -396,7 +396,7 @@ export const en = {
   'error.invalidColour': 'that isn’t a colour FreeCal can use',
   'error.localAccountCannotBeRemoved': 'the Local Account can’t be removed',
   'error.newerLocalStore': 'the data was saved by a newer version of FreeCal',
-  'error.unknownProvider': 'an account is of a kind this FreeCal doesn’t know',
+  'error.invalidSidebarWidth': 'the sidebar can’t have that width',
   'error.importUnreadable': '“\u2068{file}\u2069” couldn’t be read',
   'error.importNotCalendar': '“\u2068{file}\u2069” isn’t a calendar file FreeCal can read',
   'error.importZipWithoutCalendars': '“\u2068{file}\u2069” holds no calendar files (.ics)',

@@ -22,12 +22,10 @@ impl View {
         }
     }
 
-    /// A stored view is untrusted like every stored field; anything unknown
-    /// is the default.
-    pub(crate) fn parse(stored: &str) -> Self {
+    /// A stored view, untrusted like every stored field: none when unknown.
+    pub(crate) fn parse(stored: &str) -> Option<Self> {
         [View::Day, View::Week, View::Month]
             .into_iter()
             .find(|view| view.as_str() == stored)
-            .unwrap_or_default()
     }
 }

@@ -662,7 +662,8 @@ pub fn assert_malfunction(message: &str, field: &str) {
     };
     assert!(
         matches!(words[..], [name, id, "in", "Calendar", calendar]
-            if table(name) && is_id(id) && is_id(calendar)),
+            if table(name) && is_id(id) && is_id(calendar))
+            || matches!(words[..], [name, id] if table(name) && is_id(id)),
         "{message}"
     );
 }

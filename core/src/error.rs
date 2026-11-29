@@ -50,8 +50,8 @@ pub enum CoreError {
          (schema {found}, this build knows {known})"
     )]
     NewerLocalStore { found: i64, known: i64 },
-    #[error("the Local Store has an Account with an unknown Provider {0:?}")]
-    UnknownProvider(String),
+    #[error("a sidebar width must be a positive number")]
+    InvalidSidebarWidth,
     #[error("{file:?} couldn't be read")]
     ImportUnreadable { file: String },
     #[error("{file:?} is not an iCalendar file FreeCal can read")]
@@ -141,7 +141,7 @@ impl CoreError {
             CoreError::InvalidColour(_) => ErrorCode::InvalidColour,
             CoreError::LocalAccountCannotBeRemoved => ErrorCode::LocalAccountCannotBeRemoved,
             CoreError::NewerLocalStore { .. } => ErrorCode::NewerLocalStore,
-            CoreError::UnknownProvider(_) => ErrorCode::UnknownProvider,
+            CoreError::InvalidSidebarWidth => ErrorCode::InvalidSidebarWidth,
             CoreError::ImportUnreadable { file } => {
                 ErrorCode::ImportUnreadable { file: file.clone() }
             }
@@ -208,7 +208,7 @@ pub enum ErrorCode {
     InvalidColour,
     LocalAccountCannotBeRemoved,
     NewerLocalStore,
-    UnknownProvider,
+    InvalidSidebarWidth,
     /// A file to import couldn't be read, or a `.zip` is damaged. `file` is
     /// the file's name, untrusted like every name.
     ImportUnreadable {
@@ -342,7 +342,7 @@ impl ErrorCode {
             ErrorCode::InvalidColour,
             ErrorCode::LocalAccountCannotBeRemoved,
             ErrorCode::NewerLocalStore,
-            ErrorCode::UnknownProvider,
+            ErrorCode::InvalidSidebarWidth,
             ErrorCode::ImportUnreadable { file: file() },
             ErrorCode::ImportNotCalendar { file: file() },
             ErrorCode::ImportZipWithoutCalendars { file: file() },

@@ -14,8 +14,9 @@ use freecal_core::{
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy, User, closed_port_url};
 use support::{
-    Harness, account_sync_status, add_account, add_account_with_calendar, calendar,
-    calendar_sync_status, draft, event, ics, timed, titles, user_login, utc,
+    Harness, account_sync_status, add_account, add_account_with_calendar, assert_malfunction,
+    calendar, calendar_sync_status, draft, event, ics, panic_message, timed, titles, user_login,
+    utc,
 };
 
 /// A user on Radicale with two Calendars, "Work" and "Home", both added
@@ -529,22 +530,18 @@ fn after_a_relaunch_each_last_sync_shows_until_the_next_sync() {
 }
 
 #[test]
-fn a_stored_last_sync_is_untrusted() {
+fn a_stored_sync_error_is_made_plain_again() {
     let server = Server::new();
     let long = "x".repeat(300);
     server.harness.arrange_local_store(&format!(
-        "UPDATE calendar SET last_sync_outcome = 'not an outcome' WHERE id = {work};
-         UPDATE calendar SET last_sync_outcome =
+        "UPDATE calendar SET last_sync_outcome =
              '{{\"kind\":\"syncError\",\"error\":{{\"code\":\"serverRefused\",\"status\":500,\"message\":\"a\\nb{long}\"}}}}'
-             WHERE id = {home};
-         UPDATE account SET last_sync_at = 1e30",
-        work = server.work.0,
+             WHERE id = {home}",
         home = server.home.0,
     ));
 
     let server = server.relaunch();
 
-    assert_eq!(server.calendar_status(server.work).last_sync, None);
     let Some(FinishedSync {
         outcome:
             SyncOutcome::SyncError {
@@ -557,7 +554,27 @@ fn a_stored_last_sync_is_untrusted() {
     };
     assert!(message.starts_with("a b"), "{message}");
     assert_eq!(message.chars().count(), 200);
-    assert_eq!(server.account_status().last_sync, None);
+}
+
+/// A stored Sync Record that doesn't read is a Local Store Malfunction
+/// (ADR 0021, case 1).
+#[test]
+fn a_stored_last_sync_that_doesnt_read_stops_freecal() {
+    // A stop leaves the core it happened in unusable, as FreeCal ends.
+    let server = Server::new();
+    server
+        .harness
+        .arrange_local_store("UPDATE calendar SET last_sync_outcome = 'not an outcome'");
+    let server = server.relaunch();
+    let stopped = panic_message(|| server.calendar_status(server.work));
+    assert_malfunction(&stopped, "last_sync_outcome");
+
+    let server = Server::new();
+    server
+        .harness
+        .arrange_local_store("UPDATE account SET last_sync_at = 1e30");
+    let server = server.relaunch();
+    assert_malfunction(&panic_message(|| server.account_status()), "last_sync_at");
 }
 
 #[test]

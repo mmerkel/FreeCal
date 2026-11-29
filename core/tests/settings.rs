@@ -1,7 +1,7 @@
 mod support;
 
 use freecal_core::{Appearance, Settings, SettingsUpdate};
-use support::Harness;
+use support::{Harness, assert_malfunction, panic_message};
 
 #[test]
 fn freecal_first_follows_the_systems_appearance() {
@@ -61,12 +61,12 @@ fn an_update_from_the_frontend_may_leave_out_any_setting() {
 }
 
 #[test]
-fn an_unknown_stored_appearance_falls_back_to_the_system() {
+fn an_unknown_stored_appearance_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     harness.arrange_local_store("UPDATE app_state SET appearance = 'sepia';");
 
-    assert_eq!(core.settings().unwrap().appearance, Appearance::System);
+    assert_malfunction(&panic_message(|| core.settings()), "appearance");
 }
 
 #[test]
@@ -93,14 +93,16 @@ fn background_running_and_start_at_login_are_kept_across_launches() {
 }
 
 #[test]
-fn unknown_stored_switches_fall_back_to_their_defaults() {
-    let harness = Harness::new();
-    let core = harness.open();
-    harness
-        .arrange_local_store("UPDATE app_state SET run_in_background = 'no', start_at_login = 7;");
+fn unknown_stored_switches_stop_freecal() {
+    // A stop leaves the core it happened in unusable, as FreeCal ends.
+    for (damage, field) in [
+        ("run_in_background = 'no'", "run_in_background"),
+        ("start_at_login = 7", "start_at_login"),
+    ] {
+        let harness = Harness::new();
+        let core = harness.open();
+        harness.arrange_local_store(&format!("UPDATE app_state SET {damage};"));
 
-    let settings = core.settings().unwrap();
-
-    assert!(settings.run_in_background);
-    assert!(!settings.start_at_login);
+        assert_malfunction(&panic_message(|| core.settings()), field);
+    }
 }

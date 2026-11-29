@@ -14,7 +14,9 @@ use freecal_core::{
     UnsentChange,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
-use support::{OnServer, dentist, draft, ics, on, timed, utc, yoga};
+use support::{
+    OnServer, assert_malfunction, dentist, draft, ics, on, panic_message, timed, utc, yoga,
+};
 
 /// When the harness clock starts, 12:00 in Berlin.
 const LAUNCH: &str = "2026-10-03T10:00:00Z";
@@ -240,22 +242,21 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
 }
 
 #[test]
-fn a_stored_unsent_change_that_cant_be_read_still_counts_as_waiting_since_long_ago() {
-    let on_server = OnServer::launched_writable();
-    on_server.core.set_network_available(false);
-    on_server.create_dentist();
-    on_server.harness.arrange_local_store(
-        "UPDATE unsent_change SET since = 'soon', send_failure = '{\"kind\":\"failed\"}'",
-    );
+fn a_stored_unsent_change_that_cant_be_read_stops_freecal() {
+    // A stop leaves the core it happened in unusable, as FreeCal ends.
+    for (damage, field) in [
+        ("send_failure = '{\"kind\":\"failed\"}'", "send_failure"),
+        ("since = 'soon'", "since"),
+    ] {
+        let on_server = OnServer::launched_writable();
+        on_server.core.set_network_available(false);
+        on_server.create_dentist();
+        on_server
+            .harness
+            .arrange_local_store(&format!("UPDATE unsent_change SET {damage}"));
 
-    assert_eq!(on_server.dentist().unsent_since, Some(DateTime::UNIX_EPOCH));
-    assert_eq!(
-        on_server.event("Dentist").unsent_change,
-        Some(UnsentChange {
-            since: DateTime::UNIX_EPOCH,
-            send_failure: None,
-        })
-    );
+        assert_malfunction(&panic_message(|| on_server.dentist()), field);
+    }
 }
 
 /// Ticket 18: quitting first tries to send what waits, for a few seconds.
