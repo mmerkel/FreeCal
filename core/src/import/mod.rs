@@ -14,7 +14,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read};
 use std::path::Path;
 
-use chrono::{NaiveDate, NaiveDateTime};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +21,7 @@ use crate::event::{ExcludedDates, Loaded, RecurrenceId, latest, new_uid};
 use crate::ical::read::{ReadFile, log_violations, read_events};
 use crate::journal::{JournalTransaction, JournalTransactionId};
 use crate::unimplemented::UnimplementedFields;
-use crate::{CalendarId, CoreError, Result, StructuredText};
+use crate::{CalendarId, CoreError, EventTimes, Result, StructuredText};
 
 /// The most a file to import may hold, and the most the `.ics` files in a
 /// `.zip` may unpack to together: 128 MiB. A heavy user's Google Takeout
@@ -123,7 +122,7 @@ pub struct PinnedZone {
 pub struct ImportedEvent {
     pub uid: String,
     pub title: String,
-    pub when: ImportedWhen,
+    pub when: EventTimes,
     pub location: String,
     pub description: String,
     /// Whether `description` is HTML, as Google writes it, rather than plain
@@ -161,22 +160,6 @@ impl ImportedEvent {
     pub fn location(&self) -> StructuredText {
         StructuredText::from_plain_text(&self.location)
     }
-}
-
-/// When an imported Event takes place: a timed Event's wall times each with
-/// its Event Time Zone, an all-day Event's dates. Ends are exclusive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImportedWhen {
-    AllDay {
-        start: NaiveDate,
-        end: NaiveDate,
-    },
-    Timed {
-        start: NaiveDateTime,
-        start_zone: Tz,
-        end: NaiveDateTime,
-        end_zone: Tz,
-    },
 }
 
 /// What an import does with the Events its Calendar already has (same UID),
@@ -392,7 +375,7 @@ fn calendar_files(file: &ImportFile) -> Result<Vec<(String, Vec<u8>)>> {
 /// The zone a pinned Event's floating time was pinned to.
 fn pinned_zone(event: &ImportedEvent) -> Option<Tz> {
     match event.when {
-        ImportedWhen::Timed { start_zone, .. } if event.zone_pinned => Some(start_zone),
+        EventTimes::Timed { start_zone, .. } if event.zone_pinned => Some(start_zone),
         _ => None,
     }
 }

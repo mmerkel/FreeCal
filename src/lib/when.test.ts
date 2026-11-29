@@ -14,7 +14,7 @@ import {
 
 afterEach(() => setClockHours(24));
 
-test('a selection of whole days is an all-day When with an exclusive end', () => {
+test('a selection of whole days is all-day ShownTimes with an exclusive end', () => {
   expect(whenOfSelection(new Date(2026, 9, 5), new Date(2026, 9, 8), true)).toEqual({
     kind: 'allDay',
     start: '2026-10-05',
@@ -22,7 +22,7 @@ test('a selection of whole days is an all-day When with an exclusive end', () =>
   });
 });
 
-test('a selection of times is a timed When in local wall-clock time', () => {
+test('a selection of times is timed ShownTimes in local wall-clock time', () => {
   expect(whenOfSelection(new Date(2026, 9, 5, 9, 30), new Date(2026, 9, 5, 11), false)).toEqual({
     kind: 'timed',
     start: '2026-10-05T09:30:00',
@@ -53,7 +53,7 @@ test('the editor shows an all-day Event’s last day, not the day after', () => 
   expect(whenOf(fields)).toEqual({ kind: 'allDay', start: '2026-10-05', end: '2026-10-08' });
 });
 
-test('timed fields turn back into the same When', () => {
+test('timed fields turn back into the same ShownTimes', () => {
   const when = { kind: 'timed', start: '2026-10-05T09:30:00', end: '2026-10-06T01:15:00' } as const;
 
   const fields = fieldsOf(when);
@@ -78,7 +78,7 @@ test('switching all-day off brings back times', () => {
   });
 });
 
-test('fields that aren’t filled in describe no When', () => {
+test('fields that aren’t filled in describe no ShownTimes', () => {
   const fields = fieldsOf({
     kind: 'timed',
     start: '2026-10-05T09:00:00',

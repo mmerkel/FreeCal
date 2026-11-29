@@ -26,9 +26,10 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
+use crate::EventTimes;
 use crate::event::{EventFields, Loaded, ServerPairing, as_propagated};
 use crate::ical::read::read_events;
-use crate::import::{ImportedEvent, ImportedWhen};
+use crate::import::ImportedEvent;
 use crate::{CoreError, Result};
 use write::{Group, Revision, Written, new_vevent, vtimezone, zones_of};
 
@@ -216,7 +217,7 @@ fn rewrite(
     vevent: &Block,
     server: &ImportedEvent,
     row: &EventFields,
-    recurring: Option<&ImportedWhen>,
+    recurring: Option<&EventTimes>,
     now: DateTime<Utc>,
 ) -> Result<Written> {
     let read = as_propagated(server, row);

@@ -10,7 +10,7 @@ import type {
   DangerousUndo,
   ListedJournalEventModification,
   ListedJournalTransaction,
-  When,
+  ShownTimes,
 } from './core/types';
 import { calendar, event, firstLaunch } from './test/answers';
 import { combinedEventKey, journalTransactionId } from './test/ids';
@@ -21,7 +21,11 @@ vi.mock('./lib/CalendarGrid.svelte', () => import('./test/StubGrid.svelte'));
 
 type User = ReturnType<typeof userEvent.setup>;
 
-const monday: When = { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:30:00' };
+const monday: ShownTimes = {
+  kind: 'timed',
+  start: '2026-10-05T09:00:00',
+  end: '2026-10-05T10:30:00',
+};
 const home = calendar({ name: 'Home' });
 const work = calendar({ name: 'Work' });
 const holidays = calendar({ name: 'Holidays', readOnly: true });

@@ -16,12 +16,12 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::EndDate;
 use super::{
-    EventDraft, EventFields, Exception, ExcludedDates, Loaded, NormalForm, Opened, Source, Stored,
-    StoredWhen, new_uid, rule,
+    EventDraft, EventFields, EventTimes, Exception, ExcludedDates, Loaded, NormalForm, Opened,
+    Source, Stored, new_uid, rule,
 };
 use crate::journal::{JournalTransaction, TransactionOrigin, UserAction};
 use crate::store::{CombinedEventKey, StoredEvent};
-use crate::{CalendarId, CoreError, EventId, Repeat, Result, When};
+use crate::{CalendarId, CoreError, EventId, Repeat, Result, ShownTimes};
 
 /// Which Occurrences of a Recurring Event a change to one of them changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +90,7 @@ pub(crate) fn exception_counts(
 /// time from a drag or a resize, with everything else as it was.
 pub(crate) enum Edit {
     Draft(EventDraft),
-    Reschedule(When),
+    Reschedule(ShownTimes),
 }
 
 impl Edit {
@@ -111,7 +111,7 @@ pub(crate) struct Edited {
     pub id: EventId,
     pub calendar_id: CalendarId,
     pub title: String,
-    pub when: StoredWhen,
+    pub when: EventTimes,
     pub recurrence_id: Option<String>,
 }
 
@@ -283,7 +283,7 @@ struct Changing {
     fields: EventFields,
     /// Its time as the rule gives it, where an Exception was before it was
     /// changed; none when the rule doesn't give it.
-    slot: Option<StoredWhen>,
+    slot: Option<EventTimes>,
 }
 
 impl Changing {
@@ -292,8 +292,8 @@ impl Changing {
     fn occurrence(
         recurring: &EventFields,
         rid: &NormalForm,
-        when: StoredWhen,
-        slot: Option<StoredWhen>,
+        when: EventTimes,
+        slot: Option<EventTimes>,
     ) -> Self {
         Self {
             stored: None,
@@ -348,7 +348,7 @@ impl Loaded {
     fn changed(
         &self,
         changes: &Changes,
-        first: &StoredWhen,
+        first: &EventTimes,
         rule: Option<String>,
     ) -> Result<EventFields> {
         let (_, was) = self.recurring_event();
@@ -426,7 +426,7 @@ impl Loaded {
         journal_transaction: &mut JournalTransaction,
         carried: impl Fn(&str) -> bool,
         changes: &Changes,
-        first: &StoredWhen,
+        first: &EventTimes,
         new: &Loaded,
         changing: Option<EventId>,
     ) -> Result<Option<EventId>> {
@@ -496,7 +496,7 @@ impl Loaded {
 /// Whether an Exception with `fields` differs in its title, location,
 /// description or time from what the Recurring Event `recurring` gives it,
 /// at `slot`.
-fn differs(fields: &EventFields, recurring: &EventFields, slot: &StoredWhen) -> bool {
+fn differs(fields: &EventFields, recurring: &EventFields, slot: &EventTimes) -> bool {
     fields.title != recurring.title
         || fields.location != recurring.location
         || (&fields.description, fields.description_html)
@@ -666,7 +666,7 @@ struct Changes {
     /// The Occurrence's time before, as its rule gives it, and after. An
     /// Exception moved to 20:00 and changed to 19:00 for all Occurrences
     /// moves them all to 19:00.
-    when: Option<(StoredWhen, StoredWhen)>,
+    when: Option<(EventTimes, EventTimes)>,
     calendar_id: Option<CalendarId>,
     /// The new repeat rule of the Recurring Event, none for an Event that
     /// doesn't repeat any more.

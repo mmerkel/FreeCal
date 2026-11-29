@@ -15,7 +15,7 @@ use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
     Colour, CombinedEventKey, Core, CoreError, Event, EventDraft, Frequency, Keyring, KeyringError,
-    Occurrence, Repeat, RepeatEnd, ServerObject, Signal, SignalSink, SyncStatus, When,
+    Occurrence, Repeat, RepeatEnd, ServerObject, ShownTimes, Signal, SignalSink, SyncStatus,
 };
 use freecal_core::{Changed, JournalTransactionId, UndoOutcome, UndoTarget};
 use tempfile::TempDir;
@@ -304,21 +304,21 @@ pub fn utc(text: &str) -> DateTime<Utc> {
     text.parse().unwrap()
 }
 
-pub fn timed(start: &str, end: &str) -> When {
-    When::Timed {
+pub fn timed(start: &str, end: &str) -> ShownTimes {
+    ShownTimes::Timed {
         start: time(start),
         end: time(end),
     }
 }
 
-pub fn all_day(start: &str, end: &str) -> When {
-    When::AllDay {
+pub fn all_day(start: &str, end: &str) -> ShownTimes {
+    ShownTimes::AllDay {
         start: date(start),
         end: date(end),
     }
 }
 
-pub fn draft(calendar_id: CalendarId, title: &str, when: When) -> EventDraft {
+pub fn draft(calendar_id: CalendarId, title: &str, when: ShownTimes) -> EventDraft {
     EventDraft {
         calendar_id,
         title: title.to_owned(),

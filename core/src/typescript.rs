@@ -20,7 +20,7 @@ use crate::{
     Colour, CombinedEventKey, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents,
     Frequency, ImportOutcome, ImportSummary, JournalTransactionId, Occurrence, Piece, PinnedZone,
     Provider, Repeat, RepeatEnd, Scope, SendFailure, ServerLogin, Settings, SettingsUpdate,
-    SidebarState, Signal, StructuredText, UnsentChange, View, When,
+    ShownTimes, SidebarState, Signal, StructuredText, UnsentChange, View,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -122,11 +122,11 @@ fn generic_samples<T: TS + Serialize>(values: &[T], argument: &str) -> (String, 
 /// The samples file, and the names of the types it has samples of.
 fn samples_file() -> (String, Vec<String>) {
     let date = |day| NaiveDate::from_ymd_opt(2026, 10, day).unwrap();
-    let all_day = When::AllDay {
+    let all_day = ShownTimes::AllDay {
         start: date(5),
         end: date(6),
     };
-    let timed = When::Timed {
+    let timed = ShownTimes::Timed {
         start: date(5).and_hms_opt(9, 30, 0).unwrap(),
         end: date(5).and_hms_opt(10, 0, 0).unwrap(),
     };

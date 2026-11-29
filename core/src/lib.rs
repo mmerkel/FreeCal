@@ -47,12 +47,12 @@ pub use calendar::{AvailableCalendar, Calendar, CalendarId, Colour};
 pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
-    Event, EventDraft, ExceptionCounts, Frequency, Occurrence, Repeat, RepeatEnd, Scope,
-    ServerObject, UnsentChange, When,
+    Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, Repeat, RepeatEnd,
+    Scope, ServerObject, ShownTimes, UnsentChange,
 };
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,
-    ImportedWhen, MAX_IMPORT_ENTRIES, MAX_IMPORT_SIZE, PinnedZone,
+    MAX_IMPORT_ENTRIES, MAX_IMPORT_SIZE, PinnedZone,
 };
 pub use journal::{
     Changed, DangerousUndo, JournalEventModificationKind, JournalTransactionId,
@@ -876,7 +876,11 @@ impl Core {
     /// does, and leaves everything else as stored. `when` is in the Display
     /// Time Zone; a timed Event keeps its Event Time Zones. A Recurring Event
     /// moves with all its Occurrences, and an Exception alone.
-    pub fn reschedule_event(&self, key: &CombinedEventKey, when: When) -> Result<Changed<Event>> {
+    pub fn reschedule_event(
+        &self,
+        key: &CombinedEventKey,
+        when: ShownTimes,
+    ) -> Result<Changed<Event>> {
         self.edit_whole(key, Edit::Reschedule(when))
     }
 
@@ -924,7 +928,7 @@ impl Core {
         recurrence_id: &str,
         scope: Scope,
         exceptions_too: bool,
-        when: When,
+        when: ShownTimes,
     ) -> Result<Changed<Occurrence>> {
         self.edit_in_scope(
             key,
@@ -981,7 +985,7 @@ impl Core {
                 combined_event_key,
                 calendar_id: occurrence.calendar_id,
                 title: occurrence.title,
-                when: occurrence.when.to_when(zone),
+                when: occurrence.when.to_shown(zone),
                 recurrence_id: occurrence.recurrence_id,
                 // The Change Journal changes no Event with guests.
                 has_guests: false,

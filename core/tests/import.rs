@@ -4,7 +4,7 @@ use std::io::Write;
 
 use chrono_tz::Tz;
 use freecal_core::{
-    Core, CoreError, ErrorCode, ImportFile, ImportPreview, ImportedWhen, MAX_IMPORT_ENTRIES,
+    Core, CoreError, ErrorCode, EventTimes, ImportFile, ImportPreview, MAX_IMPORT_ENTRIES,
     MAX_IMPORT_SIZE, PinnedZone, link_allowed,
 };
 use icalendar::{Component, EventLike};
@@ -34,8 +34,8 @@ fn uids(preview: &ImportPreview) -> Vec<&str> {
         .collect()
 }
 
-fn timed(start: &str, start_zone: Tz, end: &str, end_zone: Tz) -> ImportedWhen {
-    ImportedWhen::Timed {
+fn timed(start: &str, start_zone: Tz, end: &str, end_zone: Tz) -> EventTimes {
+    EventTimes::Timed {
         start: time(start),
         start_zone,
         end: time(end),
@@ -88,7 +88,7 @@ fn an_ics_file_is_previewed_with_its_events_and_nothing_is_stored() {
     assert!(!dentist.zone_pinned);
     assert_eq!(
         preview.events[1].when,
-        ImportedWhen::AllDay {
+        EventTimes::AllDay {
             start: date("2026-10-05"),
             end: date("2026-10-07"),
         }
@@ -212,11 +212,11 @@ fn a_missing_end_follows_the_duration_or_rfc_5545s_default() {
         [
             timed("2026-10-05T09:00:00", BERLIN, "2026-10-05T10:30:00", BERLIN),
             timed("2026-10-05T09:00:00", BERLIN, "2026-10-05T09:00:00", BERLIN),
-            ImportedWhen::AllDay {
+            EventTimes::AllDay {
                 start: date("2026-10-05"),
                 end: date("2026-10-06"),
             },
-            ImportedWhen::AllDay {
+            EventTimes::AllDay {
                 start: date("2026-10-05"),
                 end: date("2026-10-07"),
             },
@@ -336,7 +336,7 @@ mod time_zone_names {
 
     fn zone_of(core: &Core, body: &str) -> (Tz, bool) {
         let preview = preview(core, "events.ics", ics(body)).unwrap();
-        let ImportedWhen::Timed { start_zone, .. } = preview.events[0].when else {
+        let EventTimes::Timed { start_zone, .. } = preview.events[0].when else {
             panic!("a timed Event");
         };
         (start_zone, preview.events[0].zone_pinned)

@@ -27,7 +27,7 @@ const recurring = branded<Occurrence>(
 );
 const recurrenceId = recurring.recurrenceId!;
 const weekly = first<Repeat>(samples.Repeat);
-const when = branded<Event['when']>(samples.When[1]);
+const when = branded<Event['when']>(samples.ShownTimes[1]);
 const changedEvent = first<Changed<Event>>(samples.Changed);
 const file = '/home/user/a.ics';
 const wholeImport = { kind: 'journalTransaction', id: journalTransactionId(4) } as const;

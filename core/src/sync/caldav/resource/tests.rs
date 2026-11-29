@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
 use super::*;
-use crate::event::{EventId, ExcludedDates, RecurrenceId, Source, StoredWhen};
+use crate::event::{EventId, EventTimes, ExcludedDates, RecurrenceId, Source};
 use crate::ical::server_texts::*;
 use crate::import::{self, ExistingEvents, ImportFile};
 use crate::journal::{self, TransactionOrigin};
@@ -449,7 +449,7 @@ fn a_create_writes_a_vcalendar_with_the_vtimezones_it_needs() {
 #[test]
 fn a_flight_gets_the_vtimezone_of_each_end() {
     let mut rows = rows_of(EXCHANGE);
-    event(&mut rows).fields.when = StoredWhen::Timed {
+    event(&mut rows).fields.when = EventTimes::Timed {
         start: "2026-10-15T10:00:00".parse().unwrap(),
         start_zone: chrono_tz::Tz::Europe__Berlin,
         end: "2026-10-15T13:00:00".parse().unwrap(),

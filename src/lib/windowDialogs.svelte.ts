@@ -8,7 +8,7 @@ import type {
   ExceptionCounts,
   ExistingEvents,
   JournalTransactionId,
-  When,
+  ShownTimes,
 } from '../core/types';
 import { errorText, t, tCount } from '../i18n';
 import { logFailure } from './logFailure';
@@ -231,7 +231,7 @@ export class WindowDialogs {
   }
 
   /** Opens the editor for a new Event, or says where to create a Calendar first. */
-  startCreating(when: When) {
+  startCreating(when: ShownTimes) {
     const target = this.#defaultCalendar();
     if (!target) {
       this.#showNotice(
@@ -344,7 +344,11 @@ export class WindowDialogs {
    * asks which Occurrences move first. Rejects when the user cancels or the
    * core fails, and the grid puts the Occurrence back.
    */
-  async reschedule(combinedEventKey: CombinedEventKey, recurrenceId: string | null, when: When) {
+  async reschedule(
+    combinedEventKey: CombinedEventKey,
+    recurrenceId: string | null,
+    when: ShownTimes,
+  ) {
     const title = this.#occurrence(combinedEventKey, recurrenceId)?.title ?? '';
     let write: () => Promise<{ journalTransaction: JournalTransactionId | null }>;
     if (recurrenceId === null) {

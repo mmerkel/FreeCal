@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::event::{
-    EventFields, ExcludedDates, NormalForm, RecurrenceId, StoredWhen, WhenColumns, normal_form,
+    EventFields, EventTimes, EventTimesText, ExcludedDates, NormalForm, RecurrenceId, normal_form,
 };
 use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
@@ -119,7 +119,7 @@ impl UidVersions {
         let recurring = versions
             .iter()
             .find(|version| version.fields.recurrence_id.is_none() && version.fields.rule.is_some())
-            .map(|version| version.fields.when.to_imported());
+            .map(|version| version.fields.when);
         let mut map = BTreeMap::new();
         for version in versions {
             let key = normal_form(&version.fields, recurring.as_ref());
@@ -413,7 +413,7 @@ struct Grouped {
 
 /// The managed fields of the times.
 struct Times {
-    when: StoredWhen,
+    when: EventTimes,
     zone_pinned: bool,
     rule: Option<String>,
     exdates: ExcludedDates,
@@ -429,7 +429,7 @@ impl Times {
             exdates,
             recurrence_id,
         } = self;
-        let WhenColumns {
+        let EventTimesText {
             all_day,
             start,
             end,

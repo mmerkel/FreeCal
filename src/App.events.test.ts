@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
 import hostile from '../fixtures/hostile-event.json';
-import type { Event, Repeat, StructuredText, UndoHistoryStep, When } from './core/types';
+import type { Event, Repeat, StructuredText, UndoHistoryStep, ShownTimes } from './core/types';
 import {
   caldavAccount,
   calendar,
@@ -26,13 +26,21 @@ vi.mock('./lib/CalendarGrid.svelte', () => import('./test/StubGrid.svelte'));
 
 afterEach(() => vi.useRealTimers());
 
-const monday: When = { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:30:00' };
-const later: When = { kind: 'timed', start: '2026-10-06T14:00:00', end: '2026-10-06T15:30:00' };
+const monday: ShownTimes = {
+  kind: 'timed',
+  start: '2026-10-05T09:00:00',
+  end: '2026-10-05T10:30:00',
+};
+const later: ShownTimes = {
+  kind: 'timed',
+  start: '2026-10-06T14:00:00',
+  end: '2026-10-06T15:30:00',
+};
 const home = calendar({ name: 'Home' });
 const locked = calendar({ name: 'Holidays', readOnly: true });
 
 /** The user selects a slot in the grid, as FullCalendar reports it. */
-async function selectSlot(when: When) {
+async function selectSlot(when: ShownTimes) {
   stubGrid.props!.onselectslot!(when);
   await tick();
 }
@@ -898,7 +906,11 @@ test('editing an Occurrence starts from its date and asks which events to change
 test('dropping an Occurrence asks which events to move, and moves them through the core', async () => {
   const core = firstLaunch({ calendars: [home], events: yogaOccurrences });
   await showApp(core);
-  const moved: When = { kind: 'timed', start: '2026-10-13T14:00:00', end: '2026-10-13T15:30:00' };
+  const moved: ShownTimes = {
+    kind: 'timed',
+    start: '2026-10-13T14:00:00',
+    end: '2026-10-13T15:30:00',
+  };
 
   const dropped = stubGrid.props!.onreschedule!(
     yoga.combinedEventKey,

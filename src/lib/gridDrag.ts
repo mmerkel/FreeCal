@@ -1,8 +1,8 @@
 /**
  * What FullCalendar reports when the user drops or resizes an Occurrence, as
- * the Occurrence and the `When` to reschedule it to.
+ * the Occurrence and the `ShownTimes` to reschedule it to.
  */
-import type { CombinedEventKey, Occurrence, When } from '../core/types';
+import type { CombinedEventKey, Occurrence, ShownTimes } from '../core/types';
 import { whenAfterDrag, type Shift } from './when';
 
 /** The parts of FullCalendar's `EventApi` that a drop or resize needs. */
@@ -19,7 +19,7 @@ export interface Reschedule {
   combinedEventKey: CombinedEventKey;
   /** Which Occurrence of a Recurring Event it is; `null` for a single Event. */
   recurrenceId: string | null;
-  when: When;
+  when: ShownTimes;
 }
 
 /**
@@ -64,7 +64,7 @@ function reschedule(event: GridEvent, oldEvent: GridEvent, startBy: Shift, endBy
   const start = event.start!;
   // The grid sets `forceEventDuration`, which gives every Occurrence an end.
   const end = event.end ?? start;
-  const when = whenAfterDrag(oldEvent.extendedProps.when as When, oldEvent.allDay, {
+  const when = whenAfterDrag(oldEvent.extendedProps.when as ShownTimes, oldEvent.allDay, {
     allDay: event.allDay,
     start,
     end,

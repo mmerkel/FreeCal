@@ -26,7 +26,7 @@
     Event,
     ListedJournalEventModification,
     SyncStatuses,
-    When,
+    ShownTimes,
   } from '../core/types';
   import { errorText, t } from '../i18n';
   import Dialog from './Dialog.svelte';
@@ -47,7 +47,7 @@
     /** For why an Unsent Change of the Event waits, once read. */
     syncStatuses?: SyncStatuses;
     /** When the Occurrence that was opened takes place, if it isn't the Event's first. */
-    when?: When;
+    when?: ShownTimes;
     /** A failure to report, such as a delete the core refused. */
     failure?: string;
     onedit: () => void;

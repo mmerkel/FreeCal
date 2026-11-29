@@ -7,7 +7,7 @@ use support::{UndoApproved, assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
-    Frequency, ImportFile, Occurrence, Repeat, RepeatEnd, Scope, When,
+    Frequency, ImportFile, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes,
 };
 use support::{Harness, all_day, calendar, date, draft, ics, on, timed, titles, weekly, yoga};
 
@@ -17,7 +17,7 @@ fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
 }
 
 /// Each Occurrence in October and November as its title and time.
-fn shown(core: &Core) -> Vec<(String, When)> {
+fn shown(core: &Core) -> Vec<(String, ShownTimes)> {
     occurrences(core, "2026-10-01", "2026-12-01")
         .into_iter()
         .map(|occurrence| (occurrence.title, occurrence.when))
@@ -754,8 +754,8 @@ fn moving_all_events_to_another_weekday_moves_the_weekdays_of_the_rule() {
     let days: Vec<_> = shown(&core)
         .into_iter()
         .map(|(title, when)| match when {
-            When::Timed { start, .. } => (title, start.date().to_string()),
-            When::AllDay { start, .. } => (title, start.to_string()),
+            ShownTimes::Timed { start, .. } => (title, start.date().to_string()),
+            ShownTimes::AllDay { start, .. } => (title, start.to_string()),
         })
         .collect();
     assert_eq!(
@@ -775,8 +775,8 @@ fn starts_from_september(core: &Core) -> Vec<String> {
     occurrences(core, "2026-09-01", "2026-12-01")
         .into_iter()
         .map(|occurrence| match occurrence.when {
-            When::Timed { start, .. } => start.to_string(),
-            When::AllDay { start, .. } => start.to_string(),
+            ShownTimes::Timed { start, .. } => start.to_string(),
+            ShownTimes::AllDay { start, .. } => start.to_string(),
         })
         .collect()
 }

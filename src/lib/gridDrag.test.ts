@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { When } from '../core/types';
+import type { ShownTimes } from '../core/types';
 import type { Shift } from './when';
 import { event, occurrence } from '../test/answers';
 import { calendarId, combinedEventKey } from '../test/ids';
@@ -8,10 +8,14 @@ import { gridId, rescheduleOfDrop, rescheduleOfResize, type GridEvent } from './
 const key = combinedEventKey('event-7');
 
 const still: Shift = { years: 0, months: 0, days: 0, milliseconds: 0 };
-const monday: When = { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' };
+const monday: ShownTimes = {
+  kind: 'timed',
+  start: '2026-10-05T09:00:00',
+  end: '2026-10-05T10:00:00',
+};
 
 /** An Occurrence as FullCalendar hands it back, made from `when` and shown where `allDay` says. */
-function gridEvent(when: When, allDay: boolean, start: Date, end: Date | null): GridEvent {
+function gridEvent(when: ShownTimes, allDay: boolean, start: Date, end: Date | null): GridEvent {
   return { id: 'grid-7', allDay, start, end, extendedProps: { combinedEventKey: key, when } };
 }
 
@@ -95,7 +99,7 @@ test('a resize from the start keeps the end', () => {
 });
 
 test('a bar resized from the start keeps its last day', () => {
-  const holiday: When = { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' };
+  const holiday: ShownTimes = { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' };
   const oldEvent = gridEvent(holiday, true, new Date(2026, 9, 6), new Date(2026, 9, 9));
   const event = gridEvent(holiday, true, new Date(2026, 9, 4), new Date(2026, 9, 9));
 

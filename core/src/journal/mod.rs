@@ -623,7 +623,7 @@ fn hash(uid: &str, event: &StoredEvent) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{EventFields, ExcludedDates, RecurrenceId, ServerObject, StoredWhen};
+    use crate::event::{EventFields, EventTimes, ExcludedDates, RecurrenceId, ServerObject};
     use crate::store::UnsentChangeRow;
     use crate::sync;
 
@@ -647,7 +647,7 @@ mod tests {
             calendar_id: CalendarId(2),
             fields: EventFields {
                 title: "Dentist".to_owned(),
-                when: StoredWhen::timed_in(
+                when: EventTimes::timed_in(
                     "2026-10-05T09:00:00",
                     "2026-10-05T10:30:00",
                     "Europe/Berlin",

@@ -29,7 +29,7 @@ import type {
   UndoOutcome,
   UndoTarget,
   View,
-  When,
+  ShownTimes,
 } from './types';
 
 /**
@@ -146,7 +146,7 @@ export interface CoreApi {
    * Moves an Event to another time, as a drag or a resize in the grid does,
    * and leaves everything else as it is.
    */
-  rescheduleEvent(combinedEventKey: CombinedEventKey, when: When): Promise<Changed<Event>>;
+  rescheduleEvent(combinedEventKey: CombinedEventKey, when: ShownTimes): Promise<Changed<Event>>;
   /**
    * Changes one Occurrence of a Recurring Event, given by its Event's Combined Event Key and
    * `recurrenceId`, in `scope`: alone, with every later one, or with all of
@@ -168,7 +168,7 @@ export interface CoreApi {
     recurrenceId: string,
     scope: Scope,
     exceptionsToo: boolean,
-    when: When,
+    when: ShownTimes,
   ): Promise<Changed<Occurrence>>;
   /**
    * How many Exceptions with values of their own a change to one Occurrence,

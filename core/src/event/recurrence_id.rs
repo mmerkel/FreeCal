@@ -12,8 +12,8 @@ use chrono_tz::Tz;
 
 use super::rule::start_of_id;
 use super::when::{instant, wall_text};
+use crate::EventTimes;
 use crate::ical::read::Time;
-use crate::import::ImportedWhen;
 
 /// A recurrence ID as obtained: from a file or a server, from FreeCal in the
 /// Normal Form for the Exceptions it makes, or read back from a stored field
@@ -64,7 +64,7 @@ impl RecurrenceId {
     /// The Normal Form of the Occurrence it names of a Recurring Event at
     /// `recurring`. With no Recurring Event, the recurrence ID as obtained,
     /// written as [`Self::of_original`] writes it.
-    pub fn normal_form(&self, recurring: Option<&ImportedWhen>) -> NormalForm {
+    pub fn normal_form(&self, recurring: Option<&EventTimes>) -> NormalForm {
         match recurring {
             Some(recurring) => in_normal_form(&self.original, recurring),
             None => NormalForm::of(self.original.clone()),
@@ -146,14 +146,14 @@ impl Ord for NormalForm {
 /// that starts at `original`. A time without a zone is taken as given in
 /// the Event Time Zone; a date for a timed Event means the Occurrence on
 /// that date.
-pub(crate) fn in_normal_form(original: &Time, recurring: &ImportedWhen) -> NormalForm {
+pub(crate) fn in_normal_form(original: &Time, recurring: &EventTimes) -> NormalForm {
     NormalForm::of(match (*recurring, original) {
-        (ImportedWhen::AllDay { .. }, Time::Date(date)) => Time::Date(*date),
-        (ImportedWhen::AllDay { .. }, Time::Wall(wall, _)) => Time::Date(wall.date()),
-        (ImportedWhen::Timed { start, .. }, Time::Date(date)) => {
+        (EventTimes::AllDay { .. }, Time::Date(date)) => Time::Date(*date),
+        (EventTimes::AllDay { .. }, Time::Wall(wall, _)) => Time::Date(wall.date()),
+        (EventTimes::Timed { start, .. }, Time::Date(date)) => {
             Time::Wall(date.and_time(start.time()), None)
         }
-        (ImportedWhen::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)))
+        (EventTimes::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)))
             if zone != start_zone =>
         {
             Time::Wall(
@@ -161,7 +161,7 @@ pub(crate) fn in_normal_form(original: &Time, recurring: &ImportedWhen) -> Norma
                 None,
             )
         }
-        (ImportedWhen::Timed { .. }, Time::Wall(wall, _)) => Time::Wall(*wall, None),
+        (EventTimes::Timed { .. }, Time::Wall(wall, _)) => Time::Wall(*wall, None),
     })
 }
 
@@ -194,8 +194,8 @@ mod tests {
     }
 
     /// A Recurring Event at 9:00 in Berlin on 12 October 2026.
-    fn timed() -> ImportedWhen {
-        ImportedWhen::Timed {
+    fn timed() -> EventTimes {
+        EventTimes::Timed {
             start: wall("2026-10-12T09:00:00"),
             start_zone: Berlin,
             end: wall("2026-10-12T10:00:00"),
@@ -203,9 +203,9 @@ mod tests {
         }
     }
 
-    fn all_day() -> ImportedWhen {
+    fn all_day() -> EventTimes {
         let date = NaiveDate::from_ymd_opt(2026, 10, 12).unwrap();
-        ImportedWhen::AllDay {
+        EventTimes::AllDay {
             start: date,
             end: date.succ_opt().unwrap(),
         }
@@ -215,7 +215,7 @@ mod tests {
         /// Whether it and `other` name the same Occurrence of a Recurring
         /// Event at `recurring`, or, with none, the same original start as
         /// obtained, as the pairing of Exceptions compares them.
-        fn same_occurrence(&self, other: &Self, recurring: Option<&ImportedWhen>) -> bool {
+        fn same_occurrence(&self, other: &Self, recurring: Option<&EventTimes>) -> bool {
             self.normal_form(recurring) == other.normal_form(recurring)
         }
     }

@@ -39,8 +39,8 @@ use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 
 use super::windows_zones::WINDOWS_ZONES;
 use super::{PROPERTIES, PropertyRule, is_name, occurrence_order, tree_tzids};
-use crate::event::{RecurrenceId, StoredWhen, in_normal_form, instant, new_uid, rule};
-use crate::import::{ImportedEvent, ImportedWhen};
+use crate::event::{EventTimes, RecurrenceId, in_normal_form, instant, new_uid, rule};
+use crate::import::ImportedEvent;
 use crate::logged::logged;
 use crate::unimplemented::{
     Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
@@ -410,11 +410,10 @@ fn read_vevent(
     if recurrence_id.is_none() && properties.has("RECURRENCE-ID") {
         return None;
     }
-    let stored_when = StoredWhen::imported(&when);
     // A rule FreeCal can't expand stays in the tree with its excluded
     // dates, and the Event is its first Occurrence.
     let rule = match recurrence_id {
-        None => properties.read("RRULE", |property| read_rule(property, &stored_when)),
+        None => properties.read("RRULE", |property| read_rule(property, &when)),
         Some(_) => None,
     };
     let exdates = match rule {
@@ -696,13 +695,13 @@ fn ical_property(property: &Property) -> IcalProperty {
 
 /// The rule of the `RRULE` `property` of an Event at `when`, if FreeCal
 /// can expand it.
-fn read_rule(property: &IcalProperty, when: &StoredWhen) -> Option<String> {
+fn read_rule(property: &IcalProperty, when: &EventTimes) -> Option<String> {
     rule::imported(property.value(), when)
 }
 
 /// Whether the reader reads the `RRULE` `property`, the first of the
 /// `VEVENT` of an Event at `when` that isn't an Exception, as its rule.
-pub(crate) fn reads_as_rule(property: &Property, when: &StoredWhen) -> bool {
+pub(crate) fn reads_as_rule(property: &Property, when: &EventTimes) -> bool {
     read_rule(&ical_property(property), when).is_some()
 }
 
@@ -721,7 +720,7 @@ pub(crate) fn reads_as_excluded_dates(property: &Property) -> bool {
 
 /// When a `VEVENT` takes place, as [`Zones::when`] reads it.
 struct ReadWhen {
-    when: ImportedWhen,
+    when: EventTimes,
     /// Whether a floating time was pinned.
     zone_pinned: bool,
     /// Whether both were.
@@ -839,7 +838,7 @@ impl Zones {
                     start + TimeDelta::days(1)
                 };
                 ReadWhen {
-                    when: ImportedWhen::AllDay { start, end },
+                    when: EventTimes::AllDay { start, end },
                     zone_pinned: false,
                     all_floating: false,
                     end_before_start,
@@ -861,7 +860,7 @@ impl Zones {
                 } else {
                     (end, end_zone)
                 };
-                let when = ImportedWhen::Timed {
+                let when = EventTimes::Timed {
                     start,
                     start_zone,
                     end,

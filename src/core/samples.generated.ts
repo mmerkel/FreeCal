@@ -89,7 +89,7 @@ export const samples = {
     "[2,\"dentist@example.org\",null]",
     "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]"
   ],
-  When: [
+  ShownTimes: [
     {
       "kind": "allDay",
       "start": "2026-10-05",
@@ -1170,7 +1170,7 @@ type Samples = {
   Colour: Unbranded<T.Colour>[];
   Calendar: Unbranded<T.Calendar>[];
   CombinedEventKey: Unbranded<T.CombinedEventKey>[];
-  When: Unbranded<T.When>[];
+  ShownTimes: Unbranded<T.ShownTimes>[];
   EventDraft: Unbranded<T.EventDraft>[];
   Event: Unbranded<T.Event>[];
   Occurrence: Unbranded<T.Occurrence>[];

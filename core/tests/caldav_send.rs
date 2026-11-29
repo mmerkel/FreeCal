@@ -10,7 +10,7 @@ use support::UndoApproved;
 
 use freecal_core::{
     CalendarId, Changed, CombinedEventKey, Core, ErrorCode, EventDraft, JournalTransactionId,
-    Occurrence, RepeatEnd, Scope, Signal, StartedBy, SyncStatus, When,
+    Occurrence, RepeatEnd, Scope, ShownTimes, Signal, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
@@ -130,13 +130,13 @@ impl OnServer {
     }
 
     /// What the Calendar shows, as [`shows`].
-    fn shows(&self, calendar_id: CalendarId) -> Vec<(String, When)> {
+    fn shows(&self, calendar_id: CalendarId) -> Vec<(String, ShownTimes)> {
         shows(&self.core, calendar_id)
     }
 
     /// What a second client shows of the Calendar at `url` after its First
     /// Sync, a whole listing of what the server holds.
-    fn another_client_shows(&self, url: &str) -> Vec<(String, When)> {
+    fn another_client_shows(&self, url: &str) -> Vec<(String, ShownTimes)> {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let account = add_account(&core, self.radicale, &self.user);
@@ -191,7 +191,7 @@ impl OnServer {
     }
 
     /// Moves the Occurrence on `date` to `when`, in `scope`.
-    fn reschedule(&self, date: &str, scope: Scope, when: When) -> Changed<Occurrence> {
+    fn reschedule(&self, date: &str, scope: Scope, when: ShownTimes) -> Changed<Occurrence> {
         let occurrence = self.on(date);
         self.core
             .reschedule_occurrence(
@@ -769,7 +769,7 @@ mod writes_refused {
 
 /// What a Calendar shows in October and November 2026: each Occurrence's
 /// title and time, in order.
-fn shows(core: &Core, calendar_id: CalendarId) -> Vec<(String, When)> {
+fn shows(core: &Core, calendar_id: CalendarId) -> Vec<(String, ShownTimes)> {
     core.occurrences(date("2026-10-01"), date("2026-12-01"))
         .unwrap()
         .into_iter()

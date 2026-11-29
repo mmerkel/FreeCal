@@ -139,7 +139,7 @@ export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirector
 /**
  * An Event with everything its details and editor show.
  */
-export type Event = { combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, when: When, location: StructuredText, description: StructuredText,
+export type Event = { combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, when: ShownTimes, location: StructuredText, description: StructuredText,
 /**
  * The zone FreeCal gave the Event when it arrived with a time of day but
  * no time zone (ADR 0007), which its details mention.
@@ -176,7 +176,7 @@ unsentChange: UnsentChange | null, };
 /**
  * What the user gives an Event when creating or editing it.
  */
-export type EventDraft = { calendarId: CalendarId, title: string, when: When, location: string,
+export type EventDraft = { calendarId: CalendarId, title: string, when: ShownTimes, location: string,
 /**
  * The plain-text description. When it equals the plain-text form of an
  * Event's description, the original is kept byte for byte.
@@ -333,7 +333,7 @@ export type Occurrence = {
  * The key of the Event it belongs to: its Recurring Event, or the
  * Exception that changed it.
  */
-combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, when: When,
+combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, when: ShownTimes,
 /**
  * Which Occurrence of a Recurring Event this is: its original start in
  * the Normal Form (ADR 0012), as text that only the core reads. The
@@ -446,6 +446,13 @@ startAtLogin: boolean, };
  * each change in the Settings dialog writes just that one setting.
  */
 export type SettingsUpdate = { appearance?: Appearance, runInBackground?: boolean, startAtLogin?: boolean, };
+
+/**
+ * An Event's times as the window shows them ([`EventTimes`]): wall-clock
+ * times in the Display Time Zone, without zones. Ends are exclusive, so a
+ * one-day all-day Event ends the next day.
+ */
+export type ShownTimes = { "kind": "allDay", start: string, end: string, } | { "kind": "timed", start: string, end: string, };
 
 /**
  * The sidebar as the user left it: shown or hidden, and its width in `rem`,
@@ -589,9 +596,3 @@ export type UserAction = "created" | "edited" | "moved" | "deleted";
  * then in the last-used one.
  */
 export type View = "day" | "week" | "month";
-
-/**
- * When an Event takes place. Times are wall-clock times in the Display Time
- * Zone; ends are exclusive, so a one-day all-day Event ends the next day.
- */
-export type When = { "kind": "allDay", start: string, end: string, } | { "kind": "timed", start: string, end: string, };

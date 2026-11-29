@@ -16,11 +16,11 @@ use chrono_tz::Tz;
 use icalendar::Property;
 use icalendar::parser::unfold;
 
+use crate::EventTimes;
 use crate::Result;
 use crate::event::{EventFields, normal_form, rule};
 use crate::ical::read::Time;
 use crate::ical::write::vtimezone_text;
-use crate::import::ImportedWhen;
 
 /// Content lines written, with the time zones their times are given in,
 /// each with the earliest wall time given in it, from which its
@@ -232,7 +232,7 @@ impl Group {
         self,
         row: &EventFields,
         server: &EventFields,
-        recurring: Option<&ImportedWhen>,
+        recurring: Option<&EventTimes>,
     ) -> bool {
         match self {
             Group::RecurrenceId => normal_form(row, recurring) != normal_form(server, recurring),
@@ -256,28 +256,27 @@ impl Group {
     pub fn write(
         self,
         row: &EventFields,
-        recurring: Option<&ImportedWhen>,
+        recurring: Option<&EventTimes>,
         out: &mut Written,
     ) -> Result<()> {
         match self {
             Group::RecurrenceId => {
                 if let Some(recurrence_id) = &row.recurrence_id {
                     let original = match (recurrence_id.original(), recurring) {
-                        (
-                            &Time::Wall(wall, None),
-                            Some(&ImportedWhen::Timed { start_zone, .. }),
-                        ) => Time::Wall(wall, Some(start_zone)),
+                        (&Time::Wall(wall, None), Some(&EventTimes::Timed { start_zone, .. })) => {
+                            Time::Wall(wall, Some(start_zone))
+                        }
                         (original, _) => original.clone(),
                     };
                     out.times("RECURRENCE-ID", &[original]);
                 }
             }
-            Group::When => match row.when.to_imported() {
-                ImportedWhen::AllDay { start, end } => {
+            Group::When => match row.when {
+                EventTimes::AllDay { start, end } => {
                     out.times("DTSTART", &[Time::Date(start)]);
                     out.times("DTEND", &[Time::Date(end)]);
                 }
-                ImportedWhen::Timed {
+                EventTimes::Timed {
                     start,
                     start_zone,
                     end,
@@ -295,12 +294,12 @@ impl Group {
             Group::Cancelled => {
                 if rule::written(row)?.is_some() {
                     let starts = rule::cancelled_starts(row);
-                    let times: Vec<Time> = match row.when.to_imported() {
-                        ImportedWhen::AllDay { .. } => starts
+                    let times: Vec<Time> = match row.when {
+                        EventTimes::AllDay { .. } => starts
                             .into_iter()
                             .map(|start| Time::Date(start.date()))
                             .collect(),
-                        ImportedWhen::Timed { start_zone, .. } => starts
+                        EventTimes::Timed { start_zone, .. } => starts
                             .into_iter()
                             .map(|start| Time::Wall(start, Some(start_zone)))
                             .collect(),
@@ -360,7 +359,7 @@ impl Revision {
 pub(super) fn new_vevent(
     uid: &str,
     row: &EventFields,
-    recurring: Option<&ImportedWhen>,
+    recurring: Option<&EventTimes>,
     now: DateTime<Utc>,
     out: &mut Written,
 ) -> Result<()> {

@@ -1598,13 +1598,13 @@ mod server_objects {
                 import(&synced, &recurring("Weekly"));
                 let first = support::on(&synced.core, "2026-10-05");
                 let event = synced.core.event(&first.combined_event_key).unwrap();
-                let freecal_core::When::Timed { start, end } = event.when else {
+                let freecal_core::ShownTimes::Timed { start, end } = event.when else {
                     panic!("a timed Event");
                 };
                 let shift = chrono::TimeDelta::hours(hours);
                 let draft = freecal_core::EventDraft {
                     repeat: event.repeat,
-                    when: freecal_core::When::Timed {
+                    when: freecal_core::ShownTimes::Timed {
                         start: start + shift,
                         end: end + shift,
                     },

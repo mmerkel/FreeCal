@@ -4,12 +4,12 @@
 mod support;
 
 use chrono::DateTime;
-use freecal_core::{CalendarId, Colour, Core, When};
+use freecal_core::{CalendarId, Colour, Core, ShownTimes};
 use support::{Harness, all_day, date, draft, timed};
 
 /// The title and time of each Occurrence on the dates `from` up to `to`
 /// (exclusive).
-fn shown(core: &Core, from: &str, to: &str) -> Vec<(String, When)> {
+fn shown(core: &Core, from: &str, to: &str) -> Vec<(String, ShownTimes)> {
     core.occurrences(date(from), date(to))
         .unwrap()
         .into_iter()

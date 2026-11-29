@@ -1,4 +1,4 @@
-import type { When } from '../core/types';
+import type { ShownTimes } from '../core/types';
 import { hourCycle } from './clock.svelte';
 
 /** The dates the grid shows, `to` exclusive. */
@@ -24,8 +24,8 @@ function plainDateTimeOf(date: Date): Temporal.PlainDateTime {
   });
 }
 
-/** What a selection in the grid covers, as the core's `When`. */
-export function whenOfSelection(start: Date, end: Date, allDay: boolean): When {
+/** What a selection in the grid covers, as the core's `ShownTimes`. */
+export function whenOfSelection(start: Date, end: Date, allDay: boolean): ShownTimes {
   return allDay
     ? { kind: 'allDay', start: plainDateOf(start).toString(), end: plainDateOf(end).toString() }
     : timed(plainDateTimeOf(start), plainDateTimeOf(end));
@@ -51,14 +51,14 @@ export interface Drag {
 }
 
 /**
- * The `When` after a drag or resize of an Occurrence that was at `was`, and
+ * The `ShownTimes` after a drag or resize of an Occurrence that was at `was`, and
  * shown in the all-day area if `shownAllDay`. Within the same area the start
  * and end move by the drag's shift in wall-clock time, so that a change of
  * the clocks doesn't move them by an hour and a long timed Event dragged in
  * the all-day area keeps its times. Dropped into the other area, it takes the
  * dates it was dropped on.
  */
-export function whenAfterDrag(was: When, shownAllDay: boolean, drag: Drag): When {
+export function whenAfterDrag(was: ShownTimes, shownAllDay: boolean, drag: Drag): ShownTimes {
   if (drag.allDay !== shownAllDay) return whenOfSelection(drag.start, drag.end, drag.allDay);
   if (was.kind === 'allDay') {
     const date = (text: string, by: Shift) => shifted(Temporal.PlainDate.from(text), by).toString();
@@ -78,7 +78,7 @@ function shifted<T extends Temporal.PlainDate | Temporal.PlainDateTime>(date: T,
  * The dates a timed Event lasting a day or more covers in the all-day area of
  * the day and week views, `end` exclusive; `undefined` for any other Event.
  */
-export function allDaySpan(when: When): { start: string; end: string } | undefined {
+export function allDaySpan(when: ShownTimes): { start: string; end: string } | undefined {
   if (when.kind === 'allDay') return undefined;
   const start = Temporal.PlainDateTime.from(when.start);
   const end = Temporal.PlainDateTime.from(when.end);
@@ -90,18 +90,18 @@ export function allDaySpan(when: When): { start: string; end: string } | undefin
 }
 
 /** A new Event from the keyboard shortcut: an hour from the next full hour. */
-export function whenForShortcut(now: Temporal.PlainDateTime): When {
+export function whenForShortcut(now: Temporal.PlainDateTime): ShownTimes {
   const start = now.round({ smallestUnit: 'hour', roundingMode: 'ceil' });
   return timed(start, start.add({ hours: 1 }));
 }
 
-function timed(start: Temporal.PlainDateTime, end: Temporal.PlainDateTime): When {
+function timed(start: Temporal.PlainDateTime, end: Temporal.PlainDateTime): ShownTimes {
   const text = (time: Temporal.PlainDateTime) => time.toString({ smallestUnit: 'second' });
   return { kind: 'timed', start: text(start), end: text(end) };
 }
 
 /**
- * The editor's form of a `When`: dates and times as `<input>` values, with
+ * The editor's form of a `ShownTimes`: dates and times as `<input>` values, with
  * the last day of an all-day Event included, as people say it. Times are kept
  * while all-day is on, so that switching it off again brings them back.
  */
@@ -113,7 +113,7 @@ export interface WhenFields {
   endTime: string;
 }
 
-export function fieldsOf(when: When): WhenFields {
+export function fieldsOf(when: ShownTimes): WhenFields {
   if (when.kind === 'allDay') {
     return {
       allDay: true,
@@ -136,8 +136,8 @@ export function fieldsOf(when: When): WhenFields {
   };
 }
 
-/** The `When` the fields describe, or `undefined` while one of them isn't filled in. */
-export function whenOf(fields: WhenFields): When | undefined {
+/** The `ShownTimes` the fields describe, or `undefined` while one of them isn't filled in. */
+export function whenOf(fields: WhenFields): ShownTimes | undefined {
   try {
     const startDate = Temporal.PlainDate.from(fields.startDate);
     const endDate = Temporal.PlainDate.from(fields.endDate);
@@ -160,7 +160,7 @@ export function whenOf(fields: WhenFields): When | undefined {
 }
 
 /** Whether the Event ends before it starts, which the core refuses. */
-export function endsBeforeStart(when: When): boolean {
+export function endsBeforeStart(when: ShownTimes): boolean {
   return when.kind === 'allDay'
     ? Temporal.PlainDate.compare(when.end, when.start) <= 0
     : Temporal.PlainDateTime.compare(when.end, when.start) < 0;
@@ -170,7 +170,7 @@ export function endsBeforeStart(when: When): boolean {
  * How an Event's details say when it takes place: dates in the system
  * locale, times on FreeCal's clock.
  */
-export function describeWhen(when: When): string {
+export function describeWhen(when: ShownTimes): string {
   if (when.kind === 'allDay') {
     const start = Temporal.PlainDate.from(when.start);
     const last = Temporal.PlainDate.from(when.end).subtract({ days: 1 });

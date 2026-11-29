@@ -4,7 +4,7 @@ use support::{UndoApproved, assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents, Frequency,
-    ImportFile, Occurrence, Repeat, RepeatEnd, Scope, Signal, When,
+    ImportFile, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes, Signal,
 };
 use support::{Harness, all_day, calendar, date, draft, event, ics, timed};
 
@@ -24,7 +24,7 @@ fn until(text: &str) -> RepeatEnd {
     RepeatEnd::Until { date: date(text) }
 }
 
-fn recurring(calendar_id: CalendarId, title: &str, when: When, repeat: Repeat) -> EventDraft {
+fn recurring(calendar_id: CalendarId, title: &str, when: ShownTimes, repeat: Repeat) -> EventDraft {
     EventDraft {
         repeat: Some(repeat),
         ..draft(calendar_id, title, when)
@@ -45,8 +45,8 @@ fn starts(core: &Core, from: &str, to: &str) -> Vec<String> {
     occurrences(core, from, to)
         .into_iter()
         .map(|occurrence| match occurrence.when {
-            When::AllDay { start, .. } => start.to_string(),
-            When::Timed { start, .. } => start.to_string(),
+            ShownTimes::AllDay { start, .. } => start.to_string(),
+            ShownTimes::Timed { start, .. } => start.to_string(),
         })
         .collect()
 }
@@ -844,7 +844,7 @@ mod exceptions_alone {
 
     /// Each Occurrence in October and November with its title and whether
     /// it is one of a Recurring Event.
-    fn shown(core: &Core) -> Vec<(String, When, bool)> {
+    fn shown(core: &Core) -> Vec<(String, ShownTimes, bool)> {
         occurrences(core, "2026-10-01", "2026-11-30")
             .into_iter()
             .map(|occurrence| {

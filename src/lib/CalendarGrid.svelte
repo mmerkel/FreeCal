@@ -21,7 +21,7 @@
     CombinedEventKey,
     Occurrence,
     View,
-    When,
+    ShownTimes,
   } from '../core/types';
   import { t } from '../i18n';
   import { gridTimeFormat } from './clock.svelte';
@@ -58,7 +58,7 @@
     /** The view now shows these dates. */
     onrangechange?: (range: VisibleRange) => void;
     /** The user clicked an empty slot or dragged across a range. */
-    onselectslot?: (when: When) => void;
+    onselectslot?: (when: ShownTimes) => void;
     /** The user clicked an Occurrence: its Event and its `recurrenceId`. */
     onopenevent?: (key: CombinedEventKey, recurrenceId: string | null) => void;
     /** The user clicked a day number or a day's heading. */
@@ -71,7 +71,7 @@
     onreschedule?: (
       key: CombinedEventKey,
       recurrenceId: string | null,
-      when: When,
+      when: ShownTimes,
     ) => Promise<void>;
     /**
      * The user tried to drag an Occurrence, or its edge, that the grid

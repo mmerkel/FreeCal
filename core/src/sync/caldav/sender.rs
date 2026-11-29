@@ -271,7 +271,7 @@ mod tests {
     use chrono_tz::Tz;
 
     use super::*;
-    use crate::event::{EventFields, ExcludedDates, StoredWhen};
+    use crate::event::{EventFields, EventTimes, ExcludedDates};
     use crate::journal::{TransactionOrigin, record};
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
@@ -329,7 +329,7 @@ mod tests {
             calendar_id,
             fields: EventFields {
                 title: title.to_owned(),
-                when: StoredWhen::timed_in(
+                when: EventTimes::timed_in(
                     "2026-10-05T09:00:00",
                     "2026-10-05T10:00:00",
                     "Europe/Berlin",

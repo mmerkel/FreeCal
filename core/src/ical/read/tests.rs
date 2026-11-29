@@ -205,7 +205,7 @@ fn unknown_parameters_of_each_managed_property_go_into_the_tree_without_its_valu
         "a DURATION's parameters are left out"
     );
     assert!(
-        matches!(duration.when, ImportedWhen::Timed { end, .. } if end.format("%H").to_string() == "08")
+        matches!(duration.when, EventTimes::Timed { end, .. } if end.format("%H").to_string() == "08")
     );
 
     let exception = one(&vevent(&format!(

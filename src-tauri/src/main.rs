@@ -23,8 +23,8 @@ use freecal_core::{
     Changed, Colour, CombinedEventKey, Core, DangerousUndo, ErrorCode, Event, EventDraft,
     ExceptionCounts, ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary,
     JournalTransactionId, ListedJournalEventModification, ListedJournalTransaction, Occurrence,
-    Scope, Settings, SettingsUpdate, SidebarState, Signal, SignalSink, SyncStatuses, SyncTrigger,
-    SystemClock, UndoHistory, UndoOutcome, UndoTarget, View, When, link_allowed,
+    Scope, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SyncStatuses,
+    SyncTrigger, SystemClock, UndoHistory, UndoOutcome, UndoTarget, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -392,7 +392,7 @@ fn edit_event(
 fn reschedule_event(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
-    when: When,
+    when: ShownTimes,
 ) -> CommandResult<Changed<Event>> {
     core.reschedule_event(&combined_event_key, when)
         .map_err(ErrorCode::from)
@@ -424,7 +424,7 @@ fn reschedule_occurrence(
     recurrence_id: String,
     scope: Scope,
     exceptions_too: bool,
-    when: When,
+    when: ShownTimes,
 ) -> CommandResult<Changed<Occurrence>> {
     core.reschedule_occurrence(
         &combined_event_key,
