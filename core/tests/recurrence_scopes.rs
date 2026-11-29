@@ -1082,6 +1082,7 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_fails_and_changes_nothing()
         "UPDATE event_version SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>' WHERE rrule IS NOT NULL",
     );
     let core = harness.open();
+    let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
 
     let edited = core.edit_event(
         &id,
@@ -1096,8 +1097,12 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_fails_and_changes_nothing()
     );
 
     assert!(matches!(edited, Err(CoreError::UnreadableRule)));
-    assert!(matches!(core.event(&id), Err(CoreError::UnreadableRule)));
+    assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
 }
+
+/// Each Event Version's title, times and rule, to show that a failed write
+/// changed nothing.
+const EVENT_VERSIONS: &str = "SELECT title || '|' || start_at || '|' || end_at || '|' || coalesce(rrule, '') FROM event_version ORDER BY id";
 
 #[test]
 fn all_events_at_a_time_set_from_a_moved_exception_are_at_that_time() {
@@ -1681,6 +1686,43 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_is_an_error() {
         core.event(&moved.combined_event_key),
         Err(CoreError::UnreadableEventTime(_))
     ));
+}
+
+/// An Exception of a Recurring Event whose stored rule doesn't read is
+/// neither shown nor deleted as an Event of its own: which Occurrence it
+/// changes can't be told.
+#[test]
+fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_is_an_error() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+    let second = on(&core, "2026-10-12");
+    let moved = core
+        .reschedule_occurrence(
+            &id,
+            rid(&second),
+            Scope::This,
+            false,
+            timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
+        )
+        .unwrap()
+        .value;
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
+        harness.event_row(&id)
+    ));
+    let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
+
+    assert!(matches!(
+        core.event(&moved.combined_event_key),
+        Err(CoreError::UnreadableRule)
+    ));
+    assert!(matches!(
+        core.delete_event(&moved.combined_event_key),
+        Err(CoreError::UnreadableRule)
+    ));
+    assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
 }
 
 /// A recurrence ID that doesn't read in a Journal Event Modification is an

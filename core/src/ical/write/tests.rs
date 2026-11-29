@@ -699,6 +699,36 @@ fn a_stored_rule_freecal_cant_expand_is_left_out_with_its_excluded_dates() {
     }
 }
 
+#[test]
+fn a_rule_under_a_stored_time_that_doesnt_read_reports_the_time_not_the_rule() {
+    // Leaving the rule out is for a rule FreeCal can't expand; a time that
+    // doesn't read fails the write, as it does without a rule.
+    for when in [
+        StoredWhen {
+            start: "soon".to_owned(),
+            ..fields().when
+        },
+        StoredWhen {
+            start_zone: Some("Mars/Olympus".to_owned()),
+            ..fields().when
+        },
+    ] {
+        let fields = EventFields {
+            rule: Some("FREQ=DAILY;UNTIL=20261020T070000Z".to_owned()),
+            when,
+            ..fields()
+        };
+        assert!(
+            matches!(
+                crate::event::rule::written(&fields),
+                Err(crate::error::CoreError::UnreadableEventTime(_))
+            ),
+            "{:?}",
+            fields.when
+        );
+    }
+}
+
 /// A text with the calendar-level content `X-WR-CALNAME` and a `VTODO`, and
 /// a `VEVENT` of UID `a` starting on 5 October 2026 at 7:00 UTC for each of
 /// `events`, with those lines after its start.

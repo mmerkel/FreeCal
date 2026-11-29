@@ -526,12 +526,15 @@ fn hostile_event_rows_send_valid_icalendar() {
         }
         event(&mut rows).fields.rule =
             Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned());
+        event(&mut rows).fields.exdates = ExcludedDates::read("2026-10-14T10:00:00").unwrap();
 
         let sent = send(rows.clone(), server);
 
         assert_well_formed(&sent);
         assert_eq!(guests::attendees(&sent), Vec::<String>::new(), "{sent}");
-        assert!(!sent.contains("FREQ=DAILY"));
+        // A rule FreeCal can't expand is left out with its excluded dates.
+        assert!(!sent.contains("FREQ=DAILY"), "{sent}");
+        assert!(!sent.contains("EXDATE"), "{sent}");
         let read = read_events("sent.ics", sent.as_bytes(), Tz::UTC).unwrap();
         for event in read.events.iter().chain(&read.exceptions) {
             // An update keeps the Server Object's UID line.

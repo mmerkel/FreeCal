@@ -44,6 +44,7 @@ use super::{
     CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, occurrence_order, tree_tzids,
 };
 use crate::Result;
+use crate::error::CoreError;
 use crate::event::{EventFields, rule};
 use crate::import::ImportedWhen;
 use crate::unimplemented::{
@@ -299,7 +300,7 @@ fn vevent(
     out.times("DTSTART", &unknown("DTSTART"), &[start]);
     out.times("DTEND", &unknown("DTEND"), &[end]);
     let rule = match rule::written(fields) {
-        Err(crate::error::CoreError::UnreadableRule) => {
+        Err(CoreError::UnreadableRule) => {
             out.leave_out(LeftOut::UnreadableRule);
             None
         }

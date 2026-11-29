@@ -768,6 +768,7 @@ fn moving_an_event_whose_stored_time_doesnt_read_fails() {
         "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
         harness.event_row(&created.combined_event_key)
     ));
+    let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
 
     let moved = core.reschedule_event(
         &created.combined_event_key,
@@ -778,11 +779,12 @@ fn moving_an_event_whose_stored_time_doesnt_read_fails() {
         matches!(moved, Err(CoreError::UnreadableEventTime(_))),
         "{moved:?}"
     );
-    assert!(matches!(
-        core.event(&created.combined_event_key),
-        Err(CoreError::UnreadableEventTime(_))
-    ));
+    assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
 }
+
+/// Each Event Version's title, times and rule, to show that a failed write
+/// changed nothing.
+const EVENT_VERSIONS: &str = "SELECT title || '|' || start_at || '|' || end_at || '|' || coalesce(rrule, '') FROM event_version ORDER BY id";
 
 mod hostile {
     use super::*;

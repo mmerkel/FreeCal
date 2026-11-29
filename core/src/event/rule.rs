@@ -176,7 +176,7 @@ pub(crate) fn imported(text: &str, when: &StoredWhen) -> Option<String> {
     if let Some(until) = rule.until_wall(when).ok()? {
         stored.push_str(&format!(";UNTIL={}", until_value(until, when).ok()?));
     }
-    OccurrenceStarts::new(Rule::parse(&stored)?, when)?;
+    OccurrenceStarts::new(Rule::parse(&stored)?, when).ok()??;
     Some(stored)
 }
 
@@ -268,6 +268,8 @@ pub(super) fn occurrences_in(
     };
     let skipped: Vec<NaiveDateTime> = (fields.exdates.starts())
         .chain(
+            // No failure: an Exception's Normal Form is computed against
+            // this Recurring Event, so it reads as a start (ticket 225).
             exceptions
                 .iter()
                 .map(NormalForm::as_str)
@@ -518,19 +520,15 @@ pub(super) fn rule_from(fields: &EventFields, id: &str) -> Result<Option<String>
     let (Some(start), Some(count)) = (start_of_id(id), rule.rrule.get_count()) else {
         return Ok(Some(text.to_owned()));
     };
-    let before = OccurrenceStarts::of(fields)?
+    let without_count = rule.without(&["COUNT"]);
+    let before = OccurrenceStarts::expand(rule, &fields.when)?
         .into_iter()
-        .flatten()
         .take(MAX_COUNTED)
         .take_while(|earlier| *earlier < start)
         .count();
     // `before` is at most MAX_COUNTED, which fits.
     let left = count.saturating_sub(u32::try_from(before).unwrap_or(u32::MAX));
-    Ok(Some(format!(
-        "{};COUNT={}",
-        rule.without(&["COUNT"]),
-        left.max(1)
-    )))
+    Ok(Some(format!("{without_count};COUNT={}", left.max(1))))
 }
 
 /// A Recurring Event's rule ended with the last Occurrence before the one
@@ -540,24 +538,17 @@ pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<String
     let (Some(rule), Some(start)) = (stored(fields)?, start_of_id(id)) else {
         return Ok(None);
     };
-    let Some(last) = OccurrenceStarts::of(fields)?
+    let without_count = rule.without(&["COUNT"]);
+    let Some(last) = OccurrenceStarts::expand(rule, &fields.when)?
         .into_iter()
-        .flatten()
         .take(MAX_COUNTED)
         .take_while(|earlier| *earlier < start)
         .last()
     else {
         return Ok(None);
     };
-    // RFC 5545: a date for an all-day Event, otherwise a UTC instant.
-    let until = if fields.when.all_day {
-        last.format("%Y%m%d").to_string()
-    } else {
-        instant(last, start_zone(&fields.when)?)
-            .format("%Y%m%dT%H%M%SZ")
-            .to_string()
-    };
-    Ok(Some(format!("{};UNTIL={until}", rule.without(&["COUNT"]))))
+    let until = until_value(last, &fields.when)?;
+    Ok(Some(format!("{without_count};UNTIL={until}")))
 }
 
 /// The start a recurrence ID in the Normal Form names, midnight for a
@@ -666,23 +657,32 @@ impl OccurrenceStarts {
         let Some(rule) = stored(fields)? else {
             return Ok(None);
         };
-        Self::new(rule, &fields.when)
-            .map(Some)
-            .ok_or(CoreError::UnreadableRule)
+        Self::expand(rule, &fields.when).map(Some)
+    }
+
+    /// The starts of a stored `rule` at `when`: [`CoreError::UnreadableRule`]
+    /// for one FreeCal can't expand, which the reader never stores.
+    fn expand(rule: Rule, when: &StoredWhen) -> Result<Self> {
+        Self::new(rule, when)?.ok_or(CoreError::UnreadableRule)
     }
 
     /// None for a rule FreeCal can't expand at `when`: the reader's attempt
-    /// (see [`imported`]).
-    fn new(rule: Rule, when: &StoredWhen) -> Option<Self> {
+    /// (see [`imported`]); a time of `when` that doesn't read is its error.
+    fn new(rule: Rule, when: &StoredWhen) -> Result<Option<Self>> {
         let ends = rule.rrule.get_count().is_some() || rule.until.is_some();
-        let start = first_start(when).ok()?;
-        let until = rule.until_wall(when).ok()?;
+        let start = first_start(when)?;
+        let until = rule.until_wall(when)?;
         let mut rrule = rule.rrule;
         if let Some(until) = until {
             rrule = rrule.until(dressed(until));
         }
-        let set = rrule.build(dressed(start)).ok()?.limit();
-        Some(Self { set, ends })
+        let Ok(set) = rrule.build(dressed(start)) else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            set: set.limit(),
+            ends,
+        }))
     }
 }
 

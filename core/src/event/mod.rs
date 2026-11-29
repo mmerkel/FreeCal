@@ -352,7 +352,7 @@ impl Loaded {
         );
         self.write_paired(journal_transaction, &pairing.paired, Kept::Stored)?;
         for stored in pairing.exceptions_left {
-            if !self.of_its_own(stored) {
+            if !self.of_its_own(stored)? {
                 journal_transaction.delete(stored.id)?;
             }
         }
@@ -483,9 +483,11 @@ impl Loaded {
 
     /// Whether `exception`, one of these Exceptions, is an Event of its own:
     /// without their Recurring Event, or changing none of its Occurrences,
-    /// such as one for a cancelled Occurrence (ticket 88).
-    fn of_its_own(&self, exception: &Exception) -> bool {
-        !matches!(self.slot_of(exception), Ok(Some(_)))
+    /// such as one for a cancelled Occurrence (ticket 88). A Recurring
+    /// Event whose rule or time doesn't read is its error: which Occurrence
+    /// the Exception changes can't be told.
+    fn of_its_own(&self, exception: &Exception) -> Result<bool> {
+        Ok(self.slot_of(exception)?.is_none())
     }
 
     /// The Recurring Event, with the time its rule gives the Occurrence that
@@ -707,9 +709,11 @@ impl Opened {
 
     /// Whether it is an Exception that is an Event of its own
     /// ([`Loaded::of_its_own`]).
-    fn is_of_its_own(&self) -> bool {
-        self.exception()
-            .is_some_and(|exception| self.loaded.of_its_own(exception))
+    fn is_of_its_own(&self) -> Result<bool> {
+        match self.exception() {
+            Some(exception) => self.loaded.of_its_own(exception),
+            None => Ok(false),
+        }
     }
 
     /// The Combined Event Key the window names it by.
@@ -748,7 +752,7 @@ impl Opened {
     pub fn to_event(&self, store: &Store, zone: Tz) -> Result<Event> {
         let fields = self.fields();
         let repeats = match &self.loaded.event {
-            Some((_, recurring)) if self.is_exception() && !self.is_of_its_own() => recurring,
+            Some((_, recurring)) if self.is_exception() && !self.is_of_its_own()? => recurring,
             _ => fields,
         };
         let (repeat, custom_repeat) = rule::repeat_of(repeats)?;
@@ -789,7 +793,7 @@ impl Opened {
     /// Exception that is an Event of its own goes alone.
     pub fn delete(&self, journal_transaction: &mut JournalTransaction) -> Result<()> {
         match self.loaded.recurring() {
-            Some(_) if !self.is_of_its_own() => self.loaded.delete_all(journal_transaction),
+            Some(_) if !self.is_of_its_own()? => self.loaded.delete_all(journal_transaction),
             _ => journal_transaction.delete(self.id()),
         }
     }
@@ -892,7 +896,7 @@ pub(crate) fn occurrences(
                 if first.is_some_and(|first| first.id != own.id) {
                     continue;
                 }
-                if !with_uid.of_its_own(own) {
+                if !with_uid.of_its_own(own)? {
                     recurrence_id = Some(own.rid.clone().into_string());
                 }
             }

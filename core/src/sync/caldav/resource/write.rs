@@ -17,6 +17,7 @@ use icalendar::Property;
 use icalendar::parser::unfold;
 
 use crate::Result;
+use crate::error::CoreError;
 use crate::event::{EventFields, normal_form, rule};
 use crate::ical::read::Time;
 use crate::ical::write::vtimezone_text;
@@ -288,12 +289,14 @@ impl Group {
                 }
             },
             Group::Rule => {
-                if let Some(rule) = rule_to_send(row)? {
+                let left_out = "A rule FreeCal can't expand is left out of a resource sent";
+                if let Some(rule) = rule_to_send(row, left_out)? {
                     out.property(Property::new("RRULE", rule));
                 }
             }
             Group::Cancelled => {
-                if rule_to_send(row)?.is_some() {
+                let left_out = "The excluded dates of a rule FreeCal can't expand are left out of a resource sent";
+                if rule_to_send(row, left_out)?.is_some() {
                     let starts = rule::cancelled_starts(row);
                     let times: Vec<Time> = match row.when.to_imported()? {
                         ImportedWhen::AllDay { .. } => starts
@@ -381,14 +384,14 @@ pub(super) fn vtimezone(zone: Tz, from: NaiveDateTime, out: &mut Written) {
 }
 
 /// The `RRULE` value of `row` to send; none for a rule FreeCal can't expand,
-/// which the Log says is left out, with its excluded dates (the writer of
-/// ticket 187 returns it as `LeftOut::UnreadableRule` instead).
-fn rule_to_send(row: &EventFields) -> Result<Option<String>> {
+/// which the Log says with the fixed line `left_out`, once for the rule and
+/// once for its excluded dates, as either may be sent without the other
+/// (the writer of ticket 187 returns it as `LeftOut::UnreadableRule`
+/// instead).
+fn rule_to_send(row: &EventFields, left_out: &'static str) -> Result<Option<String>> {
     match rule::written(row) {
-        Err(crate::error::CoreError::UnreadableRule) => {
-            log::warn!(
-                "A rule FreeCal can't expand is left out of a resource sent, with its excluded dates"
-            );
+        Err(CoreError::UnreadableRule) => {
+            log::warn!("{left_out}");
             Ok(None)
         }
         written => written,
