@@ -210,6 +210,18 @@ _Avoid_: Server-only row, ghost version
 One of two marks on an Event Version, saying that it is the current version of its Event on that side. The user's is that the Event Version hasn't ended in the Calendar History; the server's is stored, and is FreeCal's record of what the server holds. An Event Version that both sides agree on has both.
 _Avoid_: Mark (on its own: a Status Mark is a badge, an Unsent Mark an hourglass), current flag, head
 
+**Snapshot Writer**:
+The handle through which one Database Transaction makes one Snapshot: Event Versions begin and end through it, and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Event Versions and Snapshots, through it.
+_Avoid_: History writer, version store
+
+**Snapshot ID**:
+A Snapshot named by its place in the line: the line's order is the order of the Snapshots' IDs, and an ID is never given out again.
+_Avoid_: Snapshot number, revision
+
+**Derived UTC instants**:
+An Event Version's start and end as UTC instants, computed from its wall times and Event Time Zones with the build's time zone rules. They are no part of what the Event Version holds, so no Snapshot records them, and opening the Local Store recomputes them in place.
+_Avoid_: UTC times (on their own), cached times
+
 **Store Check**:
 The function that asks a Local Store whether its stored invariants hold, each as a named query, and reports every violation. The tests run it, and debug builds after every write to the Calendar History; it is where those invariants are recorded.
 _Avoid_: Integrity check (SQLite's own, of the file), validation, fsck
