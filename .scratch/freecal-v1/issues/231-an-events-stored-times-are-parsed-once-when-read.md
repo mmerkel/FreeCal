@@ -6,6 +6,7 @@
 - The time checks of `unreadable_field` go: the parse in the reader is the check.
 - The code that uses an Event's times takes the typed values and no longer fails on them. `CoreError::UnreadableEventTime` goes, with its `ErrorCode` and the window's message, unless a time FreeCal makes from an edit still needs it; then it stays for that alone and the ticket comment says where (229, decision 3).
 - What the writers send and what the Local Store holds is unchanged: a stored time writes back as the same text.
+- Runs after 226 and before 179, so the tickets from 179 on build on parsed values.
 
 Spec: "Untrusted content". ADR 0021. `CODING_STANDARDS.md`, "Failures".
 
