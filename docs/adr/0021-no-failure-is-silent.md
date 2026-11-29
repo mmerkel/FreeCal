@@ -17,17 +17,19 @@ A **failure** is any point where a value or an action the input, the user or Fre
 - **Once per finding.** A failure about something stored is logged when it is first found, not again at every sync that finds it again, as an Ignored Resource is recorded once. A failure that repeats, such as an Account failing to sync, is logged when it begins and when its cause changes, not at every try. The Log starts again empty once it reaches its size limit, so repeated lines push out the ones that mattered.
 - **What a Log line holds.** IDs, hrefs and file names, passed through `logged()` (`core/src/logged.rs`), and error messages, but no Event content: no title, description, location or attendee. The Log is a plain text file a user may attach to a bug report.
 - **Tested.** A Log line holding untrusted content is built by a function of its own (as `ignored_line` in `core/src/sync/caldav/mod.rs`) that a test checks, so what `logged()` does to it can't rot unseen. A line of fixed text and an error message needs none.
+- **The window's Log lines** (decided 2026-11-29). The window has no permission to write the Log, so the core has a command that writes one `warn` line for it, its text passed through `logged()`, at most 100 lines per run of FreeCal, then one line saying the rest are left out. A window taken over by hostile content can write no more than the cap.
 - **Ignoring a result is explicit.** A Rust `let _ =` on a `Result` or another `#[must_use]` value is refused by Clippy's `let_underscore_must_use` in the pre-commit checks. Where a result is ignored on purpose, the line carries `#[expect(clippy::let_underscore_must_use, reason = "…")]` naming why that is no failure by the rule above; a reason that only says "best effort" is a finding. Discarding an error by `.ok()`, `unwrap_or…`, `filter_map` or an early `return`/`continue` can't be linted and is checked in review (`CODING_STANDARDS.md`, "Failures").
 
 ## Consequences
 
 - The Log's filter in the shell (`log_plugin`, `src-tauri/src/main.rs`) keeps `info` and above from the core and the shell; until now it kept `warn` from the core only, so the RFC violations logged at `info` never reached the Log.
-- Existing code follows by tickets 224 (panics and the shell), 225 and 226 (the core's discards), 227 (the window, which can't write the Log) and 228 (the scheduled sync's `Syncing Account … failed`, written at every try).
+- Existing code follows by tickets 224 (panics and the shell), 225 and 226 (the core's discards), 227 (the window, through the core's command) and 228 (the scheduled sync's `Syncing Account … failed`, written at every try).
 
 ## Considered Options
 
 - **Log every failure**: one rule and easy to check, but a Log line is the cheapest fix, so it would stand in for failing or showing the failure where the user loses data; the user never reads the Log.
 - **Show every failure to the user**: nothing is hidden, but a user can't act on a server's RFC violation or a window that didn't hide, and would learn to dismiss the messages.
+- **The window never logs**: no command a hostile window could use, but each of its failures would be a toast, also where the user can't act on it, such as the window failing to show itself.
 - **Leave it to judgement case by case**: no rule to write, but it is what let tickets 219 and 220 accept failures silently.
 - **`debug` for the noisy cases**: keeps the Log short, but a level the Log doesn't keep is silence; "once per finding" keeps it short instead.
 - **More Clippy lints** (`map_err_ignore`, `unused_result_ok`): `map_err(|_| …)` still reports a failure, only without its cause, so it isn't silence; `.ok()` used as a value is no failure in itself. Neither is worth an `expect` on each of their many correct uses.

@@ -66,7 +66,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 221, the window refreshes every Combined Event Key it holds: from the same grilling. Blocked by none; runs before 183. Ready for an agent.
 - 222, writes name Events by Combined Event Key: from the review of 178 (with the user, 2026-11-29). Blocked by 182; 188 is blocked by it, and 189 through 188. Ready for an agent.
 - 223, a window reads only the Event Versions it shows: from the review of 178. Blocked by none. Needs triage: taken up when a real Calendar feels slow.
-- 224 to 228, ADR 0021 ("No failure is silent") for the existing code: from writing the ADR (with the user, 2026-11-29). 224 the shell and panics, 225 the iCalendar code (runs before 186 and 187), 226 the rest of the core (leaving out `journal/` and `sync/caldav/resource/`, which go), all three blocked by none and run next; 227 the window, needs triage (how the window reaches the Log); 228 a repeating failure logged once, blocked by 190 and 193.
+- 224 to 228, ADR 0021 ("No failure is silent") for the existing code: from writing the ADR (with the user, 2026-11-29). 224 the shell and panics, 225 the iCalendar code (runs before 186 and 187), 226 the rest of the core (leaving out `journal/` and `sync/caldav/resource/`, which go), all three blocked by none and run next; 227 the window, through a core command that logs for it (decided with the user), blocked by none; 228 a repeating failure logged once, blocked by 190 and 193.
 
 ## Ticket plan
 
