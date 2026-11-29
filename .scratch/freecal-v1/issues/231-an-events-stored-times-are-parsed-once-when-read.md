@@ -39,3 +39,17 @@ Built (2026-11-29):
 
 Conformance Breaches: none.
 
+2026-11-29: Review of f00a32d..ce13004.
+
+- Fixed: the times' start zone, or none for an all-day Event, was picked out by the same `match` in the window's pinned zone (`Loaded`'s Event, `event/mod.rs`) and the import's (`pinned_zone`, `import/mod.rs`); both use `EventTimes::start_zone` now. Strongest con: one more method on `EventTimes`.
+- Fixed: the round-trip test (`a_stored_time_is_written_back_as_the_same_text`, `core/tests/events.rs`) also checks the Change Journal's copy of each edit's previous times (`journal_event_modification`), the second writer.
+- Fixed: the hostile-store test (`a_stored_time_or_zone_that_doesnt_parse_stops_freecal`) also stops FreeCal on an all-day Event's `start_at` holding a wall time and `end_at` holding no date; `an_all_day_time_with_a_zone_doesnt_read` checks `start_zone` as well as `end_zone`.
+- Declined: the repeated `match` making an excluded date's iCalendar time from `EventTimes` (`ical/write/mod.rs`, `sync/caldav/resource/write.rs`). Two modules with their own `Time`, and `sync/caldav/resource/` goes in the redesign. Strongest con: the shape stays twice until then.
+- Declined: `a_stored_time_or_zone_that_doesnt_parse_stops_freecal` repeats the setup of 229's `an_unreadable_stored_time_stops_freecal`, both covering `end_at`. 229's test is the one the first box names and also covers the Occurrences' read. Strongest con: two tests of one case.
+- Declined: `EventTimes::start_text` builds all five column texts to return the start. It keeps the text form in one place (`columns`). Strongest con: a few needless allocations per recurrence ID.
+- Declined: the glossary entries of ce13004 were added although no box asked for them. The user approved them as Internals terms in that review.
+- Decision, for review (from the build, still open): an all-day row holding a zone doesn't read. Strongest con: a check the schema's `CHECK` already makes.
+- Follow-up: 234, an Event's times are named Event Times or Shown Times in code. The glossary lists "When" as a word to avoid, but the fields `when`, `recurring_when`, `ReadWhen` and `src/lib/when.ts` keep it.
+- New terms: none beyond those of the build, now in the glossary. Method names that the review lists without a glossary term: `EventTimes::columns` (its Event Times Text), `with_walls`, `first_start`/`last_end`, `start_text`, `start_zone`.
+
+Conformance Breaches: none.

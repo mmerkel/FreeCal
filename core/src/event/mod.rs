@@ -752,11 +752,9 @@ impl Opened {
             description: fields.description(),
             pinned_zone: fields
                 .zone_pinned
-                .then_some(fields.when)
-                .and_then(|when| match when {
-                    EventTimes::Timed { start_zone, .. } => Some(start_zone.name().to_owned()),
-                    EventTimes::AllDay { .. } => None,
-                }),
+                .then(|| fields.when.start_zone())
+                .flatten()
+                .map(|zone| zone.name().to_owned()),
             repeat,
             custom_repeat,
             recurrence_id: self

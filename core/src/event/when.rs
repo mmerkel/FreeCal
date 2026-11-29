@@ -165,6 +165,14 @@ impl EventTimes {
         matches!(self, Self::AllDay { .. })
     }
 
+    /// The start's Event Time Zone, none for an all-day Event.
+    pub fn start_zone(&self) -> Option<Tz> {
+        match *self {
+            Self::AllDay { .. } => None,
+            Self::Timed { start_zone, .. } => Some(start_zone),
+        }
+    }
+
     /// The start as the Local Store writes it, the text of a recurrence ID
     /// in the Normal Form.
     pub fn start_text(&self) -> String {
@@ -621,8 +629,11 @@ mod tests {
         let mut columns = EventTimes::all_day("2026-10-05", "2026-10-06").columns();
         assert!(EventTimes::read(&columns).is_ok());
 
+        let mut with_start_zone = columns.clone();
+        with_start_zone.start_zone = Some("Europe/Berlin".to_owned());
         columns.end_zone = Some("Europe/Berlin".to_owned());
 
+        assert_eq!(EventTimes::read(&with_start_zone), Err("start_zone"));
         assert_eq!(EventTimes::read(&columns), Err("end_zone"));
     }
 }

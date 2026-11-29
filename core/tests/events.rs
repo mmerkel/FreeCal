@@ -755,25 +755,26 @@ fn an_unreadable_stored_time_stops_freecal() {
     );
 }
 
-/// A stored zone FreeCal doesn't know, or a time that doesn't parse, stops
-/// FreeCal naming the field (ticket 231; ADR 0021, case 1).
+/// A stored zone FreeCal doesn't know, or a time that doesn't parse as its
+/// Event's form, a wall time or an all-day date, stops FreeCal naming the
+/// field (ticket 231; ADR 0021, case 1).
 #[test]
 fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
-    for (column, value) in [
-        ("start_zone", "Mars/Olympus"),
-        ("end_zone", "europe/berlin"),
-        ("start_at", "2026-10-05"),
-        ("end_at", "2026-10-05T10:00"),
+    let timed = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
+    let all_day = all_day("2026-10-05", "2026-10-06");
+    for (when, column, value) in [
+        (timed, "start_zone", "Mars/Olympus"),
+        (timed, "end_zone", "europe/berlin"),
+        (timed, "start_at", "2026-10-05"),
+        (timed, "end_at", "2026-10-05T10:00"),
+        (all_day, "start_at", "2026-10-05T00:00:00"),
+        (all_day, "end_at", "2026-13-01"),
     ] {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home");
         let created = core
-            .create_event(draft(
-                home.id,
-                "Broken",
-                timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
-            ))
+            .create_event(draft(home.id, "Broken", when))
             .unwrap()
             .value;
         harness.arrange_local_store(&format!(
@@ -835,7 +836,15 @@ fn a_stored_time_is_written_back_as_the_same_text() {
     );
     assert_eq!(
         harness.read_local_store::<String>(TIMES),
-        [imported.clone(), imported].concat()
+        [imported.clone(), imported.clone()].concat()
+    );
+    assert_eq!(
+        harness.read_local_store::<String>(&TIMES.replace(
+            "FROM event_version",
+            "FROM journal_event_modification WHERE start_at IS NOT NULL"
+        )),
+        imported,
+        "the Change Journal keeps each edit's previous times as the same text"
     );
 }
 

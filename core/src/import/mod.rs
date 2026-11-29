@@ -374,10 +374,7 @@ fn calendar_files(file: &ImportFile) -> Result<Vec<(String, Vec<u8>)>> {
 
 /// The zone a pinned Event's floating time was pinned to.
 fn pinned_zone(event: &ImportedEvent) -> Option<Tz> {
-    match event.when {
-        EventTimes::Timed { start_zone, .. } if event.zone_pinned => Some(start_zone),
-        _ => None,
-    }
+    event.when.start_zone().filter(|_| event.zone_pinned)
 }
 
 #[cfg(test)]

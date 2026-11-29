@@ -240,4 +240,5 @@ Google: `google/` beside `ical/`, with `google_server_object` keyed per Event, a
 Needs triage; not part of the order.
 
 - [ ] **223.** (needs triage, taken up when a real Calendar feels slow) A window reads only the Event Versions it shows: a lower bound from the longest single Event, or an R*Tree index on the current Event Versions.
+- [ ] **234.** (needs triage, from the review of 231; blocked by none) The code names an Event's times after Event Times (`times`) and Shown Times (`shown`), not `when`: the fields of `EventFields`, `Edited`, `EventDraft`, `Event` and `Occurrence`, `ReadWhen`, `src/lib/when.ts` and the interface fields.
 - [ ] **230.** (needs triage, grilled before it is built; blocked by 229 and ticket 11) Rescue from a Local Store Malfunction: a dialog naming what can't be read, and remedies such as reloading a Calendar from the server or restoring it from a Backup.
