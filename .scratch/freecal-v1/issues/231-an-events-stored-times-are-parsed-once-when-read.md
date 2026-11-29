@@ -1,6 +1,6 @@
 # 231: An Event's stored times are parsed once, when read
 
-**What to build:** follow-up to 229, decision 1, from its discussion of 2026-11-29. Today the Local Store's Event-row reader (`event_fields`, `core/src/store/sql/mod.rs`) checks that an Event's stored values read (`EventFields::unreadable_field`, `core/src/event/when.rs`) but hands them on as text, which every use parses again. So each value is parsed twice, and what "reads" means is written down twice: a use that learns a new rule without `unreadable_field` would turn a Local Store malfunction into an error returned. This ticket does the times; 232 the rule.
+**What to build:** follow-up to 229, decision 1, from its discussion of 2026-11-29. Today the Local Store's Event-row reader (`event_fields`, `core/src/store/sql/mod.rs`) checks that an Event's stored values read (`EventFields::unreadable_field`, `core/src/event/when.rs`) but hands them on as text, which every use parses again. So each value is parsed twice, and what "reads" means is written down twice: a use that learns a new rule without `unreadable_field` would turn a Local Store Malfunction into an error returned. This ticket does the times; 232 the rule.
 
 - The reader parses the start, the end and their zones once, into typed values (`StoredWhen`, `core/src/event/when.rs:62`, holds them parsed, not as `String`); a value that doesn't parse stops FreeCal as today (`malfunction`).
 - The time checks of `unreadable_field` go: the parse in the reader is the check.

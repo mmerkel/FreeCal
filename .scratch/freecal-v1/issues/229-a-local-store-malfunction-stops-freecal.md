@@ -1,6 +1,6 @@
-# 229: A Local Store malfunction stops FreeCal
+# 229: A Local Store Malfunction stops FreeCal
 
-**What to build:** ADR 0021, case 1, as amended on 2026-11-29: a Local Store malfunction stops FreeCal. Ticket 225 built the rule it replaces, keeping the damage small, so its code that does what it can without the value goes. Ticket of 2026-11-29, from the grilling after the review of 225.
+**What to build:** ADR 0021, case 1, as amended on 2026-11-29: a Local Store Malfunction stops FreeCal. Ticket 225 built the rule it replaces, keeping the damage small, so its code that does what it can without the value goes. Ticket of 2026-11-29, from the grilling after the review of 225.
 
 - The shell's panic hook (`log_panics`, `src-tauri/src/main.rs`) ends the process (`std::process::abort`) after its Log line, so every panic stops FreeCal; today a panic ends only its thread. The core's tests keep unwinding.
 - Where a stored value doesn't read, the reader panics, with a message naming the Calendar ID, the Event ID and the field, through `logged()`, and no Event content. A value the user or the server gives stays an error returned, as today: only what the Local Store holds panics.
@@ -52,7 +52,7 @@ Where the rule now applies (`grep -rn "UnreadableRule\|UnreadableTime\|malfuncti
 
 Tests: `a_panic_ends_the_process_after_its_log_line` (`src-tauri/src/main.rs`, a child process of the test binary); `a_malfunction_names_the_row_and_the_field` (`store/sql/mod.rs`); `a_damaged_local_store_file_stops_freecal` (`core/tests/local_store.rs`); `a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop` (`core/tests/recurring_events.rs`); the hostile-store tests renamed `…_stops_freecal`, through `panic_message` and `assert_malfunction` (`core/tests/support/mod.rs`); `a_rule_freecal_cant_expand_fails_the_send` split from `hostile_event_rows_send_valid_icalendar`. No test switched off or on.
 
-New terms, for review: **Stored Row** (`StoredRow`, `store/sql/mod.rs`), a row of the Local Store named by its table, its ID and its Calendar's ID when one of its values doesn't read. **Local Store malfunction** stays for review from 225.
+New terms, for review: **Stored Row** (`StoredRow`, `store/sql/mod.rs`), a row of the Local Store named by its table, its ID and its Calendar's ID when one of its values doesn't read. **Local Store Malfunction** stays for review from 225.
 
 Layout plan: a line for 229 added (`redesign-layout.md`). Ticket 187's comment notes that `LeftOut::UnreadableRule` is gone.
 
@@ -63,3 +63,5 @@ Conformance Breaches: none.
 Decision 1 approved. The check stays in the reader, since a use of a value can't tell a stored value from one an edit makes, and a Combined Event Key holds stored values itself. The double parse it costs, and the two places that say what reads, go in 231 (times) and 232 (rule), which parse the stored values once, when read.
 
 Decisions 2 to 5 approved.
+
+New terms: **Stored Row** renamed **Stored Event Row** (`StoredEventRow`); **Local Store Malfunction** approved, capitalised as a term everywhere.

@@ -1,6 +1,6 @@
-# 230: Rescue from a Local Store malfunction
+# 230: Rescue from a Local Store Malfunction
 
-**What to build:** Since ADR 0021's amendment of 2026-11-29, a Local Store malfunction stops FreeCal (ticket 229), and the user mends it by hand: deleting the Local Store and syncing again, or importing a Backup. This ticket rescues what can be rescued from inside FreeCal. Needs a grilling before it is built. Ticket of 2026-11-29, from the grilling after the review of 225.
+**What to build:** Since ADR 0021's amendment of 2026-11-29, a Local Store Malfunction stops FreeCal (ticket 229), and the user mends it by hand: deleting the Local Store and syncing again, or importing a Backup. This ticket rescues what can be rescued from inside FreeCal. Needs a grilling before it is built. Ticket of 2026-11-29, from the grilling after the review of 225.
 
 - A dialog says what can't be read (Calendar, Event, field) and what the user can do, in place of a bare stop.
 - Remedies to weigh, all losing the Unsent Changes of what they mend: reload a Calendar from the server (empty it and run a First Sync), restore a Calendar from a Backup (ticket 11), for a Local Calendar only the Backup; possibly per Event.

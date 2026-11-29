@@ -67,8 +67,8 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 222, writes name Events by Combined Event Key: from the review of 178 (with the user, 2026-11-29). Blocked by 182; 188 is blocked by it, and 189 through 188. Ready for an agent.
 - 223, a window reads only the Event Versions it shows: from the review of 178. Blocked by none. Needs triage: taken up when a real Calendar feels slow.
 - 224 to 228, ADR 0021 ("No failure is silent") for the existing code: from writing the ADR (with the user, 2026-11-29). 224 the shell and panics, 225 the iCalendar code (runs before 186 and 187), 226 the rest of the core (leaving out `journal/` and `sync/caldav/resource/`, which go), all three blocked by none and run next; 227 the window, through a core command that logs for it (decided with the user), blocked by none; 228 a repeating failure logged once, blocked by 190 and 193.
-- 229, a Local Store malfunction stops FreeCal: from the grilling after the review of 225 (with the user, 2026-11-29), amending ADR 0021. Blocked by none; runs next, before 226. Ready for an agent.
-- 230, rescue from a Local Store malfunction: from the same grilling. Blocked by 229 and 11. Needs triage: grilled before it is built.
+- 229, a Local Store Malfunction stops FreeCal: from the grilling after the review of 225 (with the user, 2026-11-29), amending ADR 0021. Blocked by none; runs next, before 226. Ready for an agent.
+- 230, rescue from a Local Store Malfunction: from the same grilling. Blocked by 229 and 11. Needs triage: grilled before it is built.
 - 231 and 232, an Event's stored times, then its rule, parsed once, when read: from the discussion of 229's decision 1 (with the user, 2026-11-29). 231 blocked by none, 232 by 231; both run after 226 and before 179, so the tickets from 179 on build on parsed values and 216's Store Check reads every Event Version through the reader. Ready for an agent.
 
 ## Ticket plan

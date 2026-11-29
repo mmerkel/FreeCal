@@ -174,7 +174,7 @@ _Avoid_: Unknown fields, unmanaged fields, not-yet-implemented fields, server da
 A way a change lets the Local Store hold a value its readers can't read, or lets a writer produce text that breaks RFC 5545 or RFC 4791 (`CODING_STANDARDS.md`, "Conformance"). The content of properties and components FreeCal doesn't manage, kept as received, is the one exception. The open ones are listed in `.scratch/freecal-v1/conformance.md`.
 _Avoid_: Violation (an RFC Violation is one the reader notices in a text it reads), RFC breach
 
-**Local Store malfunction**:
+**Local Store Malfunction**:
 A value in the Local Store its readers can't read although the readers and the Store Check let none in: a bug, unlike a Conformance Breach, which is a known gap a ticket ends (ADR 0021).
 _Avoid_: Corruption (SQLite's own damage to the file), broken store, Conformance Breach
 

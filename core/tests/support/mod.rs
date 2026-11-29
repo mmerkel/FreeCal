@@ -625,7 +625,7 @@ impl UndoApproved for Core {
     }
 }
 
-/// The message of the panic `run` ends in, as a Local Store malfunction
+/// The message of the panic `run` ends in, as a Local Store Malfunction
 /// stops FreeCal (ADR 0021, case 1); fails when `run` returns.
 pub fn panic_message<T: std::fmt::Debug>(run: impl FnOnce() -> T) -> String {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
@@ -642,10 +642,10 @@ pub fn panic_message<T: std::fmt::Debug>(run: impl FnOnce() -> T) -> String {
     }
 }
 
-/// Checks that `message` is a Local Store malfunction's, naming the stored
+/// Checks that `message` is a Local Store Malfunction's, naming the stored
 /// `field` of a row: its IDs, no Event content.
 pub fn assert_malfunction(message: &str, field: &str) {
-    let prefix = format!("Local Store malfunction: the field {field} of ");
+    let prefix = format!("Local Store Malfunction: the field {field} of ");
     assert!(message.starts_with(&prefix), "{message}");
     assert!(message.contains(" in Calendar "), "{message}");
 }

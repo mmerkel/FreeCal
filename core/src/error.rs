@@ -106,14 +106,14 @@ pub enum CoreError {
 }
 
 /// SQLite reporting the Local Store's file damaged stops FreeCal, as a
-/// Local Store malfunction does (ADR 0021, case 1): nothing is sent or
+/// Local Store Malfunction does (ADR 0021, case 1): nothing is sent or
 /// written from a store that went wrong.
 impl From<rusqlite::Error> for CoreError {
     fn from(error: rusqlite::Error) -> Self {
         if let Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) =
             error.sqlite_error_code()
         {
-            panic!("Local Store malfunction: SQLite reports its file damaged: {error}");
+            panic!("Local Store Malfunction: SQLite reports its file damaged: {error}");
         }
         CoreError::Store(error)
     }

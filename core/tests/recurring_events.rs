@@ -353,7 +353,7 @@ fn an_edit_can_change_or_remove_the_repeat_rule() {
 
 /// A rule the user's edit makes that FreeCal can't expand, here one whose
 /// end date stays before the start moved past it, is an error returned, not
-/// a Local Store malfunction: only a stored value stops FreeCal (ADR 0021,
+/// a Local Store Malfunction: only a stored value stops FreeCal (ADR 0021,
 /// case 1).
 #[test]
 fn a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop() {
