@@ -60,3 +60,4 @@ Spec: "Local Store"; "Calendar History". ADR 0018 ("Event Versions", "Snapshots"
   - **New terms:** **Snapshot Writer** is the layout plan's, not yet in `GLOSSARY.md`; **Snapshot ID** (`SnapshotId`, `history/mod.rs`), a Snapshot by its place in the line; **derived UTC instants** (`history::write_instants`), `start_utc`/`end_utc` computed from the fields with the build's zone rules; **put back** (`SnapshotWriter::put_back`), making an Event Version current again for an Event the Change Journal names, glue until 182; besides 178's Journal Event ID and History Write Permission.
   - Conformance Breaches: none added or ended by the review.
 
+- 2026-11-29: New terms settled with the user: **Snapshot Writer**, **Snapshot ID** and **derived UTC instants** approved; Journal Event ID, History Write Permission and put back left as they are, as they go with 182 and 196.
