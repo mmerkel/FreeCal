@@ -10,7 +10,7 @@ Spec: "Sync", "Untrusted content". ADRs 0019 ("Server Objects", "One CalDAV reso
 
 **Blocked by:** 187
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Effort:** S
 

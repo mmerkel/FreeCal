@@ -187,6 +187,7 @@ Tickets in each phase in the recommended order of implementation, which may diff
 - [ ] **185.** `history/drop.rs`: roots (90 days; later 188 the server's mark, 190 open Conflicts) and edges (Undo → taken back; later 190 Conflict → Last Agreed Version), run where `journal::record` prunes today (`journal/mod.rs:202`, `delete_journal_before`), i.e. at the start of a write, or once a day; 185 decides and says which.
 - [ ] **186.** `event_version.unimplemented`; the reader's tree reaches the row through the Incoming Sync and the import; the scope edits carry it (ADR 0017, "What is in the tree"); An Event's History says "changed in fields FreeCal doesn't show".
 - [ ] **187.** The Sender (`sender.rs:132`) builds every resource with `ical/write.rs` from the Event Versions of the UID; `sync/caldav/resource/` and `caldav_server_object`'s text go; `Core::original_server_data` and the window's view of it go. Propagate (`event/mod.rs:904`) reads the fetched `ImportedEvent`s, not stored text, so it stays until 189.
+- [ ] **233.** (added 2026-11-29, from the review of 226, after 187) The CalDAV table and the Ignored Resources hold every href as its path, made by `member_url` (`caldav.rs`), so `changes`' map of held resources can't keep one of two hrefs of a resource without a word.
 - [ ] **218.** (added 2026-11-28, after 186 and 187) Ticket 122's rule moves from the patching writer (`Group::write`, `sync/caldav/resource/write.rs`, which 187 deletes) to the edit path that 186 sends through the `SnapshotWriter`. When a user's edit changes the description, one function removes the `ical:X-ALT-DESC` entries from the new Event Version's Unimplemented Fields. Every scope edit uses that function. Undo and the Incoming Sync don't drop anything.
 
 ### P3
@@ -239,5 +240,4 @@ Google: `google/` beside `ical/`, with `google_server_object` keyed per Event, a
 Needs triage; not part of the order.
 
 - [ ] **223.** (needs triage, taken up when a real Calendar feels slow) A window reads only the Event Versions it shows: a lower bound from the longest single Event, or an R*Tree index on the current Event Versions.
-- [ ] **233.** (needs triage, from the review of 226; blocked by 187) The CalDAV table and the Ignored Resources hold every href as its path, made by `member_url` (`caldav.rs`), so `changes`' map of held resources can't keep one of two hrefs of a resource without a word.
 - [ ] **230.** (needs triage, grilled before it is built; blocked by 229 and ticket 11) Rescue from a Local Store Malfunction: a dialog naming what can't be read, and remedies such as reloading a Calendar from the server or restoring it from a Backup.
