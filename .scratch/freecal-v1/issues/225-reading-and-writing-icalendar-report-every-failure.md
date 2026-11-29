@@ -49,3 +49,5 @@ Left, for the next session of this ticket (boxes stay open):
 - `event/when.rs` (137, 223), `event/recurrence_id.rs:172`, `event/scope.rs` (166, 452, 529, 569, 601, 655, 712, 827), `comparison/mod.rs` (119 `to_imported().ok()` as `recurring_when`; 529), `history/`: not yet checked.
 
 Conformance Breaches: none.
+
+2026-11-29: The user approved the decision for review.
