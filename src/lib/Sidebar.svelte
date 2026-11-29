@@ -25,6 +25,7 @@
   import { errorText, t, tCount, type MessageKey } from '../i18n';
   import AddAccountDialog from './AddAccountDialog.svelte';
   import Dialog from './Dialog.svelte';
+  import { logFailure } from './logFailure';
   import ManageCalendarsDialog from './ManageCalendarsDialog.svelte';
   import Menu from './Menu.svelte';
   import { newCalendarColour, SWATCHES } from './palette';
@@ -333,7 +334,10 @@
                   type="button"
                   class="menu-item"
                   role="menuitem"
-                  onclick={() => chooseForAccount(account.id, () => void core.syncNow(account.id))}
+                  onclick={() =>
+                    chooseForAccount(account.id, () =>
+                      core.syncNow(account.id).catch(logFailure(core, 'Sync now failed to start')),
+                    )}
                 >
                   <RefreshCw size={14} aria-hidden="true" />
                   {t('menu.syncNow')}

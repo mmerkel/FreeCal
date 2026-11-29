@@ -1,6 +1,8 @@
 //! How a Log line shows an untrusted text, such as a UID or an href a server
 //! gave.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 /// The most characters of an untrusted text a Log line holds ([`logged`]).
 pub(crate) const LOGGED_LENGTH: usize = 200;
 
@@ -10,6 +12,43 @@ pub(crate) const LOGGED_LENGTH: usize = 200;
 pub(crate) fn logged(untrusted: &str) -> String {
     let cut: String = untrusted.chars().take(LOGGED_LENGTH).collect();
     format!("{cut:?}")
+}
+
+/// The most Log lines the window writes in one run of FreeCal (ADR 0021,
+/// "The window's Log lines"), so that a window taken over by hostile content
+/// can't fill the Log.
+pub(crate) const WINDOW_LOG_LINES: usize = 100;
+
+/// The Log lines the window writes through the core in one run of FreeCal,
+/// at most [`WINDOW_LOG_LINES`] (Window Log Lines, new term).
+#[derive(Default)]
+pub(crate) struct WindowLogLines {
+    /// How many the window asked to write, its line past the cap included,
+    /// up to `WINDOW_LOG_LINES + 1`.
+    asked: AtomicUsize,
+}
+
+impl WindowLogLines {
+    /// The Log line to write for the window's `text`: the text passed
+    /// through [`logged`], then past the cap once a line saying the rest are
+    /// left out, then none.
+    pub(crate) fn next(&self, text: &str) -> Option<String> {
+        // Counts no further than one past the cap, so that it never wraps.
+        let asked = self
+            .asked
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |asked| {
+                (asked <= WINDOW_LOG_LINES).then_some(asked + 1)
+            });
+        match asked {
+            Ok(asked) if asked < WINDOW_LOG_LINES => Some(format!("The window: {}", logged(text))),
+            Ok(_) => Some(format!(
+                "The window wrote {WINDOW_LOG_LINES} Log lines in this run of FreeCal; \
+                 its further lines are left out"
+            )),
+            // Past the cap the line is left out, as the line before said.
+            Err(_) => None,
+        }
+    }
 }
 
 /// The Log line of a panic (ADR 0021): where it happened and its message.
@@ -45,6 +84,26 @@ pub fn panic_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_writes_its_lines_logged_up_to_the_cap_then_one_saying_the_rest_are_left_out() {
+        let lines = WindowLogLines::default();
+        for _ in 0..WINDOW_LOG_LINES {
+            assert_eq!(
+                lines.next("Showing the window failed:\nno"),
+                Some(r#"The window: "Showing the window failed:\nno""#.to_owned())
+            );
+        }
+        assert_eq!(
+            lines.next("one more"),
+            Some(
+                "The window wrote 100 Log lines in this run of FreeCal; its further lines are left out"
+                    .to_owned()
+            )
+        );
+        assert_eq!(lines.next("and another"), None);
+        assert_eq!(lines.next("and another"), None);
+    }
 
     #[test]
     fn a_panic_line_holds_the_message_logged_and_the_location() {

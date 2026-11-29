@@ -7,6 +7,7 @@
   import ChangeJournalDialog from './lib/ChangeJournalDialog.svelte';
   import { followAppearance } from './lib/colourScheme';
   import Dialog from './lib/Dialog.svelte';
+  import { logFailure } from './lib/logFailure';
   import EventDetails from './lib/EventDetails.svelte';
   import EventEditor from './lib/EventEditor.svelte';
   import ImportDialog from './lib/ImportDialog.svelte';
@@ -116,7 +117,7 @@
 
   /** Sync now of every server Account; the Sync Status shows how it goes. */
   function syncNow() {
-    void core.syncNow(null);
+    core.syncNow(null).catch(logFailure(core, 'Sync now failed to start'));
   }
 
   /** What each keyboard shortcut does (see `shortcuts.ts` for the keys). */

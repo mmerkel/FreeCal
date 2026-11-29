@@ -153,6 +153,8 @@ export function whenOf(fields: WhenFields): When | undefined {
       endDate.toPlainDateTime(Temporal.PlainTime.from(fields.endTime)),
     );
   } catch {
+    // No failure: fields not filled in yet, which the editor shows as its
+    // problem.
     return undefined;
   }
 }

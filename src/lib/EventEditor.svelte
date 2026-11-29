@@ -114,6 +114,8 @@
       try {
         if (Temporal.PlainDate.compare(untilDate, times.startDate) < 0) return undefined;
       } catch {
+        // No failure: a date not filled in yet, which the editor shows as
+        // its problem.
         return undefined;
       }
       end = { kind: 'until', date: untilDate };

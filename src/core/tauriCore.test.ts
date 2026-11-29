@@ -219,6 +219,7 @@ test('the app commands pass their arguments under the names the shell expects', 
   expect(await tauriCore.version()).toBe('0.1.0');
   await tauriCore.showWindow();
   await tauriCore.windowFailedToStart();
+  await tauriCore.logWindowFailure('Showing the window failed');
   await tauriCore.quit();
 
   expect(invoked).toEqual([
@@ -227,6 +228,7 @@ test('the app commands pass their arguments under the names the shell expects', 
     ['version', {}],
     ['show_window', {}],
     ['window_failed_to_start', {}],
+    ['log_window_failure', { text: 'Showing the window failed' }],
     ['quit', {}],
   ]);
 });

@@ -11,6 +11,7 @@ import type {
   When,
 } from '../core/types';
 import { errorText, t, tCount } from '../i18n';
+import { logFailure } from './logFailure';
 import { sameRepeat } from './repeat';
 import { actionText, runUndo, stepUndoing, type Undoing, type UndoResult } from './undo';
 import { skippedText } from './skippedEvents';
@@ -427,10 +428,12 @@ export class WindowDialogs {
     this.#show({ kind: 'about' });
     // Without the version About still says everything else.
     if (this.#version === undefined)
-      this.#core.version().then(
-        (read) => (this.#version = read),
-        () => {},
-      );
+      this.#core
+        .version()
+        .then(
+          (read) => (this.#version = read),
+          logFailure(this.#core, 'Reading FreeCal’s version for About failed'),
+        );
   }
 
   /** Asks for a file to import, then opens the import dialog for it. */
@@ -542,11 +545,13 @@ export class WindowDialogs {
    */
   async quit() {
     if (this.#working !== undefined || this.#quitting !== undefined) return;
-    // Read now, as the window's may lag behind a change just made.
+    // Read now, as the window's may lag behind a change just made; should
+    // the read fail, the window's are the answer.
     const before = await this.#core.syncStatuses().catch(() => this.#model.syncStatuses);
     if (!before || unsentCount(before) === 0) return this.quitAnyway();
     const after = await this.#whileWorking(tCount('working.sending', unsentCount(before)), () =>
-      // What waited before still waits, as far as the window knows.
+      // What waited before still waits, as far as the window knows: the quit
+      // dialog shows it as unsent.
       this.#core.sendBeforeQuit().catch(() => before),
     );
     const unsent = unsentAtQuit(after, this.#model.directory?.calendars ?? []);
@@ -580,7 +585,10 @@ export class WindowDialogs {
   }
 
   #discardImport() {
-    this.#core.discardImport().catch(() => {});
+    // Held still, the file is let go of by the next import's.
+    this.#core
+      .discardImport()
+      .catch(logFailure(this.#core, 'Letting go of the file picked to import failed'));
   }
 
   /**

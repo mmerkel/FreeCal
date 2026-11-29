@@ -36,6 +36,8 @@ export const en = {
   'settings.title': 'Settings',
   'settings.appearance': 'Appearance',
   'settings.saveFailed': 'The setting couldn’t be saved: {error}',
+  'settings.saveAndReadBackFailed':
+    'The setting couldn’t be saved: {error}. The saved settings couldn’t be read back either, so what is shown may not be what FreeCal opens with next time.',
   'settings.background': 'Background',
   'settings.runInBackground': 'Keep running in the system tray',
   'settings.startAtLogin': 'Start at login',

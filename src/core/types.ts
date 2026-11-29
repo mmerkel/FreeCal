@@ -1,5 +1,7 @@
 // The types of the Rust core's application interface, generated from the
 // Rust ones (see core/src/typescript.rs).
+import type { ErrorCode } from './types.generated';
+
 export type * from './types.generated';
 
 /**
@@ -15,3 +17,8 @@ export type Unbranded<T> = T extends number
       : T extends readonly (infer Item)[]
         ? Unbranded<Item>[]
         : { [Key in keyof T]: Unbranded<T[Key]> };
+
+/** Whether `error`, as a core command rejected with it, is the error `code`. */
+export function isErrorCode(error: unknown, code: ErrorCode['code']): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
+}

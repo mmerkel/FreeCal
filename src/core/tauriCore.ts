@@ -70,5 +70,6 @@ export const tauriCore: CoreApi = {
   version: () => invoke('version'),
   showWindow: () => invoke('show_window'),
   windowFailedToStart: () => invoke('window_failed_to_start'),
+  logWindowFailure: (text) => invoke('log_window_failure', { text }),
   quit: () => invoke('quit'),
 };

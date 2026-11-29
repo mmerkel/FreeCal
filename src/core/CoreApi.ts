@@ -248,6 +248,12 @@ export interface CoreApi {
    * of keeping it in the background.
    */
   windowFailedToStart(): Promise<void>;
+  /**
+   * Writes a `warn` Log line for the window, which can't write the Log
+   * itself: `text` says what failed that the window went on from (ADR 0021,
+   * "The window's Log lines"). Use `logFailure` (`src/lib/logFailure.ts`).
+   */
+  logWindowFailure(text: string): Promise<void>;
   /** Ends FreeCal, also when it would otherwise keep running in the background. */
   quit(): Promise<void>;
 }

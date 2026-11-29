@@ -1,4 +1,5 @@
 import type { CoreApi } from '../core/CoreApi';
+import { isErrorCode } from '../core/types';
 import type {
   Calendar,
   Changed,
@@ -70,15 +71,8 @@ export async function runUndo(
       approved = value.danger;
     }
   } catch (error) {
-    return { kind: 'failed', error, retryable: !undoneAlready(error) };
+    return { kind: 'failed', error, retryable: !isErrorCode(error, 'alreadyUndone') };
   }
-}
-
-/** Whether `error` is the core's refusal of an undo whose changes are all undone already. */
-function undoneAlready(error: unknown): boolean {
-  return (
-    typeof error === 'object' && error !== null && 'code' in error && error.code === 'alreadyUndone'
-  );
 }
 
 const titled = (title: string) => ({ title: title || t('event.untitled') });

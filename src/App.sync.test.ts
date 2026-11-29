@@ -15,6 +15,7 @@ import type {
 import { SYNCING_DELAY_MS } from './lib/syncDisplay.svelte';
 import { caldavAccount, calendar, firstLaunch, localAccount } from './test/answers';
 import { showApp } from './test/showApp';
+import { failure, settled } from './test/fakeCore';
 
 vi.mock('./lib/CalendarGrid.svelte', () => import('./test/StubGrid.svelte'));
 
@@ -331,6 +332,20 @@ test('R syncs every server Account, but not while typing', async () => {
   await user.click(screen.getByRole('button', { name: 'Main menu' }));
   await user.keyboard('r');
   expect(core.callsOf('syncNow')).toEqual([[null]]);
+});
+
+test('a Sync now that fails to start is a Log line, as the core has no answer to show', async () => {
+  const user = userEvent.setup();
+  const { core } = withServer();
+  core.answer('syncNow', failure({ code: 'localStoreFailed' }));
+  await showApp(core);
+
+  await user.keyboard('r');
+  await settled();
+
+  expect(core.callsOf('logWindowFailure')).toEqual([
+    ['Sync now failed to start: {"code":"localStoreFailed"}'],
+  ]);
 });
 
 test('“Sync now” in an Account’s menu syncs that Account', async () => {

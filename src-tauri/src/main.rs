@@ -107,6 +107,13 @@ struct PickedFile {
 /// Failures reach the frontend as codes it translates, never as English text.
 type CommandResult<T> = Result<T, ErrorCode>;
 
+/// Writes a `warn` Log line for the window, which can't write the Log
+/// itself (ADR 0021, "The window's Log lines").
+#[tauri::command]
+fn log_window_failure(core: State<Core>, text: String) {
+    core.log_window_failure(&text);
+}
+
 #[tauri::command]
 fn today(core: State<Core>) -> String {
     core.today().to_string()
@@ -1115,6 +1122,7 @@ fn main() {
             show_window,
             startup_failure,
             window_failed_to_start,
+            log_window_failure,
             quit,
         ])
         .build(tauri::generate_context!())

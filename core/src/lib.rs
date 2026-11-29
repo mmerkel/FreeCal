@@ -61,6 +61,7 @@ pub use journal::{
     UserAction,
 };
 pub use keyring::{Keyring, KeyringError};
+use logged::WindowLogLines;
 pub use logged::panic_line;
 pub use remote::FIRST_SYNC_PAGE;
 pub use settings::{Appearance, Settings, SettingsUpdate};
@@ -116,6 +117,8 @@ pub struct Core {
     sync_requested: Condvar,
     /// Wakes [`Core::send_before_quit`] when the syncs due finished running.
     syncs_ran: Condvar,
+    /// The Log lines the window wrote in this run ([`Core::log_window_failure`]).
+    window_log_lines: WindowLogLines,
 }
 
 impl Core {
@@ -144,7 +147,18 @@ impl Core {
             scheduler: Mutex::new(SyncScheduler::default()),
             sync_requested: Condvar::new(),
             syncs_ran: Condvar::new(),
+            window_log_lines: WindowLogLines::default(),
         })
+    }
+
+    /// Writes a `warn` Log line for the window, which can't write the Log
+    /// itself: a failure of the window's that FreeCal went on from, `text`
+    /// saying what failed (ADR 0021, "The window's Log lines"). The window
+    /// writes at most 100 lines in a run of FreeCal.
+    pub fn log_window_failure(&self, text: &str) {
+        if let Some(line) = self.window_log_lines.next(text) {
+            log::warn!("{line}");
+        }
     }
 
     /// The current local date, on which the views open.

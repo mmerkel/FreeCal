@@ -302,6 +302,36 @@ describe('one dialog at a time', () => {
     expect(core.callsOf('discardImport')).toEqual([[]]);
   });
 
+  test('a file the shell fails to let go of is a Log line', async () => {
+    const { core, dialogs } = await started();
+    core.answer('discardImport', failure({ code: 'noFileToImport' }));
+    const picked = core.pending('pickImportFile');
+
+    const importing = dialogs.startImport();
+    await settled();
+    dialogs.openAbout();
+    picked.resolve(file);
+    await importing;
+    await settled();
+
+    expect(core.callsOf('logWindowFailure')).toEqual([
+      ['Letting go of the file picked to import failed: {"code":"noFileToImport"}'],
+    ]);
+  });
+
+  test('About without the version it failed to read writes a Log line', async () => {
+    const { core, dialogs } = await started();
+    core.answer('version', failure({ code: 'localStoreFailed' }));
+
+    dialogs.openAbout();
+    await settled();
+
+    expect(dialogs.open).toEqual({ kind: 'about' });
+    expect(core.callsOf('logWindowFailure')).toEqual([
+      ['Reading FreeCal’s version for About failed: {"code":"localStoreFailed"}'],
+    ]);
+  });
+
   test('so is one picked while a drop’s Scope Prompt opened', async () => {
     const { core, dialogs } = await started();
     const picked = core.pending('pickImportFile');
@@ -324,7 +354,7 @@ describe('one dialog at a time', () => {
     dialogs.openDetails(combinedEventKey('event-3'));
     await settled();
 
-    core.answer('event', failure({ code: 'localStoreFailed' }));
+    core.answer('event', failure({ code: 'eventNotFound' }));
     core.emit(samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal);
     await settled();
 

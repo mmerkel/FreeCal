@@ -1,5 +1,6 @@
 import { tick } from 'svelte';
 import type { CoreApi } from '../core/CoreApi';
+import { isErrorCode } from '../core/types';
 import type {
   Account,
   Calendar,
@@ -16,6 +17,7 @@ import type {
 import { errorText, startupText, t } from '../i18n';
 import { dateChanged, opening, type Navigation } from './navigation';
 import { NewestRead } from './newestRead';
+import { logFailure } from './logFailure';
 import { DEFAULT_SETTINGS } from './settings';
 import { SyncingDelay } from './syncDisplay.svelte';
 import type { VisibleRange } from './when';
@@ -206,7 +208,11 @@ export class WindowModel {
     };
 
     start().catch((error) => {
-      this.#core.windowFailedToStart().catch(() => {});
+      // Should the shell not hear of it, closing the window keeps FreeCal in
+      // the background, which the user can still quit from the tray.
+      this.#core
+        .windowFailedToStart()
+        .catch(logFailure(this.#core, 'Telling the shell the window failed to start failed'));
       // Drawn with the default settings.
       this.#failStartup(t('app.loadFailed', { error: errorText(error) }));
     });
@@ -247,20 +253,26 @@ export class WindowModel {
     this.#settings = { ...this.#settings, ...update };
     const startAtLogin = update.startAtLogin !== undefined;
     if (startAtLogin) this.#startAtLoginPending = true;
-    const changing = this.#core.updateSettings(update);
-    if (startAtLogin) changing.finally(() => (this.#startAtLoginPending = false)).catch(() => {});
-    changing.then(
-      () => (this.#settingsFailure = undefined),
-      (error) => {
-        this.#settingsFailure = t('settings.saveFailed', { error: errorText(error) });
-        // Back to what the Local Store kept, so that the window doesn't show
-        // a setting it won't open with next time.
-        this.#core.settings().then(
-          (stored) => (this.#settings = stored),
-          () => {},
-        );
-      },
-    );
+    this.#core
+      .updateSettings(update)
+      .then(
+        () => (this.#settingsFailure = undefined),
+        (error) => {
+          this.#settingsFailure = t('settings.saveFailed', { error: errorText(error) });
+          // Back to what the Local Store kept, so that the window doesn't show
+          // a setting it won't open with next time.
+          this.#core.settings().then(
+            (stored) => (this.#settings = stored),
+            () =>
+              (this.#settingsFailure = t('settings.saveAndReadBackFailed', {
+                error: errorText(error),
+              })),
+          );
+        },
+      )
+      .finally(() => {
+        if (startAtLogin) this.#startAtLoginPending = false;
+      });
   }
 
   /** Forgets why the last settings write failed, as the settings open afresh. */
@@ -321,7 +333,7 @@ export class WindowModel {
    * it a few seconds later anyway.
    */
   #showWindow() {
-    this.#core.showWindow().catch(() => {});
+    this.#core.showWindow().catch(logFailure(this.#core, 'Showing the window failed'));
   }
 
   #onSignal(signal: Signal) {
@@ -403,8 +415,12 @@ export class WindowModel {
           details.combinedEventKey = event.combinedEventKey;
         },
       );
-    } catch {
-      if (this.#details === details) details.ongone();
+    } catch (error) {
+      if (this.#details !== details) return;
+      // Any other failure leaves the details as last read, with the read
+      // failure shown.
+      if (isErrorCode(error, 'eventNotFound')) details.ongone();
+      else this.#reportRead(error);
     }
   }
 }

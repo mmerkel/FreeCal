@@ -70,6 +70,22 @@ describe('startup', () => {
     expect(core.callsOf('windowFailedToStart')).toEqual([[]]);
   });
 
+  test('the window not shown, or the shell not told of a failed start, is a Log line', async () => {
+    const core = new FakeCore();
+    core.answer('listCalendars', failure({ code: 'localStoreFailed' }));
+    core.answer('showWindow', failure({ code: 'windowNotShown' }));
+    core.answer('windowFailedToStart', failure({ code: 'localStoreFailed' }));
+
+    await started(core);
+
+    // Shown once the settings are read, and again for the startup error screen.
+    expect(core.callsOf('logWindowFailure').sort()).toEqual([
+      ['Showing the window failed: {"code":"windowNotShown"}'],
+      ['Showing the window failed: {"code":"windowNotShown"}'],
+      ['Telling the shell the window failed to start failed: {"code":"localStoreFailed"}'],
+    ]);
+  });
+
   test('a "Date changed" during startup is newer than the date read', async () => {
     const core = new FakeCore();
     const today = core.pending('today');
@@ -239,6 +255,21 @@ describe('Signals', () => {
 
     expect(ongone).toHaveBeenCalledOnce();
   });
+
+  test('an Event that fails to be read for another reason stays open, and the failure shows', async () => {
+    const { core, model } = await started();
+    const ongone = vi.fn();
+    model.openDetails(combinedEventKey('event-3'), ongone);
+    await settled();
+
+    core.answer('event', failure({ code: 'localStoreFailed' }));
+    core.emit(signal('occurrencesChanged'));
+    await settled();
+
+    expect(ongone).not.toHaveBeenCalled();
+    expect(model.opened).toBeDefined();
+    expect(model.readFailure).toBeTruthy();
+  });
 });
 
 describe('a "Date changed"', () => {
@@ -340,6 +371,32 @@ describe('the window’s own state', () => {
     model.forgetSettingsFailure();
 
     expect(model.settingsFailure).toBeUndefined();
+  });
+
+  test('a failed settings write whose stored settings fail to be read back says the window may show them wrong', async () => {
+    const { core, model } = await started();
+    core.answer('updateSettings', failure({ code: 'localStoreFailed' }));
+    core.answer('settings', failure({ code: 'localStoreFailed' }));
+
+    model.changeSettings({ appearance: 'light' });
+    await settled();
+
+    expect(model.settings.appearance).toBe('light');
+    expect(model.settingsFailure).toContain('may not be');
+  });
+
+  test('a start at login change is pending until the core answers, also when it fails', async () => {
+    const { core, model } = await started();
+    const write = core.pending('updateSettings');
+
+    model.changeSettings({ startAtLogin: true });
+
+    expect(model.startAtLoginPending).toBe(true);
+    write.fail({ code: 'startAtLoginFailed' });
+    await settled();
+
+    expect(model.startAtLoginPending).toBe(false);
+    expect(model.settingsFailure).toBeTruthy();
   });
 });
 

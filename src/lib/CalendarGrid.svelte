@@ -196,7 +196,8 @@
 
   function reschedule({ combinedEventKey, recurrenceId, when }: Reschedule) {
     // The grid may be a new one by the time the core answers, so the
-    // Occurrences are drawn again rather than the drag reverted.
+    // Occurrences are drawn again rather than the drag reverted. The owner
+    // shows why it refused.
     onreschedule?.(combinedEventKey, recurrenceId, when).catch(() => redraws++);
   }
 

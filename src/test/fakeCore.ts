@@ -157,6 +157,7 @@ export class FakeCore {
     version: () => '0.0.0',
     showWindow: () => undefined,
     windowFailedToStart: () => undefined,
+    logWindowFailure: () => undefined,
     quit: () => undefined,
   };
 
