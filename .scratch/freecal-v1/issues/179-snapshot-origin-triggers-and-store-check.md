@@ -23,3 +23,7 @@ Spec: US-81; "Calendar History"; "Local Store". ADR 0018 ("Snapshots", "Calendar
 - [ ] The Store Check with its queries; a test per query breaks the invariant by hand and sees it reported
 - [ ] The Harness runs the Store Check after every test through the core interface; debug builds after every write of the Calendar History
 - [ ] Removing a Calendar removes its Event Versions and the Snapshots left empty; a Snapshot spanning another Calendar stays
+
+## Comments
+
+- 2026-11-29 (from ticket 178's review, decided by the user): the derived UTC instants `start_utc` and `end_utc` of a current Event Version are a cache of its wall times under the build's time zone rules, recomputed on opening when the rules changed (`history::write_instants`). The update trigger allows changing them, and only them, on a row whose `end` is NULL, beside the updates it allows already; a test checks both that it allows them on a current row and refuses them on an ended one. Strongest con: "an Event Version never changes" has a named exception.

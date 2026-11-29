@@ -12,7 +12,7 @@
 
 Spec: US-81; "Calendar History"; "Sync engine". ADRs 0018 ("Event Versions", "Keeping and dropping", "Removing a Calendar"), 0019 ("The invariant", "Server Objects"). Layout: "Tables (end state)" (`event_version.server_mark`, the Current-Version Marks); "By phase", P3, 188.
 
-**Blocked by:** 185, 187
+**Blocked by:** 185, 187, 222
 
 **Status:** ready-for-agent
 

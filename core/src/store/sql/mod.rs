@@ -874,6 +874,8 @@ fn sidebar_state(shown: Value, width: Value) -> SidebarState {
 
 /// The query of [`Store::shown_events_in`], given the range's day seconds
 /// `?1` and `?2` and instants `?3` and `?4`.
+/// It reads every current Event Version of the shown Calendars, as a start
+/// can't be bounded from below; ticket 223 holds the options.
 fn shown_events_sql() -> String {
     format!(
         "SELECT event.id, event.calendar_id, event.uid, event.start_utc, \
