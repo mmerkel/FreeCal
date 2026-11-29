@@ -64,4 +64,4 @@ Decision 1 approved. The check stays in the reader, since a use of a value can't
 
 Decisions 2 to 5 approved.
 
-New terms: **Stored Row** renamed **Stored Event Row** (`StoredEventRow`); **Local Store Malfunction** approved, capitalised as a term everywhere.
+New terms: **Stored Row** approved, as it covers rows of `unsent_change` too, not only Event rows; **Local Store Malfunction** approved, capitalised as a term everywhere.
