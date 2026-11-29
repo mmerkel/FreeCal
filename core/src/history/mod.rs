@@ -63,16 +63,17 @@ impl<'a> SnapshotWriter<'a> {
     /// Makes `event`, with the UID `uid` and the derived UTC instants
     /// `instants`, a current Event Version, in place of the current Event
     /// Version `replaces`, none for a new Event. Gives the new Event
-    /// Version's row ID.
+    /// Version's row ID and the ID by which the Change Journal names its
+    /// Event (glue until ticket 182).
     pub(crate) fn put(
         &mut self,
         replaces: Option<EventId>,
         uid: &str,
         event: &StoredEvent,
         instants: (i64, i64),
-    ) -> Result<EventId> {
+    ) -> Result<(EventId, JournalEventId)> {
         let snapshot = self.snapshot()?;
-        let journal_event_id = match replaces {
+        let carried = match replaces {
             Some(id) => {
                 let journal_event_id = self.journal_event_id(id)?;
                 versions::end(self.sql(), id, snapshot)?;
@@ -80,13 +81,22 @@ impl<'a> SnapshotWriter<'a> {
             }
             None => None,
         };
-        versions::insert(self.sql(), snapshot, journal_event_id, uid, event, instants)
+        let new = versions::insert(self.sql(), snapshot, carried, uid, event, instants)?;
+        let journal_event_id = match carried {
+            Some(journal_event_id) => journal_event_id,
+            None => self.journal_event_id(new)?,
+        };
+        Ok((new, journal_event_id))
     }
 
-    /// Ends the current Event Version `id`, as its Event is deleted.
-    pub(crate) fn remove(&mut self, id: EventId) -> Result<()> {
+    /// Ends the current Event Version `id`, as its Event is deleted. Gives
+    /// the ID by which the Change Journal names its Event (glue until ticket
+    /// 182).
+    pub(crate) fn remove(&mut self, id: EventId) -> Result<JournalEventId> {
+        let journal_event_id = self.journal_event_id(id)?;
         let snapshot = self.snapshot()?;
-        versions::end(self.sql(), id, snapshot)
+        versions::end(self.sql(), id, snapshot)?;
+        Ok(journal_event_id)
     }
 
     /// Makes `event` the current Event Version of the Event the Change
@@ -112,7 +122,7 @@ impl<'a> SnapshotWriter<'a> {
 
     /// The ID by which the Change Journal names the Event of the current
     /// Event Version `id`. Glue until ticket 182.
-    pub(crate) fn journal_event_id(&self, id: EventId) -> Result<JournalEventId> {
+    fn journal_event_id(&self, id: EventId) -> Result<JournalEventId> {
         self.database_transaction.journal_event_id(id)
     }
 

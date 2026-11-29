@@ -27,9 +27,11 @@ const MIGRATIONS: &[&str] = &[
     // (ADR 0018, "Event Versions"), with the Snapshot it `begin`s in and the
     // one it `end`s in, none while it is current, the user's Current-Version
     // Mark. Dropping a Snapshot keeps the Event Versions that began in it
-    // and takes those that ended in it. It keeps wall times with an Event
+    // and takes those that ended in it (the foreign keys of `begin` and
+    // `end`, ADR 0018, "Keeping and dropping"). It keeps wall times with an Event
     // Time Zone each for start and end, with the UTC instants derived
-    // (ADR 0007); its flags are 0 or 1. AUTOINCREMENT keeps a row ID from
+    // (ADR 0007); its flags are 0 or 1 (their `CHECK`s,
+    // `CODING_STANDARDS.md`, "Conformance"). AUTOINCREMENT keeps a row ID from
     // being given out again. An Exception has the UID of its Recurring
     // Event and the recurrence ID of the Occurrence it changed. Both tables
     // are `STRICT`, so a value of the wrong type is refused when written
@@ -43,8 +45,11 @@ const MIGRATIONS: &[&str] = &[
     //
     // Among current Event Versions, a Calendar has one per UID and
     // recurrence ID, and at most one per UID that isn't an Exception, so
-    // that Exceptions pair with one Recurring Event (ticket 104). Reading
-    // a window's Occurrences reads the current ones by Calendar and start.
+    // that Exceptions pair with one Recurring Event (ticket 104): the two
+    // partial unique indexes (ADR 0018, "Event Versions" and "Who may
+    // write"). Reading a window's Occurrences reads the current ones by
+    // Calendar and start: the partial index `event_version_current_start`
+    // (ADR 0018, "Event Versions").
     // `event` shows the current Event Versions as Event Rows, with the
     // Change Journal's ID of each.
     //

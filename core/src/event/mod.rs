@@ -427,8 +427,9 @@ impl Loaded {
                         Kept::Stored => stored.recurrence_id.clone(),
                         Kept::Incoming => incoming.recurrence_id.clone(),
                     };
-                    _ = journal_transaction
-                        .replace(*id, &event(fields_over(incoming, stored, rid)))?
+                    journal_transaction
+                        .replace(*id, &event(fields_over(incoming, stored, rid)))
+                        .map(drop)?
                 }
                 None => {
                     _ = journal_transaction

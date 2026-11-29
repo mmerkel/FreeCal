@@ -289,6 +289,35 @@ fn a_sync_replaces_a_changed_occurrence_whose_recurrence_id_is_written_different
     assert_eq!(synced.event("Moved again").combined_event_key, id);
 }
 
+/// ADR 0018, "Snapshots": Propagating a changed Server Object is one
+/// Snapshot that replaces its Event Version; a sync that changes nothing
+/// makes none.
+#[test]
+fn a_sync_makes_one_snapshot_for_what_it_changes_and_none_for_nothing() {
+    let synced = OnServer::with(&[("standup", standup("Standup"))]);
+    let count = |sql: &str| synced.harness.read_local_store::<i64>(sql)[0];
+    let before = count("SELECT COUNT(*) FROM snapshot");
+    synced.put("standup", standup("Standup moved"));
+
+    synced.sync();
+    synced.sync();
+
+    assert_eq!(count("SELECT COUNT(*) FROM snapshot"), before + 1);
+    let newest = count("SELECT max(id) FROM snapshot");
+    assert_eq!(
+        count(&format!(
+            "SELECT COUNT(*) FROM event_version WHERE \"begin\" = {newest}"
+        )),
+        1
+    );
+    assert_eq!(
+        count(&format!(
+            "SELECT COUNT(*) FROM event_version WHERE \"end\" = {newest}"
+        )),
+        1
+    );
+}
+
 #[test]
 fn a_sync_that_changes_nothing_records_no_journal_transaction_and_sends_nothing() {
     let synced = OnServer::with(&[("standup", standup("Standup"))]);

@@ -188,3 +188,93 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
     assert_eq!(at(snapshots[2]), ["Dentist, again", "Lunch"]);
     assert_eq!(at(snapshots[3]), ["Dentist, again"]);
 }
+
+/// How many Event Versions began and how many ended with the newest
+/// Snapshot.
+fn newest_snapshot_wrote(harness: &Harness) -> (i64, i64) {
+    let newest = *snapshots(harness).last().expect("a Snapshot");
+    let count = |column: &str| {
+        harness.read_local_store::<i64>(&format!(
+            "SELECT COUNT(*) FROM event_version WHERE \"{column}\" = {newest}"
+        ))[0]
+    };
+    (count("begin"), count("end"))
+}
+
+#[test]
+fn a_reschedule_makes_one_snapshot_that_replaces_the_event_version() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let before = current_row(&harness, &created.combined_event_key);
+
+    core.reschedule_event(
+        &created.combined_event_key,
+        support::timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
+    )
+    .unwrap();
+
+    assert_eq!(snapshots(&harness).len(), 2);
+    assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
+    assert_ne!(current_row(&harness, &created.combined_event_key), before);
+}
+
+#[test]
+fn an_import_makes_one_snapshot_with_an_event_version_per_event() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let file = freecal_core::ImportFile::new(
+        "events.ics",
+        support::ics(&format!(
+            "{}{}",
+            support::event("a", "DTSTART:20261005T090000Z", "DTEND:20261005T100000Z"),
+            support::event("b", "DTSTART:20261006T090000Z", "DTEND:20261006T100000Z"),
+        )),
+    );
+    let preview = core.preview_import(&file, home.id).unwrap();
+
+    core.run_import(&preview, freecal_core::ExistingEvents::Update)
+        .unwrap();
+
+    assert_eq!(snapshots(&harness).len(), 1);
+    assert_eq!(newest_snapshot_wrote(&harness), (2, 0));
+}
+
+#[test]
+fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let first = current_row(&harness, &created.combined_event_key);
+    let edit = core
+        .edit_event(
+            &created.combined_event_key,
+            EventDraft {
+                title: "Dentist, again".into(),
+                ..dentist(home.id)
+            },
+        )
+        .unwrap()
+        .journal_transaction
+        .unwrap();
+
+    core.undo(
+        freecal_core::UndoTarget::JournalTransaction { id: edit },
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(snapshots(&harness).len(), 3);
+    assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
+    let now = current_row(&harness, &created.combined_event_key);
+    assert_ne!(now, first, "a copy, not the earlier row");
+    assert_eq!(
+        harness.read_local_store::<String>(&format!(
+            "SELECT title FROM event_version WHERE id = {now}"
+        )),
+        ["Dentist"]
+    );
+}

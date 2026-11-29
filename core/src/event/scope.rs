@@ -590,21 +590,23 @@ fn following(
         }),
         None => String::new(),
     };
-    journal_transaction.replace(
-        *id,
-        &StoredEvent {
-            calendar_id: loaded.calendar_id,
-            fields: EventFields {
-                rule: Some(ended),
-                exdates: rule::exdates_where(
-                    &recurring.exdates,
-                    |id| !carried(id),
-                    |id| Some(id.to_owned()),
-                ),
-                ..recurring.clone()
+    journal_transaction
+        .replace(
+            *id,
+            &StoredEvent {
+                calendar_id: loaded.calendar_id,
+                fields: EventFields {
+                    rule: Some(ended),
+                    exdates: rule::exdates_where(
+                        &recurring.exdates,
+                        |id| !carried(id),
+                        |id| Some(id.to_owned()),
+                    ),
+                    ..recurring.clone()
+                },
             },
-        },
-    )?;
+        )
+        .map(drop)?;
     let uid = new_uid();
     let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
     let id = journal_transaction.create(
