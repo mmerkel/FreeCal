@@ -56,11 +56,6 @@ impl ExcludedDates {
     pub fn filter(&self, keep: impl Fn(&str) -> bool) -> Self {
         Self(self.0.iter().filter(|id| keep(id)).cloned().collect())
     }
-
-    /// Those `map` keeps, each as it gives it.
-    pub fn filter_map(&self, map: impl Fn(&str) -> Option<NormalForm>) -> Self {
-        self.ids().filter_map(map).collect()
-    }
 }
 
 /// The text of `id` when it names an original start, as every excluded

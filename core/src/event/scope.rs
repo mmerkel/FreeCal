@@ -523,8 +523,7 @@ fn all(
     let was = &recurring.when;
     let mut fields = loaded.changed(&changes, was, recurring.rule.clone())?;
     fields.exdates = match fields.rule {
-        Some(_) => (recurring.exdates)
-            .filter_map(|id| rule::moved_original(id, was, &fields.when).map(NormalForm::of)),
+        Some(_) => rule::moved_dates(&recurring.exdates, was, &fields.when)?,
         None => ExcludedDates::default(),
     };
     let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
@@ -582,10 +581,7 @@ fn following(
     let carried = |id: &str| rule::is_from(id, rid.as_str());
     let mut fields = loaded.changed(&changes, slot, rule::rule_from(recurring, rid.as_str()))?;
     fields.exdates = match fields.rule {
-        Some(_) => recurring.exdates.filter_map(|id| {
-            let moved = || rule::moved_original(id, slot, &fields.when).map(NormalForm::of);
-            carried(id).then(moved).flatten()
-        }),
+        Some(_) => rule::moved_dates(&recurring.exdates.filter(carried), slot, &fields.when)?,
         None => ExcludedDates::default(),
     };
     journal_transaction

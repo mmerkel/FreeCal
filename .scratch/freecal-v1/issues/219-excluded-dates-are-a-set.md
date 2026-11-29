@@ -31,3 +31,13 @@ Spec: "Untrusted content". ADRs 0012 (recurrence IDs as obtained, for the exclud
   - Tests: `the_excluded_dates_are_stored_sorted_and_each_once` and `an_unreadable_excluded_date_is_an_error_not_a_crash` (`core/tests/recurring_events.rs`); `excluded_dates_compare_as_a_set` passes with the Event Comparison writing the set's IDs.
   - Switched-off tests: none switched off or on.
   - Conformance Breaches: none.
+- 2026-11-29: Review of 65344d9..89d39bc.
+  - Fixed: moving the excluded dates with the Recurring Event in the edits by scope ("every Occurrence" and "this and the following") dropped them silently when the first start of the old or new time didn't read (`ExcludedDates::filter_map` over `rule::moved_original`). The shift is now worked out once, and such a time fails the edit (`rule::moved_dates`, `core/src/event/rule.rs`); `ExcludedDates::filter_map` is gone. Not reachable today (both times are read and checked before), so no new test. Rule "no silent drop", the places it applies to the excluded dates: adding one (`ExcludedDates::with`, `FromIterator`) logs what it leaves out; the stored text fails the read; moving them fails the edit; `ExcludedDates::starts` skips nothing, since every member names a start.
+  - Fixed: the comment on the cancelled Occurrences' starts for the writers (`rule::cancelled_starts`) no longer says unreadable ones are left out.
+  - Declined: `rule::cancelled_starts` is a Middle Man over `ExcludedDates::starts`. It is the open entry point the rule module names for the writers; strongest con: one more hop.
+  - Declined: the set is keyed by text, so a hostile stored text can hold `2026-10-12` and `2026-10-12T00:00:00`, two members naming one start. FreeCal never writes both (a Recurring Event is all-day or not), and both cancel the same Occurrence. Strongest con: the writers may then send that start twice.
+  - Declined: `ImportedEvent.exdates` is `pub(crate)` beside `pub` fields; the type is `pub(crate)`, so the field must be. Strongest con: mixed visibility in one struct.
+  - Declined: the test of the left-out recurrence ID checks the Log line's text, not that it is logged, as other Log tests do. Strongest con: removing the `log::warn!` call wouldn't fail a test.
+  - Declined: `occurrences_in` skips an Exception's recurrence ID that names no start: Exceptions, not the excluded dates, outside this ticket.
+  - New terms: none beyond **Excluded Dates** (approved).
+  - Conformance Breaches: none.

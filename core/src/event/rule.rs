@@ -22,10 +22,10 @@ use chrono_tz::Tz;
 use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
-use super::NormalForm;
 use super::when::{
     EventFields, StoredRange, StoredWhen, WALL_TIME, date_seconds, instant, wall_text,
 };
+use super::{ExcludedDates, NormalForm};
 use crate::ical::read::Time;
 use crate::{CoreError, Result};
 
@@ -215,8 +215,7 @@ pub(crate) fn written(fields: &EventFields) -> Option<String> {
 }
 
 /// The starts of a Recurring Event's cancelled Occurrences, from their
-/// recurrence IDs in the Normal Form, midnight for a date; those that
-/// aren't one are left out.
+/// recurrence IDs in the Normal Form, midnight for a date.
 pub(crate) fn cancelled_starts(fields: &EventFields) -> Vec<NaiveDateTime> {
     fields.exdates.starts().collect()
 }
@@ -466,6 +465,18 @@ pub(super) fn shifted_or_moved(
 pub(super) fn moved_original(id: &str, from: &StoredWhen, to: &StoredWhen) -> Option<Time> {
     let start = start_of_id(id)? + (first_start(to).ok()? - first_start(from).ok()?);
     Some(original_at(start, to.all_day))
+}
+
+/// A Recurring Event's excluded dates `dates`, moved by as much as its
+/// first Occurrence moved from `from` to `to`.
+pub(super) fn moved_dates(
+    dates: &ExcludedDates,
+    from: &StoredWhen,
+    to: &StoredWhen,
+) -> Result<ExcludedDates> {
+    let by = first_start(to)? - first_start(from)?;
+    let moved = |start| NormalForm::of(original_at(start + by, to.all_day));
+    Ok(dates.starts().map(moved).collect())
 }
 
 /// The original start of the first Occurrence of an Event at `when`, in
