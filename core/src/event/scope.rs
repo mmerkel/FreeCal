@@ -394,7 +394,7 @@ impl Loaded {
         let arrives = event.calendar_id != self.calendar_id;
         if !(arrives && Loaded::of_uid(journal_transaction, event.calendar_id, &self.uid)?.exists())
         {
-            journal_transaction.replace(id, event)?;
+            let id = journal_transaction.replace(id, event)?;
             return Ok((id, self.uid.clone()));
         }
         let uid = new_uid();

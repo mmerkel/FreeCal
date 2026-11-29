@@ -620,7 +620,7 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
 /// import, which the interface can't create yet.
 fn arrange_html_description(harness: &Harness, key: &CombinedEventKey, html: &str) {
     harness.arrange_local_store(&format!(
-        "UPDATE event SET description = '{}', description_html = 1 WHERE {}",
+        "UPDATE event_version SET description = '{}', description_html = 1 WHERE {}",
         html.replace('\'', "''"),
         harness.event_row(key)
     ));
@@ -734,7 +734,7 @@ fn an_unreadable_stored_time_is_an_error_not_a_crash() {
         .unwrap()
         .value;
     harness.arrange_local_store(&format!(
-        "UPDATE event SET end_at = '2026-10-05T99:00' WHERE {}",
+        "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
         harness.event_row(&created.combined_event_key)
     ));
 

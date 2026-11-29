@@ -34,7 +34,9 @@ use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
 use crate::error::UnreadableStoredTime;
 use crate::event::{EventFields, RecurrenceId, ServerObject, StoredRange, StoredWhen};
 use crate::guests;
-use crate::journal::{JournalEventModification, JournalTransactionId, TransactionOrigin};
+use crate::journal::{
+    JournalEventId, JournalEventModification, JournalTransactionId, TransactionOrigin,
+};
 use crate::read_only::ReadOnly;
 use crate::remote::SyncPoint;
 use crate::sync_status::SyncRecord;
@@ -466,25 +468,7 @@ impl Store {
     /// counts when it starts inside the range (see
     /// [`StoredRange::overlaps`]).
     pub fn shown_events_in(&self, range: &StoredRange) -> Result<Vec<RangeEvent>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT event.id, event.calendar_id, event.uid, event.start_utc, \
-             {GUESTS_COLUMNS}, {} \
-             FROM event JOIN calendar ON calendar.id = event.calendar_id \
-             JOIN account ON account.id = calendar.account_id \
-             LEFT JOIN caldav_server_object \
-               ON caldav_server_object.calendar_id = event.calendar_id \
-               AND caldav_server_object.uid = event.uid \
-             WHERE calendar.shown AND CASE event.all_day \
-               WHEN 1 THEN event.start_utc < ?2 AND event.end_utc > ?1 \
-               ELSE event.start_utc < ?4 AND (event.end_utc > ?3 \
-                 OR (event.end_utc = event.start_utc AND event.start_utc >= ?3)) \
-             END",
-            EVENT_FIELDS
-                .split(", ")
-                .map(|column| format!("event.{}", column.trim()))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))?;
+        let mut stmt = self.conn.prepare(&shown_events_sql())?;
         let events = stmt
             .query_map(
                 params![
@@ -551,19 +535,37 @@ impl Store {
             .optional()?)
     }
 
-    /// The Event `id` as it is now, if it is still the one with the UID
-    /// `uid`.
-    pub(crate) fn current_event(&self, id: EventId, uid: &str) -> Result<Option<StoredEvent>> {
+    /// The current Event Version of the Event the Change Journal names
+    /// `id`, with its row ID, if it still has the UID `uid`.
+    pub(crate) fn current_event(
+        &self,
+        id: JournalEventId,
+        uid: &str,
+    ) -> Result<Option<(EventId, StoredEvent)>> {
         Ok(self
             .conn
             .query_row(
                 &format!(
-                    "SELECT calendar_id, {EVENT_FIELDS} FROM event WHERE id = ?1 AND uid = ?2"
+                    "SELECT id, calendar_id, {EVENT_FIELDS} FROM event \
+                     WHERE journal_event_id = ?1 AND uid = ?2"
                 ),
                 params![id.0, uid],
-                |row| stored_event(row, 0),
+                |row| Ok((EventId(row.get(0)?), stored_event(row, 1)?)),
             )
             .optional()?)
+    }
+
+    /// The ID by which the Change Journal names the Event of the current
+    /// Event Version `id`. Glue until ticket 182.
+    pub(crate) fn journal_event_id(&self, id: EventId) -> Result<JournalEventId> {
+        self.conn
+            .query_row(
+                "SELECT journal_event_id FROM event WHERE id = ?1",
+                [id.0],
+                |row| Ok(JournalEventId(row.get(0)?)),
+            )
+            .optional()?
+            .ok_or(CoreError::EventNotFound)
     }
 
     /// The UIDs the Unsent Changes of a Calendar are about, each once, in
@@ -659,7 +661,7 @@ impl Store {
     /// UID `uid`, in the order they were made.
     pub(crate) fn event_journal_event_modifications(
         &self,
-        id: EventId,
+        id: JournalEventId,
         uid: &str,
     ) -> Result<Vec<JournalEventModification>> {
         self.read_journal_event_modifications("event_id = ?1 AND uid = ?2", params![id.0, uid])
@@ -763,7 +765,7 @@ impl Store {
                         text(row, 4)?.as_deref(),
                     ),
                     made_at: row.get(3)?,
-                    event_id: EventId(row.get(5)?),
+                    event_id: JournalEventId(row.get(5)?),
                     uid: row.get(6)?,
                     hash: row.get(7)?,
                     undone: row.get(8)?,
@@ -867,5 +869,61 @@ fn sidebar_state(shown: Value, width: Value) -> SidebarState {
     SidebarState {
         shown: !matches!(shown, Value::Integer(0)),
         width,
+    }
+}
+
+/// The query of [`Store::shown_events_in`], given the range's day seconds
+/// `?1` and `?2` and instants `?3` and `?4`.
+fn shown_events_sql() -> String {
+    format!(
+        "SELECT event.id, event.calendar_id, event.uid, event.start_utc, \
+         {GUESTS_COLUMNS}, {} \
+         FROM event JOIN calendar ON calendar.id = event.calendar_id \
+         JOIN account ON account.id = calendar.account_id \
+         LEFT JOIN caldav_server_object \
+           ON caldav_server_object.calendar_id = event.calendar_id \
+           AND caldav_server_object.uid = event.uid \
+         WHERE calendar.shown AND CASE event.all_day \
+           WHEN 1 THEN event.start_utc < ?2 AND event.end_utc > ?1 \
+           ELSE event.start_utc < ?4 AND (event.end_utc > ?3 \
+             OR (event.end_utc = event.start_utc AND event.start_utc >= ?3)) \
+         END",
+        EVENT_FIELDS
+            .split(", ")
+            .map(|column| format!("event.{}", column.trim()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    use super::shown_events_sql;
+    use crate::store::schema::migrate;
+
+    /// Ticket 178: reading a window's Occurrences reads the current Event
+    /// Versions through their partial index on Calendar and start, so that
+    /// the Event Versions the Calendar History keeps cost it nothing.
+    #[test]
+    fn a_window_reads_the_current_event_versions_through_their_index() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", shown_events_sql()))
+            .unwrap();
+        let plan = stmt
+            .query_map([0, 0, 0, 0], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("event_version USING INDEX event_version_current_start")),
+            "{plan:#?}"
+        );
     }
 }

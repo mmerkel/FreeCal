@@ -1076,7 +1076,7 @@ fn a_rule_freecal_cant_read_keeps_its_exceptions_through_an_edit() {
     .unwrap();
     drop(core);
     harness.arrange_local_store(
-        "UPDATE event SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>' WHERE rrule IS NOT NULL",
+        "UPDATE event_version SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>' WHERE rrule IS NOT NULL",
     );
     let core = harness.open();
     let event = core.event(&id).unwrap();
@@ -1647,7 +1647,7 @@ fn an_exception_with_an_unreadable_recurrence_id_is_an_error_not_a_crash() {
         .unwrap()
         .value;
     harness.arrange_local_store(&format!(
-        "UPDATE event SET recurrence_id = 'not a time' WHERE {}",
+        "UPDATE event_version SET recurrence_id = 'not a time' WHERE {}",
         harness.event_row(&moved.combined_event_key)
     ));
 

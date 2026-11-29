@@ -115,7 +115,7 @@ One change to one Event inside a Journal Transaction, holding the Event's previo
 _Avoid_: Modification (on its own), entry, journal entry, change (on its own: Unsent Change and Change Journal use it)
 
 **Event Version**:
-One Event at one moment: the fields FreeCal manages and its Unimplemented Fields, for a single Event, a Recurring Event or one Exception. Once stored it never changes; a change to the Event makes a new one. Until the code follows ADR 0018, the Change Journal's stored Event Versions hold the managed fields only.
+One Event at one moment: the fields FreeCal manages and its Unimplemented Fields, for a single Event, a Recurring Event or one Exception. Once stored it never changes; a change to the Event makes a new one. Until the code follows ADR 0017, an Event Version holds the managed fields only.
 _Avoid_: Version (on its own), revision, snapshot (a Snapshot is a whole Calendar's state)
 
 **Undo**:
@@ -159,7 +159,7 @@ The hourglass on an Event, and on its Calendar's line in the sidebar, while the 
 _Avoid_: Pending icon, dashed outline, unsent count
 
 **Event Row**:
-One stored Event in the `event` table: a single Event, a Recurring Event or one Exception. A Recurring Event with Exceptions is several Event Rows. Until the code follows ADR 0018; then `event` is a view of the user's current Event Versions.
+One current Event Version as the `event` view shows it: a single Event, a Recurring Event or one Exception. A Recurring Event with Exceptions is several Event Rows. Its ID is the Event Version's, so it changes with every write to the Event.
 _Avoid_: Row (on its own), event table row, record
 
 **Loaded Event**:
@@ -215,7 +215,7 @@ The function that asks a Local Store whether its stored invariants hold, each as
 _Avoid_: Integrity check (SQLite's own, of the file), validation, fsck
 
 **Server Object**:
-What a server stores as one piece and FreeCal writes back: one CalDAV resource at its href, or one Google event resource. It can hold several Event Rows. Until the code follows ADR 0018 it holds Event Rows; then Event Versions.
+What a server stores as one piece and FreeCal writes back: one CalDAV resource at its href, or one Google event resource. It can hold several Event Versions.
 _Avoid_: Resource (on its own), remote event, original server data
 
 **CalDAV Server Object**:
@@ -251,7 +251,7 @@ A Calendar, a UID and a recurrence ID as the Event Row holds it, compared by Occ
 _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Row's own ID)
 
 **Recurrence ID as obtained**:
-An Exception's recurrence ID in the text it arrived in, from a file, a server or FreeCal: a date, a wall time with no zone, or a wall time with the zone it came in. Event Rows, Unsent Changes and Server Objects store it so, and code compares it only by Occurrence, through its Normal Form (ADR 0012).
+An Exception's recurrence ID in the text it arrived in, from a file, a server or FreeCal: a date, a wall time with no zone, or a wall time with the zone it came in. Event Versions, Unsent Changes and Server Objects store it so, and code compares it only by Occurrence, through its Normal Form (ADR 0012).
 _Avoid_: Recurrence ID as given, raw recurrence ID, normalised recurrence ID
 
 **Normal Form**:
@@ -262,7 +262,7 @@ _Avoid_: Normalised recurrence ID, canonical form
 The start an Occurrence has by its Recurring Event's repeat rule, before any change moves it; what its recurrence ID names.
 
 **Corresponding Server Object**:
-The one Server Object of a Calendar that a UID's Event Rows belong to. On CalDAV, the one CalDAV Server Object holding that UID, as any other resource holding it is an Ignored Resource; on Google, the Google Server Object holding that UID and Occurrence. Until the code follows ADR 0018 it is of Event Rows; then of Event Versions.
+The one Server Object of a Calendar that a UID's Event Versions belong to. On CalDAV, the one CalDAV Server Object holding that UID, as any other resource holding it is an Ignored Resource; on Google, the Google Server Object holding that UID and Occurrence.
 _Avoid_: Owner, primary object, home object
 
 **Propagate a Server Object**:

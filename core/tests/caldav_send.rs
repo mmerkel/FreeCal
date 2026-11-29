@@ -948,7 +948,8 @@ mod recurrence {
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
         on_server.rename("2026-10-19", Scope::This, "Yoga late");
         on_server.harness.arrange_local_store(
-            "UPDATE event SET recurrence_id = 'not a time' WHERE recurrence_id IS NOT NULL",
+            "UPDATE event_version SET recurrence_id = 'not a time ' || id \
+             WHERE recurrence_id IS NOT NULL",
         );
 
         let synced = on_server

@@ -637,7 +637,7 @@ mod skipped {
         .concat();
         let imported = import(&core, home.id, &body);
         harness.arrange_local_store(
-            "UPDATE event SET title = 'Changed outside' WHERE uid = 'changed'",
+            "UPDATE event_version SET title = 'Changed outside' WHERE uid = 'changed'",
         );
 
         let ran = core.undo(whole(imported), None).unwrap();

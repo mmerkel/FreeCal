@@ -45,7 +45,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
     drop(core);
     harness.arrange_local_store(&format!(
         "UPDATE app_state SET time_zone_rules = '2020a';
-         UPDATE event SET start_utc = 0, end_utc = 60 WHERE {};",
+         UPDATE event_version SET start_utc = 0, end_utc = 60 WHERE {};",
         harness.event_row(&call.combined_event_key)
     ));
 
@@ -142,7 +142,7 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     // Nothing creates such an Event before tickets 06 and 10: 23:00 in
     // Berlin until 00:30 in London, which is 01:30 in Berlin.
     harness.arrange_local_store(&format!(
-        "INSERT INTO event (calendar_id, uid, title, all_day, start_at, end_at, start_zone,
+        "INSERT INTO event_version (calendar_id, uid, title, all_day, start_at, end_at, start_zone,
              end_zone, start_utc, end_utc, location, description)
          VALUES ({}, 'x', 'Flight', 0, '2026-10-05T23:00:00', '2026-10-06T00:30:00',
              'Europe/Berlin', 'Europe/London', {}, {}, '', '');",

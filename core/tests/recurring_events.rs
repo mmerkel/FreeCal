@@ -607,7 +607,7 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
     // Another form of the same time, as a stored field may have it.
     harness.arrange_local_store(&format!(
-        "UPDATE event SET recurrence_id = '2026-10-26T9:0:0' WHERE {}",
+        "UPDATE event_version SET recurrence_id = '2026-10-26T9:0:0' WHERE {}",
         harness.event_row(&moved.combined_event_key)
     ));
     let again = WEEKLY_FROM_A_FILE.replace("Team (moved)", "Team (moved again)");
@@ -708,7 +708,7 @@ fn a_stored_rule_freecal_cant_read_shows_the_first_occurrence_rather_than_failin
         ),
     );
     drop(core);
-    harness.arrange_local_store("UPDATE event SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>'");
+    harness.arrange_local_store("UPDATE event_version SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>'");
     let core = harness.open();
 
     assert_eq!(

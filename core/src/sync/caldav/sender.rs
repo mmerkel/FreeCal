@@ -651,7 +651,9 @@ mod tests {
             answer: done,
             meanwhile: RefCell::new(Some(Box::new(|| {
                 change(&|journal_transaction| {
-                    journal_transaction.replace(id, &dentist(calendar_id, "Dentist, moved"))
+                    journal_transaction
+                        .replace(id, &dentist(calendar_id, "Dentist, moved"))
+                        .map(drop)
                 });
             }))),
         };

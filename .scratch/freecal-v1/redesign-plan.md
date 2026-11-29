@@ -34,6 +34,7 @@ Record the commit at the start of each phase here when implementation begins, fo
 
 - P0: started at `366db47` (ticket 173).
 - P1: started at `219b694` (ticket 174).
+- P2: started at `00c4529` (ticket 178).
 
 ## Batches
 

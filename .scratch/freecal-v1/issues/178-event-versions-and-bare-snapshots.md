@@ -14,15 +14,31 @@ Spec: "Local Store"; "Calendar History". ADR 0018 ("Event Versions", "Snapshots"
 
 **Blocked by:** 174
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `history/` with `SnapshotWriter`; nothing outside `history` writes `event_version` or `snapshot`
-- [ ] `snapshot` and `event_version` with `begin`, `end`, their foreign keys and indexes; `event` a view over the rows where `end IS NULL`
-- [ ] Every write makes one Snapshot and new rows; a step that changes nothing makes none; an edit changes the row ID behind an unchanged key (test through the core interface)
-- [ ] A test reads a Calendar's Events as they were at each Snapshot (`begin <= N` and `end` empty or `> N`)
-- [ ] Reading a window's Occurrences uses the partial index (query-plan test)
-- [ ] The Change Journal's, undo's and the send tests pass unchanged
-- [ ] `snapshot` and `event_version` are `STRICT`, the flags carry their `CHECK`s; a test writes a value of the wrong type and a flag of 2 and sees each refused
-- [ ] `GLOSSARY.md` follows: Event Row (`event` is a view), Event Version (no longer the Change Journal's), Server Object and Corresponding Server Object (Event Versions), Recurrence ID as obtained
+- [x] `history/` with `SnapshotWriter`; nothing outside `history` writes `event_version` or `snapshot`
+- [x] `snapshot` and `event_version` with `begin`, `end`, their foreign keys and indexes; `event` a view over the rows where `end IS NULL`
+- [x] Every write makes one Snapshot and new rows; a step that changes nothing makes none; an edit changes the row ID behind an unchanged key (test through the core interface)
+- [x] A test reads a Calendar's Events as they were at each Snapshot (`begin <= N` and `end` empty or `> N`)
+- [x] Reading a window's Occurrences uses the partial index (query-plan test)
+- [x] The Change Journal's, undo's and the send tests pass unchanged
+- [x] `snapshot` and `event_version` are `STRICT`, the flags carry their `CHECK`s; a test writes a value of the wrong type and a flag of 2 and sees each refused
+- [x] `GLOSSARY.md` follows: Event Row (`event` is a view), Event Version (no longer the Change Journal's), Server Object and Corresponding Server Object (Event Versions), Recurrence ID as obtained
+
+## Comments
+
+- 2026-11-29: Started from commit 00c4529.
+- 2026-11-29: Implemented. Run before 219 and 220, which the plan puts first and are still ready-for-agent; 178 needs neither.
+  - **Decisions, for review:**
+    - The schema change is a migration appended to `core/src/store/schema.rs` (drop `event`, create `snapshot`, `event_version`, the view), not an edit of the first migration as "in place" says, as every change in this plan appends. Strongest con: the first migration no longer shows the tables as they are; a reader follows two.
+    - `JournalTransaction::replace` gives back the new Event Version's `EventId` (`#[must_use]`), and the callers in `event/` take it rather than reload by key. Strongest con: a caller that writes `_ =` or `.map(drop)` and then reuses the old ID fails only at run time (`EventNotFound`); `#[must_use]` doesn't see through `?`.
+    - The carried ID is the column `journal_event_id`, NULL on an Event's first row and `coalesce(journal_event_id, id)` in the view, so no row is updated after its insert but for its `end`. Strongest con: the Change Journal's lookups by it (`current_event`) can't use an index and read every current row; it lives until 182.
+    - Recomputing the derived UTC instants on opening (`history::write_instants`) updates current rows in place, as they are derived from the fields with the build's zone rules and no Snapshot records them. Strongest con: 179's triggers must allow updating `start_utc`/`end_utc` beside `end`.
+    - A Calendar's removal leaves its Event Versions to the `calendar_id` cascade; Snapshots that then hold nothing stay. Strongest con: empty Snapshots in the line until 179/185 decide what a removal records.
+    - The window's query reads current Event Versions through `event_version_current_start` as a scan of that index (SQLite's plan: `SCAN event_version USING INDEX event_version_current_start`), not a search by start: the all-day and timed bounds differ, and a bound `start_utc < max(?2, ?4)` didn't change the plan. Strongest con: a window still reads every current Event Version of the shown Calendars, though no old one.
+  - **Tests adapted, not their assertions:** row IDs now change with each write, so five Change Journal unit tests in `core/src/journal/mod.rs` take the ID `replace`/`record` gives back or look the row up by UID; `undoing_a_delete_and_a_create_with_one_uid_together_puts_the_earlier_back` checks the earlier Event's title in place of its row ID. Test arrangements that wrote `event` write `event_version` (it is a view), and one gives each unreadable recurrence ID its own text, as two Exceptions may no longer share one.
+  - **New terms:** **Journal Event ID** (`JournalEventId`, `journal/mod.rs`), the never-reused ID by which the Change Journal, undo per Event and the Sent Event Rows name an Event, carried from row to row until 182; **History Write Permission** (`HistoryWritePermission`, `history/mod.rs`), the Calendar History's Write Permission for `DatabaseTransaction::history_sql`.
+  - Switched-off tests: none turned off or on.
+  - Conformance Breaches: none added; 3 ("The Local Store doesn't enforce that its fields read") narrowed: `event_version` and `snapshot` are `STRICT` with flag `CHECK`s; it stays open for 216, 186 and 210.

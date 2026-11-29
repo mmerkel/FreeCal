@@ -251,6 +251,82 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE journal_transaction ADD COLUMN user_action TEXT;
     ALTER TABLE journal_transaction ADD COLUMN undo_changed_nothing INTEGER NOT NULL DEFAULT 0;
     ",
+    // Ticket 178: the Calendar History's Event Versions and Snapshots
+    // (ADR 0018). The Event Rows of the table `event` go, with no
+    // conversion (no real Local Store exists). Both tables are `STRICT`,
+    // so a value of the wrong type is refused when written
+    // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
+    // SQL can't check.
+    //
+    // A Snapshot is one Database Transaction's changes to the user's side
+    // (ADR 0018, "Snapshots"): `id` is its place in the line, never given
+    // out again, and `made_at` when it was made, in Unix seconds.
+    //
+    // An Event Version is a row that never changes but for its `end`
+    // (ADR 0018, "Event Versions"): what an Event Row held, with the
+    // Snapshot it `begin`s in and the one it `end`s in, none while it is
+    // current, the user's Current-Version Mark. Dropping a Snapshot keeps
+    // the Event Versions that began in it and takes those that ended in it.
+    // Its flags are 0 or 1. AUTOINCREMENT keeps a row ID from being given
+    // out again.
+    //
+    // `journal_event_id` is glue until ticket 182: the Change Journal names
+    // an Event by an ID that is never given out again (ticket 85), carried
+    // from each Event Version to the one that replaces it; none means the
+    // row's own ID, for the first Event Version of an Event.
+    //
+    // Among current Event Versions, a Calendar has one per UID and
+    // recurrence ID, and at most one per UID that isn't an Exception, so
+    // that Exceptions pair with one Recurring Event (ticket 104). Reading
+    // a window's Occurrences searches the current ones by Calendar and
+    // start.
+    //
+    // `event` shows the current Event Versions as the Event Rows were
+    // read, with the Change Journal's ID of each.
+    "
+    DROP TABLE event;
+    CREATE TABLE snapshot (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        made_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE event_version (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        journal_event_id INTEGER,
+        calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
+        uid TEXT NOT NULL,
+        title TEXT NOT NULL,
+        all_day INTEGER NOT NULL CHECK (all_day IN (0, 1)),
+        start_at TEXT NOT NULL,
+        end_at TEXT NOT NULL,
+        start_zone TEXT,
+        end_zone TEXT,
+        start_utc INTEGER NOT NULL,
+        end_utc INTEGER NOT NULL,
+        location TEXT NOT NULL,
+        description TEXT NOT NULL,
+        description_html INTEGER NOT NULL DEFAULT 0 CHECK (description_html IN (0, 1)),
+        zone_pinned INTEGER NOT NULL DEFAULT 0 CHECK (zone_pinned IN (0, 1)),
+        rrule TEXT,
+        exdates TEXT NOT NULL DEFAULT '',
+        recurrence_id TEXT,
+        \"begin\" INTEGER REFERENCES snapshot (id) ON DELETE SET NULL,
+        \"end\" INTEGER REFERENCES snapshot (id) ON DELETE CASCADE,
+        CHECK (CASE WHEN all_day
+            THEN start_zone IS NULL AND end_zone IS NULL
+            ELSE start_zone IS NOT NULL AND end_zone IS NOT NULL END)
+    ) STRICT;
+    CREATE UNIQUE INDEX event_version_current_key
+        ON event_version (calendar_id, uid, recurrence_id) WHERE \"end\" IS NULL;
+    CREATE UNIQUE INDEX event_version_current_not_exception ON event_version (calendar_id, uid)
+        WHERE \"end\" IS NULL AND recurrence_id IS NULL;
+    CREATE INDEX event_version_current_start
+        ON event_version (calendar_id, start_utc) WHERE \"end\" IS NULL;
+    CREATE VIEW event AS
+        SELECT id, coalesce(journal_event_id, id) AS journal_event_id, calendar_id, uid, title,
+            all_day, start_at, end_at, start_zone, end_zone, start_utc, end_utc, location,
+            description, description_html, zone_pinned, rrule, exdates, recurrence_id
+        FROM event_version WHERE \"end\" IS NULL;
+    ",
 ];
 
 /// The Local Calendars a new Local Store starts with: name, colour and whether
@@ -325,5 +401,56 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    /// Ticket 178 (`CODING_STANDARDS.md`, "Conformance"): the Calendar
+    /// History's tables are `STRICT`, so a value of the wrong type is
+    /// refused when written, and an Event Version's flags are 0 or 1.
+    #[test]
+    fn event_versions_and_snapshots_refuse_a_wrong_type_and_a_flag_of_two() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let event_version = |column: &str, value: &str| {
+            let mut values = [
+                ("calendar_id", "1"),
+                ("uid", "'u'"),
+                ("title", "'Dentist'"),
+                ("all_day", "1"),
+                ("start_at", "'2026-10-05'"),
+                ("end_at", "'2026-10-06'"),
+                ("start_utc", "0"),
+                ("end_utc", "86400"),
+                ("location", "''"),
+                ("description", "''"),
+                ("description_html", "0"),
+                ("zone_pinned", "0"),
+                ("\"begin\"", "1"),
+            ];
+            for (name, kept) in &mut values {
+                if *name == column {
+                    *kept = value;
+                }
+            }
+            let (names, values): (Vec<&str>, Vec<&str>) = values.into_iter().unzip();
+            format!(
+                "INSERT INTO event_version ({}) VALUES ({})",
+                names.join(", "),
+                values.join(", ")
+            )
+        };
+        conn.execute("INSERT INTO snapshot (made_at) VALUES (0)", [])
+            .unwrap();
+        conn.execute(&event_version("uid", "'kept'"), []).unwrap();
+
+        for refused in [
+            "INSERT INTO snapshot (made_at) VALUES ('yesterday')".to_owned(),
+            event_version("start_utc", "'soon'"),
+            event_version("title", "x'00'"),
+            event_version("all_day", "2"),
+            event_version("description_html", "2"),
+            event_version("zone_pinned", "2"),
+        ] {
+            assert!(conn.execute(&refused, []).is_err(), "{refused}");
+        }
     }
 }

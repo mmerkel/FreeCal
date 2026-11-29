@@ -1,6 +1,7 @@
-//! The writes of the tables the Change Journal guards (ADR 0015): Event
-//! Rows (`event`), Journal Transactions and their Journal Event
-//! Modifications, Unsent Changes, and deleting Calendars and accounts. Each
+//! The writes of the tables the Change Journal guards (ADR 0015): Journal
+//! Transactions and their Journal Event Modifications, Unsent Changes, and
+//! deleting Calendars and accounts. The Event Versions are
+//! [`crate::history`]'s. Each
 //! takes a [`JournalWritePermission`], which only [`crate::journal`] can
 //! make, and is
 //! a method of a [`DatabaseTransaction`].
@@ -9,68 +10,11 @@ use rusqlite::params;
 
 use super::EVENT_FIELDS;
 use crate::event::RecurrenceId;
-use crate::journal::{JournalTransactionId, JournalWritePermission};
+use crate::journal::{JournalEventId, JournalTransactionId, JournalWritePermission};
 use crate::store::{CombinedEventKey, DatabaseTransaction, StoredEvent};
-use crate::{AccountId, CalendarId, CoreError, EventId, Result};
+use crate::{AccountId, CalendarId, CoreError, Result};
 
 impl DatabaseTransaction<'_> {
-    /// The one way an Event Row is written: as a new Event when `id` is none,
-    /// otherwise over the Event `id` or as a new one with that ID.
-    pub(crate) fn write_event(
-        &self,
-        _: &JournalWritePermission,
-        id: Option<EventId>,
-        uid: &str,
-        event: &StoredEvent,
-        (start_utc, end_utc): (i64, i64),
-    ) -> Result<EventId> {
-        let fields = &event.fields;
-        self.tx.execute(
-            "INSERT INTO event (id, uid, calendar_id, title, all_day, start_at, end_at, \
-             start_zone, end_zone, start_utc, end_utc, location, description, \
-             description_html, zone_pinned, rrule, exdates, recurrence_id) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-               ?18) \
-             ON CONFLICT (id) DO UPDATE SET uid = excluded.uid, \
-               calendar_id = excluded.calendar_id, title = excluded.title, \
-               all_day = excluded.all_day, start_at = excluded.start_at, \
-               end_at = excluded.end_at, start_zone = excluded.start_zone, \
-               end_zone = excluded.end_zone, start_utc = excluded.start_utc, \
-               end_utc = excluded.end_utc, location = excluded.location, \
-               description = excluded.description, \
-               description_html = excluded.description_html, \
-               zone_pinned = excluded.zone_pinned, rrule = excluded.rrule, \
-               exdates = excluded.exdates, recurrence_id = excluded.recurrence_id",
-            params![
-                id.map(|id| id.0),
-                uid,
-                event.calendar_id.0,
-                fields.title,
-                fields.when.all_day,
-                fields.when.start,
-                fields.when.end,
-                fields.when.start_zone,
-                fields.when.end_zone,
-                start_utc,
-                end_utc,
-                fields.location,
-                fields.description,
-                fields.description_html,
-                fields.zone_pinned,
-                fields.rule,
-                fields.exdates,
-                fields.recurrence_id.as_ref().map(RecurrenceId::as_obtained),
-            ],
-        )?;
-        Ok(id.unwrap_or(EventId(self.tx.last_insert_rowid())))
-    }
-
-    /// Deletes the Event Row `id`.
-    pub(crate) fn delete_event(&self, _: &JournalWritePermission, id: EventId) -> Result<()> {
-        self.tx.execute("DELETE FROM event WHERE id = ?1", [id.0])?;
-        Ok(())
-    }
-
     /// Adds the Combined Event Key `combined_event_key` of an Event to the
     /// Unsent Changes, as changed at `since`, if its Calendar is a server
     /// Calendar; one already there keeps its `since`.
@@ -158,7 +102,7 @@ impl DatabaseTransaction<'_> {
         &self,
         _: &JournalWritePermission,
         journal_transaction: JournalTransactionId,
-        id: EventId,
+        id: JournalEventId,
         uid: &str,
         previous: Option<&StoredEvent>,
         made: Option<&StoredEvent>,
@@ -244,7 +188,7 @@ impl DatabaseTransaction<'_> {
         Ok(())
     }
 
-    /// Deletes a Calendar's Events with their Journal Event Modifications, the
+    /// Deletes the Journal Event Modifications of a Calendar's Events, the
     /// Journal Event Modifications that would put an Event back into it with
     /// that Event's earlier Journal Event Modifications, and the Journal
     /// Transactions left without Journal Event Modifications.
@@ -255,7 +199,8 @@ impl DatabaseTransaction<'_> {
     ) -> Result<()> {
         self.tx.execute(
             "DELETE FROM journal_event_modification WHERE EXISTS (SELECT 1 FROM event \
-             WHERE event.calendar_id = ?1 AND event.id = journal_event_modification.event_id \
+             WHERE event.calendar_id = ?1 \
+               AND event.journal_event_id = journal_event_modification.event_id \
                AND event.uid = journal_event_modification.uid)",
             [id.0],
         )?;
@@ -266,8 +211,6 @@ impl DatabaseTransaction<'_> {
                AND back.uid = journal_event_modification.uid)",
             [id.0],
         )?;
-        self.tx
-            .execute("DELETE FROM event WHERE calendar_id = ?1", [id.0])?;
         self.tx.execute(
             "DELETE FROM journal_transaction WHERE NOT EXISTS \
              (SELECT 1 FROM journal_event_modification \
@@ -277,23 +220,9 @@ impl DatabaseTransaction<'_> {
         Ok(())
     }
 
-    /// Writes the Event `id`'s derived UTC instants, which the Change Journal
-    /// doesn't record.
-    pub(crate) fn write_instants(
-        &self,
-        _: &JournalWritePermission,
-        id: EventId,
-        (start_utc, end_utc): (i64, i64),
-    ) -> Result<()> {
-        self.tx.execute(
-            "UPDATE event SET start_utc = ?2, end_utc = ?3 WHERE id = ?1",
-            params![id.0, start_utc, end_utc],
-        )?;
-        Ok(())
-    }
-
     /// Deletes the Calendar row `id`, once the Journal has deleted its
-    /// Events. Its Server Objects go with it, by the schema's cascade.
+    /// Events' Journal Event Modifications. Its Event Versions and Server
+    /// Objects go with it, by the schema's cascade.
     pub(crate) fn delete_calendar_row(
         &self,
         _: &JournalWritePermission,

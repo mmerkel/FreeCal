@@ -12,6 +12,7 @@ mod comparison;
 mod error;
 mod event;
 mod guests;
+mod history;
 mod ical;
 mod import;
 mod journal;

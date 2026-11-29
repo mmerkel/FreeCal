@@ -278,7 +278,7 @@ fn a_sync_replaces_a_changed_occurrence_whose_recurrence_id_is_written_different
     let id = synced.event("Moved").combined_event_key;
     // Another form of the same time, as a stored field may have it.
     synced.harness.arrange_local_store(&format!(
-        "UPDATE event SET recurrence_id = '2026-10-12T8:0:0' WHERE {}",
+        "UPDATE event_version SET recurrence_id = '2026-10-12T8:0:0' WHERE {}",
         synced.harness.event_row(&id)
     ));
     synced.put("weekly", weekly("Moved again"));
@@ -790,7 +790,7 @@ fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it_unrecorded() {
     // As a first sync that stopped before the review.
     synced.harness.arrange_local_store(&format!(
         "UPDATE calendar SET synced = 0, sync_token = NULL WHERE id = {0};
-         DELETE FROM event WHERE calendar_id = {0} AND uid = 'review';
+         DELETE FROM event_version WHERE calendar_id = {0} AND uid = 'review';
          DELETE FROM caldav_server_object WHERE calendar_id = {0} AND href LIKE '%/review.ics';",
         synced.work.0
     ));
@@ -1611,7 +1611,7 @@ mod server_objects {
         // an earlier one.
         synced.harness.arrange_local_store(&format!(
             "UPDATE caldav_server_object SET etag = NULL WHERE calendar_id = {0};
-             UPDATE event SET title = 'Earlier' WHERE calendar_id = {0};",
+             UPDATE event_version SET title = 'Earlier' WHERE calendar_id = {0};",
             synced.work.0
         ));
 

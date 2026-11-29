@@ -1,0 +1,85 @@
+//! The SQL of the tables `event_version` and `snapshot`, which only the
+//! [`SnapshotWriter`](super::SnapshotWriter) and [`super::write_instants`]
+//! call (ADR 0018, "Who may write").
+
+use rusqlite::{Transaction, params};
+
+use super::SnapshotId;
+use crate::event::RecurrenceId;
+use crate::journal::JournalEventId;
+use crate::store::StoredEvent;
+use crate::{CoreError, EventId, Result};
+
+/// Inserts a Snapshot made at `made_at`, the next in the line.
+pub(super) fn insert_snapshot(sql: &Transaction, made_at: i64) -> Result<SnapshotId> {
+    sql.execute("INSERT INTO snapshot (made_at) VALUES (?1)", [made_at])?;
+    Ok(SnapshotId(sql.last_insert_rowid()))
+}
+
+/// Inserts `event` with the UID `uid` and the derived UTC instants
+/// `(start_utc, end_utc)` as an Event Version beginning in `snapshot`,
+/// carrying the Change Journal's `journal_event_id`, none for a new Event.
+pub(super) fn insert(
+    sql: &Transaction,
+    snapshot: SnapshotId,
+    journal_event_id: Option<JournalEventId>,
+    uid: &str,
+    event: &StoredEvent,
+    (start_utc, end_utc): (i64, i64),
+) -> Result<EventId> {
+    let fields = &event.fields;
+    sql.execute(
+        "INSERT INTO event_version (journal_event_id, uid, calendar_id, title, all_day, \
+         start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
+         description_html, zone_pinned, rrule, exdates, recurrence_id, \"begin\") \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
+           ?18, ?19)",
+        params![
+            journal_event_id.map(|id| id.0),
+            uid,
+            event.calendar_id.0,
+            fields.title,
+            fields.when.all_day,
+            fields.when.start,
+            fields.when.end,
+            fields.when.start_zone,
+            fields.when.end_zone,
+            start_utc,
+            end_utc,
+            fields.location,
+            fields.description,
+            fields.description_html,
+            fields.zone_pinned,
+            fields.rule,
+            fields.exdates,
+            fields.recurrence_id.as_ref().map(RecurrenceId::as_obtained),
+            snapshot.0,
+        ],
+    )?;
+    Ok(EventId(sql.last_insert_rowid()))
+}
+
+/// Ends the current Event Version `id` in `snapshot`.
+pub(super) fn end(sql: &Transaction, id: EventId, snapshot: SnapshotId) -> Result<()> {
+    match sql.execute(
+        "UPDATE event_version SET \"end\" = ?2 WHERE id = ?1 AND \"end\" IS NULL",
+        params![id.0, snapshot.0],
+    )? {
+        0 => Err(CoreError::EventNotFound),
+        _ => Ok(()),
+    }
+}
+
+/// Writes the current Event Version `id`'s derived UTC instants.
+pub(super) fn write_instants(
+    sql: &Transaction,
+    id: EventId,
+    (start_utc, end_utc): (i64, i64),
+) -> Result<()> {
+    sql.execute(
+        "UPDATE event_version SET start_utc = ?2, end_utc = ?3 \
+         WHERE id = ?1 AND \"end\" IS NULL",
+        params![id.0, start_utc, end_utc],
+    )?;
+    Ok(())
+}

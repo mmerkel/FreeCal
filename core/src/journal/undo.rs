@@ -15,11 +15,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    JournalEventModification, JournalTransaction, JournalTransactionId, Recorded,
+    JournalEventId, JournalEventModification, JournalTransaction, JournalTransactionId, Recorded,
     TransactionOrigin, WRITE_PERMISSION, hash, record,
 };
 use crate::store::{CombinedEventKey, Store, StoredEvent};
-use crate::{CalendarId, CoreError, EventId, Result, mass_change_guard};
+use crate::{CalendarId, CoreError, Result, mass_change_guard};
 
 /// What an undo picks (new term: Undo Target).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,7 +168,7 @@ pub(crate) fn undo(
                 && plan.undone.is_empty()
             {
                 journal_transaction
-                    .database_transaction
+                    .database_transaction()
                     .mark_undo_changed_nothing(WRITE_PERMISSION, id)?;
             }
             Ok(UndoOutcome::Undone { skipped })
@@ -190,7 +190,7 @@ pub(super) fn undone_per_event(origin: TransactionOrigin) -> bool {
 /// An Event as the Change Journal tracks it: its ID and its UID.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 struct TrackedEvent {
-    id: EventId,
+    id: JournalEventId,
     uid: String,
 }
 
@@ -322,7 +322,7 @@ impl Plan {
         let mut exceeds_mass_change_guard = false;
         for (calendar, changed) in per_calendar {
             let calendar_events = journal_transaction
-                .database_transaction
+                .database_transaction()
                 .calendar_event_row_count(calendar)?;
             exceeds_mass_change_guard |= mass_change_guard::exceeded(changed, calendar_events);
         }
@@ -354,18 +354,28 @@ impl Plan {
     fn run(&self, journal_transaction: &mut JournalTransaction) -> Result<()> {
         for modification in self.undone.values().rev() {
             let current = journal_transaction
-                .database_transaction
+                .database_transaction()
                 .current_event(modification.event_id, &modification.uid)?;
             // The plan read the same Database Transaction, so this holds
             // unless the plan is wrong; it then refuses rather than overwrite.
-            if current.map(|event| hash(&modification.uid, &event)) != modification.hash {
+            if current
+                .as_ref()
+                .map(|(_, event)| hash(&modification.uid, event))
+                != modification.hash
+            {
                 return Err(CoreError::ChangedSinceJournalTransaction(
                     modification.journal_transaction,
                 ));
             }
-            match &modification.previous {
-                None => journal_transaction.delete(modification.event_id)?,
-                Some(previous) => journal_transaction.put_back(
+            match (&modification.previous, current) {
+                // The check above found the Event the modification made.
+                (None, current) => {
+                    let (row, _) = current.ok_or(CoreError::ChangedSinceJournalTransaction(
+                        modification.journal_transaction,
+                    ))?;
+                    journal_transaction.delete(row)?;
+                }
+                (Some(previous), _) => journal_transaction.put_back(
                     modification.journal_transaction,
                     modification.event_id,
                     &modification.uid,
@@ -373,7 +383,7 @@ impl Plan {
                 )?,
             }
             journal_transaction
-                .database_transaction
+                .database_transaction()
                 .mark_undone(WRITE_PERMISSION, modification.id)?;
         }
         Ok(())
@@ -389,7 +399,7 @@ fn picked(
         UndoTarget::JournalTransaction { id } => (
             id,
             journal_transaction
-                .database_transaction
+                .database_transaction()
                 .journal_event_modifications(id)?,
         ),
         UndoTarget::Event {
@@ -397,7 +407,7 @@ fn picked(
             combined_event_key,
         } => {
             let modifications = journal_transaction
-                .database_transaction
+                .database_transaction()
                 .journal_event_modifications(id)?;
             if !undone_per_event(modifications[0].origin) {
                 return Err(CoreError::UndoneOnlyWhole(id));
@@ -417,7 +427,7 @@ fn picked(
         UndoTarget::CalendarSince { calendar_id, since } => {
             let mut picked = BTreeMap::new();
             for modification in journal_transaction
-                .database_transaction
+                .database_transaction()
                 .calendar_journal_event_modifications(calendar_id, since)?
             {
                 if modification.undone || picked.contains_key(&modification.id) {
@@ -448,7 +458,7 @@ fn brought_along(
     modification: &JournalEventModification,
 ) -> Result<Vec<JournalEventModification>> {
     Ok(journal_transaction
-        .database_transaction
+        .database_transaction()
         .journal_event_modifications(modification.journal_transaction)?
         .into_iter()
         .filter(|with| {
@@ -640,8 +650,9 @@ impl Planner<'_, '_> {
         if !self.current.contains_key(event) {
             let current = self
                 .journal_transaction
-                .database_transaction
-                .current_event(event.id, &event.uid)?;
+                .database_transaction()
+                .current_event(event.id, &event.uid)?
+                .map(|(_, current)| current);
             self.current.insert(event.clone(), current);
         }
         Ok(&self.current[event])
@@ -651,7 +662,7 @@ impl Planner<'_, '_> {
         if !self.histories.contains_key(event) {
             let history = self
                 .journal_transaction
-                .database_transaction
+                .database_transaction()
                 .event_journal_event_modifications(event.id, &event.uid)?;
             self.histories.insert(event.clone(), history);
         }

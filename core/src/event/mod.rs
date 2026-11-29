@@ -427,7 +427,8 @@ impl Loaded {
                         Kept::Stored => stored.recurrence_id.clone(),
                         Kept::Incoming => incoming.recurrence_id.clone(),
                     };
-                    journal_transaction.replace(*id, &event(fields_over(incoming, stored, rid)))?
+                    _ = journal_transaction
+                        .replace(*id, &event(fields_over(incoming, stored, rid)))?
                 }
                 None => {
                     _ = journal_transaction
@@ -460,10 +461,7 @@ impl Loaded {
             fields,
         };
         match previous {
-            Some(id) if into.uid == self.uid => {
-                journal_transaction.replace(id, &event)?;
-                Ok(id)
-            }
+            Some(id) if into.uid == self.uid => journal_transaction.replace(id, &event),
             Some(id) => {
                 journal_transaction.delete(id)?;
                 journal_transaction.create(&into.uid, &event)
@@ -507,16 +505,18 @@ impl Loaded {
                 journal_transaction.delete(exception.id)?;
             }
         }
-        journal_transaction.replace(
-            *id,
-            &StoredEvent {
-                calendar_id: self.calendar_id,
-                fields: EventFields {
-                    exdates: rule::with_exdate(&fields.exdates, rid.as_str()),
-                    ..fields.clone()
+        journal_transaction
+            .replace(
+                *id,
+                &StoredEvent {
+                    calendar_id: self.calendar_id,
+                    fields: EventFields {
+                        exdates: rule::with_exdate(&fields.exdates, rid.as_str()),
+                        ..fields.clone()
+                    },
                 },
-            },
-        )
+            )
+            .map(drop)
     }
 
     /// Deletes the Events with the UID, the Event and every Exception.

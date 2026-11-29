@@ -1,10 +1,12 @@
 //! The Local Store: one SQLite database (ADR 0004).
 //!
 //! Journaling is one of its invariants (ADR 0015): code changes an Event only
-//! through a [`JournalTransaction`](crate::journal::JournalTransaction). All
-//! of the Local Store's SQL lives in this module: [`schema`] holds the schema
-//! and its migrations, [`sql`] every query and write. Every write is a method
-//! of a [`DatabaseTransaction`], so none runs outside one. The Guards that
+//! through a [`JournalTransaction`](crate::journal::JournalTransaction). The
+//! Local Store's SQL lives in this module: [`schema`] holds the schema and
+//! its migrations, [`sql`] every query and write, but the Calendar
+//! History's writes, which [`crate::history`] holds (ADR 0018, "Who may
+//! write"). Every write runs in a [`DatabaseTransaction`], so none runs
+//! outside one. The Guards that
 //! alone write a set of tables, the Change Journal ([`crate::journal`]) and
 //! the Sync Engine ([`crate::sync`]), hold no SQL; their writes take their
 //! Write Permission too.
@@ -23,6 +25,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::event::{EventFields, RecurrenceId};
+use crate::history::HistoryWritePermission;
 use crate::{CalendarId, EventId, Result};
 
 pub struct Store {
@@ -252,11 +255,17 @@ pub struct DatabaseTransaction<'a> {
     tx: Transaction<'a>,
 }
 
-impl DatabaseTransaction<'_> {
+impl<'a> DatabaseTransaction<'a> {
     /// Keeps everything written in it, all or nothing.
     pub fn commit(self) -> Result<()> {
         self.tx.commit()?;
         Ok(())
+    }
+
+    /// Its SQL, for the Calendar History's writes, which only
+    /// [`crate::history`] makes (ADR 0018, "Who may write").
+    pub(crate) fn history_sql(&self, _: &HistoryWritePermission) -> &Transaction<'a> {
+        &self.tx
     }
 }
 

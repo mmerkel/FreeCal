@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::event::{Source, rule};
+use crate::history::{self, SnapshotWriter};
 use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, Uid, UidEvent};
 use crate::sync::SendFailure;
 use crate::{AccountId, CalendarId, CoreError, EventId, Result};
@@ -63,7 +64,7 @@ pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> 
     }
     for (id, fields) in database_transaction.all_event_fields()? {
         if let Ok(instants) = rule::span(&fields) {
-            database_transaction.write_instants(WRITE_PERMISSION, id, instants)?;
+            history::write_instants(database_transaction, id, instants)?;
         }
     }
     database_transaction.set_time_zone_rules(TIME_ZONE_RULES)
@@ -78,6 +79,13 @@ pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> 
 )]
 #[serde(transparent)]
 pub struct JournalTransactionId(pub i64);
+
+/// The ID by which the Change Journal names an Event, never given out again
+/// (ticket 85), carried from each Event Version to the one that replaces it
+/// (new term: Journal Event ID). Glue until ticket 182, which removes it
+/// with the Change Journal.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
+pub(crate) struct JournalEventId(pub i64);
 
 /// What a change to Events returns: its value, and the Journal Transaction
 /// that undoes it, none when it changed nothing.
@@ -208,7 +216,7 @@ pub(crate) fn record<T>(
     let database_transaction = store.begin()?;
     database_transaction.delete_journal_before(WRITE_PERMISSION, made_at - KEPT_FOR)?;
     let mut journal_transaction = JournalTransaction {
-        database_transaction,
+        snapshot_writer: SnapshotWriter::open(database_transaction, made_at),
         origin,
         made_at,
         undoes: None,
@@ -217,12 +225,12 @@ pub(crate) fn record<T>(
     };
     let value = change(&mut journal_transaction)?;
     let JournalTransaction {
-        database_transaction,
+        snapshot_writer,
         id,
         calendars,
         ..
     } = journal_transaction;
-    database_transaction.commit()?;
+    snapshot_writer.commit()?;
     Ok(Recorded {
         journal_transaction: id,
         calendars,
@@ -334,9 +342,10 @@ pub(crate) fn not_sent(
 
 /// One Journal Transaction being recorded, in its Database Transaction,
 /// which [`record`] commits. Each write reads the Event's previous Event
-/// Version itself.
+/// Version itself, and writes the Event Versions through the
+/// [`SnapshotWriter`], so that the Journal Transaction is one Snapshot.
 pub(crate) struct JournalTransaction<'a> {
-    database_transaction: DatabaseTransaction<'a>,
+    snapshot_writer: SnapshotWriter<'a>,
     origin: TransactionOrigin,
     made_at: i64,
     /// For an undo, the Journal Transaction it was asked to undo.
@@ -351,7 +360,7 @@ impl JournalTransaction<'_> {
     /// Journal Transaction that commit with it, such as an Incoming Sync's to
     /// the Mirror.
     pub fn database_transaction(&self) -> &DatabaseTransaction<'_> {
-        &self.database_transaction
+        self.snapshot_writer.database_transaction()
     }
 
     /// Its Transaction Origin.
@@ -362,89 +371,100 @@ impl JournalTransaction<'_> {
     /// Records, with the Journal Transaction's changes, that an Incoming Sync
     /// of a Calendar finished with the sync token `token`.
     pub fn synced(&self, calendar_id: CalendarId, token: Option<&str>) -> Result<()> {
-        self.database_transaction.set_synced(calendar_id, token)
+        self.snapshot_writer
+            .database_transaction()
+            .set_synced(calendar_id, token)
     }
 
     /// Adds an Event with the UID `uid`.
+    /// Adds an Event with the UID `uid`. Gives its Event Version's row ID.
     pub fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<EventId> {
         self.event_writable(event.calendar_id, uid)?;
-        let id = self.database_transaction.write_event(
-            WRITE_PERMISSION,
-            None,
-            uid,
-            event,
-            rule::span(&event.fields)?,
-        )?;
-        self.record_journal_event_modification(id, uid, None, Some(event))?;
+        let id = self
+            .snapshot_writer
+            .put(None, uid, event, rule::span(&event.fields)?)?;
+        let journal_event_id = self.snapshot_writer.journal_event_id(id)?;
+        self.record_journal_event_modification(journal_event_id, uid, None, Some(event))?;
         Ok(id)
     }
 
-    /// Changes the Event `id`, possibly moving it to another Calendar. A
-    /// change that changes nothing isn't recorded.
-    pub fn replace(&mut self, id: EventId, event: &StoredEvent) -> Result<()> {
+    /// Changes the Event of the current Event Version `id`, possibly moving
+    /// it to another Calendar. Gives the row ID of its current Event Version
+    /// after the change, a new one unless the change changes nothing, which
+    /// isn't recorded.
+    #[must_use = "the Event Version `id` is no longer current after a change"]
+    pub fn replace(&mut self, id: EventId, event: &StoredEvent) -> Result<EventId> {
         let (uid, previous) = self.previous(id)?;
         self.event_writable(previous.calendar_id, &uid)?;
         if event.calendar_id != previous.calendar_id {
             self.event_writable(event.calendar_id, &uid)?;
         }
         if hash(&uid, &previous) == hash(&uid, event) {
-            return Ok(());
+            return Ok(id);
         }
-        self.database_transaction.write_event(
-            WRITE_PERMISSION,
-            Some(id),
+        let journal_event_id = self.snapshot_writer.journal_event_id(id)?;
+        let new = self
+            .snapshot_writer
+            .put(Some(id), &uid, event, rule::span(&event.fields)?)?;
+        self.record_journal_event_modification(
+            journal_event_id,
             &uid,
-            event,
-            rule::span(&event.fields)?,
+            Some(&previous),
+            Some(event),
         )?;
-        self.record_journal_event_modification(id, &uid, Some(&previous), Some(event))
+        Ok(new)
     }
 
+    /// Deletes the Event of the current Event Version `id`.
     pub fn delete(&mut self, id: EventId) -> Result<()> {
         let (uid, previous) = self.previous(id)?;
         self.event_writable(previous.calendar_id, &uid)?;
-        self.database_transaction
-            .delete_event(WRITE_PERMISSION, id)?;
-        self.record_journal_event_modification(id, &uid, Some(&previous), None)
+        let journal_event_id = self.snapshot_writer.journal_event_id(id)?;
+        self.snapshot_writer.remove(id)?;
+        self.record_journal_event_modification(journal_event_id, &uid, Some(&previous), None)
     }
 
-    /// Writes an earlier Event Version back under its own ID, as undoing the
-    /// Journal Transaction `undone`: over the Event `id` while it is the one
-    /// with the UID `uid`, otherwise as a new Event. No other Event has that
-    /// ID, as IDs are never given out again (ticket 85). An Event Version
-    /// that isn't an Exception is refused while its Calendar has another
-    /// Event Row with the UID that isn't one, as the Local Store keeps it to
-    /// one (ticket 104).
+    /// Writes an earlier Event Version back as the Event the Change Journal
+    /// names `id`, as undoing the Journal Transaction `undone`: in place of
+    /// its current Event Version while it has one with the UID `uid`,
+    /// otherwise as that Event again. No other Event has that ID, as IDs are
+    /// never given out again (ticket 85). An Event Version that isn't an
+    /// Exception is refused while its Calendar has another Event Row with
+    /// the UID that isn't one, as the Local Store keeps it to one (ticket
+    /// 104).
     fn put_back(
         &mut self,
         undone: JournalTransactionId,
-        id: EventId,
+        id: JournalEventId,
         uid: &str,
         event: &StoredEvent,
     ) -> Result<()> {
+        let current = self
+            .database_transaction()
+            .current_event(id, uid)?
+            .map(|(row, _)| row);
         if event.fields.recurrence_id.is_none() {
             let event_rows = self.events_with_uid(Uid::In(event.calendar_id, uid))?;
-            if event_rows
-                .iter()
-                .any(|event_row| event_row.id != id && event_row.fields.recurrence_id.is_none())
-            {
+            if event_rows.iter().any(|event_row| {
+                Some(event_row.id) != current && event_row.fields.recurrence_id.is_none()
+            }) {
                 return Err(CoreError::ChangedSinceJournalTransaction(undone));
             }
         }
-        if self.database_transaction.current_event(id, uid)?.is_some() {
-            return self.replace(id, event);
+        if let Some(row) = current {
+            return self.replace(row, event).map(drop);
         }
         self.event_writable(event.calendar_id, uid)?;
         // An Event Version FreeCal can't read the time of was stored like
         // that; it reads as unreadable again rather than stopping the undo.
         let instants = rule::span(&event.fields).unwrap_or_default();
-        self.database_transaction
-            .write_event(WRITE_PERMISSION, Some(id), uid, event, instants)?;
+        self.snapshot_writer.put_back(id, uid, event, instants)?;
         self.record_journal_event_modification(id, uid, None, Some(event))
     }
 
     fn previous(&self, id: EventId) -> Result<(String, StoredEvent)> {
-        self.database_transaction
+        self.snapshot_writer
+            .database_transaction()
             .event_and_uid(id)?
             .ok_or(CoreError::EventNotFound)
     }
@@ -456,7 +476,8 @@ impl JournalTransaction<'_> {
     /// change that targets a Calendar, such as an import, checks it first,
     /// so that it is refused even when it would write nothing.
     pub fn writable(&self, id: CalendarId) -> Result<()> {
-        self.database_transaction
+        self.snapshot_writer
+            .database_transaction()
             .read_only(id)?
             .may_edit(id, self.origin)
     }
@@ -467,10 +488,13 @@ impl JournalTransaction<'_> {
     /// [`crate::read_only::ReadOnly`] decides, which reads the guests only
     /// when they decide. Every write of an Event Row checks this.
     fn event_writable(&self, id: CalendarId, uid: &str) -> Result<()> {
-        self.database_transaction
+        self.snapshot_writer
+            .database_transaction()
             .read_only(id)?
             .may_edit_event(id, self.origin, || {
-                self.database_transaction.has_guests(id, uid)
+                self.snapshot_writer
+                    .database_transaction()
+                    .has_guests(id, uid)
             })
     }
 
@@ -485,7 +509,7 @@ impl JournalTransaction<'_> {
     /// An Incoming Sync's changes are what the server holds.
     fn record_journal_event_modification(
         &mut self,
-        id: EventId,
+        id: JournalEventId,
         uid: &str,
         previous: Option<&StoredEvent>,
         new: Option<&StoredEvent>,
@@ -497,11 +521,9 @@ impl JournalTransaction<'_> {
             if !self.origin.is_incoming_sync() {
                 let combined_event_key =
                     CombinedEventKey::of(event.calendar_id, uid, &event.fields);
-                self.database_transaction.add_unsent_change(
-                    WRITE_PERMISSION,
-                    &combined_event_key,
-                    self.made_at,
-                )?;
+                self.snapshot_writer
+                    .database_transaction()
+                    .add_unsent_change(WRITE_PERMISSION, &combined_event_key, self.made_at)?;
             }
         }
         let Some((origin, action)) = self.origin.recorded_as() else {
@@ -509,31 +531,37 @@ impl JournalTransaction<'_> {
         };
         let journal_transaction = match self.id {
             Some(journal_transaction) => journal_transaction,
-            None => *self
-                .id
-                .insert(self.database_transaction.insert_journal_transaction(
-                    WRITE_PERMISSION,
-                    origin,
-                    action,
-                    self.made_at,
-                    self.undoes,
-                )?),
+            None => *self.id.insert(
+                self.snapshot_writer
+                    .database_transaction()
+                    .insert_journal_transaction(
+                        WRITE_PERMISSION,
+                        origin,
+                        action,
+                        self.made_at,
+                        self.undoes,
+                    )?,
+            ),
         };
-        self.database_transaction.insert_journal_event_modification(
-            WRITE_PERMISSION,
-            journal_transaction,
-            id,
-            uid,
-            previous,
-            new,
-            new.map(|event| hash(uid, event)),
-        )
+        self.snapshot_writer
+            .database_transaction()
+            .insert_journal_event_modification(
+                WRITE_PERMISSION,
+                journal_transaction,
+                id,
+                uid,
+                previous,
+                new,
+                new.map(|event| hash(uid, event)),
+            )
     }
 }
 
 impl Source for JournalTransaction<'_> {
     fn events_with_uid(&self, uid: Uid) -> Result<Vec<UidEvent>> {
-        self.database_transaction.events_with_uid(uid)
+        self.snapshot_writer
+            .database_transaction()
+            .events_with_uid(uid)
     }
 }
 
@@ -547,7 +575,7 @@ pub(crate) struct JournalEventModification {
     pub origin: TransactionOrigin,
     /// When its Journal Transaction was made, in Unix seconds.
     pub made_at: i64,
-    pub event_id: EventId,
+    pub event_id: JournalEventId,
     /// The Event's UID, which its hashes cover.
     pub uid: String,
     /// Its Event Version before the change; none when the change created it.
@@ -845,9 +873,16 @@ mod tests {
             .journal_transaction
             .unwrap();
             undo_whole(&pulled.store, journal_transaction, 0).unwrap();
+            let [event_row] = &pulled
+                .store
+                .events_with_uid(Uid::In(pulled.event.calendar_id, "dentist"))
+                .unwrap()[..]
+            else {
+                panic!("one Event Row");
+            };
 
             assert_eq!(
-                pulled.store.server_object_of_event(pulled.id).unwrap(),
+                pulled.store.server_object_of_event(event_row.id).unwrap(),
                 Some(dentist_object()),
                 "{origin:?}"
             );
@@ -860,18 +895,16 @@ mod tests {
         let mut moved = pulled.event.clone();
         moved.calendar_id = pulled.store.list_calendars().unwrap()[1].id;
 
-        record(
+        let id = record(
             &pulled.store,
             TransactionOrigin::EDITED,
             0,
             |journal_transaction| journal_transaction.replace(pulled.id, &moved),
         )
-        .unwrap();
+        .unwrap()
+        .value;
 
-        assert_eq!(
-            pulled.store.server_object_of_event(pulled.id).unwrap(),
-            None
-        );
+        assert_eq!(pulled.store.server_object_of_event(id).unwrap(), None);
     }
 
     /// As a CalDAV Server Object holds a Recurring Event with its Exceptions.
@@ -1073,13 +1106,13 @@ mod tests {
     fn an_edit_leaves_its_previous_and_new_combined_event_key_unsent_once() {
         let on_server = OnServer::new();
         let renamed = renamed(&on_server.event);
-        on_server.change(7, |journal_transaction| {
+        let id = on_server.change(7, |journal_transaction| {
             journal_transaction.replace(on_server.id, &renamed)
         });
         let exception = exception(&renamed, EXCEPTION);
 
         on_server.change(9, |journal_transaction| {
-            journal_transaction.replace(on_server.id, &exception)
+            journal_transaction.replace(id, &exception)
         });
 
         assert_eq!(
@@ -1141,7 +1174,7 @@ mod tests {
         on_server.change(7, |journal_transaction| {
             let id = journal_transaction.create("local", &local)?;
             local.fields.title = "Renamed".to_owned();
-            journal_transaction.replace(id, &local)?;
+            let id = journal_transaction.replace(id, &local)?;
             journal_transaction.delete(id)
         });
 
@@ -1329,6 +1362,11 @@ mod tests {
 
         undo_whole(&on_server.store, both, 9).unwrap();
 
-        assert_eq!(dentist_ids(&on_server), [on_server.id]);
+        let event_rows = on_server
+            .store
+            .events_with_uid(Uid::In(on_server.server, "dentist"))
+            .unwrap();
+        let titles = event_rows.iter().map(|event_row| &event_row.fields.title);
+        assert!(titles.eq([&on_server.event.fields.title]));
     }
 }

@@ -96,6 +96,19 @@ impl Harness {
         format!("id = {id}")
     }
 
+    /// The first column of what the query `sql` reads from the Local Store,
+    /// for tests of how it keeps what the core interface doesn't show, such
+    /// as the Event Versions' rows.
+    pub fn read_local_store<T: rusqlite::types::FromSql>(&self, sql: &str) -> Vec<T> {
+        let path = self.data_dir.path().join("freecal.sqlite3");
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let mut stmt = conn.prepare(sql).unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
     /// Like [`Harness::arrange_local_store`], for SQL the Local Store is
     /// expected to refuse.
     pub fn try_arrange_local_store(&self, sql: &str) -> rusqlite::Result<()> {
