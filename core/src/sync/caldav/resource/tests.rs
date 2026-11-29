@@ -518,7 +518,11 @@ fn a_rule_freecal_cant_expand_fails_the_send() {
             Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned());
 
         assert_eq!(event(&mut rows).fields.unreadable_field(), Some("rrule"));
-        assert!(resource_to_send(&loaded(rows), server, now()).is_err());
+        let sent = resource_to_send(&loaded(rows), server, now());
+        assert!(
+            matches!(sent, Err(crate::CoreError::InvalidRepeat)),
+            "{sent:?}"
+        );
     }
 }
 

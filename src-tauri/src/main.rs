@@ -978,7 +978,7 @@ fn log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 /// shell's, before the default hook prints it to stderr: a desktop user never
 /// sees stderr (ADR 0021). Panics before the Log plugin starts reach stderr
 /// only. Then it ends the process: every panic stops FreeCal, a Local Store
-/// malfunction among them, so that nothing goes on from a state that went
+/// Malfunction among them, so that nothing goes on from a state that went
 /// wrong, and a panicking thread can't leave the Local Store's connection
 /// locked (ADR 0021, case 1).
 fn log_panics() {

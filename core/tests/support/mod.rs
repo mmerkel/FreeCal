@@ -643,9 +643,26 @@ pub fn panic_message<T: std::fmt::Debug>(run: impl FnOnce() -> T) -> String {
 }
 
 /// Checks that `message` is a Local Store Malfunction's, naming the stored
-/// `field` of a row: its IDs, no Event content.
+/// `field` of a row: its table and IDs, no Event content.
 pub fn assert_malfunction(message: &str, field: &str) {
     let prefix = format!("Local Store Malfunction: the field {field} of ");
-    assert!(message.starts_with(&prefix), "{message}");
-    assert!(message.contains(" in Calendar "), "{message}");
+    let row = message
+        .strip_prefix(&prefix)
+        .and_then(|rest| rest.strip_suffix(" doesn't read"));
+    let Some(row) = row else {
+        panic!("{message}");
+    };
+    let words: Vec<&str> = row.split(' ').collect();
+    let is_id = |word: &str| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit());
+    let table = |word: &str| {
+        !word.is_empty()
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+    };
+    assert!(
+        matches!(words[..], [name, id, "in", "Calendar", calendar]
+            if table(name) && is_id(id) && is_id(calendar)),
+        "{message}"
+    );
 }

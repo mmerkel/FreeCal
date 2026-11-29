@@ -88,7 +88,7 @@ fn text(row: &Row, index: usize) -> rusqlite::Result<Option<String>> {
 
 /// A Recurring Event's stored excluded dates, untrusted: a text with one
 /// that doesn't read, or a value that isn't text, doesn't read, a Local
-/// Store malfunction ([`event_fields`]).
+/// Store Malfunction ([`event_fields`]).
 impl FromSql for ExcludedDates {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
         ExcludedDates::read(value.as_str()?).ok_or(FromSqlError::InvalidType)

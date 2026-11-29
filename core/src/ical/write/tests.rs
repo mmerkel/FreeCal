@@ -691,8 +691,9 @@ fn a_rule_freecal_cant_expand_is_an_unreadable_field_and_fails_the_write() {
             ..fields()
         };
         assert_eq!(fields.unreadable_field(), Some("rrule"), "{rule:?}");
+        let written = write_resource("a", &[(&fields, &UnimplementedFields::default())], now());
         assert!(
-            write_resource("a", &[(&fields, &UnimplementedFields::default())], now()).is_err(),
+            matches!(written, Err(crate::CoreError::InvalidRepeat)),
             "{rule:?}"
         );
     }

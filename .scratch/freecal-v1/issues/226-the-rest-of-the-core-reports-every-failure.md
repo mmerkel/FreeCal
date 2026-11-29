@@ -18,3 +18,5 @@ Spec: "Untrusted content", "Sync". ADR 0021. `CODING_STANDARDS.md`, "Failures".
 - [ ] Each new Log line holding untrusted text is built by a function a test checks
 
 ## Comments
+
+2026-11-29, from the review of 229: in `core/src/store/`, a stored value that doesn't read is a Local Store Malfunction (ADR 0021, case 1, as amended): it stops FreeCal through `malfunction` (`store/sql/mod.rs`), naming its Stored Row, rather than being returned as `CoreError::Store`, defaulted or skipped. 229 did this for an Event's stored times and rule and an Unsent Change's recurrence ID; left are the other values of the loose tables, among them the `calendar_id`, `uid` and `since` of `unsent_change` and the IDs of `journal_event_modification` (read with `?` in `unsent_changes_of` and `read_journal_event_modifications`), and the rows `readable` skips.

@@ -447,9 +447,7 @@ impl JournalTransaction<'_> {
             return self.replace(row, event).map(drop);
         }
         self.event_writable(event.calendar_id, uid)?;
-        // An Event Version FreeCal can't read the time of was stored like
-        // that; it reads as unreadable again rather than stopping the undo.
-        let instants = rule::span(&event.fields).unwrap_or_default();
+        let instants = rule::span(&event.fields)?;
         self.snapshot_writer.put_back(id, uid, event, instants)?;
         self.record_journal_event_modification(id, uid, None, Some(event))
     }

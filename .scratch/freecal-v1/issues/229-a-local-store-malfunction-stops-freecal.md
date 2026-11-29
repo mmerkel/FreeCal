@@ -65,3 +65,22 @@ Decision 1 approved. The check stays in the reader, since a use of a value can't
 Decisions 2 to 5 approved.
 
 New terms: **Stored Row** approved, as it covers rows of `unsent_change` too, not only Event rows; **Local Store Malfunction** approved, capitalised as a term everywhere.
+
+2026-11-29: Review of a854c86..d945d24.
+
+- Fixed: putting back an earlier Event Version on undo (`journal/mod.rs`, `put_back`'s caller) took instants that don't compute as zero, silently, under a comment from before 229; it now returns `span`'s error, as `recompute_instants` does.
+- Fixed: "Local Store malfunction" written lowercase in two comments (`store/sql/mod.rs`, `src-tauri/src/main.rs`).
+- Fixed: `assert_malfunction` (`core/tests/support/mod.rs`) checked only the start of the message; it now checks the whole shape, the field, a table name and two numeric IDs and nothing else, so no Event content can be in it.
+- Fixed: the writers' tests (`ical/write/tests.rs`, `sync/caldav/resource/tests.rs`) accepted any error; they now expect `InvalidRepeat`.
+- Fixed: Conformance Breach 3 (`conformance.md`) said every unreadable value fails, defaults or is skipped; it now excepts Event rows and the values that stop FreeCal.
+- Declined: the `id`, `calendar_id`, `uid` and `start_utc` of an Event row are still read with `?`, not through `malfunction`. `event_version` is `STRICT` with these `NOT NULL`, so the Local Store refuses a wrong value when written and only a FreeCal bug fails the read, and that is returned. The loose tables' values (`unsent_change`, `journal_event_modification`) belong to 226, which got a comment. Strongest con: until 226, one such value in a loose table is the error "Local Store failed" rather than a stop.
+- Declined: "the test of a rule an edit makes never reaches the changed code". A probe panic in `OccurrenceStarts::new`'s build made `a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop` fail, so it does reach it. Strongest con: none.
+- Declined: `column` (`store/sql/mod.rs`) drops rusqlite's error, so a wrong column index reads as "the field doesn't read". Its text could carry a stored value into the message, and 231/232 replace the reader. Strongest con: a bug in a column index is harder to find.
+- Declined: the three readers that repeat `(row.get(0)?, row.get(1)?)` and `StoredRow::event`. 232 makes every Event row read the full read and reshapes them. Strongest con: a fourth reader before 232 copies it again.
+- Declined: two message forms of a Local Store Malfunction (`malfunction_line`, and SQLite's damaged file in `error.rs`). One names a row and the other can't, and both start "Local Store Malfunction:". Strongest con: 230's rescue, if it recognises the panic by its message, has two forms to match.
+- Declined: `EventFields::unreadable_field` hard-codes the column names beside `EVENT_FIELDS`. 231 and 232 remove `unreadable_field`. Strongest con: two lists to keep in step until then.
+- Declined: a Journal Event Modification's or an Unsent Change's malfunction names its own row's ID, not an Event ID, as the approved Stored Row says.
+- New terms, from the review, for the user: **panic hook** (`log_panics`), the shell's handler that writes a panic to the Log and ends the process; **Event-row reader** (`event_fields`), the one function that reads an Event row's fields; **hostile-store tests**, the tests that write unreadable values into the Local Store by hand; **unreadable field** (`unreadable_field`), the first stored column whose value doesn't read; **damaged Local Store file** (`damage_local_store_file`), a file SQLite reports as `SQLITE_CORRUPT` or `SQLITE_NOTADB`; **full read** (232), an Event row read through the Event-row reader with every field.
+- No follow-up tickets.
+
+Conformance Breaches: narrows 3 (an Event's stored times and rule, and an Unsent Change's recurrence ID, stop FreeCal; Event rows aren't skipped).
