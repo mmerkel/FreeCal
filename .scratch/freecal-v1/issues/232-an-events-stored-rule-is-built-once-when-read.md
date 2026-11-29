@@ -10,7 +10,7 @@
 
 Spec: "Untrusted content". ADR 0021. `CODING_STANDARDS.md`, "Failures".
 
-**Blocked by:** 231
+**Blocked by:** 231, 234
 
 **Status:** ready-for-agent
 
