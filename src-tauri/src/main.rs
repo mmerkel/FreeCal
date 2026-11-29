@@ -977,7 +977,10 @@ fn log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 /// Writes each panic to the Log at `error`, from the core's threads and the
 /// shell's, before the default hook prints it to stderr: a desktop user never
 /// sees stderr (ADR 0021). Panics before the Log plugin starts reach stderr
-/// only.
+/// only. Then it ends the process: every panic stops FreeCal, a Local Store
+/// malfunction among them, so that nothing goes on from a state that went
+/// wrong, and a panicking thread can't leave the Local Store's connection
+/// locked (ADR 0021, case 1).
 fn log_panics() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -985,7 +988,9 @@ fn log_panics() {
             "{}",
             freecal_core::panic_line(info.payload(), info.location())
         );
+        log::logger().flush();
         default(info);
+        std::process::abort();
     }));
 }
 
@@ -1130,6 +1135,63 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Writes every record to stderr, standing in for the Log plugin in
+    /// the child process of `a_panic_ends_the_process_after_its_log_line`.
+    struct StderrLog;
+
+    impl log::Log for StderrLog {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record) {
+            eprintln!("LOG {} {}", record.level(), record.args());
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// Set in the child process, which panics rather than testing.
+    const PANIC_CHILD: &str = "FREECAL_TEST_PANIC_CHILD";
+
+    #[test]
+    fn a_panic_ends_the_process_after_its_log_line() {
+        if std::env::var_os(PANIC_CHILD).is_some() {
+            log::set_logger(&StderrLog).expect("no logger is set in the child");
+            log::set_max_level(log::LevelFilter::Info);
+            log_panics();
+            // A thread other than the main one, as the core's: its panic
+            // alone would end only that thread.
+            let joined = std::thread::spawn(|| panic!("a step that can't fail failed")).join();
+            // Never reached: the hook ended the process.
+            eprintln!("STILL RUNNING after {joined:?}");
+            std::process::exit(0);
+        }
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args([
+                "--exact",
+                "tests::a_panic_ends_the_process_after_its_log_line",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(PANIC_CHILD, "1")
+            .output()
+            .expect("the child runs");
+        let stderr = String::from_utf8_lossy(&child.stderr);
+        assert!(!child.status.success(), "{stderr}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            // `SIGABRT`, which `std::process::abort` raises.
+            assert_eq!(child.status.signal(), Some(6), "{stderr}");
+        }
+        assert!(
+            stderr.contains("LOG ERROR") && stderr.contains("a step that can't fail failed"),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("STILL RUNNING"), "{stderr}");
+    }
 
     /// What closing does with background running `on`, and whether a tray
     /// exists and Unsent Changes wait.

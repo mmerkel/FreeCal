@@ -22,17 +22,19 @@ pub enum CoreError {
     EventNotFound,
     #[error("an Event can't end before it starts")]
     EndBeforeStart,
+    /// Also a rule an edit made that FreeCal can't expand, such as one
+    /// whose end moved before its start.
     #[error(
         "a repeat rule needs an interval and a count of at least 1, and can't end before it starts"
     )]
     InvalidRepeat,
     #[error("the Event has no such Occurrence")]
     OccurrenceNotFound,
-    #[error("the Local Store has an Event time FreeCal can't read: {0:?}")]
+    /// An Event time that doesn't read. The Local Store stops FreeCal on a
+    /// stored one ([`crate::event::EventFields::unreadable_field`]), so only
+    /// a time FreeCal made can be one: a bug.
+    #[error("an Event time FreeCal can't read: {0:?}")]
     UnreadableEventTime(String),
-    /// A stored rule FreeCal can't expand, which the reader never stores.
-    #[error("the Local Store has an Event's rule FreeCal can't expand")]
-    UnreadableRule,
     /// The stored text of a Server Object, which was readable when it was
     /// mirrored (ADR 0015), can't be read as iCalendar any more.
     #[error("the Local Store has a Server Object FreeCal can't read")]
@@ -103,19 +105,15 @@ pub enum CoreError {
     RedirectedElsewhere(url::Url),
 }
 
-/// A stored time that doesn't read, met while the Local Store reads a row,
-/// such as a recurrence ID (ticket 215); it becomes
-/// [`CoreError::UnreadableEventTime`], as an unreadable start or end does.
-#[derive(Debug, thiserror::Error)]
-#[error("the Local Store has an Event time FreeCal can't read: {0:?}")]
-pub(crate) struct UnreadableStoredTime(pub String);
-
+/// SQLite reporting the Local Store's file damaged stops FreeCal, as a
+/// Local Store malfunction does (ADR 0021, case 1): nothing is sent or
+/// written from a store that went wrong.
 impl From<rusqlite::Error> for CoreError {
     fn from(error: rusqlite::Error) -> Self {
-        if let rusqlite::Error::FromSqlConversionFailure(_, _, cause) = &error
-            && let Some(UnreadableStoredTime(text)) = cause.downcast_ref()
+        if let Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) =
+            error.sqlite_error_code()
         {
-            return CoreError::UnreadableEventTime(text.clone());
+            panic!("Local Store malfunction: SQLite reports its file damaged: {error}");
         }
         CoreError::Store(error)
     }
@@ -138,7 +136,6 @@ impl CoreError {
             CoreError::InvalidRepeat => ErrorCode::InvalidRepeat,
             CoreError::OccurrenceNotFound => ErrorCode::OccurrenceNotFound,
             CoreError::UnreadableEventTime(_) => ErrorCode::UnreadableEventTime,
-            CoreError::UnreadableRule => ErrorCode::UnreadableRule,
             CoreError::UnreadableServerObject => ErrorCode::UnreadableServerObject,
             CoreError::EmptyCalendarName => ErrorCode::EmptyCalendarName,
             CoreError::InvalidColour(_) => ErrorCode::InvalidColour,
@@ -206,7 +203,6 @@ pub enum ErrorCode {
     InvalidRepeat,
     OccurrenceNotFound,
     UnreadableEventTime,
-    UnreadableRule,
     UnreadableServerObject,
     EmptyCalendarName,
     InvalidColour,
@@ -341,7 +337,6 @@ impl ErrorCode {
             ErrorCode::InvalidRepeat,
             ErrorCode::OccurrenceNotFound,
             ErrorCode::UnreadableEventTime,
-            ErrorCode::UnreadableRule,
             ErrorCode::UnreadableServerObject,
             ErrorCode::EmptyCalendarName,
             ErrorCode::InvalidColour,

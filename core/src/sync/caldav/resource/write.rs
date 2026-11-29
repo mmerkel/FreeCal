@@ -17,7 +17,6 @@ use icalendar::Property;
 use icalendar::parser::unfold;
 
 use crate::Result;
-use crate::error::CoreError;
 use crate::event::{EventFields, normal_form, rule};
 use crate::ical::read::Time;
 use crate::ical::write::vtimezone_text;
@@ -289,14 +288,12 @@ impl Group {
                 }
             },
             Group::Rule => {
-                let left_out = "A rule FreeCal can't expand is left out of a resource sent";
-                if let Some(rule) = rule_to_send(row, left_out)? {
+                if let Some(rule) = rule::written(row)? {
                     out.property(Property::new("RRULE", rule));
                 }
             }
             Group::Cancelled => {
-                let left_out = "The excluded dates of a rule FreeCal can't expand are left out of a resource sent";
-                if rule_to_send(row, left_out)?.is_some() {
+                if rule::written(row)?.is_some() {
                     let starts = rule::cancelled_starts(row);
                     let times: Vec<Time> = match row.when.to_imported()? {
                         ImportedWhen::AllDay { .. } => starts
@@ -381,20 +378,4 @@ pub(super) fn new_vevent(
 /// Writes the `VTIMEZONE` of `zone`, as the CalDAV writer does.
 pub(super) fn vtimezone(zone: Tz, from: NaiveDateTime, out: &mut Written) {
     out.text.push_str(&vtimezone_text(zone.name(), zone, from));
-}
-
-/// The `RRULE` value of `row` to send; none for a rule FreeCal can't expand,
-/// a Local Store malfunction (ADR 0021), which the Log says at `error` with
-/// the fixed line `left_out`, once for the rule and
-/// once for its excluded dates, as either may be sent without the other
-/// (the writer of ticket 187 returns it as `LeftOut::UnreadableRule`
-/// instead).
-fn rule_to_send(row: &EventFields, left_out: &'static str) -> Result<Option<String>> {
-    match rule::written(row) {
-        Err(CoreError::UnreadableRule) => {
-            log::error!("{left_out}");
-            Ok(None)
-        }
-        written => written,
-    }
 }

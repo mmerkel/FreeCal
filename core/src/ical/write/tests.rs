@@ -676,10 +676,10 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
 }
 
 #[test]
-fn a_stored_rule_freecal_cant_expand_is_left_out_with_its_excluded_dates() {
-    // The reader stores only rules FreeCal expands; one that doesn't is a
-    // bug the user can't fix, so the Event is still sent, and the sender
-    // logs what is left out.
+fn a_rule_freecal_cant_expand_is_an_unreadable_field_and_fails_the_write() {
+    // The Local Store stops FreeCal on such a stored rule as it reads it
+    // (ADR 0021, case 1), so the writer never meets one from the store; one
+    // that reached it fails the write rather than sending a guess.
     for rule in [
         "FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com",
         "FREQ=SOMETIMES",
@@ -690,34 +690,40 @@ fn a_stored_rule_freecal_cant_expand_is_left_out_with_its_excluded_dates() {
             exdates: ExcludedDates::read("2026-10-06T09:00:00").unwrap(),
             ..fields()
         };
-        let written =
-            write_resource("a", &[(&fields, &UnimplementedFields::default())], now()).unwrap();
-        assert_eq!(written.left_out, [LeftOut::UnreadableRule], "{rule:?}");
-        assert_well_formed(&written.text);
-        assert!(!written.text.contains("FREQ"), "{}", written.text);
-        assert!(!written.text.contains("EXDATE"), "{}", written.text);
+        assert_eq!(fields.unreadable_field(), Some("rrule"), "{rule:?}");
+        assert!(
+            write_resource("a", &[(&fields, &UnimplementedFields::default())], now()).is_err(),
+            "{rule:?}"
+        );
     }
 }
 
 #[test]
 fn a_rule_under_a_stored_time_that_doesnt_read_reports_the_time_not_the_rule() {
-    // Leaving the rule out is for a rule FreeCal can't expand; a time that
-    // doesn't read fails the write, as it does without a rule.
-    for when in [
-        StoredWhen {
-            start: "soon".to_owned(),
-            ..fields().when
-        },
-        StoredWhen {
-            start_zone: Some("Mars/Olympus".to_owned()),
-            ..fields().when
-        },
+    // The Local Store names the time's column, and the writer fails on the
+    // time, as it does without a rule.
+    for (when, column) in [
+        (
+            StoredWhen {
+                start: "soon".to_owned(),
+                ..fields().when
+            },
+            "start_at",
+        ),
+        (
+            StoredWhen {
+                start_zone: Some("Mars/Olympus".to_owned()),
+                ..fields().when
+            },
+            "start_zone",
+        ),
     ] {
         let fields = EventFields {
             rule: Some("FREQ=DAILY;UNTIL=20261020T070000Z".to_owned()),
             when,
             ..fields()
         };
+        assert_eq!(fields.unreadable_field(), Some(column));
         assert!(
             matches!(
                 crate::event::rule::written(&fields),

@@ -1,6 +1,6 @@
 mod support;
 
-use support::UndoApproved;
+use support::{UndoApproved, assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents, Frequency,
@@ -351,6 +351,43 @@ fn an_edit_can_change_or_remove_the_repeat_rule() {
     assert_eq!(starts(&core, "2026-10-01", "2026-11-01").len(), 1);
 }
 
+/// A rule the user's edit makes that FreeCal can't expand, here one whose
+/// end date stays before the start moved past it, is an error returned, not
+/// a Local Store malfunction: only a stored value stops FreeCal (ADR 0021,
+/// case 1).
+#[test]
+fn a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let weekly = repeat(Frequency::Weekly, 1, until("2026-10-19"));
+    let id = create(
+        &core,
+        recurring(
+            home.id,
+            "Yoga",
+            timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
+            weekly,
+        ),
+    );
+
+    let edited = core.edit_event(
+        &id,
+        recurring(
+            home.id,
+            "Yoga",
+            timed("2026-11-02T18:00:00", "2026-11-02T19:00:00"),
+            weekly,
+        ),
+    );
+
+    assert!(
+        matches!(edited, Err(CoreError::InvalidRepeat)),
+        "{edited:?}"
+    );
+    assert_eq!(starts(&core, "2026-10-01", "2026-11-01").len(), 3);
+}
+
 #[test]
 fn a_repeat_rule_without_any_occurrence_is_refused() {
     let harness = Harness::new();
@@ -452,10 +489,11 @@ fn the_excluded_dates_are_stored_sorted_and_each_once() {
     );
 }
 
-/// An excluded date that doesn't read is an error on reading the Event and
-/// listing its range, as an unreadable stored time is (ticket 219).
+/// An excluded date that doesn't read stops FreeCal on reading the Event and
+/// listing its range, as an unreadable stored time does (ticket 219; ADR
+/// 0021, case 1).
 #[test]
-fn an_unreadable_excluded_date_is_an_error_not_a_crash() {
+fn an_unreadable_excluded_date_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -473,14 +511,16 @@ fn an_unreadable_excluded_date_is_an_error_not_a_crash() {
         harness.event_row(&id)
     ));
 
-    assert!(matches!(
-        core.event(&id),
-        Err(CoreError::UnreadableEventTime(_))
-    ));
-    assert!(matches!(
-        core.occurrences(date("2026-10-05"), date("2026-10-06")),
-        Err(CoreError::UnreadableEventTime(_))
-    ));
+    drop(core);
+
+    let core = harness.open();
+    assert_malfunction(&panic_message(|| core.event(&id)), "exdates");
+    drop(core);
+    let core = harness.open();
+    assert_malfunction(
+        &panic_message(|| core.occurrences(date("2026-10-05"), date("2026-10-06"))),
+        "exdates",
+    );
 }
 
 #[test]
@@ -1095,7 +1135,7 @@ mod exceptions_alone {
 }
 
 #[test]
-fn an_unreadable_stored_rule_is_an_error_not_a_crash() {
+fn an_unreadable_stored_rule_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -1113,12 +1153,17 @@ fn an_unreadable_stored_rule_is_an_error_not_a_crash() {
         harness.event_row(&created.combined_event_key)
     ));
 
-    assert!(matches!(
-        core.event(&created.combined_event_key),
-        Err(CoreError::UnreadableRule)
-    ));
-    assert!(matches!(
-        core.occurrences(date("2026-10-05"), date("2026-10-06")),
-        Err(CoreError::UnreadableRule)
-    ));
+    drop(core);
+
+    let core = harness.open();
+    assert_malfunction(
+        &panic_message(|| core.event(&created.combined_event_key)),
+        "rrule",
+    );
+    drop(core);
+    let core = harness.open();
+    assert_malfunction(
+        &panic_message(|| core.occurrences(date("2026-10-05"), date("2026-10-06"))),
+        "rrule",
+    );
 }

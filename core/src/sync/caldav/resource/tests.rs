@@ -507,6 +507,21 @@ fn a_server_object_freecal_can_t_read_is_an_error() {
     }
 }
 
+/// A rule holding a line break: the Local Store stops FreeCal on reading
+/// it (ADR 0021, case 1); one that reached the writer fails the send rather
+/// than sending a guess without it.
+#[test]
+fn a_rule_freecal_cant_expand_fails_the_send() {
+    for server in [Some(EVOLUTION), None] {
+        let mut rows = rows_of(server.unwrap_or(EVOLUTION));
+        event(&mut rows).fields.rule =
+            Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned());
+
+        assert_eq!(event(&mut rows).fields.unreadable_field(), Some("rrule"));
+        assert!(resource_to_send(&loaded(rows), server, now()).is_err());
+    }
+}
+
 /// The hostile test Event (spec: "Untrusted content") in every field an
 /// Event Row holds, its UID too: what is sent is valid iCalendar, holds no
 /// attendee, and reads back to the text it can hold.
@@ -524,17 +539,13 @@ fn hostile_event_rows_send_valid_icalendar() {
             row.fields.location = text("location");
             row.fields.description = text("description");
         }
-        event(&mut rows).fields.rule =
-            Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned());
         event(&mut rows).fields.exdates = ExcludedDates::read("2026-10-14T10:00:00").unwrap();
 
         let sent = send(rows.clone(), server);
 
         assert_well_formed(&sent);
         assert_eq!(guests::attendees(&sent), Vec::<String>::new(), "{sent}");
-        // A rule FreeCal can't expand is left out with its excluded dates.
-        assert!(!sent.contains("FREQ=DAILY"), "{sent}");
-        assert!(!sent.contains("EXDATE"), "{sent}");
+        assert!(sent.contains("EXDATE"), "{sent}");
         let read = read_events("sent.ics", sent.as_bytes(), Tz::UTC).unwrap();
         for event in read.events.iter().chain(&read.exceptions) {
             // An update keeps the Server Object's UID line.

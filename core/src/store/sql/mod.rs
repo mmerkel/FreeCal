@@ -31,7 +31,6 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Value, 
 use rusqlite::{OptionalExtension, Row, ToSql, params, params_from_iter};
 
 use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
-use crate::error::UnreadableStoredTime;
 use crate::event::{
     EventFields, ExcludedDates, RecurrenceId, ServerObject, StoredRange, StoredWhen,
 };
@@ -88,15 +87,11 @@ fn text(row: &Row, index: usize) -> rusqlite::Result<Option<String>> {
 }
 
 /// A Recurring Event's stored excluded dates, untrusted: a text with one
-/// that doesn't read, or a value that isn't text, fails the read as an
-/// unreadable stored time does (ticket 219).
+/// that doesn't read, or a value that isn't text, doesn't read, a Local
+/// Store malfunction ([`event_fields`]).
 impl FromSql for ExcludedDates {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let text = stored_text(value);
-        match ExcludedDates::read(&text) {
-            Some(read) => Ok(read),
-            None => Err(FromSqlError::Other(Box::new(UnreadableStoredTime(text)))),
-        }
+        ExcludedDates::read(value.as_str()?).ok_or(FromSqlError::InvalidType)
     }
 }
 
@@ -107,24 +102,11 @@ impl ToSql for ExcludedDates {
     }
 }
 
-/// The text of a stored time, for reading it or naming it in the error.
-fn stored_text(value: ValueRef<'_>) -> String {
-    match value {
-        ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
-        // Not its content, which can be any size.
-        _ => "a value that isn't text".to_owned(),
-    }
-}
-
 /// A stored recurrence ID, untrusted: one that doesn't read, or isn't text,
-/// fails the read as an unreadable stored time does (ticket 215).
+/// doesn't read, a Local Store malfunction ([`event_fields`]).
 impl FromSql for RecurrenceId {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let text = stored_text(value);
-        match RecurrenceId::read(text.as_str()) {
-            Some(read) => Ok(read),
-            None => Err(FromSqlError::Other(Box::new(UnreadableStoredTime(text)))),
-        }
+        RecurrenceId::read(value.as_str()?).ok_or(FromSqlError::InvalidType)
     }
 }
 
@@ -184,48 +166,99 @@ fn has_guests(row: &Row, first: usize) -> rusqlite::Result<bool> {
     ))
 }
 
-/// Reads [`EVENT_FIELDS`] starting at column `first`.
-fn event_fields(row: &Row, first: usize) -> rusqlite::Result<EventFields> {
-    Ok(EventFields {
-        title: row.get(first)?,
-        when: stored_when(row, first + 1)?,
-        location: row.get(first + 6)?,
-        description: row.get(first + 7)?,
-        description_html: row.get(first + 8)?,
-        zone_pinned: row.get(first + 9)?,
-        rule: row.get(first + 10)?,
-        exdates: row.get(first + 11)?,
-        recurrence_id: row.get(first + 12)?,
+/// A stored row, named when one of its values doesn't read: its table, its
+/// ID there (an Event's ID; in `journal_event_modification`, the Journal
+/// Event ID) and its Calendar's ID.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StoredRow {
+    pub table: &'static str,
+    pub id: i64,
+    pub calendar_id: i64,
+}
+
+impl StoredRow {
+    fn event(id: i64, calendar_id: i64) -> Self {
+        Self {
+            table: "event",
+            id,
+            calendar_id,
+        }
+    }
+}
+
+/// Reads [`EVENT_FIELDS`] starting at column `first` of the Event `at`. A
+/// value that doesn't read, as its column's type or as FreeCal stores it
+/// ([`EventFields::unreadable_field`]), is a Local Store malfunction:
+/// FreeCal stops ([`malfunction`]).
+fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
+    let fields = EventFields {
+        title: column(row, first, 0, at),
+        when: StoredWhen {
+            all_day: column(row, first, 1, at),
+            start: column(row, first, 2, at),
+            end: column(row, first, 3, at),
+            start_zone: column(row, first, 4, at),
+            end_zone: column(row, first, 5, at),
+        },
+        location: column(row, first, 6, at),
+        description: column(row, first, 7, at),
+        description_html: column(row, first, 8, at),
+        zone_pinned: column(row, first, 9, at),
+        rule: column(row, first, 10, at),
+        exdates: column(row, first, 11, at),
+        recurrence_id: column(row, first, 12, at),
+    };
+    if let Some(field) = fields.unreadable_field() {
+        malfunction(at, field);
+    }
+    fields
+}
+
+/// The value of the `index`th of [`EVENT_FIELDS`], read from column `first
+/// + index` of the Event `at`; FreeCal stops when it doesn't read.
+fn column<T: FromSql>(row: &Row, first: usize, index: usize, at: StoredRow) -> T {
+    row.get(first + index).unwrap_or_else(|_| {
+        let name = EVENT_FIELDS.split(", ").nth(index);
+        malfunction(at, name.unwrap_or("a column past EVENT_FIELDS"))
     })
 }
 
-/// Reads `calendar_id` and [`EVENT_FIELDS`] starting at column `first`.
-fn stored_event(row: &Row, first: usize) -> rusqlite::Result<StoredEvent> {
+/// Stops FreeCal on the stored value `field` of the row `at` that doesn't
+/// read: a Local Store malfunction, a bug or a hand-made change, from which
+/// FreeCal sends and writes nothing more (ADR 0021, case 1). The shell's
+/// panic hook writes the Log line and ends the process; the open Database
+/// Transaction is rolled back.
+pub(crate) fn malfunction(at: StoredRow, field: &str) -> ! {
+    panic!("{}", malfunction_line(at, field))
+}
+
+/// The panic's message for [`malfunction`]: the IDs and the field, no Event
+/// content. The panic hook passes it through `logged()` (`panic_line`).
+fn malfunction_line(at: StoredRow, field: &str) -> String {
+    format!(
+        "Local Store malfunction: the field {} of {} {} in Calendar {} doesn't read",
+        field, at.table, at.id, at.calendar_id,
+    )
+}
+
+/// Reads `calendar_id` at column `first` and [`EVENT_FIELDS`] after it, of
+/// the Event `event_id`.
+fn stored_event(row: &Row, first: usize, event_id: i64) -> rusqlite::Result<StoredEvent> {
+    let calendar_id = row.get(first)?;
     Ok(StoredEvent {
-        calendar_id: CalendarId(row.get(first)?),
-        fields: event_fields(row, first + 1)?,
+        calendar_id: CalendarId(calendar_id),
+        fields: event_fields(row, first + 1, StoredRow::event(event_id, calendar_id)),
     })
 }
 
 /// An Event read as `id, calendar_id, uid,` then [`EVENT_FIELDS`].
 fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
+    let (id, calendar_id) = (row.get(0)?, row.get(1)?);
     Ok(UidEvent {
-        id: EventId(row.get(0)?),
-        calendar_id: CalendarId(row.get(1)?),
+        id: EventId(id),
+        calendar_id: CalendarId(calendar_id),
         uid: row.get(2)?,
-        fields: event_fields(row, 3)?,
-    })
-}
-
-/// Reads an Event's `all_day, start_at, end_at, start_zone, end_zone`
-/// starting at column `first`.
-fn stored_when(row: &Row, first: usize) -> rusqlite::Result<StoredWhen> {
-    Ok(StoredWhen {
-        all_day: row.get(first)?,
-        start: row.get(first + 1)?,
-        end: row.get(first + 2)?,
-        start_zone: row.get(first + 3)?,
-        end_zone: row.get(first + 4)?,
+        fields: event_fields(row, 3, StoredRow::event(id, calendar_id)),
     })
 }
 
@@ -447,12 +480,7 @@ impl Store {
             .query_row(
                 &format!("SELECT calendar_id, {EVENT_FIELDS} FROM event WHERE id = ?1"),
                 [id.0],
-                |row| {
-                    Ok(StoredEvent {
-                        calendar_id: CalendarId(row.get(0)?),
-                        fields: event_fields(row, 1)?,
-                    })
-                },
+                |row| stored_event(row, 0, id.0),
             )
             .optional()?
             .ok_or(CoreError::EventNotFound)
@@ -505,13 +533,14 @@ impl Store {
                     range.to_instant
                 ],
                 |row| {
+                    let (id, calendar_id) = (row.get(0)?, row.get(1)?);
                     Ok(RangeEvent {
-                        id: EventId(row.get(0)?),
-                        calendar_id: CalendarId(row.get(1)?),
+                        id: EventId(id),
+                        calendar_id: CalendarId(calendar_id),
                         uid: row.get(2)?,
                         start_utc: row.get(3)?,
                         has_guests: has_guests(row, 4)?,
-                        fields: event_fields(row, 6)?,
+                        fields: event_fields(row, 6, StoredRow::event(id, calendar_id)),
                     })
                 },
             )?
@@ -557,7 +586,7 @@ impl Store {
             .query_row(
                 &format!("SELECT uid, calendar_id, {EVENT_FIELDS} FROM event WHERE id = ?1"),
                 [id.0],
-                |row| Ok((row.get(0)?, stored_event(row, 1)?)),
+                |row| Ok((row.get(0)?, stored_event(row, 1, id.0)?)),
             )
             .optional()?)
     }
@@ -577,7 +606,10 @@ impl Store {
                      WHERE journal_event_id = ?1 AND uid = ?2"
                 ),
                 params![id.0, uid],
-                |row| Ok((EventId(row.get(0)?), stored_event(row, 1)?)),
+                |row| {
+                    let id = row.get(0)?;
+                    Ok((EventId(id), stored_event(row, 1, id)?))
+                },
             )
             .optional()?)
     }
@@ -612,7 +644,7 @@ impl Store {
     /// The Unsent Changes of the UID `uid` in a Calendar, whatever their
     /// recurrence IDs, as the Local Store keeps them, untrusted, in the
     /// order they were added. A Send Failure that isn't text counts as none;
-    /// a recurrence ID that doesn't read fails the read.
+    /// a recurrence ID that doesn't read stops FreeCal ([`malfunction`]).
     pub(crate) fn unsent_changes_of(
         &self,
         calendar_id: CalendarId,
@@ -621,12 +653,19 @@ impl Store {
         let kept = self
             .conn
             .prepare_cached(
-                "SELECT recurrence_id, since, send_failure FROM unsent_change \
+                "SELECT recurrence_id, since, send_failure, rowid FROM unsent_change \
                  WHERE calendar_id = ?1 AND uid = ?2 ORDER BY rowid",
             )?
             .query_map(params![calendar_id.0, uid], |row| {
+                let at = StoredRow {
+                    table: "unsent_change",
+                    id: row.get(3)?,
+                    calendar_id: calendar_id.0,
+                };
                 Ok(KeptUnsentChange {
-                    recurrence_id: row.get(0)?,
+                    recurrence_id: row
+                        .get(0)
+                        .unwrap_or_else(|_| malfunction(at, "recurrence_id")),
                     since: integer(row, 1)?,
                     send_failure: text(row, 2)?,
                 })
@@ -801,7 +840,16 @@ impl Store {
                     previous: if created {
                         None
                     } else {
-                        Some(stored_event(row, 11)?)
+                        let calendar_id = row.get(11)?;
+                        let at = StoredRow {
+                            table: "journal_event_modification",
+                            id: row.get(5)?,
+                            calendar_id,
+                        };
+                        Some(StoredEvent {
+                            calendar_id: CalendarId(calendar_id),
+                            fields: event_fields(row, 12, at),
+                        })
                     },
                 })
             })?
@@ -838,12 +886,21 @@ impl Store {
             })?)
     }
 
-    /// Every Event's fields, but those of Event Rows that can't be read.
+    /// Every Event's fields.
     pub(crate) fn all_event_fields(&self) -> Result<Vec<(EventId, EventFields)>> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!("SELECT id, {EVENT_FIELDS} FROM event"))?;
-        readable(stmt.query_map([], |row| Ok((EventId(row.get(0)?), event_fields(row, 1)?)))?)
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT id, calendar_id, {EVENT_FIELDS} FROM event"
+        ))?;
+        let events = stmt
+            .query_map([], |row| {
+                let (id, calendar_id) = (row.get(0)?, row.get(1)?);
+                Ok((
+                    EventId(id),
+                    event_fields(row, 2, StoredRow::event(id, calendar_id)),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(events)
     }
 }
 
@@ -929,8 +986,24 @@ fn shown_events_sql() -> String {
 mod tests {
     use rusqlite::Connection;
 
-    use super::shown_events_sql;
+    use super::{StoredRow, malfunction_line, shown_events_sql};
     use crate::store::schema::migrate;
+
+    /// The panic's message names the row and the field, and nothing of the
+    /// value that didn't read.
+    #[test]
+    fn a_malfunction_names_the_row_and_the_field() {
+        let at = StoredRow {
+            table: "event",
+            id: 12,
+            calendar_id: 3,
+        };
+
+        assert_eq!(
+            malfunction_line(at, "rrule"),
+            "Local Store malfunction: the field rrule of event 12 in Calendar 3 doesn't read"
+        );
+    }
 
     /// Ticket 178: reading a window's Occurrences reads the current Event
     /// Versions through their partial index on Calendar and start, so that

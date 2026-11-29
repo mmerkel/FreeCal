@@ -3,7 +3,7 @@
 
 mod support;
 
-use support::UndoApproved;
+use support::{UndoApproved, assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
@@ -1060,7 +1060,7 @@ fn this_event_moved_in_the_editor_leaves_the_end_date_of_the_rule() {
 }
 
 #[test]
-fn an_edit_of_an_event_whose_stored_rule_doesnt_read_fails_and_changes_nothing() {
+fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_nothing() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -1084,19 +1084,21 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_fails_and_changes_nothing()
     let core = harness.open();
     let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
 
-    let edited = core.edit_event(
-        &id,
-        EventDraft {
-            calendar_id: event.calendar_id,
-            title: "Pilates".into(),
-            when: event.when,
-            location: event.location.text,
-            description: event.description.text,
-            repeat: event.repeat,
-        },
-    );
+    let stopped = panic_message(|| {
+        core.edit_event(
+            &id,
+            EventDraft {
+                calendar_id: event.calendar_id,
+                title: "Pilates".into(),
+                when: event.when,
+                location: event.location.text,
+                description: event.description.text,
+                repeat: event.repeat,
+            },
+        )
+    });
 
-    assert!(matches!(edited, Err(CoreError::UnreadableRule)));
+    assert_malfunction(&stopped, "rrule");
     assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
 }
 
@@ -1620,11 +1622,11 @@ fn a_lone_exception_moved_into_a_calendar_with_its_uid_stays_an_event_of_its_own
     );
 }
 
-/// A stored recurrence ID is untrusted: one that doesn't read is an error
+/// A stored recurrence ID is untrusted: one that doesn't read stops FreeCal
 /// on reading the Event and listing its range, as an unreadable stored time
-/// is, not an Event of its own (ticket 215).
+/// does, not an Event of its own (ticket 215; ADR 0021, case 1).
 #[test]
-fn an_exception_with_an_unreadable_recurrence_id_is_an_error_not_a_crash() {
+fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -1645,23 +1647,24 @@ fn an_exception_with_an_unreadable_recurrence_id_is_an_error_not_a_crash() {
         harness.event_row(&moved.combined_event_key)
     ));
 
+    drop(core);
+
     for key in [&id, &moved.combined_event_key] {
-        assert!(matches!(
-            core.event(key),
-            Err(CoreError::UnreadableEventTime(_))
-        ));
+        let core = harness.open();
+        assert_malfunction(&panic_message(|| core.event(key)), "recurrence_id");
     }
-    assert!(matches!(
-        core.occurrences(date("2026-10-13"), date("2026-10-14")),
-        Err(CoreError::UnreadableEventTime(_))
-    ));
+    let core = harness.open();
+    assert_malfunction(
+        &panic_message(|| core.occurrences(date("2026-10-13"), date("2026-10-14"))),
+        "recurrence_id",
+    );
 }
 
-/// An Exception whose Recurring Event's stored time doesn't read is an error
-/// on opening it, not paired as if there were no Recurring Event (ticket
-/// 225).
+/// An Exception whose Recurring Event's stored time doesn't read stops
+/// FreeCal on opening it, not paired as if there were no Recurring Event
+/// (ticket 225; ADR 0021, case 1).
 #[test]
-fn an_exception_of_a_recurring_event_whose_time_doesnt_read_is_an_error() {
+fn an_exception_of_a_recurring_event_whose_time_doesnt_read_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -1682,17 +1685,17 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_is_an_error() {
         harness.event_row(&id)
     ));
 
-    assert!(matches!(
-        core.event(&moved.combined_event_key),
-        Err(CoreError::UnreadableEventTime(_))
-    ));
+    assert_malfunction(
+        &panic_message(|| core.event(&moved.combined_event_key)),
+        "start_at",
+    );
 }
 
 /// An Exception of a Recurring Event whose stored rule doesn't read is
-/// neither shown nor deleted as an Event of its own: which Occurrence it
-/// changes can't be told.
+/// neither shown nor deleted as an Event of its own: FreeCal stops (ADR
+/// 0021, case 1).
 #[test]
-fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_is_an_error() {
+fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -1713,22 +1716,26 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_is_an_error() {
         harness.event_row(&id)
     ));
     let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
+    drop(core);
 
-    assert!(matches!(
-        core.event(&moved.combined_event_key),
-        Err(CoreError::UnreadableRule)
-    ));
-    assert!(matches!(
-        core.delete_event(&moved.combined_event_key),
-        Err(CoreError::UnreadableRule)
-    ));
+    let core = harness.open();
+    assert_malfunction(
+        &panic_message(|| core.event(&moved.combined_event_key)),
+        "rrule",
+    );
+    drop(core);
+    let core = harness.open();
+    assert_malfunction(
+        &panic_message(|| core.delete_event(&moved.combined_event_key)),
+        "rrule",
+    );
     assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
 }
 
-/// A recurrence ID that doesn't read in a Journal Event Modification is an
-/// error on undoing it, as in an Event Row (ticket 215).
+/// A recurrence ID that doesn't read in a Journal Event Modification stops
+/// FreeCal on undoing it, as in an Event Row (ticket 215; ADR 0021, case 1).
 #[test]
-fn an_unreadable_recurrence_id_in_the_change_journal_is_an_error_not_a_crash() {
+fn an_unreadable_recurrence_id_in_the_change_journal_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -1761,9 +1768,8 @@ fn an_unreadable_recurrence_id_in_the_change_journal_is_an_error_not_a_crash() {
          WHERE recurrence_id IS NOT NULL",
     );
 
-    let undone = core.undo_approved(moved_again);
-    assert!(
-        matches!(undone, Err(CoreError::UnreadableEventTime(_))),
-        "{undone:?}"
+    assert_malfunction(
+        &panic_message(|| core.undo_approved(moved_again)),
+        "recurrence_id",
     );
 }

@@ -790,6 +790,7 @@ fn rid(occurrence: &Occurrence) -> &str {
 /// second client reads the same Events back.
 mod recurrence {
     use super::*;
+    use support::{assert_malfunction, panic_message};
 
     #[test]
     fn a_new_exception_joins_its_recurring_events_resource() {
@@ -940,11 +941,11 @@ mod recurrence {
         )
     }
 
-    /// An Exception whose stored recurrence ID doesn't read fails sending
-    /// its Calendar as a Sync Error, and its Unsent Change stays (ticket
-    /// 215).
+    /// An Exception whose stored recurrence ID doesn't read stops FreeCal
+    /// on sending its Calendar, and its Unsent Change stays (ticket 215;
+    /// ADR 0021, case 1).
     #[test]
-    fn an_exception_with_an_unreadable_recurrence_id_is_a_sync_error() {
+    fn an_exception_with_an_unreadable_recurrence_id_stops_freecal_on_sending() {
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
         on_server.rename("2026-10-19", Scope::This, "Yoga late");
         on_server.harness.arrange_local_store(
@@ -952,59 +953,42 @@ mod recurrence {
              WHERE recurrence_id IS NOT NULL",
         );
 
-        let synced = on_server
-            .core
-            .sync_account(on_server.account, StartedBy::FreeCal);
+        let stopped = panic_message(|| {
+            on_server
+                .core
+                .sync_account(on_server.account, StartedBy::FreeCal)
+        });
 
-        assert_eq!(synced.unwrap_err().code(), ErrorCode::UnreadableEventTime);
+        assert_malfunction(&stopped, "recurrence_id");
         assert_eq!(
-            on_server.status(on_server.work),
-            SyncStatus::SyncError {
-                error: ErrorCode::UnreadableEventTime
-            }
+            on_server
+                .harness
+                .read_local_store::<i64>("SELECT count(*) FROM unsent_change"),
+            [1]
         );
-        assert_eq!(on_server.unsent(on_server.work), 1);
         assert!(!on_server.on_server("yoga").contains("Yoga late"));
     }
 
-    /// A kept Unsent Change whose recurrence ID doesn't read is an error on
-    /// reading its Event and listing a range that shows its UID, and only
-    /// those. The Sender doesn't read it: sending its UID succeeds and
-    /// deletes it (ticket 215).
+    /// A kept Unsent Change whose recurrence ID doesn't read stops FreeCal
+    /// on reading its Event (ADR 0021, case 1). The Sender doesn't read it:
+    /// sending its UID succeeds and deletes it (ticket 215).
     #[test]
-    fn an_unsent_change_with_an_unreadable_recurrence_id_is_an_error_not_a_crash() {
+    fn an_unsent_change_with_an_unreadable_recurrence_id_stops_freecal_but_sends() {
+        let unreadable = "UPDATE unsent_change SET recurrence_id = 'not a time'";
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
         let late = on_server
             .rename("2026-10-19", Scope::This, "Yoga late")
             .value;
-        on_server
-            .harness
-            .arrange_local_store("UPDATE unsent_change SET recurrence_id = 'not a time'");
+        on_server.harness.arrange_local_store(unreadable);
 
-        assert_eq!(
-            on_server
-                .core
-                .event(&late.combined_event_key)
-                .unwrap_err()
-                .code(),
-            ErrorCode::UnreadableEventTime
+        assert_malfunction(
+            &panic_message(|| on_server.core.event(&late.combined_event_key)),
+            "recurrence_id",
         );
-        assert_eq!(
-            on_server
-                .core
-                .occurrences(date("2026-10-19"), date("2026-10-20"))
-                .unwrap_err()
-                .code(),
-            ErrorCode::UnreadableEventTime
-        );
-        // A week without the UID lists.
-        assert!(
-            on_server
-                .core
-                .occurrences(date("2026-09-21"), date("2026-09-28"))
-                .unwrap()
-                .is_empty()
-        );
+
+        let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
+        on_server.rename("2026-10-19", Scope::This, "Yoga late");
+        on_server.harness.arrange_local_store(unreadable);
 
         on_server
             .core

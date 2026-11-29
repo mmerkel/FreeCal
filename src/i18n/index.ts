@@ -38,7 +38,6 @@ const errorMessages: Record<ErrorCode['code'], MessageKey> = {
   invalidRepeat: 'error.invalidRepeat',
   occurrenceNotFound: 'error.occurrenceNotFound',
   unreadableEventTime: 'error.unreadableEventTime',
-  unreadableRule: 'error.unreadableRule',
   unreadableServerObject: 'error.unreadableServerObject',
   emptyCalendarName: 'error.emptyCalendarName',
   invalidColour: 'error.invalidColour',

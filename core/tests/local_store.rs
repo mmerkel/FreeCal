@@ -1,7 +1,7 @@
 mod support;
 
 use freecal_core::CoreError;
-use support::Harness;
+use support::{Harness, panic_message};
 
 #[test]
 fn a_local_store_from_a_newer_freecal_is_refused() {
@@ -53,4 +53,20 @@ fn a_local_store_open_in_another_running_freecal_is_refused() {
     assert!(matches!(result, Err(CoreError::LocalStoreInUse)));
     drop(running);
     assert!(harness.try_open().is_ok());
+}
+
+/// SQLite reporting the Local Store's file damaged stops FreeCal, as a
+/// Local Store malfunction does (ADR 0021, case 1).
+#[test]
+fn a_damaged_local_store_file_stops_freecal() {
+    let harness = Harness::new();
+    drop(harness.open());
+    harness.damage_local_store_file();
+
+    let stopped = panic_message(|| harness.try_open().map(|_| ()));
+
+    assert!(
+        stopped.starts_with("Local Store malfunction: SQLite reports its file damaged"),
+        "{stopped}"
+    );
 }

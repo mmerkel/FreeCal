@@ -139,7 +139,7 @@ pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, when: &StoredWhen) -
     let kept = match kept.map(Rule::read).transpose()? {
         Some(rule) if rule.rrule.get_freq() == frequency => Some(
             RRule::<Unvalidated>::from_str(&rule.without(&["INTERVAL", "COUNT"]))
-                .map_err(|_| CoreError::UnreadableRule)?,
+                .map_err(|_| CoreError::InvalidRepeat)?,
         ),
         _ => None,
     };
@@ -173,10 +173,12 @@ pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, when: &StoredWhen) -
 pub(crate) fn imported(text: &str, when: &StoredWhen) -> Option<String> {
     let rule = Rule::parse(text)?;
     let mut stored = rule.without(&[]);
+    // No failure: each `None` is the answer "FreeCal can't expand it", and
+    // the reader keeps the rule in the Unimplemented Fields.
     if let Some(until) = rule.until_wall(when).ok()? {
         stored.push_str(&format!(";UNTIL={}", until_value(until, when).ok()?));
     }
-    OccurrenceStarts::new(Rule::parse(&stored)?, when).ok()??;
+    OccurrenceStarts::new(Rule::parse(&stored)?, when).ok()?;
     Some(stored)
 }
 
@@ -199,9 +201,10 @@ fn end_of_day(date: NaiveDate) -> NaiveDateTime {
 }
 
 /// A Recurring Event's rule as an `RRULE` value to write: its parts as
-/// stored, `UNTIL` included; none when it has none. A stored rule is
-/// untrusted, so one holding characters a rule can't hold is one FreeCal
-/// can't expand too, [`CoreError::UnreadableRule`].
+/// stored, `UNTIL` included; none when it has none. A rule FreeCal can't
+/// expand, or one holding characters a rule can't hold, is
+/// [`CoreError::InvalidRepeat`]; the Local Store asks this of every rule it
+/// reads ([`EventFields::unreadable_field`]), so a stored one never is.
 pub(crate) fn written(fields: &EventFields) -> Result<Option<String>> {
     let Some(rule) = stored(fields)? else {
         return Ok(None);
@@ -215,7 +218,7 @@ pub(crate) fn written(fields: &EventFields) -> Result<Option<String>> {
         .join(";");
     let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '=' | ';' | ',' | '+' | '-');
     if !text.chars().all(allowed) {
-        return Err(CoreError::UnreadableRule);
+        return Err(CoreError::InvalidRepeat);
     }
     Ok(Some(text))
 }
@@ -349,7 +352,7 @@ pub(super) fn rule_moved(
         let value = match key.as_str() {
             "BYDAY" => value
                 .split(',')
-                .map(|day| weekday_moved(day, days).ok_or(CoreError::UnreadableRule))
+                .map(|day| weekday_moved(day, days).ok_or(CoreError::InvalidRepeat))
                 .collect::<Result<Vec<_>>>()?
                 .join(","),
             "BYMONTHDAY" => {
@@ -398,10 +401,7 @@ fn weekday_moved(value: &str, days: i64) -> Option<String> {
 /// A `BYMONTHDAY` value `days` later; none when it leaves 1 to 31. Days
 /// counted from the end of the month stay.
 fn month_day_moved(value: &str, days: i64) -> Result<Option<String>> {
-    let day: i64 = value
-        .trim()
-        .parse()
-        .map_err(|_| CoreError::UnreadableRule)?;
+    let day: i64 = value.trim().parse().map_err(|_| CoreError::InvalidRepeat)?;
     if day < 0 {
         return Ok(Some(day.to_string()));
     }
@@ -521,7 +521,7 @@ pub(super) fn rule_from(fields: &EventFields, id: &str) -> Result<Option<String>
         return Ok(Some(text.to_owned()));
     };
     let without_count = rule.without(&["COUNT"]);
-    let before = OccurrenceStarts::expand(rule, &fields.when)?
+    let before = OccurrenceStarts::new(rule, &fields.when)?
         .into_iter()
         .take(MAX_COUNTED)
         .take_while(|earlier| *earlier < start)
@@ -539,7 +539,7 @@ pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<String
         return Ok(None);
     };
     let without_count = rule.without(&["COUNT"]);
-    let Some(last) = OccurrenceStarts::expand(rule, &fields.when)?
+    let Some(last) = OccurrenceStarts::new(rule, &fields.when)?
         .into_iter()
         .take(MAX_COUNTED)
         .take_while(|earlier| *earlier < start)
@@ -651,24 +651,18 @@ struct OccurrenceStarts {
 }
 
 impl OccurrenceStarts {
-    /// None for an Event without a rule; [`CoreError::UnreadableRule`] for
-    /// one FreeCal can't expand, which the reader never stores.
+    /// None for an Event without a rule.
     fn of(fields: &EventFields) -> Result<Option<Self>> {
         let Some(rule) = stored(fields)? else {
             return Ok(None);
         };
-        Self::expand(rule, &fields.when).map(Some)
+        Self::new(rule, &fields.when).map(Some)
     }
 
-    /// The starts of a stored `rule` at `when`: [`CoreError::UnreadableRule`]
-    /// for one FreeCal can't expand, which the reader never stores.
-    fn expand(rule: Rule, when: &StoredWhen) -> Result<Self> {
-        Self::new(rule, when)?.ok_or(CoreError::UnreadableRule)
-    }
-
-    /// None for a rule FreeCal can't expand at `when`: the reader's attempt
-    /// (see [`imported`]); a time of `when` that doesn't read is its error.
-    fn new(rule: Rule, when: &StoredWhen) -> Result<Option<Self>> {
+    /// The starts of `rule` at `when`: [`CoreError::InvalidRepeat`] for a
+    /// rule FreeCal can't expand, which the Local Store never holds (see
+    /// [`written`]) but a rule made by an edit can be.
+    fn new(rule: Rule, when: &StoredWhen) -> Result<Self> {
         let ends = rule.rrule.get_count().is_some() || rule.until.is_some();
         let start = first_start(when)?;
         let until = rule.until_wall(when)?;
@@ -676,13 +670,13 @@ impl OccurrenceStarts {
         if let Some(until) = until {
             rrule = rrule.until(dressed(until));
         }
-        let Ok(set) = rrule.build(dressed(start)) else {
-            return Ok(None);
-        };
-        Ok(Some(Self {
+        let set = rrule
+            .build(dressed(start))
+            .map_err(|_| CoreError::InvalidRepeat)?;
+        Ok(Self {
             set: set.limit(),
             ends,
-        }))
+        })
     }
 }
 
@@ -738,9 +732,10 @@ impl Rule {
         Some(Self { rrule, ..rule })
     }
 
-    /// A stored rule, which the reader stored only as one FreeCal expands.
+    /// An Event's rule: [`CoreError::InvalidRepeat`] for one that doesn't
+    /// parse, which the Local Store never holds (see [`written`]).
     fn read(text: &str) -> Result<Self> {
-        Self::parse(text).ok_or(CoreError::UnreadableRule)
+        Self::parse(text).ok_or(CoreError::InvalidRepeat)
     }
 
     /// The rule's text without `UNTIL` and the parts `left_out`.

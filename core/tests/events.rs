@@ -4,7 +4,9 @@ use freecal_core::{
     Calendar, CalendarId, Colour, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents,
     ImportFile, Piece, Signal, link_allowed,
 };
-use support::{Harness, all_day, date, draft, event, ics, timed};
+use support::{
+    Harness, all_day, assert_malfunction, date, draft, event, ics, panic_message, timed,
+};
 
 fn calendar(core: &Core, name: &str) -> Calendar {
     let local = core.list_accounts().unwrap()[0].id;
@@ -721,7 +723,7 @@ fn links_in_the_location_become_link_pieces() {
 }
 
 #[test]
-fn an_unreadable_stored_time_is_an_error_not_a_crash() {
+fn an_unreadable_stored_time_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -738,21 +740,26 @@ fn an_unreadable_stored_time_is_an_error_not_a_crash() {
         harness.event_row(&created.combined_event_key)
     ));
 
-    assert!(matches!(
-        core.event(&created.combined_event_key),
-        Err(CoreError::UnreadableEventTime(_))
-    ));
-    assert!(matches!(
-        core.occurrences(date("2026-10-05"), date("2026-10-06")),
-        Err(CoreError::UnreadableEventTime(_))
-    ));
+    drop(core);
+
+    let core = harness.open();
+    assert_malfunction(
+        &panic_message(|| core.event(&created.combined_event_key)),
+        "end_at",
+    );
+    drop(core);
+    let core = harness.open();
+    assert_malfunction(
+        &panic_message(|| core.occurrences(date("2026-10-05"), date("2026-10-06"))),
+        "end_at",
+    );
 }
 
-/// Moving an Event whose stored time doesn't read fails and changes
+/// Moving an Event whose stored time doesn't read stops FreeCal and changes
 /// nothing, rather than giving it a new time in the Display Time Zone and
-/// losing its Event Time Zones (ticket 225).
+/// losing its Event Time Zones (ticket 225; ADR 0021, case 1).
 #[test]
-fn moving_an_event_whose_stored_time_doesnt_read_fails() {
+fn moving_an_event_whose_stored_time_doesnt_read_stops_freecal() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -770,15 +777,14 @@ fn moving_an_event_whose_stored_time_doesnt_read_fails() {
     ));
     let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
 
-    let moved = core.reschedule_event(
-        &created.combined_event_key,
-        timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
-    );
+    let stopped = panic_message(|| {
+        core.reschedule_event(
+            &created.combined_event_key,
+            timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
+        )
+    });
 
-    assert!(
-        matches!(moved, Err(CoreError::UnreadableEventTime(_))),
-        "{moved:?}"
-    );
+    assert_malfunction(&stopped, "end_at");
     assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
 }
 

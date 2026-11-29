@@ -1051,9 +1051,6 @@ export const samples = {
       "code": "unreadableEventTime"
     },
     {
-      "code": "unreadableRule"
-    },
-    {
       "code": "unreadableServerObject"
     },
     {

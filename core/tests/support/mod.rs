@@ -45,6 +45,16 @@ impl Harness {
         self.try_open().expect("open core")
     }
 
+    /// Writes over the Local Store's file with bytes that aren't SQLite's,
+    /// as a damaged disk might.
+    pub fn damage_local_store_file(&self) {
+        std::fs::write(
+            self.data_dir.path().join("freecal.sqlite3"),
+            [0x5a_u8; 4096],
+        )
+        .expect("write over the Local Store's file");
+    }
+
     /// Like [`Harness::open`], for tests where launching is expected to fail.
     pub fn try_open(&self) -> Result<Core, CoreError> {
         Core::open(
@@ -613,4 +623,29 @@ impl UndoApproved for Core {
             UndoOutcome::Undone { .. } => Ok(undone),
         }
     }
+}
+
+/// The message of the panic `run` ends in, as a Local Store malfunction
+/// stops FreeCal (ADR 0021, case 1); fails when `run` returns.
+pub fn panic_message<T: std::fmt::Debug>(run: impl FnOnce() -> T) -> String {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+        Ok(returned) => panic!("expected a panic, got {returned:?}"),
+        Err(payload) => payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                payload
+                    .downcast_ref::<&str>()
+                    .map(|text| (*text).to_owned())
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// Checks that `message` is a Local Store malfunction's, naming the stored
+/// `field` of a row: its IDs, no Event content.
+pub fn assert_malfunction(message: &str, field: &str) {
+    let prefix = format!("Local Store malfunction: the field {field} of ");
+    assert!(message.starts_with(&prefix), "{message}");
+    assert!(message.contains(" in Calendar "), "{message}");
 }

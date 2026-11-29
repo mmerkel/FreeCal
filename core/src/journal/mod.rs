@@ -56,16 +56,13 @@ const TIME_ZONE_RULES: &str = chrono_tz::IANA_TZDB_VERSION;
 /// Recomputes every Event's derived UTC instants when the Local Store's were
 /// computed with other time zone rules than this build's, while it opens, in
 /// its Database Transaction `database_transaction`. The Journal doesn't
-/// record them, so this writes outside any Journal Transaction. An Event Row
-/// whose time can't be read keeps what it had.
+/// record them, so this writes outside any Journal Transaction.
 pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> Result<()> {
     if database_transaction.time_zone_rules()? == TIME_ZONE_RULES {
         return Ok(());
     }
     for (id, fields) in database_transaction.all_event_fields()? {
-        if let Ok(instants) = rule::span(&fields) {
-            history::write_instants(database_transaction, id, instants)?;
-        }
+        history::write_instants(database_transaction, id, rule::span(&fields)?)?;
     }
     database_transaction.set_time_zone_rules(TIME_ZONE_RULES)
 }

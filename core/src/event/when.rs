@@ -269,6 +269,43 @@ impl EventFields {
     pub fn description(&self) -> StructuredText {
         StructuredText::from_description(&self.description, self.description_html)
     }
+
+    /// The first of these fields FreeCal can't read, by its column in the
+    /// Local Store; none when all read. The Local Store asks it of every
+    /// Event it reads and stops FreeCal on one (ADR 0021, case 1), so the
+    /// code working with stored fields meets none that doesn't read. The
+    /// excluded dates and the recurrence ID are read as the row is.
+    pub(crate) fn unreadable_field(&self) -> Option<&'static str> {
+        let when = &self.when;
+        let times = [(&when.start, "start_at"), (&when.end, "end_at")];
+        if when.all_day {
+            if let Some((_, column)) = times
+                .into_iter()
+                .find(|(text, _)| text.parse::<NaiveDate>().is_err())
+            {
+                return Some(column);
+            }
+        } else {
+            if let Some((_, column)) = times
+                .into_iter()
+                .find(|(text, _)| NaiveDateTime::parse_from_str(text, WALL_TIME).is_err())
+            {
+                return Some(column);
+            }
+            let zones = [
+                (&when.start_zone, "start_zone"),
+                (&when.end_zone, "end_zone"),
+            ];
+            if let Some((_, column)) = zones.into_iter().find(|(zone, _)| {
+                zone.as_deref()
+                    .and_then(|name| name.parse::<Tz>().ok())
+                    .is_none()
+            }) {
+                return Some(column);
+            }
+        }
+        super::rule::written(self).is_err().then_some("rrule")
+    }
 }
 
 /// A Server Object (ADR 0015): what a server stores as one piece and
