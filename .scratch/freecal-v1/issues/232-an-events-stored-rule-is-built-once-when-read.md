@@ -4,6 +4,7 @@
 
 - The reader builds the rule with its excluded dates once and hands it on built, beside the text the writers send unchanged; a rule that doesn't build stops FreeCal as today (`malfunction`).
 - `unreadable_field` goes, the parse in the reader being the whole check.
+- Every read of an Event Row takes the full read, including finding an Exception by its recurrence ID among the rows of its UID (`Opened::load`, `core/src/event/mod.rs`): no partial reader of some fields is added, so one place says what reads (discussion of 2026-11-29). Building a rule doesn't expand it; expanding stays with the uses that need Occurrences.
 - The uses take the built rule and no longer fail on a stored one. A rule an edit makes that doesn't build stays `InvalidRepeat`, returned (229's test `a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop`).
 - The writers' tests (`ical/write/tests.rs`, `sync/caldav/resource/tests.rs`) that build a rule FreeCal can't expand in memory now build it through the reader's type, or go where the type makes them impossible; the ticket comment says which.
 
