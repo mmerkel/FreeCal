@@ -324,6 +324,40 @@ fn the_rfc_violations_noticed_come_back_with_the_result() {
 }
 
 #[test]
+fn a_value_read_past_is_a_violation() {
+    let violations = |text: String| read(&text).violations;
+    let empty_uid = read(&vevent("").replace("UID:a", "UID:"));
+    assert_eq!(empty_uid.violations, [RfcViolation::Missing("UID")]);
+    assert!(!empty_uid.events[0].uid.is_empty(), "a new UID");
+    assert_eq!(
+        violations(vevent("SEQUENCE:three\r\n")),
+        [RfcViolation::Unreadable("SEQUENCE")]
+    );
+    assert_eq!(
+        violations(vevent("DURATION:an hour\r\n")),
+        [RfcViolation::Unreadable("DURATION")]
+    );
+    assert_eq!(
+        violations(vevent("DTEND;VALUE=DATE:20261006\r\n")),
+        [RfcViolation::EndOfAnotherKind]
+    );
+    assert_eq!(
+        violations(vevent("").replace(
+            "DTSTART:20261005T070000Z",
+            "DTSTART;VALUE=DATE:20261005\r\nDTEND:20261006T090000Z"
+        )),
+        [RfcViolation::EndOfAnotherKind]
+    );
+    assert_eq!(
+        violations(vevent("").replace(
+            "BEGIN:VEVENT",
+            "BEGIN:VTIMEZONE\r\nX-LIC-LOCATION:Europe/Berlin\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT"
+        )),
+        [RfcViolation::ZoneWithoutTzid]
+    );
+}
+
+#[test]
 fn names_that_arent_and_control_characters_are_left_out_and_reported() {
     let read = read(&vevent(
         "SUMMARY:Ti\u{7}tle\r\nX-A_B:v\r\nX-C;X_Q=1;X-R=2:w\r\nX-D:a\u{1}b\r\n\

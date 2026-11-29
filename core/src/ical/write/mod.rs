@@ -205,8 +205,12 @@ fn kept_vtimezones(
                 .properties
                 .iter()
                 .find(|property| property.name.eq_ignore_ascii_case("TZID"))
-                .map(|property| unquoted(&property.value).to_owned())
-                .unwrap_or_default();
+                .map(|property| unquoted(&property.value).to_owned());
+            // RFC 5545 requires the `TZID`; the reader keeps none without.
+            let Some(tzid) = tzid else {
+                out.leave_out(LeftOut::Misplaced);
+                continue;
+            };
             if fresh.iter().any(|(written, ..)| *written == tzid) {
                 out.leave_out(LeftOut::SetByWriter);
             } else if !used.contains(&tzid) {

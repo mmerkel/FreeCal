@@ -79,6 +79,14 @@ pub(crate) enum RfcViolation {
     Missing(&'static str),
     /// Both `DTEND` and `DURATION`.
     EndAndDuration,
+    /// A property whose value doesn't read, read past: a `SEQUENCE` taken as
+    /// 0, a `DURATION` left out.
+    Unreadable(&'static str),
+    /// A `DTSTART` and a `DTEND` one a date, the other a time: the end is
+    /// taken of the start's kind.
+    EndOfAnotherKind,
+    /// A `VTIMEZONE` without a `TZID`, which nothing can name; left out.
+    ZoneWithoutTzid,
     /// An end before its start, or for an all-day Event not after it.
     EndBeforeStart,
     /// A control character other than a tab, which the reader leaves out.
@@ -94,6 +102,14 @@ impl fmt::Display for RfcViolation {
             RfcViolation::Repeated(name) => write!(f, "a VEVENT has {name} more than once"),
             RfcViolation::Missing(name) => write!(f, "a VEVENT has no {name}"),
             RfcViolation::EndAndDuration => write!(f, "a VEVENT has both DTEND and DURATION"),
+            RfcViolation::Unreadable(name) => write!(f, "a VEVENT's {name} doesn't read"),
+            RfcViolation::EndOfAnotherKind => {
+                write!(
+                    f,
+                    "a VEVENT's DTEND is a date and its DTSTART a time, or the other way"
+                )
+            }
+            RfcViolation::ZoneWithoutTzid => write!(f, "a VTIMEZONE has no TZID, left out"),
             RfcViolation::EndBeforeStart => write!(f, "a VEVENT ends before it starts"),
             RfcViolation::ControlCharacter => {
                 write!(f, "the text holds control characters, left out")
@@ -238,6 +254,11 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
     if !roots.iter().all(all_named) {
         read.violations.push(RfcViolation::NotAName);
     }
+    let vtimezones = roots.iter().flat_map(|root| &root.components);
+    let mut vtimezones = vtimezones.filter(|component| is(&component.name, "VTIMEZONE"));
+    if vtimezones.any(|zone| first_named(zone, "TZID").is_none()) {
+        read.violations.push(RfcViolation::ZoneWithoutTzid);
+    }
     let mut calendar_level = Vec::new();
     for root in roots {
         let zones = Zones::of(root);
@@ -304,6 +325,7 @@ fn unknown_zones(roots: &[Parsed<'_>]) -> BTreeMap<String, Component> {
     for root in roots {
         let vtimezones = root.components.iter();
         for zone in vtimezones.filter(|component| is(&component.name, "VTIMEZONE")) {
+            // One without a `TZID` is an RFC violation (`read_roots`).
             let Some(tzid) = first_named(zone, "TZID") else {
                 continue;
             };
@@ -362,6 +384,17 @@ fn read_vevent(
     if properties.has("DURATION") && end.is_some() {
         properties.violations.push(RfcViolation::EndAndDuration);
     }
+    if properties.has("DURATION") && end.is_none() && duration.is_none() {
+        properties
+            .violations
+            .push(RfcViolation::Unreadable("DURATION"));
+    }
+    if end
+        .as_ref()
+        .is_some_and(|end| is_date(end) != is_date(&start))
+    {
+        properties.violations.push(RfcViolation::EndOfAnotherKind);
+    }
     let read_when = zones.when(start, end, duration, display);
     if read_when.end_before_start {
         properties.violations.push(RfcViolation::EndBeforeStart);
@@ -395,6 +428,7 @@ fn read_vevent(
         None => Vec::new(),
     };
     let uid = properties.read("UID", |uid| Some(unescaped(uid.value())));
+    let uid = uid.filter(|uid| !uid.is_empty());
     if uid.is_none() {
         properties.violations.push(RfcViolation::Missing("UID"));
     }
@@ -410,13 +444,20 @@ fn read_vevent(
         properties.violations.push(RfcViolation::Missing("DTSTAMP"));
     }
     properties.drop_dropped();
-    let sequence = properties
-        .value("SEQUENCE")
-        .and_then(|sequence| sequence.trim().parse().ok())
-        .unwrap_or(0);
+    // The `SEQUENCE` stays in the tree, read or not.
+    let sequence = match properties.value("SEQUENCE").map(|text| text.trim().parse()) {
+        None => 0,
+        Some(Ok(sequence)) => sequence,
+        Some(Err(_)) => {
+            properties
+                .violations
+                .push(RfcViolation::Unreadable("SEQUENCE"));
+            0
+        }
+    };
     violations.append(&mut properties.violations);
     Some(ImportedEvent {
-        uid: uid.filter(|uid| !uid.is_empty()).unwrap_or_else(new_uid),
+        uid: uid.unwrap_or_else(new_uid),
         title,
         when,
         location,
@@ -850,6 +891,11 @@ pub(crate) fn iana_zone(name: &str) -> Option<Tz> {
     }
     name.match_indices('/')
         .find_map(|(index, _)| name[index + 1..].parse().ok())
+}
+
+/// Whether `time` is a date, not a time of day.
+fn is_date(time: &DatePerhapsTime) -> bool {
+    matches!(time, DatePerhapsTime::Date(_))
 }
 
 /// A parameter value without the quotes RFC 5545 allows around it.

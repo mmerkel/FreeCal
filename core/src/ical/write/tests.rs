@@ -808,6 +808,30 @@ fn an_entry_of_the_tree_is_reported_where_the_reader_reads_it_as_managed() {
 }
 
 #[test]
+fn a_kept_vtimezone_without_a_tzid_is_left_out_though_a_tzid_of_none_is_used() {
+    let tree = UnimplementedFields::new(vec![
+        whole(
+            "ical:X-AT",
+            vec![parameter("TZID", &[""])],
+            "20261013T090000",
+        ),
+        entry(
+            "ical:VTIMEZONE",
+            EntryValue::Component(Component {
+                name: "VTIMEZONE".to_owned(),
+                properties: vec![property("X-LIC-LOCATION", Vec::new(), "Nowhere")],
+                components: Vec::new(),
+            }),
+        ),
+    ]);
+
+    let written = write_resource("a", &[(&fields(), &tree)], now()).unwrap();
+
+    assert_eq!(written.left_out, [LeftOut::Misplaced]);
+    assert!(!written.text.contains("Nowhere"), "{}", written.text);
+}
+
+#[test]
 fn a_calendar_level_unlike_the_first_events_is_reported() {
     let level = |name: &str| {
         UnimplementedFields::new(vec![entry(
