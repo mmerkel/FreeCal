@@ -57,3 +57,7 @@ New terms, for review: **Stored Row** (`StoredRow`, `store/sql/mod.rs`), a row o
 Layout plan: a line for 229 added (`redesign-layout.md`). Ticket 187's comment notes that `LeftOut::UnreadableRule` is gone.
 
 Conformance Breaches: none.
+
+2026-11-29, discussion of the decisions:
+
+Decision 1 approved. The check stays in the reader, since a use of a value can't tell a stored value from one an edit makes, and a Combined Event Key holds stored values itself. The double parse it costs, and the two places that say what reads, go in 231 (times) and 232 (rule), which parse the stored values once, when read.
