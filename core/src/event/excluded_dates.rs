@@ -13,7 +13,8 @@ use super::rule::start_of_id;
 /// A Recurring Event's excluded dates: the recurrence IDs of its cancelled
 /// Occurrences in the Normal Form, each once. Every one names an original
 /// start ([`start_of_id`]): a stored text with one that doesn't fails the
-/// read ([`Self::read`]), and one that doesn't is never added.
+/// read ([`Self::read`]), and one that doesn't is never added, but written
+/// to the Log.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ExcludedDates(BTreeSet<String>);
 
@@ -63,13 +64,48 @@ impl ExcludedDates {
 }
 
 /// The text of `id` when it names an original start, as every excluded
-/// date does.
+/// date does; otherwise none, and the Log says it was left out.
 fn readable(id: &NormalForm) -> Option<String> {
-    start_of_id(id.as_str()).map(|_| id.as_str().to_owned())
+    if start_of_id(id.as_str()).is_none() {
+        log::warn!("{}", left_out_line(id));
+        return None;
+    }
+    Some(id.as_str().to_owned())
+}
+
+/// The Log line for a recurrence ID left out of a Recurring Event's
+/// excluded dates.
+fn left_out_line(id: &NormalForm) -> String {
+    format!(
+        "Left the recurrence ID {:?} out of the excluded dates: it names no start",
+        id.as_str()
+    )
 }
 
 impl FromIterator<NormalForm> for ExcludedDates {
     fn from_iter<T: IntoIterator<Item = NormalForm>>(ids: T) -> Self {
         Self(ids.into_iter().flat_map(|id| readable(&id)).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono_tz::Tz;
+
+    use super::*;
+    use crate::ical::read::Time;
+
+    #[test]
+    fn a_recurrence_id_that_names_no_start_is_left_out_and_logged() {
+        let dates = ExcludedDates::read("2026-10-12T09:00:00").unwrap();
+        let wall = "2026-10-19T09:00:00".parse().unwrap();
+        let zoned = NormalForm::of(Time::Wall(wall, Some(Tz::Europe__Berlin)));
+
+        assert_eq!(dates.with(&zoned), dates);
+        assert_eq!(
+            left_out_line(&zoned),
+            "Left the recurrence ID \"2026-10-19T09:00:00[Europe/Berlin]\" out of the \
+             excluded dates: it names no start"
+        );
     }
 }
