@@ -71,3 +71,5 @@ Conformance Breaches: none.
 - New terms, for review: **Panic line** (`panic_line`, `core/src/logged.rs`), the Log line of a panic: where it happened and its message through `logged()`; **Discard** (this ticket), code that drops a failure, as `.ok()` or `unwrap_or`; **Activation token** (`activation_token`, `handoff.rs`), the desktop's token that lets a second launch bring the window to the front on Wayland; **Second launch** (Log text in `main.rs`, `handoff.rs`), starting FreeCal while it runs, handed to the running one.
 
 Conformance Breaches: none.
+
+2026-11-29: The user approved the four decisions for review.
