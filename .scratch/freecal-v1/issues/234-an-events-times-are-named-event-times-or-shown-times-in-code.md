@@ -42,3 +42,13 @@ Switched-off tests: none turned off or on.
 Conformance Breaches: none (names only; the Local Store, the interface's behaviour and what is written are unchanged).
 
 2026-11-29: the user approved the three decisions above.
+
+2026-11-29: Review of 90dae63..290c648.
+- Fixed: the doc comment on the Event Times read from a `VEVENT` (`ReadTimes`, `ical/read/mod.rs`) still said "When" and linked the gone `Zones::when`; it names Event Times and links `Zones::times`.
+- Fixed: the comment on the test helper making an Occurrence (`occurrence`, `src/test/answers.ts`) named `fields.when`; it names `fields.shownTimes`.
+- Fixed: two names the rule now rules out though the ticket's diff didn't touch them: the pair of `DTSTART`/`DTEND` lines in `core/tests/import.rs` is `time_lines`, not `times`; the EXDATE times in the CalDAV resource writer (`sync/caldav/resource/write.rs`) are `excluded`, as in the reader. Strongest con: lines outside the ticket's diff change.
+- Fixed: `redesign-plan.md` (the tests that survive) and the open tickets 232 and 207 named `event/when.rs`, the `when` tests and `src/lib/when.ts`; they name the moved files. Done tickets keep their history. Strongest con: the layout line already says later tickets' `when` means the renamed ones, so this is belt and braces.
+- Declined: the editor's dirty-check snapshot now keys its JSON `shownTimesFields` (`EventEditor.svelte`); it lives only in memory, nothing to do.
+- Decisions for review: none. Follow-ups: none. New terms: none.
+
+Conformance Breaches: none.

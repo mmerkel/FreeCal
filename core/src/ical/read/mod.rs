@@ -718,7 +718,7 @@ pub(crate) fn reads_as_excluded_dates(property: &Property) -> bool {
     excluded_times(&ical_property(property)).is_some()
 }
 
-/// When a `VEVENT` takes place, as [`Zones::when`] reads it.
+/// The Event Times of a `VEVENT`, as [`Zones::times`] reads them.
 struct ReadTimes {
     times: EventTimes,
     /// Whether a floating time was pinned.

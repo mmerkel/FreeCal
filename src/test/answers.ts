@@ -115,7 +115,7 @@ export function plainText(text: string): StructuredText {
 }
 
 /**
- * The Occurrence of `of` at its own time, or at `fields.when` with the
+ * The Occurrence of `of` at its own time, or at `fields.shownTimes` with the
  * recurrence ID the test gives for an Occurrence of a Recurring Event.
  */
 export function occurrence(of: Event, fields: Partial<Occurrence> = {}): Occurrence {

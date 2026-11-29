@@ -148,13 +148,13 @@ fn events_whose_uid_the_calendar_has_count_as_existing() {
             harness.event_row(&created.combined_event_key)
         ));
     }
-    let times = ("DTSTART:20261005T070000Z", "DTEND:20261005T080000Z");
+    let time_lines = ("DTSTART:20261005T070000Z", "DTEND:20261005T080000Z");
     let contents = ics(&[
-        event("kept", times.0, times.1),
-        event("elsewhere", times.0, times.1),
-        event("new", times.0, times.1),
+        event("kept", time_lines.0, time_lines.1),
+        event("elsewhere", time_lines.0, time_lines.1),
+        event("new", time_lines.0, time_lines.1),
         // The same Event twice, as in two files of one export, counts once.
-        event("new", times.0, times.1),
+        event("new", time_lines.0, time_lines.1),
     ]
     .concat());
 
@@ -228,12 +228,12 @@ fn a_missing_end_follows_the_duration_or_rfc_5545s_default() {
 fn utc_times_get_the_files_calendar_time_zone_or_stay_utc() {
     let harness = Harness::new();
     let core = harness.open();
-    let times = ("DTSTART:20261005T070000Z", "DTEND:20261005T080000Z");
+    let time_lines = ("DTSTART:20261005T070000Z", "DTEND:20261005T080000Z");
     let google = ics(&format!(
         "X-WR-TIMEZONE:Europe/Berlin\n{}",
-        event("google", times.0, times.1)
+        event("google", time_lines.0, time_lines.1)
     ));
-    let plain = ics(&event("plain", times.0, times.1));
+    let plain = ics(&event("plain", time_lines.0, time_lines.1));
 
     let google = preview(&core, "google.ics", google).unwrap();
     let plain = preview(&core, "plain.ics", plain).unwrap();

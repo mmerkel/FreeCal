@@ -294,7 +294,7 @@ impl Group {
             Group::Cancelled => {
                 if rule::written(row)?.is_some() {
                     let starts = rule::cancelled_starts(row);
-                    let times: Vec<Time> = match row.times {
+                    let excluded: Vec<Time> = match row.times {
                         EventTimes::AllDay { .. } => starts
                             .into_iter()
                             .map(|start| Time::Date(start.date()))
@@ -304,7 +304,7 @@ impl Group {
                             .map(|start| Time::Wall(start, Some(start_zone)))
                             .collect(),
                     };
-                    out.times("EXDATE", &times);
+                    out.times("EXDATE", &excluded);
                 }
             }
             Group::Title => out.text_property("SUMMARY", &row.title),

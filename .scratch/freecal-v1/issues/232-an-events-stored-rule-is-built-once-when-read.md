@@ -1,6 +1,6 @@
 # 232: An Event's stored rule is built once, when read
 
-**What to build:** follow-up to 229, decision 1, after 231, which does the times. Today the Local Store's Event-row reader builds an Event's rule only to check it (`rule::written` in `EventFields::unreadable_field`, `core/src/event/when.rs`), then hands on the text, and each use builds it again (`rule::written`, `rule::span`, `OccurrenceStarts::new`, `core/src/event/rule.rs`): every rule is built twice on each read, a cost on wide range queries.
+**What to build:** follow-up to 229, decision 1, after 231, which does the times. Today the Local Store's Event-row reader builds an Event's rule only to check it (`rule::written` in `EventFields::unreadable_field`, `core/src/event/times.rs`), then hands on the text, and each use builds it again (`rule::written`, `rule::span`, `OccurrenceStarts::new`, `core/src/event/rule.rs`): every rule is built twice on each read, a cost on wide range queries.
 
 - The reader builds the rule with its excluded dates once and hands it on built, beside the text the writers send unchanged; a rule that doesn't build stops FreeCal as today (`malfunction`).
 - `unreadable_field` goes, the parse in the reader being the whole check.
