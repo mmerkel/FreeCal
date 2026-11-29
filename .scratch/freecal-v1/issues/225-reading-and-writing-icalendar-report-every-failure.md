@@ -51,3 +51,27 @@ Left, for the next session of this ticket (boxes stay open):
 Conformance Breaches: none.
 
 2026-11-29: The user approved the decision for review.
+
+Second session. Started from commit e19732d.
+
+Decisions, for review:
+
+- **A stored rule FreeCal can't expand is an error, `CoreError::UnreadableRule`, everywhere it is read** (`OccurrenceStarts::of` and `Rule::read`, `event/rule.rs`), as an unreadable stored time is `UnreadableEventTime`. The reader stores only rules FreeCal expands (`rule::imported`; the others stay in the Unimplemented Fields), and ticket 216's Store Check holds it, so such a rule is FreeCal breaking its own rule. The state "a rule FreeCal can't expand shows as its first Occurrence" goes, with its two tests (`a_stored_rule_freecal_cant_read_shows_the_first_occurrence_rather_than_failing`, `a_rule_freecal_cant_read_keeps_its_exceptions_through_an_edit`, now `an_edit_of_an_event_whose_stored_rule_doesnt_read_fails_and_changes_nothing`). Strongest con: one broken row fails every Occurrence query whose range it overlaps, so the whole grid shows the error rather than the other Events; that is what an unreadable stored time already does.
+- **The writers fail on such a rule** (`rule::written` returns it; `ical/write/mod.rs` and `sync/caldav/resource/write.rs`) rather than leave out the `RRULE`, which would turn the server's Recurring Event into a single Event (data the server holds lost, ADR 0021 case 1); a rule holding characters a rule can't hold is one. Not a new `LeftOut` variant, as the first session proposed: leaving it out is the loss. Strongest con: the Event can't be sent at all until the row is fixed.
+
+Done in this session:
+
+- `core/src/error.rs`: `CoreError::UnreadableRule`, `ErrorCode::UnreadableRule`; its message in `src/i18n/en.ts`.
+- `event/rule.rs`: `OccurrenceStarts::of` → `Result<Option<_>>`; through it `span`, `occurrences_in`, `occurrence_at`, `gives_none`, `rule_from`, `rule_until`, `written`, `repeat_of` return the error. `readable` goes (its one caller, `carry_exceptions`' "can't be told" arm, `event/scope.rs`, goes with the state). `rule_text`'s kept rule: an unreadable one fails rather than falling back to a new rule. `rule_moved`: an unreadable rule fails rather than staying as it is; a `BYDAY` that doesn't move fails; a `BYMONTHDAY` moved outside 1 to 31 is still left out (no failure: the documented answer, the rule repeats from its start). `until_wall`, `until_value`, `moved_original` return their unreadable times rather than none. `rule_until`'s none no longer covers an unreadable rule, so "this and later" no longer silently becomes "all" (`event/scope.rs`). `rule_from`'s `unwrap_or(u32::MAX)`: no failure, `before` is at most `MAX_COUNTED`. `imported`'s and `OccurrenceStarts::new`'s `.ok()`s: no failure, the reader's attempt (the rule stays in the tree).
+- `event/mod.rs`: `moved_with` and `Loaded::pair_with_server` return `Result`, the unreadable time of the Recurring Event rather than "the move can't be told".
+- Tests: `a_stored_rule_freecal_cant_expand_fails_the_write` (`ical/write/tests.rs`), `an_unreadable_stored_rule_is_an_error_not_a_crash` (`core/tests/recurring_events.rs`), the rewritten scope test above; `hostile_event_rows_send_valid_icalendar` (`sync/caldav/resource/tests.rs`) now expects the hostile rule to fail the send.
+
+Left, for the next session of this ticket (boxes stay open):
+
+- `event/mod.rs`: `recurring_when`'s `.ok()` (proposed `Result<Option<…>>` through its callers); `UnsentChange::of_event_row`'s `since` → epoch and `SendFailure::from_stored` → none (Unsent Changes go in 182; decide whether to leave them); `pinned_zone`'s `flatten`; `unwrap_or(server)` in `pair_with_server`.
+- `event/rule.rs`: `start_of_id` returning none for a recurrence ID that isn't a start (`occurrence_at`, `is_from`, `rule_from`, `occurrences_in`'s `filter_map` of Exceptions' IDs): check whether a Normal Form always reads (ticket 215).
+- `event/when.rs` (137, 223), `event/recurrence_id.rs:172`, `event/scope.rs` (166, 452, 529, 569, 601, 655, 712, 827), `comparison/mod.rs` (119 `to_imported().ok()`; 529), `history/`: not yet checked.
+
+New terms: none.
+
+Conformance Breaches: none.

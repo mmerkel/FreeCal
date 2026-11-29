@@ -332,7 +332,7 @@ impl Loaded {
         zone: Tz,
         exceptions_too: bool,
     ) -> Result<Changes> {
-        let repeat = rule::repeat_of(&self.recurring_event().1).0;
+        let repeat = rule::repeat_of(&self.recurring_event().1)?.0;
         Changes::of(
             change,
             changing,
@@ -364,17 +364,18 @@ impl Loaded {
         // The days the rule names move with its first Occurrence.
         let moved = |rule: Option<&str>| {
             rule.map(|text| rule::rule_moved(text, first, &new.when, changes.end_date))
+                .transpose()
         };
         new.rule = match changes.repeat {
-            None => moved(rule.as_deref()),
+            None => moved(rule.as_deref())?,
             Some(None) => None,
             Some(Some(repeat)) => Some(rule::rule_text(
                 repeat,
-                moved(was.rule.as_deref()).as_deref(),
+                moved(was.rule.as_deref())?.as_deref(),
                 &new.when,
             )?),
         };
-        if rule::gives_none(&new) {
+        if rule::gives_none(&new)? {
             return Err(CoreError::InvalidRepeat);
         }
         Ok(new)
@@ -417,8 +418,8 @@ impl Loaded {
     /// follows `changes` in the rest; the one that was changed, `changing`,
     /// takes them all. With `changes.exceptions_too`, each with values of
     /// its own takes them all, its time shifted by as much as the changed
-    /// Occurrence's. One whose Occurrence `new` doesn't have is deleted;
-    /// with a rule FreeCal can't read, each is kept. Returns the new ID of
+    /// Occurrence's. One whose Occurrence `new` doesn't have is deleted.
+    /// Returns the new ID of
     /// `changing`, if it is kept.
     fn carry_exceptions(
         &self,
@@ -439,14 +440,10 @@ impl Loaded {
             if !carried(rid.as_str()) {
                 continue;
             }
-            let moved = rule::moved_original(rid.as_str(), first, &now.when).map(NormalForm::of);
-            // The Exception's new place, none when it is gone, and `Some(None)`
-            // when it can't be told.
+            let moved = rule::moved_original(rid.as_str(), first, &now.when)?.map(NormalForm::of);
+            // The Exception's new place, none when it is gone.
             let slot = match (&now.rule, &moved) {
-                (Some(_), Some(moved)) if rule::readable(now) => {
-                    rule::occurrence_at(now, moved.as_str())?.map(Some)
-                }
-                (Some(_), Some(_)) => Some(None),
+                (Some(_), Some(moved)) => rule::occurrence_at(now, moved.as_str())?,
                 _ => None,
             };
             let (Some(moved), Some(slot)) = (moved, slot) else {
@@ -465,7 +462,7 @@ impl Loaded {
                 let mut exception = fields.clone();
                 changes.follow(&mut exception, if takes_all { fields } else { was });
                 // One at its Occurrence's time moves with it.
-                if let (Some(slot), Some((_, at))) = (slot, &at)
+                if let Some((_, at)) = &at
                     && *at == fields.when
                 {
                     exception.when = slot;
@@ -535,7 +532,7 @@ fn all(
             fields: fields.clone(),
         },
     )?;
-    let moved = rule::moved_original(rid.as_str(), was, &fields.when).map(NormalForm::of);
+    let moved = rule::moved_original(rid.as_str(), was, &fields.when)?.map(NormalForm::of);
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
         journal_transaction,
@@ -566,7 +563,7 @@ fn following(
         .slot
         .as_ref()
         .ok_or(CoreError::OccurrenceNotFound)?;
-    let Some(ended) = rule::rule_until(recurring, rid.as_str()) else {
+    let Some(ended) = rule::rule_until(recurring, rid.as_str())? else {
         return all(
             journal_transaction,
             zone,
@@ -579,7 +576,7 @@ fn following(
     };
     let changes = loaded.changes(change, changing, zone, exceptions_too)?;
     let carried = |id: &str| rule::is_from(id, rid.as_str());
-    let mut fields = loaded.changed(&changes, slot, rule::rule_from(recurring, rid.as_str()))?;
+    let mut fields = loaded.changed(&changes, slot, rule::rule_from(recurring, rid.as_str())?)?;
     fields.exdates = match fields.rule {
         Some(_) => rule::moved_dates(&recurring.exdates.filter(carried), slot, &fields.when)?,
         None => ExcludedDates::default(),
@@ -606,7 +603,7 @@ fn following(
             fields: fields.clone(),
         },
     )?;
-    let moved = rule::moved_original(rid.as_str(), slot, &fields.when).map(NormalForm::of);
+    let moved = rule::moved_original(rid.as_str(), slot, &fields.when)?.map(NormalForm::of);
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
         journal_transaction,
@@ -785,7 +782,10 @@ fn alone(
     change: Edit,
 ) -> Result<Edited> {
     let calendar_id = loaded.calendar_id;
-    let repeat = recurring.and_then(|((_, fields), _)| rule::repeat_of(fields).0);
+    let repeat = recurring
+        .map(|((_, fields), _)| rule::repeat_of(fields))
+        .transpose()?
+        .and_then(|(repeat, _)| repeat);
     let changes = Changes::of(change, changing, calendar_id, repeat, zone, false)?;
     let mut fields = changes.applied(&changing.fields);
     match changes.repeat {

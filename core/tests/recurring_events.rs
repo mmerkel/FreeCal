@@ -765,30 +765,6 @@ fn a_rule_freecal_cant_read_leaves_the_event_as_its_first_occurrence() {
 }
 
 #[test]
-fn a_stored_rule_freecal_cant_read_shows_the_first_occurrence_rather_than_failing() {
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home");
-    create(
-        &core,
-        recurring(
-            home.id,
-            "Yoga",
-            timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
-            repeat(Frequency::Weekly, 1, count(3)),
-        ),
-    );
-    drop(core);
-    harness.arrange_local_store("UPDATE event_version SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>'");
-    let core = harness.open();
-
-    assert_eq!(
-        starts(&core, "2026-10-01", "2026-11-01"),
-        ["2026-10-05 18:00:00"]
-    );
-}
-
-#[test]
 fn a_rule_that_repeats_every_second_from_long_ago_doesnt_stall_the_grid() {
     let harness = Harness::new();
     let core = harness.open();
@@ -1116,4 +1092,33 @@ mod exceptions_alone {
             ]
         );
     }
+}
+
+#[test]
+fn an_unreadable_stored_rule_is_an_error_not_a_crash() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let created = core
+        .create_event(recurring(
+            home.id,
+            "Broken",
+            timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
+            repeat(Frequency::Daily, 1, RepeatEnd::Never),
+        ))
+        .unwrap()
+        .value;
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
+        harness.event_row(&created.combined_event_key)
+    ));
+
+    assert!(matches!(
+        core.event(&created.combined_event_key),
+        Err(CoreError::UnreadableRule)
+    ));
+    assert!(matches!(
+        core.occurrences(date("2026-10-05"), date("2026-10-06")),
+        Err(CoreError::UnreadableRule)
+    ));
 }

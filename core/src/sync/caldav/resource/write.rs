@@ -287,12 +287,12 @@ impl Group {
                 }
             },
             Group::Rule => {
-                if let Some(rule) = rule::written(row) {
+                if let Some(rule) = rule::written(row)? {
                     out.property(Property::new("RRULE", rule));
                 }
             }
             Group::Cancelled => {
-                if rule::written(row).is_some() {
+                if rule::written(row)?.is_some() {
                     let starts = rule::cancelled_starts(row);
                     let times: Vec<Time> = match row.when.to_imported()? {
                         ImportedWhen::AllDay { .. } => starts

@@ -55,7 +55,7 @@ pub(crate) fn resource_to_send(
 /// A new `VCALENDAR` holding `loaded`'s Event Rows, the Event that isn't
 /// an Exception first, after the `VTIMEZONE`s their times need.
 fn create(loaded: &Loaded, now: DateTime<Utc>) -> Result<String> {
-    let pairing = loaded.pair_with_server(&[]);
+    let pairing = loaded.pair_with_server(&[])?;
     let events = new_vevents(loaded, &pairing, now)?;
     let mut out = Written::new();
     out.begin("VCALENDAR");
@@ -119,7 +119,7 @@ fn update(loaded: &Loaded, server: &str, now: DateTime<Utc>) -> Result<String> {
             }
         }
     }
-    let pairing = loaded.pair_with_server(&events);
+    let pairing = loaded.pair_with_server(&events)?;
     let mut rewritten: BTreeMap<Place, Written> = BTreeMap::new();
     for ((&(place, block), event), row) in vevents.iter().zip(&events).zip(&pairing.paired) {
         if let Some(row) = row {

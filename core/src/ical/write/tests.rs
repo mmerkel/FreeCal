@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use std::collections::HashSet;
 
 use super::*;
+use crate::error::CoreError;
 use crate::event::{ExcludedDates, RecurrenceId, StoredWhen};
 use crate::guests;
 use crate::ical::read::read_events;
@@ -607,7 +608,6 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
         title: text("title"),
         location: text("location"),
         description: text("description"),
-        rule: Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned()),
         ..fields()
     };
     let tree = UnimplementedFields::new(vec![
@@ -664,7 +664,6 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
     );
     assert_well_formed(&sent);
     assert_eq!(guests::attendees(&sent), Vec::<String>::new(), "{sent}");
-    assert!(!sent.contains("FREQ=DAILY"));
     assert!(!sent.contains("injected"));
     let read = events_of(&sent);
     assert_eq!(read.len(), 1, "{sent}");
@@ -675,6 +674,27 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
         read[0].description,
         text("description").replace("\r\n", "\n")
     );
+}
+
+#[test]
+fn a_stored_rule_freecal_cant_expand_fails_the_write() {
+    // The reader stores only rules FreeCal expands; writing none would turn
+    // the server's Recurring Event into a single Event.
+    for rule in [
+        "FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com",
+        "FREQ=SOMETIMES",
+        "FREQ=DAILY;UNTIL=tomorrow",
+    ] {
+        let fields = EventFields {
+            rule: Some(rule.to_owned()),
+            ..fields()
+        };
+        let written = write_resource("a", &[(&fields, &UnimplementedFields::default())], now());
+        assert!(
+            matches!(written, Err(CoreError::UnreadableRule)),
+            "{rule:?}"
+        );
+    }
 }
 
 /// A text with the calendar-level content `X-WR-CALNAME` and a `VTODO`, and

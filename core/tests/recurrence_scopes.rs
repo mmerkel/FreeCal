@@ -1060,7 +1060,7 @@ fn this_event_moved_in_the_editor_leaves_the_end_date_of_the_rule() {
 }
 
 #[test]
-fn a_rule_freecal_cant_read_keeps_its_exceptions_through_an_edit() {
+fn an_edit_of_an_event_whose_stored_rule_doesnt_read_fails_and_changes_nothing() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -1074,14 +1074,16 @@ fn a_rule_freecal_cant_read_keeps_its_exceptions_through_an_edit() {
         timed("2026-10-12T20:00:00", "2026-10-12T21:00:00"),
     )
     .unwrap();
+    let event = core.event(&id).unwrap();
     drop(core);
+    // The reader stores only rules FreeCal expands; this one is broken by
+    // hand.
     harness.arrange_local_store(
         "UPDATE event_version SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>' WHERE rrule IS NOT NULL",
     );
     let core = harness.open();
-    let event = core.event(&id).unwrap();
 
-    core.edit_event(
+    let edited = core.edit_event(
         &id,
         EventDraft {
             calendar_id: event.calendar_id,
@@ -1091,23 +1093,10 @@ fn a_rule_freecal_cant_read_keeps_its_exceptions_through_an_edit() {
             description: event.description.text,
             repeat: event.repeat,
         },
-    )
-    .unwrap();
-
-    assert_eq!(
-        shown(&core),
-        [
-            (
-                "Pilates".into(),
-                timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")
-            ),
-            // Kept at its own time, with the title it shares.
-            (
-                "Pilates".into(),
-                timed("2026-10-12T20:00:00", "2026-10-12T21:00:00")
-            ),
-        ]
     );
+
+    assert!(matches!(edited, Err(CoreError::UnreadableRule)));
+    assert!(matches!(core.event(&id), Err(CoreError::UnreadableRule)));
 }
 
 #[test]

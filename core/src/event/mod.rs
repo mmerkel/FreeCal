@@ -545,7 +545,7 @@ impl Loaded {
     /// paired where they moved to ([`moved_with`]) and their `VEVENT`s keep
     /// what FreeCal doesn't show. With no Server Object, `server` is empty
     /// and every Event Row is left.
-    pub fn pair_with_server<'a>(&'a self, server: &[ImportedEvent]) -> ServerPairing<'a> {
+    pub fn pair_with_server<'a>(&'a self, server: &[ImportedEvent]) -> Result<ServerPairing<'a>> {
         let held = server
             .iter()
             .find(|event| event.recurrence_id.is_none() && event.rule.is_some())
@@ -556,7 +556,7 @@ impl Loaded {
                 server
                     .iter()
                     .map(|event| moved_with(event, from, &to.when))
-                    .collect(),
+                    .collect::<Result<_>>()?,
             ),
             _ => None,
         };
@@ -575,29 +575,36 @@ impl Loaded {
             .event_left
             .and_then(|_| self.event.as_ref().map(|(_, fields)| fields));
         let exceptions_left = pairing.exceptions_left.into_iter().map(|left| &left.fields);
-        ServerPairing {
+        Ok(ServerPairing {
             paired,
             left: event_left.into_iter().chain(exceptions_left).collect(),
             recurring,
-        }
+        })
     }
 }
 
 /// `event`, an Event of a Server Object whose Recurring Event is at `from`,
 /// with its recurrence ID moved as the Recurring Event moved to `to`, as
 /// moving a Recurring Event's time moves its Exceptions' (ADR 0012); as it
-/// is when it isn't an Exception, or the move can't be told.
-fn moved_with(event: &ImportedEvent, from: &ImportedWhen, to: &StoredWhen) -> ImportedEvent {
-    let moved = event.recurrence_id.as_ref().and_then(|was| {
-        let was = was.normal_form(Some(from));
-        rule::moved_original(was.as_str(), &StoredWhen::imported(from), to)
-    });
-    ImportedEvent {
+/// is when it isn't an Exception.
+fn moved_with(
+    event: &ImportedEvent,
+    from: &ImportedWhen,
+    to: &StoredWhen,
+) -> Result<ImportedEvent> {
+    let moved = match &event.recurrence_id {
+        Some(was) => {
+            let was = was.normal_form(Some(from));
+            rule::moved_original(was.as_str(), &StoredWhen::imported(from), to)?
+        }
+        None => None,
+    };
+    Ok(ImportedEvent {
         recurrence_id: moved
             .map(RecurrenceId::of_original)
             .or(event.recurrence_id.clone()),
         ..event.clone()
-    }
+    })
 }
 
 /// The Events of a UID's Server Object paired with its Event Rows by
@@ -736,7 +743,7 @@ impl Opened {
             Some((_, recurring)) if self.is_exception() && !self.is_of_its_own() => recurring,
             _ => fields,
         };
-        let (repeat, custom_repeat) = rule::repeat_of(repeats);
+        let (repeat, custom_repeat) = rule::repeat_of(repeats)?;
         Ok(Event {
             combined_event_key: self.combined_event_key(),
             calendar_id: self.loaded.calendar_id,

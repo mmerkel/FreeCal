@@ -95,18 +95,18 @@ const EDITOR_PARTS: &[&str] = &["FREQ", "INTERVAL", "COUNT", "UNTIL"];
 /// How a stored rule reads in the editor: the [`Repeat`] it shows, none for a
 /// rule it can't show at all, such as an hourly one, and whether the rule
 /// has more than the editor shows.
-pub(super) fn repeat_of(fields: &EventFields) -> (Option<Repeat>, bool) {
-    let Some(rule) = fields.rule.as_deref().and_then(Rule::parse) else {
-        return (None, false);
+pub(super) fn repeat_of(fields: &EventFields) -> Result<(Option<Repeat>, bool)> {
+    let Some(rule) = stored(fields)? else {
+        return Ok((None, false));
     };
     let custom = rule
         .parts
         .iter()
         .any(|(key, _)| !EDITOR_PARTS.contains(&key.as_str()) && key != "WKST");
     let Some(frequency) = Frequency::of(rule.rrule.get_freq()) else {
-        return (None, true);
+        return Ok((None, true));
     };
-    let end = match (rule.rrule.get_count(), rule.until_wall(&fields.when)) {
+    let end = match (rule.rrule.get_count(), rule.until_wall(&fields.when)?) {
         (Some(count), _) => RepeatEnd::Count { count },
         (None, Some(until)) => RepeatEnd::Until { date: until.date() },
         (None, None) => RepeatEnd::Never,
@@ -116,7 +116,7 @@ pub(super) fn repeat_of(fields: &EventFields) -> (Option<Repeat>, bool) {
         interval: rule.rrule.get_interval(),
         end,
     };
-    (Some(repeat), custom)
+    Ok((Some(repeat), custom))
 }
 
 /// The rule text for `repeat` on an Event at `when`. The parts of `kept`,
@@ -136,11 +136,13 @@ pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, when: &StoredWhen) -
         return Err(CoreError::InvalidRepeat);
     }
     let frequency = repeat.frequency.rrule();
-    let kept = kept
-        .and_then(Rule::parse)
-        .filter(|rule| rule.rrule.get_freq() == frequency)
-        .map(|rule| rule.without(&["INTERVAL", "COUNT"]))
-        .and_then(|text| RRule::<Unvalidated>::from_str(&text).ok());
+    let kept = match kept.map(Rule::read).transpose()? {
+        Some(rule) if rule.rrule.get_freq() == frequency => Some(
+            RRule::<Unvalidated>::from_str(&rule.without(&["INTERVAL", "COUNT"]))
+                .map_err(|_| CoreError::UnreadableRule)?,
+        ),
+        _ => None,
+    };
     let mut rrule = kept
         .unwrap_or_else(|| RRule::new(frequency))
         .interval(repeat.interval);
@@ -171,8 +173,8 @@ pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, when: &StoredWhen) -
 pub(crate) fn imported(text: &str, when: &StoredWhen) -> Option<String> {
     let rule = Rule::parse(text)?;
     let mut stored = rule.without(&[]);
-    if let Some(until) = rule.until_wall(when) {
-        stored.push_str(&format!(";UNTIL={}", until_value(until, when)?));
+    if let Some(until) = rule.until_wall(when).ok()? {
+        stored.push_str(&format!(";UNTIL={}", until_value(until, when).ok()?));
     }
     OccurrenceStarts::new(Rule::parse(&stored)?, when)?;
     Some(stored)
@@ -181,11 +183,11 @@ pub(crate) fn imported(text: &str, when: &StoredWhen) -> Option<String> {
 /// The `UNTIL` value for the last start `until`, a wall time in the start's
 /// zone of the Event at `when`, in the form RFC 5545 asks for it: a date for
 /// an all-day Event, otherwise the UTC instant.
-fn until_value(until: NaiveDateTime, when: &StoredWhen) -> Option<String> {
-    Some(if when.all_day {
+fn until_value(until: NaiveDateTime, when: &StoredWhen) -> Result<String> {
+    Ok(if when.all_day {
         until.format("%Y%m%d").to_string()
     } else {
-        instant(until, start_zone(when).ok()?)
+        instant(until, start_zone(when)?)
             .format("%Y%m%dT%H%M%SZ")
             .to_string()
     })
@@ -197,12 +199,13 @@ fn end_of_day(date: NaiveDate) -> NaiveDateTime {
 }
 
 /// A Recurring Event's rule as an `RRULE` value to write: its parts as
-/// stored, `UNTIL` included; none when it has none, or one FreeCal can't
-/// expand, as the Event then shows as its first Occurrence only. A stored
-/// rule is untrusted, so one holding characters a rule can't hold is one
-/// FreeCal can't expand too.
-pub(crate) fn written(fields: &EventFields) -> Option<String> {
-    let rule = Rule::parse(fields.rule.as_deref()?)?;
+/// stored, `UNTIL` included; none when it has none. A stored rule is
+/// untrusted, so one holding characters a rule can't hold is one FreeCal
+/// can't expand too, [`CoreError::UnreadableRule`].
+pub(crate) fn written(fields: &EventFields) -> Result<Option<String>> {
+    let Some(rule) = stored(fields)? else {
+        return Ok(None);
+    };
     OccurrenceStarts::of(fields)?;
     let text = rule
         .parts
@@ -211,7 +214,10 @@ pub(crate) fn written(fields: &EventFields) -> Option<String> {
         .collect::<Vec<_>>()
         .join(";");
     let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '=' | ';' | ',' | '+' | '-');
-    text.chars().all(allowed).then_some(text)
+    if !text.chars().all(allowed) {
+        return Err(CoreError::UnreadableRule);
+    }
+    Ok(Some(text))
 }
 
 /// The starts of a Recurring Event's cancelled Occurrences, from their
@@ -226,7 +232,7 @@ pub(crate) fn cancelled_starts(fields: &EventFields) -> Vec<NaiveDateTime> {
 /// ends.
 pub(crate) fn span(fields: &EventFields) -> Result<(i64, i64)> {
     let first = fields.when.instants()?;
-    let Some(starts) = OccurrenceStarts::of(fields) else {
+    let Some(starts) = OccurrenceStarts::of(fields)? else {
         return Ok(first);
     };
     if !starts.ends {
@@ -257,7 +263,7 @@ pub(super) fn occurrences_in(
     exceptions: &[NormalForm],
     range: &StoredRange,
 ) -> Result<Option<Vec<(String, StoredWhen)>>> {
-    let Some(starts) = OccurrenceStarts::of(fields) else {
+    let Some(starts) = OccurrenceStarts::of(fields)? else {
         return Ok(None);
     };
     let skipped: Vec<NaiveDateTime> = (fields.exdates.starts())
@@ -291,7 +297,7 @@ pub(super) fn occurrences_in(
 /// `id`, as its rule gives it; none when the rule gives no such Occurrence
 /// or it is cancelled.
 pub(super) fn occurrence_at(fields: &EventFields, id: &str) -> Result<Option<StoredWhen>> {
-    let (Some(starts), Some(wanted)) = (OccurrenceStarts::of(fields), start_of_id(id)) else {
+    let (Some(starts), Some(wanted)) = (OccurrenceStarts::of(fields)?, start_of_id(id)) else {
         return Ok(None);
     };
     if fields.exdates.starts().any(|cancelled| cancelled == wanted) {
@@ -308,33 +314,24 @@ pub(super) fn occurrence_at(fields: &EventFields, id: &str) -> Result<Option<Sto
     Ok(None)
 }
 
-/// Whether FreeCal can read a Recurring Event's rule and expand it.
-pub(super) fn readable(fields: &EventFields) -> bool {
-    OccurrenceStarts::of(fields).is_some()
-}
-
 /// A rule of an Event whose first Occurrence moved from `from` to `to`, with
 /// the days it names moved by as many days: "Mondays and Wednesdays" a day
 /// later is "Tuesdays and Thursdays", "the 5th" the 6th. A day of the month
 /// moved outside 1 to 31 can't be kept, and the rule repeats from its start
-/// instead. Its `UNTIL` does as `end_date` says. A rule FreeCal can't read
-/// stays as it is.
+/// instead. Its `UNTIL` does as `end_date` says.
 pub(super) fn rule_moved(
     text: &str,
     from: &StoredWhen,
     to: &StoredWhen,
     end_date: EndDate,
-) -> String {
-    let (Some(rule), Ok(from_start), Ok(to_start)) =
-        (Rule::parse(text), first_start(from), first_start(to))
-    else {
-        return text.to_owned();
-    };
+) -> Result<String> {
+    let rule = Rule::read(text)?;
+    let (from_start, to_start) = (first_start(from)?, first_start(to)?);
     if to_start == from_start && from.all_day == to.all_day {
-        return text.to_owned();
+        return Ok(text.to_owned());
     }
     let days = (to_start.date() - from_start.date()).num_days();
-    let until = rule.until_wall(from).and_then(|until| {
+    let until = rule.until_wall(from)?.map(|until| {
         let moved = match end_date {
             EndDate::MovesWithStart if until == end_of_day(until.date()) => {
                 until + TimeDelta::days(days)
@@ -344,28 +341,31 @@ pub(super) fn rule_moved(
         };
         until_value(moved, to)
     });
-    let parts: Vec<String> = rule
-        .parts
-        .iter()
-        .filter_map(|(key, value)| {
-            let value = match key.as_str() {
-                "BYDAY" => value
-                    .split(',')
-                    .map(|day| weekday_moved(day, days))
-                    .collect::<Option<Vec<_>>>()?
-                    .join(","),
-                "BYMONTHDAY" => value
+    let until = until.transpose()?;
+    let mut parts = Vec::new();
+    for (key, value) in &rule.parts {
+        let value = match key.as_str() {
+            "BYDAY" => value
+                .split(',')
+                .map(|day| weekday_moved(day, days).ok_or(CoreError::UnreadableRule))
+                .collect::<Result<Vec<_>>>()?
+                .join(","),
+            "BYMONTHDAY" => {
+                // A day moved outside 1 to 31 leaves the part out, as the
+                // doc says: the rule then repeats from its start.
+                let moved = value
                     .split(',')
                     .map(|day| month_day_moved(day, days))
-                    .collect::<Option<Vec<_>>>()?
-                    .join(","),
-                "UNTIL" => until.clone().unwrap_or_else(|| value.clone()),
-                _ => value.clone(),
-            };
-            Some(format!("{key}={value}"))
-        })
-        .collect();
-    parts.join(";")
+                    .collect::<Result<Option<Vec<_>>>>()?;
+                let Some(moved) = moved else { continue };
+                moved.join(",")
+            }
+            "UNTIL" => until.clone().unwrap_or_else(|| value.clone()),
+            _ => value.clone(),
+        };
+        parts.push(format!("{key}={value}"));
+    }
+    Ok(parts.join(";"))
 }
 
 /// What moving a Recurring Event does to the end date of its rule.
@@ -395,20 +395,22 @@ fn weekday_moved(value: &str, days: i64) -> Option<String> {
 
 /// A `BYMONTHDAY` value `days` later; none when it leaves 1 to 31. Days
 /// counted from the end of the month stay.
-fn month_day_moved(value: &str, days: i64) -> Option<String> {
-    let day: i64 = value.trim().parse().ok()?;
+fn month_day_moved(value: &str, days: i64) -> Result<Option<String>> {
+    let day: i64 = value
+        .trim()
+        .parse()
+        .map_err(|_| CoreError::UnreadableRule)?;
     if day < 0 {
-        return Some(day.to_string());
+        return Ok(Some(day.to_string()));
     }
-    (1..=31)
+    Ok((1..=31)
         .contains(&(day + days))
-        .then(|| (day + days).to_string())
+        .then(|| (day + days).to_string()))
 }
 
-/// Whether a Recurring Event's rule, which FreeCal can read, gives no
-/// Occurrence at all.
-pub(super) fn gives_none(fields: &EventFields) -> bool {
-    OccurrenceStarts::of(fields).is_some_and(|starts| starts.into_iter().next().is_none())
+/// Whether a Recurring Event's rule gives no Occurrence at all.
+pub(super) fn gives_none(fields: &EventFields) -> Result<bool> {
+    Ok(OccurrenceStarts::of(fields)?.is_some_and(|starts| starts.into_iter().next().is_none()))
 }
 
 /// `when` changed as the change from `from` to `to` changed another time:
@@ -462,9 +464,12 @@ pub(super) fn shifted_or_moved(
 /// The original start the recurrence ID `id` of a Recurring Event names,
 /// moved by as much as its first Occurrence moved from `from` to `to`;
 /// none when `id` isn't one.
-pub(super) fn moved_original(id: &str, from: &StoredWhen, to: &StoredWhen) -> Option<Time> {
-    let start = start_of_id(id)? + (first_start(to).ok()? - first_start(from).ok()?);
-    Some(original_at(start, to.all_day))
+pub(super) fn moved_original(id: &str, from: &StoredWhen, to: &StoredWhen) -> Result<Option<Time>> {
+    let Some(start) = start_of_id(id) else {
+        return Ok(None);
+    };
+    let start = start + (first_start(to)? - first_start(from)?);
+    Ok(Some(original_at(start, to.all_day)))
 }
 
 /// A Recurring Event's excluded dates `dates`, moved by as much as its
@@ -506,47 +511,53 @@ pub(super) fn is_from(id: &str, split: &str) -> bool {
 
 /// A Recurring Event's rule for its Occurrences from the one with the
 /// recurrence ID `id` on: a `COUNT` less the Occurrences before it.
-pub(super) fn rule_from(fields: &EventFields, id: &str) -> Option<String> {
-    let text = fields.rule.as_deref()?;
-    let (Some(rule), Some(start)) = (Rule::parse(text), start_of_id(id)) else {
-        return Some(text.to_owned());
+pub(super) fn rule_from(fields: &EventFields, id: &str) -> Result<Option<String>> {
+    let (Some(text), Some(rule)) = (fields.rule.as_deref(), stored(fields)?) else {
+        return Ok(None);
     };
-    let Some(count) = rule.rrule.get_count() else {
-        return Some(text.to_owned());
+    let (Some(start), Some(count)) = (start_of_id(id), rule.rrule.get_count()) else {
+        return Ok(Some(text.to_owned()));
     };
     let before = OccurrenceStarts::of(fields)?
         .into_iter()
+        .flatten()
         .take(MAX_COUNTED)
         .take_while(|earlier| *earlier < start)
         .count();
+    // `before` is at most MAX_COUNTED, which fits.
     let left = count.saturating_sub(u32::try_from(before).unwrap_or(u32::MAX));
-    Some(format!(
+    Ok(Some(format!(
         "{};COUNT={}",
         rule.without(&["COUNT"]),
         left.max(1)
-    ))
+    )))
 }
 
 /// A Recurring Event's rule ended with the last Occurrence before the one
-/// with the recurrence ID `id`; none when FreeCal can't read it or there is
-/// none before.
-pub(super) fn rule_until(fields: &EventFields, id: &str) -> Option<String> {
-    let rule = Rule::parse(fields.rule.as_deref()?)?;
-    let start = start_of_id(id)?;
-    let last = OccurrenceStarts::of(fields)?
+/// with the recurrence ID `id`; none when it has no rule, `id` isn't one,
+/// or there is none before.
+pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<String>> {
+    let (Some(rule), Some(start)) = (stored(fields)?, start_of_id(id)) else {
+        return Ok(None);
+    };
+    let Some(last) = OccurrenceStarts::of(fields)?
         .into_iter()
+        .flatten()
         .take(MAX_COUNTED)
         .take_while(|earlier| *earlier < start)
-        .last()?;
+        .last()
+    else {
+        return Ok(None);
+    };
     // RFC 5545: a date for an all-day Event, otherwise a UTC instant.
     let until = if fields.when.all_day {
         last.format("%Y%m%d").to_string()
     } else {
-        instant(last, start_zone(&fields.when).ok()?)
+        instant(last, start_zone(&fields.when)?)
             .format("%Y%m%dT%H%M%SZ")
             .to_string()
     };
-    Some(format!("{};UNTIL={until}", rule.without(&["COUNT"])))
+    Ok(Some(format!("{};UNTIL={until}", rule.without(&["COUNT"]))))
 }
 
 /// The start a recurrence ID in the Normal Form names, midnight for a
@@ -635,6 +646,11 @@ fn unreadable(when: &StoredWhen) -> CoreError {
     CoreError::UnreadableEventTime(format!("{} – {}", when.start, when.end))
 }
 
+/// An Event's stored rule; none when it has none.
+fn stored(fields: &EventFields) -> Result<Option<Rule>> {
+    fields.rule.as_deref().map(Rule::read).transpose()
+}
+
 /// The starts a Recurring Event's rule gives, in order, as wall times in its
 /// start's zone. Cancelled ones are among them.
 struct OccurrenceStarts {
@@ -644,15 +660,23 @@ struct OccurrenceStarts {
 }
 
 impl OccurrenceStarts {
-    /// None for an Event without a rule, or with one FreeCal can't read.
-    fn of(fields: &EventFields) -> Option<Self> {
-        Self::new(Rule::parse(fields.rule.as_deref()?)?, &fields.when)
+    /// None for an Event without a rule; [`CoreError::UnreadableRule`] for
+    /// one FreeCal can't expand, which the reader never stores.
+    fn of(fields: &EventFields) -> Result<Option<Self>> {
+        let Some(rule) = stored(fields)? else {
+            return Ok(None);
+        };
+        Self::new(rule, &fields.when)
+            .map(Some)
+            .ok_or(CoreError::UnreadableRule)
     }
 
+    /// None for a rule FreeCal can't expand at `when`: the reader's attempt
+    /// (see [`imported`]).
     fn new(rule: Rule, when: &StoredWhen) -> Option<Self> {
         let ends = rule.rrule.get_count().is_some() || rule.until.is_some();
         let start = first_start(when).ok()?;
-        let until = rule.until_wall(when);
+        let until = rule.until_wall(when).ok()?;
         let mut rrule = rule.rrule;
         if let Some(until) = until {
             rrule = rrule.until(dressed(until));
@@ -714,6 +738,11 @@ impl Rule {
         Some(Self { rrule, ..rule })
     }
 
+    /// A stored rule, which the reader stored only as one FreeCal expands.
+    fn read(text: &str) -> Result<Self> {
+        Self::parse(text).ok_or(CoreError::UnreadableRule)
+    }
+
     /// The rule's text without `UNTIL` and the parts `left_out`.
     fn without(&self, left_out: &[&str]) -> String {
         self.parts
@@ -726,16 +755,19 @@ impl Rule {
 
     /// The last start `UNTIL` allows, as a wall time in the start's zone of
     /// the Event at `when`; a date allows its whole day.
-    fn until_wall(&self, when: &StoredWhen) -> Option<NaiveDateTime> {
-        Some(match self.until.as_ref()? {
+    fn until_wall(&self, when: &StoredWhen) -> Result<Option<NaiveDateTime>> {
+        let Some(until) = self.until.as_ref() else {
+            return Ok(None);
+        };
+        Ok(Some(match until {
             Until::Utc(utc) if when.all_day => *utc,
             Until::Utc(utc) => {
-                let zone = start_zone(when).ok()?;
+                let zone = start_zone(when)?;
                 zone.from_utc_datetime(utc).naive_local()
             }
             Until::Date(date) => end_of_day(*date),
             Until::Floating(wall) => *wall,
-        })
+        }))
     }
 }
 

@@ -30,6 +30,9 @@ pub enum CoreError {
     OccurrenceNotFound,
     #[error("the Local Store has an Event time FreeCal can't read: {0:?}")]
     UnreadableEventTime(String),
+    /// A stored rule FreeCal can't expand, which the reader never stores.
+    #[error("the Local Store has an Event's rule FreeCal can't expand")]
+    UnreadableRule,
     /// The stored text of a Server Object, which was readable when it was
     /// mirrored (ADR 0015), can't be read as iCalendar any more.
     #[error("the Local Store has a Server Object FreeCal can't read")]
@@ -135,6 +138,7 @@ impl CoreError {
             CoreError::InvalidRepeat => ErrorCode::InvalidRepeat,
             CoreError::OccurrenceNotFound => ErrorCode::OccurrenceNotFound,
             CoreError::UnreadableEventTime(_) => ErrorCode::UnreadableEventTime,
+            CoreError::UnreadableRule => ErrorCode::UnreadableRule,
             CoreError::UnreadableServerObject => ErrorCode::UnreadableServerObject,
             CoreError::EmptyCalendarName => ErrorCode::EmptyCalendarName,
             CoreError::InvalidColour(_) => ErrorCode::InvalidColour,
@@ -202,6 +206,7 @@ pub enum ErrorCode {
     InvalidRepeat,
     OccurrenceNotFound,
     UnreadableEventTime,
+    UnreadableRule,
     UnreadableServerObject,
     EmptyCalendarName,
     InvalidColour,
@@ -336,6 +341,7 @@ impl ErrorCode {
             ErrorCode::InvalidRepeat,
             ErrorCode::OccurrenceNotFound,
             ErrorCode::UnreadableEventTime,
+            ErrorCode::UnreadableRule,
             ErrorCode::UnreadableServerObject,
             ErrorCode::EmptyCalendarName,
             ErrorCode::InvalidColour,
