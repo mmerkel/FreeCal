@@ -494,3 +494,43 @@ fn a_server_without_calendars_for_the_user_stores_nothing() {
     assert!(harness.keyring.secrets().is_empty());
     assert_eq!(core.list_accounts().unwrap().len(), 1);
 }
+
+#[test]
+fn a_calendar_home_freecal_wont_follow_fails_adding_the_account() {
+    // Its Calendars would be missing from the Available Calendars unseen.
+    let server = RoutingStub::new(&[
+        (
+            "/",
+            multistatus(
+                r#"<multistatus xmlns="DAV:"><response><href>/</href><propstat>
+                   <prop><current-user-principal><href>/p/</href></current-user-principal></prop>
+                   <status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"#,
+            ),
+        ),
+        (
+            "/p/",
+            multistatus(
+                r#"<multistatus xmlns="DAV:"><response><href>/p/</href><propstat>
+                   <prop><calendar-home-set xmlns="urn:ietf:params:xml:ns:caldav">
+                   <href xmlns="DAV:">/home/</href><href xmlns="DAV:">ftp://example.org/home/</href>
+                   </calendar-home-set></prop>
+                   <status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"#,
+            ),
+        ),
+    ]);
+    let harness = Harness::new();
+    let core = harness.open();
+
+    let result = core.add_caldav_account(&login(&server.url, "alice", "secret"));
+
+    assert!(
+        matches!(result, Err(CoreError::NotCalDavServer)),
+        "{result:?}"
+    );
+    assert!(
+        !server
+            .requests()
+            .contains(&"PROPFIND /home/ HTTP/1.1".to_owned())
+    );
+    assert!(harness.keyring.secrets().is_empty());
+}

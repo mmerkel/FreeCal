@@ -662,7 +662,7 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
         "every kind is reported"
     );
     assert_well_formed(&sent);
-    assert_eq!(guests::attendees(&sent), Vec::<String>::new(), "{sent}");
+    assert_eq!(guests::attendees(&sent), Some(Vec::new()), "{sent}");
     assert!(!sent.contains("injected"));
     let read = events_of(&sent);
     assert_eq!(read.len(), 1, "{sent}");

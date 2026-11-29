@@ -45,9 +45,9 @@ fn add_compared(addresses: &mut Vec<String>, address: &str) {
 }
 
 /// The `ATTENDEE`s of every Event of the iCalendar text `text`, each once,
-/// in the form addresses compare in; none for text FreeCal can't read. The
-/// attendees of an alarm get its emails and aren't the Event's.
-pub(crate) fn attendees(text: &str) -> Vec<String> {
+/// in the form addresses compare in; `None` for text FreeCal can't read.
+/// The attendees of an alarm get its emails and aren't the Event's.
+pub(crate) fn attendees(text: &str) -> Option<Vec<String>> {
     read_vcalendars(text, |roots| {
         let mut attendees = Vec::new();
         for event in roots
@@ -63,7 +63,6 @@ pub(crate) fn attendees(text: &str) -> Vec<String> {
         }
         attendees
     })
-    .unwrap_or_default()
 }
 
 /// A CalDAV Account's Own Addresses: the addresses its server gives for the
@@ -119,14 +118,14 @@ mod tests {
              END:VEVENT\n",
         );
         assert_eq!(
-            attendees(&text),
+            attendees(&text).unwrap(),
             ["bob@example.com", "carol@example.com", "urn:uuid:room-1"]
         );
     }
 
     #[test]
     fn text_freecal_can_t_read_has_no_attendees() {
-        assert!(attendees("ATTENDEE:mailto:bob@example.com").is_empty());
+        assert_eq!(attendees("ATTENDEE:mailto:bob@example.com"), None);
     }
 
     #[test]

@@ -104,7 +104,10 @@ impl DatabaseTransaction<'_> {
                 object.href,
                 object.etag,
                 object.data,
-                guests::stored(&guests::attendees(&object.data))
+                guests::stored(
+                    &guests::attendees(&object.data)
+                        .expect("a Server Object is mirrored once read, or as FreeCal wrote it")
+                )
             ],
         )?;
         Ok(())

@@ -206,14 +206,15 @@ impl Client {
                     .collect()
             })
             .unwrap_or_default();
-        let homes: Vec<Url> = answer
-            .property(CALENDAR_HOME_SET)
-            .map(|set| {
-                set.children(DAV, "href")
-                    .filter_map(|href| follow_href(&principal, &href.text))
-                    .collect()
-            })
-            .unwrap_or_default();
+        // A home FreeCal won't follow would hide its Calendars.
+        let homes: Vec<Url> = match answer.property(CALENDAR_HOME_SET) {
+            Some(set) => set
+                .children(DAV, "href")
+                .map(|href| follow_href(&principal, &href.text))
+                .collect::<Option<_>>()
+                .ok_or(CoreError::NotCalDavServer)?,
+            None => Vec::new(),
+        };
         if homes.is_empty() {
             return Err(CoreError::NotCalDavServer);
         }
@@ -230,11 +231,9 @@ impl Client {
                     CURRENT_USER_PRIVILEGE_SET,
                 ],
             )?;
-            calendars.extend(
-                answer
-                    .children(DAV, "response")
-                    .filter_map(|response| available_calendar(&home, response)),
-            );
+            for response in answer.children(DAV, "response") {
+                calendars.extend(available_calendar(&home, response)?);
+            }
         }
         calendars
             .sort_by(|a, b| (a.name.to_lowercase(), &a.url).cmp(&(b.name.to_lowercase(), &b.url)));
@@ -311,28 +310,40 @@ impl Client {
             Some((listing, removed)) => (listing, Some(removed)),
             None => (self.listing(&calendar, display)?, None),
         };
-        let path =
-            |href: &str| follow_href(&listing.calendar, href).map(|url| url.path().to_owned());
+        // An href the server gave once that FreeCal won't follow now, as
+        // [`Client::put`] won't either.
+        let path = |href: &str| {
+            follow_href(&listing.calendar, href)
+                .map(|url| url.path().to_owned())
+                .ok_or(CoreError::NotCalDavServer)
+        };
         // What FreeCal holds, by the path `member` gives each object.
         let held: HashMap<String, (&String, &Option<String>)> = known_server_resources
             .iter()
-            .filter_map(|(href, etag)| Some((path(href)?, (href, etag))))
-            .collect();
-        let removed: Vec<String> = match removed {
+            .map(|(href, etag)| Ok((path(href)?, (href, etag))))
+            .collect::<Result<_>>()?;
+        // The paths of the Known Server Resources that are gone: one the
+        // server lists as removed that FreeCal doesn't hold is no news.
+        let removed_paths: HashSet<String> = match removed {
             Some(removed) => removed
-                .iter()
-                .filter_map(|path| held.get(path).map(|(href, _)| (*href).clone()))
+                .into_iter()
+                .filter(|path| held.contains_key(path))
                 .collect(),
             // In a whole listing, an object it doesn't list is gone.
             None => {
                 let listed: HashSet<&String> =
                     listing.members.iter().map(|(path, _)| path).collect();
-                held.iter()
-                    .filter(|(path, _)| !listed.contains(path))
-                    .map(|(_, (href, _))| (*href).clone())
+                held.keys()
+                    .filter(|path| !listed.contains(path))
+                    .cloned()
                     .collect()
             }
         };
+        let mut removed: Vec<String> = removed_paths
+            .iter()
+            .map(|path| held[path].0.clone())
+            .collect();
+        removed.sort();
         let mut fetch: Vec<String> = listing
             .members
             .into_iter()
@@ -342,7 +353,6 @@ impl Client {
             .map(|(path, _)| path)
             .collect();
         let mut fetching: HashSet<String> = fetch.iter().cloned().collect();
-        let removed_paths: HashSet<String> = removed.iter().filter_map(|href| path(href)).collect();
         // Adds a path not fetched yet nor removed.
         let mut add = |fetch: &mut Vec<String>, path: String| {
             if !removed_paths.contains(&path) && fetching.insert(path.clone()) {
@@ -360,15 +370,14 @@ impl Client {
         for path in without_etag {
             add(&mut fetch, path.clone());
         }
+        // A path to fetch that FreeCal doesn't hold is new to it.
         let asked: Vec<String> = fetch
             .iter()
             .filter_map(|path| held.get(path).map(|(href, _)| (*href).clone()))
             .chain(removed.iter().cloned())
             .collect();
         for href in fetch_too(&asked) {
-            if let Some(path) = path(&href) {
-                add(&mut fetch, path);
-            }
+            add(&mut fetch, path(&href)?);
         }
         // A removed Server Object's Event Rows may go to another holding its
         // UID, read from what FreeCal holds of it.
@@ -378,7 +387,7 @@ impl Client {
             None => {
                 let (answer, _) =
                     self.propfind(&listing.calendar, Depth::Zero, &[CALENDAR_TIMEZONE])?;
-                calendar_zone(&answer, display)
+                calendar_zone(&answer, display)?
             }
         };
         let mut changed = Vec::new();
@@ -487,14 +496,15 @@ impl Client {
         let members = answer
             .children(DAV, "response")
             .filter_map(|response| {
-                let etag = etag(response);
-                Some((member(&calendar, response)?, etag))
+                member(&calendar, response)
+                    .map(|path| path.map(|path| (path, etag(response))))
+                    .transpose()
             })
-            .collect();
+            .collect::<Result<_>>()?;
         Ok(Listing {
             members,
             token: answer.property(SYNC_TOKEN).map(token_text),
-            zone: Some(calendar_zone(&answer, display)),
+            zone: Some(calendar_zone(&answer, display)?),
             calendar,
         })
     }
@@ -513,7 +523,8 @@ impl Client {
         let mut members = Vec::new();
         let mut removed = Vec::new();
         for response in answer.children(DAV, "response") {
-            let Some(path) = member(&calendar, response) else {
+            // The Calendar itself or another collection: no object.
+            let Some(path) = member(&calendar, response)? else {
                 continue;
             };
             match response.child(DAV, "status") {
@@ -539,16 +550,10 @@ impl Client {
             Depth::One,
             calendar_multiget_body(hrefs),
         )?;
-        Ok(answer
+        answer
             .children(DAV, "response")
-            .filter_map(|response| {
-                Some(ServerObject {
-                    href: response.child(DAV, "href")?.text.clone(),
-                    etag: etag(response),
-                    data: response.found(CALENDAR_DATA)?.text.clone(),
-                })
-            })
-            .collect())
+            .filter_map(|response| fetched(calendar, response).transpose())
+            .collect()
     }
 
     /// The URL of the principal of the user who is logged in. Asking for it
@@ -663,12 +668,42 @@ fn stored_url(server: &Url, calendar: &str) -> Result<Url> {
 }
 
 /// The time zone of a Calendar whose `calendar-timezone` a `multistatus`
-/// may give, otherwise `display`.
-fn calendar_zone(answer: &Element, display: Tz) -> Tz {
-    answer
-        .property(CALENDAR_TIMEZONE)
-        .and_then(|zone| crate::ical::read::calendar_zone(&zone.text))
-        .unwrap_or(display)
+/// may give, otherwise `display`. One FreeCal can't read is the server
+/// answering not as a CalDAV server: `display` in its place would move the
+/// Calendar's floating times.
+fn calendar_zone(answer: &Element, display: Tz) -> Result<Tz> {
+    match answer.property(CALENDAR_TIMEZONE) {
+        Some(zone) => {
+            crate::ical::read::calendar_zone(&zone.text).ok_or(CoreError::NotCalDavServer)
+        }
+        None => Ok(display),
+    }
+}
+
+/// The object a `response` of a `calendar-multiget` of the Calendar at
+/// `calendar` holds, its href as the server gave it; none if it is gone
+/// since it was listed (status 404), which the next Incoming Sync finds.
+/// Any other response without the object's data, or without an href
+/// FreeCal follows, is the server answering not as a CalDAV server.
+fn fetched(calendar: &Url, response: &Element) -> Result<Option<ServerObject>> {
+    let href = response
+        .child(DAV, "href")
+        .ok_or(CoreError::NotCalDavServer)?;
+    follow_href(calendar, &href.text).ok_or(CoreError::NotCalDavServer)?;
+    match response.found(CALENDAR_DATA) {
+        Some(data) => Ok(Some(ServerObject {
+            href: href.text.clone(),
+            etag: etag(response),
+            data: data.text.clone(),
+        })),
+        None if response
+            .child(DAV, "status")
+            .is_some_and(|status| status_code(status) == Some("404")) =>
+        {
+            Ok(None)
+        }
+        None => Err(CoreError::NotCalDavServer),
+    }
 }
 
 /// The ETag a `response` gives, if any.
@@ -779,19 +814,26 @@ fn follow_href(base: &Url, href: &str) -> Option<Url> {
 }
 
 /// The Calendar a `response` of a calendar home describes, if it is one that
-/// takes Events.
-fn available_calendar(home: &Url, response: &Element) -> Option<AvailableCalendar> {
-    let url = follow_href(home, &response.child(DAV, "href")?.text)?;
-    response.found(RESOURCETYPE)?.child(CALDAV, "calendar")?;
+/// takes Events: another resource of the home is none. A response FreeCal
+/// can't follow is the server answering not as a CalDAV server
+/// ([`answered_href`]).
+fn available_calendar(home: &Url, response: &Element) -> Result<Option<AvailableCalendar>> {
+    let url = answered_href(home, response)?;
+    let is_calendar = response
+        .found(RESOURCETYPE)
+        .is_some_and(|kind| kind.child(CALDAV, "calendar").is_some());
     // Without the property, a Calendar takes every kind of entry.
-    if let Some(components) = response.found(SUPPORTED_CALENDAR_COMPONENT_SET)
-        && !components.children(CALDAV, "comp").any(|component| {
-            component
-                .attribute("name")
-                .is_some_and(|name| name.eq_ignore_ascii_case("VEVENT"))
-        })
-    {
-        return None;
+    let takes_events = response
+        .found(SUPPORTED_CALENDAR_COMPONENT_SET)
+        .is_none_or(|components| {
+            components.children(CALDAV, "comp").any(|component| {
+                component
+                    .attribute("name")
+                    .is_some_and(|name| name.eq_ignore_ascii_case("VEVENT"))
+            })
+        });
+    if !is_calendar || !takes_events {
+        return Ok(None);
     }
     let name = response
         .found(DISPLAYNAME)
@@ -802,12 +844,12 @@ fn available_calendar(home: &Url, response: &Element) -> Option<AvailableCalenda
     let colour = response
         .found(CALENDAR_COLOR)
         .and_then(|colour| calendar_colour(&colour.text));
-    Some(AvailableCalendar {
+    Ok(Some(AvailableCalendar {
         url: url.to_string(),
         name,
         colour,
         read_only: server_read_only(response.found(CURRENT_USER_PRIVILEGE_SET)),
-    })
+    }))
 }
 
 /// Whether a Calendar whose `current-user-privilege-set` is `privileges`
@@ -836,14 +878,29 @@ fn may_change_events(privileges: &Element) -> bool {
 
 /// The path of the member of the Calendar at `calendar` that a `response`
 /// of a `PROPFIND` of it describes, if it is one that may hold an Event: not
-/// the Calendar itself or another collection, and on the same server.
-fn member(calendar: &Url, response: &Element) -> Option<String> {
-    let url = follow_href(calendar, &response.child(DAV, "href")?.text)?;
+/// the Calendar itself or another collection. A response without an href,
+/// or with one FreeCal won't follow or that is on another server, is the
+/// server answering not as a CalDAV server: an object it can't fetch is
+/// one it would lose.
+fn member(calendar: &Url, response: &Element) -> Result<Option<String>> {
+    let url = answered_href(calendar, response)?;
+    if url.origin() != calendar.origin() {
+        return Err(CoreError::NotCalDavServer);
+    }
     let collection = response
         .found(RESOURCETYPE)
         .is_some_and(|kind| kind.child(DAV, "collection").is_some());
-    (url != *calendar && !collection && url.origin() == calendar.origin())
-        .then(|| url.path().to_owned())
+    Ok((url != *calendar && !collection).then(|| url.path().to_owned()))
+}
+
+/// The URL a `response` from `base` names by its href, which every
+/// response has; one without, or with an href FreeCal won't follow, is the
+/// server answering not as a CalDAV server.
+fn answered_href(base: &Url, response: &Element) -> Result<Url> {
+    response
+        .child(DAV, "href")
+        .and_then(|href| follow_href(base, &href.text))
+        .ok_or(CoreError::NotCalDavServer)
 }
 
 /// The last part of a URL's path, decoded, to name a Calendar without a name.
@@ -1388,7 +1445,7 @@ mod tests {
     }
 
     #[test]
-    fn a_calendars_members_leave_out_itself_collections_and_other_servers() {
+    fn a_calendars_members_leave_out_itself_and_collections() {
         let calendar = Url::parse("https://dav.example.org/alice/work/").unwrap();
         let answer = parse(
             r#"<multistatus xmlns="DAV:">
@@ -1398,8 +1455,6 @@ mod tests {
                  <collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>
                <response><href>a%20b.ics</href><propstat><prop><resourcetype/></prop>
                  <status>HTTP/1.1 200 OK</status></propstat></response>
-               <response><href>https://evil.example.org/x.ics</href></response>
-               <response><href>http://dav.example.org/alice/work/c.ics</href></response>
                <response><href>/alice/work/d.ics</href></response>
                </multistatus>"#,
         )
@@ -1407,10 +1462,148 @@ mod tests {
 
         let members: Vec<_> = answer
             .children(DAV, "response")
-            .filter_map(|response| member(&calendar, response))
+            .map(|response| member(&calendar, response).unwrap())
             .collect();
 
-        assert_eq!(members, ["/alice/work/a%20b.ics", "/alice/work/d.ics"]);
+        assert_eq!(
+            members,
+            [
+                None,
+                None,
+                Some("/alice/work/a%20b.ics".to_owned()),
+                Some("/alice/work/d.ics".to_owned())
+            ]
+        );
+    }
+
+    /// A `multistatus` with the one `response` `inner`.
+    fn one_response(inner: &str) -> Element {
+        parse(&format!(
+            r#"<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><response>{inner}</response></multistatus>"#
+        ))
+        .unwrap()
+    }
+
+    /// The first `response` of a `multistatus`.
+    fn first(answer: &Element) -> &Element {
+        answer.children(DAV, "response").next().unwrap()
+    }
+
+    #[test]
+    fn a_member_freecal_cant_follow_is_an_answer_not_from_a_caldav_server() {
+        let calendar = Url::parse("https://dav.example.org/alice/work/").unwrap();
+        for response in [
+            "<href>https://evil.example.org/x.ics</href>",
+            "<href>http://dav.example.org/alice/work/c.ics</href>",
+            "<href>https://bob:pw@dav.example.org/alice/work/c.ics</href>",
+            "<propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat>",
+        ] {
+            assert!(
+                matches!(
+                    member(&calendar, first(&one_response(response))),
+                    Err(CoreError::NotCalDavServer)
+                ),
+                "{response}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_calendar_in_a_home_that_freecal_cant_follow_is_an_answer_not_from_a_caldav_server() {
+        let home = Url::parse("https://dav.example.org/alice/").unwrap();
+        for href in ["", "<href>http://dav.example.org/alice/work/</href>"] {
+            let response = one_response(&format!(
+                "{href}<propstat><prop><resourcetype><collection/><C:calendar/></resourcetype></prop>\
+                 <status>HTTP/1.1 200 OK</status></propstat>"
+            ));
+            assert!(
+                matches!(
+                    available_calendar(&home, first(&response)),
+                    Err(CoreError::NotCalDavServer)
+                ),
+                "{href}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_homes_other_collections_are_no_calendars() {
+        let home = Url::parse("https://dav.example.org/alice/").unwrap();
+        let response = one_response(
+            "<href>/alice/</href><propstat><prop><resourcetype><collection/></resourcetype></prop>\
+             <status>HTTP/1.1 200 OK</status></propstat>",
+        );
+
+        assert!(matches!(
+            available_calendar(&home, first(&response)),
+            Ok(None)
+        ));
+    }
+
+    #[test]
+    fn a_fetched_object_is_read_or_gone_or_an_answer_not_from_a_caldav_server() {
+        let calendar = Url::parse("https://dav.example.org/alice/work/").unwrap();
+        let found = one_response(
+            "<href>/alice/work/a.ics</href><propstat><prop><getetag>\"1\"</getetag>\
+             <C:calendar-data>BEGIN:VCALENDAR</C:calendar-data></prop>\
+             <status>HTTP/1.1 200 OK</status></propstat>",
+        );
+        let gone =
+            one_response("<href>/alice/work/a.ics</href><status>HTTP/1.1 404 Not Found</status>");
+
+        assert_eq!(
+            fetched(&calendar, first(&found)).unwrap(),
+            Some(ServerObject {
+                href: "/alice/work/a.ics".to_owned(),
+                etag: Some("\"1\"".to_owned()),
+                data: "BEGIN:VCALENDAR".to_owned(),
+            })
+        );
+        assert_eq!(fetched(&calendar, first(&gone)).unwrap(), None);
+        for unreadable in [
+            "<propstat><prop><C:calendar-data>BEGIN:VCALENDAR</C:calendar-data></prop>\
+             <status>HTTP/1.1 200 OK</status></propstat>",
+            "<href>http://dav.example.org/alice/work/a.ics</href><propstat><prop>\
+             <C:calendar-data>BEGIN:VCALENDAR</C:calendar-data></prop>\
+             <status>HTTP/1.1 200 OK</status></propstat>",
+            "<href>/alice/work/a.ics</href><propstat><prop><getetag>\"1\"</getetag></prop>\
+             <status>HTTP/1.1 200 OK</status></propstat>",
+        ] {
+            assert!(
+                matches!(
+                    fetched(&calendar, first(&one_response(unreadable))),
+                    Err(CoreError::NotCalDavServer)
+                ),
+                "{unreadable}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_calendar_zone_freecal_cant_read_is_an_answer_not_from_a_caldav_server() {
+        let zone = |text: &str| {
+            parse(&format!(
+                r#"<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><response>
+                   <propstat><prop><C:calendar-timezone>{text}</C:calendar-timezone></prop>
+                   <status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"#
+            ))
+            .unwrap()
+        };
+        let without = parse(r#"<multistatus xmlns="DAV:"><response/></multistatus>"#).unwrap();
+        let berlin = "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n";
+
+        assert_eq!(
+            calendar_zone(&without, chrono_tz::UTC).unwrap(),
+            chrono_tz::UTC
+        );
+        assert_eq!(
+            calendar_zone(&zone(berlin), chrono_tz::UTC).unwrap(),
+            chrono_tz::Europe::Berlin
+        );
+        assert!(matches!(
+            calendar_zone(&zone("not a calendar"), chrono_tz::UTC),
+            Err(CoreError::NotCalDavServer)
+        ));
     }
 
     #[test]

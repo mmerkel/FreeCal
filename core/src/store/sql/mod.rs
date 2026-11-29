@@ -377,13 +377,22 @@ impl Store {
 
     /// Where the keyring keeps the Account's secret; none for the Local
     /// Account.
+    /// The key of the server Account `id`'s password in the keyring; none
+    /// for the Local Account or no Account. A server Account always has
+    /// one, so one stored without stops FreeCal.
     pub fn account_keyring_key(&self, id: AccountId) -> Result<Option<String>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT keyring_key FROM account WHERE id = ?1",
+                "SELECT provider, keyring_key FROM account WHERE id = ?1",
                 [id.0],
-                |row| Ok(stored(row, 0, StoredRow::of("account", id.0))),
+                |row| {
+                    let at = StoredRow::of("account", id.0);
+                    Ok(match stored(row, 0, at) {
+                        Provider::Local => None,
+                        Provider::CalDav => Some(stored::<String>(row, 1, at)),
+                    })
+                },
             )
             .optional()?
             .flatten())

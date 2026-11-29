@@ -9,13 +9,13 @@ Spec: "Untrusted content", "Sync". ADR 0021. `CODING_STANDARDS.md`, "Failures".
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] Every discard in the files above is no failure or reported; the ticket comment lists each with how, grouped by file
-- [ ] Each failure that is newly failed or returned has a test that meets it
-- [ ] Each new Log line holding untrusted text is built by a function a test checks
+- [x] Every discard in the files above is no failure or reported; the ticket comment lists each with how, grouped by file
+- [x] Each failure that is newly failed or returned has a test that meets it
+- [x] Each new Log line holding untrusted text is built by a function a test checks
 
 ## Comments
 
@@ -43,6 +43,55 @@ Left, for the next session of this ticket (boxes stay open):
 - `sync/`: `caldav/mod.rs` 59, 61, 127; `caldav/incoming.rs:286`; `caldav/sender.rs:173`; `mod.rs:250` (`SendFailure::from_stored`, now only the reader's attempt).
 - `sync_status.rs` 90 (`from_stored`, now the reader's attempt), 296, 300, 459, 514, 712; `sync_scheduler.rs:89`; `clock.rs:25-27` (an unknown system time zone taken as UTC); `lib.rs` 234, 304, 672; `guests.rs:66`; `import/mod.rs` 244, 367.
 - The `Err(_)`/`map_err(|_| …)` sites in `import/mod.rs` (352-380): checked as returned (`ImportUnreadable`), to list.
+
+New terms: none.
+
+Conformance Breaches: none.
+
+Second session, started from commit 15d2867.
+
+Decisions, for review:
+
+- **A server answer the CalDAV client can't read fails the request with `CoreError::NotCalDavServer`**, which a sync shows as a Sync Error and adding an Account as its error, where it was skipped: a `response` without an href, an href FreeCal won't follow (another scheme, a login in it, `https` to `http`), a Calendar member on another server, a fetched object without its `calendar-data` (but one gone since the listing, status 404, which the next Incoming Sync finds), a calendar home FreeCal won't follow, and a `calendar-timezone` FreeCal can't read (it was taken as the Display Time Zone, which moves the Calendar's floating times). A stored href FreeCal won't follow against the Calendar's address fails the same way, as `Client::put` already did. The ticket's rule ("a server's answer that doesn't read is a Sync Error or a returned error"), one rule for every response. Strongest con: one odd response stops the whole Calendar from syncing (or the Account from being added), where skipping it synced the rest; a server with a custom `calendar-timezone` FreeCal can't map can't be synced at all until ticket 230-style remedies exist.
+- **An unknown system time zone is a `warn` Log line once per run of FreeCal** (`SystemClock::time_zone`, `clock.rs`), and FreeCal goes on in UTC (case 3: nothing in the core can act on it, the user sees the times in UTC). Strongest con: the user who wonders why the times are in UTC learns it only from the Log; a toast would need the window (227).
+
+Every discard of the files left, grouped by file:
+
+- `caldav.rs` (the CalDAV client's HTTP and XML):
+  - 142, 467, 623 `map_err(|_| InvalidServerUrl)`: returned.
+  - `discover`: the user addresses' `unwrap_or_default`: no failure (a server without `calendar-user-address-set` gives none; RFC 6638 makes it optional). The homes' `filter_map(follow_href)`: now fails with `NotCalDavServer` (decision above); no home property: an empty list, which fails as before. `available_calendar`'s `None`s: now `Result<Option<…>>`; a resource of the home that isn't a Calendar or takes no Events: no failure; no href or one not followed: `NotCalDavServer`.
+  - `all_events`' `listing.zone.unwrap_or(display)`: no failure (`listing` always asks for the zone; `None` is only `sync_collection`'s, which doesn't ask).
+  - `changes`: the Known Server Resources' paths (`filter_map`) and `fetch_too`'s (`if let Some`): now fail with `NotCalDavServer`. The `held.get` `filter_map`s: lookups, no failure (a path not held is new, a removed path not held is no news). The removed paths' `filter_map`: gone; the removed hrefs are now made from the held paths, sorted.
+  - `put`'s ETag header `to_str().ok()`: no failure (an ETag header that isn't text names no exact text, like a weak one; FreeCal fetches the object again, as RFC 4791 §5.3.4 has it do).
+  - `write`'s 403 body `unwrap_or_default` and `refusal`'s: no failure (the request fails either way; a body that can't be read names nothing, which counts as the privileges', and the server's text is only a detail of `ServerRefused`).
+  - `listing`'s and `sync_collection`'s `member`: now `Result<Option<String>>`; the Calendar itself or another collection: no failure; no href, an href not followed or on another server: `NotCalDavServer`.
+  - `multiget`'s `filter_map`: through `fetched` (new function), decision above.
+  - `send`'s `Location` `ok()`s: reported (a redirect without a usable `Location` is answered by `read_multistatus` as `ServerRefused` with its status).
+  - `calendar_zone`'s `unwrap_or(display)`: now `Result<Tz>`; no `calendar-timezone`: the Display Time Zone, no failure; one FreeCal can't read: `NotCalDavServer`.
+  - `read_multistatus`' body `unwrap_or_default`: reported (an empty text parses as nothing, `NotCalDavServer`).
+  - `follow_href`'s `ok()`: returned (`None`); each caller now reports it.
+  - `available_calendar`'s name `unwrap_or_else(last_segment)` and `last_segment`'s: no failure (a Calendar without a name is named after its address).
+  - `calendar_colour`'s `unwrap_or_default` and `.ok()`: no failure (a server Calendar without a usable colour gets the default colour, as the first session decided for `unguarded.rs:77`).
+  - `Element::found`'s `filter_map`: no failure (a `propstat` without `prop` holds no property).
+  - `parse`'s `.ok()?`s: returned (`None` for XML that isn't well-formed; `read_multistatus` makes it `NotCalDavServer`, `write_refusal` a 403 naming nothing).
+  - The tests' `filter_map(member)`: rewritten.
+- `sync/`:
+  - `caldav/mod.rs:59, 61` (`ignored_to_fetch`): lookups, no failure (an asked href not known is new; a Known Server Resource without a UID keeps none).
+  - `caldav/mod.rs:127` (`read_caldav_resource`'s `let Ok … else`): reported, as an Ignored Resource fetched again on every Incoming Sync with a `warn` Log line once (`unreadable_line`, tested), ADR 0021's own example of case 3.
+  - `caldav/incoming.rs:286` (`keep`'s `let Some(index) … else`): no failure (no candidate holds the UID, so none keeps it).
+  - `caldav/sender.rs:173` (no stored ETag): reported, a Send Failure (`WaitingForServerVersion`).
+  - `mod.rs:250` (`SendFailure::from_stored`): the Local Store reader's attempt; `None` stops FreeCal (first session).
+- `sync_status.rs`: 90 (`SyncOutcome::from_stored`): as `SendFailure`'s. 278, 282: lookups, a Calendar or Account not syncing is idle. 431 and `read_to_send` (496): reported, a `warn` Log line with the Local Store's error and no Signal (case 3: the change it follows is made, failing the command would say it wasn't, and the next Signal says it all again).
+- `sync_scheduler.rs:89`: no failure (no one asked for the sync, so FreeCal started it).
+- `clock.rs:25-27`: decision above; the line naming the zone is built by `unknown_zone_line`, tested.
+- `lib.rs`: 234 (the keyring label's host): no failure (an `http(s)` URL always has one; the label is only what the system keyring shows). 304 (`let … else` on the remote): no failure (the Local Account's Calendars are added without one). 672 (`remote`'s `let … else` on the server and the keyring key): no failure for the Local Account; a CalDAV Account whose keyring key is NULL was taken for it, so its sync did nothing unseen: `Store::account_keyring_key` (`store/sql/mod.rs`) now reads the key by the Provider, and a CalDAV Account's NULL key stops FreeCal (the first session had it as no failure); test `a_caldav_account_without_its_keyring_key_stops_freecal` (`local_store.rs`).
+- `guests.rs:66` (`attendees`' `unwrap_or_default`): now `Option`; the Mirror's only caller (`write_object`, `store/sql/mirror/caldav.rs`) `expect`s it, as a Server Object is mirrored only once read, or as FreeCal wrote it.
+- `import/mod.rs`: 244 (`skipped += 1`): returned in the Import outcome. 359, 366, 368, 380 (`map_err(|_| …)`, `let Ok … else`): returned, `ImportUnreadable`/`ImportTooLarge`. 370 (an entry that is no `.ics` file): no failure (a zip's other entries aren't calendar files).
+- `view.rs`: none left.
+
+Tests: `a_member_freecal_cant_follow_is_an_answer_not_from_a_caldav_server`, `a_calendar_in_a_home_that_freecal_cant_follow_is_an_answer_not_from_a_caldav_server`, `a_homes_other_collections_are_no_calendars`, `a_fetched_object_is_read_or_gone_or_an_answer_not_from_a_caldav_server`, `a_calendar_zone_freecal_cant_read_is_an_answer_not_from_a_caldav_server` (`caldav.rs`), `a_calendar_home_freecal_wont_follow_fails_adding_the_account` (`caldav_discovery.rs`), `the_log_line_of_an_unknown_system_time_zone_escapes_its_name` (`clock.rs`); `a_caldav_account_without_its_keyring_key_stops_freecal` (`local_store.rs`); `a_calendars_members_leave_out_itself_and_collections` rewritten from the test that had them skip other servers.
+
+Switched-off tests: none turned off or on.
 
 New terms: none.
 

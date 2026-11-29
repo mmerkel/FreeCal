@@ -1,6 +1,6 @@
 mod support;
 
-use freecal_core::CoreError;
+use freecal_core::{CoreError, Provider};
 use support::{Harness, assert_malfunction, panic_message};
 
 #[test]
@@ -25,6 +25,27 @@ fn an_account_with_an_unknown_provider_stops_freecal() {
     let stopped = panic_message(|| core.list_accounts());
 
     assert_malfunction(&stopped, "provider");
+}
+
+#[test]
+fn a_caldav_account_without_its_keyring_key_stops_freecal() {
+    // Taken for the Local Account, it would sync nothing, unseen.
+    let harness = Harness::new();
+    let core = harness.open();
+    harness.arrange_local_store(
+        "INSERT INTO account (provider, url, username) VALUES ('caldav', 'http://dav.example.org/', 'alice');",
+    );
+    let id = core
+        .list_accounts()
+        .unwrap()
+        .into_iter()
+        .find(|account| account.provider == Provider::CalDav)
+        .unwrap()
+        .id;
+
+    let stopped = panic_message(|| core.remove_account(id));
+
+    assert_malfunction(&stopped, "keyring_key");
 }
 
 #[test]

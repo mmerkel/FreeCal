@@ -548,7 +548,7 @@ fn hostile_event_rows_send_valid_icalendar() {
         let sent = send(rows.clone(), server);
 
         assert_well_formed(&sent);
-        assert_eq!(guests::attendees(&sent), Vec::<String>::new(), "{sent}");
+        assert_eq!(guests::attendees(&sent), Some(Vec::new()), "{sent}");
         assert!(sent.contains("EXDATE"), "{sent}");
         let read = read_events("sent.ics", sent.as_bytes(), Tz::UTC).unwrap();
         for event in read.events.iter().chain(&read.exceptions) {
