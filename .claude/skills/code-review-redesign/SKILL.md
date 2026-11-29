@@ -20,7 +20,7 @@ Review the one ticket the user names, from `.scratch/freecal-v1/issues/`, after 
 4. **Fix**, following "While building" in `docs/agents/redesign-tickets.md`, test first with /tdd where a fix changes behaviour.
 5. **Follow-up tickets.** Number from the highest in `.scratch/freecal-v1/issues/` plus one, in the format of the redesign's tickets (title, **What to build**, a `Spec: …. ADRs …. Layout: …` line, Blocked by, `**Status:** needs-triage`, Effort, boxes) and a first comment `From the review of NN.` with the strongest con. Add a line to the plan's `## Tickets added during implementation` (create it after "Batches"): number, title, from which review, Blocked by. The user promotes it to `ready-for-agent`.
 6. **Comment** on the ticket: `<date>: Review of <start>..<HEAD before fixes>.`, then one bullet per fix, decline, decision for review and follow-up, and the new terms.
-7. **Finish** per "Finishing" in `docs/agents/redesign-tickets.md`, with the title `Ticket NN review: <outcome>`.
+7. **Finish** per "Finishing" in `docs/agents/redesign-tickets.md`, with the title `Ticket NN review: <outcome>`. In the same commit, tick the ticket's box in the layout plan's "By phase" (`- [x] **NN.**`); a follow-up ticket gets a line with an empty box there, in its phase at the place its Blocked by and "runs before/after" give, or under "Not scheduled" while it needs triage.
 8. **Report**, for the user to read before the next ticket:
    - every finding with its outcome;
    - the decisions for review, this review's and the ticket's open ones from `/implement-redesign`;
@@ -28,4 +28,4 @@ Review the one ticket the user names, from `.scratch/freecal-v1/issues/`, after 
    - the Conformance Breaches the ticket and the review added or ended, or none;
    - the follow-up tickets, to promote;
    - a finding whose kind an earlier redesign ticket's review comment already records: name both, and suggest `/retro` on them;
-   - the next command. When this ticket closes a phase in `redesign-plan.md`: the phase's `/simplify` (and, after P3 and P6, `/improve-codebase-architecture`) from the phase's start commit, given the layout plan. Otherwise `/implement-redesign` with the next ticket that is `ready-for-agent` and unblocked.
+   - the next command. When this ticket closes a phase in `redesign-plan.md`: the phase's `/simplify` (and, after P3 and P6, `/improve-codebase-architecture`) from the phase's start commit, given the layout plan. Otherwise `/implement-redesign` with the first ticket in the layout plan's "By phase" whose box is empty and that is `ready-for-agent` and unblocked.

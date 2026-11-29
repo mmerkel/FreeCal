@@ -135,7 +135,7 @@ Written by B1 (2026-11-28). B2 may adjust sizes and order where the layout shows
 | 220 | The rules per property name in one table | From `/simplify` over 174–177: one `PROPERTIES` table of Property Rules read by the reader, the writer and `entry_group`; the writer asks the reader's predicates what reads as managed. | core | P1 | none | none |
 | 221 | The window refreshes every Combined Event Key it holds | From `/simplify` over 174–177: the details, the editor and the grid's selection take the new key from one place; an Occurrence's recurrence ID is read when deserialized. | core + window | P1 | none | none |
 
-Implementation order is the numbering, except 216, which runs after 179 and before 180; 219 and 220, which run before 178; and 221, which runs before 183. 211 has no blocker in the redesign and can go anywhere.
+The order of implementation is in `redesign-layout.md`, "By phase", which lists each phase's tickets in that order.
 
 ### Old tickets in scope
 
