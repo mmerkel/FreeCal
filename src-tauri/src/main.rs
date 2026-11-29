@@ -165,6 +165,7 @@ async fn update_settings(app: AppHandle, update: SettingsUpdate) -> CommandResul
 /// two of them make an icon each.
 fn show_tray_icon(app: &AppHandle, on: bool) -> bool {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    // The lock guards no data, so one a panic left poisoned is as good.
     let _turn = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -178,7 +179,7 @@ fn show_tray_icon(app: &AppHandle, on: bool) -> bool {
     match tray::show(app, on_tray_choice) {
         Ok(()) => true,
         Err(error) => {
-            eprintln!("FreeCal can't show its tray icon: {error}");
+            log::warn!("Couldn't show the tray icon: {error}");
             false
         }
     }
@@ -186,10 +187,16 @@ fn show_tray_icon(app: &AppHandle, on: bool) -> bool {
 
 /// Whether closing the window keeps FreeCal running in the background.
 /// When the settings can't be read, it doesn't: closing quits rather than
-/// risk FreeCal running on unseen, and there is no tray icon.
+/// risk FreeCal running on unseen, and there is no tray icon. That is
+/// logged, as nothing above can act on it.
 fn runs_in_background(core: &Core) -> bool {
-    core.settings()
-        .is_ok_and(|settings| settings.run_in_background)
+    match core.settings() {
+        Ok(settings) => settings.run_in_background,
+        Err(error) => {
+            log::warn!("Couldn't read whether to run in the background, so it doesn't: {error}");
+            false
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -462,7 +469,7 @@ async fn pick_import_file(
     title: String,
     filter: String,
 ) -> CommandResult<Option<String>> {
-    let Some(path) = import_path(&app, title, filter) else {
+    let Some(path) = import_path(&app, title, filter)? else {
         return Ok(None);
     };
     let file = ImportFile::read(&path).map_err(ErrorCode::from)?;
@@ -474,12 +481,14 @@ async fn pick_import_file(
     Ok(Some(name))
 }
 
-fn import_path(app: &AppHandle, title: String, filter: String) -> Option<PathBuf> {
+/// The file the user picks, `None` when they cancel. A pick that is no
+/// local file, as a URL, is an `ImportUnreadable` naming it.
+fn import_path(app: &AppHandle, title: String, filter: String) -> CommandResult<Option<PathBuf>> {
     // The agent's Xvfb session has no portal; a debug build takes the file
     // from the environment instead (see the run-freecal skill).
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("FREECAL_IMPORT_FILE") {
-        return Some(path.into());
+        return Ok(Some(path.into()));
     }
     let mut dialog = app
         .dialog()
@@ -489,7 +498,14 @@ fn import_path(app: &AppHandle, title: String, filter: String) -> Option<PathBuf
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         dialog = dialog.set_parent(&window);
     }
-    dialog.blocking_pick_file()?.into_path().ok()
+    let Some(picked) = dialog.blocking_pick_file() else {
+        return Ok(None);
+    };
+    let file = picked.to_string();
+    picked
+        .into_path()
+        .map(Some)
+        .map_err(|_| ErrorCode::ImportUnreadable { file })
 }
 
 /// Previews importing the picked file into a Calendar, and keeps the preview
@@ -532,6 +548,8 @@ async fn run_import(
     let outcome = core.run_import(&preview, existing);
     match outcome {
         Ok(_) => *held = None,
+        // The error goes back to the window below; the preview is kept for
+        // another try.
         Err(_) => current.preview = Some(preview),
     }
     outcome.map_err(ErrorCode::from)
@@ -703,14 +721,22 @@ fn tray_present(app: &AppHandle) -> bool {
     desktop_tray && app.tray_by_id(tray::TRAY).is_some()
 }
 
-/// Whether some Unsent Changes wait. When they can't be counted, none do.
+/// Whether some Unsent Changes wait. When they can't be counted, none do,
+/// and closing quits without trying to send them; that is logged, and they
+/// stay in the Local Store to be sent at the next start.
 fn unsent_changes_wait(core: &Core) -> bool {
-    core.sync_statuses().is_ok_and(|statuses| {
-        statuses
+    match core.sync_statuses() {
+        Ok(statuses) => statuses
             .accounts
             .iter()
-            .any(|account| account.report.unsent_changes > 0)
-    })
+            .any(|account| account.report.unsent_changes > 0),
+        Err(error) => {
+            log::warn!(
+                "Couldn't count the Unsent Changes, so closing doesn't wait for them: {error}"
+            );
+            false
+        }
+    }
 }
 
 /// Does what the user picked in the tray menu.
@@ -724,9 +750,16 @@ fn on_tray_choice(app: &AppHandle, choice: tray::TrayChoice) {
         // for it; with the window hidden in the background, FreeCal quits at
         // once and the Unsent Changes stay in the Local Store.
         tray::TrayChoice::Quit => {
-            let window_shown = app
-                .get_webview_window(MAIN_WINDOW)
-                .is_some_and(|window| window.is_visible().unwrap_or(false));
+            // A window that can't tell is taken as hidden: FreeCal quits at
+            // once, as the user asked.
+            let window_shown = app.get_webview_window(MAIN_WINDOW).is_some_and(|window| {
+                window.is_visible().unwrap_or_else(|error| {
+                    log::warn!(
+                        "Couldn't tell whether the window is shown, quitting at once: {error}"
+                    );
+                    false
+                })
+            });
             if window_shown && !app.state::<StartupFailed>().0.load(Ordering::SeqCst) {
                 open_main_window(app);
                 ask_to_quit(app);
@@ -805,7 +838,8 @@ fn bring_to_front(app: &AppHandle, activation_token: Option<String>) {
     use gtk::prelude::*;
 
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
-        return;
+        // `tauri.conf.json` makes the window at startup.
+        return log::error!("Couldn't bring the window to the front: there is none");
     };
     set_window_open(app, true);
     // GTK only works on the main thread.
@@ -835,8 +869,10 @@ fn set_activation_token(window: &gtk::ApplicationWindow, token: &str) {
 
     let display = WidgetExt::display(window);
     if display.type_().name() == "GdkWaylandDisplay" {
+        // The window is then shown without the token, as for a launch
+        // without one.
         let Ok(token) = std::ffi::CString::new(token) else {
-            return;
+            return log::warn!("Couldn't use a second launch's activation token: it holds a NUL");
         };
         // SAFETY: `display` is a live GdkWaylandDisplay, checked above, and
         // GDK copies the token.
@@ -874,7 +910,7 @@ fn hand_off_or_serve(app: &tauri::App) {
             app.cleanup_before_exit();
             std::process::exit(0);
         }
-        Err(error) => eprintln!("FreeCal can't take over from a second launch: {error}"),
+        Err(error) => log::warn!("Couldn't take over from a second launch: {error}"),
     }
 }
 
@@ -929,7 +965,23 @@ fn log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/// Writes each panic to the Log at `error`, from the core's threads and the
+/// shell's, before the default hook prints it to stderr: a desktop user never
+/// sees stderr (ADR 0021). Panics before the Log plugin starts reach stderr
+/// only.
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!(
+            "{}",
+            freecal_core::panic_line(info.payload(), info.location())
+        );
+        default(info);
+    }));
+}
+
 fn main() {
+    log_panics();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

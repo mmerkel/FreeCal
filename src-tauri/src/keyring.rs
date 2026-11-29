@@ -72,7 +72,11 @@ mod secret_service {
                 };
                 item.unlock().await.map_err(failed)?;
                 let secret = item.secret().await.map_err(failed)?;
-                Ok(Some(String::from_utf8_lossy(&secret).into_owned()))
+                // FreeCal stores the password as UTF-8; another one is no
+                // password FreeCal can send as it was stored.
+                String::from_utf8(secret.to_vec())
+                    .map(Some)
+                    .map_err(|error| KeyringError(error.to_string()))
             })
         }
 

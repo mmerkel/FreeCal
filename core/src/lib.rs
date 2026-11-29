@@ -61,6 +61,7 @@ pub use journal::{
     UserAction,
 };
 pub use keyring::{Keyring, KeyringError};
+pub use logged::panic_line;
 pub use remote::FIRST_SYNC_PAGE;
 pub use settings::{Appearance, Settings, SettingsUpdate};
 pub use sidebar::SidebarState;

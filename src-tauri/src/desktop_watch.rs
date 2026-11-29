@@ -4,8 +4,8 @@
 //! sleep from logind; and for quitting (spec: "Quitting"), the session
 //! ending, from the Inhibit portal's session monitor for a logout and from
 //! logind for a shutdown. Each watch runs on a thread of its own for as
-//! long as FreeCal runs. Without a portal or logind, nothing is reported:
-//! the network is then taken as available, and Offline is decided by each
+//! long as FreeCal runs. Without a portal or logind, the watch writes a Log
+//! line and reports nothing: the network is then taken as available, and Offline is decided by each
 //! Account's requests. It also tells whether the desktop has a system tray,
 //! which decides what closing the window does (US-103, US-104), and when
 //! one comes up, so that FreeCal's icon can go in it.
@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use tauri_plugin_log::log;
 use zbus::blocking::Connection;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
@@ -96,12 +97,16 @@ const TRAY_CHECK_TIMEOUT: Duration = Duration::from_secs(1);
 /// Whether the desktop has a system tray right now: a StatusNotifierWatcher
 /// with a host registered (spec: "Tray detection"). Asked at every window
 /// close, so that a tray turned on while FreeCal runs counts at the next
-/// one (US-105). When the desktop can't be asked, there is none.
+/// one (US-105). When the desktop can't be asked, there is none, and that
+/// is logged.
 pub fn tray_present() -> bool {
     zbus::blocking::connection::Builder::session()
         .and_then(|builder| builder.method_timeout(TRAY_CHECK_TIMEOUT).build())
         .and_then(|connection| tray_host_registered(&connection))
-        .unwrap_or(false)
+        .unwrap_or_else(|error| {
+            log::warn!("Couldn't ask the desktop for a tray, so there is none: {error}");
+            false
+        })
 }
 
 fn tray_host_registered(connection: &Connection) -> zbus::Result<bool> {
@@ -123,7 +128,7 @@ pub fn watch_tray(on_appear: impl Fn() + Send + 'static) {
         let appearances =
             Connection::session().and_then(|connection| tray_appearances(&connection, &on_appear));
         if let Err(error) = appearances {
-            eprintln!("FreeCal can't tell when a tray comes up: {error}");
+            log::warn!("Couldn't tell when a tray comes up: {error}");
         }
     });
 }
@@ -157,13 +162,13 @@ pub fn watch_session_end(on_change: impl Fn(bool) + Clone + Send + 'static) {
     std::thread::spawn(move || {
         let ends = Connection::session().and_then(|connection| logouts(&connection, &on_logout));
         if let Err(error) = ends {
-            eprintln!("FreeCal can't tell when the session ends: {error}");
+            log::warn!("Couldn't tell when the session ends: {error}");
         }
     });
     std::thread::spawn(move || {
         let ends = Connection::system().and_then(|connection| shutdowns(&connection, &on_change));
         if let Err(error) = ends {
-            eprintln!("FreeCal can't tell when the computer shuts down: {error}");
+            log::warn!("Couldn't tell when the computer shuts down: {error}");
         }
     });
 }
@@ -184,8 +189,9 @@ fn logouts(connection: &Connection, on_change: &impl Fn(bool)) -> zbus::Result<(
             .state
             .get("session-state")
             .and_then(|state| u32::try_from(state).ok());
-        if let Some(state) = state {
-            on_change(state >= SESSION_QUERY_END);
+        match state {
+            Some(state) => on_change(state >= SESSION_QUERY_END),
+            None => log::warn!("The session monitor reported a change without a session state"),
         }
         if state == Some(SESSION_QUERY_END) {
             inhibit.query_end_response(&args.session_handle)?;
@@ -209,7 +215,7 @@ pub fn watch_network(on_change: impl Fn(bool) + Send + 'static) {
         let changes =
             Connection::session().and_then(|connection| network_changes(&connection, &on_change));
         if let Err(error) = changes {
-            eprintln!("FreeCal can't read the network status: {error}");
+            log::warn!("Couldn't read the network status: {error}");
         }
     });
 }
@@ -229,7 +235,7 @@ fn network_changes(connection: &Connection, on_change: &impl Fn(bool)) -> zbus::
 pub fn watch_wake(on_wake: impl Fn() + Send + 'static) {
     std::thread::spawn(move || {
         if let Err(error) = wakes(&on_wake) {
-            eprintln!("FreeCal can't tell when the computer wakes: {error}");
+            log::warn!("Couldn't tell when the computer wakes: {error}");
         }
     });
 }

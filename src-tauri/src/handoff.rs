@@ -5,6 +5,8 @@
 //! the running FreeCal come to the front on Wayland, where the compositor
 //! raises a window only for the launch the user just made.
 
+use std::path::PathBuf;
+use tauri_plugin_log::log;
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 
@@ -30,12 +32,29 @@ impl Launch {
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect(),
             cwd: std::env::current_dir()
-                .unwrap_or_default()
+                .unwrap_or_else(|error| {
+                    log::warn!("Couldn't read the working directory of this launch: {error}");
+                    PathBuf::new()
+                })
                 .to_string_lossy()
                 .into_owned(),
             activation_token: ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"]
                 .into_iter()
-                .find_map(|name| std::env::var(name).ok().filter(|token| !token.is_empty())),
+                .find_map(activation_token),
+        }
+    }
+}
+
+/// The activation token in the environment variable `name`; none when it
+/// isn't set or empty, as for a launch from a terminal. One that isn't
+/// Unicode is logged and left out: the window is then shown without it.
+fn activation_token(name: &str) -> Option<String> {
+    match std::env::var(name) {
+        Ok(token) => Some(token).filter(|token| !token.is_empty()),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            log::warn!("Couldn't use the activation token in {name}: it isn't Unicode");
+            None
         }
     }
 }
@@ -73,6 +92,7 @@ pub fn claim(
                 &(
                     &launch.args,
                     &launch.cwd,
+                    // D-Bus has no none; an empty token stands for it.
                     launch.activation_token.as_deref().unwrap_or_default(),
                 ),
             )?;
@@ -90,6 +110,7 @@ impl Receiver {
         (self.0)(Launch {
             args,
             cwd,
+            // An empty token stands for none (`claim`).
             activation_token: Some(activation_token).filter(|token| !token.is_empty()),
         });
     }

@@ -12,9 +12,66 @@ pub(crate) fn logged(untrusted: &str) -> String {
     format!("{cut:?}")
 }
 
+/// The Log line of a panic (ADR 0021): where it happened and its message.
+/// The message is passed through [`logged`], since code may build it from
+/// what it read.
+pub fn panic_line(
+    payload: &(dyn std::any::Any + Send),
+    location: Option<&std::panic::Location<'_>>,
+) -> String {
+    let place = location.map_or_else(
+        || "an unknown place".to_owned(),
+        |location| {
+            format!(
+                "{}:{}:{}",
+                location.file(),
+                location.line(),
+                location.column()
+            )
+        },
+    );
+    // `panic!` makes a `&str` of a fixed text and a `String` of a formatted
+    // one; any other payload, from `panic_any`, has no text to show.
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    match message {
+        Some(message) => format!("Panicked at {place}: {}", logged(message)),
+        None => format!("Panicked at {place}, without a message"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panic_line_holds_the_message_logged_and_the_location() {
+        let location = std::panic::Location::caller();
+        let place = format!(
+            "{}:{}:{}",
+            location.file(),
+            location.line(),
+            location.column()
+        );
+        assert_eq!(
+            panic_line(&"boom\nnext", Some(location)),
+            format!(r#"Panicked at {place}: "boom\nnext""#)
+        );
+        assert_eq!(
+            panic_line(&String::from("formatted"), Some(location)),
+            format!(r#"Panicked at {place}: "formatted""#)
+        );
+    }
+
+    #[test]
+    fn a_panic_line_without_a_text_or_a_location_says_so() {
+        assert_eq!(
+            panic_line(&7_u8, None),
+            "Panicked at an unknown place, without a message"
+        );
+    }
 
     #[test]
     fn a_logged_text_is_escaped_in_quotes_and_cut() {
