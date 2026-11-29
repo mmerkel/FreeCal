@@ -9,7 +9,7 @@ use crate::{CoreError, Result};
 /// have run.
 const MIGRATIONS: &[&str] = &[
     // The baseline: the schema as it was when the migrations of development
-    // were squashed (ticket 63, ADR 0008). The Local Account is the one row
+    // were last squashed (ticket 178, ADR 0008). The Local Account is the one row
     // a new Local Store starts with; `app_state` has exactly one row.
     //
     // A Calendar's `read_only` is the user's mark, `server_read_only` whether
@@ -19,14 +19,34 @@ const MIGRATIONS: &[&str] = &[
     // the last Incoming Sync, if it gives them. A CalDAV Account's password lives in
     // the keyring under `keyring_key`.
     //
-    // An Event keeps wall times with an Event Time Zone each for start and
-    // end, with the UTC instants derived (ADR 0007). AUTOINCREMENT keeps an
-    // Event's ID from being given out again, so that the Change Journal
-    // never takes two Events for one. An Exception is an Event with the UID
-    // of its Recurring Event and the recurrence ID of the Occurrence it
-    // changed. A Calendar has at most one Event with a UID that isn't an
-    // Exception (ticket 104), so that Exceptions pair with one Recurring
-    // Event.
+    // A Snapshot is one Database Transaction's changes to the user's side
+    // (ADR 0018, "Snapshots"): `id` is its place in the line, never given
+    // out again, and `made_at` when it was made, in Unix seconds.
+    //
+    // An Event Version is a row that never changes but for its `end`
+    // (ADR 0018, "Event Versions"), with the Snapshot it `begin`s in and the
+    // one it `end`s in, none while it is current, the user's Current-Version
+    // Mark. Dropping a Snapshot keeps the Event Versions that began in it
+    // and takes those that ended in it. It keeps wall times with an Event
+    // Time Zone each for start and end, with the UTC instants derived
+    // (ADR 0007); its flags are 0 or 1. AUTOINCREMENT keeps a row ID from
+    // being given out again. An Exception has the UID of its Recurring
+    // Event and the recurrence ID of the Occurrence it changed. Both tables
+    // are `STRICT`, so a value of the wrong type is refused when written
+    // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
+    // SQL can't check.
+    //
+    // `journal_event_id` is glue until ticket 182: the Change Journal names
+    // an Event by an ID that is never given out again (ticket 85), carried
+    // from each Event Version to the one that replaces it; none means the
+    // row's own ID, for the first Event Version of an Event.
+    //
+    // Among current Event Versions, a Calendar has one per UID and
+    // recurrence ID, and at most one per UID that isn't an Exception, so
+    // that Exceptions pair with one Recurring Event (ticket 104). Reading
+    // a window's Occurrences reads the current ones by Calendar and start.
+    // `event` shows the current Event Versions as Event Rows, with the
+    // Change Journal's ID of each.
     //
     // Each Provider has Mirror tables of its own (ADR 0015). A CalDAV
     // Server Object mirrors one resource, the only one at its href in its
@@ -60,13 +80,52 @@ const MIGRATIONS: &[&str] = &[
     // none when the change deleted it (ADR 0009). Neither its `event_id` nor
     // its `calendar_id` has a foreign key, because what they name may be gone
     // since.
+    //
+    // Ticket 15: a server Account's or Calendar's Sync Record, so that a
+    // relaunch shows how its last sync ended until it syncs again: when its
+    // last sync finished (Unix seconds) and its Sync Outcome as JSON, and
+    // when its last successful sync finished. All untrusted when read.
+    //
+    // Ticket 121: who counts as a Guest (see `guests.rs`). A server
+    // Account's Own Addresses, as a JSON array of addresses in the form
+    // they are compared in; none for the Local Account. A CalDAV Server
+    // Object's attendees, derived from its text and written with it, in the
+    // same form. Both untrusted when read.
+    //
+    // Ticket 124: an Unsent Change's Send Failure, why the Sender's last
+    // try didn't send it, as the JSON of `SendFailure`; none before a try,
+    // or when a try failed for a reason its Account or Calendar shows.
+    // Untrusted when read.
+    //
+    // Ticket 13: whether closing the window keeps FreeCal running in the
+    // background where a tray exists, and whether it starts at login. Both
+    // untrusted when read.
+    //
+    // Ticket 19: what the Change Journal list, an Event's History and the
+    // Undo History show. An undo's Journal Transaction keeps the Journal
+    // Transaction it was asked to undo, none for a Calendar since a given
+    // time, so that the Undo History tells an undo from a redo; no foreign
+    // key, as the 90-day removal may take that one first. A Journal Event
+    // Modification keeps the Calendar and title of the Event Version it
+    // made, none when it deleted the Event. Its History is read by UID. All
+    // untrusted when read.
+    //
+    // Ticket 19: the Undo History outlasts a restart. A user action's
+    // Journal Transaction keeps its kind (`UserAction`), which a toast
+    // names; `undo_changed_nothing` marks one whose undo whole changed
+    // nothing, every Event skipped, which the Undo History passes over.
+    // Untrusted when read.
     "
     CREATE TABLE account (
         id INTEGER PRIMARY KEY,
         provider TEXT NOT NULL,
         url TEXT,
         username TEXT,
-        keyring_key TEXT
+        keyring_key TEXT,
+        last_sync_at INTEGER,
+        last_sync_outcome TEXT,
+        last_synced_at INTEGER,
+        own_addresses TEXT
     );
     CREATE UNIQUE INDEX one_local_account ON account (provider) WHERE provider = 'local';
     INSERT INTO account (provider) VALUES ('local');
@@ -80,7 +139,10 @@ const MIGRATIONS: &[&str] = &[
         url TEXT,
         synced INTEGER NOT NULL DEFAULT 0,
         sync_token TEXT,
-        server_read_only INTEGER NOT NULL DEFAULT 0
+        server_read_only INTEGER NOT NULL DEFAULT 0,
+        last_sync_at INTEGER,
+        last_sync_outcome TEXT,
+        last_synced_at INTEGER
     );
     CREATE INDEX calendar_account ON calendar (account_id);
     CREATE UNIQUE INDEX calendar_account_url ON calendar (account_id, url) WHERE url IS NOT NULL;
@@ -90,7 +152,8 @@ const MIGRATIONS: &[&str] = &[
         href TEXT NOT NULL,
         etag TEXT,
         data TEXT NOT NULL,
-        uid TEXT NOT NULL
+        uid TEXT NOT NULL,
+        attendees TEXT NOT NULL DEFAULT '[]'
     );
     CREATE UNIQUE INDEX caldav_server_object_calendar_href ON caldav_server_object (calendar_id, href);
     CREATE UNIQUE INDEX caldav_server_object_calendar_uid ON caldav_server_object (calendar_id, uid);
@@ -121,170 +184,12 @@ const MIGRATIONS: &[&str] = &[
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
         uid TEXT NOT NULL,
         recurrence_id TEXT,
-        since INTEGER NOT NULL
+        since INTEGER NOT NULL,
+        send_failure TEXT
     );
     CREATE UNIQUE INDEX unsent_change_combined_event_key ON unsent_change (calendar_id, uid, recurrence_id);
     CREATE UNIQUE INDEX unsent_change_uid ON unsent_change (calendar_id, uid)
         WHERE recurrence_id IS NULL;
-    CREATE TABLE event (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
-        uid TEXT NOT NULL,
-        title TEXT NOT NULL,
-        all_day INTEGER NOT NULL,
-        start_at TEXT NOT NULL,
-        end_at TEXT NOT NULL,
-        start_zone TEXT,
-        end_zone TEXT,
-        start_utc INTEGER NOT NULL,
-        end_utc INTEGER NOT NULL,
-        location TEXT NOT NULL,
-        description TEXT NOT NULL,
-        description_html INTEGER NOT NULL DEFAULT 0,
-        zone_pinned INTEGER NOT NULL DEFAULT 0,
-        rrule TEXT,
-        exdates TEXT NOT NULL DEFAULT '',
-        recurrence_id TEXT,
-        CHECK (CASE WHEN all_day
-            THEN start_zone IS NULL AND end_zone IS NULL
-            ELSE start_zone IS NOT NULL AND end_zone IS NOT NULL END)
-    );
-    CREATE INDEX event_calendar_start ON event (calendar_id, start_utc);
-    CREATE INDEX event_calendar_uid ON event (calendar_id, uid);
-    CREATE UNIQUE INDEX event_calendar_uid_not_exception ON event (calendar_id, uid)
-        WHERE recurrence_id IS NULL;
-    CREATE TABLE journal_transaction (
-        id INTEGER PRIMARY KEY,
-        origin TEXT NOT NULL,
-        made_at INTEGER NOT NULL
-    );
-    CREATE TABLE journal_event_modification (
-        id INTEGER PRIMARY KEY,
-        journal_transaction_id INTEGER NOT NULL REFERENCES journal_transaction (id) ON DELETE CASCADE,
-        event_id INTEGER NOT NULL,
-        uid TEXT NOT NULL,
-        hash BLOB,
-        undone INTEGER NOT NULL DEFAULT 0,
-        calendar_id INTEGER,
-        title TEXT,
-        all_day INTEGER,
-        start_at TEXT,
-        end_at TEXT,
-        start_zone TEXT,
-        end_zone TEXT,
-        location TEXT,
-        description TEXT,
-        description_html INTEGER,
-        zone_pinned INTEGER,
-        rrule TEXT,
-        exdates TEXT,
-        recurrence_id TEXT
-    );
-    CREATE INDEX journal_event_modification_journal_transaction
-        ON journal_event_modification (journal_transaction_id);
-    CREATE INDEX journal_event_modification_event ON journal_event_modification (event_id, uid);
-    CREATE TABLE app_state (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        view TEXT NOT NULL DEFAULT 'month',
-        appearance TEXT NOT NULL DEFAULT 'system',
-        time_zone_rules TEXT NOT NULL DEFAULT '',
-        sidebar_shown INTEGER NOT NULL DEFAULT 1,
-        sidebar_width REAL
-    );
-    INSERT INTO app_state (id) VALUES (1);
-    ",
-    // Ticket 15: a server Account's or Calendar's Sync Record, so that a
-    // relaunch shows how its last sync ended until it syncs again: when its
-    // last sync finished (Unix seconds) and its Sync Outcome as JSON, and
-    // when its last successful sync finished. All untrusted when read.
-    "
-    ALTER TABLE account ADD COLUMN last_sync_at INTEGER;
-    ALTER TABLE account ADD COLUMN last_sync_outcome TEXT;
-    ALTER TABLE account ADD COLUMN last_synced_at INTEGER;
-    ALTER TABLE calendar ADD COLUMN last_sync_at INTEGER;
-    ALTER TABLE calendar ADD COLUMN last_sync_outcome TEXT;
-    ALTER TABLE calendar ADD COLUMN last_synced_at INTEGER;
-    ",
-    // Ticket 121: who counts as a Guest (see `guests.rs`). A server
-    // Account's Own Addresses, as a JSON array of addresses in the form
-    // they are compared in; none for the Local Account. A CalDAV Server
-    // Object's attendees, derived from its text and written with it, in the
-    // same form. Both untrusted when read.
-    "
-    ALTER TABLE account ADD COLUMN own_addresses TEXT;
-    ALTER TABLE caldav_server_object ADD COLUMN attendees TEXT NOT NULL DEFAULT '[]';
-    ",
-    // Ticket 124: an Unsent Change's Send Failure, why the Sender's last
-    // try didn't send it, as the JSON of `SendFailure`; none before a try,
-    // or when a try failed for a reason its Account or Calendar shows.
-    // Untrusted when read.
-    "
-    ALTER TABLE unsent_change ADD COLUMN send_failure TEXT;
-    ",
-    // Ticket 13: whether closing the window keeps FreeCal running in the
-    // background where a tray exists, and whether it starts at login. Both
-    // untrusted when read.
-    "
-    ALTER TABLE app_state ADD COLUMN run_in_background INTEGER NOT NULL DEFAULT 1;
-    ALTER TABLE app_state ADD COLUMN start_at_login INTEGER NOT NULL DEFAULT 0;
-    ",
-    // Ticket 19: what the Change Journal list, an Event's History and the
-    // Undo History show. An undo's Journal Transaction keeps the Journal
-    // Transaction it was asked to undo, none for a Calendar since a given
-    // time, so that the Undo History tells an undo from a redo; no foreign
-    // key, as the 90-day removal may take that one first. A Journal Event
-    // Modification keeps the Calendar and title of the Event Version it
-    // made, none when it deleted the Event. Its History is read by UID. All
-    // untrusted when read.
-    "
-    ALTER TABLE journal_transaction ADD COLUMN undoes INTEGER;
-    ALTER TABLE journal_event_modification ADD COLUMN made_calendar_id INTEGER;
-    ALTER TABLE journal_event_modification ADD COLUMN made_title TEXT;
-    CREATE INDEX journal_event_modification_uid ON journal_event_modification (uid);
-    ",
-    // Ticket 19: the Undo History outlasts a restart. A user action's
-    // Journal Transaction keeps its kind (`UserAction`), which a toast
-    // names; `undo_changed_nothing` marks one whose undo whole changed
-    // nothing, every Event skipped, which the Undo History passes over.
-    // Untrusted when read.
-    "
-    ALTER TABLE journal_transaction ADD COLUMN user_action TEXT;
-    ALTER TABLE journal_transaction ADD COLUMN undo_changed_nothing INTEGER NOT NULL DEFAULT 0;
-    ",
-    // Ticket 178: the Calendar History's Event Versions and Snapshots
-    // (ADR 0018). The Event Rows of the table `event` go, with no
-    // conversion (no real Local Store exists). Both tables are `STRICT`,
-    // so a value of the wrong type is refused when written
-    // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
-    // SQL can't check.
-    //
-    // A Snapshot is one Database Transaction's changes to the user's side
-    // (ADR 0018, "Snapshots"): `id` is its place in the line, never given
-    // out again, and `made_at` when it was made, in Unix seconds.
-    //
-    // An Event Version is a row that never changes but for its `end`
-    // (ADR 0018, "Event Versions"): what an Event Row held, with the
-    // Snapshot it `begin`s in and the one it `end`s in, none while it is
-    // current, the user's Current-Version Mark. Dropping a Snapshot keeps
-    // the Event Versions that began in it and takes those that ended in it.
-    // Its flags are 0 or 1. AUTOINCREMENT keeps a row ID from being given
-    // out again.
-    //
-    // `journal_event_id` is glue until ticket 182: the Change Journal names
-    // an Event by an ID that is never given out again (ticket 85), carried
-    // from each Event Version to the one that replaces it; none means the
-    // row's own ID, for the first Event Version of an Event.
-    //
-    // Among current Event Versions, a Calendar has one per UID and
-    // recurrence ID, and at most one per UID that isn't an Exception, so
-    // that Exceptions pair with one Recurring Event (ticket 104). Reading
-    // a window's Occurrences searches the current ones by Calendar and
-    // start.
-    //
-    // `event` shows the current Event Versions as the Event Rows were
-    // read, with the Change Journal's ID of each.
-    "
-    DROP TABLE event;
     CREATE TABLE snapshot (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         made_at INTEGER NOT NULL
@@ -326,6 +231,53 @@ const MIGRATIONS: &[&str] = &[
             all_day, start_at, end_at, start_zone, end_zone, start_utc, end_utc, location,
             description, description_html, zone_pinned, rrule, exdates, recurrence_id
         FROM event_version WHERE \"end\" IS NULL;
+    CREATE TABLE journal_transaction (
+        id INTEGER PRIMARY KEY,
+        origin TEXT NOT NULL,
+        made_at INTEGER NOT NULL,
+        undoes INTEGER,
+        user_action TEXT,
+        undo_changed_nothing INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE journal_event_modification (
+        id INTEGER PRIMARY KEY,
+        journal_transaction_id INTEGER NOT NULL REFERENCES journal_transaction (id) ON DELETE CASCADE,
+        event_id INTEGER NOT NULL,
+        uid TEXT NOT NULL,
+        hash BLOB,
+        undone INTEGER NOT NULL DEFAULT 0,
+        calendar_id INTEGER,
+        title TEXT,
+        all_day INTEGER,
+        start_at TEXT,
+        end_at TEXT,
+        start_zone TEXT,
+        end_zone TEXT,
+        location TEXT,
+        description TEXT,
+        description_html INTEGER,
+        zone_pinned INTEGER,
+        rrule TEXT,
+        exdates TEXT,
+        recurrence_id TEXT,
+        made_calendar_id INTEGER,
+        made_title TEXT
+    );
+    CREATE INDEX journal_event_modification_journal_transaction
+        ON journal_event_modification (journal_transaction_id);
+    CREATE INDEX journal_event_modification_event ON journal_event_modification (event_id, uid);
+    CREATE INDEX journal_event_modification_uid ON journal_event_modification (uid);
+    CREATE TABLE app_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        view TEXT NOT NULL DEFAULT 'month',
+        appearance TEXT NOT NULL DEFAULT 'system',
+        time_zone_rules TEXT NOT NULL DEFAULT '',
+        sidebar_shown INTEGER NOT NULL DEFAULT 1,
+        sidebar_width REAL,
+        run_in_background INTEGER NOT NULL DEFAULT 1,
+        start_at_login INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO app_state (id) VALUES (1);
     ",
 ];
 
