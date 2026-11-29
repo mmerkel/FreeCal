@@ -39,8 +39,10 @@ use chrono_tz::{OffsetComponents, OffsetName, Tz, TzOffset};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
-use super::read::{Time, iana_zone, unquoted};
-use super::{TIME_PARAMETERS, is_name, occurrence_order, tree_tzids};
+use super::read::{Time, iana_zone, reads_as_excluded_dates, reads_as_rule, unquoted};
+use super::{
+    CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, occurrence_order, tree_tzids,
+};
 use crate::Result;
 use crate::event::{EventFields, rule};
 use crate::import::ImportedWhen;
@@ -89,7 +91,7 @@ pub(crate) fn write_resource(
         }
     }
     for property in &properties {
-        if matches!(property.name.as_str(), "VERSION" | "PRODID") {
+        if PropertyRule::of_calendar(&property.name).is_some_and(|rule| rule.set_by_writer) {
             out.leave_out(LeftOut::SetByWriter);
         } else {
             out.tree_property(property);
@@ -302,7 +304,7 @@ fn vevent(
     let entries = tree.entries().iter();
     let entries = entries.filter_map(|entry| Some((entry.name.strip_prefix(ICAL)?, &entry.value)));
     let (entries, outside): (Vec<_>, Vec<_>) =
-        entries.partition(|(name, _)| !matches!(*name, "VCALENDAR" | "VTIMEZONE"));
+        entries.partition(|(name, _)| !CALENDAR_LEVEL.contains(name));
     for (_, value) in outside {
         if !matches!(value, EntryValue::Component(_)) {
             out.leave_out(LeftOut::Misplaced);
@@ -320,27 +322,34 @@ fn vevent(
     }
     for (name, value) in &entries {
         if let EntryValue::Property { parameters, value } = value {
-            if matches!(*name, "DTSTAMP" | "LAST-MODIFIED" | "DURATION") {
+            let rule = PropertyRule::of_event(name);
+            if rule.is_some_and(|rule| rule.set_by_writer) {
                 out.leave_out(LeftOut::SetByWriter);
                 continue;
             }
+            let property = Property {
+                name: (*name).to_owned(),
+                parameters: parameters.clone(),
+                value: value.clone(),
+            };
             // What the reader would read as a managed field, where the
-            // managed property doesn't come first.
-            let read_as_managed = match *name {
-                "RECURRENCE-ID" => !exception,
-                "RRULE" => !exception && !ruled && rule::imported(value, &fields.when).is_some(),
-                "EXDATE" => ruled && value.split(',').all(is_time),
+            // managed property doesn't come first. The reader takes the
+            // first `RECURRENCE-ID` whatever it holds (ticket 215).
+            let read_as_managed = match rule.map(|rule| rule.field) {
+                Some(Field::Read(ManagedField::RecurrenceId)) => !exception,
+                Some(Field::Read(ManagedField::Rule)) => {
+                    !exception && !ruled && reads_as_rule(&property, &fields.when)
+                }
+                Some(Field::Read(ManagedField::ExcludedDates)) => {
+                    ruled && reads_as_excluded_dates(&property)
+                }
                 _ => false,
             };
             if read_as_managed {
                 out.leave_out(LeftOut::Misplaced);
                 continue;
             }
-            out.tree_property(&Property {
-                name: (*name).to_owned(),
-                parameters: parameters.clone(),
-                value: value.clone(),
-            });
+            out.tree_property(&property);
         }
     }
     for (_, value) in &entries {
@@ -512,7 +521,9 @@ impl Lines {
             .into_iter()
             .collect();
         for parameter in unknown {
-            if TIME_PARAMETERS.contains(&parameter.name.as_str()) {
+            if PropertyRule::of_parameter(name, &parameter.name)
+                .is_some_and(|rule| rule.set_by_writer)
+            {
                 self.leave_out(LeftOut::SetByWriter);
             } else {
                 parameters.push(parameter.clone());
@@ -573,13 +584,6 @@ impl Lines {
             None => self.zones.push((tzid.to_owned(), zone, wall)),
         }
     }
-}
-
-/// Whether `value` is a date or a date-time as iCalendar writes them.
-fn is_time(value: &str) -> bool {
-    let value = value.strip_suffix('Z').unwrap_or(value);
-    NaiveDate::parse_from_str(value, "%Y%m%d").is_ok()
-        || NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S").is_ok()
 }
 
 /// `value` without the control characters a content line can't hold.

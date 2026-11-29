@@ -11,7 +11,10 @@
 //! managed property go into the tree under its name, without its value.
 //! `SEQUENCE` is an entry like any other; the reader also looks at it to
 //! tell revisions of one Occurrence apart. What the precise rules leave out
-//! on purpose is listed in [`DROPPED`], and nowhere else.
+//! on purpose, and which parameters of a managed property they read, is
+//! said by the Property Rules ([`PROPERTIES`]), and nowhere else; the
+//! writer asks [`reads_as_rule`] and [`reads_as_excluded_dates`] what of
+//! its tree the reader would read as a managed field.
 //!
 //! What a text holds at the calendar level, outside its Events, is one
 //! `ical:VCALENDAR` entry per `VCALENDAR`, on the text's single Event or
@@ -25,6 +28,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::sync::LazyLock;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Utc};
 use chrono_tz::Tz;
@@ -34,7 +38,7 @@ use icalendar::parser::{
 use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 
 use super::windows_zones::WINDOWS_ZONES;
-use super::{TIME_PARAMETERS, is_name, occurrence_order, tree_tzids};
+use super::{PROPERTIES, PropertyRule, is_name, occurrence_order, tree_tzids};
 use crate::event::{RecurrenceId, StoredWhen, in_normal_form, instant, new_uid, rule};
 use crate::import::{ImportedEvent, ImportedWhen};
 use crate::logged::logged;
@@ -44,51 +48,15 @@ use crate::unimplemented::{
 use crate::{CoreError, Result};
 
 /// What the reader's precise rules leave out on purpose, each with the
-/// rule, as `COMPONENT.PROPERTY` or `COMPONENT.PROPERTY;PARAMETER`, or
-/// `*` for a component outside every `VCALENDAR`. The
-/// round-trip check (ticket 197) accepts these as missing.
+/// rule: the dropped rows of [`PROPERTIES`], by path. The round-trip check
+/// (ticket 197) accepts these as missing.
 #[allow(dead_code, reason = "until ticket 197's round-trip check reads it")]
-pub(crate) const DROPPED: &[(&str, &str)] = &[
-    (
-        "*",
-        "a component outside every VCALENDAR, which holds no Event",
-    ),
-    ("VCALENDAR.VERSION", "the writer sets it"),
-    ("VCALENDAR.PRODID", "the writer sets it"),
-    (
-        "VCALENDAR.CALSCALE",
-        "only GREGORIAN, the default, which the writer sets",
-    ),
-    (
-        "VCALENDAR.VTIMEZONE",
-        "time zone definitions: the writer writes those its times need; one whose \
-         TZID FreeCal doesn't know is kept on each Event whose tree uses it",
-    ),
-    (
-        "VCALENDAR",
-        "the calendar-level content of a text with several UIDs, which no one Event holds",
-    ),
-    ("VEVENT.DTSTAMP", "the writer sets it fresh"),
-    ("VEVENT.LAST-MODIFIED", "the writer sets it fresh"),
-    (
-        "VEVENT.DURATION",
-        "read as the end, which the writer writes as DTEND; its parameters, \
-         a second one, one FreeCal can't read and one beside a DTEND are left out",
-    ),
-    ("VEVENT.DTSTART;TZID", TIME_RULE),
-    ("VEVENT.DTSTART;VALUE", TIME_RULE),
-    ("VEVENT.DTEND;TZID", TIME_RULE),
-    ("VEVENT.DTEND;VALUE", TIME_RULE),
-    ("VEVENT.RECURRENCE-ID;TZID", TIME_RULE),
-    ("VEVENT.RECURRENCE-ID;VALUE", TIME_RULE),
-    ("VEVENT.EXDATE;TZID", TIME_RULE),
-    ("VEVENT.EXDATE;VALUE", TIME_RULE),
-];
-
-/// Why [`DROPPED`] leaves out the parameters of a time.
-#[allow(dead_code, reason = "until ticket 197's round-trip check reads it")]
-const TIME_RULE: &str = "the managed time holds its zone and whether it is a date; a TZID \
-     FreeCal doesn't know reads as floating and is pinned (ADR 0007)";
+pub(crate) static DROPPED: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+    PROPERTIES
+        .iter()
+        .filter_map(|rule| Some((rule.path, rule.dropped?.why)))
+        .collect()
+});
 
 /// What iCalendar text holds: its Events, without their `exists` yet, and
 /// the Exceptions of Recurring Events, each with the original start of the
@@ -279,12 +247,8 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
             components: Vec::new(),
         };
         for property in root.properties.iter().filter(named).map(tree_property) {
-            let set_by_writer = match property.name.as_str() {
-                "VERSION" | "PRODID" => true,
-                "CALSCALE" => property.value.eq_ignore_ascii_case("GREGORIAN"),
-                _ => false,
-            };
-            if !set_by_writer {
+            let rule = PropertyRule::of_calendar(&property.name);
+            if !rule.is_some_and(|rule| rule.drops(&property.value)) {
                 level.properties.push(property);
             }
         }
@@ -295,7 +259,10 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
                     None => read.events.push(event),
                     Some(_) => read.exceptions.push(event),
                 }
-            } else if !is(&component.name, "VTIMEZONE") && is_name(component.name.as_ref()) {
+            } else if is_name(component.name.as_ref())
+                && !PropertyRule::of_calendar(&component.name.as_ref().to_ascii_uppercase())
+                    .is_some_and(|rule| rule.dropped.is_some())
+            {
                 level.components.push(tree_component(component));
             }
         }
@@ -384,16 +351,15 @@ fn read_vevent(
     violations: &mut Vec<RfcViolation>,
 ) -> Option<ImportedEvent> {
     let mut properties = Properties::of(vevent);
-    let start = properties.read("DTSTART", TIME_PARAMETERS, DatePerhapsTime::from_property)?;
-    let end = properties.read("DTEND", TIME_PARAMETERS, DatePerhapsTime::from_property);
+    let start = properties.read("DTSTART", DatePerhapsTime::from_property)?;
+    let end = properties.read("DTEND", DatePerhapsTime::from_property);
     // `DURATION` is only another way to give the end, which the writer
-    // writes as `DTEND`: none is kept, nor its parameters.
+    // writes as `DTEND`.
     let duration = match end {
         Some(_) => None,
-        None => properties.read("DURATION", &[], |property| duration(property.value())),
+        None => properties.read("DURATION", |property| duration(property.value())),
     };
-    properties.forget_parameters("DURATION");
-    if properties.drop_all("DURATION") && end.is_some() {
+    if properties.has("DURATION") && end.is_some() {
         properties.violations.push(RfcViolation::EndAndDuration);
     }
     let read_when = zones.when(start, end, duration, display);
@@ -404,7 +370,7 @@ fn read_vevent(
     // A `RECURRENCE-ID` that doesn't read makes the text unreadable, as a
     // start does, rather than its Exception a second Event of the UID
     // (ticket 215).
-    let recurrence_id = properties.read("RECURRENCE-ID", TIME_PARAMETERS, |property| {
+    let recurrence_id = properties.read("RECURRENCE-ID", |property| {
         DatePerhapsTime::from_property(property)
             .map(|original| RecurrenceId::of_original(zones.time(original)))
     });
@@ -415,39 +381,35 @@ fn read_vevent(
     // A rule FreeCal can't expand stays in the tree with its excluded
     // dates, and the Event is its first Occurrence.
     let rule = match recurrence_id {
-        None => properties.read("RRULE", &[], |property| {
-            rule::imported(property.value(), &stored_when)
-        }),
+        None => properties.read("RRULE", |property| read_rule(property, &stored_when)),
         Some(_) => None,
     };
     let exdates = match rule {
-        Some(_) => properties.read_all("EXDATE", TIME_PARAMETERS, |exdate| {
-            single_values(exdate)
-                .iter()
-                .map(|single| {
-                    let exdate = DatePerhapsTime::from_property(single)?;
-                    Some(in_normal_form(&zones.time(exdate), &when))
-                })
-                .collect::<Option<Vec<_>>>()
+        Some(_) => properties.read_all("EXDATE", |exdate| {
+            let times = excluded_times(exdate)?;
+            let ids = times
+                .into_iter()
+                .map(|time| in_normal_form(&zones.time(time), &when));
+            Some(ids.collect::<Vec<_>>())
         }),
         None => Vec::new(),
     };
-    let uid = properties.read("UID", &[], |uid| Some(unescaped(uid.value())));
+    let uid = properties.read("UID", |uid| Some(unescaped(uid.value())));
     if uid.is_none() {
         properties.violations.push(RfcViolation::Missing("UID"));
     }
     let text = |properties: &mut Properties, name| {
         properties
-            .read(name, &[], |text| Some(unescaped(text.value())))
+            .read(name, |text| Some(unescaped(text.value())))
             .unwrap_or_default()
     };
     let title = text(&mut properties, "SUMMARY");
     let location = text(&mut properties, "LOCATION");
     let description = text(&mut properties, "DESCRIPTION");
-    if !properties.drop_all("DTSTAMP") {
+    if !properties.has("DTSTAMP") {
         properties.violations.push(RfcViolation::Missing("DTSTAMP"));
     }
-    properties.drop_all("LAST-MODIFIED");
+    properties.drop_dropped();
     let sequence = properties
         .value("SEQUENCE")
         .and_then(|sequence| sequence.trim().parse().ok())
@@ -498,17 +460,16 @@ impl Properties {
 
     /// The first property `name` not read yet, read by `read`, a precise
     /// rule. When it reads it, the property is consumed, but for the
-    /// parameters not in `known`, which go into the tree; a second one
-    /// stays for the tree, an RFC violation. When it doesn't, the property
-    /// stays for the tree, whole.
+    /// parameters [`PROPERTIES`] doesn't drop, which go into the tree; a
+    /// second one stays for the tree, an RFC violation. When it doesn't,
+    /// the property stays for the tree, whole.
     fn read<T>(
         &mut self,
         name: &'static str,
-        known: &[&str],
         read: impl FnOnce(&IcalProperty) -> Option<T>,
     ) -> Option<T> {
         let at = self.position(name)?;
-        let value = self.consume(at, known, read)?;
+        let value = self.consume(at, read)?;
         if self.position(name).is_some() {
             self.violations.push(RfcViolation::Repeated(name));
         }
@@ -517,33 +478,33 @@ impl Properties {
 
     /// Each property `name`, read by `read` as [`Properties::read`] reads
     /// one; the RFC allows several.
-    fn read_all<T>(
-        &mut self,
-        name: &str,
-        known: &[&str],
-        read: impl Fn(&IcalProperty) -> Option<T>,
-    ) -> Vec<T> {
+    fn read_all<T>(&mut self, name: &str, read: impl Fn(&IcalProperty) -> Option<T>) -> Vec<T> {
         let named: Vec<usize> = (0..self.left.len())
             .filter(|&at| self.left[at].as_ref().is_some_and(|left| left.name == name))
             .collect();
         named
             .into_iter()
-            .filter_map(|at| self.consume(at, known, &read))
+            .filter_map(|at| self.consume(at, &read))
             .collect()
     }
 
     fn consume<T>(
         &mut self,
         at: usize,
-        known: &[&str],
         read: impl FnOnce(&IcalProperty) -> Option<T>,
     ) -> Option<T> {
         let value = read(&ical_property(self.left[at].as_ref()?))?;
         let property = self.left[at].take()?;
+        if PropertyRule::of_event(&property.name).is_some_and(|rule| rule.dropped.is_some()) {
+            return Some(value);
+        }
         let unknown: Vec<Parameter> = property
             .parameters
             .into_iter()
-            .filter(|parameter| !known.contains(&parameter.name.as_str()))
+            .filter(|parameter| {
+                let rule = PropertyRule::of_parameter(&property.name, &parameter.name);
+                !rule.is_some_and(|rule| rule.dropped.is_some())
+            })
             .collect();
         if !unknown.is_empty() {
             self.tree.push(Entry {
@@ -554,23 +515,16 @@ impl Properties {
         Some(value)
     }
 
-    /// Leaves out the parameters a read property `name` put into the tree.
-    fn forget_parameters(&mut self, name: &str) {
-        let entry = format!("{ICAL}{name}");
-        self.tree
-            .retain(|kept| kept.name != entry || !matches!(kept.value, EntryValue::Parameters(_)));
-    }
-
-    /// Leaves out every property `name`; whether there was one.
-    fn drop_all(&mut self, name: &str) -> bool {
-        let mut dropped = false;
+    /// Leaves out every property not read yet that [`PROPERTIES`] drops.
+    fn drop_dropped(&mut self) {
         for left in &mut self.left {
-            if left.as_ref().is_some_and(|left| left.name == name) {
+            let dropped = left.as_ref().is_some_and(|left| {
+                PropertyRule::of_event(&left.name).is_some_and(|rule| rule.drops(&left.value))
+            });
+            if dropped {
                 *left = None;
-                dropped = true;
             }
         }
-        dropped
     }
 
     /// The value of the first property `name` not read yet, which stays.
@@ -697,6 +651,31 @@ fn ical_property(property: &Property) -> IcalProperty {
         ical.add_parameter(&parameter.name, &parameter.values.join(","));
     }
     ical
+}
+
+/// The rule of the `RRULE` `property` of an Event at `when`, if FreeCal
+/// can expand it.
+fn read_rule(property: &IcalProperty, when: &StoredWhen) -> Option<String> {
+    rule::imported(property.value(), when)
+}
+
+/// Whether the reader reads the `RRULE` `property`, the first of the
+/// `VEVENT` of an Event at `when` that isn't an Exception, as its rule.
+pub(crate) fn reads_as_rule(property: &Property, when: &StoredWhen) -> bool {
+    read_rule(&ical_property(property), when).is_some()
+}
+
+/// The times of the `EXDATE` `property`, each value trimmed, if each
+/// reads; one in a `TZID` FreeCal doesn't know reads too, as floating.
+fn excluded_times(property: &IcalProperty) -> Option<Vec<DatePerhapsTime>> {
+    let singles = single_values(property);
+    singles.iter().map(DatePerhapsTime::from_property).collect()
+}
+
+/// Whether the reader reads the `EXDATE` `property` of a Recurring Event
+/// whose rule it read as excluded dates.
+pub(crate) fn reads_as_excluded_dates(property: &Property) -> bool {
+    excluded_times(&ical_property(property)).is_some()
 }
 
 /// When a `VEVENT` takes place, as [`Zones::when`] reads it.

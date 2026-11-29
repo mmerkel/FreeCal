@@ -710,6 +710,12 @@ fn the_server_texts_are_read_without_loss_but_what_dropped_lists() {
 }
 
 #[test]
+fn each_path_has_one_property_rule() {
+    let paths: BTreeSet<&str> = PROPERTIES.iter().map(|rule| rule.path).collect();
+    assert_eq!(paths.len(), PROPERTIES.len());
+}
+
+#[test]
 fn every_windows_name_maps_to_a_zone_freecal_knows() {
     for (windows, iana) in WINDOWS_ZONES {
         assert!(iana.parse::<Tz>().is_ok(), "{windows} → {iana}");

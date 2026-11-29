@@ -34,6 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::event::{EventFields, ExcludedDates, NormalForm, RecurrenceId, StoredWhen, normal_form};
+use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
 
 /// What one Event Version holds that the comparison reads: the managed
@@ -519,28 +520,36 @@ fn ungrouped(grouped: Grouped) -> EventFields {
 }
 
 /// The Field Group of the entry of the Unimplemented Fields named `name`:
-/// what they keep of a managed property goes with its field; everything
-/// else, the content of what FreeCal doesn't manage, is the Unimplemented
-/// Fields. Names are strings, so the compiler can't check this; a test
-/// lists every managed property's name.
+/// what they keep of a property with a Managed Field goes with that
+/// field's group ([`PropertyRule`]); everything else, the content of what
+/// FreeCal doesn't manage, is the Unimplemented Fields. The rule is read
+/// whatever the case of the name, as the canonical form compares names in
+/// upper case and a stored tree is read back as it is.
 pub(crate) fn entry_group(name: &str) -> FieldGroup {
     let Some(name) = name.strip_prefix(ICAL) else {
         return FieldGroup::Unimplemented;
     };
-    // In upper case, as the canonical form compares names: a stored tree
-    // is read back as it is.
-    match name.to_ascii_uppercase().as_str() {
+    match PropertyRule::of_entry(name).map(|rule| rule.field) {
+        Some(Field::Read(field) | Field::KeptWith(field)) => field_group(field),
+        Some(Field::Unmanaged) | None => FieldGroup::Unimplemented,
+    }
+}
+
+/// The Field Group of the Managed Field `field`.
+fn field_group(field: ManagedField) -> FieldGroup {
+    match field {
         // A rule FreeCal can't expand stays whole in the tree with its
-        // excluded dates; a kept `VTIMEZONE` gives the times' zones.
-        "DTSTART" | "DTEND" | "DURATION" | "RRULE" | "EXDATE" | "RECURRENCE-ID" | "VTIMEZONE" => {
-            FieldGroup::Times
-        }
-        "SUMMARY" => FieldGroup::Title,
-        "LOCATION" => FieldGroup::Location,
-        // The description as HTML, which Outlook and Thunderbird show in
-        // its place.
-        "DESCRIPTION" | "X-ALT-DESC" => FieldGroup::Description,
-        _ => FieldGroup::Unimplemented,
+        // excluded dates, so a change to it is a change to the times.
+        ManagedField::When
+        | ManagedField::Rule
+        | ManagedField::ExcludedDates
+        | ManagedField::RecurrenceId => FieldGroup::Times,
+        ManagedField::Title => FieldGroup::Title,
+        ManagedField::Location => FieldGroup::Location,
+        ManagedField::Description => FieldGroup::Description,
+        // The Event Comparison compares the Events of one UID: what the
+        // tree keeps of it is content like any other.
+        ManagedField::Uid => FieldGroup::Unimplemented,
     }
 }
 

@@ -762,6 +762,64 @@ fn what_the_reader_never_puts_where_it_is_is_reported() {
     assert_eq!(written.left_out, [LeftOut::Misplaced], "{}", written.text);
 }
 
+/// The writer asks the reader whether an `EXDATE` of the tree would read
+/// as excluded dates: the reader trims each value and reads a time in a
+/// `TZID` it doesn't know as floating.
+#[test]
+fn an_exdate_of_the_tree_is_reported_where_the_reader_reads_it_as_managed() {
+    let recurring = EventFields {
+        rule: Some("FREQ=DAILY;COUNT=5".to_owned()),
+        ..fields()
+    };
+    let exdates = [
+        whole(
+            "ical:EXDATE",
+            Vec::new(),
+            "20261013T090000 , 20261014T090000 ",
+        ),
+        whole(
+            "ical:EXDATE",
+            vec![parameter("TZID", &["Custom"])],
+            "20261013T090000",
+        ),
+        whole("ical:EXDATE", Vec::new(), "tomorrow"),
+    ];
+    for exdate in exdates {
+        let tree = UnimplementedFields::new(vec![exdate.clone()]);
+        let EntryValue::Property { parameters, value } = &exdate.value else {
+            unreachable!()
+        };
+        let property = Property {
+            name: "EXDATE".to_owned(),
+            parameters: parameters.clone(),
+            value: value.clone(),
+        };
+
+        let written = write_resource("a", &[(&recurring, &tree)], now()).unwrap();
+
+        let read_as_managed = reads_as_excluded_dates(&property);
+        let misplaced = written.left_out == [LeftOut::Misplaced];
+        assert_eq!(misplaced, read_as_managed, "{exdate:?}\n{}", written.text);
+        if !misplaced {
+            let read = events_of(&written.text);
+            assert_eq!(
+                read[0].unimplemented.entries(),
+                [exdate],
+                "{}",
+                written.text
+            );
+        }
+    }
+    let spaced = whole(
+        "ical:EXDATE",
+        Vec::new(),
+        "20261013T090000 , 20261014T090000 ",
+    );
+    let tree = UnimplementedFields::new(vec![spaced]);
+    let written = write_resource("a", &[(&recurring, &tree)], now()).unwrap();
+    assert_eq!(written.left_out, [LeftOut::Misplaced], "{}", written.text);
+}
+
 #[test]
 fn a_calendar_level_unlike_the_first_events_is_reported() {
     let level = |name: &str| {

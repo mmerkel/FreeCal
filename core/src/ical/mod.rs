@@ -12,9 +12,237 @@ use chrono::NaiveDateTime;
 use crate::event::RecurrenceId;
 use crate::unimplemented::{Component, Entry, EntryValue, Parameter};
 
-/// The parameters of a time that the managed time holds: the reader reads
-/// them into it, and the writer writes them from it, never from the tree.
-pub(crate) const TIME_PARAMETERS: &[&str] = &["TZID", "VALUE"];
+/// A field FreeCal manages, as the reader reads it from a property (a
+/// Managed Field). The names are those of [`crate::event::EventFields`],
+/// with the UID, which names the Event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ManagedField {
+    Uid,
+    /// The start and end with their time zones.
+    When,
+    Rule,
+    ExcludedDates,
+    RecurrenceId,
+    Title,
+    Location,
+    Description,
+}
+
+/// What a [`PropertyRule`] says of a Managed Field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Field {
+    /// The reader reads the property into the Managed Field.
+    Read(ManagedField),
+    /// The tree keeps it, and the Event Comparison takes it with the
+    /// Managed Field.
+    KeptWith(ManagedField),
+    /// No Managed Field.
+    Unmanaged,
+}
+
+/// What the reader leaves out on purpose, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Dropped {
+    pub(crate) why: &'static str,
+    /// The only value left out, in any case; every value if none.
+    pub(crate) value: Option<&'static str>,
+}
+
+/// What FreeCal does with a property, parameter or component of one name
+/// where it is (a Property Rule). A name without a rule is unmanaged: the
+/// reader keeps it in the tree whole, and the writer writes it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PropertyRule {
+    /// Where: `COMPONENT.PROPERTY` or `COMPONENT.PROPERTY;PARAMETER`, a
+    /// component at the calendar level as `VCALENDAR.COMPONENT`, the
+    /// calendar level itself as `VCALENDAR`, or `*` for a component outside
+    /// every `VCALENDAR`.
+    pub(crate) path: &'static str,
+    pub(crate) field: Field,
+    /// The writer writes it itself, fresh or from a managed field, and
+    /// leaves out an entry of the tree that would give it again.
+    pub(crate) set_by_writer: bool,
+    pub(crate) dropped: Option<Dropped>,
+}
+
+impl PropertyRule {
+    /// The rule of `path`, if it has one.
+    pub(crate) fn of(path: &str) -> Option<&'static PropertyRule> {
+        PROPERTIES.iter().find(|rule| rule.path == path)
+    }
+
+    /// The rule of the property `name` of a `VEVENT`.
+    pub(crate) fn of_event(name: &str) -> Option<&'static PropertyRule> {
+        Self::of(&format!("VEVENT.{name}"))
+    }
+
+    /// The rule of the parameter `parameter` of the property `name` of a
+    /// `VEVENT`.
+    pub(crate) fn of_parameter(name: &str, parameter: &str) -> Option<&'static PropertyRule> {
+        Self::of(&format!("VEVENT.{name};{parameter}"))
+    }
+
+    /// The rule of the property or component `name` at the calendar level.
+    pub(crate) fn of_calendar(name: &str) -> Option<&'static PropertyRule> {
+        Self::of(&format!("VCALENDAR.{name}"))
+    }
+
+    /// The rule of the entry of an Event's tree named `name` without its
+    /// prefix, in any case: what the reader keeps of a `VEVENT`, or one of
+    /// the [`CALENDAR_LEVEL`] entries.
+    pub(crate) fn of_entry(name: &str) -> Option<&'static PropertyRule> {
+        let name = name.to_ascii_uppercase();
+        match name.as_str() {
+            "VCALENDAR" => Self::of("VCALENDAR"),
+            _ if CALENDAR_LEVEL.contains(&name.as_str()) => Self::of_calendar(&name),
+            _ => Self::of_event(&name),
+        }
+    }
+
+    /// Whether the reader leaves out `value` of this name.
+    pub(crate) fn drops(&self, value: &str) -> bool {
+        self.dropped.is_some_and(|dropped| {
+            dropped
+                .value
+                .is_none_or(|only| only.eq_ignore_ascii_case(value))
+        })
+    }
+}
+
+/// The entries of an Event's tree that the reader puts there from outside
+/// its `VEVENT`, and the writer writes outside it: the calendar level, and
+/// a `VTIMEZONE` FreeCal doesn't know.
+pub(crate) const CALENDAR_LEVEL: &[&str] = &["VCALENDAR", "VTIMEZONE"];
+
+/// A rule with neither a Managed Field nor anything left out.
+const KEPT: PropertyRule = PropertyRule {
+    path: "",
+    field: Field::Unmanaged,
+    set_by_writer: false,
+    dropped: None,
+};
+
+const fn dropped(why: &'static str) -> Option<Dropped> {
+    Some(Dropped { why, value: None })
+}
+
+/// What the writer sets fresh, and the reader leaves out therefore.
+const fn fresh(path: &'static str) -> PropertyRule {
+    PropertyRule {
+        path,
+        set_by_writer: true,
+        dropped: dropped("the writer sets it fresh"),
+        ..KEPT
+    }
+}
+
+/// A property the reader reads into `field`.
+const fn managed(path: &'static str, field: ManagedField) -> PropertyRule {
+    PropertyRule {
+        path,
+        field: Field::Read(field),
+        ..KEPT
+    }
+}
+
+/// A parameter of a time, which the managed time holds: the reader reads
+/// it into it, and the writer writes it from it, never from the tree.
+const fn time_parameter(path: &'static str) -> PropertyRule {
+    PropertyRule {
+        path,
+        set_by_writer: true,
+        dropped: dropped(TIME_RULE),
+        ..KEPT
+    }
+}
+
+/// Why the reader leaves out the parameters of a time.
+const TIME_RULE: &str = "the managed time holds its zone and whether it is a date; a TZID \
+     FreeCal doesn't know reads as floating and is pinned (ADR 0007)";
+
+/// The Property Rules, one per path. The reader, the writer and the Event
+/// Comparison read them, and match on no name for what they say.
+pub(crate) const PROPERTIES: &[PropertyRule] = &[
+    PropertyRule {
+        path: "*",
+        dropped: dropped("a component outside every VCALENDAR, which holds no Event"),
+        ..KEPT
+    },
+    PropertyRule {
+        path: "VCALENDAR",
+        dropped: dropped(
+            "the calendar-level content of a text with several UIDs, which no one Event holds",
+        ),
+        ..KEPT
+    },
+    PropertyRule {
+        path: "VCALENDAR.VERSION",
+        set_by_writer: true,
+        dropped: dropped("the writer sets it"),
+        ..KEPT
+    },
+    PropertyRule {
+        path: "VCALENDAR.PRODID",
+        set_by_writer: true,
+        dropped: dropped("the writer sets it"),
+        ..KEPT
+    },
+    PropertyRule {
+        path: "VCALENDAR.CALSCALE",
+        dropped: Some(Dropped {
+            why: "only GREGORIAN, the default, which the writer sets",
+            value: Some("GREGORIAN"),
+        }),
+        ..KEPT
+    },
+    PropertyRule {
+        path: "VCALENDAR.VTIMEZONE",
+        // A kept `VTIMEZONE` gives the times' zones.
+        field: Field::KeptWith(ManagedField::When),
+        set_by_writer: true,
+        dropped: dropped(
+            "time zone definitions: the writer writes those its times need; one whose \
+             TZID FreeCal doesn't know is kept on each Event whose tree uses it",
+        ),
+    },
+    managed("VEVENT.UID", ManagedField::Uid),
+    managed("VEVENT.DTSTART", ManagedField::When),
+    managed("VEVENT.DTEND", ManagedField::When),
+    PropertyRule {
+        path: "VEVENT.DURATION",
+        field: Field::Read(ManagedField::When),
+        set_by_writer: true,
+        dropped: dropped(
+            "read as the end, which the writer writes as DTEND; its parameters, \
+             a second one, one FreeCal can't read and one beside a DTEND are left out",
+        ),
+    },
+    // A rule FreeCal can't expand stays whole in the tree with its
+    // excluded dates.
+    managed("VEVENT.RRULE", ManagedField::Rule),
+    managed("VEVENT.EXDATE", ManagedField::ExcludedDates),
+    managed("VEVENT.RECURRENCE-ID", ManagedField::RecurrenceId),
+    managed("VEVENT.SUMMARY", ManagedField::Title),
+    managed("VEVENT.LOCATION", ManagedField::Location),
+    managed("VEVENT.DESCRIPTION", ManagedField::Description),
+    // The description as HTML, which Outlook and Thunderbird show in its
+    // place.
+    PropertyRule {
+        path: "VEVENT.X-ALT-DESC",
+        field: Field::KeptWith(ManagedField::Description),
+        ..KEPT
+    },
+    fresh("VEVENT.DTSTAMP"),
+    fresh("VEVENT.LAST-MODIFIED"),
+    time_parameter("VEVENT.DTSTART;TZID"),
+    time_parameter("VEVENT.DTSTART;VALUE"),
+    time_parameter("VEVENT.DTEND;TZID"),
+    time_parameter("VEVENT.DTEND;VALUE"),
+    time_parameter("VEVENT.RECURRENCE-ID;TZID"),
+    time_parameter("VEVENT.RECURRENCE-ID;VALUE"),
+    time_parameter("VEVENT.EXDATE;TZID"),
+    time_parameter("VEVENT.EXDATE;VALUE"),
+];
 
 /// The order of the single Events of one resource by the Occurrence each is
 /// for: the Event that isn't an Exception first. The reader puts the
