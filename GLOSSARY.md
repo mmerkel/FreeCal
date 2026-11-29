@@ -226,6 +226,18 @@ _Avoid_: History writer, version store
 A Snapshot named by its place in the line: the line's order is the order of the Snapshots' IDs, and an ID is never given out again.
 _Avoid_: Snapshot number, revision
 
+**Event Times**:
+An Event's start and end as the Event holds them: an all-day Event's dates, or a timed Event's wall times, each with its own Event Time Zone (ADR 0007). Ends are exclusive. An import reads them from the file, and the Local Store's reader parses them once from their Event Times Text.
+_Avoid_: When, stored when, imported when
+
+**Shown Times**:
+An Event's times as the window shows them and sends them back: wall times in the Display Time Zone, without zones, or an all-day Event's dates. Computed from the Event Times; an edit turns them back into Event Times, keeping the Event Time Zones.
+_Avoid_: When, display times
+
+**Event Times Text**:
+The text of an Event's Event Times in their five Local Store columns (all-day, start, end, start zone, end zone), as the Local Store's reader reads them and the writers write them.
+_Avoid_: When Columns
+
 **Derived UTC instants**:
 An Event Version's start and end as UTC instants, computed from its wall times and Event Time Zones with the build's time zone rules. They are no part of what the Event Version holds, so no Snapshot records them, and opening the Local Store recomputes them in place.
 _Avoid_: UTC times (on their own), cached times
