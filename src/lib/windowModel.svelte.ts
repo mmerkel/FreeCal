@@ -402,7 +402,10 @@ export class WindowModel {
     );
   }
 
-  /** Reads the Event whose details are open again; says it is gone if it can't. */
+  /**
+   * Reads the Event whose details are open again: says it is gone once the
+   * core no longer finds it, else shows a failed read as the grid's are.
+   */
   async #readOpenedEvent() {
     const details = this.#details;
     if (!details) return;

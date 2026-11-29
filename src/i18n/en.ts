@@ -14,6 +14,8 @@ export const en = {
   'startup.quit': 'Quit FreeCal',
   'app.readFailed': 'FreeCal could not read the Calendars again: {error}',
   'app.quitFailed': 'FreeCal could not quit: {error}',
+  'app.closeNotFollowed':
+    'Closing the window may not quit FreeCal: {error}. Quit from the menu instead.',
   'app.viewSaveFailed': 'FreeCal could not remember the view: {error}',
   'app.sidebarSaveFailed': 'FreeCal could not remember the sidebar: {error}',
   'nav.toolbar': 'Navigation',

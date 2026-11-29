@@ -382,7 +382,9 @@ describe('the window’s own state', () => {
     await settled();
 
     expect(model.settings.appearance).toBe('light');
-    expect(model.settingsFailure).toContain('may not be');
+    expect(model.settingsFailure).toBe(
+      'The setting couldn’t be saved: FreeCal’s database couldn’t be read or written. The saved settings couldn’t be read back either, so what is shown may not be what FreeCal opens with next time.',
+    );
   });
 
   test('a start at login change is pending until the core answers, also when it fails', async () => {

@@ -20,6 +20,7 @@ test('a Log line the core can not write ends there, with nothing left to reject'
   core.answer('logWindowFailure', failure({ code: 'localStoreFailed' }));
 
   logFailure(core, 'Showing the window failed')({ code: 'windowNotShown' });
+  // A rejection left unhandled would fail this test: Vitest reports it as an error.
   await settled();
 
   expect(core.callsOf('logWindowFailure')).toHaveLength(1);

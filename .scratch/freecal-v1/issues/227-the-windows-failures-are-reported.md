@@ -51,3 +51,16 @@ Spec: "Untrusted content". ADR 0021.
   - Also: `isErrorCode` (`src/core/types.ts`) tells a core error by its code, replacing `undo.ts`'s own check; the test "details close once their Event is gone" now fails with `eventNotFound`.
   - Switched-off tests: none off, none on. Departures from the layout plan: none; its line for 227 names the code.
   - Conformance Breaches: none.
+- 2026-11-29: Review of fb0e251..faae14d.
+  - Fixed: the window's following of its close (`App.svelte`'s `onQuitAsked`, `void stopping.then(…)`) left a failure unhandled, which the list above missed: should the window fail to follow it, closing the window while Unsent Changes wait may do nothing. The Window Dialogs now follow it (`WindowDialogs::followQuitAsked`, `src/lib/windowDialogs.svelte.ts`) and show the failure where a failed quit shows (`app.closeNotFollowed`, case 1: the user would expect the close to quit). Test: "a close the window can’t follow says so" (`src/App.quit.test.ts`).
+  - Fixed: the doc comment of the step that reads the open Event's details again (`#readOpenedEvent`, `src/lib/windowModel.svelte.ts`) still said it says the Event is gone on any failure; it now says so for `eventNotFound` only (decision 2).
+  - Fixed: the test of a settings write whose stored settings fail to be read back checked only part of the message; it checks the whole. The test of a Log line the core can't write says it relies on Vitest failing on an unhandled rejection.
+  - Declined: one function for `.catch(logFailure(core, 'Sync now failed to start'))`, in `App.svelte` and `Sidebar.svelte`. Two one-line calls; a function of its own would only pass them on. Strongest con: the two texts could drift apart.
+  - Declined: moving `isErrorCode` out of `src/core/types.ts`, whose header names the generated types: the file already holds the hand-written `Unbranded` of the same interface, and both tell about the core's types. Strongest con: the header doesn't say the file holds functions.
+  - Declined: only the window's error, not its fixed English text, passed through `logged()`. One rule for the whole text, since a window taken over by hostile content chooses both. Strongest con: the fixed text reads quoted as if untrusted.
+  - Declined: the cap written as `WINDOW_LOG_LINES` in the doc of `Core::log_window_failure` (`core/src/lib.rs`) instead of "100": the constant is crate-private and the ADR names the number. Strongest con: a change to the cap has two places to change.
+  - Declined: import order in `App.svelte` and `windowModel.svelte.ts`; no standard or check names one.
+  - Decision 3 (Sync now that fails to start is a Log line) stays for review, as the Standards review found it the closest to the ADR's case 1.
+  - New terms: **Window Log Lines** (new term), as above. None from the review.
+  - Follow-ups: none.
+  - Conformance Breaches: none.

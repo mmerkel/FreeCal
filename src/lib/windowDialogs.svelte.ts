@@ -113,7 +113,7 @@ export class WindowDialogs {
    * send them, while the quit dialog asks whether to quit anyway.
    */
   #quitting = $state<UnsentAtQuit[]>();
-  /** Why quitting failed, if it did. */
+  /** Why quitting failed, or why closing the window may not quit, if so. */
   #quitFailure = $state<string>();
 
   /** The Calendars new, edited and imported Events can go into: those that aren't Read-only. */
@@ -180,7 +180,7 @@ export class WindowDialogs {
   get quitting() {
     return this.#quitting;
   }
-  /** Why quitting failed, if it did. */
+  /** Why quitting failed, or why closing the window may not quit, if so. */
   get quitFailure() {
     return this.#quitFailure;
   }
@@ -557,6 +557,24 @@ export class WindowDialogs {
     const unsent = unsentAtQuit(after, this.#model.directory?.calendars ?? []);
     if (unsent.length === 0) return this.quitAnyway();
     this.#quitting = unsent;
+  }
+
+  /**
+   * Follows the window's close, which quits as Quit does while Unsent
+   * Changes wait; returns how to stop. Should the window fail to follow it,
+   * the close may do nothing, so the window says so (ADR 0021, case 1).
+   */
+  followQuitAsked(): () => void {
+    const stopping = this.#core.onQuitAsked(() => void this.quit());
+    stopping.catch(
+      (error) => (this.#quitFailure = t('app.closeNotFollowed', { error: errorText(error) })),
+    );
+    // Nothing to stop where following failed.
+    return () =>
+      void stopping.then(
+        (stop) => stop(),
+        () => {},
+      );
   }
 
   /** Closes the quit dialog without quitting. */

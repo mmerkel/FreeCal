@@ -7,7 +7,7 @@ import { expect, test, vi } from 'vitest';
 import hostile from '../fixtures/hostile-event.json';
 import type { CalendarSyncStatus, SyncStatus, SyncStatuses } from './core/types';
 import { caldavAccount, calendar, firstLaunch, localAccount } from './test/answers';
-import { settled } from './test/fakeCore';
+import { failure, settled } from './test/fakeCore';
 import { showApp } from './test/showApp';
 
 vi.mock('./lib/CalendarGrid.svelte', () => import('./test/StubGrid.svelte'));
@@ -173,4 +173,15 @@ test('closing the window with unsent changes quits as Quit does', async () => {
     '1 change hasn’t reached the server yet:',
   );
   expect(core.callsOf('sendBeforeQuit')).toEqual([[]]);
+});
+
+test('a close the window can’t follow says so', async () => {
+  const core = firstLaunch();
+  core.answer('onQuitAsked', failure({ code: 'windowNotShown' }));
+
+  await showApp(core);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Closing the window may not quit FreeCal: the window couldn’t be shown. Quit from the menu instead.',
+  );
 });

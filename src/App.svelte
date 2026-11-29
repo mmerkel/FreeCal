@@ -102,10 +102,7 @@
 
   // Closing the window while Unsent Changes wait quits as Quit in the main
   // menu does.
-  $effect(() => {
-    const stopping = core.onQuitAsked(() => void dialogs.quit());
-    return () => void stopping.then((stop) => stop());
-  });
+  $effect(() => dialogs.followQuitAsked());
 
   /**
    * The server Accounts that are Offline, whose Unsent Changes the grid
