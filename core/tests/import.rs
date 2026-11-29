@@ -77,7 +77,7 @@ fn an_ics_file_is_previewed_with_its_events_and_nothing_is_stored() {
     assert_eq!(dentist.location().text, "Main Street 1");
     assert_eq!(dentist.description().text, "Bring the card, please");
     assert_eq!(
-        dentist.when,
+        dentist.times,
         timed(
             "2026-10-05T09:00:00",
             NEW_YORK,
@@ -87,7 +87,7 @@ fn an_ics_file_is_previewed_with_its_events_and_nothing_is_stored() {
     );
     assert!(!dentist.zone_pinned);
     assert_eq!(
-        preview.events[1].when,
+        preview.events[1].times,
         EventTimes::AllDay {
             start: date("2026-10-05"),
             end: date("2026-10-07"),
@@ -206,9 +206,9 @@ fn a_missing_end_follows_the_duration_or_rfc_5545s_default() {
 
     let preview = preview(&core, "events.ics", contents).unwrap();
 
-    let whens: Vec<_> = preview.events.iter().map(|event| event.when).collect();
+    let times: Vec<_> = preview.events.iter().map(|event| event.times).collect();
     assert_eq!(
-        whens,
+        times,
         [
             timed("2026-10-05T09:00:00", BERLIN, "2026-10-05T10:30:00", BERLIN),
             timed("2026-10-05T09:00:00", BERLIN, "2026-10-05T09:00:00", BERLIN),
@@ -239,11 +239,11 @@ fn utc_times_get_the_files_calendar_time_zone_or_stay_utc() {
     let plain = preview(&core, "plain.ics", plain).unwrap();
 
     assert_eq!(
-        google.events[0].when,
+        google.events[0].times,
         timed("2026-10-05T09:00:00", BERLIN, "2026-10-05T10:00:00", BERLIN)
     );
     assert_eq!(
-        plain.events[0].when,
+        plain.events[0].times,
         timed(
             "2026-10-05T07:00:00",
             Tz::UTC,
@@ -280,7 +280,7 @@ mod floating_times {
         let preview = preview(&core, "events.ics", contents).unwrap();
 
         assert_eq!(
-            preview.events[0].when,
+            preview.events[0].times,
             timed(
                 "2026-10-05T09:00:00",
                 NEW_YORK,
@@ -312,7 +312,7 @@ mod floating_times {
         let preview = preview(&core, "events.ics", contents).unwrap();
 
         assert_eq!(
-            preview.events[0].when,
+            preview.events[0].times,
             timed(
                 "2026-10-05T09:00:00",
                 NEW_YORK,
@@ -336,7 +336,7 @@ mod time_zone_names {
 
     fn zone_of(core: &Core, body: &str) -> (Tz, bool) {
         let preview = preview(core, "events.ics", ics(body)).unwrap();
-        let EventTimes::Timed { start_zone, .. } = preview.events[0].when else {
+        let EventTimes::Timed { start_zone, .. } = preview.events[0].times else {
             panic!("a timed Event");
         };
         (start_zone, preview.events[0].zone_pinned)

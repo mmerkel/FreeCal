@@ -278,7 +278,7 @@ fn column_name<'row>(row: &'row Row, index: usize) -> &'row str {
 /// ([`EventTimes::read`], [`EventFields::unreadable_field`]), is a Local
 /// Store Malfunction: FreeCal stops ([`malfunction`]).
 fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
-    let when = EventTimesText {
+    let times_text = EventTimesText {
         all_day: stored(row, first + 1, at),
         start: stored(row, first + 2, at),
         end: stored(row, first + 3, at),
@@ -287,7 +287,7 @@ fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
     };
     let fields = EventFields {
         title: stored(row, first, at),
-        when: EventTimes::read(&when).unwrap_or_else(|column| malfunction(at, column)),
+        times: EventTimes::read(&times_text).unwrap_or_else(|column| malfunction(at, column)),
         location: stored(row, first + 6, at),
         description: stored(row, first + 7, at),
         description_html: stored(row, first + 8, at),

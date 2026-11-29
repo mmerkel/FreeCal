@@ -223,7 +223,7 @@ test('selecting, creating and editing Events keeps tracking today', async () => 
   core.answer('listCalendars', [home]);
   const { user } = await showApp(core);
   const grid = screen.getByRole('list', { name: 'Grid' });
-  const dentist = event({ calendarId: home.id, title: 'Dentist', when: monday });
+  const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
 
   stubGrid.props!.onselectslot!({
     kind: 'timed',

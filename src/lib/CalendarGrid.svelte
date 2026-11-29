@@ -37,7 +37,7 @@
     rescheduleOfResize,
     type Reschedule,
   } from './gridDrag';
-  import { allDaySpan, plainDateOf, whenOfSelection, type VisibleRange } from './when';
+  import { allDaySpan, plainDateOf, shownTimesOfSelection, type VisibleRange } from './shownTimes';
 
   interface Props {
     view: View;
@@ -58,7 +58,7 @@
     /** The view now shows these dates. */
     onrangechange?: (range: VisibleRange) => void;
     /** The user clicked an empty slot or dragged across a range. */
-    onselectslot?: (when: ShownTimes) => void;
+    onselectslot?: (shownTimes: ShownTimes) => void;
     /** The user clicked an Occurrence: its Event and its `recurrenceId`. */
     onopenevent?: (key: CombinedEventKey, recurrenceId: string | null) => void;
     /** The user clicked a day number or a day's heading. */
@@ -71,7 +71,7 @@
     onreschedule?: (
       key: CombinedEventKey,
       recurrenceId: string | null,
-      when: ShownTimes,
+      shownTimes: ShownTimes,
     ) => Promise<void>;
     /**
      * The user tried to drag an Occurrence, or its edge, that the grid
@@ -194,11 +194,11 @@
   /** Counts drags the owner refused, so that the Occurrences are drawn again. */
   let redraws = $state(0);
 
-  function reschedule({ combinedEventKey, recurrenceId, when }: Reschedule) {
+  function reschedule({ combinedEventKey, recurrenceId, shownTimes }: Reschedule) {
     // The grid may be a new one by the time the core answers, so the
     // Occurrences are drawn again rather than the drag reverted. The owner
     // shows why it refused.
-    onreschedule?.(combinedEventKey, recurrenceId, when).catch(() => redraws++);
+    onreschedule?.(combinedEventKey, recurrenceId, shownTimes).catch(() => redraws++);
   }
 
   // FullCalendar reads `now` only when it is created, so a new today, once a
@@ -243,7 +243,7 @@
         onrangechange?.({ from: plainDateOf(range.start), to: plainDateOf(range.end) }),
       select: (selection) => {
         calendar.unselect();
-        onselectslot?.(whenOfSelection(selection.start, selection.end, selection.allDay));
+        onselectslot?.(shownTimesOfSelection(selection.start, selection.end, selection.allDay));
       },
       eventClick: (clicked) => {
         clicked.jsEvent.preventDefault();
@@ -327,7 +327,7 @@
       const colour = calendar?.colour;
       // A timed Occurrence of a day or more goes to the all-day area, so that
       // it doesn't cover the time grid.
-      const span = timeGrid ? allDaySpan(occurrence.when) : undefined;
+      const span = timeGrid ? allDaySpan(occurrence.shownTimes) : undefined;
       const selected =
         occurrence.combinedEventKey === selectedEventKey &&
         (selectedRecurrenceId === undefined || occurrence.recurrenceId === selectedRecurrenceId);
@@ -338,13 +338,13 @@
         id: gridId(occurrence),
         // Titles are untrusted; FullCalendar draws them as text, never as HTML.
         title: occurrence.title || t('event.untitled'),
-        start: span?.start ?? occurrence.when.start,
-        end: span?.end ?? occurrence.when.end,
-        allDay: span !== undefined || occurrence.when.kind === 'allDay',
+        start: span?.start ?? occurrence.shownTimes.start,
+        end: span?.end ?? occurrence.shownTimes.end,
+        allDay: span !== undefined || occurrence.shownTimes.kind === 'allDay',
         editable,
         extendedProps: {
           combinedEventKey: occurrence.combinedEventKey,
-          when: occurrence.when,
+          shownTimes: occurrence.shownTimes,
           recurrenceId: occurrence.recurrenceId,
         },
         color: colour,

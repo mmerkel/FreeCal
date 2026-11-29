@@ -20,7 +20,7 @@ import { NewestRead } from './newestRead';
 import { logFailure } from './logFailure';
 import { DEFAULT_SETTINGS } from './settings';
 import { SyncingDelay } from './syncDisplay.svelte';
-import type { VisibleRange } from './when';
+import type { VisibleRange } from './shownTimes';
 
 /**
  * Why an Event, or an Occurrence of it, in `calendar` can't be edited, as

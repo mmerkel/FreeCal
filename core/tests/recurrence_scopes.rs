@@ -20,7 +20,7 @@ fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
 fn shown(core: &Core) -> Vec<(String, ShownTimes)> {
     occurrences(core, "2026-10-01", "2026-12-01")
         .into_iter()
-        .map(|occurrence| (occurrence.title, occurrence.when))
+        .map(|occurrence| (occurrence.title, occurrence.shown_times))
         .collect()
 }
 
@@ -85,7 +85,7 @@ fn draft_of(core: &Core, occurrence: &Occurrence) -> EventDraft {
     EventDraft {
         calendar_id: event.calendar_id,
         title: event.title,
-        when: occurrence.when,
+        shown_times: occurrence.shown_times,
         location: event.location.text,
         description: event.description.text,
         repeat: event.repeat,
@@ -121,7 +121,7 @@ fn editing_this_event_again_changes_its_exception_and_keeps_the_rest() {
             Scope::This,
             false,
             EventDraft {
-                when: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
+                shown_times: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
                 ..draft_of(&core, &renamed)
             },
         )
@@ -220,7 +220,7 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_is_refused() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
-    let when = timed("2026-10-13T18:00:00", "2026-10-13T19:00:00");
+    let shown_times = timed("2026-10-13T18:00:00", "2026-10-13T19:00:00");
 
     for scope in [Scope::This, Scope::ThisAndFollowing, Scope::All] {
         for recurrence_id in [
@@ -230,7 +230,7 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_is_refused() {
             "2026-10-12T18:00:00[Nowhere/Else]",
         ] {
             assert!(matches!(
-                core.reschedule_occurrence(&id, recurrence_id, scope, false, when),
+                core.reschedule_occurrence(&id, recurrence_id, scope, false, shown_times),
                 Err(CoreError::OccurrenceNotFound)
             ));
         }
@@ -308,7 +308,7 @@ fn moving_all_events_moves_every_occurrence_by_as_much_and_keeps_the_exceptions(
 
     core.undo_approved(moved.journal_transaction.unwrap())
         .unwrap();
-    assert_eq!(shown(&core)[0].1, first.when);
+    assert_eq!(shown(&core)[0].1, first.shown_times);
     assert_eq!(shown(&core).len(), 3);
 }
 
@@ -329,7 +329,7 @@ fn editing_all_events_from_an_exception_changes_only_what_was_changed() {
             EventDraft {
                 location: "Gym".into(),
                 // 30 minutes longer.
-                when: timed("2026-10-12T18:00:00", "2026-10-12T19:30:00"),
+                shown_times: timed("2026-10-12T18:00:00", "2026-10-12T19:30:00"),
                 ..draft_of(&core, &outside)
             },
         )
@@ -596,7 +596,7 @@ fn this_and_following_from_the_first_occurrence_changes_all_events() {
     assert_eq!(
         occurrences(&core, "2026-10-01", "2026-12-01")
             .into_iter()
-            .map(|occurrence| (occurrence.combined_event_key, occurrence.when))
+            .map(|occurrence| (occurrence.combined_event_key, occurrence.shown_times))
             .collect::<Vec<_>>(),
         [
             (
@@ -623,7 +623,7 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
     let whole = EventDraft {
         calendar_id: event.calendar_id,
         title: event.title,
-        when: event.when,
+        shown_times: event.shown_times,
         location: event.location.text,
         description: event.description.text,
         repeat: event.repeat,
@@ -693,7 +693,10 @@ fn an_all_day_recurring_event_splits_with_its_cancelled_days() {
     )
     .unwrap();
 
-    let days: Vec<_> = shown(&core).into_iter().map(|(_, when)| when).collect();
+    let days: Vec<_> = shown(&core)
+        .into_iter()
+        .map(|(_, shown_times)| shown_times)
+        .collect();
     assert_eq!(
         days,
         [
@@ -753,7 +756,7 @@ fn moving_all_events_to_another_weekday_moves_the_weekdays_of_the_rule() {
 
     let days: Vec<_> = shown(&core)
         .into_iter()
-        .map(|(title, when)| match when {
+        .map(|(title, shown_times)| match shown_times {
             ShownTimes::Timed { start, .. } => (title, start.date().to_string()),
             ShownTimes::AllDay { start, .. } => (title, start.to_string()),
         })
@@ -774,7 +777,7 @@ fn moving_all_events_to_another_weekday_moves_the_weekdays_of_the_rule() {
 fn starts_from_september(core: &Core) -> Vec<String> {
     occurrences(core, "2026-09-01", "2026-12-01")
         .into_iter()
-        .map(|occurrence| match occurrence.when {
+        .map(|occurrence| match occurrence.shown_times {
             ShownTimes::Timed { start, .. } => start.to_string(),
             ShownTimes::AllDay { start, .. } => start.to_string(),
         })
@@ -963,7 +966,7 @@ fn an_edit_that_moves_all_events_keeps_the_end_date_the_editor_shows() {
         Scope::All,
         false,
         EventDraft {
-            when: timed("2026-10-06T18:00:00", "2026-10-06T19:00:00"),
+            shown_times: timed("2026-10-06T18:00:00", "2026-10-06T19:00:00"),
             ..draft_of(&core, &first)
         },
     )
@@ -1001,7 +1004,7 @@ fn an_edit_later_in_the_day_keeps_the_last_occurrence_of_an_end_at_its_start() {
         Scope::All,
         false,
         EventDraft {
-            when: timed("2026-10-05T20:00:00", "2026-10-05T21:00:00"),
+            shown_times: timed("2026-10-05T20:00:00", "2026-10-05T21:00:00"),
             ..draft_of(&core, &first)
         },
     )
@@ -1039,7 +1042,7 @@ fn this_event_moved_in_the_editor_leaves_the_end_date_of_the_rule() {
         Scope::This,
         false,
         EventDraft {
-            when: timed("2026-10-13T18:00:00", "2026-10-13T19:00:00"),
+            shown_times: timed("2026-10-13T18:00:00", "2026-10-13T19:00:00"),
             ..draft_of(&core, &second)
         },
     )
@@ -1090,7 +1093,7 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
             EventDraft {
                 calendar_id: event.calendar_id,
                 title: "Pilates".into(),
-                when: event.when,
+                shown_times: event.shown_times,
                 location: event.location.text,
                 description: event.description.text,
                 repeat: event.repeat,
@@ -1232,7 +1235,7 @@ fn exceptions_too_for_all_events_take_the_change_and_shift_by_as_much() {
             true,
             EventDraft {
                 title: "Pilates".into(),
-                when: timed("2026-10-05T19:00:00", "2026-10-05T20:30:00"),
+                shown_times: timed("2026-10-05T19:00:00", "2026-10-05T20:30:00"),
                 ..draft_of(&core, &first)
             },
         )
@@ -1261,7 +1264,7 @@ fn exceptions_too_for_all_events_take_the_change_and_shift_by_as_much() {
     let titles: Vec<_> = shown(&core).into_iter().map(|(title, _)| title).collect();
     assert_eq!(titles, ["Yoga", "Yoga outside", "Yoga"]);
     assert_eq!(
-        on(&core, "2026-10-19").when,
+        on(&core, "2026-10-19").shown_times,
         timed("2026-10-19T20:00:00", "2026-10-19T21:00:00")
     );
 }
@@ -1295,7 +1298,7 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
         true,
         EventDraft {
             location: "Gym".into(),
-            when: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
+            shown_times: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
             ..draft_of(&core, &outside)
         },
     )
@@ -1309,7 +1312,7 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
                 .unwrap()
                 .location
                 .text;
-            (occurrence.title, occurrence.when, location)
+            (occurrence.title, occurrence.shown_times, location)
         })
         .collect();
     assert_eq!(
@@ -1349,7 +1352,7 @@ fn exceptions_too_unchecked_leaves_their_own_values() {
         false,
         EventDraft {
             title: "Pilates".into(),
-            when: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
+            shown_times: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
             ..draft_of(&core, &outside)
         },
     )
@@ -1414,7 +1417,7 @@ fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days
         Scope::All,
         false,
         EventDraft {
-            when: timed("2026-10-05T09:00:00", "2026-10-05T12:00:00"),
+            shown_times: timed("2026-10-05T09:00:00", "2026-10-05T12:00:00"),
             ..draft_of(&core, &first)
         },
     )
@@ -1422,7 +1425,13 @@ fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days
 
     let shown: Vec<_> = occurrences(&core, "2026-10-01", "2026-12-01")
         .into_iter()
-        .map(|occurrence| (occurrence.title, occurrence.when, occurrence.recurrence_id))
+        .map(|occurrence| {
+            (
+                occurrence.title,
+                occurrence.shown_times,
+                occurrence.recurrence_id,
+            )
+        })
         .collect();
     assert_eq!(
         shown,

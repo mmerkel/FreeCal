@@ -392,9 +392,9 @@ fn edit_event(
 fn reschedule_event(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
-    when: ShownTimes,
+    shown_times: ShownTimes,
 ) -> CommandResult<Changed<Event>> {
-    core.reschedule_event(&combined_event_key, when)
+    core.reschedule_event(&combined_event_key, shown_times)
         .map_err(ErrorCode::from)
 }
 
@@ -424,14 +424,14 @@ fn reschedule_occurrence(
     recurrence_id: String,
     scope: Scope,
     exceptions_too: bool,
-    when: ShownTimes,
+    shown_times: ShownTimes,
 ) -> CommandResult<Changed<Occurrence>> {
     core.reschedule_occurrence(
         &combined_event_key,
         &recurrence_id,
         scope,
         exceptions_too,
-        when,
+        shown_times,
     )
     .map_err(ErrorCode::from)
 }

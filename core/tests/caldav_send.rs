@@ -82,7 +82,7 @@ impl OnServer {
                 &event.combined_event_key,
                 EventDraft {
                     title: new_title.to_owned(),
-                    ..draft(calendar_id, "", event.when)
+                    ..draft(calendar_id, "", event.shown_times)
                 },
             )
             .unwrap();
@@ -184,14 +184,14 @@ impl OnServer {
                 EventDraft {
                     title: title.to_owned(),
                     repeat: event.repeat,
-                    ..draft(event.calendar_id, "", occurrence.when)
+                    ..draft(event.calendar_id, "", occurrence.shown_times)
                 },
             )
             .unwrap()
     }
 
-    /// Moves the Occurrence on `date` to `when`, in `scope`.
-    fn reschedule(&self, date: &str, scope: Scope, when: ShownTimes) -> Changed<Occurrence> {
+    /// Moves the Occurrence on `date` to `shown_times`, in `scope`.
+    fn reschedule(&self, date: &str, scope: Scope, shown_times: ShownTimes) -> Changed<Occurrence> {
         let occurrence = self.on(date);
         self.core
             .reschedule_occurrence(
@@ -199,7 +199,7 @@ impl OnServer {
                 rid(&occurrence),
                 scope,
                 false,
-                when,
+                shown_times,
             )
             .unwrap()
     }
@@ -466,7 +466,7 @@ fn a_sent_edit_and_delete_are_in_the_change_journal() {
             &on_server.event("Standup").combined_event_key,
             EventDraft {
                 title: "Standup moved".to_owned(),
-                ..draft(on_server.work, "", on_server.event("Standup").when)
+                ..draft(on_server.work, "", on_server.event("Standup").shown_times)
             },
         )
         .unwrap()
@@ -774,7 +774,7 @@ fn shows(core: &Core, calendar_id: CalendarId) -> Vec<(String, ShownTimes)> {
         .unwrap()
         .into_iter()
         .filter(|occurrence| occurrence.calendar_id == calendar_id)
-        .map(|occurrence| (occurrence.title, occurrence.when))
+        .map(|occurrence| (occurrence.title, occurrence.shown_times))
         .collect()
 }
 
@@ -901,7 +901,7 @@ mod recurrence {
                 false,
                 EventDraft {
                     repeat: event.repeat,
-                    ..draft(home, "Yoga", first.when)
+                    ..draft(home, "Yoga", first.shown_times)
                 },
             )
             .unwrap();

@@ -318,11 +318,11 @@ pub fn all_day(start: &str, end: &str) -> ShownTimes {
     }
 }
 
-pub fn draft(calendar_id: CalendarId, title: &str, when: ShownTimes) -> EventDraft {
+pub fn draft(calendar_id: CalendarId, title: &str, shown_times: ShownTimes) -> EventDraft {
     EventDraft {
         calendar_id,
         title: title.to_owned(),
-        when,
+        shown_times,
         location: String::new(),
         description: String::new(),
         repeat: None,

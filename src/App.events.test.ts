@@ -40,8 +40,8 @@ const home = calendar({ name: 'Home' });
 const locked = calendar({ name: 'Holidays', readOnly: true });
 
 /** The user selects a slot in the grid, as FullCalendar reports it. */
-async function selectSlot(when: ShownTimes) {
-  stubGrid.props!.onselectslot!(when);
+async function selectSlot(shownTimes: ShownTimes) {
+  stubGrid.props!.onselectslot!(shownTimes);
   await tick();
 }
 
@@ -73,12 +73,12 @@ test('selecting a slot opens the editor with that time, and saving creates the E
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(core.callsOf('createEvent')).toEqual([
-    [expect.objectContaining({ calendarId: home.id, title: 'Dentist', when: monday })],
+    [expect.objectContaining({ calendarId: home.id, title: 'Dentist', shownTimes: monday })],
   ]);
   occurrencesChanged(
     core,
     [home],
-    [event({ calendarId: home.id, title: 'Dentist', when: monday })],
+    [event({ calendarId: home.id, title: 'Dentist', shownTimes: monday })],
   );
   expect(await within(grid).findByRole('button', { name: 'Dentist' })).toBeInTheDocument();
 });
@@ -97,7 +97,7 @@ test('a selection of whole days creates an all-day Event', async () => {
     expect(core.callsOf('createEvent')).toEqual([
       [
         expect.objectContaining({
-          when: { kind: 'allDay', start: '2026-10-07', end: '2026-10-09' },
+          shownTimes: { kind: 'allDay', start: '2026-10-07', end: '2026-10-09' },
         }),
       ],
     ]),
@@ -168,7 +168,7 @@ test('an Event’s details show its title, time, location, description and Calen
   const dentist = event({
     calendarId: home.id,
     title: 'Dentist',
-    when: monday,
+    shownTimes: monday,
     location: 'Main Street 1',
     description: 'Bring the card',
   });
@@ -194,10 +194,10 @@ test('the details of an Event that had no time zone say which zone FreeCal gave 
   const floating = event({
     calendarId: home.id,
     title: 'Floating',
-    when: monday,
+    shownTimes: monday,
     pinnedZone: 'Europe/Berlin',
   });
-  const zoned = event({ calendarId: home.id, title: 'Zoned', when: monday });
+  const zoned = event({ calendarId: home.id, title: 'Zoned', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [floating, zoned] });
   await showApp(core);
 
@@ -218,10 +218,10 @@ test('the details of an Event with an Unsent Change say it isn’t synced yet, a
   const waiting = event({
     calendarId: team.id,
     title: 'Waiting',
-    when: monday,
+    shownTimes: monday,
     unsentChange: { since: '2026-10-03T10:00:00Z', sendFailure: { kind: 'serverChanged' } },
   });
-  const sent = event({ calendarId: team.id, title: 'Sent', when: later });
+  const sent = event({ calendarId: team.id, title: 'Sent', shownTimes: later });
   const core = firstLaunch({ accounts: [account], calendars: [team], events: [waiting, sent] });
   await showApp(core);
 
@@ -244,7 +244,7 @@ test('the details of an Event with an Unsent Change say it isn’t synced yet, a
 
 test('an Event of a Read-only Calendar can’t be edited or deleted, but has its History', async () => {
   const user = userEvent.setup();
-  const fixed = event({ calendarId: locked.id, title: 'Fixed', when: monday });
+  const fixed = event({ calendarId: locked.id, title: 'Fixed', shownTimes: monday });
   const core = firstLaunch({ calendars: [locked], events: [fixed] });
   await showApp(core);
 
@@ -260,7 +260,12 @@ test('an Event of a Read-only Calendar can’t be edited or deleted, but has its
 
 test('an Event with guests can’t be edited or deleted, says where to edit it, and has its History', async () => {
   const user = userEvent.setup();
-  const meeting = event({ calendarId: home.id, title: 'Meeting', when: monday, hasGuests: true });
+  const meeting = event({
+    calendarId: home.id,
+    title: 'Meeting',
+    shownTimes: monday,
+    hasGuests: true,
+  });
   const core = firstLaunch({ calendars: [home], events: [meeting] });
   await showApp(core);
 
@@ -281,7 +286,7 @@ test('an Event with guests can’t be edited or deleted, says where to edit it, 
 
 test('the details offer History, Edit, Delete and Close as icons with tooltips, ✕ focused', async () => {
   const user = userEvent.setup();
-  const dentist = event({ calendarId: home.id, title: 'Dentist', when: monday });
+  const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [dentist] });
   await showApp(core);
 
@@ -301,7 +306,7 @@ test('the details offer History, Edit, Delete and Close as icons with tooltips, 
 
 test('✕ and a click on the backdrop close the details', async () => {
   const user = userEvent.setup();
-  const dentist = event({ calendarId: home.id, title: 'Dentist', when: monday });
+  const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [dentist] });
   await showApp(core);
 
@@ -330,7 +335,7 @@ test('a click on the editor’s backdrop doesn’t close it', async () => {
 
 test('editing an Event changes it and returns to its details', async () => {
   const user = userEvent.setup();
-  const lunch = event({ calendarId: home.id, title: 'Lunch', when: monday });
+  const lunch = event({ calendarId: home.id, title: 'Lunch', shownTimes: monday });
   const longLunch = { ...lunch, title: 'Long lunch' };
   const core = firstLaunch({ calendars: [home], events: [lunch] });
   await showApp(core);
@@ -348,14 +353,14 @@ test('editing an Event changes it and returns to its details', async () => {
 
   expect(await screen.findByRole('dialog', { name: 'Long lunch' })).toBeInTheDocument();
   expect(core.callsOf('editEvent')).toEqual([
-    [lunch.combinedEventKey, expect.objectContaining({ title: 'Long lunch', when: monday })],
+    [lunch.combinedEventKey, expect.objectContaining({ title: 'Long lunch', shownTimes: monday })],
   ]);
   expect(await within(grid).findByRole('button', { name: 'Long lunch' })).toBeInTheDocument();
 });
 
 test('cancelling an edit returns to the unchanged details', async () => {
   const user = userEvent.setup();
-  const lunch = event({ calendarId: home.id, title: 'Lunch', when: monday });
+  const lunch = event({ calendarId: home.id, title: 'Lunch', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [lunch] });
   await showApp(core);
   const details = await openOccurrence(user, core, lunch);
@@ -371,8 +376,8 @@ test('cancelling an edit returns to the unchanged details', async () => {
 
 test('deleting an Event deletes it at once, and the toast’s Undo brings it back', async () => {
   const user = userEvent.setup();
-  const doomed = event({ calendarId: home.id, title: 'Doomed', when: monday });
-  const kept = event({ calendarId: home.id, title: 'Kept', when: monday });
+  const doomed = event({ calendarId: home.id, title: 'Doomed', shownTimes: monday });
+  const kept = event({ calendarId: home.id, title: 'Kept', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [doomed, kept] });
   await showApp(core);
   const grid = screen.getByRole('list', { name: 'Grid' });
@@ -424,7 +429,7 @@ function deletedAs(deleted: Event, id: number): UndoHistoryStep {
 
 test('Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open', async () => {
   const user = userEvent.setup();
-  const doomed = event({ calendarId: home.id, title: 'Doomed', when: monday });
+  const doomed = event({ calendarId: home.id, title: 'Doomed', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [doomed] });
   await showApp(core);
   const details = await openOccurrence(user, core, doomed);
@@ -449,7 +454,7 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open', as
 
 test('“Occurrences changed” re-fetches the visible range and keeps the open Event', async () => {
   const user = userEvent.setup();
-  const standup = event({ calendarId: home.id, title: 'Standup', when: monday });
+  const standup = event({ calendarId: home.id, title: 'Standup', shownTimes: monday });
   const moved = { ...standup, title: 'Standup (moved)' };
   const core = firstLaunch({ calendars: [home], events: [standup] });
   await showApp(core);
@@ -461,7 +466,7 @@ test('“Occurrences changed” re-fetches the visible range and keeps the open 
   occurrencesChanged(
     core,
     [home],
-    [moved, event({ calendarId: home.id, title: 'Retro', when: monday })],
+    [moved, event({ calendarId: home.id, title: 'Retro', shownTimes: monday })],
   );
 
   expect(await within(grid).findByRole('button', { name: 'Retro' })).toBeInTheDocument();
@@ -474,7 +479,7 @@ test('“Occurrences changed” re-fetches the visible range and keeps the open 
 
 test('the open details close when their Event is deleted elsewhere', async () => {
   const user = userEvent.setup();
-  const gone = event({ calendarId: home.id, title: 'Gone', when: monday });
+  const gone = event({ calendarId: home.id, title: 'Gone', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [gone] });
   await showApp(core);
   await openOccurrence(user, core, gone);
@@ -487,7 +492,7 @@ test('the open details close when their Event is deleted elsewhere', async () =>
 
 test('an open editor’s draft survives a re-fetch', async () => {
   const user = userEvent.setup();
-  const plan = event({ calendarId: home.id, title: 'Plan', when: monday });
+  const plan = event({ calendarId: home.id, title: 'Plan', shownTimes: monday });
   const theirs = { ...plan, title: 'Their plan' };
   const core = firstLaunch({ calendars: [home], events: [plan] });
   await showApp(core);
@@ -515,8 +520,8 @@ test('an open editor’s draft survives a re-fetch', async () => {
 test('hiding a Calendar asks the core, and the grid follows “Calendars changed”', async () => {
   const user = userEvent.setup();
   const work = calendar({ name: 'Work' });
-  const atHome = event({ calendarId: home.id, title: 'At home', when: monday });
-  const atWork = event({ calendarId: work.id, title: 'At work', when: monday });
+  const atHome = event({ calendarId: home.id, title: 'At home', shownTimes: monday });
+  const atWork = event({ calendarId: work.id, title: 'At work', shownTimes: monday });
   const core = firstLaunch({ calendars: [home, work], events: [atHome, atWork] });
   await showApp(core);
   const grid = screen.getByRole('list', { name: 'Grid' });
@@ -538,7 +543,7 @@ test('a link whose text is its URL opens straight away', async () => {
   const linked = event({
     calendarId: home.id,
     title: 'Linked',
-    when: monday,
+    shownTimes: monday,
     description: { paragraphs: [[{ kind: 'link', text: url, url }]], text: url },
   });
   const core = firstLaunch({ calendars: [home], events: [linked] });
@@ -556,7 +561,7 @@ test('a link in the location opens like one in the description', async () => {
   const call = event({
     calendarId: home.id,
     title: 'Call',
-    when: monday,
+    shownTimes: monday,
     location: {
       paragraphs: [
         [
@@ -583,7 +588,7 @@ test('a link whose text differs from its URL asks first', async () => {
   const linked = event({
     calendarId: home.id,
     title: 'Linked',
-    when: monday,
+    shownTimes: monday,
     description: { paragraphs: [[{ kind: 'link', text: 'the agenda', url }]], text: '' },
   });
   const core = firstLaunch({ calendars: [home], events: [linked] });
@@ -607,7 +612,7 @@ test('the hostile Event goes through the grid, its details and the editor as tex
   const hostileHtml = event({
     calendarId: home.id,
     title: 'Hostile',
-    when: monday,
+    shownTimes: monday,
     location: hostile.expected.location as StructuredText,
     description: hostile.expected.html as StructuredText,
     pinnedZone: hostile.pinnedZone,
@@ -615,7 +620,7 @@ test('the hostile Event goes through the grid, its details and the editor as tex
   const hostileTitle = event({
     calendarId: home.id,
     title: hostile.title,
-    when: monday,
+    shownTimes: monday,
     description: hostile.expected.plainText as StructuredText,
   });
   const core = firstLaunch({ calendars: [home], events: [hostileHtml, hostileTitle] });
@@ -665,19 +670,19 @@ test('the hostile Event goes through the grid, its details and the editor as tex
 });
 
 test('dragging an Event to another time reschedules it through the core', async () => {
-  const dentist = event({ calendarId: home.id, title: 'Dentist', when: monday });
+  const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [dentist] });
   await showApp(core);
 
   await stubGrid.props!.onreschedule!(dentist.combinedEventKey, null, later);
 
   expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.combinedEventKey, later]]);
-  occurrencesChanged(core, [home], [{ ...dentist, when: later }]);
-  await waitFor(() => expect(stubGrid.props!.occurrences[0]?.when).toEqual(later));
+  occurrencesChanged(core, [home], [{ ...dentist, shownTimes: later }]);
+  await waitFor(() => expect(stubGrid.props!.occurrences[0]?.shownTimes).toEqual(later));
 });
 
 test('a refused drag says why and tells the grid to put the Event back', async () => {
-  const dentist = event({ calendarId: home.id, title: 'Dentist', when: monday });
+  const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [dentist] });
   await showApp(core);
   core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
@@ -692,7 +697,7 @@ test('a refused drag says why and tells the grid to put the Event back', async (
 });
 
 test('trying to drag an Event of a Read-only Calendar says why it can’t move', async () => {
-  const fixed = event({ calendarId: locked.id, title: 'Fixed', when: monday });
+  const fixed = event({ calendarId: locked.id, title: 'Fixed', shownTimes: monday });
   const core = firstLaunch({ calendars: [locked], events: [fixed] });
   await showApp(core);
 
@@ -705,7 +710,12 @@ test('trying to drag an Event of a Read-only Calendar says why it can’t move',
 });
 
 test('trying to drag an Event with guests says why it can’t move', async () => {
-  const meeting = event({ calendarId: home.id, title: 'Meeting', when: monday, hasGuests: true });
+  const meeting = event({
+    calendarId: home.id,
+    title: 'Meeting',
+    shownTimes: monday,
+    hasGuests: true,
+  });
   const core = firstLaunch({ calendars: [home], events: [meeting] });
   await showApp(core);
 
@@ -718,7 +728,12 @@ test('trying to drag an Event with guests says why it can’t move', async () =>
 });
 
 test('a refused drag of an Event with guests names a hostile Event as text', async () => {
-  const fixed = event({ calendarId: home.id, title: hostile.title, when: monday, hasGuests: true });
+  const fixed = event({
+    calendarId: home.id,
+    title: hostile.title,
+    shownTimes: monday,
+    hasGuests: true,
+  });
   await showApp(firstLaunch({ calendars: [home], events: [fixed] }));
 
   stubGrid.props!.onrefusedrag!(fixed.combinedEventKey, null);
@@ -730,7 +745,7 @@ test('a refused drag of an Event with guests names a hostile Event as text', asy
 
 test('a refused drag names a hostile Event and Calendar as text', async () => {
   const hostileCalendar = calendar({ name: hostile.calendarName, readOnly: true });
-  const fixed = event({ calendarId: hostileCalendar.id, title: hostile.title, when: monday });
+  const fixed = event({ calendarId: hostileCalendar.id, title: hostile.title, shownTimes: monday });
   await showApp(firstLaunch({ calendars: [hostileCalendar], events: [fixed] }));
 
   stubGrid.props!.onrefusedrag!(fixed.combinedEventKey, null);
@@ -742,7 +757,7 @@ test('a refused drag names a hostile Event and Calendar as text', async () => {
 
 test('the toast after undoing a delete names a hostile Event as text', async () => {
   const user = userEvent.setup();
-  const hostileTitle = event({ calendarId: home.id, title: hostile.title, when: monday });
+  const hostileTitle = event({ calendarId: home.id, title: hostile.title, shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [hostileTitle] });
   await showApp(core);
   const details = await openOccurrence(
@@ -771,11 +786,16 @@ const weeklyThreeTimes: Repeat = {
   end: { kind: 'count', count: 3 },
 };
 /** Yoga, every Monday three times from October 5. */
-const yoga = event({ calendarId: home.id, title: 'Yoga', when: monday, repeat: weeklyThreeTimes });
+const yoga = event({
+  calendarId: home.id,
+  title: 'Yoga',
+  shownTimes: monday,
+  repeat: weeklyThreeTimes,
+});
 /** The Occurrences of Yoga, as the core gives them. */
 const yogaOccurrences = ['2026-10-05', '2026-10-12', '2026-10-19'].map((date) =>
   occurrence(yoga, {
-    when: { kind: 'timed', start: `${date}T09:00:00`, end: `${date}T10:30:00` },
+    shownTimes: { kind: 'timed', start: `${date}T09:00:00`, end: `${date}T10:30:00` },
     recurrenceId: `${date}T09:00:00`,
   }),
 );
@@ -894,7 +914,7 @@ test('editing an Occurrence starts from its date and asks which events to change
       '2026-10-19T09:00:00',
       'thisAndFollowing',
       false,
-      expect.objectContaining({ title: 'Pilates', when: yogaOccurrences[2].when }),
+      expect.objectContaining({ title: 'Pilates', shownTimes: yogaOccurrences[2].shownTimes }),
     ],
   ]);
   occurrencesChanged(core, [home], [...yogaOccurrences.slice(0, 2), pilates]);
@@ -935,7 +955,7 @@ test('an Exception edits without a repeat, and Delete still asks', async () => {
   const exception = event({
     calendarId: home.id,
     title: 'Moved',
-    when: monday,
+    shownTimes: monday,
     recurrenceId: '2026-10-05T08:00:00',
   });
   const core = firstLaunch({ calendars: [home], events: [exception] });

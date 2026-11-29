@@ -120,7 +120,7 @@ mod every_change_is_a_unit_that_undo_reverses_exactly {
         let core = harness.open_without_starting_calendars();
         let (home, dentist) = home_with_dentist(&harness, &core);
         let before = contents(&core);
-        let mut edit = draft(home.id, "Orthodontist", dentist.when);
+        let mut edit = draft(home.id, "Orthodontist", dentist.shown_times);
         edit.location = "Main Street 1".to_owned();
 
         let edited = core.edit_event(&dentist.combined_event_key, edit).unwrap();
@@ -213,7 +213,7 @@ fn an_edit_moving_an_event_to_another_calendar_is_undone_into_the_first() {
     let moved = core
         .edit_event(
             &dentist.combined_event_key,
-            draft(work.id, "Dentist", dentist.when),
+            draft(work.id, "Dentist", dentist.shown_times),
         )
         .unwrap();
 
@@ -243,11 +243,11 @@ fn a_change_that_changes_nothing_is_no_journal_transaction_and_sends_no_signal()
     let edited = core
         .edit_event(
             &dentist.combined_event_key,
-            draft(home.id, "Dentist", dentist.when),
+            draft(home.id, "Dentist", dentist.shown_times),
         )
         .unwrap();
     let rescheduled = core
-        .reschedule_event(&dentist.combined_event_key, dentist.when)
+        .reschedule_event(&dentist.combined_event_key, dentist.shown_times)
         .unwrap();
     let preview = core
         .preview_import(
@@ -397,13 +397,13 @@ fn deleting_a_calendar_removes_the_journal_event_modifications_putting_events_ba
     let moved = core
         .edit_event(
             &dentist.combined_event_key,
-            draft(work.id, "Dentist", dentist.when),
+            draft(work.id, "Dentist", dentist.shown_times),
         )
         .unwrap();
     let renamed = core
         .edit_event(
             &moved.value.combined_event_key,
-            draft(work.id, "Orthodontist", dentist.when),
+            draft(work.id, "Orthodontist", dentist.shown_times),
         )
         .unwrap();
     let gone = core

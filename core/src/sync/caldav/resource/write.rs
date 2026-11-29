@@ -187,7 +187,7 @@ pub(super) enum Group {
     /// the same Occurrence, but for an Exception whose Recurring Event's
     /// time moved, which moved its Occurrence too (ADR 0012).
     RecurrenceId,
-    When,
+    Times,
     Rule,
     Cancelled,
     Title,
@@ -199,7 +199,7 @@ impl Group {
     /// In the order a new `VEVENT` has them.
     pub const ALL: [Group; 7] = [
         Group::RecurrenceId,
-        Group::When,
+        Group::Times,
         Group::Rule,
         Group::Cancelled,
         Group::Title,
@@ -212,7 +212,7 @@ impl Group {
     pub fn of(name: &str) -> Option<Group> {
         Some(match name {
             "RECURRENCE-ID" => Group::RecurrenceId,
-            "DTSTART" | "DTEND" | "DURATION" => Group::When,
+            "DTSTART" | "DTEND" | "DURATION" => Group::Times,
             "RRULE" => Group::Rule,
             "EXDATE" => Group::Cancelled,
             "SUMMARY" => Group::Title,
@@ -236,7 +236,7 @@ impl Group {
     ) -> bool {
         match self {
             Group::RecurrenceId => normal_form(row, recurring) != normal_form(server, recurring),
-            Group::When => row.when != server.when,
+            Group::Times => row.times != server.times,
             Group::Rule => row.rule != server.rule,
             Group::Cancelled => row.exdates != server.exdates,
             Group::Title => row.title != server.title,
@@ -271,7 +271,7 @@ impl Group {
                     out.times("RECURRENCE-ID", &[original]);
                 }
             }
-            Group::When => match row.when {
+            Group::Times => match row.times {
                 EventTimes::AllDay { start, end } => {
                     out.times("DTSTART", &[Time::Date(start)]);
                     out.times("DTEND", &[Time::Date(end)]);
@@ -294,7 +294,7 @@ impl Group {
             Group::Cancelled => {
                 if rule::written(row)?.is_some() {
                     let starts = rule::cancelled_starts(row);
-                    let times: Vec<Time> = match row.when {
+                    let times: Vec<Time> = match row.times {
                         EventTimes::AllDay { .. } => starts
                             .into_iter()
                             .map(|start| Time::Date(start.date()))

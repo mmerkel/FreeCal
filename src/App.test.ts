@@ -29,12 +29,12 @@ test('the grid shows the core’s Occurrences and follows “Occurrences changed
   const dentist = event({
     calendarId: home.id,
     title: 'Dentist',
-    when: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
   });
   const holiday = event({
     calendarId: home.id,
     title: 'Holiday',
-    when: { kind: 'allDay', start: '2026-10-07', end: '2026-10-08' },
+    shownTimes: { kind: 'allDay', start: '2026-10-07', end: '2026-10-08' },
   });
   scriptWindow(core, { calendars: [home], events: [dentist] });
 

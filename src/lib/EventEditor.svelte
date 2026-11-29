@@ -11,7 +11,7 @@
   import { errorText, t, tCount } from '../i18n';
   import Dialog, { enterSubmits } from './Dialog.svelte';
   import { intervalUnits } from './repeat';
-  import { endsBeforeStart, fieldsOf, whenOf } from './when';
+  import { endsBeforeStart, fieldsOf, shownTimesOf } from './shownTimes';
 
   interface Props {
     /** Whether this creates a new Event or edits an existing one. */
@@ -44,14 +44,14 @@
   let calendarId = $state(start.calendarId);
   let location = $state(start.location);
   let description = $state(start.description);
-  let times = $state(fieldsOf(start.when));
+  let shownTimesFields = $state(fieldsOf(start.shownTimes));
   let failure = $state<string>();
   let saving = $state(false);
 
   // The repeat's fields keep their values while it is switched off, as the
   // times do while all-day is on.
   const frequencies: Frequency[] = ['daily', 'weekly', 'monthly', 'yearly'];
-  const repeatedAt = untrack(() => times.startDate);
+  const repeatedAt = untrack(() => shownTimesFields.startDate);
   let frequency = $state<Frequency | 'none'>(start.repeat?.frequency ?? 'none');
   let interval = $state<number | null>(start.repeat?.interval ?? 1);
   let endKind = $state<RepeatEnd['kind']>(start.repeat?.end.kind ?? 'never');
@@ -71,7 +71,7 @@
       calendarId,
       location,
       description,
-      times,
+      shownTimesFields,
       frequency,
       interval,
       endKind,
@@ -88,12 +88,12 @@
     else discarding = true;
   }
 
-  const when = $derived(whenOf(times));
+  const shownTimes = $derived(shownTimesOf(shownTimesFields));
   const repeat = $derived(repeatOf());
   const problem = $derived(
-    when === undefined
+    shownTimes === undefined
       ? t('event.incomplete')
-      : endsBeforeStart(when)
+      : endsBeforeStart(shownTimes)
         ? t('event.endBeforeStart')
         : repeat === undefined
           ? t('repeat.invalid')
@@ -112,7 +112,7 @@
       end = { kind: 'count', count: count! };
     } else if (endKind === 'until') {
       try {
-        if (Temporal.PlainDate.compare(untilDate, times.startDate) < 0) return undefined;
+        if (Temporal.PlainDate.compare(untilDate, shownTimesFields.startDate) < 0) return undefined;
       } catch {
         // No failure: a date not filled in yet, which the editor shows as
         // its problem.
@@ -125,11 +125,11 @@
 
   async function save(submitted: SubmitEvent) {
     submitted.preventDefault();
-    if (!when || repeat === undefined || problem || saving) return;
+    if (!shownTimes || repeat === undefined || problem || saving) return;
     saving = true;
     failure = undefined;
     try {
-      await onsave({ calendarId, title, when, location, description, repeat });
+      await onsave({ calendarId, title, shownTimes, location, description, repeat });
     } catch (error) {
       failure = t('event.saveFailed', { error: errorText(error) });
     } finally {
@@ -150,7 +150,7 @@
     />
 
     <label class="check">
-      <input type="checkbox" bind:checked={times.allDay} />
+      <input type="checkbox" bind:checked={shownTimesFields.allDay} />
       {t('event.allDay')}
     </label>
 
@@ -160,24 +160,29 @@
         class="input"
         type="date"
         aria-label={t('event.startDate')}
-        bind:value={times.startDate}
+        bind:value={shownTimesFields.startDate}
       />
-      {#if !times.allDay}
+      {#if !shownTimesFields.allDay}
         <input
           class="input"
           type="time"
           aria-label={t('event.startTime')}
-          bind:value={times.startTime}
+          bind:value={shownTimesFields.startTime}
         />
       {/if}
       <span class="field-label">{t('event.ends')}</span>
-      <input class="input" type="date" aria-label={t('event.endDate')} bind:value={times.endDate} />
-      {#if !times.allDay}
+      <input
+        class="input"
+        type="date"
+        aria-label={t('event.endDate')}
+        bind:value={shownTimesFields.endDate}
+      />
+      {#if !shownTimesFields.allDay}
         <input
           class="input"
           type="time"
           aria-label={t('event.endTime')}
-          bind:value={times.endTime}
+          bind:value={shownTimesFields.endTime}
         />
       {/if}
     </div>

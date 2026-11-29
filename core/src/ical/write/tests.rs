@@ -61,7 +61,7 @@ fn compared(events: &[(EventFields, UnimplementedFields)], uid: &str) -> Vec<Com
     let recurring = events
         .iter()
         .find(|(fields, _)| fields.recurrence_id.is_none())
-        .map(|(fields, _)| fields.when);
+        .map(|(fields, _)| fields.times);
     let mut compared: Vec<Compared> = events
         .iter()
         .map(|(fields, tree)| {
@@ -70,7 +70,7 @@ fn compared(events: &[(EventFields, UnimplementedFields)], uid: &str) -> Vec<Com
                 id.map(|id| id.normal_form(None).into_string())
                     .unwrap_or_default(),
                 uid.to_owned(),
-                fields.when,
+                fields.times,
                 [
                     fields.title.clone(),
                     fields.location.clone(),
@@ -174,7 +174,7 @@ fn component(name: &str, properties: Vec<Property>, components: Vec<Component>) 
 fn fields() -> EventFields {
     EventFields {
         title: "Yoga".to_owned(),
-        when: EventTimes::timed_in(
+        times: EventTimes::timed_in(
             "2026-10-12T09:00:00",
             "2026-10-12T10:00:00",
             "Europe/Berlin",
@@ -465,7 +465,7 @@ fn the_vtimezones_are_those_the_times_need() {
 #[test]
 fn a_flight_gets_the_vtimezone_of_each_end_and_a_utc_time_none() {
     let flight = EventFields {
-        when: EventTimes::Timed {
+        times: EventTimes::Timed {
             start: "2026-10-15T10:00:00".parse().unwrap(),
             start_zone: Tz::Europe__Berlin,
             end: "2026-10-15T13:00:00".parse().unwrap(),
@@ -899,7 +899,7 @@ fn a_duration_or_the_parameters_of_a_time_in_the_tree_are_set_by_the_writer() {
 /// asks for.
 fn shapes() -> Vec<(&'static str, Vec<EventFields>)> {
     let utc = |fields: EventFields| EventFields {
-        when: match fields.when {
+        times: match fields.times {
             EventTimes::Timed { start, end, .. } => EventTimes::Timed {
                 start,
                 start_zone: Tz::UTC,

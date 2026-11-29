@@ -74,11 +74,11 @@ fn adding_a_calendar_pulls_its_events() {
     assert_eq!(standup.calendar_id, added[0].id);
     assert_eq!(standup.title, "standup");
     assert_eq!(
-        standup.when,
+        standup.shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T09:30:00")
     );
     let offsite = core.event(&occurrences[1].combined_event_key).unwrap();
-    assert_eq!(offsite.when, all_day("2026-10-07", "2026-10-09"));
+    assert_eq!(offsite.shown_times, all_day("2026-10-07", "2026-10-09"));
 }
 
 #[test]
@@ -466,7 +466,7 @@ mod floating_times {
         let standup = core.event(&occurrences[0].combined_event_key).unwrap();
         assert_eq!(standup.pinned_zone.as_deref(), Some("America/New_York"));
         assert_eq!(
-            standup.when,
+            standup.shown_times,
             timed("2026-10-05T15:00:00", "2026-10-05T15:30:00")
         );
     }
@@ -490,7 +490,7 @@ mod floating_times {
         let standup = core.event(&occurrences[0].combined_event_key).unwrap();
         assert_eq!(standup.pinned_zone.as_deref(), Some("Asia/Tokyo"));
         assert_eq!(
-            standup.when,
+            standup.shown_times,
             timed("2026-10-05T09:00:00", "2026-10-05T09:30:00")
         );
     }

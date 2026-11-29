@@ -10,7 +10,7 @@ use crate::unimplemented::{Component, Entry, EntryValue};
 fn fields() -> EventFields {
     EventFields {
         title: "Yoga".to_owned(),
-        when: EventTimes::timed_in(
+        times: EventTimes::timed_in(
             "2026-10-12T09:00:00",
             "2026-10-12T10:00:00",
             "Europe/Berlin",
@@ -57,9 +57,9 @@ fn located(location: &str) -> EventVersionContent {
 
 fn starting(start: &str) -> EventVersionContent {
     content(EventFields {
-        when: fields()
-            .when
-            .with_walls(start.parse().unwrap(), fields().when.last_end()),
+        times: fields()
+            .times
+            .with_walls(start.parse().unwrap(), fields().times.last_end()),
         ..fields()
     })
 }
@@ -345,7 +345,7 @@ const TUESDAY: &str = "2026-10-13T09:00:00";
 const WEDNESDAY: &str = "2026-10-14T09:00:00";
 
 fn key(wall: &str) -> Option<NormalForm> {
-    let recurring = recurring().fields.when;
+    let recurring = recurring().fields.times;
     let id = exception(wall, "").fields.recurrence_id.unwrap();
     Some(id.normal_form(Some(&recurring)))
 }

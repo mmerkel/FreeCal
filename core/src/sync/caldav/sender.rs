@@ -329,7 +329,7 @@ mod tests {
             calendar_id,
             fields: EventFields {
                 title: title.to_owned(),
-                when: EventTimes::timed_in(
+                times: EventTimes::timed_in(
                     "2026-10-05T09:00:00",
                     "2026-10-05T10:00:00",
                     "Europe/Berlin",

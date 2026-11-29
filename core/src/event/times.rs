@@ -90,9 +90,9 @@ pub(crate) struct EventTimesText {
 
 impl EventTimes {
     /// A new Event's times: wall times as entered, in the Display Time Zone.
-    pub fn new(when: ShownTimes, display: Tz) -> Result<Self> {
-        when.check()?;
-        Ok(match when {
+    pub fn new(shown_times: ShownTimes, display: Tz) -> Result<Self> {
+        shown_times.check()?;
+        Ok(match shown_times {
             ShownTimes::AllDay { start, end } => Self::AllDay { start, end },
             ShownTimes::Timed { start, end } => Self::Timed {
                 start,
@@ -239,11 +239,11 @@ impl EventTimes {
         }
     }
 
-    /// This time edited to `when`, given in the Display Time Zone. A timed
+    /// This time edited to `shown_times`, given in the Display Time Zone. A timed
     /// Event keeps its Event Time Zones, and a start or end left as shown
     /// keeps its stored wall time exactly.
-    pub fn edit(&self, when: ShownTimes, display: Tz) -> Result<Self> {
-        when.check()?;
+    pub fn edit(&self, shown_times: ShownTimes, display: Tz) -> Result<Self> {
+        shown_times.check()?;
         let (
             ShownTimes::Timed { start, end },
             ShownTimes::Timed {
@@ -256,9 +256,9 @@ impl EventTimes {
                 end: stored_end,
                 end_zone,
             },
-        ) = (when, self.to_shown(display), *self)
+        ) = (shown_times, self.to_shown(display), *self)
         else {
-            return Self::new(when, display);
+            return Self::new(shown_times, display);
         };
         let wall = |time: NaiveDateTime, was: NaiveDateTime, stored: NaiveDateTime, zone: Tz| {
             if time == was {
@@ -345,7 +345,7 @@ impl EventTimes {
 #[derive(Debug, Clone)]
 pub(crate) struct EventFields {
     pub title: String,
-    pub when: EventTimes,
+    pub times: EventTimes,
     pub location: String,
     /// The description exactly as it was received or written.
     pub description: String,
@@ -493,9 +493,9 @@ mod tests {
 
     #[test]
     fn a_new_event_gets_the_display_time_zone_and_its_wall_times() {
-        let when = timed("2026-10-05T09:00:00", "2026-10-05T10:30:00");
+        let shown_times = timed("2026-10-05T09:00:00", "2026-10-05T10:30:00");
 
-        let new = EventTimes::new(when, NEW_YORK).unwrap();
+        let new = EventTimes::new(shown_times, NEW_YORK).unwrap();
 
         assert_eq!(
             new,

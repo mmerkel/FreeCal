@@ -3,7 +3,7 @@
  * the Occurrence and the `ShownTimes` to reschedule it to.
  */
 import type { CombinedEventKey, Occurrence, ShownTimes } from '../core/types';
-import { whenAfterDrag, type Shift } from './when';
+import { shownTimesAfterDrag, type Shift } from './shownTimes';
 
 /** The parts of FullCalendar's `EventApi` that a drop or resize needs. */
 export interface GridEvent {
@@ -11,7 +11,7 @@ export interface GridEvent {
   allDay: boolean;
   start: Date | null;
   end: Date | null;
-  /** The grid gives each Occurrence its Combined Event Key, `recurrenceId` and `when` here. */
+  /** The grid gives each Occurrence its Combined Event Key, `recurrenceId` and `shownTimes` here. */
   extendedProps: Record<string, unknown>;
 }
 
@@ -19,7 +19,7 @@ export interface Reschedule {
   combinedEventKey: CombinedEventKey;
   /** Which Occurrence of a Recurring Event it is; `null` for a single Event. */
   recurrenceId: string | null;
-  when: ShownTimes;
+  shownTimes: ShownTimes;
 }
 
 /**
@@ -64,12 +64,20 @@ function reschedule(event: GridEvent, oldEvent: GridEvent, startBy: Shift, endBy
   const start = event.start!;
   // The grid sets `forceEventDuration`, which gives every Occurrence an end.
   const end = event.end ?? start;
-  const when = whenAfterDrag(oldEvent.extendedProps.when as ShownTimes, oldEvent.allDay, {
-    allDay: event.allDay,
-    start,
-    end,
-    startBy,
-    endBy,
-  });
-  return { combinedEventKey: combinedEventKeyOf(event), recurrenceId: recurrenceIdOf(event), when };
+  const shownTimes = shownTimesAfterDrag(
+    oldEvent.extendedProps.shownTimes as ShownTimes,
+    oldEvent.allDay,
+    {
+      allDay: event.allDay,
+      start,
+      end,
+      startBy,
+      endBy,
+    },
+  );
+  return {
+    combinedEventKey: combinedEventKeyOf(event),
+    recurrenceId: recurrenceIdOf(event),
+    shownTimes,
+  };
 }

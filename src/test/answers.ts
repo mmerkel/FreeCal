@@ -83,7 +83,7 @@ export function caldavAccount(username: string, id: AccountId = accountId(nextId
  */
 export function event(
   fields: Partial<Omit<Event, 'location' | 'description'>> &
-    Pick<Event, 'calendarId' | 'title' | 'when'> & {
+    Pick<Event, 'calendarId' | 'title' | 'shownTimes'> & {
       location?: StructuredText | string;
       description?: StructuredText | string;
     },
@@ -123,7 +123,7 @@ export function occurrence(of: Event, fields: Partial<Occurrence> = {}): Occurre
     combinedEventKey: of.combinedEventKey,
     calendarId: of.calendarId,
     title: of.title,
-    when: of.when,
+    shownTimes: of.shownTimes,
     recurrenceId: of.recurrenceId,
     hasGuests: of.hasGuests,
     unsentSince: of.unsentChange?.since ?? null,

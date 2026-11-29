@@ -119,7 +119,7 @@ impl UidVersions {
         let recurring = versions
             .iter()
             .find(|version| version.fields.recurrence_id.is_none() && version.fields.rule.is_some())
-            .map(|version| version.fields.when);
+            .map(|version| version.fields.times);
         let mut map = BTreeMap::new();
         for version in versions {
             let key = normal_form(&version.fields, recurring.as_ref());
@@ -413,7 +413,7 @@ struct Grouped {
 
 /// The managed fields of the times.
 struct Times {
-    when: EventTimes,
+    times: EventTimes,
     zone_pinned: bool,
     rule: Option<String>,
     exdates: ExcludedDates,
@@ -423,7 +423,7 @@ struct Times {
 impl Times {
     fn form(&self) -> Value {
         let Self {
-            when,
+            times,
             zone_pinned,
             rule,
             exdates,
@@ -435,7 +435,7 @@ impl Times {
             end,
             start_zone,
             end_zone,
-        } = when.columns();
+        } = times.columns();
         let recurrence_id = recurrence_id
             .as_ref()
             .map(|id| id.normal_form(None).into_string());
@@ -468,7 +468,7 @@ struct Description {
 fn grouped(fields: EventFields) -> Grouped {
     let EventFields {
         title,
-        when,
+        times,
         location,
         description,
         description_html,
@@ -479,7 +479,7 @@ fn grouped(fields: EventFields) -> Grouped {
     } = fields;
     Grouped {
         times: Times {
-            when,
+            times,
             zone_pinned,
             rule,
             exdates,
@@ -499,7 +499,7 @@ fn ungrouped(grouped: Grouped) -> EventFields {
     let Grouped {
         times:
             Times {
-                when,
+                times,
                 zone_pinned,
                 rule,
                 exdates,
@@ -511,7 +511,7 @@ fn ungrouped(grouped: Grouped) -> EventFields {
     } = grouped;
     EventFields {
         title,
-        when,
+        times,
         location,
         description: text,
         description_html: html,
@@ -543,7 +543,7 @@ fn field_group(field: ManagedField) -> FieldGroup {
     match field {
         // A rule FreeCal can't expand stays whole in the tree with its
         // excluded dates, so a change to it is a change to the times.
-        ManagedField::When
+        ManagedField::Times
         | ManagedField::Rule
         | ManagedField::ExcludedDates
         | ManagedField::RecurrenceId => FieldGroup::Times,

@@ -40,7 +40,7 @@ fn a_created_event_can_be_read_back_and_is_signalled() {
         .create_event(EventDraft {
             calendar_id: home.id,
             title: "Dentist".to_owned(),
-            when: timed("2026-10-05T09:00:00", "2026-10-05T10:30:00"),
+            shown_times: timed("2026-10-05T09:00:00", "2026-10-05T10:30:00"),
             location: "Main Street 1".to_owned(),
             description: "Bring the card".to_owned(),
             repeat: None,
@@ -52,7 +52,7 @@ fn a_created_event_can_be_read_back_and_is_signalled() {
     assert_eq!(created.calendar_id, home.id);
     assert_eq!(created.title, "Dentist");
     assert_eq!(
-        created.when,
+        created.shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T10:30:00")
     );
     assert_eq!(created.location.text, "Main Street 1");
@@ -68,7 +68,7 @@ fn occurrences_are_the_events_overlapping_the_range_in_start_order() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    for (title, when) in [
+    for (title, shown_times) in [
         (
             "Before",
             timed("2026-10-04T22:00:00", "2026-10-05T00:00:00"),
@@ -87,7 +87,8 @@ fn occurrences_are_the_events_overlapping_the_range_in_start_order() {
         ("After", all_day("2026-10-07", "2026-10-08")),
         ("Early", timed("2026-10-05T07:00:00", "2026-10-05T08:00:00")),
     ] {
-        core.create_event(draft(home.id, title, when)).unwrap();
+        core.create_event(draft(home.id, title, shown_times))
+            .unwrap();
     }
 
     assert_eq!(
@@ -132,7 +133,7 @@ fn occurrences_are_in_the_display_time_zone() {
         .occurrences(date("2026-10-05"), date("2026-10-06"))
         .unwrap();
     assert_eq!(
-        occurrences[0].when,
+        occurrences[0].shown_times,
         timed("2026-10-05T03:00:00", "2026-10-05T04:00:00")
     );
 }
@@ -171,7 +172,7 @@ fn a_time_the_clocks_skip_is_read_as_an_hour_later() {
         .value;
 
     assert_eq!(
-        created.when,
+        created.shown_times,
         timed("2026-03-29T03:30:00", "2026-03-29T04:00:00")
     );
 }
@@ -197,7 +198,7 @@ fn editing_changes_every_field_and_survives_a_relaunch() {
             EventDraft {
                 calendar_id: home.id,
                 title: "Long lunch".to_owned(),
-                when: all_day("2026-10-06", "2026-10-08"),
+                shown_times: all_day("2026-10-06", "2026-10-08"),
                 location: "Café".to_owned(),
                 description: "With Sam".to_owned(),
                 repeat: None,
@@ -210,7 +211,7 @@ fn editing_changes_every_field_and_survives_a_relaunch() {
 
     assert_eq!(relaunch.event(&created.combined_event_key).unwrap(), edited);
     assert_eq!(edited.title, "Long lunch");
-    assert_eq!(edited.when, all_day("2026-10-06", "2026-10-08"));
+    assert_eq!(edited.shown_times, all_day("2026-10-06", "2026-10-08"));
     assert_eq!(edited.location.text, "Café");
     assert_eq!(edited.description.text, "With Sam");
     assert_eq!(
@@ -253,7 +254,7 @@ fn rescheduling_changes_only_the_time_and_is_signalled() {
         .create_event(EventDraft {
             calendar_id: home.id,
             title: "Dentist".to_owned(),
-            when: timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
+            shown_times: timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
             location: "Main Street 1".to_owned(),
             description: "Bring the card".to_owned(),
             repeat: None,
@@ -274,7 +275,7 @@ fn rescheduling_changes_only_the_time_and_is_signalled() {
 
     assert_eq!(relaunch.event(&created.combined_event_key).unwrap(), moved);
     assert_eq!(
-        moved.when,
+        moved.shown_times,
         timed("2026-10-06T14:00:00", "2026-10-06T15:30:00")
     );
     assert_eq!(
@@ -326,9 +327,9 @@ fn rescheduling_can_make_a_timed_event_all_day_and_back() {
         .unwrap()
         .value;
 
-    assert_eq!(all_day_now.when, all_day("2026-10-07", "2026-10-08"));
+    assert_eq!(all_day_now.shown_times, all_day("2026-10-07", "2026-10-08"));
     assert_eq!(
-        timed_again.when,
+        timed_again.shown_times,
         timed("2026-10-08T08:00:00", "2026-10-08T09:00:00")
     );
 }
@@ -368,8 +369,14 @@ fn rescheduling_is_refused_for_read_only_events_and_backwards_times() {
     assert!(matches!(read_only, Err(CoreError::CalendarReadOnly(id)) if id == work.id));
     assert!(matches!(backwards, Err(CoreError::EndBeforeStart)));
     assert!(matches!(missing, Err(CoreError::EventNotFound)));
-    assert_eq!(core.event(&in_work.combined_event_key).unwrap().when, day);
-    assert_eq!(core.event(&in_home.combined_event_key).unwrap().when, day);
+    assert_eq!(
+        core.event(&in_work.combined_event_key).unwrap().shown_times,
+        day
+    );
+    assert_eq!(
+        core.event(&in_home.combined_event_key).unwrap().shown_times,
+        day
+    );
     assert_eq!(harness.signals.received().len(), signals_before);
 }
 
@@ -493,12 +500,12 @@ fn an_event_cannot_end_before_it_starts() {
     let home = calendar(&core, "Home");
     let signals_before = harness.signals.received().len();
 
-    for when in [
+    for shown_times in [
         timed("2026-10-05T10:00:00", "2026-10-05T09:59:00"),
         all_day("2026-10-05", "2026-10-05"),
     ] {
         assert!(matches!(
-            core.create_event(draft(home.id, "Backwards", when)),
+            core.create_event(draft(home.id, "Backwards", shown_times)),
             Err(CoreError::EndBeforeStart)
         ));
     }
@@ -603,7 +610,7 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
         .unwrap()
         .value;
     harness.clock.set_time_zone("America/New_York");
-    let shown_in_new_york = core.event(&created.combined_event_key).unwrap().when;
+    let shown_in_new_york = core.event(&created.combined_event_key).unwrap().shown_times;
 
     core.edit_event(
         &created.combined_event_key,
@@ -613,7 +620,7 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
     harness.clock.set_time_zone("Europe/Berlin");
 
     assert_eq!(
-        core.event(&created.combined_event_key).unwrap().when,
+        core.event(&created.combined_event_key).unwrap().shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T10:00:00")
     );
 }
@@ -762,7 +769,7 @@ fn an_unreadable_stored_time_stops_freecal() {
 fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
     let timed = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
     let all_day = all_day("2026-10-05", "2026-10-06");
-    for (when, column, value) in [
+    for (shown_times, column, value) in [
         (timed, "start_zone", "Mars/Olympus"),
         (timed, "end_zone", "europe/berlin"),
         (timed, "start_at", "2026-10-05"),
@@ -774,7 +781,7 @@ fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
         let core = harness.open();
         let home = calendar(&core, "Home");
         let created = core
-            .create_event(draft(home.id, "Broken", when))
+            .create_event(draft(home.id, "Broken", shown_times))
             .unwrap()
             .value;
         harness.arrange_local_store(&format!(
@@ -822,7 +829,7 @@ fn a_stored_time_is_written_back_as_the_same_text() {
     for day in ["2026-10-06", "2026-10-07"] {
         let key = support::on(&core, day).combined_event_key;
         let shown = core.event(&key).unwrap();
-        let mut renamed = draft(home.id, "Renamed", shown.when);
+        let mut renamed = draft(home.id, "Renamed", shown.shown_times);
         renamed.location = "Elsewhere".to_owned();
         core.edit_event(&key, renamed).unwrap();
     }
@@ -901,7 +908,7 @@ mod hostile {
         core.create_event(EventDraft {
             calendar_id: home.id,
             title: field("title"),
-            when: timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
+            shown_times: timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
             location: field("location"),
             description: field("description"),
             repeat: None,
@@ -1000,7 +1007,7 @@ fn rescheduling_keeps_the_event_time_zone_and_an_html_description() {
 
     let after = core.event(&created.combined_event_key).unwrap();
     assert_eq!(
-        after.when,
+        after.shown_times,
         timed("2026-10-06T09:00:00", "2026-10-06T10:00:00")
     );
     assert_eq!(after.description, before);

@@ -27,7 +27,7 @@ const recurring = branded<Occurrence>(
 );
 const recurrenceId = recurring.recurrenceId!;
 const weekly = first<Repeat>(samples.Repeat);
-const when = branded<Event['when']>(samples.ShownTimes[1]);
+const shownTimes = branded<Event['shownTimes']>(samples.ShownTimes[1]);
 const changedEvent = first<Changed<Event>>(samples.Changed);
 const file = '/home/user/a.ics';
 const wholeImport = { kind: 'journalTransaction', id: journalTransactionId(4) } as const;
@@ -205,7 +205,7 @@ describe('the Scope Prompt of a drop', () => {
   test('asks which Occurrences move, and moves those chosen', async () => {
     const { core, dialogs } = await started();
 
-    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, when);
+    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes);
     await settled();
 
     expect(dialogs.scopePrompt?.change).toBe('move');
@@ -215,7 +215,7 @@ describe('the Scope Prompt of a drop', () => {
     await moved;
 
     expect(core.callsOf('rescheduleOccurrence')).toEqual([
-      [combinedEventKey('event-3'), recurrenceId, 'this', false, when],
+      [combinedEventKey('event-3'), recurrenceId, 'this', false, shownTimes],
     ]);
     expect(dialogs.dropHeld).toBe(false);
   });
@@ -223,7 +223,7 @@ describe('the Scope Prompt of a drop', () => {
   test('Cancel rejects, so that the grid puts the Occurrence back, and moves nothing', async () => {
     const { core, dialogs } = await started();
 
-    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, when);
+    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes);
     await settled();
     dialogs.chooseScope(null);
 
@@ -236,7 +236,7 @@ describe('the Scope Prompt of a drop', () => {
     const { core, model, dialogs } = await started();
     const counts = core.pending('exceptionCounts');
 
-    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, when);
+    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes);
     dateChanged(core, '2026-10-06');
     counts.resolve();
     await settled();
@@ -252,22 +252,24 @@ describe('the Scope Prompt of a drop', () => {
   test('a single Event moves without asking', async () => {
     const { core, dialogs } = await started();
 
-    await dialogs.reschedule(combinedEventKey('event-3'), null, when);
+    await dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes);
 
     expect(core.callsOf('exceptionCounts')).toEqual([]);
-    expect(core.callsOf('rescheduleEvent')).toEqual([[combinedEventKey('event-3'), when]]);
+    expect(core.callsOf('rescheduleEvent')).toEqual([[combinedEventKey('event-3'), shownTimes]]);
   });
 
   test('a failed move says why and rejects, until a move succeeds', async () => {
     const { core, dialogs } = await started();
     core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
 
-    await expect(dialogs.reschedule(combinedEventKey('event-3'), null, when)).rejects.toBeDefined();
+    await expect(
+      dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes),
+    ).rejects.toBeDefined();
 
     expect(dialogs.rescheduleFailure).toBeTruthy();
 
     core.answer('rescheduleEvent', changedEvent);
-    await dialogs.reschedule(combinedEventKey('event-3'), null, when);
+    await dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes);
 
     expect(dialogs.rescheduleFailure).toBeUndefined();
   });
@@ -338,7 +340,7 @@ describe('one dialog at a time', () => {
 
     const importing = dialogs.startImport();
     await settled();
-    void dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, when).catch(() => {});
+    void dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes).catch(() => {});
     await settled();
     picked.resolve(file);
     await importing;
@@ -365,7 +367,7 @@ describe('one dialog at a time', () => {
 describe('writes', () => {
   test('a new Event goes into the first shown writable Calendar', async () => {
     const { core, dialogs } = await started();
-    dialogs.startCreating(when);
+    dialogs.startCreating(shownTimes);
     const draft = draftOf(dialogs);
 
     expect(draft.calendarId).toBe(calendarId(2));
@@ -381,7 +383,7 @@ describe('writes', () => {
     core.answer('listCalendars', []);
     const { dialogs } = await started(core);
 
-    dialogs.startCreating(when);
+    dialogs.startCreating(shownTimes);
 
     expect(dialogs.open?.kind).toBe('notice');
   });
@@ -926,10 +928,10 @@ describe('the Undo History', () => {
     const { core, dialogs, model } = await started();
     core.answer('rescheduleEvent', madeAs(1, sampleEvent));
     const [occurrence] = model.occurrences;
-    await dialogs.reschedule(occurrence.combinedEventKey, null, when);
+    await dialogs.reschedule(occurrence.combinedEventKey, null, shownTimes);
     expect(dialogs.toast?.message).toBe('Event moved');
 
-    dialogs.startCreating(when);
+    dialogs.startCreating(shownTimes);
     core.answer('createEvent', madeAs(2, sampleEvent));
     await dialogs.save(draftOf(dialogs));
     expect(dialogs.toast?.message).toBe('Event created');
@@ -991,7 +993,7 @@ describe('the Undo History', () => {
 
   test('a write that changed nothing offers no Undo', async () => {
     const { core, dialogs } = await started();
-    dialogs.startCreating(when);
+    dialogs.startCreating(shownTimes);
     core.answer('createEvent', { journalTransaction: null, value: sampleEvent });
 
     await dialogs.save(draftOf(dialogs));

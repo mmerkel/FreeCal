@@ -587,7 +587,7 @@ const HASH_FORMAT: u8 = 2;
 /// whose hashes then have to be made again in code.
 fn hash(uid: &str, event: &StoredEvent) -> Vec<u8> {
     let fields = &event.fields;
-    let when = fields.when.columns();
+    let times_text = fields.times.columns();
     let mut hasher = Sha256::new();
     hasher.update([HASH_FORMAT]);
     let mut item = |bytes: &[u8]| {
@@ -602,11 +602,11 @@ fn hash(uid: &str, event: &StoredEvent) -> Vec<u8> {
     item(&event.calendar_id.0.to_be_bytes());
     item(uid.as_bytes());
     item(fields.title.as_bytes());
-    item(&[when.all_day.into()]);
-    item(when.start.as_bytes());
-    item(when.end.as_bytes());
-    item(&optional(&when.start_zone));
-    item(&optional(&when.end_zone));
+    item(&[times_text.all_day.into()]);
+    item(times_text.start.as_bytes());
+    item(times_text.end.as_bytes());
+    item(&optional(&times_text.start_zone));
+    item(&optional(&times_text.end_zone));
     item(fields.location.as_bytes());
     item(fields.description.as_bytes());
     item(&[fields.description_html.into()]);
@@ -647,7 +647,7 @@ mod tests {
             calendar_id: CalendarId(2),
             fields: EventFields {
                 title: "Dentist".to_owned(),
-                when: EventTimes::timed_in(
+                times: EventTimes::timed_in(
                     "2026-10-05T09:00:00",
                     "2026-10-05T10:30:00",
                     "Europe/Berlin",

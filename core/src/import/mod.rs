@@ -122,7 +122,7 @@ pub struct PinnedZone {
 pub struct ImportedEvent {
     pub uid: String,
     pub title: String,
-    pub when: EventTimes,
+    pub times: EventTimes,
     pub location: String,
     pub description: String,
     /// Whether `description` is HTML, as Google writes it, rather than plain
@@ -374,7 +374,7 @@ fn calendar_files(file: &ImportFile) -> Result<Vec<(String, Vec<u8>)>> {
 
 /// The zone a pinned Event's floating time was pinned to.
 fn pinned_zone(event: &ImportedEvent) -> Option<Tz> {
-    event.when.start_zone().filter(|_| event.zone_pinned)
+    event.times.start_zone().filter(|_| event.zone_pinned)
 }
 
 #[cfg(test)]

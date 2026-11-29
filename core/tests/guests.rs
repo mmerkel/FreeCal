@@ -97,9 +97,9 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
     let server = OnServer::writable_with(&[("meeting", meeting("meeting", GUEST))]);
     let core = &server.core;
     let id = server.event("meeting").combined_event_key;
-    let when = timed("2026-10-13T09:00:00", "2026-10-13T10:00:00");
-    refused_for_guests(core.edit_event(&id, draft(server.work, "renamed", when)));
-    refused_for_guests(core.reschedule_event(&id, when));
+    let shown_times = timed("2026-10-13T09:00:00", "2026-10-13T10:00:00");
+    refused_for_guests(core.edit_event(&id, draft(server.work, "renamed", shown_times)));
+    refused_for_guests(core.reschedule_event(&id, shown_times));
     refused_for_guests(core.delete_event(&id));
     // Moving it to another Calendar is an edit too.
     let local = core.list_accounts().unwrap()[0].id;
@@ -107,7 +107,7 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
         .create_calendar(local, "Home", Colour::parse("#ad1457").unwrap())
         .unwrap()
         .id;
-    refused_for_guests(core.edit_event(&id, draft(home, "meeting", when)));
+    refused_for_guests(core.edit_event(&id, draft(home, "meeting", shown_times)));
     assert_eq!(on(core, "2026-10-12").title, "meeting");
     assert!(core.event(&id).unwrap().has_guests);
 }
@@ -137,13 +137,13 @@ fn guests_of_one_exception_make_its_whole_recurring_event_read_only() {
     // An Occurrence without guests of its own is still part of it.
     let first = on(core, "2026-10-05");
     let recurrence_id = first.recurrence_id.as_deref().unwrap();
-    let when = timed("2026-10-05T10:00:00", "2026-10-05T11:00:00");
+    let shown_times = timed("2026-10-05T10:00:00", "2026-10-05T11:00:00");
     refused_for_guests(core.reschedule_occurrence(
         &first.combined_event_key,
         recurrence_id,
         Scope::This,
         false,
-        when,
+        shown_times,
     ));
     refused_for_guests(core.delete_occurrence(&first.combined_event_key, recurrence_id));
 }
@@ -152,10 +152,10 @@ fn guests_of_one_exception_make_its_whole_recurring_event_read_only() {
 fn mine_is_writable(server: &OnServer) {
     assert!(!server.has_guests("mine"));
     let id = server.event("mine").combined_event_key;
-    let when = timed("2026-10-12T09:00:00", "2026-10-12T10:00:00");
+    let shown_times = timed("2026-10-12T09:00:00", "2026-10-12T10:00:00");
     server
         .core
-        .edit_event(&id, draft(server.work, "renamed", when))
+        .edit_event(&id, draft(server.work, "renamed", shown_times))
         .unwrap();
 }
 

@@ -11,7 +11,7 @@
 use chrono_tz::Tz;
 
 use super::rule::start_of_id;
-use super::when::{instant, wall_text};
+use super::times::{instant, wall_text};
 use crate::EventTimes;
 use crate::ical::read::Time;
 
@@ -187,7 +187,7 @@ mod tests {
     use chrono_tz::Europe::Berlin;
 
     use super::*;
-    use crate::event::when::WALL_TIME;
+    use crate::event::times::WALL_TIME;
 
     fn wall(text: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(text, WALL_TIME).unwrap()

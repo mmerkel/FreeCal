@@ -163,7 +163,7 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
                     .event(&second.combined_event_key)
                     .unwrap()
                     .repeat,
-                ..draft(on_server.work, "", second.when)
+                ..draft(on_server.work, "", second.shown_times)
             },
         )
         .unwrap();
@@ -209,7 +209,7 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
             &standup.combined_event_key,
             EventDraft {
                 title: "Standup moved".to_owned(),
-                ..draft(on_server.work, "", standup.when)
+                ..draft(on_server.work, "", standup.shown_times)
             },
         )
         .unwrap();

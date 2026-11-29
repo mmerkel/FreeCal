@@ -11,17 +11,32 @@ Spec: none (vocabulary). ADRs 0007. Layout: "New terms"; the line of 231 in "By 
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `event/times.rs` and `src/lib/shownTimes.ts` hold what `event/when.rs` and `src/lib/when.ts` held
-- [ ] `grep -rnw when core/src src --include=*.rs --include=*.ts --include=*.svelte` finds no name for an Event's times, only the English word in comments and text
-- [ ] The interface fields and the window's helpers carry the new names; the frontend tests pass unchanged in behaviour
-- [ ] The layout plan names the renamed types and modules (`(changed in ticket 234: …)`)
+- [x] `event/times.rs` and `src/lib/shownTimes.ts` hold what `event/when.rs` and `src/lib/when.ts` held
+- [x] `grep -rnw when core/src src --include=*.rs --include=*.ts --include=*.svelte` finds no name for an Event's times, only the English word in comments and text
+- [x] The interface fields and the window's helpers carry the new names; the frontend tests pass unchanged in behaviour
+- [x] The layout plan names the renamed types and modules (`(changed in ticket 234: …)`)
 
 ## Comments
 
 From the review of 231. Strongest con: a wide, purely mechanical rename across the core interface and the window that touches the same files as 232, 179 and the tickets after them, so it costs merge churn whenever it runs; left unscheduled for the user to place, best between two tickets rather than inside one.
 
 2026-11-29: decided with the user: a name says the term of what it holds, `times` for Event Times and `shown_times`/`shownTimes` for Shown Times, the interface fields included (strongest con, accepted: `event.shownTimes` is wordy in the window, which only sees Shown Times; `times` everywhere would give two concepts one name in the core, where they meet). The files are renamed too (strongest con, accepted: `git blame` loses the files' history across the move). Runs next, before 232, so that 232 and every ticket after it build on the new names (strongest con, accepted: it puts an M ticket in front of 179, which starts the critical path). Ready for an agent.
+
+2026-11-29: Started from commit 90dae63.
+
+Built: every name for an Event's times follows the rule. Event Times: `EventFields.times`, `Edited.times`, `ImportedEvent.times`, the Event Comparison's `Times.times`, `Loaded::recurring_times`, `ReadTimes`/`read_times`, `ManagedField::Times`, the CalDAV resource writer's `Group::Times`. Shown Times: `EventDraft`, `Event` and `Occurrence`'s `shown_times` (`shownTimes` in the window), the `reschedule_*` arguments, which the shell takes as `shownTimes` from `tauriCore.ts`. A value of `EventTimesText` is `times_text`. The window: `ShownTimesFields`, `shownTimesOf`, `shownTimesOfSelection`, `shownTimesAfterDrag`, `shownTimesForShortcut`, `describeShownTimes`, the grid's `extendedProps.shownTimes`. `event/when.rs` → `event/times.rs`, `src/lib/when.ts` → `src/lib/shownTimes.ts` (and its test), by `git mv`.
+
+Decisions, for review:
+- `schemeWhenShown` (`App.settings.test.ts`) keeps its name, though the ticket lists it: it is the colour scheme at the moment the window is shown, the English "when". Strongest con: a reader grepping for `When` finds it.
+- The editor's form state, a `ShownTimesFields` once named `times`, is `shownTimesFields`, since under the rule `times` would say Event Times. `fieldsOf`, which makes it, keeps its name (no `when` in it). Strongest con: the template reads `shownTimesFields.startDate`, longer than before.
+- Two locals that a rename would have shadowed got names of their own: the EXDATE times in the reader (`excluded`) and a time zone's wall times in the writer's `tree_zones` (`walls`).
+
+New terms: none; the names follow the agreed rule.
+
+Switched-off tests: none turned off or on.
+
+Conformance Breaches: none (names only; the Local Store, the interface's behaviour and what is written are unchanged).

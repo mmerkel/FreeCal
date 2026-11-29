@@ -776,7 +776,7 @@ mod floating_times {
         assert_eq!(standup.pinned_zone.as_deref(), Some("Europe/Berlin"));
         // 09:00 in Berlin, shown in Tokyo.
         assert_eq!(
-            standup.when,
+            standup.shown_times,
             support::timed("2026-10-05T16:00:00", "2026-10-05T16:30:00")
         );
     }
@@ -797,7 +797,7 @@ mod floating_times {
         let standup = synced.event("Standup");
         assert_eq!(standup.pinned_zone.as_deref(), Some("America/New_York"));
         assert_eq!(
-            standup.when,
+            standup.shown_times,
             support::timed("2026-10-05T15:00:00", "2026-10-05T15:30:00")
         );
     }
@@ -1477,7 +1477,7 @@ mod server_objects {
             assert_eq!(shown(&synced), alone("Moved"));
             let moved = synced.event("Moved");
             assert_eq!(
-                moved.when,
+                moved.shown_times,
                 support::timed("2026-10-12T11:00:00", "2026-10-12T12:00:00")
             );
             // With no Recurring Event to take the zone from, it keeps its own.
@@ -1598,17 +1598,17 @@ mod server_objects {
                 import(&synced, &recurring("Weekly"));
                 let first = support::on(&synced.core, "2026-10-05");
                 let event = synced.core.event(&first.combined_event_key).unwrap();
-                let freecal_core::ShownTimes::Timed { start, end } = event.when else {
+                let freecal_core::ShownTimes::Timed { start, end } = event.shown_times else {
                     panic!("a timed Event");
                 };
                 let shift = chrono::TimeDelta::hours(hours);
                 let draft = freecal_core::EventDraft {
                     repeat: event.repeat,
-                    when: freecal_core::ShownTimes::Timed {
+                    shown_times: freecal_core::ShownTimes::Timed {
                         start: start + shift,
                         end: end + shift,
                     },
-                    ..support::draft(synced.work, "Renamed", event.when)
+                    ..support::draft(synced.work, "Renamed", event.shown_times)
                 };
 
                 synced

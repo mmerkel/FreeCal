@@ -19,7 +19,7 @@ use crate::unimplemented::{Component, Entry, EntryValue, Parameter};
 pub(crate) enum ManagedField {
     Uid,
     /// The start and end with their time zones.
-    When,
+    Times,
     Rule,
     ExcludedDates,
     RecurrenceId,
@@ -217,7 +217,7 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         path: "VCALENDAR.VTIMEZONE",
         component: true,
         // A kept `VTIMEZONE` gives the times' zones.
-        field: Some(Field::KeptWith(ManagedField::When)),
+        field: Some(Field::KeptWith(ManagedField::Times)),
         set_by_writer: true,
         dropped: dropped(
             "time zone definitions: the writer writes those its times need; one whose \
@@ -225,12 +225,12 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         ),
     },
     managed("VEVENT.UID", ManagedField::Uid),
-    managed("VEVENT.DTSTART", ManagedField::When),
-    managed("VEVENT.DTEND", ManagedField::When),
+    managed("VEVENT.DTSTART", ManagedField::Times),
+    managed("VEVENT.DTEND", ManagedField::Times),
     PropertyRule {
         path: "VEVENT.DURATION",
         component: false,
-        field: Some(Field::Read(ManagedField::When)),
+        field: Some(Field::Read(ManagedField::Times)),
         set_by_writer: true,
         dropped: dropped(
             "read as the end, which the writer writes as DTEND; its parameters, \

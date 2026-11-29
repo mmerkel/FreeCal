@@ -175,7 +175,7 @@ test('the import runs under the modal “Working…” dialog, and the grid foll
   const standup = event({
     calendarId: home.id,
     title: 'Standup',
-    when: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
   });
   scriptWindow(core, { calendars: [home], events: [standup] });
   core.emit({ kind: 'occurrencesChanged', calendarIds: [home.id] });

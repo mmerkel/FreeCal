@@ -30,7 +30,7 @@
   import Toast from './lib/Toast.svelte';
   import Toolbar from './lib/Toolbar.svelte';
   import UndoDialog from './lib/UndoDialog.svelte';
-  import { whenForShortcut } from './lib/when';
+  import { shownTimesForShortcut } from './lib/shownTimes';
   import { WindowDialogs } from './lib/windowDialogs.svelte';
   import { WindowModel } from './lib/windowModel.svelte';
   import WorkingDialog from './lib/WorkingDialog.svelte';
@@ -119,7 +119,7 @@
 
   /** What each keyboard shortcut does (see `shortcuts.ts` for the keys). */
   const shortcutActions: Record<ShortcutAction, () => void> = {
-    create: () => dialogs.startCreating(whenForShortcut(Temporal.Now.plainDateTimeISO())),
+    create: () => dialogs.startCreating(shownTimesForShortcut(Temporal.Now.plainDateTimeISO())),
     day: () => showView('day'),
     week: () => showView('week'),
     month: () => showView('month'),
@@ -221,10 +221,11 @@
         selectedEventKey={dialogs.selectedEventKey}
         selectedRecurrenceId={dialogs.selectedRecurrenceId}
         onrangechange={(range) => model.showRange(range)}
-        onselectslot={(when) => dialogs.startCreating(when)}
+        onselectslot={(shownTimes) => dialogs.startCreating(shownTimes)}
         onopenevent={(key, recurrenceId) => dialogs.openDetails(key, recurrenceId)}
         onopenday={(date) => model.navigate(openDay(date))}
-        onreschedule={(key, recurrenceId, when) => dialogs.reschedule(key, recurrenceId, when)}
+        onreschedule={(key, recurrenceId, shownTimes) =>
+          dialogs.reschedule(key, recurrenceId, shownTimes)}
         onrefusedrag={(key, recurrenceId) => dialogs.refuseDrag(key, recurrenceId)}
         {oninteract}
         held={dialogs.dropHeld}
@@ -240,7 +241,7 @@
       calendar={directory.calendars.find((calendar) => calendar.id === event.calendarId)}
       calendars={directory.calendars}
       syncStatuses={model.syncStatuses}
-      when={dialogs.openedOccurrence?.when}
+      shownTimes={dialogs.openedOccurrence?.shownTimes}
       failure={dialogs.failure}
       onedit={() => dialogs.startEditing()}
       ondelete={() => dialogs.remove()}

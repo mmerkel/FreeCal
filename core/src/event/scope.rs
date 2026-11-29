@@ -111,7 +111,7 @@ pub(crate) struct Edited {
     pub id: EventId,
     pub calendar_id: CalendarId,
     pub title: String,
-    pub when: EventTimes,
+    pub times: EventTimes,
     pub recurrence_id: Option<String>,
 }
 
@@ -182,8 +182,8 @@ fn edit_opened(
             slot,
         },
         None => {
-            let when = slot.ok_or(CoreError::OccurrenceNotFound)?;
-            Changing::occurrence(fields, &rid, when, slot)
+            let times = slot.ok_or(CoreError::OccurrenceNotFound)?;
+            Changing::occurrence(fields, &rid, times, slot)
         }
     };
     match scope {
@@ -259,8 +259,8 @@ pub(crate) fn edit_event(
         Some(_) => {
             // A Recurring Event's start is its first Occurrence's, in the
             // Normal Form.
-            let start = NormalForm::of(rule::first_original(&fields.when));
-            let changing = Changing::occurrence(fields, &start, fields.when, None);
+            let start = NormalForm::of(rule::first_original(&fields.times));
+            let changing = Changing::occurrence(fields, &start, fields.times, None);
             (changing, start)
         }
     };
@@ -287,18 +287,18 @@ struct Changing {
 }
 
 impl Changing {
-    /// The Occurrence `rid` of the Recurring Event `recurring`, at `when`,
+    /// The Occurrence `rid` of the Recurring Event `recurring`, at `times`,
     /// as the fields an Exception for it would start with.
     fn occurrence(
         recurring: &EventFields,
         rid: &NormalForm,
-        when: EventTimes,
+        times: EventTimes,
         slot: Option<EventTimes>,
     ) -> Self {
         Self {
             stored: None,
             fields: EventFields {
-                when,
+                times,
                 rule: None,
                 exdates: ExcludedDates::default(),
                 // FreeCal writes the recurrence IDs it makes in the normal
@@ -353,17 +353,17 @@ impl Loaded {
     ) -> Result<EventFields> {
         let (_, was) = self.recurring_event();
         let mut new = EventFields {
-            when: *first,
+            times: *first,
             ..was.clone()
         };
         changes.follow(&mut new, was);
-        if let Some((from, to)) = &changes.when {
-            new.when = rule::shifted(first, from, to)?;
+        if let Some((from, to)) = &changes.times {
+            new.times = rule::shifted(first, from, to)?;
             new.zone_pinned = false;
         }
         // The days the rule names move with its first Occurrence.
         let moved = |rule: Option<&str>| {
-            rule.map(|text| rule::rule_moved(text, first, &new.when, changes.end_date))
+            rule.map(|text| rule::rule_moved(text, first, &new.times, changes.end_date))
                 .transpose()
         };
         new.rule = match changes.repeat {
@@ -372,7 +372,7 @@ impl Loaded {
             Some(Some(repeat)) => Some(rule::rule_text(
                 repeat,
                 moved(was.rule.as_deref())?.as_deref(),
-                &new.when,
+                &new.times,
             )?),
         };
         if rule::gives_none(&new)? {
@@ -440,7 +440,7 @@ impl Loaded {
             if !carried(rid.as_str()) {
                 continue;
             }
-            let moved = rule::moved_original(rid.as_str(), first, &now.when).map(NormalForm::of);
+            let moved = rule::moved_original(rid.as_str(), first, &now.times).map(NormalForm::of);
             // The Exception's new place, none when it is gone.
             let slot = match (&now.rule, &moved) {
                 (Some(_), Some(moved)) => rule::occurrence_at(now, moved.as_str())?,
@@ -463,11 +463,11 @@ impl Loaded {
                 changes.follow(&mut exception, if takes_all { fields } else { was });
                 // One at its Occurrence's time moves with it.
                 if let Some((_, at)) = &at
-                    && *at == fields.when
+                    && *at == fields.times
                 {
-                    exception.when = slot;
-                } else if takes_all && let Some((from, to)) = &changes.when {
-                    exception.when = rule::shifted_or_moved(&fields.when, from, to)?;
+                    exception.times = slot;
+                } else if takes_all && let Some((from, to)) = &changes.times {
+                    exception.times = rule::shifted_or_moved(&fields.times, from, to)?;
                     exception.zone_pinned = false;
                 }
                 exception
@@ -475,7 +475,7 @@ impl Loaded {
             // Its recurrence ID stays as obtained while it names the same
             // Occurrence of `new`; one whose Occurrence moved is written in
             // the Normal Form (ADR 0012).
-            let recurring = new.recurring_when();
+            let recurring = new.recurring_times();
             let as_obtained = fields
                 .recurrence_id
                 .clone()
@@ -501,7 +501,7 @@ fn differs(fields: &EventFields, recurring: &EventFields, slot: &EventTimes) -> 
         || fields.location != recurring.location
         || (&fields.description, fields.description_html)
             != (&recurring.description, recurring.description_html)
-        || fields.when != *slot
+        || fields.times != *slot
 }
 
 /// Changes every Occurrence: the whole Recurring Event. Its cancelled
@@ -517,10 +517,10 @@ fn all(
 ) -> Result<Edited> {
     let (id, recurring) = loaded.recurring_event();
     let changes = loaded.changes(change, changing, zone, exceptions_too)?;
-    let was = &recurring.when;
+    let was = &recurring.times;
     let mut fields = loaded.changed(&changes, was, recurring.rule.clone())?;
     fields.exdates = match fields.rule {
-        Some(_) => rule::moved_dates(&recurring.exdates, was, &fields.when),
+        Some(_) => rule::moved_dates(&recurring.exdates, was, &fields.times),
         None => ExcludedDates::default(),
     };
     let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
@@ -532,7 +532,7 @@ fn all(
             fields: fields.clone(),
         },
     )?;
-    let moved = rule::moved_original(rid.as_str(), was, &fields.when).map(NormalForm::of);
+    let moved = rule::moved_original(rid.as_str(), was, &fields.times).map(NormalForm::of);
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
         journal_transaction,
@@ -578,7 +578,7 @@ fn following(
     let carried = |id: &str| rule::is_from(id, rid.as_str());
     let mut fields = loaded.changed(&changes, slot, rule::rule_from(recurring, rid.as_str())?)?;
     fields.exdates = match fields.rule {
-        Some(_) => rule::moved_dates(&recurring.exdates.filter(carried), slot, &fields.when),
+        Some(_) => rule::moved_dates(&recurring.exdates.filter(carried), slot, &fields.times),
         None => ExcludedDates::default(),
     };
     journal_transaction
@@ -603,7 +603,7 @@ fn following(
             fields: fields.clone(),
         },
     )?;
-    let moved = rule::moved_original(rid.as_str(), slot, &fields.when).map(NormalForm::of);
+    let moved = rule::moved_original(rid.as_str(), slot, &fields.times).map(NormalForm::of);
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
         journal_transaction,
@@ -629,7 +629,7 @@ fn now_at(
         let event = journal_transaction
             .database_transaction()
             .find_event(kept)?;
-        let recurring = new.recurring_when();
+        let recurring = new.recurring_times();
         let recurrence_id =
             super::normal_form(&event.fields, recurring.as_ref()).map(NormalForm::into_string);
         return Ok(edited(kept, event, recurrence_id));
@@ -642,7 +642,7 @@ fn now_at(
     let recurrence_id = match &slot {
         Some(_) => rid.map(NormalForm::into_string),
         None if fields.rule.is_some() => {
-            let start = fields.when.start_text();
+            let start = fields.times.start_text();
             rule::occurrence_at(fields, &start)?.map(|_| start)
         }
         None => None,
@@ -650,7 +650,7 @@ fn now_at(
     let event = StoredEvent {
         calendar_id: new.calendar_id,
         fields: EventFields {
-            when: slot.unwrap_or(fields.when),
+            times: slot.unwrap_or(fields.times),
             ..fields.clone()
         },
     };
@@ -666,7 +666,7 @@ struct Changes {
     /// The Occurrence's time before, as its rule gives it, and after. An
     /// Exception moved to 20:00 and changed to 19:00 for all Occurrences
     /// moves them all to 19:00.
-    when: Option<(EventTimes, EventTimes)>,
+    times: Option<(EventTimes, EventTimes)>,
     calendar_id: Option<CalendarId>,
     /// The new repeat rule of the Recurring Event, none for an Event that
     /// doesn't repeat any more.
@@ -694,11 +694,11 @@ impl Changes {
         let description = was.description().text;
         let (draft, end_date) = match change {
             Edit::Draft(draft) => (draft, EndDate::Stays),
-            Edit::Reschedule(when) => (
+            Edit::Reschedule(shown_times) => (
                 EventDraft {
                     calendar_id,
                     title: was.title.clone(),
-                    when,
+                    shown_times,
                     location: was.location.clone(),
                     description: description.clone(),
                     repeat,
@@ -706,14 +706,14 @@ impl Changes {
                 EndDate::MovesWithStart,
             ),
         };
-        let when = was.when.edit(draft.when, zone)?;
-        let from = changing.slot.as_ref().unwrap_or(&was.when);
+        let times = was.times.edit(draft.shown_times, zone)?;
+        let from = changing.slot.as_ref().unwrap_or(&was.times);
         let changed = |was: &String, now: String| (*was != now).then_some(now);
         Ok(Self {
             title: changed(&was.title, draft.title),
             location: changed(&was.location, draft.location),
             description: changed(&description, draft.description),
-            when: (when != was.when).then_some((*from, when)),
+            times: (times != was.times).then_some((*from, times)),
             calendar_id: (draft.calendar_id != calendar_id).then_some(draft.calendar_id),
             repeat: (draft.repeat != repeat).then_some(draft.repeat),
             end_date,
@@ -725,7 +725,7 @@ impl Changes {
         self.title.is_none()
             && self.location.is_none()
             && self.description.is_none()
-            && self.when.is_none()
+            && self.times.is_none()
             && self.calendar_id.is_none()
             && self.repeat.is_none()
     }
@@ -757,8 +757,8 @@ impl Changes {
     fn applied(&self, changing: &EventFields) -> EventFields {
         let mut fields = changing.clone();
         self.follow(&mut fields, changing);
-        if let Some((_, when)) = &self.when {
-            fields.when = *when;
+        if let Some((_, times)) = &self.times {
+            fields.times = *times;
             // A time the user changed is theirs, no longer a pinned one.
             fields.zone_pinned = false;
         }
@@ -792,7 +792,7 @@ fn alone(
     match changes.repeat {
         None => {}
         Some(Some(repeat)) if recurring.is_none() && changing.fields.recurrence_id.is_none() => {
-            fields.rule = Some(rule::rule_text(repeat, None, &fields.when)?);
+            fields.rule = Some(rule::rule_text(repeat, None, &fields.times)?);
         }
         // An Exception can't repeat.
         Some(_) => return Err(CoreError::InvalidRepeat),
@@ -816,7 +816,7 @@ fn alone(
                 StoredEvent {
                     calendar_id,
                     fields: EventFields {
-                        when: changing.fields.when,
+                        times: changing.fields.times,
                         ..recurring.clone()
                     },
                 },
@@ -848,7 +848,7 @@ fn edited(id: EventId, event: StoredEvent, recurrence_id: Option<String>) -> Edi
         id,
         calendar_id: event.calendar_id,
         title: event.fields.title,
-        when: event.fields.when,
+        times: event.fields.times,
         recurrence_id,
     }
 }

@@ -14,7 +14,7 @@ mod excluded_dates;
 mod recurrence_id;
 pub(crate) mod rule;
 mod scope;
-mod when;
+mod times;
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -35,9 +35,9 @@ pub(crate) use recurrence_id::{NormalForm, RecurrenceId, in_normal_form};
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use scope::{Edit, edit_event, edit_occurrence, exception_counts};
 pub use scope::{ExceptionCounts, Scope};
-pub(crate) use when::EventId;
-pub(crate) use when::{EventFields, EventTimesText, StoredRange, instant};
-pub use when::{EventTimes, ServerObject, ShownTimes};
+pub(crate) use times::EventId;
+pub(crate) use times::{EventFields, EventTimesText, StoredRange, instant};
+pub use times::{EventTimes, ServerObject, ShownTimes};
 
 /// What the user gives an Event when creating or editing it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +46,7 @@ pub use when::{EventTimes, ServerObject, ShownTimes};
 pub struct EventDraft {
     pub calendar_id: CalendarId,
     pub title: String,
-    pub when: ShownTimes,
+    pub shown_times: ShownTimes,
     pub location: String,
     /// The plain-text description. When it equals the plain-text form of an
     /// Event's description, the original is kept byte for byte.
@@ -64,7 +64,7 @@ pub struct Event {
     pub combined_event_key: CombinedEventKey,
     pub calendar_id: CalendarId,
     pub title: String,
-    pub when: ShownTimes,
+    pub shown_times: ShownTimes,
     pub location: StructuredText,
     pub description: StructuredText,
     /// The zone FreeCal gave the Event when it arrived with a time of day but
@@ -138,7 +138,7 @@ pub struct Occurrence {
     pub combined_event_key: CombinedEventKey,
     pub calendar_id: CalendarId,
     pub title: String,
-    pub when: ShownTimes,
+    pub shown_times: ShownTimes,
     /// Which Occurrence of a Recurring Event this is: its original start in
     /// the Normal Form (ADR 0012), as text that only the core reads. The
     /// commands that take it find the Occurrence's Exception by comparing
@@ -165,8 +165,8 @@ impl Occurrence {
     /// by their Event Row's ID, given with each.
     fn ordered(mut occurrences: Vec<(i64, EventId, Occurrence)>) -> Vec<Occurrence> {
         occurrences.sort_by(|(a_utc, a_id, a), (b_utc, b_id, b)| {
-            (a.when.start_date(), a_utc, a_id, &a.recurrence_id).cmp(&(
-                b.when.start_date(),
+            (a.shown_times.start_date(), a_utc, a_id, &a.recurrence_id).cmp(&(
+                b.shown_times.start_date(),
                 b_utc,
                 b_id,
                 &b.recurrence_id,
@@ -281,7 +281,7 @@ impl Loaded {
         let recurring = if exceptions.is_empty() {
             None
         } else {
-            loaded.recurring_when()
+            loaded.recurring_times()
         };
         loaded.exceptions = exceptions
             .into_iter()
@@ -298,7 +298,7 @@ impl Loaded {
     /// The Normal Form of the recurrence ID `text`, as the window gives an
     /// Occurrence's, against the Recurring Event; none when it isn't one.
     fn rid_of(&self, text: &str) -> Option<NormalForm> {
-        let recurring = self.recurring_when();
+        let recurring = self.recurring_times();
         RecurrenceId::read(text).map(|read| read.normal_form(recurring.as_ref()))
     }
 
@@ -338,7 +338,7 @@ impl Loaded {
         journal_transaction: &mut JournalTransaction,
         incoming: &ImportedEvent,
     ) -> Result<()> {
-        let recurring = incoming.rule.as_ref().map(|_| &incoming.when);
+        let recurring = incoming.rule.as_ref().map(|_| &incoming.times);
         let pairing = self.pair(
             std::iter::once(incoming).chain(&incoming.exceptions),
             recurring,
@@ -363,7 +363,7 @@ impl Loaded {
         journal_transaction: &mut JournalTransaction,
         incoming: &ImportedEvent,
     ) -> Result<()> {
-        let pairing = self.pair([incoming], self.recurring_when().as_ref());
+        let pairing = self.pair([incoming], self.recurring_times().as_ref());
         self.write_paired(journal_transaction, &pairing.paired, Kept::Stored)
     }
 
@@ -444,8 +444,8 @@ impl Loaded {
 
     /// The Recurring Event's time, none when the Event doesn't repeat or is
     /// gone.
-    pub fn recurring_when(&self) -> Option<EventTimes> {
-        self.recurring().map(|(_, fields)| fields.when)
+    pub fn recurring_times(&self) -> Option<EventTimes> {
+        self.recurring().map(|(_, fields)| fields.times)
     }
 
     /// Writes `fields` as an Exception of `into`, these Events or those they
@@ -550,13 +550,13 @@ impl Loaded {
         let held = server
             .iter()
             .find(|event| event.recurrence_id.is_none() && event.rule.is_some())
-            .map(|event| event.when);
-        let recurring = self.recurring_when().or(held);
+            .map(|event| event.times);
+        let recurring = self.recurring_times().or(held);
         let moved: Option<Vec<ImportedEvent>> = match (&held, self.recurring()) {
             (Some(from), Some((_, to))) if Some(*from) != recurring => Some(
                 server
                     .iter()
-                    .map(|event| moved_with(event, from, &to.when))
+                    .map(|event| moved_with(event, from, &to.times))
                     .collect(),
             ),
             _ => None,
@@ -654,7 +654,7 @@ impl Opened {
                 None
             }
             Some(named) => {
-                let rid = named.normal_form(loaded.recurring_when().as_ref());
+                let rid = named.normal_form(loaded.recurring_times().as_ref());
                 let found = loaded
                     .exceptions
                     .iter()
@@ -747,12 +747,12 @@ impl Opened {
             combined_event_key: self.combined_event_key(),
             calendar_id: self.loaded.calendar_id,
             title: fields.title.clone(),
-            when: fields.when.to_shown(zone),
+            shown_times: fields.times.to_shown(zone),
             location: StructuredText::from_plain_text(&fields.location),
             description: fields.description(),
             pinned_zone: fields
                 .zone_pinned
-                .then(|| fields.when.start_zone())
+                .then(|| fields.times.start_zone())
                 .flatten()
                 .map(|zone| zone.name().to_owned()),
             repeat,
@@ -772,7 +772,7 @@ impl Opened {
         Ok(UnsentChange::of_event_row(
             &kept,
             self.exception(),
-            self.loaded.recurring_when().as_ref(),
+            self.loaded.recurring_times().as_ref(),
         ))
     }
 
@@ -817,16 +817,16 @@ pub(crate) fn create_event(
     zone: Tz,
     draft: EventDraft,
 ) -> Result<EventId> {
-    let when = EventTimes::new(draft.when, zone)?;
+    let times = EventTimes::new(draft.shown_times, zone)?;
     let rule = draft
         .repeat
-        .map(|repeat| rule::rule_text(repeat, None, &when))
+        .map(|repeat| rule::rule_text(repeat, None, &times))
         .transpose()?;
     let event = StoredEvent {
         calendar_id: draft.calendar_id,
         fields: EventFields {
             title: draft.title,
-            when,
+            times,
             location: draft.location,
             description: draft.description,
             description_html: false,
@@ -878,7 +878,7 @@ pub(crate) fn occurrences(
                 .iter()
                 .find(|exception| exception.id == event.id);
             if let Some(own) = own {
-                let recurring = with_uid.recurring_when();
+                let recurring = with_uid.recurring_times();
                 unsent_since = UnsentChange::of_event_row(kept, Some(own), recurring.as_ref());
                 let first = with_uid.exception_at(&own.rid);
                 if first.is_some_and(|first| first.id != own.id) {
@@ -903,7 +903,7 @@ pub(crate) fn occurrences(
                 rule::occurrences_in(&event.fields, &changed, &range)?
             }
         };
-        let occurrence = |when: &EventTimes, recurrence_id| -> Result<Occurrence> {
+        let occurrence = |times: &EventTimes, recurrence_id| -> Result<Occurrence> {
             Ok(Occurrence {
                 combined_event_key: CombinedEventKey::of(
                     event.calendar_id,
@@ -912,7 +912,7 @@ pub(crate) fn occurrences(
                 ),
                 calendar_id: event.calendar_id,
                 title: event.fields.title.clone(),
-                when: when.to_shown(zone),
+                shown_times: times.to_shown(zone),
                 recurrence_id,
                 has_guests: event.has_guests,
                 unsent_since,
@@ -920,19 +920,19 @@ pub(crate) fn occurrences(
         };
         match expanded {
             Some(found) => {
-                for (recurrence_id, when) in found {
-                    let start_utc = when.instants().0;
+                for (recurrence_id, times) in found {
+                    let start_utc = times.instants().0;
                     occurrences.push((
                         start_utc,
                         event.id,
-                        occurrence(&when, Some(recurrence_id))?,
+                        occurrence(&times, Some(recurrence_id))?,
                     ));
                 }
             }
             None => occurrences.push((
                 event.start_utc,
                 event.id,
-                occurrence(&event.fields.when, recurrence_id)?,
+                occurrence(&event.fields.times, recurrence_id)?,
             )),
         }
     }
@@ -969,10 +969,10 @@ pub(crate) fn propagate_to_event_rows(
     let held = events
         .iter()
         .find(|event| event.recurrence_id.is_none() && event.rule.is_some())
-        .map(|event| event.when);
+        .map(|event| event.times);
     let recurring = match held {
         Some(held) => Some(held),
-        None => loaded.recurring_when(),
+        None => loaded.recurring_times(),
     };
     let pairing = loaded.pair(events, recurring.as_ref());
     loaded.write_paired(journal_transaction, &pairing.paired, Kept::Incoming)?;
@@ -1022,7 +1022,7 @@ impl From<&ImportedEvent> for EventFields {
     fn from(incoming: &ImportedEvent) -> Self {
         Self {
             title: incoming.title.clone(),
-            when: incoming.when,
+            times: incoming.times,
             location: incoming.location.clone(),
             description: incoming.description.clone(),
             description_html: incoming.description_html,
@@ -1053,7 +1053,7 @@ fn fields_over(
     };
     if incoming.all_floating && previous.zone_pinned {
         EventFields {
-            when: fields.when.in_zones_of(&previous.when),
+            times: fields.times.in_zones_of(&previous.times),
             ..fields
         }
     } else {

@@ -30,7 +30,7 @@ const calendars: Calendar[] = [
 const initial: EventDraft = {
   calendarId: calendarId(1),
   title: '',
-  when: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:30:00' },
+  shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:30:00' },
   location: '',
   description: '',
   repeat: null,
@@ -69,7 +69,7 @@ test('saves every field the user filled in', async () => {
   expect(onsave).toHaveBeenCalledWith({
     calendarId: 2,
     title: 'Dentist',
-    when: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T11:00:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T11:00:00' },
     location: 'Main Street 1',
     description: 'Bring\nthe card',
     repeat: null,
@@ -95,7 +95,9 @@ test('an all-day Event has dates only, with its last day included', async () => 
   expect(screen.queryByLabelText('Start time')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(onsave).toHaveBeenCalledWith(
-    expect.objectContaining({ when: { kind: 'allDay', start: '2026-10-05', end: '2026-10-07' } }),
+    expect.objectContaining({
+      shownTimes: { kind: 'allDay', start: '2026-10-05', end: '2026-10-07' },
+    }),
   );
 });
 

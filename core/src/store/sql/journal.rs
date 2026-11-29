@@ -109,8 +109,8 @@ impl DatabaseTransaction<'_> {
         hash: Option<Vec<u8>>,
     ) -> Result<()> {
         let fields = previous.map(|event| &event.fields);
-        let when = fields.map(|fields| fields.when.columns());
-        let when = when.as_ref();
+        let times_text = fields.map(|fields| fields.times.columns());
+        let times_text = times_text.as_ref();
         self.tx.execute(
             &format!(
                 "INSERT INTO journal_event_modification \
@@ -128,11 +128,11 @@ impl DatabaseTransaction<'_> {
                 made.map(|event| &event.fields.title),
                 previous.map(|event| event.calendar_id.0),
                 fields.map(|fields| &fields.title),
-                when.map(|when| when.all_day),
-                when.map(|when| &when.start),
-                when.map(|when| &when.end),
-                when.and_then(|when| when.start_zone.as_ref()),
-                when.and_then(|when| when.end_zone.as_ref()),
+                times_text.map(|times_text| times_text.all_day),
+                times_text.map(|times_text| &times_text.start),
+                times_text.map(|times_text| &times_text.end),
+                times_text.and_then(|times_text| times_text.start_zone.as_ref()),
+                times_text.and_then(|times_text| times_text.end_zone.as_ref()),
                 fields.map(|fields| &fields.location),
                 fields.map(|fields| &fields.description),
                 fields.map(|fields| fields.description_html),

@@ -13,7 +13,7 @@ fn shown(core: &Core, from: &str, to: &str) -> Vec<(String, ShownTimes)> {
     core.occurrences(date(from), date(to))
         .unwrap()
         .into_iter()
-        .map(|occurrence| (occurrence.title, occurrence.when))
+        .map(|occurrence| (occurrence.title, occurrence.shown_times))
         .collect()
 }
 
@@ -53,7 +53,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
 
     assert_eq!(
         shown(&core, "2026-10-05", "2026-10-06"),
-        [("Call".to_owned(), call.when)]
+        [("Call".to_owned(), call.shown_times)]
     );
     assert!(shown(&core, "1970-01-01", "1970-01-02").is_empty());
 }
@@ -76,7 +76,7 @@ fn a_time_the_clocks_skip_happens_shifted_by_the_gap() {
     harness.clock.set_time_zone("UTC");
 
     assert_eq!(
-        core.event(&gap.combined_event_key).unwrap().when,
+        core.event(&gap.combined_event_key).unwrap().shown_times,
         timed("2026-03-29T01:30:00", "2026-03-29T02:00:00")
     );
 }
@@ -87,19 +87,29 @@ fn a_time_the_clocks_repeat_is_the_first_one_and_round_trips() {
     let core = harness.open();
     let home = home(&core);
     // On 25 October 2026, Berlin's clocks go back from 03:00 to 02:00.
-    let when = timed("2026-10-25T02:30:00", "2026-10-25T03:30:00");
+    let shown_times = timed("2026-10-25T02:30:00", "2026-10-25T03:30:00");
 
-    let repeated = core.create_event(draft(home, "Twice", when)).unwrap().value;
+    let repeated = core
+        .create_event(draft(home, "Twice", shown_times))
+        .unwrap()
+        .value;
     core.edit_event(
         &repeated.combined_event_key,
-        draft(home, "Twice, renamed", when),
+        draft(home, "Twice, renamed", shown_times),
     )
     .unwrap();
 
-    assert_eq!(core.event(&repeated.combined_event_key).unwrap().when, when);
+    assert_eq!(
+        core.event(&repeated.combined_event_key)
+            .unwrap()
+            .shown_times,
+        shown_times
+    );
     harness.clock.set_time_zone("UTC");
     assert_eq!(
-        core.event(&repeated.combined_event_key).unwrap().when,
+        core.event(&repeated.combined_event_key)
+            .unwrap()
+            .shown_times,
         timed("2026-10-25T00:30:00", "2026-10-25T02:30:00")
     );
 }
@@ -109,7 +119,7 @@ fn ranges_across_a_change_of_the_clocks_find_the_right_events() {
     let harness = Harness::new();
     let core = harness.open();
     let home = home(&core);
-    for (title, when) in [
+    for (title, shown_times) in [
         (
             "Saturday",
             timed("2026-10-24T23:30:00", "2026-10-25T00:00:00"),
@@ -124,7 +134,7 @@ fn ranges_across_a_change_of_the_clocks_find_the_right_events() {
             timed("2026-10-26T00:00:00", "2026-10-26T00:30:00"),
         ),
     ] {
-        core.create_event(draft(home, title, when)).unwrap();
+        core.create_event(draft(home, title, shown_times)).unwrap();
     }
 
     let titles: Vec<String> = shown(&core, "2026-10-25", "2026-10-26")
@@ -171,7 +181,7 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     harness.clock.set_time_zone("Europe/London");
 
     assert_eq!(
-        core.event(id).unwrap().when,
+        core.event(id).unwrap().shown_times,
         timed("2026-10-05T22:00:00", "2026-10-06T01:30:00")
     );
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { ShownTimes } from '../core/types';
-import type { Shift } from './when';
+import type { Shift } from './shownTimes';
 import { event, occurrence } from '../test/answers';
 import { calendarId, combinedEventKey } from '../test/ids';
 import { gridId, rescheduleOfDrop, rescheduleOfResize, type GridEvent } from './gridDrag';
@@ -14,15 +14,20 @@ const monday: ShownTimes = {
   end: '2026-10-05T10:00:00',
 };
 
-/** An Occurrence as FullCalendar hands it back, made from `when` and shown where `allDay` says. */
-function gridEvent(when: ShownTimes, allDay: boolean, start: Date, end: Date | null): GridEvent {
-  return { id: 'grid-7', allDay, start, end, extendedProps: { combinedEventKey: key, when } };
+/** An Occurrence as FullCalendar hands it back, made from `shownTimes` and shown where `allDay` says. */
+function gridEvent(
+  shownTimes: ShownTimes,
+  allDay: boolean,
+  start: Date,
+  end: Date | null,
+): GridEvent {
+  return { id: 'grid-7', allDay, start, end, extendedProps: { combinedEventKey: key, shownTimes } };
 }
 
 test('FullCalendar’s string ID tells every Occurrence apart, whatever its key holds', () => {
   const of = (key: string, recurrenceId: string | null) =>
     gridId({
-      ...occurrence(event({ calendarId: calendarId(1), title: 'Yoga', when: monday })),
+      ...occurrence(event({ calendarId: calendarId(1), title: 'Yoga', shownTimes: monday })),
       combinedEventKey: combinedEventKey(key),
       recurrenceId,
     });
@@ -40,7 +45,7 @@ test('a drop moves the Event’s start and end by the drag’s shift', () => {
   expect(rescheduleOfDrop({ event, oldEvent, delta: by })).toEqual({
     combinedEventKey: key,
     recurrenceId: null,
-    when: { kind: 'timed', start: '2026-10-07T10:00:00', end: '2026-10-07T11:00:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-07T10:00:00', end: '2026-10-07T11:00:00' },
   });
 });
 
@@ -50,7 +55,11 @@ test('a drop of an Occurrence of a Recurring Event says which one it was', () =>
     allDay: false,
     start,
     end,
-    extendedProps: { combinedEventKey: key, when: monday, recurrenceId: '2026-10-05T09:00:00' },
+    extendedProps: {
+      combinedEventKey: key,
+      shownTimes: monday,
+      recurrenceId: '2026-10-05T09:00:00',
+    },
   });
   const oldEvent = occurrence(new Date(2026, 9, 5, 9), new Date(2026, 9, 5, 10));
   const event = occurrence(new Date(2026, 9, 6, 9), new Date(2026, 9, 6, 10));
@@ -58,7 +67,7 @@ test('a drop of an Occurrence of a Recurring Event says which one it was', () =>
   expect(rescheduleOfDrop({ event, oldEvent, delta: { ...still, days: 1 } })).toEqual({
     combinedEventKey: key,
     recurrenceId: '2026-10-05T09:00:00',
-    when: { kind: 'timed', start: '2026-10-06T09:00:00', end: '2026-10-06T10:00:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-06T09:00:00', end: '2026-10-06T10:00:00' },
   });
 });
 
@@ -76,7 +85,7 @@ test('a resize moves each edge by its own shift', () => {
   ).toEqual({
     combinedEventKey: key,
     recurrenceId: null,
-    when: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T11:30:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T11:30:00' },
   });
 });
 
@@ -94,7 +103,7 @@ test('a resize from the start keeps the end', () => {
   ).toEqual({
     combinedEventKey: key,
     recurrenceId: null,
-    when: { kind: 'timed', start: '2026-10-05T08:30:00', end: '2026-10-05T10:00:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-05T08:30:00', end: '2026-10-05T10:00:00' },
   });
 });
 
@@ -105,7 +114,7 @@ test('a bar resized from the start keeps its last day', () => {
 
   expect(
     rescheduleOfResize({ event, oldEvent, startDelta: { ...still, days: -2 }, endDelta: still })
-      .when,
+      .shownTimes,
   ).toEqual({ kind: 'allDay', start: '2026-10-04', end: '2026-10-09' });
 });
 
@@ -113,7 +122,7 @@ test('a drop into the all-day area takes the day it was dropped on', () => {
   const oldEvent = gridEvent(monday, false, new Date(2026, 9, 5, 9), new Date(2026, 9, 5, 10));
   const event = gridEvent(monday, true, new Date(2026, 9, 6), new Date(2026, 9, 7));
 
-  expect(rescheduleOfDrop({ event, oldEvent, delta: { ...still, days: 1 } }).when).toEqual({
+  expect(rescheduleOfDrop({ event, oldEvent, delta: { ...still, days: 1 } }).shownTimes).toEqual({
     kind: 'allDay',
     start: '2026-10-06',
     end: '2026-10-07',

@@ -105,7 +105,7 @@ export const samples = {
     {
       "calendarId": 2,
       "title": "Dentist",
-      "when": {
+      "shownTimes": {
         "kind": "timed",
         "start": "2026-10-05T09:30:00",
         "end": "2026-10-05T10:00:00"
@@ -127,7 +127,7 @@ export const samples = {
       "combinedEventKey": "[2,\"dentist@example.org\",null]",
       "calendarId": 2,
       "title": "Dentist",
-      "when": {
+      "shownTimes": {
         "kind": "timed",
         "start": "2026-10-05T09:30:00",
         "end": "2026-10-05T10:00:00"
@@ -177,7 +177,7 @@ export const samples = {
       "combinedEventKey": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
       "calendarId": 2,
       "title": "Dentist",
-      "when": {
+      "shownTimes": {
         "kind": "timed",
         "start": "2026-10-05T09:30:00",
         "end": "2026-10-05T10:00:00"
@@ -234,7 +234,7 @@ export const samples = {
       "combinedEventKey": "[2,\"dentist@example.org\",null]",
       "calendarId": 2,
       "title": "Holiday",
-      "when": {
+      "shownTimes": {
         "kind": "allDay",
         "start": "2026-10-05",
         "end": "2026-10-06"
@@ -247,7 +247,7 @@ export const samples = {
       "combinedEventKey": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
       "calendarId": 2,
       "title": "Dentist",
-      "when": {
+      "shownTimes": {
         "kind": "timed",
         "start": "2026-10-05T09:30:00",
         "end": "2026-10-05T10:00:00"
@@ -638,7 +638,7 @@ export const samples = {
         "combinedEventKey": "[2,\"dentist@example.org\",null]",
         "calendarId": 2,
         "title": "Dentist",
-        "when": {
+        "shownTimes": {
           "kind": "timed",
           "start": "2026-10-05T09:30:00",
           "end": "2026-10-05T10:00:00"
@@ -691,7 +691,7 @@ export const samples = {
         "combinedEventKey": "[2,\"dentist@example.org\",null]",
         "calendarId": 2,
         "title": "Dentist",
-        "when": {
+        "shownTimes": {
           "kind": "timed",
           "start": "2026-10-05T09:30:00",
           "end": "2026-10-05T10:00:00"

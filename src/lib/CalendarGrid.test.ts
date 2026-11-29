@@ -32,7 +32,7 @@ function occurrence(fields: Partial<Occurrence> & Pick<Occurrence, 'title'>): Oc
   return {
     combinedEventKey: combinedEventKey('event-1'),
     calendarId: home.id,
-    when: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
     recurrenceId: null,
     hasGuests: false,
     unsentSince: null,
@@ -45,7 +45,7 @@ const recurring = ['05', '06'].map((day) =>
   occurrence({
     combinedEventKey: combinedEventKey('event-7'),
     title: `Yoga ${day}`,
-    when: { kind: 'timed', start: `2026-10-${day}T09:00:00`, end: `2026-10-${day}T10:00:00` },
+    shownTimes: { kind: 'timed', start: `2026-10-${day}T09:00:00`, end: `2026-10-${day}T10:00:00` },
     recurrenceId: `2026-10-${day}T09:00:00`,
   }),
 );
@@ -176,7 +176,7 @@ test('shows the Occurrences it is given in their Calendar’s colour', async () 
       occurrence({
         combinedEventKey: combinedEventKey('event-2'),
         title: 'Holiday',
-        when: { kind: 'allDay', start: '2026-10-07', end: '2026-10-08' },
+        shownTimes: { kind: 'allDay', start: '2026-10-07', end: '2026-10-08' },
       }),
       occurrence({ combinedEventKey: combinedEventKey('event-3'), title: '' }),
     ],
@@ -203,7 +203,7 @@ test('marks timed Events with a dot in their Calendar’s colour and fills all-d
       occurrence({
         combinedEventKey: combinedEventKey('event-2'),
         title: 'Holiday',
-        when: { kind: 'allDay', start: '2026-10-07', end: '2026-10-08' },
+        shownTimes: { kind: 'allDay', start: '2026-10-07', end: '2026-10-08' },
       }),
     ],
     calendars: [home],
@@ -233,9 +233,13 @@ test('writes on a filled Event in whichever of dark or white is easier to read',
         combinedEventKey: combinedEventKey('event-1'),
         title: 'Yellow',
         calendarId: work.id,
-        when: allDay,
+        shownTimes: allDay,
       }),
-      occurrence({ combinedEventKey: combinedEventKey('event-2'), title: 'Blue', when: allDay }),
+      occurrence({
+        combinedEventKey: combinedEventKey('event-2'),
+        title: 'Blue',
+        shownTimes: allDay,
+      }),
     ],
     calendars: [home, work],
   });
@@ -251,7 +255,7 @@ test('shows an Event’s time on a 24-hour clock, and on a 12-hour one when set'
     occurrences: [
       occurrence({
         title: 'Lunch',
-        when: { kind: 'timed', start: '2026-10-05T13:30:00', end: '2026-10-05T14:30:00' },
+        shownTimes: { kind: 'timed', start: '2026-10-05T13:30:00', end: '2026-10-05T14:30:00' },
       }),
     ],
     calendars: [home],
@@ -339,12 +343,12 @@ test('marks the chips filled with their Calendar colour, for their hover effect'
     occurrence({
       combinedEventKey: combinedEventKey('event-2'),
       title: 'Holiday',
-      when: { kind: 'allDay', start: '2026-10-06', end: '2026-10-07' },
+      shownTimes: { kind: 'allDay', start: '2026-10-06', end: '2026-10-07' },
     }),
     occurrence({
       combinedEventKey: combinedEventKey('event-3'),
       title: 'Trip',
-      when: { kind: 'timed', start: '2026-10-07T09:00:00', end: '2026-10-09T18:00:00' },
+      shownTimes: { kind: 'timed', start: '2026-10-07T09:00:00', end: '2026-10-09T18:00:00' },
     }),
   ];
   const { rerender } = render(CalendarGrid, { ...thisMonth, occurrences, calendars: [home] });
@@ -395,7 +399,7 @@ test('lays out overlapping Events side by side in the week view', async () => {
       occurrence({
         combinedEventKey: combinedEventKey('event-2'),
         title: 'Second',
-        when: { kind: 'timed', start: '2026-10-05T09:30:00', end: '2026-10-05T10:30:00' },
+        shownTimes: { kind: 'timed', start: '2026-10-05T09:30:00', end: '2026-10-05T10:30:00' },
       }),
     ],
     calendars: [home],
@@ -416,12 +420,12 @@ test('shows all-day Events and timed Events of a day or more in the all-day area
       occurrence({
         combinedEventKey: combinedEventKey('event-2'),
         title: 'Holiday',
-        when: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
+        shownTimes: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
       }),
       occurrence({
         combinedEventKey: combinedEventKey('event-3'),
         title: 'Conference',
-        when: { kind: 'timed', start: '2026-10-07T18:00:00', end: '2026-10-09T12:00:00' },
+        shownTimes: { kind: 'timed', start: '2026-10-07T18:00:00', end: '2026-10-09T12:00:00' },
       }),
     ],
     calendars: [home],
@@ -458,13 +462,13 @@ test('offers a resize on both edges for Events of writable Calendars without gue
       occurrence({
         combinedEventKey: combinedEventKey('event-3'),
         title: 'Holiday',
-        when: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
+        shownTimes: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
       }),
       occurrence({
         combinedEventKey: combinedEventKey('event-4'),
         title: 'Their holiday',
         calendarId: shared.id,
-        when: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
+        shownTimes: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
       }),
     ],
     calendars: [home, shared],

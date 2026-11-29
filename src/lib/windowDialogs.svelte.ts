@@ -231,7 +231,7 @@ export class WindowDialogs {
   }
 
   /** Opens the editor for a new Event, or says where to create a Calendar first. */
-  startCreating(when: ShownTimes) {
+  startCreating(shownTimes: ShownTimes) {
     const target = this.#defaultCalendar();
     if (!target) {
       this.#showNotice(
@@ -246,7 +246,7 @@ export class WindowDialogs {
       draft: {
         calendarId: target.id,
         title: '',
-        when,
+        shownTimes,
         location: '',
         description: '',
         repeat: null,
@@ -278,7 +278,7 @@ export class WindowDialogs {
       draft: {
         calendarId: event.calendarId,
         title: event.title,
-        when: this.openedOccurrence?.when ?? event.when,
+        shownTimes: this.openedOccurrence?.shownTimes ?? event.shownTimes,
         location: event.location.text,
         description: event.description.text,
         repeat: event.repeat,
@@ -347,18 +347,24 @@ export class WindowDialogs {
   async reschedule(
     combinedEventKey: CombinedEventKey,
     recurrenceId: string | null,
-    when: ShownTimes,
+    shownTimes: ShownTimes,
   ) {
     const title = this.#occurrence(combinedEventKey, recurrenceId)?.title ?? '';
     let write: () => Promise<{ journalTransaction: JournalTransactionId | null }>;
     if (recurrenceId === null) {
-      write = () => this.#core.rescheduleEvent(combinedEventKey, when);
+      write = () => this.#core.rescheduleEvent(combinedEventKey, shownTimes);
     } else {
       const choice = await this.#askScope('move', combinedEventKey, recurrenceId);
       if (choice === null) throw new Error('The move was cancelled.');
       const { scope, exceptionsToo } = choice;
       write = () =>
-        this.#core.rescheduleOccurrence(combinedEventKey, recurrenceId, scope, exceptionsToo, when);
+        this.#core.rescheduleOccurrence(
+          combinedEventKey,
+          recurrenceId,
+          scope,
+          exceptionsToo,
+          shownTimes,
+        );
     }
     try {
       const { journalTransaction } = await write();

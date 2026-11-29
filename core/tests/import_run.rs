@@ -91,14 +91,14 @@ fn new_events_are_stored_with_their_fields_and_uids() {
     let dentist = the_one(&core, "Dentist");
     assert_eq!(dentist.calendar_id, home.id);
     assert_eq!(
-        dentist.when,
+        dentist.shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T10:30:00")
     );
     assert_eq!(dentist.location.text, "Main Street 1");
     assert_eq!(dentist.description.text, "Bring the card, please");
     assert_eq!(dentist.pinned_zone, None);
     assert_eq!(
-        the_one(&core, "Holiday").when,
+        the_one(&core, "Holiday").shown_times,
         support::all_day("2026-10-05", "2026-10-07")
     );
     // Their UIDs are the file's: importing it again finds them.
@@ -128,7 +128,7 @@ fn update_changes_events_the_calendar_has_and_adds_the_others() {
     let updated = the_one(&core, "kept");
     assert_eq!(updated.combined_event_key, kept.combined_event_key);
     assert_eq!(
-        updated.when,
+        updated.shown_times,
         timed("2026-10-06T09:00:00", "2026-10-06T10:00:00")
     );
     assert_eq!(titled(&core, "new").len(), 1);
@@ -170,7 +170,7 @@ fn copy_adds_events_the_calendar_has_as_new_events_beside_them() {
     assert!(
         both.iter()
             .any(|copy| copy.combined_event_key != kept.combined_event_key
-                && copy.when == timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"))
+                && copy.shown_times == timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"))
     );
 }
 
@@ -277,7 +277,7 @@ mod pinned_zones {
         let event = core.event(&id).unwrap();
         assert_eq!(event.pinned_zone.as_deref(), Some("Europe/Berlin"));
         assert_eq!(
-            event.when,
+            event.shown_times,
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00")
         );
     }
@@ -295,9 +295,9 @@ mod pinned_zones {
         );
         assert_eq!(other.imported, 1);
         let rescheduled = the_one(&core, "rescheduled").combined_event_key;
-        let when = core.event(&renamed).unwrap().when;
+        let shown_times = core.event(&renamed).unwrap().shown_times;
 
-        core.edit_event(&renamed, support::draft(home.id, "Renamed", when))
+        core.edit_event(&renamed, support::draft(home.id, "Renamed", shown_times))
             .unwrap();
         core.reschedule_event(
             &rescheduled,
@@ -334,7 +334,7 @@ mod pinned_zones {
         assert_eq!(event.pinned_zone.as_deref(), Some("Europe/Berlin"));
         // 11:00 in Berlin is 5:00 in New York.
         assert_eq!(
-            event.when,
+            event.shown_times,
             timed("2026-10-05T05:00:00", "2026-10-05T06:00:00")
         );
     }
@@ -360,7 +360,7 @@ mod pinned_zones {
         let event = core.event(&id).unwrap();
         assert_eq!(event.pinned_zone.as_deref(), Some("America/New_York"));
         assert_eq!(
-            event.when,
+            event.shown_times,
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00")
         );
     }
@@ -385,7 +385,7 @@ mod pinned_zones {
         let event = core.event(&id).unwrap();
         assert_eq!(event.pinned_zone, None);
         assert_eq!(
-            event.when,
+            event.shown_times,
             timed("2026-10-05T15:00:00", "2026-10-05T16:00:00")
         );
     }

@@ -43,7 +43,7 @@ fn titles(core: &Core) -> Vec<String> {
 fn renamed(core: &Core, event: &Event, title: &str) -> JournalTransactionId {
     core.edit_event(
         &event.combined_event_key,
-        draft(event.calendar_id, title, event.when),
+        draft(event.calendar_id, title, event.shown_times),
     )
     .unwrap()
     .journal_transaction
@@ -155,7 +155,7 @@ mod the_timeline {
         let moved = core
             .edit_event(
                 &dentist.combined_event_key,
-                draft(work.id, "Dentist", dentist.when),
+                draft(work.id, "Dentist", dentist.shown_times),
             )
             .unwrap()
             .journal_transaction
@@ -409,7 +409,7 @@ mod undoing_a_calendar_since_a_given_time {
         let since = now(&harness);
         core.edit_event(
             &dentist.combined_event_key,
-            draft(work.id, "Dentist", dentist.when),
+            draft(work.id, "Dentist", dentist.shown_times),
         )
         .unwrap();
 

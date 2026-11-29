@@ -132,10 +132,13 @@ mod an_event_changed_since_has_its_later_changes_undone_first {
             |core, _| {
                 let work = calendar(core, "Work");
                 let new = the_event(core, "2026-10-05");
-                core.edit_event(&new.combined_event_key, draft(work.id, "new", new.when))
-                    .unwrap()
-                    .journal_transaction
-                    .unwrap()
+                core.edit_event(
+                    &new.combined_event_key,
+                    draft(work.id, "new", new.shown_times),
+                )
+                .unwrap()
+                .journal_transaction
+                .unwrap()
             },
             "new",
         );
@@ -146,10 +149,13 @@ mod an_event_changed_since_has_its_later_changes_undone_first {
         cascades(
             |core, home| {
                 let kept = the_event(core, "2026-10-06");
-                core.edit_event(&kept.combined_event_key, draft(home.id, "Kept", kept.when))
-                    .unwrap()
-                    .journal_transaction
-                    .unwrap()
+                core.edit_event(
+                    &kept.combined_event_key,
+                    draft(home.id, "Kept", kept.shown_times),
+                )
+                .unwrap()
+                .journal_transaction
+                .unwrap()
             },
             "Kept",
         );
@@ -178,12 +184,19 @@ mod an_event_changed_since_has_its_later_changes_undone_first {
         let imported = import(&core, home.id, &event("new", MONDAY.0, MONDAY.1));
         let new = the_event(&core, "2026-10-05");
         let renamed = core
-            .edit_event(&new.combined_event_key, draft(home.id, "Renamed", new.when))
+            .edit_event(
+                &new.combined_event_key,
+                draft(home.id, "Renamed", new.shown_times),
+            )
             .unwrap();
         let moved = core
             .edit_event(
                 &new.combined_event_key,
-                draft(home.id, "Renamed", the_event(&core, "2026-10-05").when),
+                draft(
+                    home.id,
+                    "Renamed",
+                    the_event(&core, "2026-10-05").shown_times,
+                ),
             )
             .unwrap();
         let deleted = core.delete_event(&new.combined_event_key).unwrap();
@@ -215,7 +228,10 @@ mod an_event_changed_since_has_its_later_changes_undone_first {
         let imported = import(&core, home.id, &event("new", MONDAY.0, MONDAY.1));
         let new = the_event(&core, "2026-10-05");
         let renamed = core
-            .edit_event(&new.combined_event_key, draft(home.id, "Renamed", new.when))
+            .edit_event(
+                &new.combined_event_key,
+                draft(home.id, "Renamed", new.shown_times),
+            )
             .unwrap();
         core.undo(whole(renamed.journal_transaction.unwrap()), None)
             .unwrap();
@@ -236,12 +252,18 @@ mod an_event_changed_since_has_its_later_changes_undone_first {
         let imported = import(&core, home.id, &event("new", MONDAY.0, MONDAY.1));
         let new = the_event(&core, "2026-10-05");
         let one = core
-            .edit_event(&new.combined_event_key, draft(home.id, "One", new.when))
+            .edit_event(
+                &new.combined_event_key,
+                draft(home.id, "One", new.shown_times),
+            )
             .unwrap()
             .journal_transaction
             .unwrap();
         let two = core
-            .edit_event(&new.combined_event_key, draft(home.id, "Two", new.when))
+            .edit_event(
+                &new.combined_event_key,
+                draft(home.id, "Two", new.shown_times),
+            )
             .unwrap()
             .journal_transaction
             .unwrap();
@@ -269,12 +291,15 @@ mod an_event_changed_since_has_its_later_changes_undone_first {
         let home = calendar(&core, "Home");
         let imported = import(&core, home.id, &event("new", MONDAY.0, MONDAY.1));
         let new = the_event(&core, "2026-10-05");
-        core.edit_event(&new.combined_event_key, draft(home.id, "Renamed", new.when))
-            .unwrap();
+        core.edit_event(
+            &new.combined_event_key,
+            draft(home.id, "Renamed", new.shown_times),
+        )
+        .unwrap();
         let approved = danger(&core, whole(imported));
         core.edit_event(
             &new.combined_event_key,
-            draft(home.id, "Renamed again", new.when),
+            draft(home.id, "Renamed again", new.shown_times),
         )
         .unwrap();
 
@@ -358,7 +383,7 @@ mod a_split_by_this_and_following {
                     &half.combined_event_key,
                     freecal_core::EventDraft {
                         repeat: half.repeat,
-                        ..draft(half.calendar_id, "Pilates", half.when)
+                        ..draft(half.calendar_id, "Pilates", half.shown_times)
                     },
                 )
                 .unwrap()
@@ -392,7 +417,7 @@ mod a_split_by_this_and_following {
             &following.combined_event_key,
             freecal_core::EventDraft {
                 repeat: following.repeat,
-                ..draft(work.id, "Yoga", following.when)
+                ..draft(work.id, "Yoga", following.shown_times)
             },
         )
         .unwrap();
@@ -601,7 +626,7 @@ mod skipped {
         let moved = the_event(&core, "2026-10-05");
         core.edit_event(
             &moved.combined_event_key,
-            draft(work.id, "moved", moved.when),
+            draft(work.id, "moved", moved.shown_times),
         )
         .unwrap();
         core.set_calendar_read_only(work.id, true).unwrap();

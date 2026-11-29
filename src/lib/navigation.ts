@@ -5,7 +5,7 @@
  */
 import type { View } from '../core/types';
 import { startOfWeek } from './week.svelte';
-import { asDate } from './when';
+import { asDate } from './shownTimes';
 
 export interface Navigation {
   view: View;

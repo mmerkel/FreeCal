@@ -395,11 +395,11 @@ fn read_vevent(
     {
         properties.violations.push(RfcViolation::EndOfAnotherKind);
     }
-    let read_when = zones.when(start, end, duration, display);
-    if read_when.end_before_start {
+    let read_times = zones.times(start, end, duration, display);
+    if read_times.end_before_start {
         properties.violations.push(RfcViolation::EndBeforeStart);
     }
-    let when = read_when.when;
+    let times = read_times.times;
     // A `RECURRENCE-ID` that doesn't read makes the text unreadable, as a
     // start does, rather than its Exception a second Event of the UID
     // (ticket 215).
@@ -413,15 +413,15 @@ fn read_vevent(
     // A rule FreeCal can't expand stays in the tree with its excluded
     // dates, and the Event is its first Occurrence.
     let rule = match recurrence_id {
-        None => properties.read("RRULE", |property| read_rule(property, &when)),
+        None => properties.read("RRULE", |property| read_rule(property, &times)),
         Some(_) => None,
     };
     let exdates = match rule {
         Some(_) => properties.read_all("EXDATE", |exdate| {
-            let times = excluded_times(exdate)?;
-            let ids = times
+            let excluded = excluded_times(exdate)?;
+            let ids = excluded
                 .into_iter()
-                .map(|time| in_normal_form(&zones.time(time), &when));
+                .map(|time| in_normal_form(&zones.time(time), &times));
             Some(ids.collect::<Vec<_>>())
         }),
         None => Vec::new(),
@@ -458,12 +458,12 @@ fn read_vevent(
     Some(ImportedEvent {
         uid: uid.unwrap_or_else(new_uid),
         title,
-        when,
+        times,
         location,
         description_html: looks_like_html(&description),
         description,
-        zone_pinned: read_when.zone_pinned,
-        all_floating: read_when.all_floating,
+        zone_pinned: read_times.zone_pinned,
+        all_floating: read_times.all_floating,
         exists: false,
         rule,
         exdates: exdates.into_iter().flatten().collect(),
@@ -693,16 +693,16 @@ fn ical_property(property: &Property) -> IcalProperty {
     ical
 }
 
-/// The rule of the `RRULE` `property` of an Event at `when`, if FreeCal
+/// The rule of the `RRULE` `property` of an Event at `times`, if FreeCal
 /// can expand it.
-fn read_rule(property: &IcalProperty, when: &EventTimes) -> Option<String> {
-    rule::imported(property.value(), when)
+fn read_rule(property: &IcalProperty, times: &EventTimes) -> Option<String> {
+    rule::imported(property.value(), times)
 }
 
 /// Whether the reader reads the `RRULE` `property`, the first of the
-/// `VEVENT` of an Event at `when` that isn't an Exception, as its rule.
-pub(crate) fn reads_as_rule(property: &Property, when: &EventTimes) -> bool {
-    read_rule(&ical_property(property), when).is_some()
+/// `VEVENT` of an Event at `times` that isn't an Exception, as its rule.
+pub(crate) fn reads_as_rule(property: &Property, times: &EventTimes) -> bool {
+    read_rule(&ical_property(property), times).is_some()
 }
 
 /// The times of the `EXDATE` `property`, each value trimmed, if each
@@ -719,8 +719,8 @@ pub(crate) fn reads_as_excluded_dates(property: &Property) -> bool {
 }
 
 /// When a `VEVENT` takes place, as [`Zones::when`] reads it.
-struct ReadWhen {
-    when: EventTimes,
+struct ReadTimes {
+    times: EventTimes,
     /// Whether a floating time was pinned.
     zone_pinned: bool,
     /// Whether both were.
@@ -815,13 +815,13 @@ impl Zones {
     /// to the zone of the other end if only one end floats, otherwise to
     /// `display` (ADR 0007). A missing end follows the duration or RFC 5545's
     /// default, a day for an all-day Event and no length for a timed one.
-    fn when(
+    fn times(
         &self,
         start: DatePerhapsTime,
         end: Option<DatePerhapsTime>,
         duration: Option<TimeDelta>,
         display: Tz,
-    ) -> ReadWhen {
+    ) -> ReadTimes {
         let given = end.is_some() || duration.is_some();
         let end = end.map(|end| self.time(end));
         match self.time(start) {
@@ -837,8 +837,8 @@ impl Zones {
                 } else {
                     start + TimeDelta::days(1)
                 };
-                ReadWhen {
-                    when: EventTimes::AllDay { start, end },
+                ReadTimes {
+                    times: EventTimes::AllDay { start, end },
                     zone_pinned: false,
                     all_floating: false,
                     end_before_start,
@@ -860,14 +860,14 @@ impl Zones {
                 } else {
                     (end, end_zone)
                 };
-                let when = EventTimes::Timed {
+                let times = EventTimes::Timed {
                     start,
                     start_zone,
                     end,
                     end_zone,
                 };
-                ReadWhen {
-                    when,
+                ReadTimes {
+                    times,
                     zone_pinned,
                     all_floating,
                     end_before_start,

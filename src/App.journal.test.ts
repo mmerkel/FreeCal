@@ -280,7 +280,7 @@ async function openHistory(core: FakeCore, user: User, history: ListedJournalEve
     combinedEventKey: combinedEventKey('event-30'),
     calendarId: home.id,
     title: 'Dentist',
-    when: monday,
+    shownTimes: monday,
   });
   core.answer('event', dentist);
   core.answer('eventHistory', history);
@@ -299,7 +299,7 @@ test('the History in an Event’s details lists its changes, each with Undo', as
         combinedEventKey: combinedEventKey('event-30'),
         calendarId: home.id,
         title: 'Dentist',
-        when: monday,
+        shownTimes: monday,
       }),
     ],
   });
@@ -335,7 +335,7 @@ test('a user action in the History undoes its whole Journal Transaction', async 
         combinedEventKey: combinedEventKey('event-30'),
         calendarId: home.id,
         title: 'Dentist',
-        when: monday,
+        shownTimes: monday,
       }),
     ],
   });

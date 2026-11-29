@@ -105,7 +105,7 @@ test('the Event commands pass their arguments under the names the shell expects'
   const draft = {
     calendarId: calendarId(2),
     title: 'Dentist',
-    when: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
+    shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
     location: '',
     description: '',
     repeat: null,
@@ -118,7 +118,7 @@ test('the Event commands pass their arguments under the names the shell expects'
   await tauriCore.event(combinedEventKey('event-7'));
   await tauriCore.createEvent(draft);
   await tauriCore.editEvent(combinedEventKey('event-7'), draft);
-  await tauriCore.rescheduleEvent(combinedEventKey('event-7'), draft.when);
+  await tauriCore.rescheduleEvent(combinedEventKey('event-7'), draft.shownTimes);
   await tauriCore.editOccurrence(
     combinedEventKey('event-7'),
     '2026-10-12T09:00:00',
@@ -131,7 +131,7 @@ test('the Event commands pass their arguments under the names the shell expects'
     '2026-10-12T09:00:00',
     'this',
     false,
-    draft.when,
+    draft.shownTimes,
   );
   await tauriCore.exceptionCounts(combinedEventKey('event-7'), '2026-10-12T09:00:00');
   await tauriCore.deleteEvent(combinedEventKey('event-7'));
@@ -143,7 +143,10 @@ test('the Event commands pass their arguments under the names the shell expects'
     ['event', { combinedEventKey: combinedEventKey('event-7') }],
     ['create_event', { draft }],
     ['edit_event', { combinedEventKey: combinedEventKey('event-7'), draft }],
-    ['reschedule_event', { combinedEventKey: combinedEventKey('event-7'), when: draft.when }],
+    [
+      'reschedule_event',
+      { combinedEventKey: combinedEventKey('event-7'), shownTimes: draft.shownTimes },
+    ],
     [
       'edit_occurrence',
       {
@@ -161,7 +164,7 @@ test('the Event commands pass their arguments under the names the shell expects'
         recurrenceId: '2026-10-12T09:00:00',
         scope: 'this',
         exceptionsToo: false,
-        when: draft.when,
+        shownTimes: draft.shownTimes,
       },
     ],
     [

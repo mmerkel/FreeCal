@@ -35,7 +35,7 @@
   import StructuredTextView from './StructuredTextView.svelte';
   import type { Undoing } from './undo';
   import { notYetSyncedText } from './unsent';
-  import { describeWhen } from './when';
+  import { describeShownTimes } from './shownTimes';
   import { canEdit } from './windowModel.svelte';
 
   interface Props {
@@ -47,7 +47,7 @@
     /** For why an Unsent Change of the Event waits, once read. */
     syncStatuses?: SyncStatuses;
     /** When the Occurrence that was opened takes place, if it isn't the Event's first. */
-    when?: ShownTimes;
+    shownTimes?: ShownTimes;
     /** A failure to report, such as a delete the core refused. */
     failure?: string;
     onedit: () => void;
@@ -68,7 +68,7 @@
     calendar,
     calendars,
     syncStatuses,
-    when = event.when,
+    shownTimes = event.shownTimes,
     failure,
     onedit,
     ondelete,
@@ -159,7 +159,7 @@
     <div class="row">
       <dt><Clock size={14} aria-label={t('event.starts')} /></dt>
       <dd>
-        {describeWhen(when)}
+        {describeShownTimes(shownTimes)}
         {#if event.pinnedZone !== null}
           <p class="note">{t('event.pinnedZone', { zone: event.pinnedZone })}</p>
         {/if}

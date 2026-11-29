@@ -873,15 +873,15 @@ impl Core {
     }
 
     /// Moves an Event to another time, as a drag or a resize in the grid
-    /// does, and leaves everything else as stored. `when` is in the Display
+    /// does, and leaves everything else as stored. `shown_times` is in the Display
     /// Time Zone; a timed Event keeps its Event Time Zones. A Recurring Event
     /// moves with all its Occurrences, and an Exception alone.
     pub fn reschedule_event(
         &self,
         key: &CombinedEventKey,
-        when: ShownTimes,
+        shown_times: ShownTimes,
     ) -> Result<Changed<Event>> {
-        self.edit_whole(key, Edit::Reschedule(when))
+        self.edit_whole(key, Edit::Reschedule(shown_times))
     }
 
     fn edit_whole(&self, key: &CombinedEventKey, edit: Edit) -> Result<Changed<Event>> {
@@ -928,14 +928,14 @@ impl Core {
         recurrence_id: &str,
         scope: Scope,
         exceptions_too: bool,
-        when: ShownTimes,
+        shown_times: ShownTimes,
     ) -> Result<Changed<Occurrence>> {
         self.edit_in_scope(
             key,
             recurrence_id,
             scope,
             exceptions_too,
-            Edit::Reschedule(when),
+            Edit::Reschedule(shown_times),
         )
     }
 
@@ -985,7 +985,7 @@ impl Core {
                 combined_event_key,
                 calendar_id: occurrence.calendar_id,
                 title: occurrence.title,
-                when: occurrence.when.to_shown(zone),
+                shown_times: occurrence.times.to_shown(zone),
                 recurrence_id: occurrence.recurrence_id,
                 // The Change Journal changes no Event with guests.
                 has_guests: false,

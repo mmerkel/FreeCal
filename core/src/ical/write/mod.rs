@@ -67,7 +67,7 @@ pub(crate) fn write_resource(
     let occurrence = |fields: &EventFields| occurrence_order(fields.recurrence_id.as_ref());
     events.sort_by_cached_key(|(fields, _)| occurrence(fields));
     let recurring = match events.first() {
-        Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.when),
+        Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.times),
         _ => None,
     };
     let mut vevents = Lines::default();
@@ -277,8 +277,8 @@ fn vevent(
         out.times("RECURRENCE-ID", &unknown("RECURRENCE-ID"), &[original]);
         managed.push("RECURRENCE-ID");
     }
-    let when = fields.when;
-    let (start, end) = match when {
+    let times = fields.times;
+    let (start, end) = match times {
         EventTimes::AllDay { start, end } => (Time::Date(start), Time::Date(end)),
         EventTimes::Timed {
             start,
@@ -297,7 +297,7 @@ fn vevent(
         managed.push("RRULE");
         let cancelled: Vec<Time> = rule::cancelled_starts(fields)
             .into_iter()
-            .map(|start| match when {
+            .map(|start| match times {
                 EventTimes::AllDay { .. } => Time::Date(start.date()),
                 EventTimes::Timed { start_zone, .. } => Time::Wall(start, Some(start_zone)),
             })
@@ -349,7 +349,7 @@ fn vevent(
             let read_as_managed = match rule.and_then(|rule| rule.field) {
                 Some(Field::Read(ManagedField::RecurrenceId)) => !exception,
                 Some(Field::Read(ManagedField::Rule)) => {
-                    !exception && !ruled && reads_as_rule(&written, &fields.when)
+                    !exception && !ruled && reads_as_rule(&written, &fields.times)
                 }
                 Some(Field::Read(ManagedField::ExcludedDates)) => {
                     ruled && reads_as_excluded_dates(&written)
@@ -369,7 +369,7 @@ fn vevent(
         }
     }
     out.end("VEVENT");
-    out.tree_zones(tree, &when);
+    out.tree_zones(tree, &times);
     Ok(())
 }
 
@@ -552,17 +552,17 @@ impl Lines {
     }
 
     /// Notes the zones the `TZID`s of `tree`'s properties name, where
-    /// FreeCal knows them, as given from the start of `when` or the
+    /// FreeCal knows them, as given from the start of `times` or the
     /// property's own earliest time.
-    fn tree_zones(&mut self, tree: &UnimplementedFields, when: &EventTimes) {
-        let start = match *when {
+    fn tree_zones(&mut self, tree: &UnimplementedFields, times: &EventTimes) {
+        let start = match *times {
             EventTimes::AllDay { start, .. } => start.and_time(Default::default()),
             EventTimes::Timed { start, .. } => start,
         };
-        for (tzid, times) in tree_tzids(tree.entries()) {
+        for (tzid, walls) in tree_tzids(tree.entries()) {
             let tzid = without_controls(&tzid).replace('"', "");
             if let Some(zone) = iana_zone(&tzid).filter(|zone| *zone != Tz::UTC) {
-                let from = times.into_iter().fold(start, NaiveDateTime::min);
+                let from = walls.into_iter().fold(start, NaiveDateTime::min);
                 self.zone(&tzid, zone, from);
             }
         }
