@@ -63,7 +63,7 @@ The one place on this computer where FreeCal keeps everything it knows: the loca
 _Avoid_: Database, cache, local copy
 
 **Log**:
-A text file in which FreeCal notes, for troubleshooting, what it skipped or couldn't do, such as a server resource it ignored. Nothing in FreeCal reads it back, and it is not the Change Journal.
+A text file in which FreeCal notes, for troubleshooting, what it skipped or couldn't do, such as a server resource it ignored, where nothing else reports it (ADR 0021). Nothing in FreeCal reads it back, and it is not the Change Journal.
 _Avoid_: Diagnostic log, debug log
 
 ## Sync
@@ -173,6 +173,10 @@ _Avoid_: Unknown fields, unmanaged fields, not-yet-implemented fields, server da
 **Conformance Breach**:
 A way a change lets the Local Store hold a value its readers can't read, or lets a writer produce text that breaks RFC 5545 or RFC 4791 (`CODING_STANDARDS.md`, "Conformance"). The content of properties and components FreeCal doesn't manage, kept as received, is the one exception. The open ones are listed in `.scratch/freecal-v1/conformance.md`.
 _Avoid_: Violation (an RFC Violation is one the reader notices in a text it reads), RFC breach
+
+**Log Level**:
+How severe a line of the Log is: `error` where FreeCal broke a rule of its own, `warn` where it couldn't do what the user or a server would expect and went on, `info` where something outside FreeCal broke a rule and FreeCal dealt with it in full (ADR 0021).
+_Avoid_: Severity, log priority
 
 **Incoming Sync Snapshot**:
 The Snapshot in which an Incoming Sync takes in what it fetched from one Calendar. The server's versions of Events only the server changed, or in Conflict (a Server Event Replacement), become current; those of Events merged are zero-length Event Versions beside the combination (a Server Event Merge). Each Event's part can be undone alone. A First Sync's takes in everything. Ctrl+Z passes over it.

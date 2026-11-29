@@ -14,6 +14,8 @@ Past about 100k tokens of context, commit at the next point where the checks pas
 
 When the work spans more than one layer (the core, the shell, the frontend), build one layer at a time. Once a layer's checks pass, commit it, report what's done and which layer is next, and stop so the user can `/compact` or start a fresh session. The review comes after the last layer, from the commit before the first.
 
+Read `CODING_STANDARDS.md` before writing code; it is what the review checks. For every failure the code can meet, decide by its "Failures" section how it is reported, and write each choice that isn't failing the action into the ticket comment.
+
 Use /tdd where possible, at pre-agreed seams.
 
 Run typechecking regularly and single test files regularly. The commit's pre-commit hook runs the full suite; a failing hook means the work isn't done.

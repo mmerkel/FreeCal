@@ -58,7 +58,15 @@ impl PrivateBus {
 
 impl Drop for PrivateBus {
     fn drop(&mut self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a bus daemon that already ended needs no cleanup"
+        )]
         let _ = self.daemon.kill();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a bus daemon that already ended needs no cleanup"
+        )]
         let _ = self.daemon.wait();
     }
 }

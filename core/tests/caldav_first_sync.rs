@@ -336,6 +336,7 @@ fn a_calendar_removed_during_its_first_sync_stops_it() {
     harness.signals.on_receive(move |signal| {
         if let Signal::OccurrencesChanged { calendar_ids } = signal {
             let core = reader.upgrade().unwrap();
+            #[expect(clippy::let_underscore_must_use, reason = "a later Signal may find the Calendar removed already; the test checks that removing it during a Signal works")]
             let _ = core.remove_calendar(calendar_ids[0]);
         }
     });

@@ -328,6 +328,10 @@ fn a_network_failure_makes_the_account_offline_and_leaves_its_calendars_as_they_
 fn an_offline_account_that_freecal_tries_again_stays_offline_overall_while_it_tries() {
     let server = Arc::new(Server::new());
     server.go_offline();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the test checks the Sync Status a failed sync leaves, not the sync's result"
+    )]
     let _ = server.core.sync_account(server.account, StartedBy::FreeCal);
     // The overall status each Signal of the next try finds.
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -339,6 +343,10 @@ fn an_offline_account_that_freecal_tries_again_stays_offline_overall_while_it_tr
         record.lock().unwrap().push(state);
     });
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the test checks the Sync Status a failed sync leaves, not the sync's result"
+    )]
     let _ = server.core.sync_account(server.account, StartedBy::FreeCal);
 
     let seen = seen.lock().unwrap();
@@ -419,6 +427,10 @@ fn the_overall_status_is_offline_only_when_every_server_account_is() {
     let core = &offline.core;
     let second = offline.add_second_account();
     offline.go_offline();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the test checks the Sync Status a failed sync leaves, not the sync's result"
+    )]
     let _ = core.sync_account(offline.account, StartedBy::FreeCal);
 
     assert_eq!(
@@ -433,6 +445,10 @@ fn the_overall_status_is_offline_only_when_every_server_account_is() {
         &offline.radicale.url(),
         &closed_port_url(),
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the test checks the Sync Status a failed sync leaves, not the sync's result"
+    )]
     let _ = core.sync_account(second, StartedBy::FreeCal);
 
     assert_eq!(
@@ -465,6 +481,10 @@ fn the_overall_last_sync_is_the_oldest_last_successful_sync() {
 
     server.harness.clock.set("2026-10-03T12:50:00+02:00");
     server.go_offline();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the test checks the Sync Status a failed sync leaves, not the sync's result"
+    )]
     let _ = core.sync_account(server.account, StartedBy::FreeCal);
 
     assert_eq!(
@@ -479,6 +499,10 @@ fn after_a_relaunch_each_last_sync_shows_until_the_next_sync() {
     let server = Server::new();
     server.harness.clock.set("2026-10-03T12:30:00+02:00");
     server.go_offline();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the test checks the Sync Status a failed sync leaves, not the sync's result"
+    )]
     let _ = server.core.sync_account(server.account, StartedBy::FreeCal);
 
     let server = server.relaunch();
@@ -845,6 +869,10 @@ fn a_sync_ending_after_its_account_was_removed_says_nothing_about_it() {
         signals.clear();
     });
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the Account is removed during the sync; the test checks the Signals after it"
+    )]
     let _ = core.add_calendars(account, &urls);
 
     let after_removal = harness.signals.received();

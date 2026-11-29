@@ -11,6 +11,8 @@ license = "GPL-3.0-or-later"
 # `foo/` folder.
 [workspace.lints.clippy]
 self_named_module_files = "warn"
+# Ignoring a result is explicit and says why (ADR 0021).
+let_underscore_must_use = "warn"
 
 # The import tests deflate and inflate a .zip of over 128 MiB, which takes
 # seconds unoptimised.

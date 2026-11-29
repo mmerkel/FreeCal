@@ -22,10 +22,19 @@ The rules a review checks a diff against. They are judgement calls; mechanical r
 Every stored field is untrusted, whatever its origin (spec: "Untrusted content" in `.scratch/freecal-v1/spec.md`):
 
 - `.ics`, XML and SQL are produced only through a library's writer or bound parameters; `.ics` also through FreeCal's iCalendar writer (`core/src/ical/write/`), which checks every name and value it writes. Nothing else builds them as strings.
-- Code that reads or writes untrusted content accounts for everything it doesn't carry over: the reader lists it in `DROPPED` (`core/src/ical/read/mod.rs`) or reports an RFC violation, and a writer returns it (`LeftOut`). Every skip (`continue`, a `filter`, an early return) is one of these.
+- Code that reads or writes untrusted content accounts for everything it doesn't carry over: the reader lists it in `DROPPED` (`core/src/ical/read/mod.rs`) or reports an RFC violation, and a writer returns it (`LeftOut`). Every skip (`continue`, a `filter`, an early return) is one of these (see "Failures").
 - The CSP never gets looser for scripts or remote content.
 - Links open in the system browser through the shell (`openLink`), never in the window.
 - A field that gains a new way of being shown, such as links or markup pieces, gets a matching payload and `expected` entry in `fixtures/hostile-event.json`.
+
+## Failures
+
+No failure is silent (ADR 0021). A failure is a value or an action the input, the user or FreeCal asked for that doesn't happen as asked.
+
+- Every failure is reported by the first of these that fits: (1) the action fails or the window shows it (an error, a Sync Error, a Send Failure, a Conflict), always where data the user made or the server holds would be lost; (2) it is returned to a caller that can decide (`Result`, `DROPPED`, an RFC violation, `LeftOut`, a report of what was skipped); (3) a Log line, only where FreeCal goes on on purpose and nothing above can act on it.
+- A Log line where (1) or (2) fits is a finding, as silence is. "It is logged" never answers a finding about lost data.
+- Look at every `.ok()`, `unwrap_or…`, `filter_map`, `let … else { return/continue }`, `Err(_) =>` and `#[expect(clippy::let_underscore_must_use)]` in the diff: each is either no failure (an attempt with another answer taken, or a reason that says why) or reported as above. A reason that only says "best effort" is a finding.
+- A Log line has the Log Level of ADR 0021 (`error`, `warn`, `info`; never `debug` or `trace`), is logged once per finding rather than at every sync that finds it again, holds IDs, hrefs and error messages but no Event content, passes untrusted text through `logged()`, and, where it holds untrusted text, is built by a function of its own that a test checks.
 
 ## Conformance
 

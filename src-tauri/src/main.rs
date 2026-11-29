@@ -28,6 +28,7 @@ use freecal_core::{
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_log::log;
 use tauri_plugin_opener::OpenerExt;
 
 /// The Tauri event on which Signals reach the frontend.
@@ -59,8 +60,12 @@ struct ForwardToFrontend(AppHandle);
 
 impl SignalSink for ForwardToFrontend {
     fn send(&self, signal: Signal) {
-        // Signals are fire-and-forget: with no window open they are dropped.
-        let _ = self.0.emit(SIGNAL_EVENT, signal);
+        // Signals are fire-and-forget: with no window open they are dropped,
+        // which is no error. A Signal that can't be sent leaves the window
+        // showing what it read before, and nothing above can act on it.
+        if let Err(error) = self.0.emit(SIGNAL_EVENT, signal) {
+            log::warn!("Couldn't send a Signal to the window: {error}");
+        }
     }
 }
 
@@ -676,14 +681,14 @@ fn close_main_window(app: &AppHandle) {
         // The window is hidden rather than destroyed, so that it opens again
         // at once and as it was, open dialogs included (ADR 0016).
         Closing::ToBackground => {
-            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                let _ = window.hide();
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW)
+                && let Err(error) = window.hide()
+            {
+                log::warn!("Couldn't hide the window: {error}");
             }
             set_window_open(app, false);
         }
-        Closing::AskToQuit => {
-            let _ = app.emit_to(MAIN_WINDOW, QUIT_ASKED_EVENT, ());
-        }
+        Closing::AskToQuit => ask_to_quit(app),
         Closing::Quit => app.exit(0),
     }
 }
@@ -724,7 +729,7 @@ fn on_tray_choice(app: &AppHandle, choice: tray::TrayChoice) {
                 .is_some_and(|window| window.is_visible().unwrap_or(false));
             if window_shown && !app.state::<StartupFailed>().0.load(Ordering::SeqCst) {
                 open_main_window(app);
-                let _ = app.emit_to(MAIN_WINDOW, QUIT_ASKED_EVENT, ());
+                ask_to_quit(app);
             } else {
                 app.exit(0);
             }
@@ -738,7 +743,20 @@ fn open_main_window(app: &AppHandle) {
     #[cfg(target_os = "linux")]
     bring_to_front(app, None);
     #[cfg(not(target_os = "linux"))]
-    let _ = show_main_window(app);
+    if let Err(error) = show_main_window(app) {
+        log::warn!("Couldn't show the window: {error}");
+    }
+}
+
+/// Has the frontend quit as Quit in the main menu does, trying to send the
+/// Unsent Changes first. Where the window can't be asked, FreeCal quits at
+/// once, as the user asked: the Unsent Changes stay in the Local Store
+/// and are sent once FreeCal runs again.
+fn ask_to_quit(app: &AppHandle) {
+    if let Err(error) = app.emit_to(MAIN_WINDOW, QUIT_ASKED_EVENT, ()) {
+        log::warn!("Couldn't ask the window to quit, quitting at once: {error}");
+        app.exit(0);
+    }
 }
 
 /// Shows the window after [`SHOW_WINDOW_FALLBACK`], should the frontend
@@ -747,8 +765,10 @@ fn show_main_window_later(app: &AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(SHOW_WINDOW_FALLBACK);
-        if !handle.state::<WindowShown>().0.load(Ordering::SeqCst) {
-            let _ = show_main_window(&handle);
+        if !handle.state::<WindowShown>().0.load(Ordering::SeqCst)
+            && let Err(error) = show_main_window(&handle)
+        {
+            log::warn!("Couldn't show the window: {error}");
         }
     });
 }
@@ -789,9 +809,10 @@ fn bring_to_front(app: &AppHandle, activation_token: Option<String>) {
     };
     set_window_open(app, true);
     // GTK only works on the main thread.
-    let _ = app.run_on_main_thread(move || {
-        let Ok(window) = window.gtk_window() else {
-            return;
+    let brought = app.run_on_main_thread(move || {
+        let window = match window.gtk_window() {
+            Ok(window) => window,
+            Err(error) => return log::warn!("Couldn't bring the window to the front: {error}"),
         };
         if let Some(token) = activation_token {
             set_activation_token(&window, &token);
@@ -800,6 +821,9 @@ fn bring_to_front(app: &AppHandle, activation_token: Option<String>) {
         // Shows the window if needed, and on Wayland activates it with the token.
         window.present_with_time(gtk::gdk::ffi::GDK_CURRENT_TIME as u32);
     });
+    if let Err(error) = brought {
+        log::warn!("Couldn't bring the window to the front: {error}");
+    }
 }
 
 /// Makes the window's next activation use `token`: through xdg-activation on
@@ -886,7 +910,8 @@ fn run_scheduled_syncs(app: &AppHandle) {
 /// The most the Log file grows to before it starts again, the old one gone.
 const MAX_LOG_SIZE: u128 = 1_000_000;
 
-/// Writes the Log, the core's `log` lines of warnings and errors, to a file in
+/// Writes the Log, the `log` lines of the core and the shell at every Log Level
+/// (ADR 0021), to a file in
 /// the operating system's log directory, e.g.
 /// ~/.local/share/io.github.mmerkel.FreeCal/logs/FreeCal.log on Linux or
 /// ~/Library/Logs/io.github.mmerkel.FreeCal on macOS. The window gets no
@@ -896,7 +921,9 @@ fn log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     Builder::new()
         .targets([Target::new(TargetKind::LogDir { file_name: None })])
         .level(LevelFilter::Off)
-        .level_for("freecal_core", LevelFilter::Warn)
+        // Every Log Level FreeCal writes (ADR 0021).
+        .level_for("freecal_core", LevelFilter::Info)
+        .level_for("freecal", LevelFilter::Info)
         .max_file_size(MAX_LOG_SIZE)
         .rotation_strategy(RotationStrategy::KeepOne)
         .build()

@@ -243,9 +243,12 @@ impl Core {
                 &own_addresses,
             )
         });
-        if added.is_err() {
-            // Best effort: the Account failed already.
-            let _ = self.keyring.delete(&key);
+        if added.is_err()
+            && let Err(error) = self.keyring.delete(&key)
+        {
+            // The Account failed already, which the caller reports; only
+            // the login left behind is FreeCal's to note.
+            log::warn!("Couldn't delete the login of an Account that failed to be added: {error}");
         }
         let account = added?;
         self.signals.send(Signal::CalendarsChanged);
@@ -492,9 +495,12 @@ impl Core {
     /// shell's thread that runs [`Core::run_scheduled_syncs`].
     pub fn wait_for_sync_request(&self, timeout: Duration) {
         let scheduler = self.scheduler();
-        let _ = self
+        // A poisoned lock panics, as everywhere `scheduler` is taken.
+        let (scheduler, _timed_out) = self
             .sync_requested
-            .wait_timeout_while(scheduler, timeout, |scheduler| !scheduler.has_requests());
+            .wait_timeout_while(scheduler, timeout, |scheduler| !scheduler.has_requests())
+            .unwrap();
+        drop(scheduler);
     }
 
     /// Tries to send every Unsent Change before FreeCal quits (spec:

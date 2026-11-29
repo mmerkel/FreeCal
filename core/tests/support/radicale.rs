@@ -416,6 +416,10 @@ pub fn http_stub(response: &str) -> String {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             read_request(&mut stream);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a client that hung up is the test's to notice, from what it read"
+            )]
             let _ = stream.write_all(response.as_bytes());
         }
     });
@@ -451,6 +455,10 @@ impl RoutingStub {
                     .find(|(route, _)| *route == path)
                     .map(|(_, response)| response.as_str())
                     .unwrap_or("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a client that hung up is the test's to notice, from what it read"
+                )]
                 let _ = stream.write_all(response.as_bytes());
             }
         });
@@ -581,7 +589,15 @@ impl RewritingProxy {
                     "Content-Length: {}\r\nConnection: close\r\n\r\n",
                     answer.len()
                 ));
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a client that hung up is the test's to notice, from what it read"
+                )]
                 let _ = stream.write_all(head.as_bytes());
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a client that hung up is the test's to notice, from what it read"
+                )]
                 let _ = stream.write_all(answer.as_bytes());
             }
         });
@@ -630,6 +646,10 @@ impl RewritingProxy {
 fn read_whole_request(stream: &mut impl Read) -> (String, Vec<(String, String)>, Vec<u8>) {
     let mut reader = BufReader::new(stream);
     let mut request_line = String::new();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a short request reads as empty, which the test's assertions catch"
+    )]
     let _ = reader.read_line(&mut request_line);
     let mut headers = Vec::new();
     let mut line = String::new();
@@ -645,6 +665,10 @@ fn read_whole_request(stream: &mut impl Read) -> (String, Vec<(String, String)>,
         .and_then(|(_, value)| value.parse().ok())
         .unwrap_or(0);
     let mut body = vec![0; length];
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a short request reads as empty, which the test's assertions catch"
+    )]
     let _ = reader.read_exact(&mut body);
     (request_line.trim_end().to_owned(), headers, body)
 }
