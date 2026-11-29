@@ -3,7 +3,6 @@ use chrono::{DateTime, Utc};
 use std::collections::HashSet;
 
 use super::*;
-use crate::error::CoreError;
 use crate::event::{ExcludedDates, RecurrenceId, StoredWhen};
 use crate::guests;
 use crate::ical::read::read_events;
@@ -677,9 +676,10 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
 }
 
 #[test]
-fn a_stored_rule_freecal_cant_expand_fails_the_write() {
-    // The reader stores only rules FreeCal expands; writing none would turn
-    // the server's Recurring Event into a single Event.
+fn a_stored_rule_freecal_cant_expand_is_left_out_with_its_excluded_dates() {
+    // The reader stores only rules FreeCal expands; one that doesn't is a
+    // bug the user can't fix, so the Event is still sent, and the sender
+    // logs what is left out.
     for rule in [
         "FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com",
         "FREQ=SOMETIMES",
@@ -687,13 +687,15 @@ fn a_stored_rule_freecal_cant_expand_fails_the_write() {
     ] {
         let fields = EventFields {
             rule: Some(rule.to_owned()),
+            exdates: ExcludedDates::read("2026-10-06T09:00:00").unwrap(),
             ..fields()
         };
-        let written = write_resource("a", &[(&fields, &UnimplementedFields::default())], now());
-        assert!(
-            matches!(written, Err(CoreError::UnreadableRule)),
-            "{rule:?}"
-        );
+        let written =
+            write_resource("a", &[(&fields, &UnimplementedFields::default())], now()).unwrap();
+        assert_eq!(written.left_out, [LeftOut::UnreadableRule], "{rule:?}");
+        assert_well_formed(&written.text);
+        assert!(!written.text.contains("FREQ"), "{}", written.text);
+        assert!(!written.text.contains("EXDATE"), "{}", written.text);
     }
 }
 

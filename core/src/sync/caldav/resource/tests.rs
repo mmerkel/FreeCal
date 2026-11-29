@@ -524,20 +524,14 @@ fn hostile_event_rows_send_valid_icalendar() {
             row.fields.location = text("location");
             row.fields.description = text("description");
         }
-        // A rule that can't be written fails the send: leaving it out would
-        // turn the server's Recurring Event into a single Event.
-        let mut broken = rows.clone();
-        event(&mut broken).fields.rule =
+        event(&mut rows).fields.rule =
             Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned());
-        assert!(matches!(
-            resource_to_send(&loaded(broken), server, now()),
-            Err(CoreError::UnreadableRule)
-        ));
 
         let sent = send(rows.clone(), server);
 
         assert_well_formed(&sent);
         assert_eq!(guests::attendees(&sent), Vec::<String>::new(), "{sent}");
+        assert!(!sent.contains("FREQ=DAILY"));
         let read = read_events("sent.ics", sent.as_bytes(), Tz::UTC).unwrap();
         for event in read.events.iter().chain(&read.exceptions) {
             // An update keeps the Server Object's UID line.

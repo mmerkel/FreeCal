@@ -165,6 +165,11 @@ pub(crate) enum LeftOut {
     /// `VTIMEZONE` that isn't a component; or a `VTIMEZONE` of a `TZID` the
     /// tree doesn't use.
     Misplaced,
+    /// A stored rule FreeCal can't expand, with its excluded dates, which the
+    /// reader never stores (`CoreError::UnreadableRule`): the Event is sent
+    /// as its first Occurrence rather than not at all, as fixing it may take
+    /// a new version of FreeCal (decided 2026-11-29, ticket 225).
+    UnreadableRule,
 }
 
 impl fmt::Display for LeftOut {
@@ -176,6 +181,7 @@ impl fmt::Display for LeftOut {
             LeftOut::Structure => "a property or component that would change the structure",
             LeftOut::SetByWriter => "a property the writer sets itself",
             LeftOut::Misplaced => "an entry where the reader never puts it",
+            LeftOut::UnreadableRule => "a rule FreeCal can't expand, with its excluded dates",
         })
     }
 }
@@ -292,7 +298,14 @@ fn vevent(
     };
     out.times("DTSTART", &unknown("DTSTART"), &[start]);
     out.times("DTEND", &unknown("DTEND"), &[end]);
-    if let Some(rule) = rule::written(fields)? {
+    let rule = match rule::written(fields) {
+        Err(crate::error::CoreError::UnreadableRule) => {
+            out.leave_out(LeftOut::UnreadableRule);
+            None
+        }
+        written => written?,
+    };
+    if let Some(rule) = rule {
         out.line("RRULE", &unknown("RRULE"), &rule);
         managed.push("RRULE");
         let cancelled: Vec<Time> = rule::cancelled_starts(fields)

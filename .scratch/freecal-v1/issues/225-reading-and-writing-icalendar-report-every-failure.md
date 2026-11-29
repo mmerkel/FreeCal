@@ -57,14 +57,14 @@ Second session. Started from commit e19732d.
 Decisions, for review:
 
 - **A stored rule FreeCal can't expand is an error, `CoreError::UnreadableRule`, everywhere it is read** (`OccurrenceStarts::of` and `Rule::read`, `event/rule.rs`), as an unreadable stored time is `UnreadableEventTime`. The reader stores only rules FreeCal expands (`rule::imported`; the others stay in the Unimplemented Fields), and ticket 216's Store Check holds it, so such a rule is FreeCal breaking its own rule. The state "a rule FreeCal can't expand shows as its first Occurrence" goes, with its two tests (`a_stored_rule_freecal_cant_read_shows_the_first_occurrence_rather_than_failing`, `a_rule_freecal_cant_read_keeps_its_exceptions_through_an_edit`, now `an_edit_of_an_event_whose_stored_rule_doesnt_read_fails_and_changes_nothing`). Strongest con: one broken row fails every Occurrence query whose range it overlaps, so the whole grid shows the error rather than the other Events; that is what an unreadable stored time already does.
-- **The writers fail on such a rule** (`rule::written` returns it; `ical/write/mod.rs` and `sync/caldav/resource/write.rs`) rather than leave out the `RRULE`, which would turn the server's Recurring Event into a single Event (data the server holds lost, ADR 0021 case 1); a rule holding characters a rule can't hold is one. Not a new `LeftOut` variant, as the first session proposed: leaving it out is the loss. Strongest con: the Event can't be sent at all until the row is fixed.
+- **The writers leave such a rule out, with its excluded dates, and report it** (changed by the user's review, below): the new writer returns `LeftOut::UnreadableRule` (`ical/write/mod.rs`), which its sender logs (ticket 187); the CalDAV writer that goes in 187 writes a fixed `warn` Log line (`rule_to_send`, `sync/caldav/resource/write.rs`). The Event is sent as its first Occurrence rather than not at all, as fixing the row may take a new version of FreeCal. Strongest con: the server's Recurring Event becomes a single Event, and the user learns of it only through the Log.
 
 Done in this session:
 
 - `core/src/error.rs`: `CoreError::UnreadableRule`, `ErrorCode::UnreadableRule`; its message in `src/i18n/en.ts`.
 - `event/rule.rs`: `OccurrenceStarts::of` → `Result<Option<_>>`; through it `span`, `occurrences_in`, `occurrence_at`, `gives_none`, `rule_from`, `rule_until`, `written`, `repeat_of` return the error. `readable` goes (its one caller, `carry_exceptions`' "can't be told" arm, `event/scope.rs`, goes with the state). `rule_text`'s kept rule: an unreadable one fails rather than falling back to a new rule. `rule_moved`: an unreadable rule fails rather than staying as it is; a `BYDAY` that doesn't move fails; a `BYMONTHDAY` moved outside 1 to 31 is still left out (no failure: the documented answer, the rule repeats from its start). `until_wall`, `until_value`, `moved_original` return their unreadable times rather than none. `rule_until`'s none no longer covers an unreadable rule, so "this and later" no longer silently becomes "all" (`event/scope.rs`). `rule_from`'s `unwrap_or(u32::MAX)`: no failure, `before` is at most `MAX_COUNTED`. `imported`'s and `OccurrenceStarts::new`'s `.ok()`s: no failure, the reader's attempt (the rule stays in the tree).
 - `event/mod.rs`: `moved_with` and `Loaded::pair_with_server` return `Result`, the unreadable time of the Recurring Event rather than "the move can't be told".
-- Tests: `a_stored_rule_freecal_cant_expand_fails_the_write` (`ical/write/tests.rs`), `an_unreadable_stored_rule_is_an_error_not_a_crash` (`core/tests/recurring_events.rs`), the rewritten scope test above; `hostile_event_rows_send_valid_icalendar` (`sync/caldav/resource/tests.rs`) now expects the hostile rule to fail the send.
+- Tests: `a_stored_rule_freecal_cant_expand_is_left_out_with_its_excluded_dates` (`ical/write/tests.rs`), `an_unreadable_stored_rule_is_an_error_not_a_crash` (`core/tests/recurring_events.rs`), the rewritten scope test above; `hostile_event_rows_send_valid_icalendar` (`sync/caldav/resource/tests.rs`) sends without the hostile rule, as before.
 
 Left, for the next session of this ticket (boxes stay open):
 
@@ -75,3 +75,5 @@ Left, for the next session of this ticket (boxes stay open):
 New terms: none.
 
 Conformance Breaches: none.
+
+2026-11-29: The user approved the first decision of the second session; the second changed to "log and leave the rule out, because fixing can take long (new FreeCal version)", done as above.

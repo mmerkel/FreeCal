@@ -251,7 +251,8 @@ impl Group {
     /// Form, a wall time without a zone, is given in the Event Time Zone of
     /// `recurring`, as it names the Occurrence there, and floats without
     /// one. A rule FreeCal can't expand isn't written, nor its cancelled
-    /// Occurrences, as the Event shows as its first Occurrence only.
+    /// Occurrences, and the Log says so: the Event is sent as its first
+    /// Occurrence rather than not at all.
     pub fn write(
         self,
         row: &EventFields,
@@ -287,12 +288,12 @@ impl Group {
                 }
             },
             Group::Rule => {
-                if let Some(rule) = rule::written(row)? {
+                if let Some(rule) = rule_to_send(row)? {
                     out.property(Property::new("RRULE", rule));
                 }
             }
             Group::Cancelled => {
-                if rule::written(row)?.is_some() {
+                if rule_to_send(row)?.is_some() {
                     let starts = rule::cancelled_starts(row);
                     let times: Vec<Time> = match row.when.to_imported()? {
                         ImportedWhen::AllDay { .. } => starts
@@ -377,4 +378,19 @@ pub(super) fn new_vevent(
 /// Writes the `VTIMEZONE` of `zone`, as the CalDAV writer does.
 pub(super) fn vtimezone(zone: Tz, from: NaiveDateTime, out: &mut Written) {
     out.text.push_str(&vtimezone_text(zone.name(), zone, from));
+}
+
+/// The `RRULE` value of `row` to send; none for a rule FreeCal can't expand,
+/// which the Log says is left out, with its excluded dates (the writer of
+/// ticket 187 returns it as `LeftOut::UnreadableRule` instead).
+fn rule_to_send(row: &EventFields) -> Result<Option<String>> {
+    match rule::written(row) {
+        Err(crate::error::CoreError::UnreadableRule) => {
+            log::warn!(
+                "A rule FreeCal can't expand is left out of a resource sent, with its excluded dates"
+            );
+            Ok(None)
+        }
+        written => written,
+    }
 }
