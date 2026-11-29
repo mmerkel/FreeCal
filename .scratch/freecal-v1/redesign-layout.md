@@ -239,5 +239,5 @@ Google: `google/` beside `ical/`, with `google_server_object` keyed per Event, a
 Needs triage; not part of the order.
 
 - [ ] **223.** (needs triage, taken up when a real Calendar feels slow) A window reads only the Event Versions it shows: a lower bound from the longest single Event, or an R*Tree index on the current Event Versions.
-- [ ] **233.** (needs triage, from the review of 226; blocked by none) The Mirror holds every Known Server Resource by its path, made by `member_url` (`caldav.rs`), so `changes`' map of held resources can't keep one of two hrefs of an object without a word.
+- [ ] **233.** (needs triage, from the review of 226; blocked by 187) The CalDAV table and the Ignored Resources hold every href as its path, made by `member_url` (`caldav.rs`), so `changes`' map of held resources can't keep one of two hrefs of a resource without a word.
 - [ ] **230.** (needs triage, grilled before it is built; blocked by 229 and ticket 11) Rescue from a Local Store Malfunction: a dialog naming what can't be read, and remedies such as reloading a Calendar from the server or restoring it from a Backup.
