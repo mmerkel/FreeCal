@@ -40,3 +40,5 @@ New terms: none; the names follow the agreed rule.
 Switched-off tests: none turned off or on.
 
 Conformance Breaches: none (names only; the Local Store, the interface's behaviour and what is written are unchanged).
+
+2026-11-29: the user approved the three decisions above.
