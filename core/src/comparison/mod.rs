@@ -529,9 +529,9 @@ pub(crate) fn entry_group(name: &str) -> FieldGroup {
     let Some(name) = name.strip_prefix(ICAL) else {
         return FieldGroup::Unimplemented;
     };
-    match PropertyRule::of_entry(name).map(|rule| rule.field) {
+    match PropertyRule::of_entry(name).and_then(|rule| rule.field) {
         Some(Field::Read(field) | Field::KeptWith(field)) => field_group(field),
-        Some(Field::Unmanaged) | None => FieldGroup::Unimplemented,
+        None => FieldGroup::Unimplemented,
     }
 }
 

@@ -247,7 +247,7 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
             components: Vec::new(),
         };
         for property in root.properties.iter().filter(named).map(tree_property) {
-            let rule = PropertyRule::of_calendar(&property.name);
+            let rule = PropertyRule::of_calendar_property(&property.name);
             if !rule.is_some_and(|rule| rule.drops(&property.value)) {
                 level.properties.push(property);
             }
@@ -260,8 +260,8 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
                     Some(_) => read.exceptions.push(event),
                 }
             } else if is_name(component.name.as_ref())
-                && !PropertyRule::of_calendar(&component.name.as_ref().to_ascii_uppercase())
-                    .is_some_and(|rule| rule.dropped.is_some())
+                && !PropertyRule::of_calendar_component(component.name.as_ref())
+                    .is_some_and(PropertyRule::drops_all)
             {
                 level.components.push(tree_component(component));
             }
@@ -495,7 +495,7 @@ impl Properties {
     ) -> Option<T> {
         let value = read(&ical_property(self.left[at].as_ref()?))?;
         let property = self.left[at].take()?;
-        if PropertyRule::of_event(&property.name).is_some_and(|rule| rule.dropped.is_some()) {
+        if PropertyRule::of_event(&property.name).is_some_and(PropertyRule::drops_all) {
             return Some(value);
         }
         let unknown: Vec<Parameter> = property
@@ -503,7 +503,7 @@ impl Properties {
             .into_iter()
             .filter(|parameter| {
                 let rule = PropertyRule::of_parameter(&property.name, &parameter.name);
-                !rule.is_some_and(|rule| rule.dropped.is_some())
+                !rule.is_some_and(PropertyRule::drops_all)
             })
             .collect();
         if !unknown.is_empty() {

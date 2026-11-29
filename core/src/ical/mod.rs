@@ -36,8 +36,6 @@ pub(crate) enum Field {
     /// The tree keeps it, and the Event Comparison takes it with the
     /// Managed Field.
     KeptWith(ManagedField),
-    /// No Managed Field.
-    Unmanaged,
 }
 
 /// What the reader leaves out on purpose, and why.
@@ -49,8 +47,8 @@ pub(crate) struct Dropped {
 }
 
 /// What FreeCal does with a property, parameter or component of one name
-/// where it is (a Property Rule). A name without a rule is unmanaged: the
-/// reader keeps it in the tree whole, and the writer writes it back.
+/// where it is (a Property Rule). What has no rule goes to the
+/// Unimplemented Fields whole, and the writer writes it back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PropertyRule {
     /// Where: `COMPONENT.PROPERTY` or `COMPONENT.PROPERTY;PARAMETER`, a
@@ -58,7 +56,11 @@ pub(crate) struct PropertyRule {
     /// calendar level itself as `VCALENDAR`, or `*` for a component outside
     /// every `VCALENDAR`.
     pub(crate) path: &'static str,
-    pub(crate) field: Field,
+    /// Whether the rule is for a component, not a property or parameter:
+    /// a property and a component can share a name.
+    pub(crate) component: bool,
+    /// Its Managed Field, if any.
+    pub(crate) field: Option<Field>,
     /// The writer writes it itself, fresh or from a managed field, and
     /// leaves out an entry of the tree that would give it again.
     pub(crate) set_by_writer: bool,
@@ -82,9 +84,15 @@ impl PropertyRule {
         Self::of(&format!("VEVENT.{name};{parameter}"))
     }
 
-    /// The rule of the property or component `name` at the calendar level.
-    pub(crate) fn of_calendar(name: &str) -> Option<&'static PropertyRule> {
-        Self::of(&format!("VCALENDAR.{name}"))
+    /// The rule of the property `name` at the calendar level.
+    pub(crate) fn of_calendar_property(name: &str) -> Option<&'static PropertyRule> {
+        Self::of(&format!("VCALENDAR.{name}")).filter(|rule| !rule.component)
+    }
+
+    /// The rule of the component `name` at the calendar level, in any case.
+    pub(crate) fn of_calendar_component(name: &str) -> Option<&'static PropertyRule> {
+        let name = name.to_ascii_uppercase();
+        Self::of(&format!("VCALENDAR.{name}")).filter(|rule| rule.component)
     }
 
     /// The rule of the entry of an Event's tree named `name` without its
@@ -94,9 +102,14 @@ impl PropertyRule {
         let name = name.to_ascii_uppercase();
         match name.as_str() {
             "VCALENDAR" => Self::of("VCALENDAR"),
-            _ if CALENDAR_LEVEL.contains(&name.as_str()) => Self::of_calendar(&name),
+            _ if CALENDAR_LEVEL.contains(&name.as_str()) => Self::of_calendar_component(&name),
             _ => Self::of_event(&name),
         }
+    }
+
+    /// Whether the reader leaves out every value of this name.
+    pub(crate) fn drops_all(&self) -> bool {
+        self.dropped.is_some_and(|dropped| dropped.value.is_none())
     }
 
     /// Whether the reader leaves out `value` of this name.
@@ -114,10 +127,13 @@ impl PropertyRule {
 /// a `VTIMEZONE` FreeCal doesn't know.
 pub(crate) const CALENDAR_LEVEL: &[&str] = &["VCALENDAR", "VTIMEZONE"];
 
-/// A rule with neither a Managed Field nor anything left out.
-const KEPT: PropertyRule = PropertyRule {
+/// What each column of a rule is unless the row says otherwise: a property
+/// with no Managed Field, which the reader keeps and the writer doesn't
+/// set.
+const ROW: PropertyRule = PropertyRule {
     path: "",
-    field: Field::Unmanaged,
+    component: false,
+    field: None,
     set_by_writer: false,
     dropped: None,
 };
@@ -132,7 +148,7 @@ const fn fresh(path: &'static str) -> PropertyRule {
         path,
         set_by_writer: true,
         dropped: dropped("the writer sets it fresh"),
-        ..KEPT
+        ..ROW
     }
 }
 
@@ -140,8 +156,8 @@ const fn fresh(path: &'static str) -> PropertyRule {
 const fn managed(path: &'static str, field: ManagedField) -> PropertyRule {
     PropertyRule {
         path,
-        field: Field::Read(field),
-        ..KEPT
+        field: Some(Field::Read(field)),
+        ..ROW
     }
 }
 
@@ -152,7 +168,7 @@ const fn time_parameter(path: &'static str) -> PropertyRule {
         path,
         set_by_writer: true,
         dropped: dropped(TIME_RULE),
-        ..KEPT
+        ..ROW
     }
 }
 
@@ -165,40 +181,43 @@ const TIME_RULE: &str = "the managed time holds its zone and whether it is a dat
 pub(crate) const PROPERTIES: &[PropertyRule] = &[
     PropertyRule {
         path: "*",
+        component: true,
         dropped: dropped("a component outside every VCALENDAR, which holds no Event"),
-        ..KEPT
+        ..ROW
     },
     PropertyRule {
         path: "VCALENDAR",
+        component: true,
         dropped: dropped(
             "the calendar-level content of a text with several UIDs, which no one Event holds",
         ),
-        ..KEPT
+        ..ROW
     },
     PropertyRule {
         path: "VCALENDAR.VERSION",
         set_by_writer: true,
         dropped: dropped("the writer sets it"),
-        ..KEPT
+        ..ROW
     },
     PropertyRule {
         path: "VCALENDAR.PRODID",
         set_by_writer: true,
         dropped: dropped("the writer sets it"),
-        ..KEPT
+        ..ROW
     },
     PropertyRule {
         path: "VCALENDAR.CALSCALE",
         dropped: Some(Dropped {
-            why: "only GREGORIAN, the default, which the writer sets",
+            why: "only GREGORIAN, the default, which a text without CALSCALE has too",
             value: Some("GREGORIAN"),
         }),
-        ..KEPT
+        ..ROW
     },
     PropertyRule {
         path: "VCALENDAR.VTIMEZONE",
+        component: true,
         // A kept `VTIMEZONE` gives the times' zones.
-        field: Field::KeptWith(ManagedField::When),
+        field: Some(Field::KeptWith(ManagedField::When)),
         set_by_writer: true,
         dropped: dropped(
             "time zone definitions: the writer writes those its times need; one whose \
@@ -210,7 +229,8 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
     managed("VEVENT.DTEND", ManagedField::When),
     PropertyRule {
         path: "VEVENT.DURATION",
-        field: Field::Read(ManagedField::When),
+        component: false,
+        field: Some(Field::Read(ManagedField::When)),
         set_by_writer: true,
         dropped: dropped(
             "read as the end, which the writer writes as DTEND; its parameters, \
@@ -229,8 +249,8 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
     // place.
     PropertyRule {
         path: "VEVENT.X-ALT-DESC",
-        field: Field::KeptWith(ManagedField::Description),
-        ..KEPT
+        field: Some(Field::KeptWith(ManagedField::Description)),
+        ..ROW
     },
     fresh("VEVENT.DTSTAMP"),
     fresh("VEVENT.LAST-MODIFIED"),

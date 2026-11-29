@@ -91,7 +91,8 @@ pub(crate) fn write_resource(
         }
     }
     for property in &properties {
-        if PropertyRule::of_calendar(&property.name).is_some_and(|rule| rule.set_by_writer) {
+        if PropertyRule::of_calendar_property(&property.name).is_some_and(|rule| rule.set_by_writer)
+        {
             out.leave_out(LeftOut::SetByWriter);
         } else {
             out.tree_property(property);
@@ -104,7 +105,11 @@ pub(crate) fn write_resource(
         out.tree_component(&kept);
     }
     for component in &components {
-        if matches!(component.name.as_str(), "VEVENT" | "VTIMEZONE") {
+        if PropertyRule::of_calendar_component(&component.name)
+            .is_some_and(|rule| rule.set_by_writer)
+        {
+            out.leave_out(LeftOut::SetByWriter);
+        } else if component.name.eq_ignore_ascii_case("VEVENT") {
             out.leave_out(LeftOut::Structure);
         } else {
             out.tree_component(component);
@@ -332,16 +337,18 @@ fn vevent(
                 parameters: parameters.clone(),
                 value: value.clone(),
             };
-            // What the reader would read as a managed field, where the
-            // managed property doesn't come first. The reader takes the
-            // first `RECURRENCE-ID` whatever it holds (ticket 215).
-            let read_as_managed = match rule.map(|rule| rule.field) {
+            let (written, _) = as_written(name, parameters, value);
+            // What the reader would read, as written, as a managed field,
+            // where the managed property doesn't come first. The reader
+            // takes the first `RECURRENCE-ID` whatever it holds (ticket
+            // 215).
+            let read_as_managed = match rule.and_then(|rule| rule.field) {
                 Some(Field::Read(ManagedField::RecurrenceId)) => !exception,
                 Some(Field::Read(ManagedField::Rule)) => {
-                    !exception && !ruled && reads_as_rule(&property, &fields.when)
+                    !exception && !ruled && reads_as_rule(&written, &fields.when)
                 }
                 Some(Field::Read(ManagedField::ExcludedDates)) => {
-                    ruled && reads_as_excluded_dates(&property)
+                    ruled && reads_as_excluded_dates(&written)
                 }
                 _ => false,
             };
@@ -395,27 +402,17 @@ impl Lines {
     }
 
     /// The content line `name`, with `parameters` and `value` as given, but
-    /// for the characters a line can't hold; folded.
+    /// for what [`as_written`] leaves out; folded.
     fn line(&mut self, name: &str, parameters: &[Parameter], value: &str) {
-        let mut line = name.to_owned();
-        for parameter in parameters {
-            if !is_name(&parameter.name) {
-                self.leave_out(LeftOut::NotAName);
-                continue;
-            }
+        let (property, left_out) = as_written(name, parameters, value);
+        for left_out in left_out {
+            self.leave_out(left_out);
+        }
+        let mut line = property.name;
+        for parameter in &property.parameters {
             line.push(';');
             line.push_str(&parameter.name);
-            let values: Vec<String> = parameter
-                .values
-                .iter()
-                .map(|value| {
-                    if value.contains('"') {
-                        self.leave_out(LeftOut::Quote);
-                    }
-                    self.without_controls(value).replace('"', "")
-                })
-                .collect();
-            match values.as_slice() {
+            match parameter.values.as_slice() {
                 [] => {}
                 [one] if !one.contains([':', ';', ',']) => {
                     line.push('=');
@@ -429,18 +426,8 @@ impl Lines {
             }
         }
         line.push(':');
-        line.push_str(&self.without_controls(value));
+        line.push_str(&property.value);
         self.folded(&line);
-    }
-
-    /// `value` without the control characters a content line can't hold,
-    /// noted as left out.
-    fn without_controls(&mut self, value: &str) -> String {
-        let kept = without_controls(value);
-        if kept.len() != value.len() {
-            self.leave_out(LeftOut::ControlCharacter);
-        }
-        kept
     }
 
     /// Notes that something of the fields or the tree isn't written.
@@ -587,6 +574,47 @@ impl Lines {
 }
 
 /// `value` without the control characters a content line can't hold.
+/// The property `name` with `parameters` and `value` as the writer writes
+/// it, and what it leaves out: a parameter whose name isn't one, the quotes
+/// of a parameter value, and the control characters a content line can't
+/// hold.
+fn as_written(name: &str, parameters: &[Parameter], value: &str) -> (Property, Vec<LeftOut>) {
+    let mut left_out = Vec::new();
+    let mut kept = |value: &str| {
+        let kept = without_controls(value);
+        if kept.len() != value.len() {
+            left_out.push(LeftOut::ControlCharacter);
+        }
+        kept
+    };
+    let mut written = Vec::new();
+    let mut not_a_name = false;
+    let mut quote = false;
+    for parameter in parameters {
+        if !is_name(&parameter.name) {
+            not_a_name = true;
+            continue;
+        }
+        let values = parameter.values.iter().map(|value| {
+            quote |= value.contains('"');
+            kept(value).replace('"', "")
+        });
+        written.push(Parameter {
+            name: parameter.name.clone(),
+            values: values.collect(),
+        });
+    }
+    let value = kept(value);
+    left_out.extend(not_a_name.then_some(LeftOut::NotAName));
+    left_out.extend(quote.then_some(LeftOut::Quote));
+    let property = Property {
+        name: name.to_owned(),
+        parameters: written,
+        value,
+    };
+    (property, left_out)
+}
+
 fn without_controls(value: &str) -> String {
     value
         .chars()

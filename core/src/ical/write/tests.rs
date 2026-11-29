@@ -762,62 +762,49 @@ fn what_the_reader_never_puts_where_it_is_is_reported() {
     assert_eq!(written.left_out, [LeftOut::Misplaced], "{}", written.text);
 }
 
-/// The writer asks the reader whether an `EXDATE` of the tree would read
-/// as excluded dates: the reader trims each value and reads a time in a
-/// `TZID` it doesn't know as floating.
+/// The writer asks the reader whether an `EXDATE` or `RRULE` of the tree
+/// would read as the managed field, as written: the reader trims each
+/// value and reads a time in a `TZID` it doesn't know as floating, and the
+/// writer leaves out control characters.
 #[test]
-fn an_exdate_of_the_tree_is_reported_where_the_reader_reads_it_as_managed() {
+fn an_entry_of_the_tree_is_reported_where_the_reader_reads_it_as_managed() {
     let recurring = EventFields {
         rule: Some("FREQ=DAILY;COUNT=5".to_owned()),
         ..fields()
     };
-    let exdates = [
-        whole(
-            "ical:EXDATE",
-            Vec::new(),
-            "20261013T090000 , 20261014T090000 ",
+    let exdate = |parameters, value| (&recurring, whole("ical:EXDATE", parameters, value));
+    let cases = [
+        (
+            exdate(Vec::new(), "20261013T090000 , 20261014T090000 "),
+            true,
         ),
-        whole(
-            "ical:EXDATE",
-            vec![parameter("TZID", &["Custom"])],
-            "20261013T090000",
+        (
+            exdate(vec![parameter("TZID", &["Custom"])], "20261013T090000"),
+            true,
         ),
-        whole("ical:EXDATE", Vec::new(), "tomorrow"),
+        (exdate(Vec::new(), "20261013T090000\u{1}"), true),
+        (exdate(Vec::new(), "tomorrow"), false),
+        (
+            (
+                &fields(),
+                whole("ical:RRULE", Vec::new(), "FREQ=DAILY;COUNT=5\u{1}"),
+            ),
+            true,
+        ),
     ];
-    for exdate in exdates {
-        let tree = UnimplementedFields::new(vec![exdate.clone()]);
-        let EntryValue::Property { parameters, value } = &exdate.value else {
-            unreachable!()
-        };
-        let property = Property {
-            name: "EXDATE".to_owned(),
-            parameters: parameters.clone(),
-            value: value.clone(),
-        };
+    for ((event, entry), read_as_managed) in cases {
+        let tree = UnimplementedFields::new(vec![entry.clone()]);
 
-        let written = write_resource("a", &[(&recurring, &tree)], now()).unwrap();
+        let written = write_resource("a", &[(event, &tree)], now()).unwrap();
 
-        let read_as_managed = reads_as_excluded_dates(&property);
-        let misplaced = written.left_out == [LeftOut::Misplaced];
-        assert_eq!(misplaced, read_as_managed, "{exdate:?}\n{}", written.text);
-        if !misplaced {
+        if read_as_managed {
+            assert_eq!(written.left_out, [LeftOut::Misplaced], "{entry:?}");
+        } else {
+            assert_eq!(written.left_out, [], "{entry:?}");
             let read = events_of(&written.text);
-            assert_eq!(
-                read[0].unimplemented.entries(),
-                [exdate],
-                "{}",
-                written.text
-            );
+            assert_eq!(read[0].unimplemented.entries(), [entry], "{}", written.text);
         }
     }
-    let spaced = whole(
-        "ical:EXDATE",
-        Vec::new(),
-        "20261013T090000 , 20261014T090000 ",
-    );
-    let tree = UnimplementedFields::new(vec![spaced]);
-    let written = write_resource("a", &[(&recurring, &tree)], now()).unwrap();
-    assert_eq!(written.left_out, [LeftOut::Misplaced], "{}", written.text);
 }
 
 #[test]

@@ -421,6 +421,34 @@ fn holders(read: &ReadFile) -> Vec<Option<String>> {
         .collect()
 }
 
+/// The Property Rule of a calendar-level property doesn't drop a component
+/// of its name.
+#[test]
+fn a_calendar_level_component_named_like_a_dropped_property_is_kept() {
+    let text = format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VERSION\r\nX-A:1\r\nEND:VERSION\r\n\
+         BEGIN:CALSCALE\r\nX-B:2\r\nEND:CALSCALE\r\nBEGIN:VEVENT\r\nUID:a\r\n{STAMP}\
+         DTSTART:20261005T070000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    );
+
+    let read = read(&text);
+
+    let component = |name: &str, x: &str, value: &str| Component {
+        name: name.to_owned(),
+        properties: vec![property(x, Vec::new(), value)],
+        components: Vec::new(),
+    };
+    let level = EntryValue::Component(Component {
+        name: "VCALENDAR".to_owned(),
+        properties: Vec::new(),
+        components: vec![
+            component("CALSCALE", "X-B", "2"),
+            component("VERSION", "X-A", "1"),
+        ],
+    });
+    assert_eq!(entries(&read.events[0], "ical:VCALENDAR"), [&level]);
+}
+
 #[test]
 fn calendar_level_content_sits_on_the_single_or_recurring_event_or_the_earliest_exception() {
     let single = read(&calendar(&[("a", "")]));
