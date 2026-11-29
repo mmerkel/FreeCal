@@ -10,13 +10,13 @@ Spec: "Untrusted content". ADRs 0017, 0021. `CODING_STANDARDS.md`, "Failures".
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] Every discard in the files above is no failure or reported; the ticket comment lists each with how, grouped by file
-- [ ] Each failure that is newly failed or returned has a test that meets it
-- [ ] Each new Log line holding untrusted text is built by a function a test checks
+- [x] Every discard in the files above is no failure or reported; the ticket comment lists each with how, grouped by file
+- [x] Each failure that is newly failed or returned has a test that meets it
+- [x] Each new Log line holding untrusted text is built by a function a test checks
 
 ## Comments
 
@@ -77,3 +77,33 @@ New terms: none.
 Conformance Breaches: none.
 
 2026-11-29: The user approved the first decision of the second session; the second changed to "log and leave the rule out, because fixing can take long (new FreeCal version)", done as above.
+
+Third session. Started from commit 3e860e1.
+
+Decisions, for review:
+
+- **A Recurring Event whose stored time doesn't read is an error wherever its Exceptions are paired against it** (`Loaded::recurring_when`, `event/mod.rs`; `UidVersions::new`, `comparison/mod.rs`), rather than pairing them as if there were no Recurring Event. Loading the Events of a UID fails only when it has Exceptions, so a lone broken Recurring Event can still be deleted. Strongest con: opening, editing or syncing any Event of that UID, its Exceptions too, fails until the row is fixed; that is what an unreadable time already does to the grid.
+- **The rule functions' "none when the recurrence ID isn't one" stays, as no failure** (`start_of_id` in `occurrence_at`, `moved_original`, `is_from`, `rule_from`, `rule_until`, `occurrences_in`, `event/rule.rs`). Every Normal Form they get is computed against a Recurring Event (`in_normal_form` gives a date or a wall time without a zone, which `start_of_id` reads), and since the decision above a Recurring Event's time that doesn't read is an error rather than none; without a Recurring Event they give none anyway. Strongest con: the compiler doesn't hold it; a later caller passing a Normal Form computed without a Recurring Event (`…[Europe/Berlin]`) would be treated silently as "not an Occurrence". A Normal Form type that can't hold a zone would hold it, a larger change than this ticket.
+- **The Unsent Change fallbacks stay until 192 deletes them** (`UnsentChange::of_event_row`, `event/mod.rs`: a `since` that doesn't read shows as the Unix epoch, a Send Failure that doesn't read as none). Unsent Changes go with their table in 192; `SendFailure::from_stored` is `sync/`, ticket 226's. Strongest con: until 192, a Send Failure the Local Store can't read hides from the window that a change didn't send.
+
+Done in this session:
+
+- `event/mod.rs`: `recurring_when` returns `Result<Option<ImportedWhen>>`; `Loaded::sorted` (and through it `of_uid`, `Opened::load`, `Opened::among`), `rid_of`, `take_exception`, `pair_with_server`, `unsent_change`, `occurrences` and the import's pairing return the error. `event/scope.rs`: its two callers and `rid_of`'s two. Tested in `an_exception_of_a_recurring_event_whose_time_doesnt_read_is_an_error` (`core/tests/recurrence_scopes.rs`).
+- `event/when.rs`, `StoredWhen::edit`: a stored time that doesn't read failed nothing and took the new time in the Display Time Zone, losing the Event Time Zones; now `UnreadableEventTime`. Tested in `moving_an_event_whose_stored_time_doesnt_read_fails` (`core/tests/events.rs`).
+- `comparison/mod.rs`, `UidVersions::new`: returns `Result<Option<_>>`, as the first decision. Tested in `a_recurring_event_whose_time_doesnt_read_is_an_error` (`comparison/tests.rs`). Layout plan amended (ticket 177's line).
+
+No failure, as found (no change):
+
+- `event/mod.rs`: `pinned_zone`'s `flatten` (an all-day Event has no zone to mention; the schema keeps its zones null); `pair_with_server`'s `unwrap_or(server)` (not moved, the server's Events as they are).
+- `event/when.rs`: `zones`' `.ok()` (then `ok_or_else(unreadable)`, returned).
+- `event/recurrence_id.rs`: `original_of`'s `.ok()?` (none is returned by `RecurrenceId::read`; the window's becomes `OccurrenceNotFound`, a stored one fails the read).
+- `event/scope.rs`: `changes.calendar_id.unwrap_or` (three sites: no Calendar given, it stays); `slot.unwrap_or_else(fields.when)` (no Occurrence named, the Event's own time); `changing.slot.unwrap_or(&was.when)` (the whole Event changed).
+- `event/rule.rs`: `start_of_id`'s `.ok()`s (attempts in turn, as the second decision); `occurrences_in`'s `filter_map` of Exceptions' IDs (as the second decision); `strip_prefix("RRULE:").unwrap_or` (an optional prefix); `Until::parse`'s `.ok()`s (none returned, `until_wall` fails); the rest as the second session lists them.
+- `comparison/mod.rs`: `entry_group`'s `let … else` (an entry another writer named is the Unimplemented Fields' group).
+- `history/`, `ical/server_texts.rs`, `ical/windows_zones.rs`: no site.
+
+Switched-off tests: none turned off or on.
+
+New terms: none.
+
+Conformance Breaches: none.

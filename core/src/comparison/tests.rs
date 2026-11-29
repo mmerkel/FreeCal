@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use chrono_tz::Tz;
 
 use super::*;
+use crate::CoreError;
 use crate::ical::read::Time;
 use crate::unimplemented::tests::{parameter, property};
 use crate::unimplemented::{Component, Entry, EntryValue};
@@ -89,7 +90,9 @@ fn title_parameter(value: &str) -> Entry {
 }
 
 fn versions(contents: impl IntoIterator<Item = EventVersionContent>) -> UidVersions {
-    UidVersions::new(contents).expect("one version per Occurrence")
+    UidVersions::new(contents)
+        .unwrap()
+        .expect("one version per Occurrence")
 }
 
 /// The comparison of one single Event; `None` is no version on that side.
@@ -649,7 +652,23 @@ fn two_versions_for_one_occurrence_are_refused() {
         exception(TUESDAY, "a"),
         exception(TUESDAY, "b"),
     ];
-    assert!(UidVersions::new(twice).is_none());
+    assert!(UidVersions::new(twice).unwrap().is_none());
+}
+
+/// A Recurring Event whose time doesn't read is an error, not a time
+/// against which its Exceptions are paired as if there were none (ticket
+/// 225).
+#[test]
+fn a_recurring_event_whose_time_doesnt_read_is_an_error() {
+    let mut broken = recurring();
+    broken.fields.when.start = "not a time".to_owned();
+
+    let read = UidVersions::new([broken, exception(TUESDAY, "a")]);
+
+    assert!(
+        matches!(read, Err(CoreError::UnreadableEventTime(_))),
+        "{read:?}"
+    );
 }
 
 #[test]

@@ -748,6 +748,42 @@ fn an_unreadable_stored_time_is_an_error_not_a_crash() {
     ));
 }
 
+/// Moving an Event whose stored time doesn't read fails and changes
+/// nothing, rather than giving it a new time in the Display Time Zone and
+/// losing its Event Time Zones (ticket 225).
+#[test]
+fn moving_an_event_whose_stored_time_doesnt_read_fails() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let created = core
+        .create_event(draft(
+            home.id,
+            "Broken",
+            timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
+        ))
+        .unwrap()
+        .value;
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
+        harness.event_row(&created.combined_event_key)
+    ));
+
+    let moved = core.reschedule_event(
+        &created.combined_event_key,
+        timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
+    );
+
+    assert!(
+        matches!(moved, Err(CoreError::UnreadableEventTime(_))),
+        "{moved:?}"
+    );
+    assert!(matches!(
+        core.event(&created.combined_event_key),
+        Err(CoreError::UnreadableEventTime(_))
+    ));
+}
+
 mod hostile {
     use super::*;
 

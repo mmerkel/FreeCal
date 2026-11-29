@@ -261,11 +261,13 @@ impl Loaded {
     /// import finds them.
     pub fn of_uid(source: &impl Source, calendar_id: CalendarId, uid: &str) -> Result<Self> {
         let events = source.events_with_uid(Uid::In(calendar_id, uid))?;
-        Ok(Self::sorted(calendar_id, uid.to_owned(), events))
+        Self::sorted(calendar_id, uid.to_owned(), events)
     }
 
-    /// `events`, those of a Calendar with one UID, sorted.
-    fn sorted(calendar_id: CalendarId, uid: String, events: Vec<UidEvent>) -> Self {
+    /// `events`, those of a Calendar with one UID, sorted. With Exceptions,
+    /// a Recurring Event whose time doesn't read fails it, since they are
+    /// paired by Occurrence against that time.
+    fn sorted(calendar_id: CalendarId, uid: String, events: Vec<UidEvent>) -> Result<Self> {
         let mut event = None;
         let mut exceptions = Vec::new();
         for UidEvent { id, fields, .. } in events {
@@ -283,7 +285,11 @@ impl Loaded {
             event,
             exceptions: Vec::new(),
         };
-        let recurring = loaded.recurring_when();
+        let recurring = if exceptions.is_empty() {
+            None
+        } else {
+            loaded.recurring_when()?
+        };
         loaded.exceptions = exceptions
             .into_iter()
             .map(|(id, obtained, fields)| Exception {
@@ -293,13 +299,14 @@ impl Loaded {
                 fields,
             })
             .collect();
-        loaded
+        Ok(loaded)
     }
 
     /// The Normal Form of the recurrence ID `text`, as the window gives an
     /// Occurrence's, against the Recurring Event; none when it isn't one.
-    fn rid_of(&self, text: &str) -> Option<NormalForm> {
-        RecurrenceId::read(text).map(|read| read.normal_form(self.recurring_when().as_ref()))
+    fn rid_of(&self, text: &str) -> Result<Option<NormalForm>> {
+        let recurring = self.recurring_when()?;
+        Ok(RecurrenceId::read(text).map(|read| read.normal_form(recurring.as_ref())))
     }
 
     /// Whether the Calendar has an Event with the UID, an Exception without
@@ -363,7 +370,7 @@ impl Loaded {
         journal_transaction: &mut JournalTransaction,
         incoming: &ImportedEvent,
     ) -> Result<()> {
-        let pairing = self.pair([incoming], self.recurring_when().as_ref());
+        let pairing = self.pair([incoming], self.recurring_when()?.as_ref());
         self.write_paired(journal_transaction, &pairing.paired, Kept::Stored)
     }
 
@@ -442,11 +449,12 @@ impl Loaded {
         Ok(())
     }
 
-    /// The Recurring Event's time, none when the Event doesn't repeat, is
-    /// gone, or its time can't be read.
-    pub fn recurring_when(&self) -> Option<ImportedWhen> {
-        let (_, fields) = self.recurring()?;
-        fields.when.to_imported().ok()
+    /// The Recurring Event's time, none when the Event doesn't repeat or is
+    /// gone; an error when its time doesn't read.
+    pub fn recurring_when(&self) -> Result<Option<ImportedWhen>> {
+        self.recurring()
+            .map(|(_, fields)| fields.when.to_imported())
+            .transpose()
     }
 
     /// Writes `fields` as an Exception of `into`, these Events or those they
@@ -550,7 +558,7 @@ impl Loaded {
             .iter()
             .find(|event| event.recurrence_id.is_none() && event.rule.is_some())
             .map(|event| event.when);
-        let recurring = self.recurring_when().or(held);
+        let recurring = self.recurring_when()?.or(held);
         let moved: Option<Vec<ImportedEvent>> = match (&held, self.recurring()) {
             (Some(from), Some((_, to))) if Some(*from) != recurring => Some(
                 server
@@ -650,14 +658,14 @@ impl Opened {
     /// An Event deleted and created again under the key is the new one.
     pub fn load(source: &impl Source, key: &CombinedEventKey) -> Result<Self> {
         let events = source.events_with_uid(Uid::In(key.calendar_id, &key.uid))?;
-        let loaded = Loaded::sorted(key.calendar_id, key.uid.clone(), events);
+        let loaded = Loaded::sorted(key.calendar_id, key.uid.clone(), events)?;
         let exception = match &key.recurrence_id {
             None => {
                 loaded.event.as_ref().ok_or(CoreError::EventNotFound)?;
                 None
             }
             Some(named) => {
-                let rid = named.normal_form(loaded.recurring_when().as_ref());
+                let rid = named.normal_form(loaded.recurring_when()?.as_ref());
                 let found = loaded
                     .exceptions
                     .iter()
@@ -680,7 +688,7 @@ impl Opened {
             .find(|event| event.id == id)
             .ok_or(CoreError::EventNotFound)?;
         let (calendar_id, uid) = (opened.calendar_id, opened.uid.clone());
-        let loaded = Loaded::sorted(calendar_id, uid, events);
+        let loaded = Loaded::sorted(calendar_id, uid, events)?;
         let exception = loaded
             .exceptions
             .iter()
@@ -772,7 +780,7 @@ impl Opened {
         Ok(UnsentChange::of_event_row(
             &kept,
             self.exception(),
-            self.loaded.recurring_when().as_ref(),
+            self.loaded.recurring_when()?.as_ref(),
         ))
     }
 
@@ -802,7 +810,7 @@ pub(crate) fn cancel_occurrence(
     let id = opened.id();
     let cancelled = opened
         .loaded
-        .rid_of(recurrence_id)
+        .rid_of(recurrence_id)?
         .ok_or(CoreError::OccurrenceNotFound)?;
     match opened.loaded.recurring() {
         Some(_) => opened.loaded.cancel(journal_transaction, &cancelled),
@@ -878,7 +886,7 @@ pub(crate) fn occurrences(
                 .iter()
                 .find(|exception| exception.id == event.id);
             if let Some(own) = own {
-                let recurring = with_uid.recurring_when();
+                let recurring = with_uid.recurring_when()?;
                 unsent_since = UnsentChange::of_event_row(kept, Some(own), recurring.as_ref());
                 let first = with_uid.exception_at(&own.rid);
                 if first.is_some_and(|first| first.id != own.id) {
@@ -970,7 +978,10 @@ pub(crate) fn propagate_to_event_rows(
         .iter()
         .find(|event| event.recurrence_id.is_none() && event.rule.is_some())
         .map(|event| event.when);
-    let recurring = held.or_else(|| loaded.recurring_when());
+    let recurring = match held {
+        Some(held) => Some(held),
+        None => loaded.recurring_when()?,
+    };
     let pairing = loaded.pair(events, recurring.as_ref());
     loaded.write_paired(journal_transaction, &pairing.paired, Kept::Incoming)?;
     let exceptions_left = pairing.exceptions_left.iter().map(|stored| stored.id);

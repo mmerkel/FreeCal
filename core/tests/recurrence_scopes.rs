@@ -1652,6 +1652,37 @@ fn an_exception_with_an_unreadable_recurrence_id_is_an_error_not_a_crash() {
     ));
 }
 
+/// An Exception whose Recurring Event's stored time doesn't read is an error
+/// on opening it, not paired as if there were no Recurring Event (ticket
+/// 225).
+#[test]
+fn an_exception_of_a_recurring_event_whose_time_doesnt_read_is_an_error() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+    let second = on(&core, "2026-10-12");
+    let moved = core
+        .reschedule_occurrence(
+            &id,
+            rid(&second),
+            Scope::This,
+            false,
+            timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
+        )
+        .unwrap()
+        .value;
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET start_at = 'not a time' WHERE {}",
+        harness.event_row(&id)
+    ));
+
+    assert!(matches!(
+        core.event(&moved.combined_event_key),
+        Err(CoreError::UnreadableEventTime(_))
+    ));
+}
+
 /// A recurrence ID that doesn't read in a Journal Event Modification is an
 /// error on undoing it, as in an Event Row (ticket 215).
 #[test]

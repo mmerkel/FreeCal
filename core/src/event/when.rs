@@ -131,16 +131,17 @@ impl StoredWhen {
 
     /// This time edited to `when`, given in the Display Time Zone. A timed
     /// Event keeps its Event Time Zones, and a start or end left as shown
-    /// keeps its stored wall time exactly.
+    /// keeps its stored wall time exactly. A stored time that doesn't read
+    /// fails it, since its Event Time Zones would be lost.
     pub fn edit(&self, when: When, display: Tz) -> Result<Self> {
         when.check()?;
-        let shown = self.to_when(display).ok();
+        let shown = self.to_when(display)?;
         let (
             When::Timed { start, end },
-            Some(When::Timed {
+            When::Timed {
                 start: was_start,
                 end: was_end,
-            }),
+            },
         ) = (when, shown)
         else {
             return Self::new(when, display);

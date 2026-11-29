@@ -60,7 +60,7 @@ pub(crate) fn exception_counts(
     let opened = Opened::load(source, key)?;
     let loaded = &opened.loaded;
     let rid = loaded
-        .rid_of(recurrence_id)
+        .rid_of(recurrence_id)?
         .ok_or(CoreError::OccurrenceNotFound)?;
     let changing = match opened.exception() {
         // As for a change, an Exception gives only its own Occurrence.
@@ -132,7 +132,7 @@ pub(crate) fn edit_occurrence(
     let opened = Opened::load(journal_transaction, key)?;
     let rid = opened
         .loaded
-        .rid_of(recurrence_id)
+        .rid_of(recurrence_id)?
         .ok_or(CoreError::OccurrenceNotFound)?;
     edit_opened(
         journal_transaction,
@@ -475,7 +475,7 @@ impl Loaded {
             // Its recurrence ID stays as obtained while it names the same
             // Occurrence of `new`; one whose Occurrence moved is written in
             // the Normal Form (ADR 0012).
-            let recurring = new.recurring_when();
+            let recurring = new.recurring_when()?;
             let as_obtained = fields
                 .recurrence_id
                 .clone()
@@ -629,7 +629,7 @@ fn now_at(
         let event = journal_transaction
             .database_transaction()
             .find_event(kept)?;
-        let recurring = new.recurring_when();
+        let recurring = new.recurring_when()?;
         let recurrence_id =
             super::normal_form(&event.fields, recurring.as_ref()).map(NormalForm::into_string);
         return Ok(edited(kept, event, recurrence_id));
