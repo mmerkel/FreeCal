@@ -752,7 +752,8 @@ mod tests {
         fn new() -> Self {
             let directory = tempfile::TempDir::new().unwrap();
             let store = Store::open(&directory.path().join("freecal.sqlite3")).unwrap();
-            let calendar_id = store.list_calendars().unwrap()[0].id;
+            // A Server Object is a server Calendar's.
+            let calendar_id = store.writable_server_calendar();
             let (id, event) = record(
                 &store,
                 TransactionOrigin::IncomingSync,

@@ -5,6 +5,7 @@
 use chrono::{DateTime, FixedOffset};
 use rusqlite::params;
 
+use super::SidebarWidth;
 use crate::guests;
 use crate::store::DatabaseTransaction;
 use crate::sync_status::SyncOutcome;
@@ -222,7 +223,7 @@ impl DatabaseTransaction<'_> {
     pub fn set_sidebar(&self, sidebar: SidebarState) -> Result<()> {
         if sidebar
             .width
-            .is_some_and(|width| !(width.is_finite() && width > 0.0))
+            .is_some_and(|width| SidebarWidth::new(width).is_none())
         {
             return Err(CoreError::InvalidSidebarWidth);
         }

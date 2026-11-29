@@ -241,3 +241,32 @@ impl DatabaseTransaction<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::StoredRow;
+    use super::super::super::malfunction_line;
+    use super::super::super::tests::{damaged, stop_of};
+
+    /// The ETag reader stops FreeCal on an ETag that doesn't read.
+    #[test]
+    fn a_stored_etag_that_doesnt_read_stops_freecal() {
+        let d = damaged("UPDATE caldav_server_object SET etag = X'00'");
+        let id = d
+            .store
+            .connection()
+            .query_row("SELECT id FROM caldav_server_object", [], |row| row.get(0))
+            .unwrap();
+        let database_transaction = d.store.begin().unwrap();
+        let stop = stop_of(|| {
+            drop(database_transaction.etag_at("caldav_server_object", d.calendar, "/cal/u.ics"))
+        });
+        assert_eq!(
+            stop,
+            malfunction_line(
+                StoredRow::in_calendar("caldav_server_object", id, d.calendar.0),
+                "etag"
+            )
+        );
+    }
+}

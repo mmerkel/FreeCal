@@ -310,13 +310,10 @@ impl Client {
             Some((listing, removed)) => (listing, Some(removed)),
             None => (self.listing(&calendar, display)?, None),
         };
-        // An href the server gave once that FreeCal won't follow now, as
-        // [`Client::put`] won't either.
-        let path = |href: &str| {
-            follow_href(&listing.calendar, href)
-                .map(|url| url.path().to_owned())
-                .ok_or(CoreError::NotCalDavServer)
-        };
+        // An href the server gave once that isn't a member's now, as
+        // [`Client::put`] won't write to it either.
+        let path =
+            |href: &str| member_url(&listing.calendar, href).map(|url| url.path().to_owned());
         // What FreeCal holds, by the path `member` gives each object.
         let held: HashMap<String, (&String, &Option<String>)> = known_server_resources
             .iter()
@@ -458,7 +455,7 @@ impl Client {
         if !calendar.path().ends_with('/') {
             calendar.set_path(&format!("{}/", calendar.path()));
         }
-        follow_href(&calendar, href).ok_or(CoreError::NotCalDavServer)
+        member_url(&calendar, href)
     }
 
     /// Sends a conditional write, `request` with `body`, following no
@@ -683,13 +680,14 @@ fn calendar_zone(answer: &Element, display: Tz) -> Result<Tz> {
 /// The object a `response` of a `calendar-multiget` of the Calendar at
 /// `calendar` holds, its href as the server gave it; none if it is gone
 /// since it was listed (status 404), which the next Incoming Sync finds.
-/// Any other response without the object's data, or without an href
-/// FreeCal follows, is the server answering not as a CalDAV server.
+/// Any other response without the object's data, or without an href of
+/// the Calendar's server FreeCal follows ([`member_url`]), is the server
+/// answering not as a CalDAV server.
 fn fetched(calendar: &Url, response: &Element) -> Result<Option<ServerObject>> {
     let href = response
         .child(DAV, "href")
         .ok_or(CoreError::NotCalDavServer)?;
-    follow_href(calendar, &href.text).ok_or(CoreError::NotCalDavServer)?;
+    member_url(calendar, &href.text)?;
     match response.found(CALENDAR_DATA) {
         Some(data) => Ok(Some(ServerObject {
             href: href.text.clone(),
@@ -879,18 +877,26 @@ fn may_change_events(privileges: &Element) -> bool {
 /// The path of the member of the Calendar at `calendar` that a `response`
 /// of a `PROPFIND` of it describes, if it is one that may hold an Event: not
 /// the Calendar itself or another collection. A response without an href,
-/// or with one FreeCal won't follow or that is on another server, is the
-/// server answering not as a CalDAV server: an object it can't fetch is
-/// one it would lose.
+/// or with one that isn't a [`member_url`], is the server answering not as
+/// a CalDAV server: an object it can't fetch is one it would lose.
 fn member(calendar: &Url, response: &Element) -> Result<Option<String>> {
-    let url = answered_href(calendar, response)?;
-    if url.origin() != calendar.origin() {
-        return Err(CoreError::NotCalDavServer);
-    }
+    let href = response
+        .child(DAV, "href")
+        .ok_or(CoreError::NotCalDavServer)?;
+    let url = member_url(calendar, &href.text)?;
     let collection = response
         .found(RESOURCETYPE)
         .is_some_and(|kind| kind.child(DAV, "collection").is_some());
     Ok((url != *calendar && !collection).then(|| url.path().to_owned()))
+}
+
+/// The URL of a member of the Calendar at `calendar` that a server's
+/// `href` names: one FreeCal won't follow or on another server is the
+/// server answering not as a CalDAV server.
+fn member_url(calendar: &Url, href: &str) -> Result<Url> {
+    follow_href(calendar, href)
+        .filter(|url| url.origin() == calendar.origin())
+        .ok_or(CoreError::NotCalDavServer)
 }
 
 /// The URL a `response` from `base` names by its href, which every
@@ -1568,6 +1574,9 @@ mod tests {
              <status>HTTP/1.1 200 OK</status></propstat>",
             "<href>/alice/work/a.ics</href><propstat><prop><getetag>\"1\"</getetag></prop>\
              <status>HTTP/1.1 200 OK</status></propstat>",
+            "<href>https://elsewhere.example/alice/work/a.ics</href><propstat><prop>\
+             <C:calendar-data>BEGIN:VCALENDAR</C:calendar-data></prop>\
+             <status>HTTP/1.1 200 OK</status></propstat>",
         ] {
             assert!(
                 matches!(
@@ -1575,6 +1584,36 @@ mod tests {
                     Err(CoreError::NotCalDavServer)
                 ),
                 "{unreadable}"
+            );
+        }
+    }
+
+    /// A stored href is read by the rule of the answer it came from: one
+    /// FreeCal won't follow or on another server isn't written to, where it
+    /// was sent the write, with the password.
+    #[test]
+    fn a_stored_href_of_another_server_is_written_to_by_no_request() {
+        let client = Client::new(&crate::CalDavLogin {
+            url: "https://dav.example.org/".to_owned(),
+            username: "alice".to_owned(),
+            password: "secret".to_owned(),
+        })
+        .unwrap();
+        assert_eq!(
+            client.object_url("/alice/work", "a.ics").unwrap().as_str(),
+            "https://dav.example.org/alice/work/a.ics"
+        );
+        for href in [
+            "https://elsewhere.example/alice/work/a.ics",
+            "http://dav.example.org/alice/work/a.ics",
+            "ftp://dav.example.org/alice/work/a.ics",
+        ] {
+            assert!(
+                matches!(
+                    client.object_url("/alice/work/", href),
+                    Err(CoreError::NotCalDavServer)
+                ),
+                "{href}"
             );
         }
     }

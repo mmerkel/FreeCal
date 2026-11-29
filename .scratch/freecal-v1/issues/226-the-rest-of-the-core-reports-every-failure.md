@@ -96,3 +96,20 @@ Switched-off tests: none turned off or on.
 New terms: none.
 
 Conformance Breaches: none.
+
+2026-11-29: Review of bc65282..d3eb39a.
+
+- Fixed: newly failed values had no test (box 2). Added `every_reader_of_a_loose_table_stops_on_a_value_that_doesnt_read` (`store/sql/mod.rs`: `calendar_urls`, `server_calendars`, `server_calendar_states`, `known_server_resources`, `uid_at`, `has_guests`' attendees, `journal_transactions`, `journal_event_modifications`), `a_stored_etag_that_doesnt_read_stops_freecal` (`store/sql/mirror/caldav.rs`), `a_sync_record_with_half_its_last_sync_names_the_missing_half` and `a_stored_href_freecal_wont_follow_is_a_sync_error` (`tests/caldav_sync.rs`, for `changes`' stored and `fetch_too` hrefs, one closure). `event_uids` needs none: an Event's UID is in a `STRICT` table and always reads.
+- Fixed: a Sync Record with half its last sync always named the outcome's column (`sync_record`); it now names the half that is missing.
+- Fixed: a CalDAV Account's NULL Own Addresses were read as the Local Account's none, so every attendee counted as a guest (`has_guests`, `store/sql/mod.rs`); a Server Object is a CalDAV Account's, so they now stop FreeCal. Test `a_caldav_account_without_own_addresses_stops_freecal`. The journal tests' `Pulled` fixture (`journal/mod.rs`) mirrored into the Local Account's Calendar, which FreeCal never does; it now uses a server Calendar.
+- Fixed: the same for a CalDAV Account's NULL `url` or `username`, which `list_accounts` read as an Account without a server, so `Core::remote` (`lib.rs`) returned none and its sync did nothing unseen, as the second session found for the keyring key. `list_accounts` now reads the server by the Provider. `account_keyring_key` returns `AccountNotFound` for no Account, where none meant both that and the Local Account. Test `a_caldav_account_without_its_server_stops_freecal`.
+- Fixed: a fetched object on another server was kept (`fetched`, `caldav.rs`), where a listed member there fails (`member`), against decision 1 of the second session. One rule, `member_url` (new term below), now makes the address of every member: `member`, `fetched`, `changes`' stored hrefs and `Client::object_url`, so `put` and `delete` no longer send a write, with the password, to a stored href on another server. Tests: the other-server case in `a_fetched_object_is_read_or_gone_or_an_answer_not_from_a_caldav_server`, `a_stored_href_of_another_server_is_written_to_by_no_request`. Strongest con: a server that answers a multiget with its objects' hrefs on another host (none known) can't be synced.
+- Fixed: the positive-width rule was written twice (`set_sidebar`, `unguarded.rs`, and the reader); both now ask `SidebarWidth::new` (`store/sql/mod.rs`).
+- Fixed: a stale two-line doc comment on `account_keyring_key`; `uid_event` built its Stored Row twice.
+- Fixed: Conformance Breach 3 was narrowed by this ticket but recorded as "none"; `conformance.md` now says every stored value goes through `stored`.
+- Declined: the `expect` that a mirrored Server Object's attendees read (`write_object`, `store/sql/mirror/caldav.rs`) holds by its callers, not a type. Breaking it is a bug, which ADR 0021 has panic. Strongest con: a future caller mirroring unread data panics FreeCal on server text, which a type would have refused at compile time.
+- Follow-up: 233, a Known Server Resource is held by its path. `changes`' map of held resources by path (`held`, `caldav.rs`) keeps one of two hrefs of an object without a word, since the Mirror keeps the server's form and `put` the path.
+
+New terms: **Member URL** (`member_url`, `caldav.rs`), the address of an object of a Calendar as FreeCal follows it: one of the Calendar's server, by a scheme and without a login FreeCal follows (new term).
+
+Conformance Breaches: breach 3 narrowed (every stored value reads through one reader that stops FreeCal).

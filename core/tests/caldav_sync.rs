@@ -898,6 +898,35 @@ fn the_local_account_has_nothing_to_sync() {
     );
 }
 
+/// ADR 0021: a Known Server Resource's href that FreeCal won't follow now,
+/// as `put` won't either, is an answer not from a CalDAV server, which the
+/// Calendar shows as a Sync Error, where it was a failure no one saw.
+#[test]
+fn a_stored_href_freecal_wont_follow_is_a_sync_error() {
+    let synced = OnServer::with(&[("standup", standup("Standup"))]);
+    synced.harness.arrange_local_store(&format!(
+        "UPDATE caldav_server_object SET href = 'ftp://elsewhere/standup.ics' \
+         WHERE calendar_id = {}",
+        synced.work.0
+    ));
+
+    let failed = synced.core.sync_account(synced.account, StartedBy::FreeCal);
+
+    assert_eq!(failed.unwrap_err().code(), ErrorCode::NotCalDavServer);
+    let statuses = synced.core.sync_statuses().unwrap();
+    let work = statuses
+        .calendars
+        .iter()
+        .find(|calendar| calendar.calendar_id == synced.work)
+        .unwrap();
+    assert_eq!(
+        work.report.status,
+        SyncStatus::SyncError {
+            error: ErrorCode::NotCalDavServer
+        }
+    );
+}
+
 #[test]
 fn an_event_whose_object_moved_to_another_address_stays_the_same_event() {
     let synced = OnServer::with(&[("standup", standup("Standup"))]);

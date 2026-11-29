@@ -158,7 +158,9 @@ fn sync_record(row: &Row, at: StoredRow) -> SyncRecord {
     let last = match (stored_instant(row, 1, at), stored(row, 2, at)) {
         (Some(last_at), Some(outcome)) => Some((last_at.fixed_offset(), outcome)),
         (None, None) => None,
-        _ => malfunction(at, column_name(row, 2)),
+        // The half stored without the other is named.
+        (Some(_), None) => malfunction(at, column_name(row, 2)),
+        (None, Some(_)) => malfunction(at, column_name(row, 1)),
     };
     SyncRecord {
         last,
@@ -188,23 +190,21 @@ impl FromSql for Addresses {
 
 /// Whether the UID's Events in the Calendar `calendar_id` have guests, from
 /// [`GUESTS_COLUMNS`] at `first` in `row`: none for a UID without a Server
-/// Object, whose row ID is NULL as the join found none. An Account without
-/// Own Addresses, as the Local Account, has none.
+/// Object, whose row ID is NULL as the join found none. A Server Object is
+/// a CalDAV Account's, which always has Own Addresses: one stored without
+/// doesn't read.
 fn has_guests(row: &Row, first: usize, calendar_id: i64) -> rusqlite::Result<bool> {
     let Some(object) = row.get(first)? else {
         return Ok(false);
     };
     let at = StoredRow::in_calendar("caldav_server_object", object, calendar_id);
     let Addresses(attendees) = stored(row, first + 1, at);
-    let own: Option<Addresses> = stored(
+    let Addresses(own) = stored(
         row,
         first + 3,
         StoredRow::of("account", row.get(first + 2)?),
     );
-    Ok(guests::has_guests(
-        &attendees,
-        &own.map(|Addresses(own)| own).unwrap_or_default(),
-    ))
+    Ok(guests::has_guests(&attendees, &own))
 }
 
 /// A Stored Row, named when one of its values doesn't read: its table, its
@@ -348,7 +348,7 @@ fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
         id: EventId(id),
         calendar_id: CalendarId(calendar_id),
         uid: stored(row, 2, at),
-        fields: event_fields(row, 3, StoredRow::event(id, calendar_id)),
+        fields: event_fields(row, 3, at),
     })
 }
 
@@ -361,28 +361,31 @@ impl Store {
             .query_map([], |row| {
                 let id = row.get(0)?;
                 let at = StoredRow::of("account", id);
-                let url: Option<String> = stored(row, 2, at);
-                let username: Option<String> = stored(row, 3, at);
+                let provider = stored(row, 1, at);
+                // A server Account always has its server; one stored
+                // without doesn't read.
+                let server = match provider {
+                    Provider::Local => None,
+                    Provider::CalDav => Some(ServerLogin {
+                        url: stored(row, 2, at),
+                        username: stored(row, 3, at),
+                    }),
+                };
                 Ok(Account {
                     id: AccountId(id),
-                    provider: stored(row, 1, at),
-                    server: url
-                        .zip(username)
-                        .map(|(url, username)| ServerLogin { url, username }),
+                    provider,
+                    server,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(accounts)
     }
 
-    /// Where the keyring keeps the Account's secret; none for the Local
-    /// Account.
     /// The key of the server Account `id`'s password in the keyring; none
-    /// for the Local Account or no Account. A server Account always has
-    /// one, so one stored without stops FreeCal.
+    /// for the Local Account. A server Account always has one, so one
+    /// stored without stops FreeCal.
     pub fn account_keyring_key(&self, id: AccountId) -> Result<Option<String>> {
-        Ok(self
-            .conn
+        self.conn
             .query_row(
                 "SELECT provider, keyring_key FROM account WHERE id = ?1",
                 [id.0],
@@ -395,7 +398,7 @@ impl Store {
                 },
             )
             .optional()?
-            .flatten())
+            .ok_or(CoreError::AccountNotFound(id))
     }
 
     pub fn find_account(&self, id: AccountId) -> Result<Option<Account>> {
@@ -1073,18 +1076,19 @@ fn sidebar_state(Switch(shown): Switch, width: Option<SidebarWidth>) -> SidebarS
     }
 }
 
-/// A stored sidebar width, untrusted: anything but a positive number
-/// doesn't read ([`stored`]); `set_sidebar` stores no other.
-struct SidebarWidth(f64);
+/// A sidebar width, a positive number: stored, untrusted, anything else
+/// doesn't read ([`stored`]), and `set_sidebar` stores no other.
+pub(super) struct SidebarWidth(f64);
+
+impl SidebarWidth {
+    pub(super) fn new(width: f64) -> Option<Self> {
+        (width.is_finite() && width > 0.0).then_some(SidebarWidth(width))
+    }
+}
 
 impl FromSql for SidebarWidth {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let width = f64::column_result(value)?;
-        if width.is_finite() && width > 0.0 {
-            Ok(SidebarWidth(width))
-        } else {
-            Err(FromSqlError::InvalidType)
-        }
+        SidebarWidth::new(f64::column_result(value)?).ok_or(FromSqlError::InvalidType)
     }
 }
 
@@ -1119,7 +1123,11 @@ mod tests {
     use rusqlite::Connection;
 
     use super::{StoredRow, malfunction_line, shown_events_sql};
+    use crate::journal::JournalTransactionId;
+    use crate::store::Store;
     use crate::store::schema::migrate;
+    use crate::sync_status::SyncOutcome;
+    use crate::{AccountId, CalendarId};
 
     /// The panic's message names the row and the field, and nothing of the
     /// value that didn't read.
@@ -1168,5 +1176,158 @@ mod tests {
                 .any(|step| step.contains("event_version USING INDEX event_version_current_start")),
             "{plan:#?}"
         );
+    }
+    /// A Local Store with a server Calendar, its Account, a Server Object of
+    /// the UID "u" and a Journal Transaction of one Journal Event
+    /// Modification, then damaged by `damage`.
+    pub(super) struct Damaged {
+        _directory: tempfile::TempDir,
+        pub store: Store,
+        pub calendar: CalendarId,
+        pub account: i64,
+    }
+
+    pub(super) fn damaged(damage: &str) -> Damaged {
+        let directory = tempfile::TempDir::new().unwrap();
+        let store = Store::open(&directory.path().join("freecal.sqlite3")).unwrap();
+        let calendar = store.writable_server_calendar();
+        let conn = store.connection();
+        conn.execute(
+            "INSERT INTO caldav_server_object (calendar_id, href, etag, data, uid) \
+             VALUES (?1, '/cal/u.ics', '\"1\"', '', 'u')",
+            [calendar.0],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO journal_transaction (id, origin, made_at) VALUES (1, 'edited', 0); \
+             INSERT INTO journal_event_modification (id, journal_transaction_id, event_id, uid) \
+               VALUES (1, 1, 1, 'u');",
+        )
+        .unwrap();
+        conn.execute_batch(damage).unwrap();
+        let account = conn
+            .query_row(
+                "SELECT account_id FROM calendar WHERE id = ?1",
+                [calendar.0],
+                |row| row.get(0),
+            )
+            .unwrap();
+        Damaged {
+            _directory: directory,
+            store,
+            calendar,
+            account,
+        }
+    }
+
+    /// The message of the panic `read` stops FreeCal with.
+    pub(super) fn stop_of(read: impl FnOnce()) -> String {
+        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_err();
+        payload
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_else(|| (*payload.downcast_ref::<&str>().unwrap()).to_owned())
+    }
+
+    /// Each reader of a loose table stops FreeCal on a value that doesn't
+    /// read, naming it, where it skipped the row or took a default. (An
+    /// Event's UID is in a `STRICT` table and always reads.)
+    #[test]
+    fn every_reader_of_a_loose_table_stops_on_a_value_that_doesnt_read() {
+        let at = |damaged: &Damaged| StoredRow::calendar(damaged.calendar.0);
+        let object = |damaged: &Damaged| {
+            let id = damaged
+                .store
+                .connection()
+                .query_row("SELECT id FROM caldav_server_object", [], |row| row.get(0))
+                .unwrap();
+            StoredRow::in_calendar("caldav_server_object", id, damaged.calendar.0)
+        };
+        let modification = StoredRow::of("journal_event_modification", 1);
+
+        let d =
+            damaged("UPDATE calendar SET url = X'00' WHERE id = (SELECT MAX(id) FROM calendar)");
+        let stop = stop_of(|| drop(d.store.calendar_urls(AccountId(d.account))));
+        assert_eq!(stop, malfunction_line(at(&d), "url"));
+
+        let d = damaged("UPDATE calendar SET synced = 'yes'");
+        let stop = stop_of(|| drop(d.store.server_calendars(AccountId(d.account))));
+        assert_eq!(stop, malfunction_line(at(&d), "synced"));
+        let stop = stop_of(|| drop(d.store.server_calendar_states()));
+        assert_eq!(stop, malfunction_line(at(&d), "synced"));
+
+        let d = damaged("UPDATE caldav_server_object SET etag = X'00'");
+        let stop = stop_of(|| drop(d.store.known_server_resources(d.calendar)));
+        assert_eq!(stop, malfunction_line(object(&d), "etag"));
+
+        let d = damaged("UPDATE caldav_server_object SET uid = X'00'");
+        let stop = stop_of(|| drop(d.store.uid_at(d.calendar, "/cal/u.ics")));
+        assert_eq!(stop, malfunction_line(object(&d), "uid"));
+
+        let d = damaged("UPDATE caldav_server_object SET attendees = 'not a list'");
+        let stop = stop_of(|| drop(d.store.has_guests(d.calendar, "u")));
+        assert_eq!(stop, malfunction_line(object(&d), "attendees"));
+
+        let d = damaged("UPDATE journal_event_modification SET undone = 'maybe'");
+        let stop = stop_of(|| drop(d.store.journal_transactions()));
+        assert_eq!(stop, malfunction_line(modification, "undone"));
+        let stop = stop_of(|| drop(d.store.journal_event_modifications(JournalTransactionId(1))));
+        assert_eq!(stop, malfunction_line(modification, "undone"));
+    }
+
+    /// The Server Object of a UID is a CalDAV Account's, which always has
+    /// Own Addresses: one stored without stops FreeCal, where it was read
+    /// as the Local Account's none, so every attendee counted as a guest.
+    #[test]
+    fn a_caldav_account_without_own_addresses_stops_freecal() {
+        let d = damaged("UPDATE account SET own_addresses = NULL WHERE provider != 'local'");
+        let stop = stop_of(|| drop(d.store.has_guests(d.calendar, "u")));
+        assert_eq!(
+            stop,
+            malfunction_line(StoredRow::of("account", d.account), "own_addresses")
+        );
+    }
+
+    /// A CalDAV Account always has its server's address, login and keyring
+    /// key: one stored without stops FreeCal, where it was read as the
+    /// Local Account's none, so its sync did nothing unseen.
+    #[test]
+    fn a_caldav_account_without_its_server_stops_freecal() {
+        for field in ["url", "username"] {
+            let d = damaged(&format!(
+                "UPDATE account SET {field} = NULL WHERE provider != 'local'"
+            ));
+            let stop = stop_of(|| drop(d.store.list_accounts()));
+            assert_eq!(
+                stop,
+                malfunction_line(StoredRow::of("account", d.account), field)
+            );
+        }
+        let d = damaged("");
+        assert!(matches!(
+            d.store.account_keyring_key(AccountId(d.account + 1)),
+            Err(crate::CoreError::AccountNotFound(_))
+        ));
+    }
+
+    /// A Sync Record keeps its last sync's time and outcome both or
+    /// neither: the one stored without the other is named.
+    #[test]
+    fn a_sync_record_with_half_its_last_sync_names_the_missing_half() {
+        let at = |d: &Damaged| StoredRow::calendar(d.calendar.0);
+        let d = damaged("UPDATE calendar SET last_sync_at = 0, last_sync_outcome = NULL");
+        let stop = stop_of(|| drop(d.store.server_calendar_states()));
+        assert_eq!(stop, malfunction_line(at(&d), "last_sync_outcome"));
+
+        let d = damaged("UPDATE calendar SET last_sync_at = NULL");
+        d.store
+            .connection()
+            .execute(
+                "UPDATE calendar SET last_sync_outcome = ?1",
+                [SyncOutcome::Synced.stored()],
+            )
+            .unwrap();
+        let stop = stop_of(|| drop(d.store.server_calendar_states()));
+        assert_eq!(stop, malfunction_line(at(&d), "last_sync_at"));
     }
 }

@@ -70,6 +70,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 229, a Local Store Malfunction stops FreeCal: from the grilling after the review of 225 (with the user, 2026-11-29), amending ADR 0021. Blocked by none; runs next, before 226. Ready for an agent.
 - 230, rescue from a Local Store Malfunction: from the same grilling. Blocked by 229 and 11. Needs triage: grilled before it is built.
 - 231 and 232, an Event's stored times, then its rule, parsed once, when read: from the discussion of 229's decision 1 (with the user, 2026-11-29). 231 blocked by none, 232 by 231; both run after 226 and before 179, so the tickets from 179 on build on parsed values and 216's Store Check reads every Event Version through the reader. Ready for an agent.
+- 233, a Known Server Resource is held by its path: from the review of 226. Blocked by none. Needs triage.
 
 ## Ticket plan
 
