@@ -442,7 +442,9 @@ fn several_accounts_side_by_side_each_keep_their_own_password_and_calendars() {
     assert_eq!(core.list_accounts().unwrap().len(), 3);
     let mut secrets = harness.keyring.secrets();
     secrets.sort();
-    assert_eq!(secrets, vec![alice.password.clone(), bob.password.clone()]);
+    let mut passwords = vec![alice.password.clone(), bob.password.clone()];
+    passwords.sort();
+    assert_eq!(secrets, passwords);
     assert_eq!(available_urls(&core, alices), vec![alices_work.clone()]);
     assert_eq!(available_urls(&core, bobs), vec![bobs_work.clone()]);
     core.add_calendars(alices, &[alices_work]).unwrap();
