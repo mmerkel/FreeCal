@@ -533,61 +533,99 @@ mod read_in_the_pinned_zone {
         assert_eq!(starts(&core, "standup"), ["2026-10-06 09:00:00"]);
     }
 
-    /// A Recurring Event and its Exception pinned to different zones, which
-    /// a new Exception pinned to the reading zone could leave before.
-    fn pinned_apart(harness: &Harness, core: &Core) -> Calendar {
-        let rule = "FREQ=DAILY;COUNT=3";
-        let body = format!(
-            "{}BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved\nRECURRENCE-ID:20261006T090000\n\
-             DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n",
-            daily("Daily", rule, "")
-        );
-        let home = pinned_in_new_york(harness, core, &body);
-        harness.arrange_local_store(
-            "UPDATE event_version SET start_zone = 'Asia/Tokyo', end_zone = 'Asia/Tokyo' \
-             WHERE recurrence_id IS NOT NULL",
-        );
-        home
-    }
-
-    fn renamed_version() -> String {
+    /// An Exception of `daily` for 6 October, titled `title`, from 11:00 to
+    /// 11:30, starting in `start`, a whole line.
+    fn exception(title: &str, recurrence_id: &str, start: &str) -> String {
         format!(
-            "{}BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved again\nRECURRENCE-ID:20261006T090000\n\
-             DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n",
-            daily("Daily", "FREQ=DAILY;COUNT=3", "")
+            "BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\n{recurrence_id}\n{start}\n\
+             DTEND:20261006T113000\nEND:VEVENT\n"
         )
     }
 
-    /// Decision for review in ticket 235.
+    /// A floating Exception of `daily` for 7 October, titled "Late", from
+    /// 11:00 to 11:30, with the recurrence ID `recurrence_id`, a whole line.
+    fn late(recurrence_id: &str) -> String {
+        format!(
+            "BEGIN:VEVENT\nUID:daily\nSUMMARY:Late\n{recurrence_id}\n\
+             DTSTART:20261007T110000\nDTEND:20261007T113000\nEND:VEVENT\n"
+        )
+    }
+
+    /// An Exception with a zone at one end only is pinned to the zone of the
+    /// other (rule 3), which RFC 5545 allows within a floating Recurring
+    /// Event: the UID then has Events pinned to different zones, and its
+    /// Recurring Event's decides (decision for review in ticket 235).
     #[test]
     fn a_uid_pinned_to_several_zones_reads_in_its_recurring_events() {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
-        let home = pinned_apart(&harness, &core);
+        let rid = "RECURRENCE-ID:20261006T090000";
+        let tokyo = "DTSTART;TZID=Asia/Tokyo:20261006T110000";
+        let body = daily("Daily", "FREQ=DAILY;COUNT=3", "") + &exception("Moved", rid, tokyo);
+        let home = pinned_in_new_york(&harness, &core, &body);
+        assert_eq!(
+            the_one(&core, "Moved").pinned_zone.as_deref(),
+            Some("Asia/Tokyo")
+        );
 
-        update(&core, &home, &renamed_version());
+        update(
+            &core,
+            &home,
+            &(body + &late("RECURRENCE-ID:20261007T090000")),
+        );
 
-        let moved = the_one(&core, "Moved again");
-        assert_eq!(moved.pinned_zone.as_deref(), Some("America/New_York"));
-        assert_eq!(starts(&core, "Moved again"), ["2026-10-06 17:00:00"]);
+        let late = the_one(&core, "Late");
+        assert_eq!(late.pinned_zone.as_deref(), Some("America/New_York"));
+        // 11:00 in New York, shown in Berlin.
+        assert_eq!(starts(&core, "Late"), ["2026-10-07 17:00:00"]);
     }
 
-    /// Decision for review in ticket 235.
+    /// A Recurring Event with zones of its own isn't pinned, so the first
+    /// pinned Exception decides, though its zone came from its own other
+    /// end (decision for review in ticket 235).
     #[test]
     fn a_uid_whose_recurring_event_isnt_pinned_reads_in_its_first_pinned_exceptions() {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
-        let home = pinned_apart(&harness, &core);
-        harness.arrange_local_store(
-            "UPDATE event_version SET zone_pinned = 0 WHERE recurrence_id IS NULL",
-        );
+        let home = calendar(&core, "Home");
+        let recurring = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\n\
+                         DTSTART;TZID=America/New_York:20261005T090000\n\
+                         DTEND;TZID=America/New_York:20261005T093000\n\
+                         RRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT\n"
+            .to_owned();
+        let body = recurring
+            + &exception(
+                "Moved",
+                "RECURRENCE-ID;TZID=America/New_York:20261006T090000",
+                "DTSTART;TZID=Asia/Tokyo:20261006T110000",
+            );
+        import(&core, home.id, ics(&body), ExistingEvents::Skip);
 
-        update(&core, &home, &renamed_version());
+        let late_rid = "RECURRENCE-ID;TZID=America/New_York:20261007T090000";
+        update(&core, &home, &(body + &late(late_rid)));
+
+        let late = the_one(&core, "Late");
+        assert_eq!(late.pinned_zone.as_deref(), Some("Asia/Tokyo"));
+        // 11:00 in Tokyo is 04:00 in Berlin.
+        assert_eq!(starts(&core, "Late"), ["2026-10-07 04:00:00"]);
+    }
+
+    /// Exceptions without their Recurring Event are Events of their own
+    /// (ticket 88); the first pinned one keeps the UID's floating times in
+    /// its zone (rule 2).
+    #[test]
+    fn exceptions_without_their_recurring_event_keep_their_pinned_zone() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let rid = "RECURRENCE-ID:20261006T090000";
+        let floating = "DTSTART:20261006T110000";
+        let home = pinned_in_new_york(&harness, &core, &exception("Moved", rid, floating));
+
+        update(&core, &home, &exception("Moved again", rid, floating));
 
         let moved = the_one(&core, "Moved again");
-        assert_eq!(moved.pinned_zone.as_deref(), Some("Asia/Tokyo"));
-        // 11:00 in Tokyo is 04:00 in Berlin.
-        assert_eq!(starts(&core, "Moved again"), ["2026-10-06 04:00:00"]);
+        assert_eq!(moved.pinned_zone.as_deref(), Some("America/New_York"));
+        assert_eq!(starts(&core, "Moved again"), ["2026-10-06 17:00:00"]);
     }
 }
 
