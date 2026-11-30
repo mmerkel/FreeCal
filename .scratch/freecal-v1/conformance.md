@@ -23,4 +23,5 @@ Every ticket's comment has a `Conformance Breaches:` line (`docs/agents/redesign
 
 ## Ended
 
+- ~~**A stored rule not in RFC 5545's form is written out.** One with an empty or repeated part, or a signed `COUNT` or `INTERVAL`, built and was written as stored.~~ Ended in the review of 232: `RepeatRule::build` refuses it (`Rule::well_formed`, `core/src/event/rule.rs`).
 - ~~**A combination can contradict itself.** A Server Event Merge, or an Undo that combines, takes the times from one side and the Unimplemented Fields from the other, though some entries belong to the times: unknown parameters of `DTSTART` or `RECURRENCE-ID` (`RANGE`), a rule FreeCal can't expand with its `EXDATE`s, a kept `VTIMEZONE`. The result can hold two `RRULE`s, or excluded dates that don't match the rule. Ends in 177: the entries of a managed property belong to its field's group, so they are taken with it; 180, 181 and 198 combine through 177 (decided 2026-11-28).~~ Ended in 177: `entry_group` (`core/src/comparison/mod.rs`) gives each entry of a managed property its field's group, so a combination takes them together.

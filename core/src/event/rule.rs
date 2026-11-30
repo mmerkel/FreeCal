@@ -123,7 +123,7 @@ pub(super) fn repeat_of(fields: &EventFields) -> (Option<Repeat>, bool) {
 /// frequency stays, so that "every 2 weeks on Sunday and Tuesday" made
 /// weekly stays on Sunday and Tuesday. Rules keep their own `WKST`; new
 /// rules get RFC 5545's default, Monday.
-pub(super) fn rule_text(
+pub(super) fn rule_for(
     repeat: Repeat,
     kept: Option<&RepeatRule>,
     times: &EventTimes,
@@ -557,12 +557,12 @@ impl std::fmt::Debug for RepeatRule {
 
 impl RepeatRule {
     /// `text` built at `times`: [`CoreError::InvalidRepeat`] for a rule
-    /// FreeCal can't expand, or one holding characters an `RRULE` value
-    /// can't hold, so that the writers send the text as it is.
+    /// FreeCal can't expand, or one not in the form of an `RRULE` value
+    /// ([`Rule::well_formed`]), so that the writers send the text as it is.
     pub(crate) fn build(text: String, times: &EventTimes) -> Result<Self> {
         let allowed =
             |c: char| c.is_ascii_alphanumeric() || matches!(c, '=' | ';' | ',' | '+' | '-');
-        if !text.chars().all(allowed) {
+        if !text.chars().all(allowed) || !Rule::well_formed(&text) {
             return Err(CoreError::InvalidRepeat);
         }
         let rule = Rule::read(&text)?;
@@ -642,6 +642,24 @@ impl Rule {
         Some(Self { rrule, ..rule })
     }
 
+    /// Whether `text` has the form RFC 5545 gives a rule (§3.3.10): parts
+    /// `NAME=value` with none empty and no name twice, and a `COUNT` or
+    /// `INTERVAL` of digits only. [`Rule::parse`] is lenient, for the
+    /// import's tidying; a rule that builds is written as it is.
+    fn well_formed(text: &str) -> bool {
+        let mut names = std::collections::HashSet::new();
+        text.split(';').all(|part| {
+            part.split_once('=').is_some_and(|(name, value)| {
+                let name = name.to_ascii_uppercase();
+                let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
+                !name.is_empty()
+                    && !value.is_empty()
+                    && (digits || !matches!(name.as_str(), "COUNT" | "INTERVAL"))
+                    && names.insert(name)
+            })
+        })
+    }
+
     /// A rule: [`CoreError::InvalidRepeat`] for one that doesn't parse.
     fn read(text: &str) -> Result<Self> {
         Self::parse(text).ok_or(CoreError::InvalidRepeat)
@@ -707,6 +725,12 @@ mod tests {
             "FREQ=SOMETIMES",
             "FREQ=DAILY;UNTIL=tomorrow",
             "FREQ=DAILY;UNTIL=20261001T000000Z",
+            "FREQ=DAILY;;COUNT=2",
+            "FREQ=DAILY;",
+            "",
+            "FREQ=DAILY;COUNT=2;count=3",
+            "FREQ=DAILY;COUNT=+5",
+            "FREQ=DAILY;INTERVAL=-2",
         ] {
             assert!(
                 matches!(

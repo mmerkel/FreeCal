@@ -352,8 +352,10 @@ impl Loaded {
         rule: Option<String>,
     ) -> Result<EventFields> {
         let (_, was) = self.recurring_event();
+        // Its rule is set below, built at its new times.
         let mut new = EventFields {
             times: *first,
+            rule: None,
             ..was.clone()
         };
         changes.follow(&mut new, was);
@@ -369,7 +371,7 @@ impl Loaded {
         new.rule = match changes.repeat {
             None => moved(rule.as_deref())?,
             Some(None) => None,
-            Some(Some(repeat)) => Some(rule::rule_text(
+            Some(Some(repeat)) => Some(rule::rule_for(
                 repeat,
                 moved(was.rule.as_ref().map(RepeatRule::text))?.as_ref(),
                 &new.times,
@@ -464,9 +466,9 @@ impl Loaded {
                 if let Some((_, at)) = &at
                     && *at == fields.times
                 {
-                    exception.times = slot;
+                    exception.set_times(slot)?;
                 } else if takes_all && let Some((from, to)) = &changes.times {
-                    exception.times = rule::shifted_or_moved(&fields.times, from, to)?;
+                    exception.set_times(rule::shifted_or_moved(&fields.times, from, to)?)?;
                     exception.zone_pinned = false;
                 }
                 exception
@@ -647,14 +649,13 @@ fn now_at(
         }
         None => None,
     };
-    let event = StoredEvent {
+    Ok(Edited {
+        id: *id,
         calendar_id: new.calendar_id,
-        fields: EventFields {
-            times: slot.unwrap_or(fields.times),
-            ..fields.clone()
-        },
-    };
-    Ok(edited(*id, event, recurrence_id))
+        title: fields.title.clone(),
+        times: slot.unwrap_or(fields.times),
+        recurrence_id,
+    })
 }
 
 /// What the user changed: each field that differs from the Occurrence as it
@@ -789,7 +790,7 @@ fn alone(
     match changes.repeat {
         None => {}
         Some(Some(repeat)) if recurring.is_none() && changing.fields.recurrence_id.is_none() => {
-            fields.rule = Some(rule::rule_text(repeat, None, &fields.times)?);
+            fields.rule = Some(rule::rule_for(repeat, None, &fields.times)?);
         }
         // An Exception can't repeat.
         Some(_) => return Err(CoreError::InvalidRepeat),
@@ -808,17 +809,13 @@ fn alone(
             Ok(edited(id, event, None))
         }
         (Some(((id, recurring), rid)), None) if changes.is_empty() && changing.stored.is_none() => {
-            Ok(edited(
-                *id,
-                StoredEvent {
-                    calendar_id,
-                    fields: EventFields {
-                        times: changing.fields.times,
-                        ..recurring.clone()
-                    },
-                },
-                Some(rid.clone().into_string()),
-            ))
+            Ok(Edited {
+                id: *id,
+                calendar_id,
+                title: recurring.title.clone(),
+                times: changing.fields.times,
+                recurrence_id: Some(rid.clone().into_string()),
+            })
         }
         (_, target) => {
             let event = StoredEvent {

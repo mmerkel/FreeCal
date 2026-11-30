@@ -819,7 +819,7 @@ pub(crate) fn create_event(
     let times = EventTimes::new(draft.shown_times, zone)?;
     let rule = draft
         .repeat
-        .map(|repeat| rule::rule_text(repeat, None, &times))
+        .map(|repeat| rule::rule_for(repeat, None, &times))
         .transpose()?;
     let event = StoredEvent {
         calendar_id: draft.calendar_id,

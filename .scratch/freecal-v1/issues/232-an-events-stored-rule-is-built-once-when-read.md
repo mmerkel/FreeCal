@@ -57,3 +57,18 @@ This machine has no Radicale, so the suite and the hook ran with 3.8.3 in a thro
 Conformance Breaches: none.
 
 The user approved decisions 1 to 4 (2026-11-30). Decision 4 found a bug from before 232, a pinned floating Recurring Event's UNTIL moving with the zone: ticket 235.
+
+2026-11-30: Review of 69e8416..2069688.
+
+- Fixed: the step that moves Exceptions with their Occurrences (`scope.rs`, after `rule::moved_original`) wrote an Exception's `times` directly, past `EventFields::set_times`; an Exception row holding a rule, which only a hostile Local Store has, kept a rule built at its old times, and the debug assertion in `RepeatRule::starts` fired. Both writes go through `set_times`; test `an_exception_holding_a_rule_moves_with_its_recurring_event` (`core/tests/recurrence_scopes.rs`), red before. Strongest con: such an Exception's rule can now be `InvalidRepeat` at its new times, refusing the edit.
+- Fixed: three places built `EventFields` with the rule of other times (`Loaded::changed`, the result of the "this and following" edit, and an unchanged "this" edit of a Recurring Event, `scope.rs`). `changed` starts its new Event with no rule, which it sets below at the new times; the other two build `Edited` directly from the title and times they need. Strongest con: `Edited` is now built in two places besides `edited`.
+- Fixed (Conformance): `RepeatRule::build` checked the characters and that the rule parses, but `Rule::parse` skips empty parts, so a stored `FREQ=DAILY;;COUNT=2` built and, since 232, was written as stored. `build` now also asks `Rule::well_formed` (`event/rule.rs`): parts `NAME=value`, none empty, no name twice, `COUNT` and `INTERVAL` digits only. The last two were written before 232 too. Cases added to `a_rule_freecal_cant_expand_or_write_doesnt_build`. Strongest con: a file or server whose rule repeats a part or signs its `COUNT` is now read without its rule (kept in the Unimplemented Fields, shown once), as one FreeCal can't expand; the import still tidies away empty parts.
+- Fixed: `rule::rule_text` returned a Repeat Rule, not text; it is `rule::rule_for`. Strongest con: a rename in three call sites.
+- Declined: `rule_moved` parses the text of a built rule again, and `rule_from` returns text (`event/rule.rs`). Both run only in an edit of "all" or "this and following", which builds a new rule anyway; the ticket is about the read. Strongest con: two forms of a rule in the edit path, and the type doesn't rule out a second parse.
+- Declined: `RepeatRule::starts` takes the times it already holds as `built_at`. The parameter is the caller's claim that the assertion of decision 1 checks. Strongest con: unused in release builds.
+- Declined: Propagate and the import failing with `InvalidRepeat`, an edit's error, for a server's rule. Decision 4, approved; 235 removes the failure path. Strongest con: until 235, a server's rule surfaces as the user's error.
+- Decisions for review: none new; 1 to 4 approved.
+- Follow-ups: none.
+- New terms: **Repeat Rule** (`RepeatRule`), from the build. The review lists without a glossary term: to **build** a rule (parse it and prepare its starts at given Event Times; "a rule that doesn't build") and `RepeatRule::built_at`, the Event Times it was built at.
+
+Conformance Breaches: one ended that `conformance.md` didn't list: a stored rule with an empty or repeated part, or a signed `COUNT` or `INTERVAL`, was written out as stored.

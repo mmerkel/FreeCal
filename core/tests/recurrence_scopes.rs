@@ -1700,6 +1700,45 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_stops_freecal() {
     );
 }
 
+/// An Exception whose row holds a rule of its own, which FreeCal never
+/// writes, moves with its Recurring Event like any other: its rule is built
+/// again at its new times (`EventFields::set_times`). The one at its
+/// Occurrence's time, 12 October, isn't shown, before the edit as after.
+#[test]
+fn an_exception_holding_a_rule_moves_with_its_recurring_event() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let id = yoga_with_exceptions(&core, home.id);
+    harness.arrange_local_store(
+        "UPDATE event_version SET rrule = 'FREQ=DAILY;COUNT=1' WHERE recurrence_id IS NOT NULL",
+    );
+    drop(core);
+    let core = harness.open();
+    let first = on(&core, "2026-10-05");
+
+    core.edit_occurrence(
+        &id,
+        rid(&first),
+        Scope::All,
+        true,
+        EventDraft {
+            shown_times: timed("2026-10-05T19:00:00", "2026-10-05T20:30:00"),
+            ..draft_of(&core, &first)
+        },
+    )
+    .unwrap();
+
+    let times: Vec<_> = shown(&core).into_iter().map(|(_, times)| times).collect();
+    assert_eq!(
+        times,
+        [
+            timed("2026-10-05T19:00:00", "2026-10-05T20:30:00"),
+            timed("2026-10-19T21:00:00", "2026-10-19T22:30:00"),
+        ]
+    );
+}
+
 /// An Exception of a Recurring Event whose stored rule doesn't read is
 /// neither shown nor deleted as an Event of its own: FreeCal stops (ADR
 /// 0021, case 1).
