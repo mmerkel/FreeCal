@@ -96,33 +96,18 @@ pub(super) fn write_instants(
 }
 
 /// Deletes the Event Versions of the Calendar `calendar`, and the Snapshots
-/// they began or ended in that are left without Event Versions.
+/// left without Event Versions. As every other Snapshot has one (the Store
+/// Check's `snapshot_has_event_version`), those are the ones it emptied.
 pub(super) fn remove_calendar(sql: &Transaction, calendar: CalendarId) -> Result<()> {
-    let snapshots = sql
-        .prepare(
-            "SELECT \"begin\" FROM event_version WHERE calendar_id = ?1 AND \"begin\" IS NOT NULL \
-             UNION SELECT \"end\" FROM event_version WHERE calendar_id = ?1 AND \"end\" IS NOT NULL",
-        )?
-        .query_map([calendar.0], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
     sql.execute(
         "DELETE FROM event_version WHERE calendar_id = ?1",
         [calendar.0],
     )?;
-    for snapshot in snapshots {
-        delete_snapshot_if_empty(sql, SnapshotId(snapshot))?;
-    }
-    Ok(())
-}
-
-/// Deletes the Snapshot `snapshot` if no Event Version begins or ends in
-/// it.
-pub(super) fn delete_snapshot_if_empty(sql: &Transaction, snapshot: SnapshotId) -> Result<()> {
-    sql.prepare_cached(
-        "DELETE FROM snapshot WHERE id = ?1 \
-           AND NOT EXISTS (SELECT 1 FROM event_version WHERE \"begin\" = ?1) \
-           AND NOT EXISTS (SELECT 1 FROM event_version WHERE \"end\" = ?1)",
-    )?
-    .execute([snapshot.0])?;
+    sql.execute(
+        "DELETE FROM snapshot \
+         WHERE NOT EXISTS (SELECT 1 FROM event_version WHERE \"begin\" = snapshot.id) \
+           AND NOT EXISTS (SELECT 1 FROM event_version WHERE \"end\" = snapshot.id)",
+        [],
+    )?;
     Ok(())
 }

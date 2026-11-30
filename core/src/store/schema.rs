@@ -26,9 +26,9 @@ const MIGRATIONS: &[&str] = &[
     // a user action in `user_action`, which only a user action has.
     //
     // An Event Version is a row whose content never changes (ADR 0018,
-    // "Event Versions"; the triggers below, each naming its rule), with the Snapshot it `begin`s in and the
-    // one it `end`s in, none while it is current, the user's Current-Version
-    // Mark. Dropping a Snapshot keeps the Event Versions that began in it
+    // "Event Versions"; the triggers below, each naming its rule), with the
+    // Snapshot it `begin`s in and the one it `end`s in, none while it is
+    // current, the user's Current-Version Mark. Dropping a Snapshot keeps the Event Versions that began in it
     // and takes those that ended in it (the foreign keys of `begin` and
     // `end`, ADR 0018, "Keeping and dropping"). It keeps wall times with an Event
     // Time Zone each for start and end, with the UTC instants derived
@@ -289,6 +289,8 @@ const MIGRATIONS: &[&str] = &[
     BEGIN
         SELECT RAISE(ABORT, 'a zero-length Event Version only in an Incoming Sync Snapshot');
     END;
+    -- ADR 0018, \"Zero-length Event Versions\": the same, for an Event
+    -- Version inserted ending in the Snapshot it begins in.
     CREATE TRIGGER event_version_zero_length_inserted
         BEFORE INSERT ON event_version
         WHEN NEW.\"end\" = NEW.\"begin\"
@@ -507,7 +509,7 @@ mod tests {
         let conn = with_two_snapshots();
         conn.execute(&event_version(&[("uid", "'u'")]), []).unwrap();
 
-        for (column, value) in [
+        let refused_columns = [
             ("id", "7"),
             ("journal_event_id", "7"),
             ("calendar_id", "2"),
@@ -526,7 +528,26 @@ mod tests {
             ("exdates", "'20261006'"),
             ("recurrence_id", "'20261005'"),
             ("\"begin\"", "2"),
-        ] {
+        ];
+        // A column added to `event_version` is refused here, or allowed
+        // below, by name.
+        let mut tested: Vec<String> = refused_columns
+            .iter()
+            .map(|(column, _)| column.trim_matches('"').to_owned())
+            .chain(["start_utc", "end_utc", "end"].map(str::to_owned))
+            .collect();
+        let mut columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info('event_version')")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        tested.sort();
+        columns.sort();
+        assert_eq!(tested, columns);
+
+        for (column, value) in refused_columns {
             let update = format!("UPDATE event_version SET {column} = {value}");
             assert!(conn.execute(&update, []).is_err(), "{update}");
         }

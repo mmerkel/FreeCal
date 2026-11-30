@@ -97,12 +97,15 @@ pub struct Changed<T> {
 
 impl TransactionOrigin {
     /// How a stored Journal Transaction records it, with the kind of a user
-    /// action; none for a Transaction Origin that isn't recorded.
-    /// As its Snapshot records it.
+    /// action, as its Snapshot stores it; none for a First Sync, which
+    /// isn't recorded.
     fn recorded_as(self) -> Option<(&'static str, Option<&'static str>)> {
         match self {
             TransactionOrigin::FirstSync => None,
-            _ => Some(self.stored_as()),
+            TransactionOrigin::UserAction { .. }
+            | TransactionOrigin::Import
+            | TransactionOrigin::Undo
+            | TransactionOrigin::IncomingSync => Some(self.stored_as()),
         }
     }
 

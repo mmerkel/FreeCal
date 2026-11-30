@@ -29,7 +29,7 @@ pub struct Harness {
     /// Whether the Store Check runs on drop: once the core opened the
     /// Local Store, so that it has this build's schema, and not after
     /// [`Harness::damage_local_store_file`].
-    checked: AtomicBool,
+    store_check_on_drop: AtomicBool,
     pub clock: Arc<TestClock>,
     pub signals: Arc<RecordingSignals>,
     pub keyring: Arc<RecordingKeyring>,
@@ -39,7 +39,7 @@ impl Harness {
     pub fn new() -> Self {
         Self {
             data_dir: TempDir::new().expect("create temporary data directory"),
-            checked: AtomicBool::new(false),
+            store_check_on_drop: AtomicBool::new(false),
             clock: Arc::new(TestClock::at("2026-10-03T12:00:00+02:00")),
             signals: Arc::new(RecordingSignals::default()),
             keyring: Arc::new(RecordingKeyring::default()),
@@ -55,7 +55,7 @@ impl Harness {
     /// Writes over the Local Store's file with bytes that aren't SQLite's,
     /// as a damaged disk might.
     pub fn damage_local_store_file(&self) {
-        self.checked.store(false, Ordering::Relaxed);
+        self.store_check_on_drop.store(false, Ordering::Relaxed);
         std::fs::write(
             self.data_dir.path().join("freecal.sqlite3"),
             [0x5a_u8; 4096],
@@ -71,7 +71,7 @@ impl Harness {
             self.signals.clone(),
             self.keyring.clone(),
         )?;
-        self.checked.store(true, Ordering::Relaxed);
+        self.store_check_on_drop.store(true, Ordering::Relaxed);
         Ok(core)
     }
 
@@ -163,7 +163,7 @@ impl Drop for Harness {
     /// opened one, and fails the test on a violation; a test failing
     /// already fails for its own reason.
     fn drop(&mut self) {
-        if std::thread::panicking() || !self.checked.load(Ordering::Relaxed) {
+        if std::thread::panicking() || !self.store_check_on_drop.load(Ordering::Relaxed) {
             return;
         }
         let violations =

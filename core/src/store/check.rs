@@ -4,8 +4,8 @@
 //! reporting every violation it finds. The tests run it after every
 //! scenario (`core/tests/support/Harness`), and debug builds after every
 //! Database Transaction that writes the Calendar History, panicking on a
-//! violation ([`super::DatabaseTransaction::commit`]); release builds never
-//! run it.
+//! violation ([`super::DatabaseTransaction::commit`]); FreeCal's release
+//! builds never run it.
 //!
 //! It doesn't cover ADR 0019's invariant on the Incoming Sync: that is about
 //! how a state was reached, which no query of the state can ask, and stays
@@ -95,7 +95,7 @@ mod tests {
 
     /// A Local Store with Snapshot 1, a user's edit, beginning one Event
     /// Version, and Snapshot 2, an Incoming Sync, ending it.
-    fn kept() -> Connection {
+    fn keeping_every_invariant() -> Connection {
         let sql = Connection::open_in_memory().unwrap();
         super::super::schema::migrate(&sql).unwrap();
         sql.execute_batch(
@@ -130,12 +130,12 @@ mod tests {
 
     #[test]
     fn a_store_that_keeps_every_invariant_has_no_violation() {
-        assert_eq!(broken(&kept()), []);
+        assert_eq!(broken(&keeping_every_invariant()), []);
     }
 
     #[test]
     fn an_event_version_ending_before_it_begins_is_reported() {
-        let sql = kept();
+        let sql = keeping_every_invariant();
         insert(&sql, "lunch", 2, Some(1));
 
         assert_eq!(
@@ -148,7 +148,7 @@ mod tests {
     /// the trigger go.
     #[test]
     fn a_zero_length_event_version_outside_an_incoming_sync_snapshot_is_reported() {
-        let sql = kept();
+        let sql = keeping_every_invariant();
         sql.execute_batch("DROP TRIGGER event_version_zero_length_inserted")
             .unwrap();
         insert(&sql, "lunch", 1, Some(1));
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_without_event_versions_is_reported() {
-        let sql = kept();
+        let sql = keeping_every_invariant();
         sql.execute(
             "INSERT INTO snapshot (made_at, origin) VALUES (2, 'import')",
             [],
@@ -179,7 +179,7 @@ mod tests {
     /// Incoming Sync Snapshot is no violation.
     #[test]
     fn a_key_begun_twice_in_one_snapshot_is_reported() {
-        let sql = kept();
+        let sql = keeping_every_invariant();
         insert(&sql, "dentist", 2, Some(2));
         insert(&sql, "lunch", 1, Some(2));
         insert(&sql, "lunch", 1, None);

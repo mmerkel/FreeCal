@@ -255,3 +255,33 @@ pub(crate) fn remove_calendar(
 ) -> Result<()> {
     versions::remove_calendar(database_transaction.history_sql(WRITE_PERMISSION), calendar)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::WRITE_PERMISSION;
+    use crate::store::Store;
+
+    /// Ticket 179 (ADR 0018, "Where the invariants are recorded"): a debug
+    /// build runs the Store Check when a Database Transaction that wrote the
+    /// Calendar History commits, and panics on a violation, here a Snapshot
+    /// without Event Versions.
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        should_panic(expected = "the Store Check found violations")
+    )]
+    fn a_debug_build_panics_on_a_commit_that_breaks_an_invariant() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();
+        let database_transaction = store.begin().unwrap();
+        database_transaction
+            .history_sql(WRITE_PERMISSION)
+            .execute(
+                "INSERT INTO snapshot (made_at, origin) VALUES (0, 'import')",
+                [],
+            )
+            .unwrap();
+
+        database_transaction.commit().unwrap();
+    }
+}
