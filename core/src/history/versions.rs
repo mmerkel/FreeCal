@@ -68,19 +68,14 @@ pub(super) fn insert(
     Ok(EventId(sql.last_insert_rowid()))
 }
 
-/// Ends the current Event Version `id` in `snapshot`, or deletes it if it
-/// began in `snapshot`: no Snapshot's state held it.
+/// Ends the current Event Version `id` in `snapshot`. One that began in
+/// `snapshot` is refused by the Local Store (a zero-length Event Version
+/// only in an Incoming Sync Snapshot): a step writes each Event once.
 pub(super) fn end(sql: &Transaction, id: EventId, snapshot: SnapshotId) -> Result<()> {
-    let ended = sql.execute(
-        "UPDATE event_version SET \"end\" = ?2 \
-         WHERE id = ?1 AND \"end\" IS NULL AND \"begin\" IS NOT ?2",
+    match sql.execute(
+        "UPDATE event_version SET \"end\" = ?2 WHERE id = ?1 AND \"end\" IS NULL",
         params![id.0, snapshot.0],
-    )?;
-    let deleted = sql.execute(
-        "DELETE FROM event_version WHERE id = ?1 AND \"end\" IS NULL AND \"begin\" = ?2",
-        params![id.0, snapshot.0],
-    )?;
-    match ended + deleted {
+    )? {
         0 => Err(CoreError::EventNotFound),
         _ => Ok(()),
     }

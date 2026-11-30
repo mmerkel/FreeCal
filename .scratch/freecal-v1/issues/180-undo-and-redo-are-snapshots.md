@@ -18,6 +18,8 @@ Spec: US-81, US-146, US-150; "Calendar History". ADRs 0018, 0020 ("An Undo", "Ct
 
 **Effort:** M
 
+**Switched-off tests on again:** from 179, each `#[ignore = "until ticket 180: the Change Journal's undo writes the Event twice in one Snapshot"]`, in `core/tests/undo_per_event.rs` `an_event_changed_since_has_its_later_changes_undone_first::{an_added_event_moved_to_another_calendar, an_updated_event_edited, an_updated_event_deleted, through_several_later_changes_newest_first, past_an_undo_to_the_change_that_leads_back}`, `a_split_by_this_and_following::{is_undone_whole_after_a_change_of_either_half, goes_with_an_earlier_change_it_followed}`: rewritten on the Undo of a Snapshot where worth keeping, the rest deleted.
+
 **Switched-off tests** (on again in 181), each `#[ignore = "until ticket 181: undo becomes a Snapshot"]`: in `core/tests/caldav_sync.rs` the undo of a sync (`restores_*`, `of_a_journal_transaction_*`, `of_a_delete_*`, `brings_back_*`, `of_one_event_of_a_sync_*`, `undoing_the_sync_that_brought_*`); in `caldav_send.rs` `undoing_*` and `an_undone_sync_*`; in `caldav_first_sync.rs` the two `comes_back_with_the_undo…`; in `guests.rs` `undoing_a_sync_skips_an_event_with_guests`.
 
 - [ ] An Undo is a Snapshot naming the one it takes back by a deferred foreign key, made by `compare_event` in one Database Transaction for every Calendar the Snapshot spans
@@ -26,5 +28,6 @@ Spec: US-81, US-146, US-150; "Calendar History". ADRs 0018, 0020 ("An Undo", "Ct
 - [ ] The core names the next Ctrl+Z's Snapshot and the next redo's Undo by the rules above; redo ends with the user's next change
 - [ ] Tests through the core interface: undo and redo of each kind of change, of a move and of an import into several Calendars, across a restart; Ctrl+Z passing over an Incoming Sync Snapshot and over Undos
 - [ ] Rewritten on the new functions: the undo tests of `recurrence_scopes.rs`, `recurring_events.rs`, `import_run.rs` ("no Journal Transaction" becomes "no Snapshot") and the whole-Snapshot scenarios of `undo_per_event.rs` worth keeping
+- [ ] The seven `undo_per_event.rs` tests 179 switched off are rewritten or deleted
 - [ ] `Moved` is `Rescheduled`; `MovedBetweenCalendars` exists and a move records it
 - [ ] The tests above switched off with their note; the Store Check passes after each step

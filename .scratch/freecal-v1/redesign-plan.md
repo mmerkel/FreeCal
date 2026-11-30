@@ -175,6 +175,7 @@ Spans count tickets from off to on; all are within 3. Tests not listed are eithe
 
 | Test | Off in | On in | Why |
 |---|---|---|---|
+| `core/tests/undo_per_event.rs`, `an_event_changed_since_has_its_later_changes_undone_first::{an_added_event_moved_to_another_calendar, an_updated_event_edited, an_updated_event_deleted, through_several_later_changes_newest_first, past_an_undo_to_the_change_that_leads_back}`, `a_split_by_this_and_following::{is_undone_whole_after_a_change_of_either_half, goes_with_an_earlier_change_it_followed}` | 179 | 180 | the Change Journal's undo of an Event changed since writes it twice in one Snapshot, which 179's zero-length trigger refuses; 180 rewrites the scenarios worth keeping on the Undo of a Snapshot and deletes the rest (added in ticket 179, agreed with the user 2026-11-30) |
 | `core/tests/caldav_sync.rs`, the undo of a sync (`restores_*`, `of_a_journal_transaction_*`, `of_a_delete_*`, `brings_back_*`, `of_one_event_of_a_sync_*`, `undoing_the_sync_that_brought_*`) | 180 | 181 | undo becomes a Snapshot; 181 rewrites them with the Undo that asks first |
 | `core/tests/caldav_send.rs`, `undoing_*` and `an_undone_sync_*` | 180 | 181 | same |
 | `core/tests/caldav_first_sync.rs`, the two `comes_back_with_the_undo…` tests | 180 | 181 | same |

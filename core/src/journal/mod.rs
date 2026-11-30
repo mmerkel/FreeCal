@@ -1091,12 +1091,14 @@ mod tests {
         let mut local = on_server.event.clone();
         local.calendar_id = on_server.local;
 
-        on_server.change(7, |journal_transaction| {
-            let id = journal_transaction.create("local", &local)?;
-            local.fields.title = "Renamed".to_owned();
-            let id = journal_transaction.replace(id, &local)?;
-            journal_transaction.delete(id)
+        let id = on_server.change(7, |journal_transaction| {
+            journal_transaction.create("local", &local)
         });
+        local.fields.title = "Renamed".to_owned();
+        let id = on_server.change(8, |journal_transaction| {
+            journal_transaction.replace(id, &local)
+        });
+        on_server.change(9, |journal_transaction| journal_transaction.delete(id));
 
         assert_eq!(on_server.unsent(), []);
     }

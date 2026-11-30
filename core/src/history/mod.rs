@@ -113,9 +113,9 @@ struct SnapshotId(i64);
 /// Snapshot row is written with its first change, never for a step that
 /// changes nothing. A write never changes a row but for its `end`: it adds
 /// the new Event Version, even when an earlier one holds the same, and ends
-/// the one it replaces. One it replaces that began in its own Snapshot, as
-/// a step that writes an Event twice does, it deletes: no Snapshot's state
-/// held it, and a Snapshot begins one Event Version per Combined Event Key.
+/// the one it replaces. A step writes each Event once: ending an Event
+/// Version that began in the same Snapshot is refused by the Local Store,
+/// outside an Incoming Sync Snapshot.
 pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: TransactionOrigin,
@@ -145,13 +145,8 @@ impl<'a> SnapshotWriter<'a> {
         &self.database_transaction
     }
 
-    /// Ends it, keeping everything written in its Database Transaction. Its
-    /// Snapshot goes if the step left it without Event Versions, as one
-    /// that adds an Event and deletes it again does: it changed nothing.
+    /// Ends it, keeping everything written in its Database Transaction.
     pub(crate) fn commit(self) -> Result<()> {
-        if let Some(snapshot) = self.snapshot {
-            versions::delete_snapshot_if_empty(self.sql(), snapshot)?;
-        }
         self.database_transaction.commit()
     }
 
