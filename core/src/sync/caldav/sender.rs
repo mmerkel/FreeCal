@@ -272,7 +272,8 @@ mod tests {
 
     use super::*;
     use crate::event::{EventFields, EventTimes, ExcludedDates};
-    use crate::journal::{TransactionOrigin, record};
+    use crate::history::TransactionOrigin;
+    use crate::journal::record;
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
     use crate::store::StoredEvent;

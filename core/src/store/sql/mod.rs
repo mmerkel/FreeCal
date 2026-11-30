@@ -39,9 +39,8 @@ use crate::event::{
     StoredRange,
 };
 use crate::guests;
-use crate::journal::{
-    JournalEventId, JournalEventModification, JournalTransactionId, TransactionOrigin,
-};
+use crate::history::TransactionOrigin;
+use crate::journal::{JournalEventId, JournalEventModification, JournalTransactionId};
 use crate::read_only::ReadOnly;
 use crate::remote::SyncPoint;
 use crate::sync::SendFailure;

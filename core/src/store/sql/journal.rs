@@ -222,8 +222,9 @@ impl DatabaseTransaction<'_> {
     }
 
     /// Deletes the Calendar row `id`, once the Journal has deleted its
-    /// Events' Journal Event Modifications. Its Event Versions and Server
-    /// Objects go with it, by the schema's cascade.
+    /// Events' Journal Event Modifications and the Calendar History its
+    /// Event Versions (`history::remove_calendar`). Its Server Objects go
+    /// with it, by the schema's cascade.
     pub(crate) fn delete_calendar_row(
         &self,
         _: &JournalWritePermission,

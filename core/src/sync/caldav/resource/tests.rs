@@ -5,9 +5,10 @@ use chrono_tz::Tz;
 
 use super::*;
 use crate::event::{EventId, EventTimes, ExcludedDates, RecurrenceId, Source};
+use crate::history::TransactionOrigin;
 use crate::ical::server_texts::*;
 use crate::import::{self, ExistingEvents, ImportFile};
-use crate::journal::{self, TransactionOrigin};
+use crate::journal;
 use crate::store::{Store, Uid, UidEvent};
 use crate::{CalendarId, guests};
 

@@ -362,7 +362,8 @@ mod tests {
     use chrono_tz::Tz;
 
     use super::*;
-    use crate::journal::{self, TransactionOrigin, record};
+    use crate::history::TransactionOrigin;
+    use crate::journal::{self, record};
     use crate::logged::LOGGED_LENGTH;
     use crate::store::Store;
 

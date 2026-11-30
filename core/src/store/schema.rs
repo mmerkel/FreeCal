@@ -21,10 +21,12 @@ const MIGRATIONS: &[&str] = &[
     //
     // A Snapshot is one Database Transaction's changes to the user's side
     // (ADR 0018, "Snapshots"): `id` is its place in the line, never given
-    // out again, and `made_at` when it was made, in Unix seconds.
+    // out again, `made_at` when it was made, in Unix seconds, and `origin`
+    // where its changes came from (`TransactionOrigin`), with the kind of
+    // a user action in `user_action`, which only a user action has.
     //
-    // An Event Version is a row that never changes but for its `end`
-    // (ADR 0018, "Event Versions"), with the Snapshot it `begin`s in and the
+    // An Event Version is a row whose content never changes (ADR 0018,
+    // "Event Versions"; the triggers below, each naming its rule), with the Snapshot it `begin`s in and the
     // one it `end`s in, none while it is current, the user's Current-Version
     // Mark. Dropping a Snapshot keeps the Event Versions that began in it
     // and takes those that ended in it (the foreign keys of `begin` and
@@ -49,7 +51,9 @@ const MIGRATIONS: &[&str] = &[
     // partial unique indexes (ADR 0018, "Event Versions" and "Who may
     // write"). Reading a window's Occurrences reads the current ones by
     // Calendar and start: the partial index `event_version_current_start`
-    // (ADR 0018, "Event Versions").
+    // (ADR 0018, "Event Versions"). Dropping a Snapshot, removing a
+    // Calendar and the Store Check find Event Versions by the Snapshot they
+    // begin or end in: the indexes on `begin` and `end`.
     // `event` shows the current Event Versions as Event Rows, with the
     // Change Journal's ID of each.
     //
@@ -197,7 +201,10 @@ const MIGRATIONS: &[&str] = &[
         WHERE recurrence_id IS NULL;
     CREATE TABLE snapshot (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        made_at INTEGER NOT NULL
+        made_at INTEGER NOT NULL,
+        origin TEXT NOT NULL CHECK (origin IN ('user', 'import', 'undo', 'incoming_sync')),
+        user_action TEXT CHECK (user_action IN ('created', 'edited', 'moved', 'deleted')),
+        CHECK ((origin = 'user') = (user_action IS NOT NULL))
     ) STRICT;
     CREATE TABLE event_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -231,6 +238,64 @@ const MIGRATIONS: &[&str] = &[
         WHERE \"end\" IS NULL AND recurrence_id IS NULL;
     CREATE INDEX event_version_current_start
         ON event_version (calendar_id, start_utc) WHERE \"end\" IS NULL;
+    CREATE INDEX event_version_begin ON event_version (\"begin\")
+        WHERE \"begin\" IS NOT NULL;
+    CREATE INDEX event_version_end ON event_version (\"end\")
+        WHERE \"end\" IS NOT NULL;
+    -- ADR 0018, \"Who may write\": an Event Version's content never changes.
+    CREATE TRIGGER event_version_content_never_changes
+        BEFORE UPDATE ON event_version
+        WHEN NEW.id IS NOT OLD.id OR NEW.journal_event_id IS NOT OLD.journal_event_id OR NEW.calendar_id IS NOT OLD.calendar_id
+            OR NEW.uid IS NOT OLD.uid OR NEW.title IS NOT OLD.title OR NEW.all_day IS NOT OLD.all_day
+            OR NEW.start_at IS NOT OLD.start_at OR NEW.end_at IS NOT OLD.end_at OR NEW.start_zone IS NOT OLD.start_zone
+            OR NEW.end_zone IS NOT OLD.end_zone OR NEW.location IS NOT OLD.location OR NEW.description IS NOT OLD.description
+            OR NEW.description_html IS NOT OLD.description_html OR NEW.zone_pinned IS NOT OLD.zone_pinned OR NEW.rrule IS NOT OLD.rrule
+            OR NEW.exdates IS NOT OLD.exdates OR NEW.recurrence_id IS NOT OLD.recurrence_id
+    BEGIN
+        SELECT RAISE(ABORT, 'an Event Version''s content never changes');
+    END;
+    -- ADR 0018, \"Who may write\": `end` changes only from empty to a Snapshot.
+    CREATE TRIGGER event_version_end_only_from_empty
+        BEFORE UPDATE OF \"end\" ON event_version
+        WHEN OLD.\"end\" IS NOT NEW.\"end\" AND (OLD.\"end\" IS NOT NULL OR NEW.\"end\" IS NULL)
+    BEGIN
+        SELECT RAISE(ABORT, 'an Event Version''s end changes only from empty to a Snapshot');
+    END;
+    -- ADR 0018, \"Who may write\" and \"Keeping and dropping\": `begin`
+    -- changes only to empty, as the Snapshot it began in is dropped.
+    CREATE TRIGGER event_version_begin_only_to_empty
+        BEFORE UPDATE OF \"begin\" ON event_version
+        WHEN OLD.\"begin\" IS NOT NEW.\"begin\" AND NEW.\"begin\" IS NOT NULL
+    BEGIN
+        SELECT RAISE(ABORT, 'an Event Version''s begin changes only to empty');
+    END;
+    -- Decided 2026-11-29 (ticket 178's review): the derived UTC instants are
+    -- recomputed in place when the time zone rules change, on current
+    -- Event Versions only; no Snapshot records them (ADR 0018, ADR 0007).
+    CREATE TRIGGER event_version_instants_only_while_current
+        BEFORE UPDATE OF start_utc, end_utc ON event_version
+        WHEN (NEW.start_utc IS NOT OLD.start_utc OR NEW.end_utc IS NOT OLD.end_utc)
+            AND (OLD.\"end\" IS NOT NULL OR NEW.\"end\" IS NOT NULL)
+    BEGIN
+        SELECT RAISE(ABORT, 'only a current Event Version''s UTC instants change');
+    END;
+    -- ADR 0018, \"Zero-length Event Versions\": an Event Version begins and
+    -- ends with the same Snapshot only in an Incoming Sync Snapshot, whether
+    -- ended so or inserted so.
+    CREATE TRIGGER event_version_zero_length_ended
+        BEFORE UPDATE OF \"end\" ON event_version
+        WHEN NEW.\"end\" = NEW.\"begin\"
+            AND (SELECT origin FROM snapshot WHERE id = NEW.\"end\") IS NOT 'incoming_sync'
+    BEGIN
+        SELECT RAISE(ABORT, 'a zero-length Event Version only in an Incoming Sync Snapshot');
+    END;
+    CREATE TRIGGER event_version_zero_length_inserted
+        BEFORE INSERT ON event_version
+        WHEN NEW.\"end\" = NEW.\"begin\"
+            AND (SELECT origin FROM snapshot WHERE id = NEW.\"end\") IS NOT 'incoming_sync'
+    BEGIN
+        SELECT RAISE(ABORT, 'a zero-length Event Version only in an Incoming Sync Snapshot');
+    END;
     CREATE VIEW event AS
         SELECT id, coalesce(journal_event_id, id) AS journal_event_id, calendar_id, uid, title,
             all_day, start_at, end_at, start_zone, end_zone, start_utc, end_utc, location,
@@ -360,54 +425,159 @@ mod tests {
         .unwrap();
     }
 
+    /// The SQL that inserts an Event Version of Calendar 1 beginning in
+    /// Snapshot 1, with each column of `set` set to its value.
+    fn event_version(set: &[(&str, &str)]) -> String {
+        let mut values = vec![
+            ("calendar_id", "1"),
+            ("uid", "'u'"),
+            ("title", "'Dentist'"),
+            ("all_day", "1"),
+            ("start_at", "'2026-10-05'"),
+            ("end_at", "'2026-10-06'"),
+            ("start_utc", "0"),
+            ("end_utc", "86400"),
+            ("location", "''"),
+            ("description", "''"),
+            ("description_html", "0"),
+            ("zone_pinned", "0"),
+            ("\"begin\"", "1"),
+        ];
+        for &(column, value) in set {
+            match values.iter_mut().find(|(name, _)| *name == column) {
+                Some((_, kept)) => *kept = value,
+                None => values.push((column, value)),
+            }
+        }
+        let (names, values): (Vec<&str>, Vec<&str>) = values.into_iter().unzip();
+        format!(
+            "INSERT INTO event_version ({}) VALUES ({})",
+            names.join(", "),
+            values.join(", ")
+        )
+    }
+
+    /// A Local Store with the Snapshots 1 (a user's edit) and 2 (an
+    /// Incoming Sync).
+    fn with_two_snapshots() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO snapshot (made_at, origin, user_action) VALUES (0, 'user', 'edited');
+             INSERT INTO snapshot (made_at, origin) VALUES (1, 'incoming_sync');",
+        )
+        .unwrap();
+        conn
+    }
+
     /// Ticket 178 (`CODING_STANDARDS.md`, "Conformance"): the Calendar
     /// History's tables are `STRICT`, so a value of the wrong type is
     /// refused when written, and an Event Version's flags are 0 or 1.
+    /// Ticket 179: a Snapshot's origin is one FreeCal writes, and it has
+    /// the kind of a user action exactly when it is one.
     #[test]
     fn event_versions_and_snapshots_refuse_a_wrong_type_and_a_flag_of_two() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        let event_version = |column: &str, value: &str| {
-            let mut values = [
-                ("calendar_id", "1"),
-                ("uid", "'u'"),
-                ("title", "'Dentist'"),
-                ("all_day", "1"),
-                ("start_at", "'2026-10-05'"),
-                ("end_at", "'2026-10-06'"),
-                ("start_utc", "0"),
-                ("end_utc", "86400"),
-                ("location", "''"),
-                ("description", "''"),
-                ("description_html", "0"),
-                ("zone_pinned", "0"),
-                ("\"begin\"", "1"),
-            ];
-            for (name, kept) in &mut values {
-                if *name == column {
-                    *kept = value;
-                }
-            }
-            let (names, values): (Vec<&str>, Vec<&str>) = values.into_iter().unzip();
-            format!(
-                "INSERT INTO event_version ({}) VALUES ({})",
-                names.join(", "),
-                values.join(", ")
-            )
-        };
-        conn.execute("INSERT INTO snapshot (made_at) VALUES (0)", [])
+        let conn = with_two_snapshots();
+        conn.execute(&event_version(&[("uid", "'kept'")]), [])
             .unwrap();
-        conn.execute(&event_version("uid", "'kept'"), []).unwrap();
 
         for refused in [
-            "INSERT INTO snapshot (made_at) VALUES ('yesterday')".to_owned(),
-            event_version("start_utc", "'soon'"),
-            event_version("title", "x'00'"),
-            event_version("all_day", "2"),
-            event_version("description_html", "2"),
-            event_version("zone_pinned", "2"),
+            "INSERT INTO snapshot (made_at, origin) VALUES ('yesterday', 'import')".to_owned(),
+            "INSERT INTO snapshot (made_at, origin) VALUES (0, 'backup')".to_owned(),
+            "INSERT INTO snapshot (made_at, origin) VALUES (0, 'user')".to_owned(),
+            "INSERT INTO snapshot (made_at, origin, user_action) VALUES (0, 'user', 'shouted')"
+                .to_owned(),
+            "INSERT INTO snapshot (made_at, origin, user_action) VALUES (0, 'import', 'edited')"
+                .to_owned(),
+            event_version(&[("start_utc", "'soon'")]),
+            event_version(&[("title", "x'00'")]),
+            event_version(&[("all_day", "2")]),
+            event_version(&[("description_html", "2")]),
+            event_version(&[("zone_pinned", "2")]),
         ] {
             assert!(conn.execute(&refused, []).is_err(), "{refused}");
         }
+    }
+
+    /// Ticket 179, ADR 0018 ("Who may write"): the triggers refuse every
+    /// update of an Event Version but `end` from empty to a Snapshot,
+    /// `begin` to empty and, on a current one, its derived UTC instants.
+    #[test]
+    fn an_event_version_refuses_every_update_but_the_allowed_ones() {
+        let conn = with_two_snapshots();
+        conn.execute(&event_version(&[("uid", "'u'")]), []).unwrap();
+
+        for (column, value) in [
+            ("id", "7"),
+            ("journal_event_id", "7"),
+            ("calendar_id", "2"),
+            ("uid", "'other'"),
+            ("title", "'Other'"),
+            ("all_day", "0"),
+            ("start_at", "'2026-10-06'"),
+            ("end_at", "'2026-10-07'"),
+            ("start_zone", "'Europe/Berlin'"),
+            ("end_zone", "'Europe/Berlin'"),
+            ("location", "'Elsewhere'"),
+            ("description", "'More'"),
+            ("description_html", "1"),
+            ("zone_pinned", "1"),
+            ("rrule", "'FREQ=DAILY'"),
+            ("exdates", "'20261006'"),
+            ("recurrence_id", "'20261005'"),
+            ("\"begin\"", "2"),
+        ] {
+            let update = format!("UPDATE event_version SET {column} = {value}");
+            assert!(conn.execute(&update, []).is_err(), "{update}");
+        }
+
+        for allowed in [
+            "UPDATE event_version SET start_utc = 3600, end_utc = 90000",
+            "UPDATE event_version SET \"end\" = 2",
+            "UPDATE event_version SET \"begin\" = NULL",
+        ] {
+            conn.execute(allowed, []).expect(allowed);
+        }
+
+        for refused in [
+            "UPDATE event_version SET \"end\" = 1",
+            "UPDATE event_version SET \"end\" = NULL",
+            "UPDATE event_version SET \"begin\" = 1",
+            "UPDATE event_version SET start_utc = 0",
+            "UPDATE event_version SET end_utc = 0",
+        ] {
+            assert!(conn.execute(refused, []).is_err(), "{refused}");
+        }
+    }
+
+    /// Ticket 179, ADR 0018 ("Zero-length Event Versions"): an Event
+    /// Version begins and ends with the same Snapshot only in an Incoming
+    /// Sync Snapshot, ended or inserted so.
+    #[test]
+    fn a_zero_length_event_version_only_in_an_incoming_sync_snapshot() {
+        let conn = with_two_snapshots();
+        conn.execute_batch(&format!(
+            "{}; {};",
+            event_version(&[("uid", "'user'")]),
+            event_version(&[("uid", "'synced'"), ("\"begin\"", "2")])
+        ))
+        .unwrap();
+
+        for refused in [
+            "UPDATE event_version SET \"end\" = 1 WHERE uid = 'user'".to_owned(),
+            event_version(&[("uid", "'inserted'"), ("\"end\"", "1")]),
+        ] {
+            assert!(conn.execute(&refused, []).is_err(), "{refused}");
+        }
+        conn.execute(
+            "UPDATE event_version SET \"end\" = 2 WHERE \"begin\" = 2",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            &event_version(&[("uid", "'merged'"), ("\"begin\"", "2"), ("\"end\"", "2")]),
+            [],
+        )
+        .unwrap();
     }
 }

@@ -10,9 +10,11 @@
 
 mod versions;
 
+use serde::Serialize;
+
 use crate::journal::JournalEventId;
 use crate::store::{DatabaseTransaction, StoredEvent};
-use crate::{EventId, Result};
+use crate::{CalendarId, EventId, Result};
 
 /// The Calendar History's Write Permission (ADR 0015), which the Local
 /// Store asks for before it hands out the SQL of a Database Transaction.
@@ -21,6 +23,86 @@ pub(crate) struct HistoryWritePermission(());
 
 /// The [`HistoryWritePermission`] this module's writes pass.
 const WRITE_PERMISSION: &HistoryWritePermission = &HistoryWritePermission(());
+
+/// Where a Snapshot's changes came from (ADR 0018, "Snapshots"), which
+/// also decides where they may write; the Change Journal records it for
+/// its Journal Transactions until ticket 182. A Backup restore comes with
+/// ticket 11, "Stop waiting and mark read-only" with ticket 200.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TransactionOrigin {
+    /// One of the user's own changes, of the kind `action`, which a toast
+    /// and Ctrl+Z name.
+    UserAction {
+        action: UserAction,
+    },
+    Import,
+    Undo,
+    /// A page of a Calendar's First Sync: its Snapshot is an Incoming Sync
+    /// Snapshot, one per page until ticket 194; the Change Journal doesn't
+    /// record it (ADR 0009).
+    FirstSync,
+    /// An Incoming Sync of one Calendar after its First Sync, what its
+    /// server changed.
+    IncomingSync,
+}
+
+/// The kind of a user action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum UserAction {
+    Created,
+    Edited,
+    /// A drag or a resize in the grid.
+    Moved,
+    Deleted,
+}
+
+impl UserAction {
+    fn stored_as(self) -> &'static str {
+        match self {
+            UserAction::Created => "created",
+            UserAction::Edited => "edited",
+            UserAction::Moved => "moved",
+            UserAction::Deleted => "deleted",
+        }
+    }
+}
+
+#[cfg(test)]
+impl TransactionOrigin {
+    /// An edit by the user, the Transaction Origin most tests record.
+    pub(crate) const EDITED: Self = TransactionOrigin::UserAction {
+        action: UserAction::Edited,
+    };
+}
+
+impl TransactionOrigin {
+    /// How a Snapshot stores it, in `snapshot.origin` and, for a user
+    /// action, `snapshot.user_action`: a First Sync page's Snapshot is an
+    /// Incoming Sync Snapshot.
+    pub(crate) fn stored_as(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            TransactionOrigin::UserAction { action } => ("user", Some(action.stored_as())),
+            TransactionOrigin::Import => ("import", None),
+            TransactionOrigin::Undo => ("undo", None),
+            TransactionOrigin::FirstSync | TransactionOrigin::IncomingSync => {
+                ("incoming_sync", None)
+            }
+        }
+    }
+
+    /// Whether it is an Incoming Sync, whose changes come from the server
+    /// and so aren't Unsent Changes.
+    pub(crate) fn is_incoming_sync(self) -> bool {
+        matches!(
+            self,
+            TransactionOrigin::FirstSync | TransactionOrigin::IncomingSync
+        )
+    }
+}
 
 /// A Snapshot (ADR 0018, "Snapshots"), by its place in the line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,19 +113,27 @@ struct SnapshotId(i64);
 /// Snapshot row is written with its first change, never for a step that
 /// changes nothing. A write never changes a row but for its `end`: it adds
 /// the new Event Version, even when an earlier one holds the same, and ends
-/// the one it replaces.
+/// the one it replaces. One it replaces that began in its own Snapshot, as
+/// a step that writes an Event twice does, it deletes: no Snapshot's state
+/// held it, and a Snapshot begins one Event Version per Combined Event Key.
 pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
+    origin: TransactionOrigin,
     made_at: i64,
     snapshot: Option<SnapshotId>,
 }
 
 impl<'a> SnapshotWriter<'a> {
     /// Opens with the Database Transaction `database_transaction`, for a
-    /// Snapshot made at `made_at` (Unix seconds).
-    pub(crate) fn open(database_transaction: DatabaseTransaction<'a>, made_at: i64) -> Self {
+    /// Snapshot of `origin` made at `made_at` (Unix seconds).
+    pub(crate) fn open(
+        database_transaction: DatabaseTransaction<'a>,
+        origin: TransactionOrigin,
+        made_at: i64,
+    ) -> Self {
         Self {
             database_transaction,
+            origin,
             made_at,
             snapshot: None,
         }
@@ -55,8 +145,13 @@ impl<'a> SnapshotWriter<'a> {
         &self.database_transaction
     }
 
-    /// Ends it, keeping everything written in its Database Transaction.
+    /// Ends it, keeping everything written in its Database Transaction. Its
+    /// Snapshot goes if the step left it without Event Versions, as one
+    /// that adds an Event and deletes it again does: it changed nothing.
     pub(crate) fn commit(self) -> Result<()> {
+        if let Some(snapshot) = self.snapshot {
+            versions::delete_snapshot_if_empty(self.sql(), snapshot)?;
+        }
         self.database_transaction.commit()
     }
 
@@ -131,7 +226,7 @@ impl<'a> SnapshotWriter<'a> {
         if let Some(snapshot) = self.snapshot {
             return Ok(snapshot);
         }
-        let snapshot = versions::insert_snapshot(self.sql(), self.made_at)?;
+        let snapshot = versions::insert_snapshot(self.sql(), self.origin, self.made_at)?;
         Ok(*self.snapshot.insert(snapshot))
     }
 
@@ -153,4 +248,15 @@ pub(crate) fn write_instants(
         id,
         instants,
     )
+}
+
+/// Deletes the Calendar `calendar`'s part of the Calendar History (ADR
+/// 0018, "Removing a Calendar"): its Event Versions, and the Snapshots left
+/// without Event Versions; a Snapshot that spanned another Calendar too
+/// keeps that one's. It isn't a Snapshot, and can't be undone.
+pub(crate) fn remove_calendar(
+    database_transaction: &DatabaseTransaction,
+    calendar: CalendarId,
+) -> Result<()> {
+    versions::remove_calendar(database_transaction.history_sql(WRITE_PERMISSION), calendar)
 }

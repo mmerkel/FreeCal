@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::event::{RecurrenceId, RepeatRule, Source, rule};
-use crate::history::{self, SnapshotWriter};
+use crate::history::{self, SnapshotWriter, TransactionOrigin, UserAction};
+
 use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, Uid, UidEvent};
 use crate::sync::SendFailure;
 use crate::{AccountId, CalendarId, CoreError, EventId, Result};
@@ -94,70 +95,14 @@ pub struct Changed<T> {
     pub value: T,
 }
 
-/// Where a Journal Transaction's changes came from, which decides where they
-/// may write.
-/// Snapshot restore and Conflict resolution come with their tickets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum TransactionOrigin {
-    /// One of the user's own changes, of the kind `action`, which a toast
-    /// and Ctrl+Z name.
-    UserAction {
-        action: UserAction,
-    },
-    Import,
-    Undo,
-    /// A Calendar's First Sync: it writes like any Transaction Origin but
-    /// records nothing (ADR 0009), so its Journal Transaction is never
-    /// stored.
-    FirstSync,
-    /// An Incoming Sync of one Calendar after its First Sync, what its
-    /// server changed.
-    IncomingSync,
-}
-
-/// The kind of a user action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum UserAction {
-    Created,
-    Edited,
-    /// A drag or a resize in the grid.
-    Moved,
-    Deleted,
-}
-
-impl UserAction {
-    fn recorded_as(self) -> &'static str {
-        match self {
-            UserAction::Created => "created",
-            UserAction::Edited => "edited",
-            UserAction::Moved => "moved",
-            UserAction::Deleted => "deleted",
-        }
-    }
-}
-
-#[cfg(test)]
-impl TransactionOrigin {
-    /// An edit by the user, the Transaction Origin most tests record.
-    pub(crate) const EDITED: Self = TransactionOrigin::UserAction {
-        action: UserAction::Edited,
-    };
-}
-
 impl TransactionOrigin {
     /// How a stored Journal Transaction records it, with the kind of a user
     /// action; none for a Transaction Origin that isn't recorded.
+    /// As its Snapshot records it.
     fn recorded_as(self) -> Option<(&'static str, Option<&'static str>)> {
         match self {
-            TransactionOrigin::UserAction { action } => Some(("user", Some(action.recorded_as()))),
-            TransactionOrigin::Import => Some(("import", None)),
-            TransactionOrigin::Undo => Some(("undo", None)),
-            TransactionOrigin::IncomingSync => Some(("incoming_sync", None)),
             TransactionOrigin::FirstSync => None,
+            _ => Some(self.stored_as()),
         }
     }
 
@@ -179,15 +124,6 @@ impl TransactionOrigin {
                 },
             },
         }
-    }
-
-    /// Whether it is an Incoming Sync, whose changes come from the server
-    /// and so aren't Unsent Changes.
-    pub(crate) fn is_incoming_sync(self) -> bool {
-        matches!(
-            self,
-            TransactionOrigin::FirstSync | TransactionOrigin::IncomingSync
-        )
     }
 }
 
@@ -213,7 +149,7 @@ pub(crate) fn record<T>(
     let database_transaction = store.begin()?;
     database_transaction.delete_journal_before(WRITE_PERMISSION, made_at - KEPT_FOR)?;
     let mut journal_transaction = JournalTransaction {
-        snapshot_writer: SnapshotWriter::open(database_transaction, made_at),
+        snapshot_writer: SnapshotWriter::open(database_transaction, origin, made_at),
         origin,
         made_at,
         undoes: None,
@@ -245,7 +181,8 @@ pub(crate) fn remove_expired(store: &Store, now: i64) -> Result<()> {
     })
 }
 
-/// Deletes a Calendar with its Events. This isn't recorded (ADR 0009): the
+/// Deletes a Calendar with its Events and its part of the Calendar History
+/// (`history::remove_calendar`). This isn't recorded (ADR 0009): the
 /// Journal Event Modifications of its Events go too, and Journal Transactions
 /// left without Journal Event Modifications. So do the Journal Event
 /// Modifications that would put an Event back into it, such as one moved out or
@@ -272,6 +209,7 @@ fn delete_calendar_within(
     id: CalendarId,
 ) -> Result<()> {
     database_transaction.delete_calendar_events(WRITE_PERMISSION, id)?;
+    history::remove_calendar(database_transaction, id)?;
     database_transaction.delete_calendar_row(WRITE_PERMISSION, id)
 }
 

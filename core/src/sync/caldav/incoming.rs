@@ -15,8 +15,9 @@ use super::{
     ignored_to_fetch, mirror, read_caldav_resource, remove_object, unreadable,
 };
 use crate::event::{self, ServerObject};
+use crate::history::TransactionOrigin;
 use crate::ical::read::PinningZones;
-use crate::journal::{JournalTransaction, JournalTransactionId, TransactionOrigin};
+use crate::journal::{JournalTransaction, JournalTransactionId};
 use crate::remote::{Changes, KnownVersions, Remote};
 use crate::store::{CalendarToSync, Store};
 use crate::sync::Recorder;

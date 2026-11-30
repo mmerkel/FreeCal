@@ -19,7 +19,8 @@ use super::{
     EventDraft, EventFields, EventTimes, Exception, ExcludedDates, Loaded, NormalForm, Opened,
     Source, Stored, new_uid, rule,
 };
-use crate::journal::{JournalTransaction, TransactionOrigin, UserAction};
+use crate::history::{TransactionOrigin, UserAction};
+use crate::journal::JournalTransaction;
 use crate::store::{CombinedEventKey, StoredEvent};
 use crate::{CalendarId, CoreError, EventId, Repeat, Result, ShownTimes};
 

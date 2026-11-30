@@ -381,7 +381,8 @@ fn pinned_zone(event: &ImportedEvent) -> Option<Tz> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::{self, TransactionOrigin};
+    use crate::history::TransactionOrigin;
+    use crate::journal;
     use crate::store::Store;
 
     /// UIDs aren't part of the core interface, so this looks at the Local

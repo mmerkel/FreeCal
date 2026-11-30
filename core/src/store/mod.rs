@@ -11,13 +11,16 @@
 //! the Sync Engine ([`crate::sync`]), hold no SQL; their writes take their
 //! Write Permission too.
 
+mod check;
 mod schema;
 mod sql;
 
+pub use check::{StoreCheckViolation, check_local_store};
 #[cfg(test)]
 pub use sql::UnsentChangeRow;
 pub(crate) use sql::{CalendarToSync, ServerCalendarState, StoredJournalTransaction};
 
+use std::cell::Cell;
 use std::ops::Deref;
 use std::path::Path;
 
@@ -180,6 +183,9 @@ impl UidEvent {
     }
 }
 
+/// The name of the Local Store's file in FreeCal's data directory.
+pub(crate) const FILE_NAME: &str = "freecal.sqlite3";
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;
@@ -253,6 +259,7 @@ impl Store {
         Ok(DatabaseTransaction {
             store: self,
             tx: Transaction::new_unchecked(&self.conn, behavior)?,
+            wrote_history: Cell::new(false),
         })
     }
 }
@@ -265,11 +272,24 @@ impl Store {
 pub struct DatabaseTransaction<'a> {
     store: &'a Store,
     tx: Transaction<'a>,
+    /// Whether it handed out its SQL for the Calendar History's writes,
+    /// after which debug builds run the Store Check before it commits.
+    wrote_history: Cell<bool>,
 }
 
 impl<'a> DatabaseTransaction<'a> {
-    /// Keeps everything written in it, all or nothing.
+    /// Keeps everything written in it, all or nothing. In a debug build,
+    /// one that wrote the Calendar History runs the Store Check first and
+    /// panics on a violation (ADR 0018, "Where the invariants are
+    /// recorded").
     pub fn commit(self) -> Result<()> {
+        if cfg!(debug_assertions) && self.wrote_history.get() {
+            let violations = check::check(&self.tx)?;
+            assert!(
+                violations.is_empty(),
+                "the Store Check found violations: {violations:#?}"
+            );
+        }
         self.tx.commit()?;
         Ok(())
     }
@@ -277,6 +297,7 @@ impl<'a> DatabaseTransaction<'a> {
     /// Its SQL, for the Calendar History's writes, which only
     /// [`crate::history`] makes (ADR 0018, "Who may write").
     pub(crate) fn history_sql(&self, _: &HistoryWritePermission) -> &Transaction<'a> {
+        self.wrote_history.set(true);
         &self.tx
     }
 }

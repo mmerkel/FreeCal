@@ -4,15 +4,23 @@
 
 use rusqlite::{Transaction, params};
 
-use super::SnapshotId;
+use super::{SnapshotId, TransactionOrigin};
 use crate::event::{RecurrenceId, RepeatRule};
 use crate::journal::JournalEventId;
 use crate::store::StoredEvent;
-use crate::{CoreError, EventId, Result};
+use crate::{CalendarId, CoreError, EventId, Result};
 
-/// Inserts a Snapshot made at `made_at`, the next in the line.
-pub(super) fn insert_snapshot(sql: &Transaction, made_at: i64) -> Result<SnapshotId> {
-    sql.execute("INSERT INTO snapshot (made_at) VALUES (?1)", [made_at])?;
+/// Inserts a Snapshot of `origin` made at `made_at`, the next in the line.
+pub(super) fn insert_snapshot(
+    sql: &Transaction,
+    origin: TransactionOrigin,
+    made_at: i64,
+) -> Result<SnapshotId> {
+    let (origin, user_action) = origin.stored_as();
+    sql.execute(
+        "INSERT INTO snapshot (made_at, origin, user_action) VALUES (?1, ?2, ?3)",
+        params![made_at, origin, user_action],
+    )?;
     Ok(SnapshotId(sql.last_insert_rowid()))
 }
 
@@ -60,12 +68,19 @@ pub(super) fn insert(
     Ok(EventId(sql.last_insert_rowid()))
 }
 
-/// Ends the current Event Version `id` in `snapshot`.
+/// Ends the current Event Version `id` in `snapshot`, or deletes it if it
+/// began in `snapshot`: no Snapshot's state held it.
 pub(super) fn end(sql: &Transaction, id: EventId, snapshot: SnapshotId) -> Result<()> {
-    match sql.execute(
-        "UPDATE event_version SET \"end\" = ?2 WHERE id = ?1 AND \"end\" IS NULL",
+    let ended = sql.execute(
+        "UPDATE event_version SET \"end\" = ?2 \
+         WHERE id = ?1 AND \"end\" IS NULL AND \"begin\" IS NOT ?2",
         params![id.0, snapshot.0],
-    )? {
+    )?;
+    let deleted = sql.execute(
+        "DELETE FROM event_version WHERE id = ?1 AND \"end\" IS NULL AND \"begin\" = ?2",
+        params![id.0, snapshot.0],
+    )?;
+    match ended + deleted {
         0 => Err(CoreError::EventNotFound),
         _ => Ok(()),
     }
@@ -82,5 +97,37 @@ pub(super) fn write_instants(
          WHERE id = ?1 AND \"end\" IS NULL",
         params![id.0, start_utc, end_utc],
     )?;
+    Ok(())
+}
+
+/// Deletes the Event Versions of the Calendar `calendar`, and the Snapshots
+/// they began or ended in that are left without Event Versions.
+pub(super) fn remove_calendar(sql: &Transaction, calendar: CalendarId) -> Result<()> {
+    let snapshots = sql
+        .prepare(
+            "SELECT \"begin\" FROM event_version WHERE calendar_id = ?1 AND \"begin\" IS NOT NULL \
+             UNION SELECT \"end\" FROM event_version WHERE calendar_id = ?1 AND \"end\" IS NOT NULL",
+        )?
+        .query_map([calendar.0], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    sql.execute(
+        "DELETE FROM event_version WHERE calendar_id = ?1",
+        [calendar.0],
+    )?;
+    for snapshot in snapshots {
+        delete_snapshot_if_empty(sql, SnapshotId(snapshot))?;
+    }
+    Ok(())
+}
+
+/// Deletes the Snapshot `snapshot` if no Event Version begins or ends in
+/// it.
+pub(super) fn delete_snapshot_if_empty(sql: &Transaction, snapshot: SnapshotId) -> Result<()> {
+    sql.prepare_cached(
+        "DELETE FROM snapshot WHERE id = ?1 \
+           AND NOT EXISTS (SELECT 1 FROM event_version WHERE \"begin\" = ?1) \
+           AND NOT EXISTS (SELECT 1 FROM event_version WHERE \"end\" = ?1)",
+    )?
+    .execute([snapshot.0])?;
     Ok(())
 }

@@ -8,7 +8,7 @@
 //! Engine only for Server read-only. The window keeps its own copy of the
 //! rule as a hint (`whyReadOnly` in `src/lib/windowModel.svelte.ts`).
 
-use crate::journal::TransactionOrigin;
+use crate::history::TransactionOrigin;
 use crate::{CalendarId, CoreError, Result};
 
 /// What decides whether the Events of a Calendar, or of one UID in it, may

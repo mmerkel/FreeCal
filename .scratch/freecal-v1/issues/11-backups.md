@@ -39,3 +39,4 @@ Spec: US-88, US-89, US-90; "Backups"; "Calendar History"; "Untrusted content". A
 - 2026-11-22: Reworded from the grilling on critique 2 (ADRs 0018 to 0020 rewritten): no User's Pointer; "changed since" compares Snapshot IDs on the one line.
 - 2026-11-22: Agreed by the user: "changed since the last Backup" compares Snapshot IDs on the one line.
 - 2026-11-28: References in the body renumbered for the redesign (new tickets 173 to 214). Comments above this one cite the old numbers; `redesign-plan.md`, "Old tickets in scope", maps them.
+- 2026-11-30 (from ticket 179): the Snapshot's origin has no restore yet: this ticket adds `TransactionOrigin`'s restore (or its successor's) and `restore` to `snapshot.origin`'s `CHECK` (`core/src/store/schema.rs`).

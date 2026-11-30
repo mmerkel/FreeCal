@@ -50,6 +50,7 @@ pub use event::{
     Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, Repeat, RepeatEnd,
     Scope, ServerObject, ShownTimes, UnsentChange,
 };
+pub use history::{TransactionOrigin, UserAction};
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,
     MAX_IMPORT_ENTRIES, MAX_IMPORT_SIZE, PinnedZone,
@@ -57,8 +58,7 @@ pub use import::{
 pub use journal::{
     Changed, DangerousUndo, JournalEventModificationKind, JournalTransactionId,
     LaterJournalTransaction, ListedJournalEventModification, ListedJournalTransaction, SkipReason,
-    SkippedEvent, TransactionOrigin, UndoHistory, UndoHistoryStep, UndoOutcome, UndoTarget,
-    UserAction,
+    SkippedEvent, UndoHistory, UndoHistoryStep, UndoOutcome, UndoTarget,
 };
 pub use keyring::{Keyring, KeyringError};
 use logged::WindowLogLines;
@@ -82,8 +82,8 @@ use event::{Edit, Opened};
 use ical::read::PinningZones;
 use journal::JournalTransaction;
 use remote::Remote;
-pub use store::CombinedEventKey;
 use store::{CalendarToSync, Store};
+pub use store::{CombinedEventKey, StoreCheckViolation, check_local_store};
 use sync_scheduler::SyncScheduler;
 use sync_status::{RunningSync, RunningSyncs, SyncStatusKeeper};
 
@@ -134,7 +134,7 @@ impl Core {
     ) -> Result<Self> {
         std::fs::create_dir_all(data_dir)?;
         let lock = lock_local_store(data_dir)?;
-        let store = Store::open(&data_dir.join("freecal.sqlite3"))?;
+        let store = Store::open(&data_dir.join(store::FILE_NAME))?;
         journal::remove_expired(&store, clock.now().timestamp())?;
         let date = Mutex::new(clock.now().date_naive());
         Ok(Self {

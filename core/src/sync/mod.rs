@@ -17,7 +17,8 @@ use std::sync::Mutex;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use crate::journal::{JournalTransaction, JournalTransactionId, TransactionOrigin};
+use crate::history::TransactionOrigin;
+use crate::journal::{JournalTransaction, JournalTransactionId};
 use crate::remote::Remote;
 use crate::store::{CalendarToSync, Store};
 use crate::sync_status::{StartedBy, about_account};

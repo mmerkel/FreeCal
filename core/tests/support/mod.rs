@@ -22,8 +22,14 @@ use tempfile::TempDir;
 
 use radicale::{NewCalendar, Radicale, RewritingProxy, User};
 
+/// Runs the Store Check on its Local Store when dropped, failing the test
+/// on a violation (ADR 0018, "Where the invariants are recorded").
 pub struct Harness {
     data_dir: TempDir,
+    /// Whether the Store Check runs on drop: once the core opened the
+    /// Local Store, so that it has this build's schema, and not after
+    /// [`Harness::damage_local_store_file`].
+    checked: AtomicBool,
     pub clock: Arc<TestClock>,
     pub signals: Arc<RecordingSignals>,
     pub keyring: Arc<RecordingKeyring>,
@@ -33,6 +39,7 @@ impl Harness {
     pub fn new() -> Self {
         Self {
             data_dir: TempDir::new().expect("create temporary data directory"),
+            checked: AtomicBool::new(false),
             clock: Arc::new(TestClock::at("2026-10-03T12:00:00+02:00")),
             signals: Arc::new(RecordingSignals::default()),
             keyring: Arc::new(RecordingKeyring::default()),
@@ -48,6 +55,7 @@ impl Harness {
     /// Writes over the Local Store's file with bytes that aren't SQLite's,
     /// as a damaged disk might.
     pub fn damage_local_store_file(&self) {
+        self.checked.store(false, Ordering::Relaxed);
         std::fs::write(
             self.data_dir.path().join("freecal.sqlite3"),
             [0x5a_u8; 4096],
@@ -57,12 +65,14 @@ impl Harness {
 
     /// Like [`Harness::open`], for tests where launching is expected to fail.
     pub fn try_open(&self) -> Result<Core, CoreError> {
-        Core::open(
+        let core = Core::open(
             self.data_dir.path(),
             self.clock.clone(),
             self.signals.clone(),
             self.keyring.clone(),
-        )
+        )?;
+        self.checked.store(true, Ordering::Relaxed);
+        Ok(core)
     }
 
     /// Like [`Harness::open`], on a Local Store without the Calendars a new
@@ -79,8 +89,29 @@ impl Harness {
     /// Arranges the Local Store's state before a launch by running `sql`
     /// directly on its file. Only for putting the file into a state the
     /// interface can't produce; tests verify through the interface, never here.
+    /// It runs past the triggers on `event_version`, which refuse a
+    /// change to an Event Version's content, as a Local Store written by
+    /// something else, or damaged, would be.
     pub fn arrange_local_store(&self, sql: &str) {
-        self.try_arrange_local_store(sql)
+        let path = self.data_dir.path().join("freecal.sqlite3");
+        let conn = rusqlite::Connection::open(path).expect("open the Local Store");
+        let triggers: Vec<(String, String)> = conn
+            .prepare(
+                "SELECT name, sql FROM sqlite_master \
+                 WHERE type = 'trigger' AND tbl_name = 'event_version'",
+            )
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect()
+            })
+            .expect("read the triggers");
+        let drop: String = triggers
+            .iter()
+            .map(|(name, _)| format!("DROP TRIGGER {name};"))
+            .collect();
+        let create: String = triggers.iter().map(|(_, sql)| format!("{sql};")).collect();
+        conn.execute_batch(&format!("BEGIN; {drop} {sql}\n; {create} COMMIT;"))
             .expect("arrange the Local Store");
     }
 
@@ -124,6 +155,23 @@ impl Harness {
     pub fn try_arrange_local_store(&self, sql: &str) -> rusqlite::Result<()> {
         let path = self.data_dir.path().join("freecal.sqlite3");
         rusqlite::Connection::open(path).and_then(|conn| conn.execute_batch(sql))
+    }
+}
+
+impl Drop for Harness {
+    /// Runs the Store Check on the Local Store the test left, if the core
+    /// opened one, and fails the test on a violation; a test failing
+    /// already fails for its own reason.
+    fn drop(&mut self) {
+        if std::thread::panicking() || !self.checked.load(Ordering::Relaxed) {
+            return;
+        }
+        let violations =
+            freecal_core::check_local_store(self.data_dir.path()).expect("run the Store Check");
+        assert!(
+            violations.is_empty(),
+            "the Store Check found violations: {violations:#?}"
+        );
     }
 }
 

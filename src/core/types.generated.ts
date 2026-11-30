@@ -526,9 +526,10 @@ unsentChanges: number, };
 export type SyncStatuses = { overall: OverallStatus, accounts: Array<AccountSyncStatus>, calendars: Array<CalendarSyncStatus>, };
 
 /**
- * Where a Journal Transaction's changes came from, which decides where they
- * may write.
- * Snapshot restore and Conflict resolution come with their tickets.
+ * Where a Snapshot's changes came from (ADR 0018, "Snapshots"), which
+ * also decides where they may write; the Change Journal records it for
+ * its Journal Transactions until ticket 182. A Backup restore comes with
+ * ticket 11, "Stop waiting and mark read-only" with ticket 200.
  */
 export type TransactionOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
 
