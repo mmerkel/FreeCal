@@ -72,7 +72,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 231 and 232, an Event's stored times, then its rule, parsed once, when read: from the discussion of 229's decision 1 (with the user, 2026-11-29). 231 blocked by none, 232 by 231; both run after 226 and before 179, so the tickets from 179 on build on parsed values and 216's Store Check reads every Event Version through the reader. 231 and 232 done.
 - 233, a Known Server Resource is held by its path: from the review of 226. Blocked by 187 (kept apart from it, as 187 is already M). Ready for an agent.
 - 234, an Event's times are named Event Times or Shown Times in code: from the review of 231. Blocked by none; runs next, before 232, which is blocked by it (decided with the user, 2026-11-29). Ready for an agent.
-- 235, pinning a floating Recurring Event keeps its UNTIL's wall time: from the review of 232's decision 4 (with the user, 2026-11-30). Blocked by none. Ready for an agent.
+- 235, a floating Event is read in the zone it was pinned to: from the review of 232's decision 4 (with the user, 2026-11-30; rewritten the same day from rewriting the UNTIL alone). Blocked by none. Ready for an agent.
 
 ## Ticket plan
 

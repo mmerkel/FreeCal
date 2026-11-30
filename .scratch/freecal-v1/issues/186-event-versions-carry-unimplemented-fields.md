@@ -30,3 +30,7 @@ Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Impo
 - [ ] The tree isn't in any type of the core interface; the Store Check passes after every scenario
 - [ ] 216's Store Check also reads each Event Version's tree: it deserialises and is already in canonical form; a test breaks each by hand and sees it reported
 - [ ] `GLOSSARY.md` follows (Event Version: Unimplemented Fields stored)
+
+## Comments
+
+- 2026-11-30 (from the discussion of 235): when an edit gives a pinned Event its zone (ADR 0007, rule 4), `DTSTART` is written with a `TZID`, but floating times in tree entries under other names stay floating: an `RDATE` (until 73), and an `RRULE` FreeCal can't expand, with its floating `UNTIL` and the `EXDATE`s kept beside it. RFC 5545 then no longer holds: an `UNTIL` must be UTC when the start has a zone, and `RDATE` and `EXDATE` should match the start's type. Decide here whether the edit drops, rewrites in the Pinned Zone, or keeps such entries (and says so). Not reproduced in a test.
