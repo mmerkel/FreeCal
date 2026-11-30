@@ -494,6 +494,57 @@ mod read_in_the_pinned_zone {
         assert_eq!(moved.pinned_zone.as_deref(), Some("America/New_York"));
     }
 
+    /// ADR 0007, rule 5: the preview counts the zone the Events keep.
+    #[test]
+    fn the_preview_counts_the_zone_a_new_version_keeps() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let rule = "FREQ=DAILY;COUNT=3";
+        let home = pinned_in_new_york(&harness, &core, &daily("Daily", rule, ""));
+
+        let previewed = preview(&core, home.id, ics(&daily("Daily renamed", rule, "")));
+
+        assert_eq!(
+            previewed.summary().pinned,
+            [freecal_core::PinnedZone {
+                zone: "America/New_York".to_owned(),
+                events: 1
+            }]
+        );
+    }
+
+    /// The decision of 2026-11-30: the preview reads the file before the
+    /// user picks what happens to Events the Calendar has, so a copy is read
+    /// in the Pinned Zone of the UID it copies.
+    #[test]
+    fn a_copy_keeps_the_zone_of_the_uid_it_copies() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let rule = "FREQ=DAILY;COUNT=3";
+        let home = pinned_in_new_york(&harness, &core, &daily("Daily", rule, ""));
+
+        import(
+            &core,
+            home.id,
+            ics(&daily("Copy", rule, "")),
+            ExistingEvents::Copy,
+        );
+
+        assert_eq!(
+            starts(&core, "Copy"),
+            [
+                "2026-10-05 15:00:00",
+                "2026-10-06 15:00:00",
+                "2026-10-07 15:00:00"
+            ]
+        );
+        assert!(
+            titled(&core, "Copy")
+                .iter()
+                .all(|copy| copy.pinned_zone.as_deref() == Some("America/New_York"))
+        );
+    }
+
     #[test]
     fn an_excluded_date_in_utc_stays_cancelled() {
         let harness = Harness::new();

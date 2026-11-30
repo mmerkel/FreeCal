@@ -655,26 +655,23 @@ impl Store {
     /// The Pinned Zone of each UID of a Calendar whose Events have one: of
     /// the Event that isn't an Exception if it is pinned, otherwise of the
     /// first pinned Exception by ID, the order of [`Loaded::pinned_zone`].
-    /// A zone that doesn't read is a Local Store Malfunction, as in
-    /// [`event_fields`].
+    /// Each Event's Pinned Zone is [`EventFields::pinned_zone`] of its
+    /// fields, read as every Event's are ([`event_fields`]).
     ///
     /// [`Loaded::pinned_zone`]: crate::event::Loaded::pinned_zone
     pub fn pinned_zones(&self, calendar_id: CalendarId) -> Result<HashMap<String, Tz>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT uid, id, start_zone FROM event \
-             WHERE calendar_id = ?1 AND zone_pinned AND NOT all_day \
-             ORDER BY recurrence_id IS NOT NULL, id",
-        )?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT uid, id, {EVENT_FIELDS} FROM event WHERE calendar_id = ?1 \
+             ORDER BY recurrence_id IS NOT NULL, id"
+        ))?;
         let mut rows = stmt.query([calendar_id.0])?;
         let mut zones = HashMap::new();
         while let Some(row) = rows.next()? {
             let at = StoredRow::event(row.get(1)?, calendar_id.0);
             let uid: String = stored(row, 0, at);
-            let zone: String = stored(row, 2, at);
-            let zone = zone
-                .parse::<Tz>()
-                .unwrap_or_else(|_| malfunction(at, "start_zone"));
-            zones.entry(uid).or_insert(zone);
+            if let Some(zone) = event_fields(row, 2, at).pinned_zone() {
+                zones.entry(uid).or_insert(zone);
+            }
         }
         Ok(zones)
     }

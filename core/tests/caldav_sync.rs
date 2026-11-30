@@ -855,6 +855,12 @@ mod floating_times {
                 "2026-10-07 15:00:00"
             ]
         );
+        assert_eq!(
+            synced
+                .harness
+                .read_local_store::<String>("SELECT rrule FROM event"),
+            ["FREQ=DAILY;UNTIL=20261007T130000Z"]
+        );
     }
 
     #[test]

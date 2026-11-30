@@ -1253,32 +1253,57 @@ mod undo {
 }
 
 /// Ticket 235: a Server Object is read in the zone its UID's Event Rows were
-/// pinned to while FreeCal writes them into it, so a floating `UNTIL` on the
-/// first start still builds.
-#[test]
-fn an_event_pinned_west_of_the_display_time_zone_is_sent_into_its_floating_server_object() {
-    let on_server = OnServer::writable_with(&[]);
-    on_server.harness.clock.set_time_zone("America/New_York");
-    on_server.radicale.put_event(
-        &on_server.user,
-        &on_server.url,
-        "daily",
-        ics(
-            "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\nDTSTART:20261005T090000\n\
-             DTEND:20261005T093000\nRRULE:FREQ=DAILY;UNTIL=20261005T090000\nEND:VEVENT\n",
-        ),
-    );
-    on_server.sync();
-    on_server.harness.clock.set_time_zone("Europe/Berlin");
+/// pinned to while FreeCal writes them into it, so its floating `UNTIL`
+/// keeps its wall time. Each test syncs a floating daily Event whose rule is
+/// `rule` while the Display Time Zone is in New York, west of Berlin, then
+/// renames its Occurrence on `renamed` in Berlin, sends it, and returns the
+/// Server Object.
+mod sent_in_the_pinned_zone {
+    use super::*;
 
-    on_server.rename("2026-10-05", Scope::This, "Daily renamed");
-    on_server.sync();
+    fn renamed_in_berlin(rule: &str, renamed: &str) -> String {
+        let on_server = OnServer::writable_with(&[]);
+        on_server.harness.clock.set_time_zone("America/New_York");
+        on_server.radicale.put_event(
+            &on_server.user,
+            &on_server.url,
+            "daily",
+            ics(&format!(
+                "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\nDTSTART:20261005T090000\n\
+                 DTEND:20261005T093000\nRRULE:{rule}\nEND:VEVENT\n"
+            )),
+        );
+        on_server.sync();
+        on_server.harness.clock.set_time_zone("Europe/Berlin");
 
-    assert!(
-        on_server
-            .on_server("daily")
-            .contains("SUMMARY:Daily renamed")
-    );
-    assert_eq!(on_server.unsent(on_server.work), 0);
-    assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
+        on_server.rename(renamed, Scope::This, "Daily renamed");
+        on_server.sync();
+
+        assert_eq!(on_server.unsent(on_server.work), 0);
+        assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
+        on_server.on_server("daily")
+    }
+
+    #[test]
+    fn an_until_on_the_first_start_still_builds() {
+        let sent = renamed_in_berlin("FREQ=DAILY;UNTIL=20261005T090000", "2026-10-05");
+
+        assert!(sent.contains("SUMMARY:Daily renamed"));
+    }
+
+    #[test]
+    fn an_until_on_the_last_occurrence_keeps_it() {
+        let sent = renamed_in_berlin("FREQ=DAILY;UNTIL=20261007T090000", "2026-10-07");
+
+        assert!(
+            sent.lines()
+                .any(|line| line.trim_end() == "RRULE:FREQ=DAILY;UNTIL=20261007T090000"),
+            "{sent}"
+        );
+        assert!(
+            sent.contains("RECURRENCE-ID;TZID=America/New_York:20261007T090000"),
+            "{sent}"
+        );
+        assert!(sent.contains("SUMMARY:Daily renamed"), "{sent}");
+    }
 }

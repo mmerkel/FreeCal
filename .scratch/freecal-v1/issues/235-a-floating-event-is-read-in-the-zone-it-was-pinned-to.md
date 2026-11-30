@@ -43,3 +43,16 @@ Spec: "Untrusted content". ADR 0007. ADR 0012. ADR 0021.
   - Switched-off tests: none turned off, none named this ticket.
   - Departures: recorded under 235 in the layout plan; its Propagate row's line numbers updated.
   - Conformance Breaches: none.
+- 2026-11-30: Review of ad8c9c7..a0afb09.
+  - Fixed: the Pinned Zones of a Calendar's UIDs (`Store::pinned_zones`, `core/src/store/sql/mod.rs`) filtered on the stored flags `zone_pinned` and `all_day` in SQL and parsed `start_zone` itself, so a flag that didn't read skipped its row with no Local Store Malfunction. It now reads each Event Row's fields as every Event's are (`event_fields`) and takes the zone with `EventFields::pinned_zone`, the one rule for a stored Event's Pinned Zone.
+  - Fixed: the doc line of the Recurring Event of a loaded UID (`Loaded::recurring`, `core/src/event/mod.rs`) had slid onto `Loaded::pinned_zone`'s doc.
+  - Fixed (box 3, partial): the Incoming Sync test of an `UNTIL` on the last Occurrence now checks the stored `UNTIL` (`floating_times`, `core/tests/caldav_sync.rs`); the sender's read of a Server Object had a test for the `UNTIL` on the first start only, which passed with the sender reading in UTC. `sent_in_the_pinned_zone` (`core/tests/caldav_send.rs`) adds the `UNTIL` on the last Occurrence, renamed in Berlin, which fails without the read in the Pinned Zone.
+  - Fixed: tests for the preview's count of Events pinned per zone (rule 5) after a new version, and for the approved decision that a copy keeps the zone of the UID it copies (`read_in_the_pinned_zone`, `core/tests/import_run.rs`).
+  - Fixed: the layout plan's Incoming Sync and Mirror rows had stale line numbers; its 235 line said `EventFields::pinned_zone` is the one place a pinned Event's zone is taken, while the import preview takes an Imported Event's (`import::pinned_zone`). It now says a stored Event's.
+  - Declined: one function for the Imported Event's and the stored Event's Pinned Zone. They are different types and the rule is one line. Con: two copies of that line.
+  - Declined: one order for the UID's Pinned Zone where it is built twice, in SQL for a Calendar and over a loaded UID for the sender. Their docs link each other; the import tests cover the SQL order. Con: the sender's order has no test with several zones, so a drift there goes unnoticed.
+  - Declined: one constructor for `PinningZones` from a Calendar, for the two callers (`preview_import`, `core/src/lib.rs`; the Incoming Sync, `core/src/sync/caldav/incoming.rs`). It would make the iCalendar reader depend on the Local Store. Con: a third caller could forget the Pinned Zones.
+  - Declined: renaming `PinningZones::of` and its field `otherwise`; private, and read as "the zone of a UID", "otherwise". Con: `of` says little out of context.
+  - Not a finding: a new Exception of a floating Recurring Event is sent with `RECURRENCE-ID;TZID=…`, as 176's decision 6 wrote.
+  - New terms: `PinningZones` stays "(new term)".
+  - Conformance Breaches: none. The skip in `Store::pinned_zones` that the implementation added, under open breach 3, ended in this review.

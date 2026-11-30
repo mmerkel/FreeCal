@@ -309,7 +309,6 @@ impl Loaded {
         self.event.is_some() || !self.exceptions.is_empty()
     }
 
-    /// The Recurring Event, none when the Event doesn't repeat or is gone.
     /// The zone a new version's floating times are read in (ADR 0007,
     /// rule 2): the Pinned Zone of the Event that isn't an Exception if it
     /// has one, otherwise of the first Exception by ID that has one; the
@@ -322,6 +321,7 @@ impl Loaded {
         event.chain(exceptions).find_map(EventFields::pinned_zone)
     }
 
+    /// The Recurring Event, none when the Event doesn't repeat or is gone.
     fn recurring(&self) -> Option<&Stored> {
         self.event
             .as_ref()
