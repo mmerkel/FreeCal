@@ -17,7 +17,7 @@ use std::path::Path;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use crate::event::{ExcludedDates, Loaded, RecurrenceId, latest, new_uid};
+use crate::event::{ExcludedDates, Loaded, RecurrenceId, RepeatRule, latest, new_uid};
 use crate::ical::read::{ReadFile, log_violations, read_events};
 use crate::journal::{JournalTransaction, JournalTransactionId};
 use crate::unimplemented::UnimplementedFields;
@@ -136,7 +136,7 @@ pub struct ImportedEvent {
     /// Whether the Calendar already has an Event with this UID.
     pub exists: bool,
     /// A Recurring Event's repeat rule, as FreeCal stores it.
-    pub rule: Option<String>,
+    pub(crate) rule: Option<RepeatRule>,
     /// A Recurring Event's excluded dates, the recurrence IDs of its
     /// cancelled Occurrences.
     pub(crate) exdates: ExcludedDates,

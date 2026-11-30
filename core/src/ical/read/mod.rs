@@ -39,7 +39,7 @@ use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 
 use super::windows_zones::WINDOWS_ZONES;
 use super::{PROPERTIES, PropertyRule, is_name, occurrence_order, tree_tzids};
-use crate::event::{EventTimes, RecurrenceId, in_normal_form, instant, new_uid, rule};
+use crate::event::{EventTimes, RecurrenceId, RepeatRule, in_normal_form, instant, new_uid, rule};
 use crate::import::ImportedEvent;
 use crate::logged::logged;
 use crate::unimplemented::{
@@ -695,7 +695,7 @@ fn ical_property(property: &Property) -> IcalProperty {
 
 /// The rule of the `RRULE` `property` of an Event at `times`, if FreeCal
 /// can expand it.
-fn read_rule(property: &IcalProperty, times: &EventTimes) -> Option<String> {
+fn read_rule(property: &IcalProperty, times: &EventTimes) -> Option<RepeatRule> {
     rule::imported(property.value(), times)
 }
 

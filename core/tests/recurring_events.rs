@@ -1179,3 +1179,55 @@ fn an_unreadable_stored_rule_stops_freecal() {
         "rrule",
     );
 }
+
+/// A stored rule goes back into the Local Store as the text stored, not in
+/// FreeCal's own form: an edit that keeps it writes the same text into the
+/// new Event Version and into the Change Journal's copy of the previous one.
+#[test]
+fn a_stored_rule_is_written_back_as_the_same_text() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let key = create(
+        &core,
+        recurring(
+            home.id,
+            "Yoga",
+            timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
+            repeat(Frequency::Weekly, 1, count(4)),
+        ),
+    );
+    // A text the reader builds but FreeCal doesn't write itself: a part
+    // name in lower case, the parts in another order.
+    const RULE: &str = "byday=MO,WE;FREQ=WEEKLY;COUNT=4";
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET rrule = '{RULE}' WHERE {}",
+        harness.event_row(&key)
+    ));
+    drop(core);
+    let core = harness.open();
+    let shown = core.event(&key).unwrap();
+    assert!(shown.custom_repeat);
+
+    core.edit_event(
+        &key,
+        recurring(
+            home.id,
+            "Renamed",
+            shown.shown_times,
+            shown.repeat.expect("a weekly rule"),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        harness.read_local_store::<String>("SELECT rrule FROM event_version ORDER BY id"),
+        [RULE, RULE]
+    );
+    assert_eq!(
+        harness.read_local_store::<String>(
+            "SELECT rrule FROM journal_event_modification WHERE rrule IS NOT NULL"
+        ),
+        [RULE]
+    );
+}

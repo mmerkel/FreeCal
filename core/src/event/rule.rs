@@ -7,12 +7,14 @@
 //! change. The `rrule` library expands them; it is given wall times dressed
 //! as UTC, so that its own time zone handling never comes into it.
 //!
-//! A rule is stored text, untrusted like every stored field: one FreeCal
-//! can't read gives no further Occurrences, so its Event shows as its first
-//! Occurrence only.
+//! A rule is stored text, untrusted like every stored field: the Local
+//! Store's reader builds it once, at its Event's times, into a
+//! [`RepeatRule`], and one that doesn't build stops FreeCal (ADR 0021,
+//! case 1). The uses take the built rule and don't fail on it; a rule an
+//! edit makes that doesn't build is [`CoreError::InvalidRepeat`].
 //!
-//! A leaf of the Event module: outside it, only [`span`], [`imported`] and,
-//! for writing iCalendar, [`written`] and [`cancelled_starts`] are open.
+//! A leaf of the Event module: outside it, only [`RepeatRule`], [`span`],
+//! [`imported`] and, for writing iCalendar, [`cancelled_starts`] are open.
 //! Recurrence IDs here are in the Normal Form ([`super::recurrence_id`]).
 
 use std::str::FromStr;
@@ -92,16 +94,16 @@ const EDITOR_PARTS: &[&str] = &["FREQ", "INTERVAL", "COUNT", "UNTIL"];
 /// How a stored rule reads in the editor: the [`Repeat`] it shows, none for a
 /// rule it can't show at all, such as an hourly one, and whether the rule
 /// has more than the editor shows.
-pub(super) fn repeat_of(fields: &EventFields) -> Result<(Option<Repeat>, bool)> {
-    let Some(rule) = stored(fields)? else {
-        return Ok((None, false));
+pub(super) fn repeat_of(fields: &EventFields) -> (Option<Repeat>, bool) {
+    let Some(rule) = fields.rule.as_ref().map(|built| &built.rule) else {
+        return (None, false);
     };
     let custom = rule
         .parts
         .iter()
         .any(|(key, _)| !EDITOR_PARTS.contains(&key.as_str()) && key != "WKST");
     let Some(frequency) = Frequency::of(rule.rrule.get_freq()) else {
-        return Ok((None, true));
+        return (None, true);
     };
     let end = match (rule.rrule.get_count(), rule.until_wall(&fields.times)) {
         (Some(count), _) => RepeatEnd::Count { count },
@@ -113,15 +115,19 @@ pub(super) fn repeat_of(fields: &EventFields) -> Result<(Option<Repeat>, bool)> 
         interval: rule.rrule.get_interval(),
         end,
     };
-    Ok((Some(repeat), custom))
+    (Some(repeat), custom)
 }
 
-/// The rule text for `repeat` on an Event at `times`. The parts of `kept`,
+/// The rule for `repeat` on an Event at `times`, built there. The parts of `kept`,
 /// the rule the Event had, that the editor doesn't set are kept while the
 /// frequency stays, so that "every 2 weeks on Sunday and Tuesday" made
 /// weekly stays on Sunday and Tuesday. Rules keep their own `WKST`; new
 /// rules get RFC 5545's default, Monday.
-pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, times: &EventTimes) -> Result<String> {
+pub(super) fn rule_text(
+    repeat: Repeat,
+    kept: Option<&RepeatRule>,
+    times: &EventTimes,
+) -> Result<RepeatRule> {
     let start = times.first_start();
     let valid = repeat.interval >= 1
         && match repeat.end {
@@ -133,7 +139,7 @@ pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, times: &EventTimes) 
         return Err(CoreError::InvalidRepeat);
     }
     let frequency = repeat.frequency.rrule();
-    let kept = match kept.map(Rule::read).transpose()? {
+    let kept = match kept.map(|built| &built.rule) {
         Some(rule) if rule.rrule.get_freq() == frequency => Some(
             RRule::<Unvalidated>::from_str(&rule.without(&["INTERVAL", "COUNT"]))
                 .map_err(|_| CoreError::InvalidRepeat)?,
@@ -152,14 +158,14 @@ pub(super) fn rule_text(repeat: Repeat, kept: Option<&str>, times: &EventTimes) 
         // here the end of that day in the Event Time Zone.
         text.push_str(&format!(";UNTIL={}", until_value(end_of_day(date), times)));
     }
-    Ok(text)
+    RepeatRule::build(text, times)
 }
 
 /// A rule from a file as FreeCal stores it: the rule as obtained, but with
 /// an `UNTIL` in the form RFC 5545 asks for the Event at `times`, where one
 /// without a zone is read in the Event Time Zone. None when FreeCal can't
 /// expand it.
-pub(crate) fn imported(text: &str, times: &EventTimes) -> Option<String> {
+pub(crate) fn imported(text: &str, times: &EventTimes) -> Option<RepeatRule> {
     let rule = Rule::parse(text)?;
     let mut stored = rule.without(&[]);
     // No failure: each `None` is the answer "FreeCal can't expand it", and
@@ -167,8 +173,7 @@ pub(crate) fn imported(text: &str, times: &EventTimes) -> Option<String> {
     if let Some(until) = rule.until_wall(times) {
         stored.push_str(&format!(";UNTIL={}", until_value(until, times)));
     }
-    OccurrenceStarts::new(Rule::parse(&stored)?, times).ok()?;
-    Some(stored)
+    RepeatRule::build(stored, times).ok()
 }
 
 /// The `UNTIL` value for the last start `until`, a wall time in the start's
@@ -188,29 +193,6 @@ fn end_of_day(date: NaiveDate) -> NaiveDateTime {
     date.and_time(NaiveTime::MIN) + TimeDelta::days(1) - TimeDelta::seconds(1)
 }
 
-/// A Recurring Event's rule as an `RRULE` value to write: its parts as
-/// stored, `UNTIL` included; none when it has none. A rule FreeCal can't
-/// expand, or one holding characters a rule can't hold, is
-/// [`CoreError::InvalidRepeat`]; the Local Store asks this of every rule it
-/// reads ([`EventFields::unreadable_field`]), so a stored one never is.
-pub(crate) fn written(fields: &EventFields) -> Result<Option<String>> {
-    let Some(rule) = stored(fields)? else {
-        return Ok(None);
-    };
-    OccurrenceStarts::of(fields)?;
-    let text = rule
-        .parts
-        .iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect::<Vec<_>>()
-        .join(";");
-    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '=' | ';' | ',' | '+' | '-');
-    if !text.chars().all(allowed) {
-        return Err(CoreError::InvalidRepeat);
-    }
-    Ok(Some(text))
-}
-
 /// The starts of a Recurring Event's cancelled Occurrences, from their
 /// recurrence IDs in the Normal Form, midnight for a date.
 pub(crate) fn cancelled_starts(fields: &EventFields) -> Vec<NaiveDateTime> {
@@ -221,22 +203,22 @@ pub(crate) fn cancelled_starts(fields: &EventFields) -> Vec<NaiveDateTime> {
 /// seconds (see [`EventTimes::instants`]), for a Recurring Event the start of
 /// its first Occurrence and the end of its last, `i64::MAX` when it never
 /// ends.
-pub(crate) fn span(fields: &EventFields) -> Result<(i64, i64)> {
+pub(crate) fn span(fields: &EventFields) -> (i64, i64) {
     let first = fields.times.instants();
-    let Some(starts) = OccurrenceStarts::of(fields)? else {
-        return Ok(first);
+    let Some(rule) = &fields.rule else {
+        return first;
     };
-    if !starts.ends {
-        return Ok((first.0, i64::MAX));
+    if !rule.ends {
+        return (first.0, i64::MAX);
     }
     let mut end = first.1;
-    for (index, start) in starts.into_iter().enumerate() {
+    for (index, start) in rule.starts(&fields.times).enumerate() {
         if index >= MAX_COUNTED {
-            return Ok((first.0, i64::MAX));
+            return (first.0, i64::MAX);
         }
         end = end.max(occurrence(&fields.times, start).instants().1);
     }
-    Ok((first.0, end))
+    (first.0, end)
 }
 
 /// The most Occurrences [`span`] counts to find the last one, and
@@ -253,10 +235,8 @@ pub(super) fn occurrences_in(
     fields: &EventFields,
     exceptions: &[NormalForm],
     range: &StoredRange,
-) -> Result<Option<Vec<(String, EventTimes)>>> {
-    let Some(starts) = OccurrenceStarts::of(fields)? else {
-        return Ok(None);
-    };
+) -> Option<Vec<(String, EventTimes)>> {
+    let starts = fields.rule.as_ref()?.starts(&fields.times);
     let skipped: Vec<NaiveDateTime> = (fields.exdates.starts())
         .chain(
             // No failure: an Exception's Normal Form is computed against
@@ -271,7 +251,7 @@ pub(super) fn occurrences_in(
     let mut found = Vec::new();
     // An hourly rule from long ago would otherwise walk for ever; one with
     // more starts than are counted has none further in the range.
-    for start in starts.into_iter().take(MAX_COUNTED) {
+    for start in starts.take(MAX_COUNTED) {
         if date_seconds(start.date()) > last_day {
             break;
         }
@@ -283,45 +263,44 @@ pub(super) fn occurrences_in(
             found.push((times.start_text(), times));
         }
     }
-    Ok(Some(found))
+    Some(found)
 }
 
 /// The time of the Occurrence of a Recurring Event with the recurrence ID
 /// `id`, as its rule gives it; none when the rule gives no such Occurrence
 /// or it is cancelled.
-pub(super) fn occurrence_at(fields: &EventFields, id: &str) -> Result<Option<EventTimes>> {
-    let (Some(starts), Some(wanted)) = (OccurrenceStarts::of(fields)?, start_of_id(id)) else {
-        return Ok(None);
-    };
+pub(super) fn occurrence_at(fields: &EventFields, id: &str) -> Option<EventTimes> {
+    let starts = fields.rule.as_ref()?.starts(&fields.times);
+    let wanted = start_of_id(id)?;
     if fields.exdates.starts().any(|cancelled| cancelled == wanted) {
-        return Ok(None);
+        return None;
     }
-    for start in starts.into_iter().take(MAX_COUNTED) {
+    for start in starts.take(MAX_COUNTED) {
         if start == wanted {
-            return Ok(Some(occurrence(&fields.times, start)));
+            return Some(occurrence(&fields.times, start));
         }
         if start > wanted {
             break;
         }
     }
-    Ok(None)
+    None
 }
 
 /// A rule of an Event whose first Occurrence moved from `from` to `to`, with
 /// the days it names moved by as many days: "Mondays and Wednesdays" a day
 /// later is "Tuesdays and Thursdays", "the 5th" the 6th. A day of the month
 /// moved outside 1 to 31 can't be kept, and the rule repeats from its start
-/// instead. Its `UNTIL` does as `end_date` says.
+/// instead. Its `UNTIL` does as `end_date` says. Built at `to`.
 pub(super) fn rule_moved(
     text: &str,
     from: &EventTimes,
     to: &EventTimes,
     end_date: EndDate,
-) -> Result<String> {
+) -> Result<RepeatRule> {
     let rule = Rule::read(text)?;
     let (from_start, to_start) = (from.first_start(), to.first_start());
     if to_start == from_start && from.is_all_day() == to.is_all_day() {
-        return Ok(text.to_owned());
+        return RepeatRule::build(text.to_owned(), to);
     }
     let days = (to_start.date() - from_start.date()).num_days();
     let until = rule.until_wall(from).map(|until| {
@@ -357,7 +336,7 @@ pub(super) fn rule_moved(
         };
         parts.push(format!("{key}={value}"));
     }
-    Ok(parts.join(";"))
+    RepeatRule::build(parts.join(";"), to)
 }
 
 /// What moving a Recurring Event does to the end date of its rule.
@@ -398,8 +377,8 @@ fn month_day_moved(value: &str, days: i64) -> Result<Option<String>> {
 }
 
 /// Whether a Recurring Event's rule gives no Occurrence at all.
-pub(super) fn gives_none(fields: &EventFields) -> Result<bool> {
-    Ok(OccurrenceStarts::of(fields)?.is_some_and(|starts| starts.into_iter().next().is_none()))
+pub(super) fn gives_none(fields: &EventFields) -> bool {
+    (fields.rule.as_ref()).is_some_and(|rule| rule.starts(&fields.times).next().is_none())
 }
 
 /// `times` changed as the change from `from` to `to` changed another time:
@@ -487,34 +466,30 @@ pub(super) fn is_from(id: &str, split: &str) -> bool {
 
 /// A Recurring Event's rule for its Occurrences from the one with the
 /// recurrence ID `id` on: a `COUNT` less the Occurrences before it.
-pub(super) fn rule_from(fields: &EventFields, id: &str) -> Result<Option<String>> {
-    let (Some(text), Some(rule)) = (fields.rule.as_deref(), stored(fields)?) else {
-        return Ok(None);
+pub(super) fn rule_from(fields: &EventFields, id: &str) -> Option<String> {
+    let built = fields.rule.as_ref()?;
+    let (Some(start), Some(count)) = (start_of_id(id), built.rule.rrule.get_count()) else {
+        return Some(built.text.clone());
     };
-    let (Some(start), Some(count)) = (start_of_id(id), rule.rrule.get_count()) else {
-        return Ok(Some(text.to_owned()));
-    };
-    let without_count = rule.without(&["COUNT"]);
-    let before = OccurrenceStarts::new(rule, &fields.times)?
-        .into_iter()
+    let without_count = built.rule.without(&["COUNT"]);
+    let before = (built.starts(&fields.times))
         .take(MAX_COUNTED)
         .take_while(|earlier| *earlier < start)
         .count();
     // `before` is at most MAX_COUNTED, which fits.
     let left = count.saturating_sub(u32::try_from(before).unwrap_or(u32::MAX));
-    Ok(Some(format!("{without_count};COUNT={}", left.max(1))))
+    Some(format!("{without_count};COUNT={}", left.max(1)))
 }
 
 /// A Recurring Event's rule ended with the last Occurrence before the one
 /// with the recurrence ID `id`; none when it has no rule, `id` isn't one,
-/// or there is none before.
-pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<String>> {
-    let (Some(rule), Some(start)) = (stored(fields)?, start_of_id(id)) else {
+/// or there is none before. Built at its times.
+pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<RepeatRule>> {
+    let (Some(built), Some(start)) = (fields.rule.as_ref(), start_of_id(id)) else {
         return Ok(None);
     };
-    let without_count = rule.without(&["COUNT"]);
-    let Some(last) = OccurrenceStarts::new(rule, &fields.times)?
-        .into_iter()
+    let without_count = built.rule.without(&["COUNT"]);
+    let Some(last) = (built.starts(&fields.times))
         .take(MAX_COUNTED)
         .take_while(|earlier| *earlier < start)
         .last()
@@ -522,7 +497,7 @@ pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<String
         return Ok(None);
     };
     let until = until_value(last, &fields.times);
-    Ok(Some(format!("{without_count};UNTIL={until}")))
+    RepeatRule::build(format!("{without_count};UNTIL={until}"), &fields.times).map(Some)
 }
 
 /// The start a recurrence ID in the Normal Form names, midnight for a
@@ -557,55 +532,68 @@ fn occurrence(times: &EventTimes, start: NaiveDateTime) -> EventTimes {
     times.with_walls(start, end)
 }
 
-/// An Event's stored rule; none when it has none.
-fn stored(fields: &EventFields) -> Result<Option<Rule>> {
-    fields.rule.as_deref().map(Rule::read).transpose()
-}
-
-/// The starts a Recurring Event's rule gives, in order, as wall times in its
-/// start's zone. Cancelled ones are among them.
-struct OccurrenceStarts {
+/// A Recurring Event's repeat rule, an RFC 5545 `RRULE` value, built at its
+/// Event Times: the text as stored, which the writers send unchanged, and
+/// the starts it gives, built once. Building doesn't expand it. The Local
+/// Store's reader builds every stored rule and stops FreeCal on one that
+/// doesn't build; a rule an edit makes that doesn't build is
+/// [`CoreError::InvalidRepeat`].
+#[derive(Clone)]
+pub(crate) struct RepeatRule {
+    text: String,
+    rule: Rule,
     set: RRuleSet,
     /// Whether the rule has a `COUNT` or an `UNTIL`.
     ends: bool,
+    /// The Event Times it was built at, those of its Event.
+    built_at: EventTimes,
 }
 
-impl OccurrenceStarts {
-    /// None for an Event without a rule.
-    fn of(fields: &EventFields) -> Result<Option<Self>> {
-        let Some(rule) = stored(fields)? else {
-            return Ok(None);
-        };
-        Self::new(rule, &fields.times).map(Some)
+impl std::fmt::Debug for RepeatRule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("RepeatRule").field(&self.text).finish()
     }
+}
 
-    /// The starts of `rule` at `times`: [`CoreError::InvalidRepeat`] for a
-    /// rule FreeCal can't expand, which the Local Store never holds (see
-    /// [`written`]) but a rule made by an edit can be.
-    fn new(rule: Rule, times: &EventTimes) -> Result<Self> {
+impl RepeatRule {
+    /// `text` built at `times`: [`CoreError::InvalidRepeat`] for a rule
+    /// FreeCal can't expand, or one holding characters an `RRULE` value
+    /// can't hold, so that the writers send the text as it is.
+    pub(crate) fn build(text: String, times: &EventTimes) -> Result<Self> {
+        let allowed =
+            |c: char| c.is_ascii_alphanumeric() || matches!(c, '=' | ';' | ',' | '+' | '-');
+        if !text.chars().all(allowed) {
+            return Err(CoreError::InvalidRepeat);
+        }
+        let rule = Rule::read(&text)?;
         let ends = rule.rrule.get_count().is_some() || rule.until.is_some();
-        let start = times.first_start();
-        let until = rule.until_wall(times);
-        let mut rrule = rule.rrule;
-        if let Some(until) = until {
+        let mut rrule = rule.rrule.clone();
+        if let Some(until) = rule.until_wall(times) {
             rrule = rrule.until(dressed(until));
         }
         let set = rrule
-            .build(dressed(start))
-            .map_err(|_| CoreError::InvalidRepeat)?;
+            .build(dressed(times.first_start()))
+            .map_err(|_| CoreError::InvalidRepeat)?
+            .limit();
         Ok(Self {
-            set: set.limit(),
+            text,
+            rule,
+            set,
             ends,
+            built_at: *times,
         })
     }
-}
 
-impl IntoIterator for OccurrenceStarts {
-    type Item = NaiveDateTime;
-    type IntoIter = Box<dyn Iterator<Item = NaiveDateTime>>;
+    /// The rule as stored, and as the writers send it.
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
 
-    fn into_iter(self) -> Self::IntoIter {
-        Box::new(self.set.into_iter().map(|start| start.naive_utc()))
+    /// The starts the rule gives its Event at `times`, in order, as wall
+    /// times in its start's zone. Cancelled ones are among them.
+    fn starts(&self, times: &EventTimes) -> impl Iterator<Item = NaiveDateTime> + '_ {
+        debug_assert_eq!(self.built_at, *times, "a rule built at other times");
+        self.set.into_iter().map(|start| start.naive_utc())
     }
 }
 
@@ -614,15 +602,17 @@ fn dressed(wall: NaiveDateTime) -> chrono::DateTime<rrule::Tz> {
     rrule::Tz::UTC.from_utc_datetime(&wall)
 }
 
-/// A stored rule, read: its parts in order with upper-case names, the rule
+/// A rule, read: its parts in order with upper-case names, the rule
 /// without `UNTIL` for the `rrule` library, and the `UNTIL` FreeCal reads
 /// itself, because the library reads one without a zone in the system's.
+#[derive(Clone)]
 struct Rule {
     parts: Vec<(String, String)>,
     rrule: RRule<Unvalidated>,
     until: Option<Until>,
 }
 
+#[derive(Clone)]
 enum Until {
     /// The instant, as a UTC wall time.
     Utc(NaiveDateTime),
@@ -652,8 +642,7 @@ impl Rule {
         Some(Self { rrule, ..rule })
     }
 
-    /// An Event's rule: [`CoreError::InvalidRepeat`] for one that doesn't
-    /// parse, which the Local Store never holds (see [`written`]).
+    /// A rule: [`CoreError::InvalidRepeat`] for one that doesn't parse.
     fn read(text: &str) -> Result<Self> {
         Self::parse(text).ok_or(CoreError::InvalidRepeat)
     }
@@ -697,5 +686,37 @@ impl Until {
         NaiveDate::parse_from_str(value, "%Y%m%d")
             .ok()
             .map(Until::Date)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rule FreeCal can't expand, or one holding what an `RRULE` value
+    /// can't, doesn't build, so no writer can be given one: the Local
+    /// Store's reader stops FreeCal on such a stored rule (ADR 0021, case
+    /// 1), and an edit that makes one gets [`CoreError::InvalidRepeat`].
+    #[test]
+    fn a_rule_freecal_cant_expand_or_write_doesnt_build() {
+        let times = EventTimes::timed_in("2026-10-05T09:00:00", "2026-10-05T10:00:00", "UTC");
+        for text in [
+            "FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com",
+            "RRULE:FREQ=DAILY",
+            "FREQ=DAILY; COUNT=2",
+            "FREQ=SOMETIMES",
+            "FREQ=DAILY;UNTIL=tomorrow",
+            "FREQ=DAILY;UNTIL=20261001T000000Z",
+        ] {
+            assert!(
+                matches!(
+                    RepeatRule::build(text.to_owned(), &times),
+                    Err(CoreError::InvalidRepeat)
+                ),
+                "{text:?}"
+            );
+        }
+        let built = RepeatRule::build("byday=MO;FREQ=WEEKLY".to_owned(), &times).unwrap();
+        assert_eq!(built.text(), "byday=MO;FREQ=WEEKLY");
     }
 }

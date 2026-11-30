@@ -14,7 +14,7 @@
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use super::rule::EndDate;
+use super::rule::{EndDate, RepeatRule};
 use super::{
     EventDraft, EventFields, EventTimes, Exception, ExcludedDates, Loaded, NormalForm, Opened,
     Source, Stored, new_uid, rule,
@@ -75,7 +75,7 @@ pub(crate) fn exception_counts(
         all: 0,
     };
     for exception in &loaded.exceptions {
-        if Some(exception.id) == changing || !loaded.has_values_of_its_own(exception)? {
+        if Some(exception.id) == changing || !loaded.has_values_of_its_own(exception) {
             continue;
         }
         counts.all += 1;
@@ -174,7 +174,7 @@ fn edit_opened(
         return alone(journal_transaction, zone, loaded, &changing, None, change);
     };
     let (_, fields) = recurring;
-    let slot = rule::occurrence_at(fields, rid.as_str())?;
+    let slot = rule::occurrence_at(fields, rid.as_str());
     let changing = match exception {
         Some((id, fields)) => Changing {
             stored: Some(id),
@@ -332,7 +332,7 @@ impl Loaded {
         zone: Tz,
         exceptions_too: bool,
     ) -> Result<Changes> {
-        let repeat = rule::repeat_of(&self.recurring_event().1)?.0;
+        let repeat = rule::repeat_of(&self.recurring_event().1).0;
         Changes::of(
             change,
             changing,
@@ -371,11 +371,11 @@ impl Loaded {
             Some(None) => None,
             Some(Some(repeat)) => Some(rule::rule_text(
                 repeat,
-                moved(was.rule.as_deref())?.as_deref(),
+                moved(was.rule.as_ref().map(RepeatRule::text))?.as_ref(),
                 &new.times,
             )?),
         };
-        if rule::gives_none(&new)? {
+        if rule::gives_none(&new) {
             return Err(CoreError::InvalidRepeat);
         }
         Ok(new)
@@ -406,10 +406,9 @@ impl Loaded {
     /// Whether `exception`, one of these Exceptions, is an Occurrence of the
     /// Recurring Event whose title, location, description or time differs
     /// from what the Recurring Event gives it.
-    fn has_values_of_its_own(&self, exception: &Exception) -> Result<bool> {
-        Ok(self
-            .slot_of(exception)?
-            .is_some_and(|(recurring, slot)| differs(&exception.fields, recurring, &slot)))
+    fn has_values_of_its_own(&self, exception: &Exception) -> bool {
+        self.slot_of(exception)
+            .is_some_and(|(recurring, slot)| differs(&exception.fields, recurring, &slot))
     }
 
     /// Writes the Exceptions whose recurrence IDs `carried` says as the
@@ -443,7 +442,7 @@ impl Loaded {
             let moved = rule::moved_original(rid.as_str(), first, &now.times).map(NormalForm::of);
             // The Exception's new place, none when it is gone.
             let slot = match (&now.rule, &moved) {
-                (Some(_), Some(moved)) => rule::occurrence_at(now, moved.as_str())?,
+                (Some(_), Some(moved)) => rule::occurrence_at(now, moved.as_str()),
                 _ => None,
             };
             let (Some(moved), Some(slot)) = (moved, slot) else {
@@ -451,9 +450,9 @@ impl Loaded {
                 continue;
             };
             let mut exception = if Some(*id) == changing {
-                changes.applied(fields)
+                changes.applied(fields)?
             } else {
-                let at = self.slot_of(exception)?;
+                let at = self.slot_of(exception);
                 // Only those counted take it all (see [`ExceptionCounts`]).
                 let takes_all = changes.exceptions_too
                     && at
@@ -518,7 +517,8 @@ fn all(
     let (id, recurring) = loaded.recurring_event();
     let changes = loaded.changes(change, changing, zone, exceptions_too)?;
     let was = &recurring.times;
-    let mut fields = loaded.changed(&changes, was, recurring.rule.clone())?;
+    let kept = recurring.rule.as_ref().map(|rule| rule.text().to_owned());
+    let mut fields = loaded.changed(&changes, was, kept)?;
     fields.exdates = match fields.rule {
         Some(_) => rule::moved_dates(&recurring.exdates, was, &fields.times),
         None => ExcludedDates::default(),
@@ -576,7 +576,7 @@ fn following(
     };
     let changes = loaded.changes(change, changing, zone, exceptions_too)?;
     let carried = |id: &str| rule::is_from(id, rid.as_str());
-    let mut fields = loaded.changed(&changes, slot, rule::rule_from(recurring, rid.as_str())?)?;
+    let mut fields = loaded.changed(&changes, slot, rule::rule_from(recurring, rid.as_str()))?;
     fields.exdates = match fields.rule {
         Some(_) => rule::moved_dates(&recurring.exdates.filter(carried), slot, &fields.times),
         None => ExcludedDates::default(),
@@ -636,14 +636,14 @@ fn now_at(
     }
     let (id, fields) = new.recurring_event();
     let slot = match (&fields.rule, &rid) {
-        (Some(_), Some(rid)) => rule::occurrence_at(fields, rid.as_str())?,
+        (Some(_), Some(rid)) => rule::occurrence_at(fields, rid.as_str()),
         _ => None,
     };
     let recurrence_id = match &slot {
         Some(_) => rid.map(NormalForm::into_string),
         None if fields.rule.is_some() => {
             let start = fields.times.start_text();
-            rule::occurrence_at(fields, &start)?.map(|_| start)
+            rule::occurrence_at(fields, &start).map(|_| start)
         }
         None => None,
     };
@@ -754,15 +754,15 @@ impl Changes {
     }
 
     /// The Occurrence that was changed, as it is now.
-    fn applied(&self, changing: &EventFields) -> EventFields {
+    fn applied(&self, changing: &EventFields) -> Result<EventFields> {
         let mut fields = changing.clone();
         self.follow(&mut fields, changing);
         if let Some((_, times)) = &self.times {
-            fields.times = *times;
+            fields.set_times(*times)?;
             // A time the user changed is theirs, no longer a pinned one.
             fields.zone_pinned = false;
         }
-        fields
+        Ok(fields)
     }
 }
 
@@ -783,12 +783,9 @@ fn alone(
     change: Edit,
 ) -> Result<Edited> {
     let calendar_id = loaded.calendar_id;
-    let repeat = recurring
-        .map(|((_, fields), _)| rule::repeat_of(fields))
-        .transpose()?
-        .and_then(|(repeat, _)| repeat);
+    let repeat = recurring.and_then(|((_, fields), _)| rule::repeat_of(fields).0);
     let changes = Changes::of(change, changing, calendar_id, repeat, zone, false)?;
-    let mut fields = changes.applied(&changing.fields);
+    let mut fields = changes.applied(&changing.fields)?;
     match changes.repeat {
         None => {}
         Some(Some(repeat)) if recurring.is_none() && changing.fields.recurrence_id.is_none() => {

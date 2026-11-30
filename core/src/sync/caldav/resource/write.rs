@@ -18,7 +18,7 @@ use icalendar::parser::unfold;
 
 use crate::EventTimes;
 use crate::Result;
-use crate::event::{EventFields, normal_form, rule};
+use crate::event::{EventFields, RepeatRule, normal_form, rule};
 use crate::ical::read::Time;
 use crate::ical::write::vtimezone_text;
 
@@ -237,7 +237,10 @@ impl Group {
         match self {
             Group::RecurrenceId => normal_form(row, recurring) != normal_form(server, recurring),
             Group::Times => row.times != server.times,
-            Group::Rule => row.rule != server.rule,
+            Group::Rule => {
+                row.rule.as_ref().map(RepeatRule::text)
+                    != server.rule.as_ref().map(RepeatRule::text)
+            }
             Group::Cancelled => row.exdates != server.exdates,
             Group::Title => row.title != server.title,
             Group::Location => row.location != server.location,
@@ -287,12 +290,12 @@ impl Group {
                 }
             },
             Group::Rule => {
-                if let Some(rule) = rule::written(row)? {
-                    out.property(Property::new("RRULE", rule));
+                if let Some(rule) = &row.rule {
+                    out.property(Property::new("RRULE", rule.text()));
                 }
             }
             Group::Cancelled => {
-                if rule::written(row)?.is_some() {
+                if row.rule.is_some() {
                     let starts = rule::cancelled_starts(row);
                     let excluded: Vec<Time> = match row.times {
                         EventTimes::AllDay { .. } => starts

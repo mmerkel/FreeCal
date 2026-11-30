@@ -12,13 +12,46 @@ Spec: "Untrusted content". ADR 0021. `CODING_STANDARDS.md`, "Failures".
 
 **Blocked by:** 231, 234
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] The hostile-store tests of 229 for a rule or excluded dates (`core/tests/recurring_events.rs`, `core/tests/recurrence_scopes.rs`) still find FreeCal stopped, naming the field
-- [ ] No use of a stored Event's rule returns an error for the rule (`rule::written` and `rule::span` take the built rule)
-- [ ] A test finds a rule written back as the text stored, unchanged
-- [ ] A rule an edit makes that doesn't build is still `InvalidRepeat`
+- [x] The hostile-store tests of 229 for a rule or excluded dates (`core/tests/recurring_events.rs`, `core/tests/recurrence_scopes.rs`) still find FreeCal stopped, naming the field
+- [x] No use of a stored Event's rule returns an error for the rule (`rule::written` and `rule::span` take the built rule)
+- [x] A test finds a rule written back as the text stored, unchanged
+- [x] A rule an edit makes that doesn't build is still `InvalidRepeat`
 
 ## Comments
+
+Started from commit 69e8416.
+
+Done. An Event's rule is now a **Repeat Rule** (new term; `RepeatRule`, `core/src/event/rule.rs`): the text as stored, with the rule built from it at the Event's Event Times. The Local Store's Event-row reader builds it once (`event_fields`, `core/src/store/sql/mod.rs`) and stops FreeCal through `malfunction(…, "rrule")` when it doesn't build; `EventFields::unreadable_field` and `rule::written` are gone. The writers (iCalendar, the CalDAV resource, the Calendar History, the Change Journal and its hash) send `RepeatRule::text`, the text stored. `rule::span`, `occurrences_in`, `occurrence_at`, `gives_none`, `rule_from` and `repeat_of` take the built rule and no longer return an error. So do `Loaded::slot_of`, `of_its_own` and `has_values_of_its_own`, which could only fail through them. A rule an edit makes is built through the same `RepeatRule::build` and is `InvalidRepeat` when it doesn't build.
+
+Decisions, for review:
+
+1. **Decision, for review: the built rule sits beside public Event Times, kept in step by one setter.** `EventFields.times` stays a public field. A change to the times goes through `EventFields::set_times`, which builds the rule again at the new times; a rule whose UNTIL falls before the new first start is then `InvalidRepeat`. `RepeatRule::starts` has a `debug_assert` that the rule was built at the times it expands at. Strongest con: the compiler doesn't enforce it, and only the debug assertion catches a direct write to `times`, in tests. Making `times` private would touch every reader of an Event's times across the core, which is more than this ticket.
+2. **Decision, for review: the excluded dates stay their own field, not inside the built rule.** COUNT, `rule_from` and `span` count cancelled Occurrences too, and cancelling an Occurrence changes the excluded dates without changing the rule. Folding them into the built `RRuleSet` would make each cancel build the rule again and the counting uses take them out again. Strongest con: it departs from the ticket's "builds the rule with its excluded dates", and each use still skips cancelled Occurrences itself.
+3. **Decision, for review: the writers send the stored text unchanged.** `RepeatRule::build` refuses text with a character outside `[A-Za-z0-9=;,+-]`. So a text FreeCal used to tidy before writing, such as one with an `RRULE:` prefix or a space, no longer builds. Strongest con: such a stored rule now stops FreeCal instead of being tidied. No Local Store holds one (no legacy data), and the iCalendar reader never stored one.
+4. **Decision, for review: setting an Event's times can fail.** `fields_over` (`core/src/event/mod.rs`) and `as_propagated` (`core/src/sync/caldav/resource/mod.rs`) now return `Result`. A floating Recurring Event pinned to a zone builds its rule again there, and a UTC UNTIL that falls before the first start in that zone is `InvalidRepeat`. Strongest con: Propagate and the import gain a failure path they didn't have.
+
+Tests:
+
+- Deleted `a_rule_freecal_cant_expand_is_an_unreadable_field_and_fails_the_write` (`ical/write/tests.rs`) and `a_rule_freecal_cant_expand_fails_the_send` (`sync/caldav/resource/tests.rs`). The type makes their case impossible: an Event in memory holds only a rule that built. What they guarded moved to two places:
+  - `a_rule_freecal_cant_expand_or_write_doesnt_build` (`core/src/event/rule.rs`) builds the hostile texts through `RepeatRule::build`: a CRLF, an `RRULE:` prefix, a space, `FREQ=SOMETIMES`, a bad UNTIL, and an UNTIL before the start.
+  - 229's hostile-store tests still find FreeCal stopped.
+- Added in their place:
+  - `a_rule_is_written_as_the_text_stored` and `a_rule_is_sent_as_the_text_stored` write `byday=MO,WE;FREQ=WEEKLY…` as stored.
+  - `a_stored_rule_is_written_back_as_the_same_text` (`core/tests/recurring_events.rs`) renames the Event, then finds that text unchanged in the new Event Version and in the Journal Event Modification.
+- Fixtures build a rule through `EventFields::with_rule` (tests only).
+
+Switched-off tests: none turned off or on.
+
+New terms: **Repeat Rule** (`RepeatRule`), an Event's rule text with the rule built from it at its Event Times.
+
+Radicale: the CalDAV tests need Radicale 3.6 to 3.8.
+- 3.5 rejects `floating_times::one_floating_end_of_a_new_version_gets_the_zone_of_the_other` with a 400, on the base commit too.
+- 3.9 refuses the tests' `hosts = 127.0.0.1:0`.
+
+This machine has no Radicale, so the suite and the hook ran with 3.8.3 in a throwaway venv through `FREECAL_RADICALE_PYTHON`.
+
+Conformance Breaches: none.

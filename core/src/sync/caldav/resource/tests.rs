@@ -83,7 +83,7 @@ fn assert_reads_back(text: &str, rows: Vec<UidEvent>) {
     for (event, row) in events.iter().zip(&pairing.paired) {
         let row = row.expect("every Event sent is an Event Row's");
         assert_eq!(event.uid, loaded.uid());
-        let read = as_propagated(event, row);
+        let read = as_propagated(event, row).unwrap();
         for group in Group::ALL {
             let recurring = pairing.recurring.as_ref();
             assert!(!group.differs(row, &read, recurring), "{group:?} of {text}");
@@ -304,8 +304,8 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
 fn an_exception_whose_recurring_event_moved_keeps_its_vevent() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows);
-    recurring.fields.times =
-        (recurring.fields.times).moved_to("2026-10-12T10:00:00", "2026-10-12T10:30:00");
+    let moved = (recurring.fields.times).moved_to("2026-10-12T10:00:00", "2026-10-12T10:30:00");
+    recurring.fields.set_times(moved).unwrap();
     recurring.fields.exdates = ExcludedDates::read("2026-10-14T10:00:00").unwrap();
     let exception = rows
         .iter_mut()
@@ -449,12 +449,13 @@ fn a_create_writes_a_vcalendar_with_the_vtimezones_it_needs() {
 #[test]
 fn a_flight_gets_the_vtimezone_of_each_end() {
     let mut rows = rows_of(EXCHANGE);
-    event(&mut rows).fields.times = EventTimes::Timed {
+    let flight = EventTimes::Timed {
         start: "2026-10-15T10:00:00".parse().unwrap(),
         start_zone: chrono_tz::Tz::Europe__Berlin,
         end: "2026-10-15T13:00:00".parse().unwrap(),
         end_zone: chrono_tz::Tz::America__New_York,
     };
+    event(&mut rows).fields.set_times(flight).unwrap();
 
     let sent = send(rows.clone(), None);
 
@@ -505,23 +506,24 @@ fn a_server_object_freecal_can_t_read_is_an_error() {
     }
 }
 
-/// A rule holding a line break: the Local Store stops FreeCal on reading
-/// it (ADR 0021, case 1); one that reached the writer fails the send rather
-/// than sending a guess without it.
+/// A rule the server holds goes back as the text stored, not in FreeCal's
+/// own form.
 #[test]
-fn a_rule_freecal_cant_expand_fails_the_send() {
-    for server in [Some(EVOLUTION), None] {
-        let mut rows = rows_of(server.unwrap_or(EVOLUTION));
-        event(&mut rows).fields.rule =
-            Some("FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com".to_owned());
-
-        assert_eq!(event(&mut rows).fields.unreadable_field(), Some("rrule"));
-        let sent = resource_to_send(&loaded(rows), server, now());
-        assert!(
-            matches!(sent, Err(crate::CoreError::InvalidRepeat)),
-            "{sent:?}"
-        );
-    }
+fn a_rule_is_sent_as_the_text_stored() {
+    let mut rows = rows_of(EVOLUTION);
+    let recurring = event(&mut rows);
+    recurring.fields = recurring
+        .fields
+        .clone()
+        .with_rule("byday=MO,WE;FREQ=WEEKLY");
+    recurring.fields.title = "Renamed".to_owned();
+    let sent = resource_to_send(&loaded(rows), Some(EVOLUTION), now())
+        .unwrap()
+        .unwrap();
+    assert!(
+        sent.contains("\r\nRRULE:byday=MO,WE;FREQ=WEEKLY\r\n"),
+        "{sent}"
+    );
 }
 
 /// The hostile test Event (spec: "Untrusted content") in every field an

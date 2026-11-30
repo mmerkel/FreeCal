@@ -5,7 +5,7 @@
 use rusqlite::{Transaction, params};
 
 use super::SnapshotId;
-use crate::event::RecurrenceId;
+use crate::event::{RecurrenceId, RepeatRule};
 use crate::journal::JournalEventId;
 use crate::store::StoredEvent;
 use crate::{CoreError, EventId, Result};
@@ -51,7 +51,7 @@ pub(super) fn insert(
             fields.description,
             fields.description_html,
             fields.zone_pinned,
-            fields.rule,
+            fields.rule.as_ref().map(RepeatRule::text),
             fields.exdates,
             fields.recurrence_id.as_ref().map(RecurrenceId::as_obtained),
             snapshot.0,

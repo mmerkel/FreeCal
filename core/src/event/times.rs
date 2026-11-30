@@ -4,6 +4,7 @@ use chrono::{
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
+use super::rule::RepeatRule;
 use super::{ExcludedDates, RecurrenceId};
 use crate::{CoreError, Result, StructuredText};
 
@@ -341,6 +342,18 @@ impl EventTimes {
     }
 }
 
+#[cfg(test)]
+impl EventFields {
+    /// These fields with the rule `text`, built at their times.
+    pub fn with_rule(self, text: &str) -> Self {
+        let rule = RepeatRule::build(text.to_owned(), &self.times).unwrap();
+        Self {
+            rule: Some(rule),
+            ..self
+        }
+    }
+}
+
 /// An Event's fields as the Local Store holds them.
 #[derive(Debug, Clone)]
 pub(crate) struct EventFields {
@@ -355,8 +368,9 @@ pub(crate) struct EventFields {
     /// Whether the Event arrived with a floating time that was pinned to its
     /// Event Time Zone (ADR 0007).
     pub zone_pinned: bool,
-    /// A Recurring Event's repeat rule, an RFC 5545 `RRULE` value.
-    pub rule: Option<String>,
+    /// A Recurring Event's repeat rule, built at `times`: a change to
+    /// `times` builds it again.
+    pub rule: Option<RepeatRule>,
     /// A Recurring Event's excluded dates, the recurrence IDs of its
     /// cancelled Occurrences.
     pub exdates: ExcludedDates,
@@ -370,14 +384,14 @@ impl EventFields {
         StructuredText::from_description(&self.description, self.description_html)
     }
 
-    /// The first of these fields FreeCal can't read, by its column in the
-    /// Local Store; none when all read. The Local Store asks it of every
-    /// Event it reads and stops FreeCal on one (ADR 0021, case 1), so the
-    /// code working with stored fields meets none that doesn't read. The
-    /// times, the excluded dates and the recurrence ID are parsed as the row
-    /// is read; ticket 232 does the same for the rule.
-    pub(crate) fn unreadable_field(&self) -> Option<&'static str> {
-        super::rule::written(self).is_err().then_some("rrule")
+    /// Sets the times to `times`, building the rule again at them:
+    /// [`CoreError::InvalidRepeat`] when it doesn't build there.
+    pub(crate) fn set_times(&mut self, times: EventTimes) -> Result<()> {
+        if let Some(rule) = &self.rule {
+            self.rule = Some(RepeatRule::build(rule.text().to_owned(), &times)?);
+        }
+        self.times = times;
+        Ok(())
     }
 }
 

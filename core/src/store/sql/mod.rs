@@ -34,7 +34,8 @@ use rusqlite::{OptionalExtension, Row, ToSql, params, params_from_iter};
 
 use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
 use crate::event::{
-    EventFields, EventTimes, EventTimesText, ExcludedDates, RecurrenceId, ServerObject, StoredRange,
+    EventFields, EventTimes, EventTimesText, ExcludedDates, RecurrenceId, RepeatRule, ServerObject,
+    StoredRange,
 };
 use crate::guests;
 use crate::journal::{
@@ -273,10 +274,10 @@ fn column_name<'row>(row: &'row Row, index: usize) -> &'row str {
 }
 
 /// Reads [`EVENT_FIELDS`] starting at column `first` of the Event `at`,
-/// parsing its times once ([`EventTimes::read`]). A value that doesn't
-/// read, as its column's type ([`stored`]) or as FreeCal stores it
-/// ([`EventTimes::read`], [`EventFields::unreadable_field`]), is a Local
-/// Store Malfunction: FreeCal stops ([`malfunction`]).
+/// parsing its times once ([`EventTimes::read`]) and building its rule at
+/// them ([`RepeatRule::build`]). A value that doesn't read, as its
+/// column's type ([`stored`]) or as FreeCal stores it, is a Local Store
+/// Malfunction: FreeCal stops ([`malfunction`]).
 fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
     let times_text = EventTimesText {
         all_day: stored(row, first + 1, at),
@@ -285,21 +286,21 @@ fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
         start_zone: stored(row, first + 4, at),
         end_zone: stored(row, first + 5, at),
     };
-    let fields = EventFields {
+    let times = EventTimes::read(&times_text).unwrap_or_else(|column| malfunction(at, column));
+    let rule: Option<String> = stored(row, first + 10, at);
+    EventFields {
         title: stored(row, first, at),
-        times: EventTimes::read(&times_text).unwrap_or_else(|column| malfunction(at, column)),
+        times,
         location: stored(row, first + 6, at),
         description: stored(row, first + 7, at),
         description_html: stored(row, first + 8, at),
         zone_pinned: stored(row, first + 9, at),
-        rule: stored(row, first + 10, at),
+        rule: rule.map(|text| {
+            RepeatRule::build(text, &times).unwrap_or_else(|_| malfunction(at, "rrule"))
+        }),
         exdates: stored(row, first + 11, at),
         recurrence_id: stored(row, first + 12, at),
-    };
-    if let Some(field) = fields.unreadable_field() {
-        malfunction(at, field);
     }
-    fields
 }
 
 /// The one `app_state` row.

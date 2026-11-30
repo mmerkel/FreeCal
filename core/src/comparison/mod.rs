@@ -34,7 +34,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::event::{
-    EventFields, EventTimes, EventTimesText, ExcludedDates, NormalForm, RecurrenceId, normal_form,
+    EventFields, EventTimes, EventTimesText, ExcludedDates, NormalForm, RecurrenceId, RepeatRule,
+    normal_form,
 };
 use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
@@ -415,7 +416,7 @@ struct Grouped {
 struct Times {
     times: EventTimes,
     zone_pinned: bool,
-    rule: Option<String>,
+    rule: Option<RepeatRule>,
     exdates: ExcludedDates,
     recurrence_id: Option<RecurrenceId>,
 }
@@ -447,7 +448,7 @@ impl Times {
             start_zone,
             end_zone,
             zone_pinned,
-            rule,
+            rule.as_ref().map(RepeatRule::text),
             exdates,
             recurrence_id
         ])

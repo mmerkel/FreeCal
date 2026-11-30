@@ -18,7 +18,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::event::{Source, rule};
+use crate::event::{RecurrenceId, RepeatRule, Source, rule};
 use crate::history::{self, SnapshotWriter};
 use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, Uid, UidEvent};
 use crate::sync::SendFailure;
@@ -62,7 +62,7 @@ pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> 
         return Ok(());
     }
     for (id, fields) in database_transaction.all_event_fields()? {
-        history::write_instants(database_transaction, id, rule::span(&fields)?)?;
+        history::write_instants(database_transaction, id, rule::span(&fields))?;
     }
     database_transaction.set_time_zone_rules(TIME_ZONE_RULES)
 }
@@ -376,7 +376,7 @@ impl JournalTransaction<'_> {
         self.event_writable(event.calendar_id, uid)?;
         let (id, journal_event_id) =
             self.snapshot_writer
-                .put(None, uid, event, rule::span(&event.fields)?)?;
+                .put(None, uid, event, rule::span(&event.fields))?;
         self.record_journal_event_modification(journal_event_id, uid, None, Some(event))?;
         Ok(id)
     }
@@ -398,7 +398,7 @@ impl JournalTransaction<'_> {
         }
         let (new, journal_event_id) =
             self.snapshot_writer
-                .put(Some(id), &uid, event, rule::span(&event.fields)?)?;
+                .put(Some(id), &uid, event, rule::span(&event.fields))?;
         self.record_journal_event_modification(
             journal_event_id,
             &uid,
@@ -447,7 +447,7 @@ impl JournalTransaction<'_> {
             return self.replace(row, event).map(drop);
         }
         self.event_writable(event.calendar_id, uid)?;
-        let instants = rule::span(&event.fields)?;
+        let instants = rule::span(&event.fields);
         self.snapshot_writer.put_back(id, uid, event, instants)?;
         self.record_journal_event_modification(id, uid, None, Some(event))
     }
@@ -595,9 +595,9 @@ fn hash(uid: &str, event: &StoredEvent) -> Vec<u8> {
         hasher.update(bytes);
     };
     // An absent value is told apart from an empty one by its first byte.
-    let optional = |value: &Option<String>| match value {
+    let optional = |value: Option<&str>| match value {
         None => vec![0],
-        Some(zone) => [&[1], zone.as_bytes()].concat(),
+        Some(text) => [&[1], text.as_bytes()].concat(),
     };
     item(&event.calendar_id.0.to_be_bytes());
     item(uid.as_bytes());
@@ -605,18 +605,16 @@ fn hash(uid: &str, event: &StoredEvent) -> Vec<u8> {
     item(&[times_text.all_day.into()]);
     item(times_text.start.as_bytes());
     item(times_text.end.as_bytes());
-    item(&optional(&times_text.start_zone));
-    item(&optional(&times_text.end_zone));
+    item(&optional(times_text.start_zone.as_deref()));
+    item(&optional(times_text.end_zone.as_deref()));
     item(fields.location.as_bytes());
     item(fields.description.as_bytes());
     item(&[fields.description_html.into()]);
     item(&[fields.zone_pinned.into()]);
-    item(&optional(&fields.rule));
+    item(&optional(fields.rule.as_ref().map(RepeatRule::text)));
     item(fields.exdates.to_text().as_bytes());
     let recurrence_id = fields.recurrence_id.as_ref();
-    item(&optional(
-        &recurrence_id.map(|obtained| obtained.as_obtained().to_owned()),
-    ));
+    item(&optional(recurrence_id.map(RecurrenceId::as_obtained)));
     hasher.finalize().to_vec()
 }
 
@@ -656,10 +654,11 @@ mod tests {
                 description: "<b>Bring the card</b>".to_owned(),
                 description_html: true,
                 zone_pinned: false,
-                rule: Some("FREQ=WEEKLY;INTERVAL=2".to_owned()),
+                rule: None,
                 exdates: ExcludedDates::read("2026-10-19T09:00:00").unwrap(),
                 recurrence_id: None,
-            },
+            }
+            .with_rule("FREQ=WEEKLY;INTERVAL=2"),
         }
     }
 

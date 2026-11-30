@@ -220,7 +220,7 @@ fn rewrite(
     recurring: Option<&EventTimes>,
     now: DateTime<Utc>,
 ) -> Result<Written> {
-    let read = as_propagated(server, row);
+    let read = as_propagated(server, row)?;
     let groups = Group::ALL
         .into_iter()
         .filter(|group| group.differs(row, &read, recurring))

@@ -292,8 +292,8 @@ fn vevent(
     };
     out.times("DTSTART", &unknown("DTSTART"), &[start]);
     out.times("DTEND", &unknown("DTEND"), &[end]);
-    if let Some(rule) = rule::written(fields)? {
-        out.line("RRULE", &unknown("RRULE"), &rule);
+    if let Some(rule) = &fields.rule {
+        out.line("RRULE", &unknown("RRULE"), rule.text());
         managed.push("RRULE");
         let cancelled: Vec<Time> = rule::cancelled_starts(fields)
             .into_iter()

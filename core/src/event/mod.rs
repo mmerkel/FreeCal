@@ -32,6 +32,7 @@ use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
 pub(crate) use excluded_dates::ExcludedDates;
 pub(crate) use recurrence_id::{NormalForm, RecurrenceId, in_normal_form};
+pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use scope::{Edit, edit_event, edit_occurrence, exception_counts};
 pub use scope::{ExceptionCounts, Scope};
@@ -345,7 +346,7 @@ impl Loaded {
         );
         self.write_paired(journal_transaction, &pairing.paired, Kept::Stored)?;
         for stored in pairing.exceptions_left {
-            if !self.of_its_own(stored)? {
+            if !self.of_its_own(stored) {
                 journal_transaction.delete(stored.id)?;
             }
         }
@@ -430,7 +431,7 @@ impl Loaded {
                         Kept::Incoming => incoming.recurrence_id.clone(),
                     };
                     journal_transaction
-                        .replace(*id, &event(fields_over(incoming, stored, rid)))
+                        .replace(*id, &event(fields_over(incoming, stored, rid)?))
                         .map(drop)?
                 }
                 None => {
@@ -477,18 +478,16 @@ impl Loaded {
     /// such as one for a cancelled Occurrence (ticket 88). A Recurring
     /// Event whose rule doesn't read is its error: which Occurrence
     /// the Exception changes can't be told.
-    fn of_its_own(&self, exception: &Exception) -> Result<bool> {
-        Ok(self.slot_of(exception)?.is_none())
+    fn of_its_own(&self, exception: &Exception) -> bool {
+        self.slot_of(exception).is_none()
     }
 
     /// The Recurring Event, with the time its rule gives the Occurrence that
     /// `exception`, one of these Exceptions, changed; none when it is an
     /// Event of its own ([`Loaded::of_its_own`]).
-    fn slot_of(&self, exception: &Exception) -> Result<Option<(&EventFields, EventTimes)>> {
-        let Some((_, recurring)) = self.recurring() else {
-            return Ok(None);
-        };
-        Ok(rule::occurrence_at(recurring, exception.rid.as_str())?.map(|slot| (recurring, slot)))
+    fn slot_of(&self, exception: &Exception) -> Option<(&EventFields, EventTimes)> {
+        let (_, recurring) = self.recurring()?;
+        rule::occurrence_at(recurring, exception.rid.as_str()).map(|slot| (recurring, slot))
     }
 
     /// The Exception that changed the Occurrence `rid`, in the Normal Form,
@@ -626,7 +625,7 @@ pub(crate) struct ServerPairing<'a> {
 /// Object holds it: those of `row`'s fields that differ from these differ
 /// from what the Server Object holds, recurrence IDs by Occurrence (ADR
 /// 0012).
-pub(crate) fn as_propagated(incoming: &ImportedEvent, row: &EventFields) -> EventFields {
+pub(crate) fn as_propagated(incoming: &ImportedEvent, row: &EventFields) -> Result<EventFields> {
     fields_over(incoming, row, incoming.recurrence_id.clone())
 }
 
@@ -696,10 +695,10 @@ impl Opened {
 
     /// Whether it is an Exception that is an Event of its own
     /// ([`Loaded::of_its_own`]).
-    fn is_of_its_own(&self) -> Result<bool> {
+    fn is_of_its_own(&self) -> bool {
         match self.exception() {
             Some(exception) => self.loaded.of_its_own(exception),
-            None => Ok(false),
+            None => false,
         }
     }
 
@@ -739,10 +738,10 @@ impl Opened {
     pub fn to_event(&self, store: &Store, zone: Tz) -> Result<Event> {
         let fields = self.fields();
         let repeats = match &self.loaded.event {
-            Some((_, recurring)) if self.is_exception() && !self.is_of_its_own()? => recurring,
+            Some((_, recurring)) if self.is_exception() && !self.is_of_its_own() => recurring,
             _ => fields,
         };
-        let (repeat, custom_repeat) = rule::repeat_of(repeats)?;
+        let (repeat, custom_repeat) = rule::repeat_of(repeats);
         Ok(Event {
             combined_event_key: self.combined_event_key(),
             calendar_id: self.loaded.calendar_id,
@@ -781,7 +780,7 @@ impl Opened {
     /// Exception that is an Event of its own goes alone.
     pub fn delete(&self, journal_transaction: &mut JournalTransaction) -> Result<()> {
         match self.loaded.recurring() {
-            Some(_) if !self.is_of_its_own()? => self.loaded.delete_all(journal_transaction),
+            Some(_) if !self.is_of_its_own() => self.loaded.delete_all(journal_transaction),
             _ => journal_transaction.delete(self.id()),
         }
     }
@@ -884,7 +883,7 @@ pub(crate) fn occurrences(
                 if first.is_some_and(|first| first.id != own.id) {
                     continue;
                 }
-                if !with_uid.of_its_own(own)? {
+                if !with_uid.of_its_own(own) {
                     recurrence_id = Some(own.rid.clone().into_string());
                 }
             }
@@ -900,7 +899,7 @@ pub(crate) fn occurrences(
                     .iter()
                     .map(|exception| exception.rid.clone())
                     .collect();
-                rule::occurrences_in(&event.fields, &changed, &range)?
+                rule::occurrences_in(&event.fields, &changed, &range)
             }
         };
         let occurrence = |times: &EventTimes, recurrence_id| -> Result<Occurrence> {
@@ -1041,22 +1040,19 @@ impl From<&ImportedEvent> for EventFields {
 /// Unsent Change in a form the Server Object doesn't hold; Propagate
 /// ([`propagate_to_event_rows`]) passes the Server Object's. One floating end
 /// takes the zone of the other (ADR 0007, rule 3), so only a version floating
-/// at both keeps the zone pinned before (rule 2).
+/// at both keeps the zone pinned before (rule 2). A rule that doesn't build
+/// in that zone is [`CoreError::InvalidRepeat`].
 fn fields_over(
     incoming: &ImportedEvent,
     previous: &EventFields,
     recurrence_id: Option<RecurrenceId>,
-) -> EventFields {
-    let fields = EventFields {
+) -> Result<EventFields> {
+    let mut fields = EventFields {
         recurrence_id,
         ..EventFields::from(incoming)
     };
     if incoming.all_floating && previous.zone_pinned {
-        EventFields {
-            times: fields.times.in_zones_of(&previous.times),
-            ..fields
-        }
-    } else {
-        fields
+        fields.set_times(fields.times.in_zones_of(&previous.times))?;
     }
+    Ok(fields)
 }

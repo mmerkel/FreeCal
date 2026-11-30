@@ -77,7 +77,7 @@ fn compared(events: &[(EventFields, UnimplementedFields)], uid: &str) -> Vec<Com
                     fields.description.clone(),
                 ],
                 fields.description_html,
-                fields.rule.clone(),
+                fields.rule.as_ref().map(|rule| rule.text().to_owned()),
                 fields.exdates.clone(),
                 id.map(|id| id.normal_form(recurring.as_ref()).into_string()),
                 tree.canonical(),
@@ -239,9 +239,8 @@ fn a_single_event_is_one_vevent_in_one_vcalendar() {
 #[test]
 fn a_recurring_event_comes_first_then_its_exceptions_by_occurrence() {
     let recurring = EventFields {
-        rule: Some("FREQ=DAILY;COUNT=5".to_owned()),
         exdates: ExcludedDates::read("2026-10-13T09:00:00").unwrap(),
-        ..fields()
+        ..fields().with_rule("FREQ=DAILY;COUNT=5")
     };
     let later = exception("2026-10-15T09:00:00", "Later");
     let earlier = exception("2026-10-14T09:00:00", "Earlier");
@@ -672,28 +671,19 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
     );
 }
 
+/// A rule goes out as the text stored, without being put in FreeCal's own
+/// form: here a part name in lower case and parts in an order FreeCal
+/// doesn't write.
 #[test]
-fn a_rule_freecal_cant_expand_is_an_unreadable_field_and_fails_the_write() {
-    // The Local Store stops FreeCal on such a stored rule as it reads it
-    // (ADR 0021, case 1), so the writer never meets one from the store; one
-    // that reached it fails the write rather than sending a guess.
-    for rule in [
-        "FREQ=DAILY\r\nATTENDEE:mailto:rule@example.com",
-        "FREQ=SOMETIMES",
-        "FREQ=DAILY;UNTIL=tomorrow",
-    ] {
-        let fields = EventFields {
-            rule: Some(rule.to_owned()),
-            exdates: ExcludedDates::read("2026-10-06T09:00:00").unwrap(),
-            ..fields()
-        };
-        assert_eq!(fields.unreadable_field(), Some("rrule"), "{rule:?}");
-        let written = write_resource("a", &[(&fields, &UnimplementedFields::default())], now());
-        assert!(
-            matches!(written, Err(crate::CoreError::InvalidRepeat)),
-            "{rule:?}"
-        );
-    }
+fn a_rule_is_written_as_the_text_stored() {
+    let recurring = fields().with_rule("byday=MO,WE;FREQ=WEEKLY;COUNT=4");
+    let written = write_resource("a", &[(&recurring, &UnimplementedFields::default())], now())
+        .unwrap()
+        .text;
+    assert!(
+        written.contains("\r\nRRULE:byday=MO,WE;FREQ=WEEKLY;COUNT=4\r\n"),
+        "{written}"
+    );
 }
 
 /// A text with the calendar-level content `X-WR-CALNAME` and a `VTODO`, and
@@ -787,10 +777,7 @@ fn what_the_reader_never_puts_where_it_is_is_reported() {
 /// writer leaves out control characters.
 #[test]
 fn an_entry_of_the_tree_is_reported_where_the_reader_reads_it_as_managed() {
-    let recurring = EventFields {
-        rule: Some("FREQ=DAILY;COUNT=5".to_owned()),
-        ..fields()
-    };
+    let recurring = fields().with_rule("FREQ=DAILY;COUNT=5");
     let exdate = |parameters, value| (&recurring, whole("ical:EXDATE", parameters, value));
     let cases = [
         (
@@ -918,10 +905,7 @@ fn shapes() -> Vec<(&'static str, Vec<EventFields>)> {
     };
     let fields = || utc(fields());
     let exception = |id, title| utc(exception(id, title));
-    let recurring = EventFields {
-        rule: Some("FREQ=DAILY;COUNT=5".to_owned()),
-        ..fields()
-    };
+    let recurring = fields().with_rule("FREQ=DAILY;COUNT=5");
     vec![
         ("a single Event", vec![fields()]),
         (

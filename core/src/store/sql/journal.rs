@@ -9,7 +9,7 @@
 use rusqlite::params;
 
 use super::EVENT_FIELDS;
-use crate::event::RecurrenceId;
+use crate::event::{RecurrenceId, RepeatRule};
 use crate::journal::{JournalEventId, JournalTransactionId, JournalWritePermission};
 use crate::store::{CombinedEventKey, DatabaseTransaction, StoredEvent};
 use crate::{AccountId, CalendarId, CoreError, Result};
@@ -137,7 +137,7 @@ impl DatabaseTransaction<'_> {
                 fields.map(|fields| &fields.description),
                 fields.map(|fields| fields.description_html),
                 fields.map(|fields| fields.zone_pinned),
-                fields.and_then(|fields| fields.rule.as_ref()),
+                fields.and_then(|fields| fields.rule.as_ref().map(RepeatRule::text)),
                 fields.map(|fields| &fields.exdates),
                 fields
                     .and_then(|fields| fields.recurrence_id.as_ref())

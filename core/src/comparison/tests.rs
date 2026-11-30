@@ -318,10 +318,7 @@ fn a_winning_side_leaves_a_combination_combined() {
 // Recurring Events.
 
 fn recurring() -> EventVersionContent {
-    content(EventFields {
-        rule: Some("FREQ=DAILY".to_owned()),
-        ..fields()
-    })
+    content(fields().with_rule("FREQ=DAILY"))
 }
 
 fn excluding(exdate: &str) -> EventVersionContent {

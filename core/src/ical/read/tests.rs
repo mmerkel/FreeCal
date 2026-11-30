@@ -268,7 +268,7 @@ fn a_value_form_freecal_doesn_t_model_goes_into_the_tree_whole() {
     let event = one(&vevent(
         "RRULE:FREQ=FORTNIGHTLY\r\nEXDATE:20261006T070000Z\r\n",
     ));
-    assert_eq!(event.rule, None);
+    assert!(event.rule.is_none());
     assert_eq!(event.exdates, ExcludedDates::default());
     assert_eq!(names(&event), ["ical:EXDATE", "ical:RRULE"]);
 
