@@ -142,13 +142,45 @@ pub(crate) fn log_violations(source: &str, violations: &[RfcViolation]) {
     }
 }
 
-/// The Events of the iCalendar text `contents`, named `name` in errors.
-pub(crate) fn read_events(name: &str, contents: &[u8], display: Tz) -> Result<ReadFile> {
+/// The zone each UID's floating times are pinned to while they are read
+/// (ADR 0007), so that nothing moves them afterwards: the UID's Pinned Zone
+/// where its Events in the Calendar have one (rule 2), otherwise the zone of
+/// rule 1. Only a version floating at both ends takes it; one floating end
+/// takes the zone of the other (rule 3).
+pub(crate) struct PinningZones {
+    /// The Pinned Zone of each UID that has one.
+    pinned: HashMap<String, Tz>,
+    /// The zone of rule 1: the Calendar's, else the Display Time Zone.
+    otherwise: Tz,
+}
+
+impl PinningZones {
+    /// Every UID pinned to `zone`, as for a Calendar that has none pinned.
+    pub(crate) fn to(zone: Tz) -> Self {
+        Self::new(HashMap::new(), zone)
+    }
+
+    /// The UIDs of `pinned` pinned to their zones, every other to
+    /// `otherwise`.
+    pub(crate) fn new(pinned: HashMap<String, Tz>, otherwise: Tz) -> Self {
+        Self { pinned, otherwise }
+    }
+
+    fn of(&self, uid: Option<&str>) -> Tz {
+        uid.and_then(|uid| self.pinned.get(uid))
+            .copied()
+            .unwrap_or(self.otherwise)
+    }
+}
+
+/// The Events of the iCalendar text `contents`, named `name` in errors,
+/// their floating times pinned per UID by `pinning`.
+pub(crate) fn read_events(name: &str, contents: &[u8], pinning: &PinningZones) -> Result<ReadFile> {
     let not_calendar = || CoreError::ImportNotCalendar {
         file: name.to_owned(),
     };
     let text = std::str::from_utf8(contents).map_err(|_| not_calendar())?;
-    let mut read = read_vcalendars(text, |roots| read_roots(&roots, display))
+    let mut read = read_vcalendars(text, |roots| read_roots(&roots, pinning))
         .flatten()
         .ok_or_else(not_calendar)?;
     if text.chars().any(stray_control) {
@@ -246,7 +278,7 @@ pub(crate) fn calendar_zone(text: &str) -> Option<Tz> {
 
 /// What the `VCALENDAR`s `roots` hold; none if one of their Events can't be
 /// read, or there are none.
-fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
+fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> {
     if roots.is_empty() {
         return None;
     }
@@ -275,7 +307,7 @@ fn read_roots(roots: &[Parsed<'_>], display: Tz) -> Option<ReadFile> {
         }
         for component in &root.components {
             if is(&component.name, "VEVENT") {
-                let event = read_vevent(component, &zones, display, &mut read.violations)?;
+                let event = read_vevent(component, &zones, pinning, &mut read.violations)?;
                 match event.recurrence_id {
                     None => read.events.push(event),
                     Some(_) => read.exceptions.push(event),
@@ -364,15 +396,22 @@ fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
 }
 
 /// The `VEVENT` `vevent` of a `VCALENDAR` naming its zones `zones`, with
-/// floating times pinned to `display`; none if it can't be read. Adds the
-/// RFC violations it notices to `violations`.
+/// floating times pinned to its UID's zone in `pinning`; none if it can't
+/// be read. Adds the RFC violations it notices to `violations`.
 fn read_vevent(
     vevent: &Parsed<'_>,
     zones: &Zones,
-    display: Tz,
+    pinning: &PinningZones,
     violations: &mut Vec<RfcViolation>,
 ) -> Option<ImportedEvent> {
     let mut properties = Properties::of(vevent);
+    let uid = properties.read("UID", |uid| Some(unescaped(uid.value())));
+    let uid = uid.filter(|uid| !uid.is_empty());
+    if uid.is_none() {
+        properties.violations.push(RfcViolation::Missing("UID"));
+    }
+    // A floating time is pinned once, here, to the zone it keeps.
+    let pinned_to = pinning.of(uid.as_deref());
     let start = properties.read("DTSTART", DatePerhapsTime::from_property)?;
     let end = properties.read("DTEND", DatePerhapsTime::from_property);
     // `DURATION` is only another way to give the end, which the writer
@@ -395,7 +434,7 @@ fn read_vevent(
     {
         properties.violations.push(RfcViolation::EndOfAnotherKind);
     }
-    let read_times = zones.times(start, end, duration, display);
+    let read_times = zones.times(start, end, duration, pinned_to);
     if read_times.end_before_start {
         properties.violations.push(RfcViolation::EndBeforeStart);
     }
@@ -426,11 +465,6 @@ fn read_vevent(
         }),
         None => Vec::new(),
     };
-    let uid = properties.read("UID", |uid| Some(unescaped(uid.value())));
-    let uid = uid.filter(|uid| !uid.is_empty());
-    if uid.is_none() {
-        properties.violations.push(RfcViolation::Missing("UID"));
-    }
     let text = |properties: &mut Properties, name| {
         properties
             .read(name, |text| Some(unescaped(text.value())))
@@ -813,14 +847,14 @@ impl Zones {
 
     /// When an Event takes place, a floating time pinned
     /// to the zone of the other end if only one end floats, otherwise to
-    /// `display` (ADR 0007). A missing end follows the duration or RFC 5545's
+    /// `pinned_to` (ADR 0007). A missing end follows the duration or RFC 5545's
     /// default, a day for an all-day Event and no length for a timed one.
     fn times(
         &self,
         start: DatePerhapsTime,
         end: Option<DatePerhapsTime>,
         duration: Option<TimeDelta>,
-        display: Tz,
+        pinned_to: Tz,
     ) -> ReadTimes {
         let given = end.is_some() || duration.is_some();
         let end = end.map(|end| self.time(end));
@@ -852,7 +886,7 @@ impl Zones {
                 };
                 let zone_pinned = start_zone.is_none() || end_zone.is_none();
                 let all_floating = start_zone.is_none() && end_zone.is_none();
-                let start_zone = start_zone.or(end_zone).unwrap_or(display);
+                let start_zone = start_zone.or(end_zone).unwrap_or(pinned_to);
                 let end_zone = end_zone.unwrap_or(start_zone);
                 let end_before_start = instant(end, end_zone) < instant(start, start_zone);
                 let (end, end_zone) = if end_before_start {

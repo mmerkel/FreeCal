@@ -217,29 +217,6 @@ impl EventTimes {
         }
     }
 
-    /// This time's wall times in the Event Time Zones of `pinned`, the time
-    /// of an Event whose floating time was pinned before: a new version that
-    /// is still floating keeps the zone it was pinned to (ADR 0007, rule 2).
-    /// Stays as it is when either is all-day.
-    pub fn in_zones_of(self, pinned: &EventTimes) -> Self {
-        match (self, *pinned) {
-            (
-                Self::Timed { start, end, .. },
-                Self::Timed {
-                    start_zone,
-                    end_zone,
-                    ..
-                },
-            ) => Self::Timed {
-                start,
-                start_zone,
-                end,
-                end_zone,
-            },
-            _ => self,
-        }
-    }
-
     /// This time edited to `shown_times`, given in the Display Time Zone. A timed
     /// Event keeps its Event Time Zones, and a start or end left as shown
     /// keeps its stored wall time exactly.
@@ -382,6 +359,12 @@ pub(crate) struct EventFields {
 impl EventFields {
     pub fn description(&self) -> StructuredText {
         StructuredText::from_description(&self.description, self.description_html)
+    }
+
+    /// The Pinned Zone: the start's zone, if FreeCal pinned the Event's
+    /// floating time to it (ADR 0007).
+    pub fn pinned_zone(&self) -> Option<Tz> {
+        self.times.start_zone().filter(|_| self.zone_pinned)
     }
 
     /// Sets the times to `times`, building the rule again at them:

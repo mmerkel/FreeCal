@@ -15,6 +15,7 @@ use super::{
     ignored_to_fetch, mirror, read_caldav_resource, remove_object, unreadable,
 };
 use crate::event::{self, ServerObject};
+use crate::ical::read::PinningZones;
 use crate::journal::{JournalTransaction, JournalTransactionId, TransactionOrigin};
 use crate::remote::{Changes, KnownVersions, Remote};
 use crate::store::{CalendarToSync, Store};
@@ -163,9 +164,15 @@ fn mirror_and_propagate(
         forget_ignored(journal_transaction, calendar_id, href)?;
         lost.extend(remove_at(journal_transaction, calendar_id, href, |_| true)?);
     }
+    // Each UID's floating times are read in its Pinned Zone, any other's in
+    // `zone` (ADR 0007).
+    let pinned = journal_transaction
+        .database_transaction()
+        .pinned_zones(calendar_id)?;
+    let pinning = PinningZones::new(pinned, zone);
     let read: Vec<(&ServerObject, Holds)> = fetched
         .iter()
-        .map(|object| (object, read_caldav_resource(object, zone)))
+        .map(|object| (object, read_caldav_resource(object, &pinning)))
         .collect();
     let mut by_uid: Vec<(&str, Vec<Candidate>)> = Vec::new();
     for (object, holds) in &read {
@@ -194,7 +201,7 @@ fn mirror_and_propagate(
         }
     }
     for (uid, candidates) in by_uid {
-        keep(journal_transaction, calendar_id, uid, &candidates, zone)?;
+        keep(journal_transaction, calendar_id, uid, &candidates, &pinning)?;
     }
     for uid in lost {
         delete_if_unkept(journal_transaction, calendar_id, &uid)?;
@@ -238,7 +245,7 @@ fn keep(
     calendar_id: CalendarId,
     uid: &str,
     candidates: &[Candidate],
-    zone: Tz,
+    pinning: &PinningZones,
 ) -> Result<()> {
     let first = candidates
         .iter()
@@ -257,7 +264,7 @@ fn keep(
             {
                 Some(index)
             } else if journal_transaction.origin() == TransactionOrigin::FirstSync
-                && let Holds::OneUid { events, .. } = read_caldav_resource(&held, zone)
+                && let Holds::OneUid { events, .. } = read_caldav_resource(&held, pinning)
                 && let Some(index) = first.filter(|&index| {
                     candidates[index].fixed_order() < fixed_order(&held.href, &events)
                 })

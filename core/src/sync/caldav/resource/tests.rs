@@ -28,7 +28,13 @@ fn rows_of(text: &str) -> Vec<UidEvent> {
     let store = Store::open(&directory.path().join("freecal.sqlite3")).unwrap();
     let calendar_id = store.list_calendars().unwrap()[0].id;
     let file = ImportFile::new("server.ics", text.as_bytes().to_vec());
-    let preview = import::preview(&file, calendar_id, &HashSet::new(), Tz::UTC).unwrap();
+    let preview = import::preview(
+        &file,
+        calendar_id,
+        &HashSet::new(),
+        &PinningZones::to(Tz::UTC),
+    )
+    .unwrap();
     journal::record(
         &store,
         TransactionOrigin::Import,
@@ -76,14 +82,14 @@ fn content_lines(text: &str) -> Vec<String> {
 /// and FreeCal reads the Event Row's fields from it.
 fn assert_reads_back(text: &str, rows: Vec<UidEvent>) {
     let loaded = loaded(rows);
-    let read = read_events("sent.ics", text.as_bytes(), Tz::UTC).unwrap();
+    let read = read_events("sent.ics", text.as_bytes(), &PinningZones::to(Tz::UTC)).unwrap();
     let events: Vec<ImportedEvent> = read.events.into_iter().chain(read.exceptions).collect();
     let pairing = loaded.pair_with_server(&events).unwrap();
     assert!(pairing.left.is_empty(), "every Event Row is sent");
     for (event, row) in events.iter().zip(&pairing.paired) {
         let row = row.expect("every Event sent is an Event Row's");
         assert_eq!(event.uid, loaded.uid());
-        let read = as_propagated(event, row).unwrap();
+        let read = EventFields::from(event);
         for group in Group::ALL {
             let recurring = pairing.recurring.as_ref();
             assert!(!group.differs(row, &read, recurring), "{group:?} of {text}");
@@ -550,7 +556,7 @@ fn hostile_event_rows_send_valid_icalendar() {
         assert_well_formed(&sent);
         assert_eq!(guests::attendees(&sent), Some(Vec::new()), "{sent}");
         assert!(sent.contains("EXDATE"), "{sent}");
-        let read = read_events("sent.ics", sent.as_bytes(), Tz::UTC).unwrap();
+        let read = read_events("sent.ics", sent.as_bytes(), &PinningZones::to(Tz::UTC)).unwrap();
         for event in read.events.iter().chain(&read.exceptions) {
             // An update keeps the Server Object's UID line.
             if server.is_none() {

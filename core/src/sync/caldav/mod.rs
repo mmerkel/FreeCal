@@ -15,12 +15,10 @@ pub(crate) mod sender;
 
 use std::collections::{HashMap, HashSet};
 
-use chrono_tz::Tz;
-
 use super::WRITE_PERMISSION;
 
 use crate::event::{Loaded, ServerObject};
-use crate::ical::read::{log_violations, read_events};
+use crate::ical::read::{PinningZones, log_violations, read_events};
 use crate::journal::JournalTransaction;
 use crate::logged::logged;
 use crate::store::DatabaseTransaction;
@@ -122,9 +120,9 @@ impl Holds {
 
 /// What the CalDAV resource `object` holds, its Events read as the file
 /// import reads files ([`read_events`]), those that aren't Exceptions
-/// first, with floating times pinned to `zone`.
-fn read_caldav_resource(object: &ServerObject, zone: Tz) -> Holds {
-    let Ok(read) = read_events(&object.href, object.data.as_bytes(), zone) else {
+/// first, with floating times pinned by `pinning`.
+fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds {
+    let Ok(read) = read_events(&object.href, object.data.as_bytes(), pinning) else {
         return Holds::Unreadable;
     };
     log_violations(&object.href, &read.violations);
@@ -361,6 +359,8 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    use chrono_tz::Tz;
+
     use super::*;
     use crate::journal::{self, TransactionOrigin, record};
     use crate::logged::LOGGED_LENGTH;
@@ -377,7 +377,7 @@ mod tests {
                 etag: None,
                 data: format!("BEGIN:VCALENDAR\r\n{body}END:VCALENDAR\r\n"),
             };
-            read_caldav_resource(&object, Tz::UTC)
+            read_caldav_resource(&object, &PinningZones::to(Tz::UTC))
         };
         let event = |uid: &str, extra: &str| {
             format!(

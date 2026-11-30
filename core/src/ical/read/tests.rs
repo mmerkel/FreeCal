@@ -17,7 +17,7 @@ pub(crate) fn vevent(lines: &str) -> String {
 }
 
 pub(crate) fn read(text: &str) -> ReadFile {
-    read_events("test.ics", text.as_bytes(), Tz::UTC).unwrap()
+    read_events("test.ics", text.as_bytes(), &PinningZones::to(Tz::UTC)).unwrap()
 }
 
 /// The one Event `text` holds.
@@ -396,7 +396,14 @@ fn names_that_arent_and_control_characters_are_left_out_and_reported() {
             },
         ]
     );
-    assert!(read_events("t.ics", vevent("X-\u{1}A:v\r\n").as_bytes(), Tz::UTC).is_ok());
+    assert!(
+        read_events(
+            "t.ics",
+            vevent("X-\u{1}A:v\r\n").as_bytes(),
+            &PinningZones::to(Tz::UTC)
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -408,7 +415,7 @@ fn a_text_freecal_can_t_read_is_refused_whole() {
         "no calendar".to_owned(),
     ] {
         assert!(
-            read_events("x.ics", text.as_bytes(), Tz::UTC).is_err(),
+            read_events("x.ics", text.as_bytes(), &PinningZones::to(Tz::UTC)).is_err(),
             "{text}"
         );
     }

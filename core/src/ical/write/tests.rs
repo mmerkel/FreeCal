@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use super::*;
 use crate::event::{EventTimes, ExcludedDates, RecurrenceId};
 use crate::guests;
-use crate::ical::read::read_events;
 use crate::ical::read::tests::{STAMP, read, vevent};
+use crate::ical::read::{PinningZones, read_events};
 use crate::ical::server_texts::*;
 use crate::import::ImportedEvent;
 use crate::unimplemented::tests::{entry, parameter, property};
@@ -999,7 +999,11 @@ fn whatever_doesnt_read_back_is_reported() {
                 if !written.left_out.is_empty() {
                     continue;
                 }
-                let Ok(read) = read_events("test.ics", written.text.as_bytes(), Tz::UTC) else {
+                let Ok(read) = read_events(
+                    "test.ics",
+                    written.text.as_bytes(),
+                    &PinningZones::to(Tz::UTC),
+                ) else {
                     silent.push(format!("{shape}, on {on:?}, unreadable: {placed:?}"));
                     continue;
                 };

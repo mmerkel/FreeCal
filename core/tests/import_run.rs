@@ -391,6 +391,206 @@ mod pinned_zones {
     }
 }
 
+/// A floating version is read in the zone its UID was pinned to (ADR 0007,
+/// rule 2), so its rule and recurrence IDs come out in that zone too.
+mod read_in_the_pinned_zone {
+    use super::*;
+
+    /// A floating daily `VEVENT` of the UID `daily`, starting 5 October at
+    /// 09:00 for half an hour, repeating as `rule`, with `extra` lines.
+    fn daily(title: &str, rule: &str, extra: &str) -> String {
+        format!(
+            "BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\nDTSTART:20261005T090000\n\
+             DTEND:20261005T093000\nRRULE:{rule}\n{extra}END:VEVENT\n"
+        )
+    }
+
+    /// Imports `body` into a new Calendar with the Display Time Zone in New
+    /// York, west of Berlin, the zone the harness then returns to.
+    fn pinned_in_new_york(harness: &Harness, core: &Core, body: &str) -> Calendar {
+        harness.clock.set_time_zone("America/New_York");
+        let home = calendar(core, "Home");
+        import(core, home.id, ics(body), ExistingEvents::Skip);
+        harness.clock.set_time_zone("Europe/Berlin");
+        home
+    }
+
+    fn update(core: &Core, home: &Calendar, body: &str) {
+        import(core, home.id, ics(body), ExistingEvents::Update);
+    }
+
+    /// The shown starts of the Occurrences titled `title`.
+    fn starts(core: &Core, title: &str) -> Vec<String> {
+        core.occurrences(date("2026-10-01"), date("2026-11-01"))
+            .unwrap()
+            .into_iter()
+            .filter(|occurrence| occurrence.title == title)
+            .map(|occurrence| match occurrence.shown_times {
+                freecal_core::ShownTimes::Timed { start, .. } => start.to_string(),
+                freecal_core::ShownTimes::AllDay { .. } => panic!("a timed Occurrence"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_until_on_the_last_occurrence_keeps_it() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let rule = "FREQ=DAILY;UNTIL=20261007T090000";
+        let home = pinned_in_new_york(&harness, &core, &daily("Daily", rule, ""));
+
+        update(&core, &home, &daily("Daily renamed", rule, ""));
+
+        // 09:00 in New York, shown in Berlin.
+        assert_eq!(
+            starts(&core, "Daily renamed"),
+            [
+                "2026-10-05 15:00:00",
+                "2026-10-06 15:00:00",
+                "2026-10-07 15:00:00"
+            ]
+        );
+        assert_eq!(
+            harness.read_local_store::<String>("SELECT rrule FROM event"),
+            ["FREQ=DAILY;UNTIL=20261007T130000Z"]
+        );
+    }
+
+    #[test]
+    fn an_until_on_the_first_start_leaves_one_occurrence() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let rule = "FREQ=DAILY;UNTIL=20261005T090000";
+        let home = pinned_in_new_york(&harness, &core, &daily("Daily", rule, ""));
+
+        update(&core, &home, &daily("Daily renamed", rule, ""));
+
+        assert_eq!(starts(&core, "Daily renamed"), ["2026-10-05 15:00:00"]);
+    }
+
+    #[test]
+    fn a_new_exception_gets_the_zone_of_its_recurring_event() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let rule = "FREQ=DAILY;COUNT=3";
+        let home = pinned_in_new_york(&harness, &core, &daily("Daily", rule, ""));
+
+        update(
+            &core,
+            &home,
+            &format!(
+                "{}BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved\nRECURRENCE-ID:20261006T090000\n\
+                 DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n",
+                daily("Daily", rule, "")
+            ),
+        );
+
+        assert_eq!(
+            starts(&core, "Daily"),
+            ["2026-10-05 15:00:00", "2026-10-07 15:00:00"]
+        );
+        assert_eq!(starts(&core, "Moved"), ["2026-10-06 17:00:00"]);
+        let moved = the_one(&core, "Moved");
+        assert_eq!(moved.pinned_zone.as_deref(), Some("America/New_York"));
+    }
+
+    #[test]
+    fn an_excluded_date_in_utc_stays_cancelled() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let rule = "FREQ=DAILY;COUNT=3";
+        // 09:00 in New York on 6 October.
+        let excluded = "EXDATE:20261006T130000Z\n";
+        let home = pinned_in_new_york(&harness, &core, &daily("Daily", rule, excluded));
+
+        update(&core, &home, &daily("Daily renamed", rule, excluded));
+
+        assert_eq!(
+            starts(&core, "Daily renamed"),
+            ["2026-10-05 15:00:00", "2026-10-07 15:00:00"]
+        );
+    }
+
+    #[test]
+    fn a_uid_never_pinned_is_pinned_to_the_display_time_zone() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = pinned_in_new_york(&harness, &core, &daily("Daily", "FREQ=DAILY;COUNT=1", ""));
+
+        import(
+            &core,
+            home.id,
+            ics(&event(
+                "standup",
+                "DTSTART:20261006T090000",
+                "DTEND:20261006T093000",
+            )),
+            ExistingEvents::Skip,
+        );
+
+        let standup = the_one(&core, "standup");
+        assert_eq!(standup.pinned_zone.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(starts(&core, "standup"), ["2026-10-06 09:00:00"]);
+    }
+
+    /// A Recurring Event and its Exception pinned to different zones, which
+    /// a new Exception pinned to the reading zone could leave before.
+    fn pinned_apart(harness: &Harness, core: &Core) -> Calendar {
+        let rule = "FREQ=DAILY;COUNT=3";
+        let body = format!(
+            "{}BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved\nRECURRENCE-ID:20261006T090000\n\
+             DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n",
+            daily("Daily", rule, "")
+        );
+        let home = pinned_in_new_york(harness, core, &body);
+        harness.arrange_local_store(
+            "UPDATE event_version SET start_zone = 'Asia/Tokyo', end_zone = 'Asia/Tokyo' \
+             WHERE recurrence_id IS NOT NULL",
+        );
+        home
+    }
+
+    fn renamed_version() -> String {
+        format!(
+            "{}BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved again\nRECURRENCE-ID:20261006T090000\n\
+             DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n",
+            daily("Daily", "FREQ=DAILY;COUNT=3", "")
+        )
+    }
+
+    /// Decision for review in ticket 235.
+    #[test]
+    fn a_uid_pinned_to_several_zones_reads_in_its_recurring_events() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = pinned_apart(&harness, &core);
+
+        update(&core, &home, &renamed_version());
+
+        let moved = the_one(&core, "Moved again");
+        assert_eq!(moved.pinned_zone.as_deref(), Some("America/New_York"));
+        assert_eq!(starts(&core, "Moved again"), ["2026-10-06 17:00:00"]);
+    }
+
+    /// Decision for review in ticket 235.
+    #[test]
+    fn a_uid_whose_recurring_event_isnt_pinned_reads_in_its_first_pinned_exceptions() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = pinned_apart(&harness, &core);
+        harness.arrange_local_store(
+            "UPDATE event_version SET zone_pinned = 0 WHERE recurrence_id IS NULL",
+        );
+
+        update(&core, &home, &renamed_version());
+
+        let moved = the_one(&core, "Moved again");
+        assert_eq!(moved.pinned_zone.as_deref(), Some("Asia/Tokyo"));
+        // 11:00 in Tokyo is 04:00 in Berlin.
+        assert_eq!(starts(&core, "Moved again"), ["2026-10-06 04:00:00"]);
+    }
+}
+
 mod hostile {
     use super::*;
     use icalendar::{Component, EventLike};

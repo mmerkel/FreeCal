@@ -79,6 +79,7 @@ pub use view::View;
 use calendar::calendar_name;
 use event::EventId;
 use event::{Edit, Opened};
+use ical::read::PinningZones;
 use journal::JournalTransaction;
 use remote::Remote;
 pub use store::CombinedEventKey;
@@ -1026,12 +1027,16 @@ impl Core {
         file: &ImportFile,
         calendar_id: CalendarId,
     ) -> Result<ImportPreview> {
-        let existing = {
+        let (existing, pinned) = {
             let store = self.store();
             store.find_calendar(calendar_id)?;
-            store.event_uids(calendar_id)?
+            (
+                store.event_uids(calendar_id)?,
+                store.pinned_zones(calendar_id)?,
+            )
         };
-        import::preview(file, calendar_id, &existing, self.clock.time_zone())
+        let pinning = PinningZones::new(pinned, self.clock.time_zone());
+        import::preview(file, calendar_id, &existing, &pinning)
     }
 
     /// Runs a previewed import into a writable Calendar, doing with the

@@ -310,6 +310,18 @@ impl Loaded {
     }
 
     /// The Recurring Event, none when the Event doesn't repeat or is gone.
+    /// The zone a new version's floating times are read in (ADR 0007,
+    /// rule 2): the Pinned Zone of the Event that isn't an Exception if it
+    /// has one, otherwise of the first Exception by ID that has one; the
+    /// order of [`Store::pinned_zones`].
+    ///
+    /// [`Store::pinned_zones`]: crate::store::Store::pinned_zones
+    pub fn pinned_zone(&self) -> Option<Tz> {
+        let event = self.event.iter().map(|(_, fields)| fields);
+        let exceptions = self.exceptions.iter().map(|exception| &exception.fields);
+        event.chain(exceptions).find_map(EventFields::pinned_zone)
+    }
+
     fn recurring(&self) -> Option<&Stored> {
         self.event
             .as_ref()
@@ -431,7 +443,7 @@ impl Loaded {
                         Kept::Incoming => incoming.recurrence_id.clone(),
                     };
                     journal_transaction
-                        .replace(*id, &event(fields_over(incoming, stored, rid)?))
+                        .replace(*id, &event(fields_over(incoming, rid)))
                         .map(drop)?
                 }
                 None => {
@@ -620,15 +632,6 @@ pub(crate) struct ServerPairing<'a> {
     pub recurring: Option<EventTimes>,
 }
 
-/// The fields Propagate would give `row`, an Event Row, from `incoming`,
-/// its Server Object's Event it pairs with, recurrence ID as the Server
-/// Object holds it: those of `row`'s fields that differ from these differ
-/// from what the Server Object holds, recurrence IDs by Occurrence (ADR
-/// 0012).
-pub(crate) fn as_propagated(incoming: &ImportedEvent, row: &EventFields) -> Result<EventFields> {
-    fields_over(incoming, row, incoming.recurrence_id.clone())
-}
-
 /// An Event as the window gives it, loaded: a single Event, a Recurring
 /// Event or one of its Exceptions.
 pub(crate) struct Opened {
@@ -749,11 +752,7 @@ impl Opened {
             shown_times: fields.times.to_shown(zone),
             location: StructuredText::from_plain_text(&fields.location),
             description: fields.description(),
-            pinned_zone: fields
-                .zone_pinned
-                .then(|| fields.times.start_zone())
-                .flatten()
-                .map(|zone| zone.name().to_owned()),
+            pinned_zone: fields.pinned_zone().map(|zone| zone.name().to_owned()),
             repeat,
             custom_repeat,
             recurrence_id: self
@@ -1033,26 +1032,18 @@ impl From<&ImportedEvent> for EventFields {
     }
 }
 
-/// An incoming version's fields as the new version of an Event that has
-/// `previous`, for the same Occurrence, with the recurrence ID
-/// `recurrence_id`: the form its Server Object holds (ADR 0012). An import
-/// passes the stored one, so that a file giving it in another form leaves no
-/// Unsent Change in a form the Server Object doesn't hold; Propagate
-/// ([`propagate_to_event_rows`]) passes the Server Object's. One floating end
-/// takes the zone of the other (ADR 0007, rule 3), so only a version floating
-/// at both keeps the zone pinned before (rule 2). A rule that doesn't build
-/// in that zone is [`CoreError::InvalidRepeat`].
-fn fields_over(
-    incoming: &ImportedEvent,
-    previous: &EventFields,
-    recurrence_id: Option<RecurrenceId>,
-) -> Result<EventFields> {
-    let mut fields = EventFields {
+/// An incoming version's fields as the new version of an Event, for the
+/// same Occurrence, with the recurrence ID `recurrence_id`: the form its
+/// Server Object holds (ADR 0012). An import passes the stored one, so that
+/// a file giving it in another form leaves no Unsent Change in a form the
+/// Server Object doesn't hold; Propagate ([`propagate_to_event_rows`])
+/// passes the Server Object's. Its floating times were pinned while read, to
+/// the zone they keep ([`PinningZones`]).
+///
+/// [`PinningZones`]: crate::ical::read::PinningZones
+fn fields_over(incoming: &ImportedEvent, recurrence_id: Option<RecurrenceId>) -> EventFields {
+    EventFields {
         recurrence_id,
         ..EventFields::from(incoming)
-    };
-    if incoming.all_floating && previous.zone_pinned {
-        fields.set_times(fields.times.in_zones_of(&previous.times))?;
     }
-    Ok(fields)
 }

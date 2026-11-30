@@ -18,7 +18,7 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
 use crate::event::{ExcludedDates, Loaded, RecurrenceId, RepeatRule, latest, new_uid};
-use crate::ical::read::{ReadFile, log_violations, read_events};
+use crate::ical::read::{PinningZones, ReadFile, log_violations, read_events};
 use crate::journal::{JournalTransaction, JournalTransactionId};
 use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, EventTimes, Result, StructuredText};
@@ -243,18 +243,19 @@ pub(crate) fn run(
 }
 
 /// Previews importing `file` into the Calendar `calendar_id`, which has
-/// Events with the UIDs `existing`. Floating times are pinned to `display`,
-/// the Display Time Zone, because a Local Calendar has no zone of its own.
+/// Events with the UIDs `existing`. Floating times are pinned by `pinning`:
+/// a UID's to its Pinned Zone, any other's to the Display Time Zone, because
+/// a Local Calendar has no zone of its own.
 pub(crate) fn preview(
     file: &ImportFile,
     calendar_id: CalendarId,
     existing: &HashSet<String>,
-    display: Tz,
+    pinning: &PinningZones,
 ) -> Result<ImportPreview> {
     let read = calendar_files(file)?
         .into_iter()
         .map(|(name, contents)| {
-            let read = read_events(&name, &contents, display)?;
+            let read = read_events(&name, &contents, pinning)?;
             log_violations(&name, &read.violations);
             Ok(read)
         })
@@ -396,7 +397,13 @@ mod tests {
               END:VEVENT\r\nEND:VCALENDAR\r\n"
                 .to_vec(),
         );
-        let preview = preview(&file, calendar_id, &HashSet::new(), Tz::UTC).unwrap();
+        let preview = preview(
+            &file,
+            calendar_id,
+            &HashSet::new(),
+            &PinningZones::to(Tz::UTC),
+        )
+        .unwrap();
 
         for _ in 0..2 {
             journal::record(

@@ -801,6 +801,99 @@ mod floating_times {
             support::timed("2026-10-05T15:00:00", "2026-10-05T15:30:00")
         );
     }
+
+    /// A floating daily `VEVENT` of the UID `daily`, starting 5 October at
+    /// 09:00 for half an hour, repeating as `rule`, with `more` after it.
+    fn daily(title: &str, rule: &str, more: &str) -> Vec<u8> {
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\nDTSTART:20261005T090000\n\
+             DTEND:20261005T093000\nRRULE:{rule}\nEND:VEVENT\n{more}"
+        ))
+    }
+
+    /// The Calendar with `daily` synced while the Display Time Zone was in
+    /// New York, west of Berlin, the zone the harness then returns to.
+    fn pinned_in_new_york(daily: Vec<u8>) -> OnServer {
+        let synced = OnServer::with(&[]);
+        synced.harness.clock.set_time_zone("America/New_York");
+        synced.put("daily", daily);
+        synced.sync();
+        synced.harness.clock.set_time_zone("Europe/Berlin");
+        synced
+    }
+
+    /// The shown starts of the Occurrences titled `title`.
+    fn starts(synced: &OnServer, title: &str) -> Vec<String> {
+        synced
+            .core
+            .occurrences(date("2026-10-01"), date("2026-11-01"))
+            .unwrap()
+            .into_iter()
+            .filter(|occurrence| occurrence.title == title)
+            .map(|occurrence| match occurrence.shown_times {
+                freecal_core::ShownTimes::Timed { start, .. } => start.to_string(),
+                freecal_core::ShownTimes::AllDay { .. } => panic!("a timed Occurrence"),
+            })
+            .collect()
+    }
+
+    /// ADR 0007, rule 2, for the rule's `UNTIL` (ticket 235).
+    #[test]
+    fn a_new_version_keeps_the_occurrence_its_until_names() {
+        let rule = "FREQ=DAILY;UNTIL=20261007T090000";
+        let synced = pinned_in_new_york(daily("Daily", rule, ""));
+        synced.put("daily", daily("Daily renamed", rule, ""));
+
+        synced.sync();
+
+        // 09:00 in New York, shown in Berlin.
+        assert_eq!(
+            starts(&synced, "Daily renamed"),
+            [
+                "2026-10-05 15:00:00",
+                "2026-10-06 15:00:00",
+                "2026-10-07 15:00:00"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_version_whose_until_is_its_first_start_has_one_occurrence() {
+        let rule = "FREQ=DAILY;UNTIL=20261005T090000";
+        let synced = pinned_in_new_york(daily("Daily", rule, ""));
+        synced.put("daily", daily("Daily renamed", rule, ""));
+
+        synced.sync();
+
+        assert_eq!(starts(&synced, "Daily renamed"), ["2026-10-05 15:00:00"]);
+    }
+
+    #[test]
+    fn a_new_exception_gets_the_zone_of_its_recurring_event() {
+        let rule = "FREQ=DAILY;COUNT=3";
+        let synced = pinned_in_new_york(daily("Daily", rule, ""));
+        synced.put(
+            "daily",
+            daily(
+                "Daily",
+                rule,
+                "BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved\nRECURRENCE-ID:20261006T090000\n\
+                 DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n",
+            ),
+        );
+
+        synced.sync();
+
+        assert_eq!(
+            starts(&synced, "Daily"),
+            ["2026-10-05 15:00:00", "2026-10-07 15:00:00"]
+        );
+        assert_eq!(starts(&synced, "Moved"), ["2026-10-06 17:00:00"]);
+        assert_eq!(
+            synced.event("Moved").pinned_zone.as_deref(),
+            Some("America/New_York")
+        );
+    }
 }
 
 #[test]

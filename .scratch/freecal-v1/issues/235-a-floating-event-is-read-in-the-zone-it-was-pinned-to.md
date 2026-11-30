@@ -19,19 +19,27 @@ Spec: "Untrusted content". ADR 0007. ADR 0012. ADR 0021.
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] A test imports a new version of a floating Recurring Event pinned to a zone west of the Display Time Zone, its `UNTIL` on the last Occurrence, and finds that Occurrence kept; the `UNTIL` stored is the UTC instant of the same wall time in the Pinned Zone
-- [ ] The same with the `UNTIL` on the first start: the import succeeds with one Occurrence, not `InvalidRepeat`
-- [ ] The same through Propagate (`core/tests/caldav_sync.rs`, `floating_times`) and through an Incoming Sync
-- [ ] A new version that adds an Exception for an Occurrence without one: the new Exception gets the Recurring Event's Pinned Zone, by import and by Incoming Sync
-- [ ] A floating Recurring Event with an `EXDATE` in UTC, pinned west of the Display Time Zone: the excluded Occurrence stays cancelled after a new version
-- [ ] A UID never pinned before is pinned as today (Calendar's zone, else the Display Time Zone); a version with one floating end takes the other end's zone
-- [ ] A test for the decision above: a Recurring Event and an Exception pinned to different zones
-- [ ] `EventTimes::in_zones_of` is gone
+- [x] A test imports a new version of a floating Recurring Event pinned to a zone west of the Display Time Zone, its `UNTIL` on the last Occurrence, and finds that Occurrence kept; the `UNTIL` stored is the UTC instant of the same wall time in the Pinned Zone
+- [x] The same with the `UNTIL` on the first start: the import succeeds with one Occurrence, not `InvalidRepeat`
+- [x] The same through Propagate (`core/tests/caldav_sync.rs`, `floating_times`) and through an Incoming Sync
+- [x] A new version that adds an Exception for an Occurrence without one: the new Exception gets the Recurring Event's Pinned Zone, by import and by Incoming Sync
+- [x] A floating Recurring Event with an `EXDATE` in UTC, pinned west of the Display Time Zone: the excluded Occurrence stays cancelled after a new version
+- [x] A UID never pinned before is pinned as today (Calendar's zone, else the Display Time Zone); a version with one floating end takes the other end's zone
+- [x] A test for the decision above: a Recurring Event and an Exception pinned to different zones
+- [x] `EventTimes::in_zones_of` is gone
 
 ## Comments
 
 - 2026-11-30: Rewritten from "Pinning a floating Recurring Event keeps its UNTIL's wall time" (rewrite the `UNTIL` where times move into the pinned zones, effort S). That fixed the `UNTIL` alone; reading in the Pinned Zone also fixes new Exceptions and zoned `EXDATE`s, with no step that moves times afterwards. Floating times among the Unimplemented Fields are noted in 186 and 73.
+- 2026-11-30 (implementation): Started from commit ad8c9c7.
+  - **Decision, for review: a copy keeps the zone of the UID it copies.** The preview reads the file before the user picks what happens to Events the Calendar has, so with `ExistingEvents::Copy` the copy, under a new UID, is read in the Pinned Zone of the existing UID. Strongest con: a copy is a new Event, which ADR 0007's rule 1 would pin to the Display Time Zone at that moment.
+  - **Decision, for review (the ticket's):** a UID pinned to several zones reads in its Recurring Event's Pinned Zone, else its first pinned Exception's by ID, as written above. Built once in SQL (`Store::pinned_zones`, `core/src/store/sql/mod.rs`, for the import preview and Incoming Sync) and once over the loaded Events (`Loaded::pinned_zone`, `core/src/event/mod.rs`, for the sender), in the same order; tested by `read_in_the_pinned_zone::a_uid_pinned_to_several_zones_reads_in_its_recurring_events` and `…_whose_recurring_event_isnt_pinned_reads_in_its_first_pinned_exceptions` (`core/tests/import_run.rs`).
+  - Built: the iCalendar reader pins a floating time once, while it reads, to its UID's zone: `PinningZones` (new term: the zone each UID's floating times are pinned to while read, its Pinned Zone or else the zone of ADR 0007's rule 1; `core/src/ical/read/mod.rs`). `read_vevent` reads the UID first. The import preview and the CalDAV Incoming Sync build it from the Calendar's Pinned Zones; the sender reads a Server Object in the Pinned Zone of the UID's Event Rows, else UTC as before. The re-pinning in `fields_over` and `EventTimes::in_zones_of` went; `fields_over` returns `EventFields`, and `as_propagated` went, being `EventFields::from` without the re-pinning. `EventFields::pinned_zone` (`core/src/event/times.rs`) is the one place an Event's Pinned Zone is taken (`Opened::to_event` uses it too).
+  - Tests: `read_in_the_pinned_zone` (`core/tests/import_run.rs`) for the import; `floating_times` (`core/tests/caldav_sync.rs`) for the Incoming Sync; `an_event_pinned_west_of_the_display_time_zone_is_sent_into_its_floating_server_object` (`core/tests/caldav_send.rs`, not `caldav_sync.rs`, where the box points, as its rename helper is there) for the sender's read. Each failed before the change but the Tokyo-fallback one, which held already as each Exception kept its own zone. Box 6's Calendar's-zone and one-floating-end cases are the existing tests (`caldav_first_sync.rs`'s `are_pinned_to_the_calendars_own_time_zone`, `import_run.rs`'s `an_update_floating_at_one_end_takes_the_zone_of_the_other`, `caldav_sync.rs`'s `one_floating_end_of_a_new_version_gets_the_zone_of_the_other`), plus the new `a_uid_never_pinned_is_pinned_to_the_display_time_zone`.
+  - Switched-off tests: none turned off, none named this ticket.
+  - Departures: recorded under 235 in the layout plan; its Propagate row's line numbers updated.
+  - Conformance Breaches: none.

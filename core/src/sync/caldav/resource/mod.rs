@@ -27,8 +27,8 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
 use crate::EventTimes;
-use crate::event::{EventFields, Loaded, ServerPairing, as_propagated};
-use crate::ical::read::read_events;
+use crate::event::{EventFields, Loaded, ServerPairing};
+use crate::ical::read::{PinningZones, read_events};
 use crate::import::ImportedEvent;
 use crate::{CoreError, Result};
 use write::{Group, Revision, Written, new_vevent, vtimezone, zones_of};
@@ -110,13 +110,18 @@ fn update(loaded: &Loaded, server: &str, now: DateTime<Utc>) -> Result<String> {
     };
     let mut vevents: Vec<(Place, &Block)> = Vec::new();
     let mut events: Vec<ImportedEvent> = Vec::new();
+    // Read in the zone the Event Rows were pinned to, as Propagate reads
+    // it, so that their fields compare as Propagate would write them. No
+    // failure without one: Event Rows never pinned hold no floating time,
+    // so a floating one differs from them in any zone.
+    let pinning = PinningZones::to(loaded.pinned_zone().unwrap_or(Tz::UTC));
     for &(root, calendar) in &calendars {
         for (index, item) in calendar.items.iter().enumerate() {
             if let Item::Block(block) = item
                 && block.kind == "VEVENT"
             {
                 vevents.push(((root, index), block));
-                events.push(read_vevent(calendar, index)?);
+                events.push(read_vevent(calendar, index, &pinning)?);
             }
         }
     }
@@ -186,9 +191,8 @@ fn update(loaded: &Loaded, server: &str, now: DateTime<Utc>) -> Result<String> {
 
 /// The `VEVENT` at `index` in `calendar`, read as the import reads files
 /// ([`read_events`]) in its `VCALENDAR`, with the zones that defines, but
-/// without its other `VEVENT`s. Floating times are pinned to UTC, which
-/// [`as_propagated`] puts right for Event Rows pinned elsewhere.
-fn read_vevent(calendar: &Block, index: usize) -> Result<ImportedEvent> {
+/// without its other `VEVENT`s, floating times pinned by `pinning`.
+fn read_vevent(calendar: &Block, index: usize, pinning: &PinningZones) -> Result<ImportedEvent> {
     let mut alone = Written::new();
     alone.kept(&calendar.begin.physical);
     for (at, item) in calendar.items.iter().enumerate() {
@@ -199,7 +203,7 @@ fn read_vevent(calendar: &Block, index: usize) -> Result<ImportedEvent> {
     alone.kept(&calendar.end.physical);
     let text = alone.into_text();
     let read =
-        read_events("", text.as_bytes(), Tz::UTC).map_err(|_| CoreError::UnreadableServerObject)?;
+        read_events("", text.as_bytes(), pinning).map_err(|_| CoreError::UnreadableServerObject)?;
     let mut events = read.events.into_iter().chain(read.exceptions);
     match (events.next(), events.next()) {
         (Some(event), None) => Ok(event),
@@ -220,7 +224,7 @@ fn rewrite(
     recurring: Option<&EventTimes>,
     now: DateTime<Utc>,
 ) -> Result<Written> {
-    let read = as_propagated(server, row)?;
+    let read = EventFields::from(server);
     let groups = Group::ALL
         .into_iter()
         .filter(|group| group.differs(row, &read, recurring))

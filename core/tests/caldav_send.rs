@@ -1251,3 +1251,34 @@ mod undo {
         assert_eq!(on_server.titles(), ["Standup A"]);
     }
 }
+
+/// Ticket 235: a Server Object is read in the zone its UID's Event Rows were
+/// pinned to while FreeCal writes them into it, so a floating `UNTIL` on the
+/// first start still builds.
+#[test]
+fn an_event_pinned_west_of_the_display_time_zone_is_sent_into_its_floating_server_object() {
+    let on_server = OnServer::writable_with(&[]);
+    on_server.harness.clock.set_time_zone("America/New_York");
+    on_server.radicale.put_event(
+        &on_server.user,
+        &on_server.url,
+        "daily",
+        ics(
+            "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\nDTSTART:20261005T090000\n\
+             DTEND:20261005T093000\nRRULE:FREQ=DAILY;UNTIL=20261005T090000\nEND:VEVENT\n",
+        ),
+    );
+    on_server.sync();
+    on_server.harness.clock.set_time_zone("Europe/Berlin");
+
+    on_server.rename("2026-10-05", Scope::This, "Daily renamed");
+    on_server.sync();
+
+    assert!(
+        on_server
+            .on_server("daily")
+            .contains("SUMMARY:Daily renamed")
+    );
+    assert_eq!(on_server.unsent(on_server.work), 0);
+    assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
+}
