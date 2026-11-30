@@ -55,3 +55,5 @@ Radicale: the CalDAV tests need Radicale 3.6 to 3.8.
 This machine has no Radicale, so the suite and the hook ran with 3.8.3 in a throwaway venv through `FREECAL_RADICALE_PYTHON`.
 
 Conformance Breaches: none.
+
+The user approved decisions 1 to 4 (2026-11-30). Decision 4 found a bug from before 232, a pinned floating Recurring Event's UNTIL moving with the zone: ticket 235.
