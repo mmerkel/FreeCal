@@ -13,22 +13,34 @@ Spec: "Local Store"; "Untrusted content". ADRs 0017 ("What the reader can't repr
 
 **Blocked by:** 179, 220
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] The Store Check reports an Event Version whose time, zone, rule, excluded dates or recurrence ID doesn't read, or whose managed text holds a control character; a test per kind breaks it by hand and sees it reported
-- [ ] An edit through the core interface with a control character in the title, Location and description stores it without (test through the core interface)
-- [ ] `write_resource` reads its text back in tests and debug builds and panics on an RFC Violation; a test feeds it a tree that would break the RFC and sees the panic or the Left Out
-- [ ] The read-back also compares what it reads with the managed fields and the tree that went in, and panics on a difference; a test feeds it an entry the writer would write but the reader would read differently
-- [ ] The once-only rule and `METHOD`'s are columns of 220's `PROPERTIES` table, not new matches on property names
-- [ ] A second `DESCRIPTION`, `RRULE`, `UID` and `DTSTART` in a text read: left out, reported as `Repeated`, listed in `DROPPED`; the Server Texts' check of 175 still passes
-- [ ] A tree holding a second copy of a once-only property is written without it, and the writer returns it as Left Out
-- [ ] `METHOD` in a text read: left out and listed in `DROPPED`; one in a tree isn't written and is returned as Left Out; the Server Text with `METHOD:PUBLISH` still passes 175's check
-- [ ] ADR 0017's "What the reader can't represent exactly" follows, and its "What is in the tree" names `METHOD` among what isn't kept; `.scratch/freecal-v1/conformance.md` strikes items 1 and 2 and the part of item 3 this ticket ends
-- [ ] Every test through the core interface passes with the checks on
+- [x] The Store Check reports an Event Version whose time, zone, rule, excluded dates or recurrence ID doesn't read, or whose managed text holds a control character; a test per kind breaks it by hand and sees it reported
+- [x] An edit through the core interface with a control character in the title, Location and description stores it without (test through the core interface)
+- [x] `write_resource` reads its text back in tests and debug builds and panics on an RFC Violation; a test feeds it a tree that would break the RFC and sees the panic or the Left Out
+- [x] The read-back also compares what it reads with the managed fields and the tree that went in, and panics on a difference; a test feeds it an entry the writer would write but the reader would read differently
+- [x] The once-only rule and `METHOD`'s are columns of 220's `PROPERTIES` table, not new matches on property names
+- [x] A second `DESCRIPTION`, `RRULE`, `UID` and `DTSTART` in a text read: left out, reported as `Repeated`, listed in `DROPPED`; the Server Texts' check of 175 still passes
+- [x] A tree holding a second copy of a once-only property is written without it, and the writer returns it as Left Out
+- [x] `METHOD` in a text read: left out and listed in `DROPPED`; one in a tree isn't written and is returned as Left Out; the Server Text with `METHOD:PUBLISH` still passes 175's check
+- [x] ADR 0017's "What the reader can't represent exactly" follows, and its "What is in the tree" names `METHOD` among what isn't kept; `.scratch/freecal-v1/conformance.md` strikes items 1 and 2 and the part of item 3 this ticket ends
+- [x] Every test through the core interface passes with the checks on
 
 ## Comments
 
 - 2026-11-28: From the conformance discussion with the user (not a review), `.scratch/freecal-v1/conformance.md`. The user agreed: the store and the writer conform, the one exception being the content of properties and components FreeCal doesn't manage; a second copy of a once-only property isn't written. The user also agreed that the reader leaves it out, so the Local Store doesn't hold it; strongest con: a broken text's second `DESCRIPTION` is lost at the read already, and a change to it alone on the server is no longer seen. And that the reader leaves out `METHOD`; strongest con: the server whose text carries `METHOD:PUBLISH` gets it removed on FreeCal's next write, and an `.ics` round trip is no longer exact.
 - 2026-11-28: From the grilling on `/simplify`'s skipped items (Q2, Q8): blocked by 220, whose table holds the once-only and `METHOD` rules; the read-back compares the round trip too, since the RFC check alone misses an entry the reader reads as a managed field the writer didn't mean.
+- 2026-11-30: Started from commit 1f92305.
+- 2026-11-30: Built. Decisions, for review:
+  - The read-back compares the round trip only when nothing was Left Out; with something Left Out it checks only that the text reads without an RFC Violation. Strongest con: a writer bug in a resource that also leaves something out isn't caught by the comparison.
+  - The read-back compares the description's form (`description_html`) too. Strongest con: once 187 sends, a plain description that looks like HTML would make a debug build panic, should the reader judge its form differently.
+  - A revision whose calendar level differs from the first's, an absent one included, is now Left Out as `Misplaced`; before, a revision without one was written as if it had the first's, which the reader then gives it.
+  - The once-only rule covers `VEVENT` properties only (the managed ones, `DURATION`, and `CLASS`, `CREATED`, `GEO`, `ORGANIZER`, `PRIORITY`, `SEQUENCE`, `STATUS`, `TRANSP`, `URL`), not calendar-level ones such as `PRODID`, which the writer sets itself. Strongest con: a second `CALSCALE` in a tree is still written.
+  - A test that breaks an Event Version on purpose names the invariant with `Harness::break_local_store` (`core/tests/support/mod.rs`); the Store Check on drop then expects that one broken and no other, rather than being switched off. Strongest con: ten tests now name an invariant's string, which a rename has to follow.
+  - A `SUMMARY` in the tree beside an empty title is still written; only the read-back catches it, which is box 4's test. The writer could leave out any tree entry of a managed property whose field it writes, but the reader puts unreadable copies there on purpose.
+- 2026-11-30: Follow-up, not in this ticket: an unreadable `DTEND` (a value form FreeCal doesn't model) is kept whole in the tree by the reader, and the writer, which always writes `DTEND`, now leaves it out as `Repeated`. That contradicts `Written.left_out`'s doc ("none unless the Local Store holds what the reader never makes"), and the same holds for an unreadable `DTSTART`, `UID` or `RRULE` beside a readable one the writer writes. It loses nothing new (the second copy was never valid), but either the doc or the reader should change; for the review to decide.
+- 2026-11-30: Seen once and not since: `hostile::its_server_data_is_stored_as_the_server_serves_it` (`core/tests/caldav_first_sync.rs`) failed in one full run under load; it passed alone, three times by file and in two further full runs. The message wasn't captured.
+- 2026-11-30: New terms: none. `LeftOut::Repeated` and `once` name the existing RFC term.
+- 2026-11-30: Conformance Breaches: ends 1 (`METHOD` reaches CalDAV servers) and 2 (a second copy of a once-only property); narrows 3 (the Store Check reads every Event Version and finds managed text with control characters, which an edit leaves out). None added.

@@ -171,6 +171,43 @@ fn a_time_the_clocks_skip_is_read_as_an_hour_later() {
     );
 }
 
+/// Managed text holds no control character but a tab and the line ends,
+/// whatever its origin: the reader leaves them out of a text, an edit out
+/// of what it brings. The Store Check, run as the Harness drops, finds any
+/// stored.
+#[test]
+fn an_edit_stores_its_text_without_control_characters() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let with_controls = |title: &str| EventDraft {
+        calendar_id: home.id,
+        title: format!("{title}\u{7}\u{1b}[31m"),
+        shown_times: timed("2026-10-05T12:00:00", "2026-10-05T13:00:00"),
+        location: "Caf\u{0}é".to_owned(),
+        description: "Agenda:\r\n\tone\u{8}\ntwo".to_owned(),
+        repeat: None,
+    };
+
+    let created = core.create_event(with_controls("Lunch")).unwrap().value;
+    let edited = core
+        .edit_event(&created.combined_event_key, with_controls("Long lunch"))
+        .unwrap()
+        .value;
+
+    for event in [&created, &edited] {
+        assert!(event.title.ends_with("[31m"), "{:?}", event.title);
+        assert!(
+            !event.title.chars().any(char::is_control),
+            "{:?}",
+            event.title
+        );
+        assert_eq!(event.location.text, "Café");
+        assert_eq!(event.description.text, "Agenda:\n\tone\ntwo");
+    }
+    assert_eq!(edited.title, "Long lunch[31m");
+}
+
 #[test]
 fn editing_changes_every_field_and_survives_a_relaunch() {
     let harness = Harness::new();
@@ -736,10 +773,13 @@ fn an_unreadable_stored_time_stops_freecal() {
         ))
         .unwrap()
         .value;
-    harness.arrange_local_store(&format!(
-        "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
-        harness.event_row(&created.combined_event_key)
-    ));
+    harness.break_local_store(
+        "event_version_reads",
+        &format!(
+            "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
+            harness.event_row(&created.combined_event_key)
+        ),
+    );
 
     drop(core);
 
@@ -778,10 +818,13 @@ fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
             .create_event(draft(home.id, "Broken", shown_times))
             .unwrap()
             .value;
-        harness.arrange_local_store(&format!(
-            "UPDATE event_version SET {column} = '{value}' WHERE {}",
-            harness.event_row(&created.combined_event_key)
-        ));
+        harness.break_local_store(
+            "event_version_reads",
+            &format!(
+                "UPDATE event_version SET {column} = '{value}' WHERE {}",
+                harness.event_row(&created.combined_event_key)
+            ),
+        );
 
         assert_malfunction(
             &panic_message(|| core.event(&created.combined_event_key)),
@@ -865,10 +908,13 @@ fn moving_an_event_whose_stored_time_doesnt_read_stops_freecal() {
         ))
         .unwrap()
         .value;
-    harness.arrange_local_store(&format!(
-        "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
-        harness.event_row(&created.combined_event_key)
-    ));
+    harness.break_local_store(
+        "event_version_reads",
+        &format!(
+            "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
+            harness.event_row(&created.combined_event_key)
+        ),
+    );
     let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
 
     let stopped = panic_message(|| {

@@ -39,13 +39,15 @@ use chrono_tz::{OffsetComponents, OffsetName, Tz, TzOffset};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
-use super::read::{Time, iana_zone, reads_as_excluded_dates, reads_as_rule, unquoted};
+use super::read::{
+    PinningZones, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule, unquoted,
+};
 use super::{
     CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, occurrence_order, tree_tzids,
 };
 use crate::EventTimes;
 use crate::Result;
-use crate::event::EventFields;
+use crate::event::{EventFields, rule};
 use crate::unimplemented::{
     Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
 };
@@ -86,16 +88,20 @@ pub(crate) fn write_resource(
         let other = calendar_level(tree);
         let held = !other.0.is_empty() || !other.1.is_empty();
         let revision = Some(occurrence(fields)) == first;
-        if held && (!revision || (&other.0, &other.1) != (&properties, &components)) {
+        // The reader puts the calendar level on every revision of the first
+        // Event, so one without it is unlike the first's too.
+        let unlike = (&other.0, &other.1) != (&properties, &components);
+        if if revision { unlike } else { held } {
             out.leave_out(LeftOut::Misplaced);
         }
     }
     for property in &properties {
-        if PropertyRule::of_calendar_property(&property.name).is_some_and(|rule| rule.set_by_writer)
-        {
-            out.leave_out(LeftOut::SetByWriter);
-        } else {
-            out.tree_property(property);
+        match PropertyRule::of_calendar_property(&property.name) {
+            Some(rule) if rule.set_by_writer => out.leave_out(LeftOut::SetByWriter),
+            // The reader leaves it out, as `METHOD`, which RFC 4791 forbids
+            // in a CalDAV resource.
+            Some(rule) if rule.drops(&property.value) => out.leave_out(LeftOut::Misplaced),
+            _ => out.tree_property(property),
         }
     }
     for (tzid, zone, from) in &vevents.zones {
@@ -120,10 +126,109 @@ pub(crate) fn write_resource(
     for left_out in vevents.left_out {
         out.leave_out(left_out);
     }
-    Ok(Written {
+    let written = Written {
         text: out.text,
         left_out: out.left_out,
-    })
+    };
+    if cfg!(debug_assertions) {
+        read_back(uid, &events, &written);
+    }
+    Ok(written)
+}
+
+/// Reads `written`, the text of `events` of the UID `uid`, back with the
+/// reader, as tests and debug builds do after every write: panics on a
+/// text that doesn't read or holds an RFC Violation, and, where nothing
+/// was left out, on a part of an Event that reads back other than it went
+/// in ([`parts`]). The panic names the part and the RFC Violations, never
+/// a value.
+fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written: &Written) {
+    let read = read_events(
+        "the written resource",
+        written.text.as_bytes(),
+        &PinningZones::to(Tz::UTC),
+    )
+    .unwrap_or_else(|_| panic!("the writer's text doesn't read"));
+    assert!(
+        read.violations.is_empty(),
+        "the writer's text breaks RFC 5545: {:?}",
+        read.violations
+    );
+    if !written.left_out.is_empty() {
+        return;
+    }
+    let read: Vec<_> = read.events.iter().chain(&read.exceptions).collect();
+    let read_fields: Vec<EventFields> =
+        read.iter().map(|event| EventFields::from(*event)).collect();
+    let went_in = parts(events.iter().map(|(fields, tree)| (uid, *fields, *tree)));
+    let came_back = parts(
+        read.iter()
+            .zip(&read_fields)
+            .map(|(event, fields)| (event.uid.as_str(), fields, &event.unimplemented)),
+    );
+    assert_eq!(
+        went_in.len(),
+        came_back.len(),
+        "the writer's text reads back as another number of Events"
+    );
+    for (at, (went_in, came_back)) in went_in.iter().zip(&came_back).enumerate() {
+        for ((part, went_in), (_, came_back)) in went_in.iter().zip(came_back) {
+            assert!(
+                went_in == came_back,
+                "the writer's text reads back with another {part} on its Event {at}"
+            );
+        }
+    }
+}
+
+/// The named parts of one Event the read-back compares.
+type Parts = Vec<(&'static str, String)>;
+
+/// Each part of `events` the read-back compares, named, in the writer's
+/// order of Occurrences: the UID, the managed fields (the rule in the form
+/// the reader gives it, the recurrence ID by Occurrence, ADR 0012) and the
+/// tree's `ical:` entries, the only ones written.
+pub(super) fn parts<'e>(
+    events: impl Iterator<Item = (&'e str, &'e EventFields, &'e UnimplementedFields)>,
+) -> Vec<Parts> {
+    let events: Vec<_> = events.collect();
+    let recurring = events
+        .iter()
+        .find(|(_, fields, _)| fields.recurrence_id.is_none())
+        .map(|(_, fields, _)| fields.times);
+    let mut parts: Vec<(Option<String>, Parts)> = events
+        .iter()
+        .map(|(uid, fields, tree)| {
+            let id = fields.recurrence_id.as_ref();
+            let rule = fields.rule.as_ref().map(|rule| {
+                rule::imported(rule.text(), &fields.times).map(|rule| rule.text().to_owned())
+            });
+            let written = tree
+                .entries()
+                .iter()
+                .filter(|entry| entry.name.starts_with(ICAL));
+            let tree = UnimplementedFields::new(written.cloned().collect());
+            let parts = vec![
+                ("UID", (*uid).to_owned()),
+                ("times", format!("{:?}", fields.times)),
+                ("title", fields.title.clone()),
+                ("location", fields.location.clone()),
+                ("description", fields.description.clone()),
+                ("description's form", fields.description_html.to_string()),
+                ("rule", format!("{rule:?}")),
+                ("excluded dates", format!("{:?}", fields.exdates)),
+                (
+                    "recurrence ID",
+                    format!("{:?}", id.map(|id| id.normal_form(recurring.as_ref()))),
+                ),
+                ("tree", tree.canonical()),
+            ];
+            (occurrence_order(id), parts)
+        })
+        .collect();
+    // Stable, as the writer's order.
+    parts.sort_by(|a, b| a.0.cmp(&b.0));
+    parts.into_iter().map(|(_, parts)| parts).collect()
 }
 
 /// The text of a resource, and what of its fields and trees isn't in it.
@@ -152,6 +257,9 @@ pub(crate) enum LeftOut {
     /// A property `BEGIN` or `END`, or a `VEVENT` or `VTIMEZONE` at the
     /// calendar level, which would change the text's structure.
     Structure,
+    /// A second copy of a property RFC 5545 allows once in a `VEVENT`,
+    /// beside the managed one or another of the tree.
+    Repeated,
     /// A property the writer sets itself, such as `DTSTAMP` or `DURATION`
     /// (the end is always a `DTEND`), the `TZID` or `VALUE` of a time, or a
     /// `VTIMEZONE` it writes fresh.
@@ -160,7 +268,8 @@ pub(crate) enum LeftOut {
     /// property that isn't written; a property the reader would read as a
     /// managed field (a `RECURRENCE-ID` on an Event that isn't an
     /// Exception, a rule FreeCal can expand, a readable `EXDATE` of a
-    /// Recurring Event); a calendar level other than on the revisions of
+    /// Recurring Event); a calendar-level property the reader leaves out,
+    /// such as `METHOD`; a calendar level other than on the revisions of
     /// the first Event, or unlike the first's; a `VCALENDAR` or
     /// `VTIMEZONE` that isn't a component; or a `VTIMEZONE` of a `TZID` the
     /// tree doesn't use.
@@ -174,6 +283,7 @@ impl fmt::Display for LeftOut {
             LeftOut::Quote => "quotes in a parameter value",
             LeftOut::NotAName => "a name with characters other than letters, digits and dashes",
             LeftOut::Structure => "a property or component that would change the structure",
+            LeftOut::Repeated => "a second copy of a property allowed once",
             LeftOut::SetByWriter => "a property the writer sets itself",
             LeftOut::Misplaced => "an entry where the reader never puts it",
         })
@@ -259,6 +369,9 @@ fn vevent(
         "DESCRIPTION",
     ];
     let unknown = |name: &str| unknown_parameters(tree, name);
+    // The properties RFC 5545 allows once that are written, after which
+    // the tree's copy is a second one.
+    let mut once = HashSet::from(["UID", "DTSTAMP", "LAST-MODIFIED", "DTSTART", "DTEND"]);
     out.begin("VEVENT");
     out.escaped_text("UID", &unknown("UID"), uid);
     let now = [Time::Wall(now.naive_utc(), Some(Tz::UTC))];
@@ -276,6 +389,7 @@ fn vevent(
         };
         out.times("RECURRENCE-ID", &unknown("RECURRENCE-ID"), &[original]);
         managed.push("RECURRENCE-ID");
+        once.insert("RECURRENCE-ID");
     }
     let times = fields.times;
     let (start, end) = match times {
@@ -295,6 +409,7 @@ fn vevent(
     if let Some(rule) = &fields.rule {
         out.line("RRULE", &unknown("RRULE"), rule.text());
         managed.push("RRULE");
+        once.insert("RRULE");
         let cancelled: Vec<Time> = fields
             .exdates
             .starts()
@@ -308,9 +423,15 @@ fn vevent(
             managed.push("EXDATE");
         }
     }
-    out.escaped_text("SUMMARY", &unknown("SUMMARY"), &fields.title);
-    out.escaped_text("LOCATION", &unknown("LOCATION"), &fields.location);
-    out.escaped_text("DESCRIPTION", &unknown("DESCRIPTION"), &fields.description);
+    for (name, text) in [
+        ("SUMMARY", &fields.title),
+        ("LOCATION", &fields.location),
+        ("DESCRIPTION", &fields.description),
+    ] {
+        if out.escaped_text(name, &unknown(name), text) {
+            once.insert(name);
+        }
+    }
     let entries = tree.entries().iter();
     let entries = entries.filter_map(|entry| Some((entry.name.strip_prefix(ICAL)?, &entry.value)));
     let (entries, outside): (Vec<_>, Vec<_>) =
@@ -335,6 +456,12 @@ fn vevent(
             let rule = PropertyRule::of_event(name);
             if rule.is_some_and(|rule| rule.set_by_writer) {
                 out.leave_out(LeftOut::SetByWriter);
+                continue;
+            }
+            if let Some(rule) = rule.filter(|rule| rule.once)
+                && !once.insert(rule.name())
+            {
+                out.leave_out(LeftOut::Repeated);
                 continue;
             }
             let property = Property {
@@ -462,16 +589,18 @@ impl Lines {
     }
 
     /// A TEXT property, escaped; none if `value` is empty
-    /// and there are no parameters to keep.
-    fn escaped_text(&mut self, name: &str, parameters: &[Parameter], value: &str) {
+    /// and there are no parameters to keep. Whether it wrote one.
+    fn escaped_text(&mut self, name: &str, parameters: &[Parameter], value: &str) -> bool {
         let held = text_value(value);
         if held.chars().count() != value.replace("\r\n", "\n").chars().count() {
             self.leave_out(LeftOut::ControlCharacter);
         }
         let value = escaped(&held);
-        if !value.is_empty() || !parameters.is_empty() {
+        let written = !value.is_empty() || !parameters.is_empty();
+        if written {
             self.line(name, parameters, &value);
         }
+        written
     }
 
     /// A property of the times `times`, all of the kind of the first, as

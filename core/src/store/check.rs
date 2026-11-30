@@ -1,7 +1,10 @@
 //! The Store Check (ADR 0018, "Where the invariants are recorded"): the
 //! invariants of the Local Store that a stored state can be asked for and
 //! the schema can't enforce, each a named query with the rule it checks,
-//! reporting every violation it finds. The tests run it after every
+//! or, where SQL can't read a value, a check in Rust of every Event
+//! Version read through the Local Store's reader of an Event Row
+//! (`CODING_STANDARDS.md`, "Conformance"), reporting every violation it
+//! finds, by row and rule, never by value. The tests run it after every
 //! scenario (`core/tests/support/Harness`), and debug builds after every
 //! Database Transaction that writes the Calendar History, panicking on a
 //! violation ([`super::DatabaseTransaction::commit`]); FreeCal's release
@@ -16,6 +19,8 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::Result;
+use crate::event::EventFields;
+use crate::ical::stray_control;
 
 /// An invariant: its name, the rule it states with its ADR, and the query
 /// reading one line naming the rows for each violation.
@@ -62,7 +67,26 @@ pub struct StoreCheckViolation {
     pub found: String,
 }
 
-/// Runs every invariant's query on `sql` and gives each violation found.
+/// That every Event Version's fields read as FreeCal stores them: its
+/// times and zones, its rule (one FreeCal expands, or none), its excluded
+/// dates and its recurrence ID.
+const EVENT_VERSION_READS: (&str, &str) = (
+    "event_version_reads",
+    "Every Event Version's fields read as FreeCal stores them: its times and zones, its \
+     rule, one FreeCal expands, its excluded dates and its recurrence ID \
+     (CODING_STANDARDS.md, \"Conformance\").",
+);
+
+/// That an Event Version's managed text holds no control character but a
+/// tab and the line ends, as the reader and an edit leave it.
+const MANAGED_TEXT_WITHOUT_CONTROLS: (&str, &str) = (
+    "managed_text_without_controls",
+    "An Event Version's title, Location and description hold no control character but a \
+     tab and the line ends (CODING_STANDARDS.md, \"Conformance\").",
+);
+
+/// Runs every invariant's query on `sql`, then the checks of every Event
+/// Version's fields, and gives each violation found.
 pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
     let mut violations = Vec::new();
     for invariant in INVARIANTS {
@@ -76,7 +100,37 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
             });
         }
     }
+    for (id, fields) in super::sql::event_versions(sql)? {
+        let violation =
+            |(invariant, rule): (&'static str, &'static str), field: &str| StoreCheckViolation {
+                invariant,
+                rule,
+                found: format!("event_version {id}: {field}"),
+            };
+        match fields {
+            Err(field) => violations.push(violation(EVENT_VERSION_READS, &field)),
+            Ok(fields) => violations.extend(
+                with_controls(&fields)
+                    .into_iter()
+                    .map(|field| violation(MANAGED_TEXT_WITHOUT_CONTROLS, field)),
+            ),
+        }
+    }
     Ok(violations)
+}
+
+/// The managed text fields of `fields` holding a control character but a
+/// tab and the line ends, by column.
+fn with_controls(fields: &EventFields) -> Vec<&'static str> {
+    [
+        ("title", &fields.title),
+        ("location", &fields.location),
+        ("description", &fields.description),
+    ]
+    .into_iter()
+    .filter(|(_, text)| text.chars().any(stray_control))
+    .map(|(column, _)| column)
+    .collect()
 }
 
 /// Runs the Store Check on the Local Store in `data_dir`, as the tests do
@@ -116,6 +170,37 @@ mod tests {
              start_utc, end_utc, location, description, \"begin\", \"end\") \
              VALUES (1, ?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 86400, '', '', ?2, ?3)",
             rusqlite::params![uid, begin, end],
+        )
+        .unwrap();
+    }
+
+    /// Inserts an Event Version of Calendar 1 with the UID `uid`, current
+    /// since Snapshot 1, with `column` set to the SQL literal `value`.
+    fn insert_with(sql: &Connection, uid: &str, column: &str, value: &str) {
+        let mut columns = vec![
+            ("title", "'Dentist'".to_owned()),
+            ("all_day", "0".to_owned()),
+            ("start_at", "'2026-10-05T09:00:00'".to_owned()),
+            ("end_at", "'2026-10-05T10:00:00'".to_owned()),
+            ("start_zone", "'Europe/Berlin'".to_owned()),
+            ("end_zone", "'Europe/Berlin'".to_owned()),
+            ("start_utc", "0".to_owned()),
+            ("end_utc", "3600".to_owned()),
+            ("location", "''".to_owned()),
+            ("description", "''".to_owned()),
+        ];
+        match columns.iter_mut().find(|(name, _)| *name == column) {
+            Some((_, held)) => *held = value.to_owned(),
+            None => columns.push((column, value.to_owned())),
+        }
+        let (names, values): (Vec<&str>, Vec<String>) = columns.into_iter().unzip();
+        sql.execute(
+            &format!(
+                "INSERT INTO event_version (calendar_id, uid, \"begin\", {}) VALUES (1, ?1, 1, {})",
+                names.join(", "),
+                values.join(", ")
+            ),
+            [uid],
         )
         .unwrap();
     }
@@ -172,6 +257,69 @@ mod tests {
         assert_eq!(
             broken(&sql),
             [("snapshot_has_event_version", "snapshot 3".to_owned())]
+        );
+    }
+
+    /// Each kind of stored field that doesn't read as FreeCal stores it,
+    /// in an Event Version of its own; one that does read beside them.
+    #[test]
+    fn an_event_version_whose_fields_dont_read_is_reported() {
+        let sql = keeping_every_invariant();
+        insert_with(&sql, "readable", "rrule", "'FREQ=DAILY;COUNT=3'");
+        let kinds = [
+            ("start_at", "'tomorrow'"),
+            ("end_zone", "'Mars/Olympus'"),
+            ("rrule", "'FREQ=FORTNIGHTLY'"),
+            ("exdates", "'yesterday'"),
+            ("recurrence_id", "'not a time'"),
+        ];
+        for (column, value) in kinds {
+            insert_with(&sql, column, column, value);
+        }
+
+        let found: Vec<(&str, String)> = kinds
+            .iter()
+            .enumerate()
+            .map(|(at, (column, _))| {
+                (
+                    "event_version_reads",
+                    format!("event_version {}: {column}", at + 4),
+                )
+            })
+            .collect();
+        assert_eq!(broken(&sql), found);
+    }
+
+    /// A tab and the line ends are no stray control characters.
+    #[test]
+    fn managed_text_with_a_control_character_is_reported() {
+        let sql = keeping_every_invariant();
+        insert_with(
+            &sql,
+            "lines",
+            "description",
+            "'a' || char(9, 13, 10) || 'b'",
+        );
+        insert_with(&sql, "title", "title", "'Den' || char(7) || 'tist'");
+        insert_with(&sql, "location", "location", "'Room' || char(0)");
+        insert_with(&sql, "description", "description", "char(27) || '[31m'");
+
+        assert_eq!(
+            broken(&sql),
+            [
+                (
+                    "managed_text_without_controls",
+                    "event_version 4: title".to_owned()
+                ),
+                (
+                    "managed_text_without_controls",
+                    "event_version 5: location".to_owned()
+                ),
+                (
+                    "managed_text_without_controls",
+                    "event_version 6: description".to_owned()
+                ),
+            ]
         );
     }
 

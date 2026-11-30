@@ -509,10 +509,13 @@ fn an_unreadable_excluded_date_stops_freecal() {
             repeat(Frequency::Weekly, 1, count(3)),
         ),
     );
-    harness.arrange_local_store(&format!(
-        "UPDATE event_version SET exdates = '2026-10-12T18:00:00,not a time' WHERE {}",
-        harness.event_row(&id)
-    ));
+    harness.break_local_store(
+        "event_version_reads",
+        &format!(
+            "UPDATE event_version SET exdates = '2026-10-12T18:00:00,not a time' WHERE {}",
+            harness.event_row(&id)
+        ),
+    );
 
     drop(core);
 
@@ -1157,10 +1160,13 @@ fn an_unreadable_stored_rule_stops_freecal() {
         ))
         .unwrap()
         .value;
-    harness.arrange_local_store(&format!(
-        "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
-        harness.event_row(&created.combined_event_key)
-    ));
+    harness.break_local_store(
+        "event_version_reads",
+        &format!(
+            "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
+            harness.event_row(&created.combined_event_key)
+        ),
+    );
 
     drop(core);
 

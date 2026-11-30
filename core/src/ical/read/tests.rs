@@ -235,32 +235,74 @@ fn managed_values_are_not_repeated_in_the_tree() {
 }
 
 #[test]
-fn a_repeated_managed_property_goes_into_the_tree_whole_and_is_a_violation() {
+fn a_second_copy_of_a_once_only_property_is_left_out_and_a_violation() {
     let read = read(&vevent(
         "SUMMARY:First\r\nSUMMARY;LANGUAGE=de:Second\r\nDTSTART:20261006T070000Z\r\n\
-         RRULE:FREQ=DAILY\r\nRRULE:FREQ=WEEKLY\r\n",
+         RRULE:FREQ=DAILY\r\nRRULE:FREQ=WEEKLY\r\nDESCRIPTION:One\r\nDESCRIPTION:Two\r\n\
+         UID:b\r\nCLASS:PUBLIC\r\nCLASS:PRIVATE\r\n",
     ));
     let event = &read.events[0];
 
+    assert_eq!(event.uid, "a");
     assert_eq!(event.title, "First");
-    let language = vec![parameter("LANGUAGE", &["de"])];
-    assert_eq!(entries(event, "ical:SUMMARY"), [&whole(language, "Second")]);
+    assert_eq!(event.description, "One");
     assert_eq!(
-        entries(event, "ical:DTSTART"),
-        [&whole(Vec::new(), "20261006T070000Z")]
+        event.rule.as_ref().map(RepeatRule::text),
+        Some("FREQ=DAILY")
     );
-    assert_eq!(
-        entries(event, "ical:RRULE"),
-        [&whole(Vec::new(), "FREQ=WEEKLY")]
-    );
+    assert_eq!(names(event), ["ical:CLASS"]);
+    assert_eq!(entries(event, "ical:CLASS"), [&whole(Vec::new(), "PUBLIC")]);
     assert_eq!(
         read.violations,
         [
+            RfcViolation::Repeated("SUMMARY"),
             RfcViolation::Repeated("DTSTART"),
             RfcViolation::Repeated("RRULE"),
-            RfcViolation::Repeated("SUMMARY"),
+            RfcViolation::Repeated("DESCRIPTION"),
+            RfcViolation::Repeated("UID"),
+            RfcViolation::Repeated("CLASS"),
         ]
     );
+    let dropped: BTreeSet<&str> = DROPPED.iter().map(|(path, _)| *path).collect();
+    for path in [
+        "VEVENT.SUMMARY",
+        "VEVENT.DTSTART",
+        "VEVENT.RRULE",
+        "VEVENT.DESCRIPTION",
+        "VEVENT.UID",
+        "VEVENT.CLASS",
+    ] {
+        assert!(dropped.contains(path), "{path}");
+    }
+}
+
+/// The first copy stays whole in the tree where FreeCal can't read it.
+#[test]
+fn a_second_copy_after_one_freecal_cant_read_is_left_out_too() {
+    let read = read(&vevent("RRULE:FREQ=FORTNIGHTLY\r\nRRULE:FREQ=DAILY\r\n"));
+    let event = &read.events[0];
+
+    assert!(event.rule.is_none());
+    assert_eq!(
+        entries(event, "ical:RRULE"),
+        [&whole(Vec::new(), "FREQ=FORTNIGHTLY")]
+    );
+    assert_eq!(read.violations, [RfcViolation::Repeated("RRULE")]);
+}
+
+#[test]
+fn method_is_left_out_and_listed_in_dropped() {
+    let text = vevent("").replace("PRODID", "METHOD:PUBLISH\r\nX-WR-CALNAME:Work\r\nPRODID");
+    let event = one(&text);
+
+    let EntryValue::Component(level) = entries(&event, "ical:VCALENDAR")[0] else {
+        panic!("no calendar level");
+    };
+    assert_eq!(
+        level.properties,
+        [property("X-WR-CALNAME", Vec::new(), "Work")]
+    );
+    assert!(DROPPED.iter().any(|(path, _)| *path == "VCALENDAR.METHOD"));
 }
 
 #[test]
@@ -761,7 +803,7 @@ fn the_server_texts_are_read_without_loss_but_what_dropped_lists() {
         [&calscale[..], &zones, &stamp, &tzid, &exceptions].concat(),
         [&calscale[..], &stamp].concat(),
         [&calscale[..], &zones, &stamp, &tzid].concat(),
-        [&zones[..], &stamp[..1], &tzid].concat(),
+        [&["VCALENDAR.METHOD"][..], &zones, &stamp[..1], &tzid].concat(),
         vec![
             "VEVENT.DTEND;VALUE",
             "VEVENT.DTSTAMP",

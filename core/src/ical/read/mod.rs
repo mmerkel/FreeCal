@@ -38,7 +38,10 @@ use icalendar::parser::{
 use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 
 use super::windows_zones::WINDOWS_ZONES;
-use super::{PROPERTIES, PropertyRule, is_name, occurrence_order, tree_tzids};
+use super::{
+    ONCE_RULE, PROPERTIES, PropertyRule, is_name, occurrence_order, stray_control, tree_tzids,
+    without_stray_controls,
+};
 use crate::event::{EventTimes, RecurrenceId, RepeatRule, in_normal_form, instant, new_uid, rule};
 use crate::import::ImportedEvent;
 use crate::logged::logged;
@@ -48,13 +51,18 @@ use crate::unimplemented::{
 use crate::{CoreError, Result};
 
 /// What the reader's precise rules leave out on purpose, each with the
-/// rule: the dropped rows of [`PROPERTIES`], by path. The round-trip check
-/// (ticket 197) accepts these as missing.
+/// rule: the dropped rows of [`PROPERTIES`], by path, and of the others
+/// those RFC 5545 allows once, whose second copy it leaves out
+/// ([`ONCE_RULE`]). The round-trip check (ticket 197) accepts these as
+/// missing.
 #[allow(dead_code, reason = "until ticket 197's round-trip check reads it")]
 pub(crate) static DROPPED: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
     PROPERTIES
         .iter()
-        .filter_map(|rule| Some((rule.path, rule.dropped?.why)))
+        .filter_map(|rule| match rule.dropped {
+            Some(dropped) => Some((rule.path, dropped.why)),
+            None => rule.once.then_some((rule.path, ONCE_RULE)),
+        })
         .collect()
 });
 
@@ -189,19 +197,13 @@ pub(crate) fn read_events(name: &str, contents: &[u8], pinning: &PinningZones) -
     Ok(read)
 }
 
-/// Whether `c` is a control character no content line holds: any but a tab
-/// and the line ends.
-fn stray_control(c: char) -> bool {
-    c.is_control() && !matches!(c, '\t' | '\r' | '\n')
-}
-
 /// Gives `read` the `VCALENDAR` components at the top of iCalendar text,
 /// and returns what it makes of them; nothing if the text can't be read.
 /// Every reader of iCalendar text starts here, so that they agree on what
 /// FreeCal can read.
 pub(crate) fn read_vcalendars<R>(text: &str, read: impl FnOnce(Vec<Parsed<'_>>) -> R) -> Option<R> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let text: String = text.chars().filter(|&c| !stray_control(c)).collect();
+    let text = without_stray_controls(text);
     let unfolded = names_in_lower_case(&icalendar::parser::unfold(&text));
     let roots = icalendar::parser::read_components(&unfolded).ok()?;
     Some(read(
@@ -518,36 +520,36 @@ struct Properties {
 }
 
 impl Properties {
+    /// The properties of `vevent`, without every copy after the first of
+    /// one RFC 5545 allows once, each an RFC violation.
     fn of(vevent: &Parsed<'_>) -> Self {
+        let mut left = Vec::new();
+        let mut violations = Vec::new();
+        let mut seen = HashSet::new();
+        for property in vevent.properties.iter().filter(named).map(tree_property) {
+            let once = PropertyRule::of_event(&property.name).filter(|rule| rule.once);
+            if let Some(rule) = once
+                && !seen.insert(rule.path)
+            {
+                violations.push(RfcViolation::Repeated(rule.name()));
+                continue;
+            }
+            left.push(Some(property));
+        }
         Self {
-            left: vevent
-                .properties
-                .iter()
-                .filter(named)
-                .map(tree_property)
-                .map(Some)
-                .collect(),
+            left,
             tree: Vec::new(),
-            violations: Vec::new(),
+            violations,
         }
     }
 
-    /// The first property `name` not read yet, read by `read`, a precise
-    /// rule. When it reads it, the property is consumed, but for the
-    /// parameters [`PROPERTIES`] doesn't drop, which go into the tree; a
-    /// second one stays for the tree, an RFC violation. When it doesn't,
-    /// the property stays for the tree, whole.
-    fn read<T>(
-        &mut self,
-        name: &'static str,
-        read: impl FnOnce(&IcalProperty) -> Option<T>,
-    ) -> Option<T> {
+    /// The property `name`, one RFC 5545 allows once, read by `read`, a
+    /// precise rule. When it reads it, the property is consumed, but for
+    /// the parameters [`PROPERTIES`] doesn't drop, which go into the tree.
+    /// When it doesn't, the property stays for the tree, whole.
+    fn read<T>(&mut self, name: &str, read: impl FnOnce(&IcalProperty) -> Option<T>) -> Option<T> {
         let at = self.position(name)?;
-        let value = self.consume(at, read)?;
-        if self.position(name).is_some() {
-            self.violations.push(RfcViolation::Repeated(name));
-        }
-        Some(value)
+        self.consume(at, read)
     }
 
     /// Each property `name`, read by `read` as [`Properties::read`] reads

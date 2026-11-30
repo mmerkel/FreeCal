@@ -695,7 +695,7 @@ impl Changes {
         let was = &changing.fields;
         let description = was.description().text;
         let (draft, end_date) = match change {
-            Edit::Draft(draft) => (draft, EndDate::Stays),
+            Edit::Draft(draft) => (draft.without_stray_controls(), EndDate::Stays),
             Edit::Reschedule(shown_times) => (
                 EventDraft {
                     calendar_id,

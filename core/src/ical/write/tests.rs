@@ -6,7 +6,6 @@ use super::*;
 use crate::event::{EventTimes, ExcludedDates, RecurrenceId};
 use crate::guests;
 use crate::ical::read::tests::{STAMP, read, vevent};
-use crate::ical::read::{PinningZones, read_events};
 use crate::ical::server_texts::*;
 use crate::import::ImportedEvent;
 use crate::unimplemented::tests::{entry, parameter, property};
@@ -42,67 +41,12 @@ fn rewritten(text: &str) -> String {
     write(&events[0].uid, &pairs)
 }
 
-/// What the reader reads from an Event of a text, compared: the managed
-/// fields the text holds (the recurrence ID by Occurrence, ADR 0012) and
-/// the tree's canonical form.
-type Compared = (
-    String,
-    String,
-    EventTimes,
-    [String; 3],
-    bool,
-    Option<String>,
-    ExcludedDates,
-    Option<String>,
-    String,
-);
-
-fn compared(events: &[(EventFields, UnimplementedFields)], uid: &str) -> Vec<Compared> {
-    let recurring = events
-        .iter()
-        .find(|(fields, _)| fields.recurrence_id.is_none())
-        .map(|(fields, _)| fields.times);
-    let mut compared: Vec<Compared> = events
-        .iter()
-        .map(|(fields, tree)| {
-            let id = fields.recurrence_id.as_ref();
-            (
-                id.map(|id| id.normal_form(None).into_string())
-                    .unwrap_or_default(),
-                uid.to_owned(),
-                fields.times,
-                [
-                    fields.title.clone(),
-                    fields.location.clone(),
-                    fields.description.clone(),
-                ],
-                fields.description_html,
-                fields.rule.as_ref().map(|rule| rule.text().to_owned()),
-                fields.exdates.clone(),
-                id.map(|id| id.normal_form(recurring.as_ref()).into_string()),
-                tree.canonical(),
-            )
-        })
-        .collect();
-    // Stable, as the writer's order.
-    compared.sort_by(|a, b| a.0.cmp(&b.0));
-    compared
-}
-
-/// That `events` of the UID `uid` are written as well-formed text that
-/// reads back to the same managed fields and equal trees; the text.
+/// That `events` of the UID `uid` are written as well-formed text, which
+/// the writer's read-back finds to read back to the same managed fields
+/// and equal trees; the text.
 fn assert_round_trip(uid: &str, events: &[(EventFields, UnimplementedFields)]) -> String {
     let text = write(uid, events);
     assert_well_formed(&text);
-    let read = events_of(&text);
-    for event in &read {
-        assert_eq!(event.uid, uid, "{text}");
-    }
-    let read: Vec<_> = read
-        .iter()
-        .map(|event| (EventFields::from(event), event.unimplemented.clone()))
-        .collect();
-    assert_eq!(compared(&read, uid), compared(events, uid), "{text}");
     text
 }
 
@@ -299,8 +243,6 @@ const KINDS: &[&str] = &[
      DESCRIPTION;X-P=a:Notes\r\nDTEND;X-P=1:20261005T080000Z\r\n\
      RRULE;X-P=1:FREQ=DAILY;COUNT=3\r\nEXDATE;X-P=1:20261006T070000Z\r\n",
     "DURATION;X-P=1:PT1H30M\r\n",
-    "SUMMARY:First\r\nSUMMARY;LANGUAGE=de:Second\r\nDTSTART:20261006T070000Z\r\n\
-     RRULE:FREQ=DAILY\r\nRRULE:FREQ=WEEKLY\r\n",
     "RRULE:FREQ=FORTNIGHTLY\r\nEXDATE;TZID=Europe/Berlin:20261006T090000\r\n",
     "EXDATE:20261006T070000Z\r\n",
     "RRULE:FREQ=DAILY;COUNT=3\r\nEXDATE:20261006T070000Z\r\nEXDATE:tomorrow\r\n",
@@ -880,6 +822,92 @@ fn a_duration_or_the_parameters_of_a_time_in_the_tree_are_set_by_the_writer() {
     assert!(!written.text.contains("Tokyo"), "{}", written.text);
 }
 
+/// The Local Store is untrusted: a tree may hold what the reader never
+/// makes.
+#[test]
+fn a_second_copy_of_a_once_only_property_in_the_tree_is_left_out() {
+    let recurring = fields().with_rule("FREQ=DAILY;COUNT=3");
+    for name in ["DESCRIPTION", "RRULE", "UID", "DTSTART"] {
+        let tree = UnimplementedFields::new(vec![whole(&format!("ical:{name}"), Vec::new(), "X")]);
+
+        let written = write_resource("a", &[(&recurring, &tree)], now()).unwrap();
+
+        assert_eq!(written.left_out, [LeftOut::Repeated], "{name}");
+        assert!(
+            !written.text.contains(&format!("{name}:X")),
+            "{}",
+            written.text
+        );
+    }
+    let tree = UnimplementedFields::new(vec![
+        whole("ical:CLASS", Vec::new(), "PUBLIC"),
+        whole("ical:CLASS", Vec::new(), "PRIVATE"),
+    ]);
+    let written = write_resource("a", &[(&fields(), &tree)], now()).unwrap();
+    assert_eq!(written.left_out, [LeftOut::Repeated]);
+    assert!(written.text.contains("CLASS:PUBLIC"), "{}", written.text);
+    assert!(!written.text.contains("PRIVATE"), "{}", written.text);
+}
+
+#[test]
+fn method_in_the_tree_is_left_out() {
+    let level = Component {
+        name: "VCALENDAR".to_owned(),
+        properties: vec![
+            property("METHOD", Vec::new(), "PUBLISH"),
+            property("X-WR-CALNAME", Vec::new(), "Work"),
+        ],
+        components: Vec::new(),
+    };
+    let tree =
+        UnimplementedFields::new(vec![entry("ical:VCALENDAR", EntryValue::Component(level))]);
+
+    let written = write_resource("a", &[(&fields(), &tree)], now()).unwrap();
+
+    assert_eq!(written.left_out, [LeftOut::Misplaced]);
+    assert!(!written.text.contains("METHOD"), "{}", written.text);
+    assert!(
+        written.text.contains("X-WR-CALNAME:Work"),
+        "{}",
+        written.text
+    );
+}
+
+/// The reader puts the calendar level on every revision of the first
+/// Event; one revision without it isn't what the reader makes.
+#[test]
+fn a_revision_without_the_first_ones_calendar_level_is_reported() {
+    let level = Component {
+        name: "VCALENDAR".to_owned(),
+        properties: vec![property("X-WR-CALNAME", Vec::new(), "Work")],
+        components: Vec::new(),
+    };
+    let tree =
+        UnimplementedFields::new(vec![entry("ical:VCALENDAR", EntryValue::Component(level))]);
+    let events = [
+        (&fields(), &tree),
+        (&fields(), &UnimplementedFields::default()),
+    ];
+
+    let written = write_resource("a", &events, now()).unwrap();
+
+    assert_eq!(written.left_out, [LeftOut::Misplaced]);
+}
+
+/// A `SUMMARY` in the tree of an Event without a title is the only one
+/// written, and the reader reads it as the title: the read-back finds it.
+#[test]
+#[should_panic(expected = "the writer's text reads back with another title on its Event 0")]
+fn the_read_back_panics_on_an_entry_read_as_another_managed_field() {
+    let untitled = EventFields {
+        title: String::new(),
+        ..fields()
+    };
+    let tree = UnimplementedFields::new(vec![whole("ical:SUMMARY", Vec::new(), "Hidden")]);
+
+    write_resource("a", &[(&untitled, &tree)], now()).unwrap();
+}
+
 /// The single Events of a UID that the enumeration places entries on, in
 /// the writer's order.
 /// In UTC, so that a case writes no `VTIMEZONE` but the one its entry
@@ -978,12 +1006,12 @@ fn enumerated_entries() -> Vec<Entry> {
 
 /// Each entry of [`enumerated_entries`] on each Event of each of
 /// [`shapes`], and on all of them: what the writer doesn't report reads
-/// back, in the tree and the managed fields alike. An entry without the
-/// `ical:` prefix isn't written, and isn't a loss.
+/// back, in the tree and the managed fields alike, as its read-back checks
+/// ([`read_back`]). An entry without the `ical:` prefix isn't written, and
+/// isn't a loss.
 #[test]
 fn whatever_doesnt_read_back_is_reported() {
-    let mut silent = Vec::new();
-    for (shape, events) in shapes() {
+    for (_, events) in shapes() {
         let placements = (0..events.len()).map(|i| vec![i]);
         let placements = placements.chain([(0..events.len()).collect()]);
         for on in placements {
@@ -995,41 +1023,8 @@ fn whatever_doesnt_read_back_is_reported() {
                     })
                     .collect();
                 let pairs: Vec<_> = events.iter().zip(&trees).collect();
-                let written = write_resource("a", &pairs, now()).unwrap();
-                if !written.left_out.is_empty() {
-                    continue;
-                }
-                let Ok(read) = read_events(
-                    "test.ics",
-                    written.text.as_bytes(),
-                    &PinningZones::to(Tz::UTC),
-                ) else {
-                    silent.push(format!("{shape}, on {on:?}, unreadable: {placed:?}"));
-                    continue;
-                };
-                let read: Vec<_> = read.events.into_iter().chain(read.exceptions).collect();
-                let lost = read.len() != events.len()
-                    || trees
-                        .iter()
-                        .zip(&read)
-                        .zip(&events)
-                        .any(|((tree, read), fields)| {
-                            let kept = tree.entries().iter().filter(|e| e.name.starts_with(ICAL));
-                            let mut kept = kept.map(|e| UnimplementedFields::new(vec![e.clone()]));
-                            let read_tree = read.unimplemented.entries();
-                            kept.any(|e| !read_tree.contains(&e.entries()[0]))
-                                || compared(&[(EventFields::from(read), Default::default())], "a")
-                                    != compared(&[(fields.clone(), Default::default())], "a")
-                        });
-                if lost {
-                    silent.push(format!("{shape}, on {on:?}: {placed:?}"));
-                }
+                write_resource("a", &pairs, now()).unwrap();
             }
         }
     }
-    assert!(
-        silent.is_empty(),
-        "lost without a report:\n{}",
-        silent.join("\n")
-    );
 }

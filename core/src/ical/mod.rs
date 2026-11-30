@@ -64,6 +64,9 @@ pub(crate) struct PropertyRule {
     /// The writer writes it itself, fresh or from a managed field, and
     /// leaves out an entry of the tree that would give it again.
     pub(crate) set_by_writer: bool,
+    /// RFC 5545 allows it once in a `VEVENT`: the reader leaves out every
+    /// copy after the first, and the writer writes no second one.
+    pub(crate) once: bool,
     pub(crate) dropped: Option<Dropped>,
 }
 
@@ -107,6 +110,12 @@ impl PropertyRule {
         }
     }
 
+    /// The name of what the rule is for, its path without the component.
+    pub(crate) fn name(&self) -> &'static str {
+        let path = self.path;
+        path.rsplit_once('.').map_or(path, |(_, name)| name)
+    }
+
     /// Whether the reader leaves out every value of this name.
     pub(crate) fn drops_all(&self) -> bool {
         self.dropped.is_some_and(|dropped| dropped.value.is_none())
@@ -135,8 +144,13 @@ const ROW: PropertyRule = PropertyRule {
     component: false,
     field: None,
     set_by_writer: false,
+    once: false,
     dropped: None,
 };
+
+/// Why the reader leaves out a second copy of a property RFC 5545 allows
+/// once in a `VEVENT`.
+pub(crate) const ONCE_RULE: &str = "a second copy: RFC 5545 allows it once in a VEVENT";
 
 const fn dropped(why: &'static str) -> Option<Dropped> {
     Some(Dropped { why, value: None })
@@ -147,16 +161,28 @@ const fn fresh(path: &'static str) -> PropertyRule {
     PropertyRule {
         path,
         set_by_writer: true,
+        once: true,
         dropped: dropped("the writer sets it fresh"),
         ..ROW
     }
 }
 
-/// A property the reader reads into `field`.
+/// A property the reader reads into `field`, which RFC 5545 allows once.
 const fn managed(path: &'static str, field: ManagedField) -> PropertyRule {
     PropertyRule {
         path,
         field: Some(Field::Read(field)),
+        once: true,
+        ..ROW
+    }
+}
+
+/// A property FreeCal doesn't manage that RFC 5545 allows once in a
+/// `VEVENT`: the tree keeps its first copy.
+const fn once(path: &'static str) -> PropertyRule {
+    PropertyRule {
+        path,
+        once: true,
         ..ROW
     }
 }
@@ -206,6 +232,14 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         ..ROW
     },
     PropertyRule {
+        path: "VCALENDAR.METHOD",
+        dropped: dropped(
+            "how a text was sent, not what its Events are; RFC 4791 forbids it in a \
+             CalDAV resource",
+        ),
+        ..ROW
+    },
+    PropertyRule {
         path: "VCALENDAR.CALSCALE",
         dropped: Some(Dropped {
             why: "only GREGORIAN, the default, which a text without CALSCALE has too",
@@ -219,6 +253,7 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         // A kept `VTIMEZONE` gives the times' zones.
         field: Some(Field::KeptWith(ManagedField::Times)),
         set_by_writer: true,
+        once: false,
         dropped: dropped(
             "time zone definitions: the writer writes those its times need; one whose \
              TZID FreeCal doesn't know is kept on each Event whose tree uses it",
@@ -232,6 +267,7 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         component: false,
         field: Some(Field::Read(ManagedField::Times)),
         set_by_writer: true,
+        once: true,
         dropped: dropped(
             "read as the end, which the writer writes as DTEND; its parameters, \
              a second one, one FreeCal can't read and one beside a DTEND are left out",
@@ -240,7 +276,10 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
     // A rule FreeCal can't expand stays whole in the tree with its
     // excluded dates.
     managed("VEVENT.RRULE", ManagedField::Rule),
-    managed("VEVENT.EXDATE", ManagedField::ExcludedDates),
+    PropertyRule {
+        once: false,
+        ..managed("VEVENT.EXDATE", ManagedField::ExcludedDates)
+    },
     managed("VEVENT.RECURRENCE-ID", ManagedField::RecurrenceId),
     managed("VEVENT.SUMMARY", ManagedField::Title),
     managed("VEVENT.LOCATION", ManagedField::Location),
@@ -252,6 +291,15 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         field: Some(Field::KeptWith(ManagedField::Description)),
         ..ROW
     },
+    once("VEVENT.CLASS"),
+    once("VEVENT.CREATED"),
+    once("VEVENT.GEO"),
+    once("VEVENT.ORGANIZER"),
+    once("VEVENT.PRIORITY"),
+    once("VEVENT.SEQUENCE"),
+    once("VEVENT.STATUS"),
+    once("VEVENT.TRANSP"),
+    once("VEVENT.URL"),
     fresh("VEVENT.DTSTAMP"),
     fresh("VEVENT.LAST-MODIFIED"),
     time_parameter("VEVENT.DTSTART;TZID"),
@@ -270,6 +318,19 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
 /// from there.
 pub(crate) fn occurrence_order(recurrence_id: Option<&RecurrenceId>) -> Option<String> {
     recurrence_id.map(|id| id.normal_form(None).into_string())
+}
+
+/// Whether `c` is a control character no content line holds, and no
+/// managed text either: any but a tab and the line ends. The reader leaves
+/// them out of a text, an edit out of what it brings
+/// ([`without_stray_controls`]), and the Store Check finds any stored.
+pub(crate) fn stray_control(c: char) -> bool {
+    c.is_control() && !matches!(c, '\t' | '\r' | '\n')
+}
+
+/// `text` without the control characters [`stray_control`] names.
+pub(crate) fn without_stray_controls(text: &str) -> String {
+    text.chars().filter(|&c| !stray_control(c)).collect()
 }
 
 /// Whether `name` can name a property, parameter or component: an

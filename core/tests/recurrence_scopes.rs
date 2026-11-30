@@ -1078,7 +1078,8 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
     drop(core);
     // The reader stores only rules FreeCal expands; this one is broken by
     // hand.
-    harness.arrange_local_store(
+    harness.break_local_store(
+        "event_version_reads",
         "UPDATE event_version SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>' WHERE rrule IS NOT NULL",
     );
     let core = harness.open();
@@ -1648,10 +1649,13 @@ fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
         )
         .unwrap()
         .value;
-    harness.arrange_local_store(&format!(
-        "UPDATE event_version SET recurrence_id = 'not a time' WHERE {}",
-        harness.event_row(&moved.combined_event_key)
-    ));
+    harness.break_local_store(
+        "event_version_reads",
+        &format!(
+            "UPDATE event_version SET recurrence_id = 'not a time' WHERE {}",
+            harness.event_row(&moved.combined_event_key)
+        ),
+    );
 
     drop(core);
 
@@ -1686,10 +1690,13 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_stops_freecal() {
         )
         .unwrap()
         .value;
-    harness.arrange_local_store(&format!(
-        "UPDATE event_version SET start_at = 'not a time' WHERE {}",
-        harness.event_row(&id)
-    ));
+    harness.break_local_store(
+        "event_version_reads",
+        &format!(
+            "UPDATE event_version SET start_at = 'not a time' WHERE {}",
+            harness.event_row(&id)
+        ),
+    );
 
     assert_malfunction(
         &panic_message(|| core.event(&moved.combined_event_key)),
@@ -1756,10 +1763,13 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
         )
         .unwrap()
         .value;
-    harness.arrange_local_store(&format!(
-        "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
-        harness.event_row(&id)
-    ));
+    harness.break_local_store(
+        "event_version_reads",
+        &format!(
+            "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
+            harness.event_row(&id)
+        ),
+    );
     let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
     drop(core);
 

@@ -23,6 +23,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
+use crate::ical::without_stray_controls;
 use crate::journal::JournalTransaction;
 use crate::store::{
     CombinedEventKey, KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent,
@@ -55,6 +56,21 @@ pub struct EventDraft {
     /// The repeat rule, none for an Event that doesn't repeat. When it
     /// equals an Event's `repeat`, its stored rule is kept as it is.
     pub repeat: Option<Repeat>,
+}
+
+impl EventDraft {
+    /// The draft with its title, Location and description without the
+    /// control characters managed text can't hold, as the reader leaves
+    /// them out of a text ([`crate::ical::stray_control`]): every edit
+    /// through the core interface takes its draft so.
+    pub(crate) fn without_stray_controls(self) -> Self {
+        Self {
+            title: without_stray_controls(&self.title),
+            location: without_stray_controls(&self.location),
+            description: without_stray_controls(&self.description),
+            ..self
+        }
+    }
 }
 
 /// An Event with everything its details and editor show.
@@ -815,6 +831,7 @@ pub(crate) fn create_event(
     zone: Tz,
     draft: EventDraft,
 ) -> Result<EventId> {
+    let draft = draft.without_stray_controls();
     let times = EventTimes::new(draft.shown_times, zone)?;
     let rule = draft
         .repeat

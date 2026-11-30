@@ -30,6 +30,10 @@ pub struct Harness {
     /// Local Store, so that it has this build's schema, and not after
     /// [`Harness::damage_local_store_file`].
     store_check_on_drop: AtomicBool,
+    /// The invariant the test broke on purpose with
+    /// [`Harness::break_local_store`], which the Store Check on drop is to
+    /// find broken, and no other.
+    broken: Mutex<Option<&'static str>>,
     pub clock: Arc<TestClock>,
     pub signals: Arc<RecordingSignals>,
     pub keyring: Arc<RecordingKeyring>,
@@ -40,6 +44,7 @@ impl Harness {
         Self {
             data_dir: TempDir::new().expect("create temporary data directory"),
             store_check_on_drop: AtomicBool::new(false),
+            broken: Mutex::new(None),
             clock: Arc::new(TestClock::at("2026-10-03T12:00:00+02:00")),
             signals: Arc::new(RecordingSignals::default()),
             keyring: Arc::new(RecordingKeyring::default()),
@@ -150,6 +155,14 @@ impl Harness {
             .unwrap()
     }
 
+    /// Like [`Harness::arrange_local_store`], for a state that breaks the
+    /// Store Check's `invariant` on purpose: on drop, the Store Check is to
+    /// find that invariant broken, and no other.
+    pub fn break_local_store(&self, invariant: &'static str, sql: &str) {
+        self.arrange_local_store(sql);
+        *self.broken.lock().unwrap() = Some(invariant);
+    }
+
     /// Like [`Harness::arrange_local_store`], for SQL the Local Store is
     /// expected to refuse.
     pub fn try_arrange_local_store(&self, sql: &str) -> rusqlite::Result<()> {
@@ -160,17 +173,26 @@ impl Harness {
 
 impl Drop for Harness {
     /// Runs the Store Check on the Local Store the test left, if the core
-    /// opened one, and fails the test on a violation; a test failing
+    /// opened one, and fails the test on a violation but of the invariant
+    /// it broke on purpose, or if that one isn't found; a test failing
     /// already fails for its own reason.
     fn drop(&mut self) {
         if std::thread::panicking() || !self.store_check_on_drop.load(Ordering::Relaxed) {
             return;
         }
-        let violations =
-            freecal_core::check_local_store(self.data_dir.path()).expect("run the Store Check");
+        let broken = *self.broken.get_mut().unwrap();
+        let (found_broken, violations): (Vec<_>, Vec<_>) =
+            freecal_core::check_local_store(self.data_dir.path())
+                .expect("run the Store Check")
+                .into_iter()
+                .partition(|violation| Some(violation.invariant) == broken);
         assert!(
             violations.is_empty(),
             "the Store Check found violations: {violations:#?}"
+        );
+        assert!(
+            broken.is_none() || !found_broken.is_empty(),
+            "the Store Check didn't find {broken:?} broken"
         );
     }
 }

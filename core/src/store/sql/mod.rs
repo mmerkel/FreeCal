@@ -273,34 +273,63 @@ fn column_name<'row>(row: &'row Row, index: usize) -> &'row str {
         .unwrap_or("a column past the query")
 }
 
-/// Reads [`EVENT_FIELDS`] starting at column `first` of the Event `at`,
-/// parsing its times once ([`EventTimes::read`]) and building its rule at
-/// them ([`RepeatRule::build`]). A value that doesn't read, as its
-/// column's type ([`stored`]) or as FreeCal stores it, is a Local Store
+/// Reads [`EVENT_FIELDS`] starting at column `first` of the Event `at`
+/// ([`read_event_fields`]). A value that doesn't read is a Local Store
 /// Malfunction: FreeCal stops ([`malfunction`]).
 fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
+    read_event_fields(row, first).unwrap_or_else(|field| malfunction(at, &field))
+}
+
+/// Reads [`EVENT_FIELDS`] starting at column `first` of `row`, parsing its
+/// times once ([`EventTimes::read`]) and building its rule at them
+/// ([`RepeatRule::build`]); the first field that doesn't read, as its
+/// column's type or as FreeCal stores it, if one doesn't. The one reader
+/// of an Event Row's fields: the Local Store's readers stop FreeCal on
+/// that field ([`event_fields`]), the Store Check reports it
+/// ([`event_versions`]).
+fn read_event_fields(row: &Row, first: usize) -> std::result::Result<EventFields, String> {
     let times_text = EventTimesText {
-        all_day: stored(row, first + 1, at),
-        start: stored(row, first + 2, at),
-        end: stored(row, first + 3, at),
-        start_zone: stored(row, first + 4, at),
-        end_zone: stored(row, first + 5, at),
+        all_day: read_column(row, first + 1)?,
+        start: read_column(row, first + 2)?,
+        end: read_column(row, first + 3)?,
+        start_zone: read_column(row, first + 4)?,
+        end_zone: read_column(row, first + 5)?,
     };
-    let times = EventTimes::read(&times_text).unwrap_or_else(|column| malfunction(at, column));
-    let rule: Option<String> = stored(row, first + 10, at);
-    EventFields {
-        title: stored(row, first, at),
+    let times = EventTimes::read(&times_text).map_err(str::to_owned)?;
+    let rule: Option<String> = read_column(row, first + 10)?;
+    Ok(EventFields {
+        title: read_column(row, first)?,
         times,
-        location: stored(row, first + 6, at),
-        description: stored(row, first + 7, at),
-        description_html: stored(row, first + 8, at),
-        zone_pinned: stored(row, first + 9, at),
-        rule: rule.map(|text| {
-            RepeatRule::build(text, &times).unwrap_or_else(|_| malfunction(at, "rrule"))
-        }),
-        exdates: stored(row, first + 11, at),
-        recurrence_id: stored(row, first + 12, at),
-    }
+        location: read_column(row, first + 6)?,
+        description: read_column(row, first + 7)?,
+        description_html: read_column(row, first + 8)?,
+        zone_pinned: read_column(row, first + 9)?,
+        rule: rule
+            .map(|text| RepeatRule::build(text, &times).map_err(|_| "rrule".to_owned()))
+            .transpose()?,
+        exdates: read_column(row, first + 11)?,
+        recurrence_id: read_column(row, first + 12)?,
+    })
+}
+
+/// The value in column `index` of `row`, or the column's name if it
+/// doesn't read as `T`.
+fn read_column<T: FromSql>(row: &Row, index: usize) -> std::result::Result<T, String> {
+    row.get(index)
+        .map_err(|_| column_name(row, index).to_owned())
+}
+
+/// Every Event Version, current or not, read as every Event Row is
+/// ([`read_event_fields`]), for the Store Check: its row ID, and its
+/// fields or the first that doesn't read.
+pub(in crate::store) fn event_versions(
+    sql: &rusqlite::Connection,
+) -> Result<Vec<(i64, std::result::Result<EventFields, String>)>> {
+    let mut statement = sql.prepare(&format!("SELECT id, {EVENT_FIELDS} FROM event_version"))?;
+    let versions = statement
+        .query_map([], |row| Ok((row.get(0)?, read_event_fields(row, 1))))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(versions)
 }
 
 /// The one `app_state` row.

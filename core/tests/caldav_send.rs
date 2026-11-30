@@ -948,7 +948,8 @@ mod recurrence {
     fn an_exception_with_an_unreadable_recurrence_id_stops_freecal_on_sending() {
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
         on_server.rename("2026-10-19", Scope::This, "Yoga late");
-        on_server.harness.arrange_local_store(
+        on_server.harness.break_local_store(
+            "event_version_reads",
             "UPDATE event_version SET recurrence_id = 'not a time ' || id \
              WHERE recurrence_id IS NOT NULL",
         );
