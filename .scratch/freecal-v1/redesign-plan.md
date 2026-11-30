@@ -16,6 +16,7 @@ Start of the redesign: tag `design/snapshot-line` (commit `065a8e8`). Diffs and 
 5. **A new skill, `implement-redesign`**, a variant of `.claude/skills/implement/SKILL.md`: reads the layout plan instead of mapping the code with an Explore subagent; knows the rules for switched-off tests; one ticket is one session in one layer, so no stopping between layers; records each departure from the layout plan in that plan, with the ticket's number. `/code-review` still follows every ticket, in a fresh session (the main safety net while tests are switched off), through `/code-review-redesign`, which fixes the findings, decides the judgement calls itself, files work outside the ticket as `needs-triage` tickets and commits (changed 2026-11-28, agreed with the user). The rules both skills share are in `docs/agents/redesign-tickets.md`.
 6. **Sequential, on the current branch.** No `implement-spec` and no parallel worktrees: the tickets touch the same files.
 7. **`/simplify`** at the end of every phase, on the phase's diff, given the layout plan so that it keeps structure that was chosen on purpose. **`/improve-codebase-architecture`** twice: after the sync phase (before the Conflict and window tickets build on it), and at the end. Not before (the layout plan does that job) and not in between (glue and switched-off tests would mislead it).
+   - **A phase that grows is cut** (2026-11-30, agreed with the user): P2 grew from inserted tickets to about P1's diff before its own tickets were half done, so it gets `/simplify` at two further points, marked in `redesign-layout.md`'s "By phase": before 179 (on 178, the ADR 0021 tickets and the parsed-once chain) and after 182 (on 179 to 182, once the Change Journal is gone). Each run covers the diff since the previous one (recorded under the phases table) and is told which code goes and in which ticket (`journal/` and Unsent Changes in 182 and 192, 178's carried ID column in 182, `sync/caldav/resource/` in 187), so that it doesn't polish code about to be deleted. The same applies to a later phase whose diff outgrows one review.
 8. **A layout plan for the backend** (`.scratch/freecal-v1/redesign-layout.md`): modules and files, main types and tables, the seams where `/tdd` tests sit, and which tests through the core interface (`core/src/lib.rs`) survive the whole redesign. Central interfaces (the store of Event Versions, the comparison of the two sides, the Incoming Sync) designed with `/codebase-design`'s "design it twice". A target that tickets may amend, not a contract. New names are proposed as new terms for the user to approve (CLAUDE.md).
 
 ## Phases (draft; the ticket plan below settles them and lists its changes)
@@ -24,7 +25,7 @@ Start of the redesign: tag `design/snapshot-line` (commit `065a8e8`). Diffs and 
 |---|---|---|
 | P0 | Check for switched-off tests in the pre-commit hook | — |
 | P1 | Identity by Combined Event Key (142); Unimplemented Fields tree, CalDAV reader and writer (143, 144); the comparison of the two sides as a pure function (167) | `/simplify` |
-| P2 | Calendar History: Event Versions, Snapshots, Undo, dropping (145 to 148); the Change Journal goes | `/simplify` |
+| P2 | Calendar History: Event Versions, Snapshots, Undo, dropping (145 to 148); the Change Journal goes | `/simplify` (also before 179 and after 182, decision 7) |
 | P3 | Sync from the server's marks (149 to 155, 157, 169, 171); Propagate and Unsent Changes go | `/simplify`, `/improve-codebase-architecture` |
 | P4 | Conflicts in the core (133 to 135, 168, 166, 21) | `/simplify` |
 | P5 | Window (158 to 162, 136, 137, 156, 172, 15, 22) | `/simplify` |
@@ -35,6 +36,7 @@ Record the commit at the start of each phase here when implementation begins, fo
 - P0: started at `366db47` (ticket 173).
 - P1: started at `219b694` (ticket 174).
 - P2: started at `00c4529` (ticket 178).
+- P2, first `/simplify`: on `00c4529..3a4f052` (178 to 235). The next one starts at `3a4f052`.
 
 ## Batches
 
