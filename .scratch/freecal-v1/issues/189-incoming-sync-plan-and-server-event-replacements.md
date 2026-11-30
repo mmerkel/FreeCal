@@ -27,3 +27,7 @@ Spec: US-73 to US-76; "Sync engine"; "Calendar History". ADRs 0017 ("Part of the
 - [ ] After an Undo, an Incoming Sync takes the server's changes in at once, as after any change
 - [ ] The tests listed above; the tests above switched off with their notes and the pull group rewritten
 - [ ] Propagate is gone from the code; `GLOSSARY.md` follows (Propagate a Server Object goes; Incoming Sync and Server Event Replacement checked against the code)
+
+## Comments
+
+- 2026-11-30, from the grilling on the first P2 `/simplify` (with the user): the grid builds each shown Recurring Event's rule twice per range read: once as `shown_events_in` (`store/sql/mod.rs`) reads it, again as `Loaded::of_uid` reads the UID only to list its Exceptions (`occurrences`, `event/mod.rs`). As this ticket reshapes `Loaded`, let the grid get a UID's Exceptions without building the rule again, through `Loaded` rather than a second reader beside it. Not measured; the grid isn't slow today.

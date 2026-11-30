@@ -57,24 +57,25 @@ Record the commit at the start of each phase here when implementation begins, fo
 
 ## Tickets added during implementation
 
-Tickets that reviews found outside their ticket, with the review that found them. `/code-review-redesign` writes them as `needs-triage`; the user promotes them.
+Tickets that reviews found outside their ticket, with the review that found them. `/code-review-redesign` writes them as `needs-triage`; the user promotes them. This list keeps where each came from; its order, run constraints and changes are in `redesign-layout.md`, its status in the ticket and `tickets.pdf`.
 
-- 215, every recurrence ID is readable: from the review of 174. Blocked by none. Done.
-- 216, the Store Check reads every Event Version; the writer reads its own text back: from the conformance discussion of 2026-11-28 (`conformance.md`). Blocked by 179; runs after 179 and before 180, out of number order. 186 is blocked by it.
-- 217, an Exception created on both sides is compared with its Occurrence: from the build of 177 (with the user). Blocked by 198.
-- 218, an edited description drops its HTML: from the review of 177. Blocked by 186, 187. Ready for an agent.
-- 219, excluded dates are a set: from the grilling on `/simplify` over 174 to 177 (2026-11-28). Blocked by none; ran after 178. Done.
-- 220, the rules per property name in one table: from the same grilling. Blocked by none; ran after 178. 216 is blocked by it. Done.
-- 221, the window refreshes every Combined Event Key it holds: from the same grilling. Blocked by none; runs before 183. Ready for an agent.
-- 222, writes name Events by Combined Event Key: from the review of 178 (with the user, 2026-11-29). Blocked by 182; 188 is blocked by it, and 189 through 188. Ready for an agent.
-- 223, a window reads only the Event Versions it shows: from the review of 178. Blocked by none. Needs triage: taken up when a real Calendar feels slow.
-- 224 to 228, ADR 0021 ("No failure is silent") for the existing code: from writing the ADR (with the user, 2026-11-29). 224 the shell and panics, 225 the iCalendar code (runs before 186 and 187), 226 the rest of the core (leaving out `journal/` and `sync/caldav/resource/`, which go), all three blocked by none; 227 the window, through a core command that logs for it (decided with the user), blocked by none; 228 a repeating failure logged once, blocked by 190 and 193. 224 to 227 done; 228 ready for an agent.
-- 229, a Local Store Malfunction stops FreeCal: from the grilling after the review of 225 (with the user, 2026-11-29), amending ADR 0021. Blocked by none; ran before 226. Done.
-- 230, rescue from a Local Store Malfunction: from the same grilling. Blocked by 229 and 11. Needs triage: grilled before it is built.
-- 231 and 232, an Event's stored times, then its rule, parsed once, when read: from the discussion of 229's decision 1 (with the user, 2026-11-29). 231 blocked by none, 232 by 231; both run after 226 and before 179, so the tickets from 179 on build on parsed values and 216's Store Check reads every Event Version through the reader. 231 and 232 done.
-- 233, a Known Server Resource is held by its path: from the review of 226. Blocked by 187 (kept apart from it, as 187 is already M). Ready for an agent.
-- 234, an Event's times are named Event Times or Shown Times in code: from the review of 231. Blocked by none; ran before 232, which is blocked by it (decided with the user, 2026-11-29). Done.
-- 235, a floating Event is read in the zone it was pinned to: from the review of 232's decision 4 (with the user, 2026-11-30; rewritten the same day from rewriting the UNTIL alone). Blocked by none. Done.
+- 215, every recurrence ID is readable: from the review of 174.
+- 216, the Store Check reads every Event Version; the writer reads its own text back: from the conformance discussion of 2026-11-28 (`conformance.md`).
+- 217, an Exception created on both sides is compared with its Occurrence: from the build of 177 (with the user).
+- 218, an edited description drops its HTML: from the review of 177.
+- 219, excluded dates are a set: from the grilling on `/simplify` over 174 to 177 (2026-11-28).
+- 220, the rules per property name in one table: from the same grilling.
+- 221, the window refreshes every Combined Event Key it holds: from the same grilling.
+- 222, writes name Events by Combined Event Key: from the review of 178 (with the user, 2026-11-29).
+- 223, a window reads only the Event Versions it shows: from the review of 178.
+- 224 to 228, ADR 0021 ("No failure is silent") for the existing code: from writing the ADR (with the user, 2026-11-29). 224 the shell and panics, 225 the iCalendar code, 226 the rest of the core, 227 the window, through a core command that logs for it (decided with the user), 228 a repeating failure logged once.
+- 229, a Local Store Malfunction stops FreeCal: from the grilling after the review of 225 (with the user, 2026-11-29), amending ADR 0021.
+- 230, rescue from a Local Store Malfunction: from the same grilling.
+- 231 and 232, an Event's stored times, then its rule, parsed once, when read: from the discussion of 229's decision 1 (with the user, 2026-11-29), run before 179 so the tickets from 179 on build on parsed values and 216's Store Check reads every Event Version through the reader.
+- 233, a Known Server Resource is held by its path: from the review of 226, kept apart from 187, as 187 is already M.
+- 234, an Event's times are named Event Times or Shown Times in code: from the review of 231; run before 232 (decided with the user, 2026-11-29).
+- 235, a floating Event is read in the zone it was pinned to: from the review of 232's decision 4 (with the user, 2026-11-30; rewritten the same day from rewriting the UNTIL alone).
+- 236, an Event's rule is always built at its Event Times, and 237, Excluded Dates and the rule's steps take a Normal Form with its start: from the grilling on the first P2 `/simplify` (with the user, 2026-11-30), run after 182 and before 187 so the tickets that follow are written against the stricter types.
 
 ## Ticket plan
 
@@ -90,6 +91,8 @@ Written by B1 (2026-11-28). B2 may adjust sizes and order where the layout shows
 - **Layers.** Where a ticket changes the core interface's types, the window has to follow in the same ticket, because the generated types bind them (174, 182, 187, 190, 194). These tickets keep the window's part to what the type change forces.
 
 ### New tickets
+
+B1's tickets. Those added during implementation are listed under "Tickets added during implementation", not here.
 
 | # | Title | Scope | Layer | Phase | Blocked by | Replaces |
 |---|---|---|---|---|---|---|
@@ -135,10 +138,6 @@ Written by B1 (2026-11-28). B2 may adjust sizes and order where the layout shows
 | 212 | Add a Google Account's Calendars and pull them, read-only | 25, reworded to the marks (it still names a pointer and a Join). | core | P6 | 194, 208, 210, 211 | 25 |
 | 213 | Write to Google Calendars | 26's boxes on writing: conditional writes from the Event Versions, Google's answer as the server's form, Undo, Conflicts, Mass-Change Guard and offline against the fake Google server, an Exception without its Recurring Event. | core | P6 | 193, 201, 212 | 26 (part) |
 | 214 | Google login expiry; exports keep Google's fields | 26's other boxes: an expired login is a Sync Error asking to log in again; `google:` entries exported as `X-` properties and read back on import. | core + window | P6 | 09, 213 | 26 (part) |
-| 217 | An Exception created on both sides is compared with its Occurrence | From 177's build: two new Exceptions for one Occurrence are compared with the Occurrence the base's Recurring Event gives, by Field Group, instead of always a Conflict. | core | P4 | 198 | none |
-| 219 | Excluded dates are a set | From `/simplify` over 174–177: `EventFields`' excluded dates are a set read once with the row; the column stays text in one canonical order. | core | P1 | none | none |
-| 220 | The rules per property name in one table | From `/simplify` over 174–177: one `PROPERTIES` table of Property Rules read by the reader, the writer and `entry_group`; the writer asks the reader's predicates what reads as managed. | core | P1 | none | none |
-| 221 | The window refreshes every Combined Event Key it holds | From `/simplify` over 174–177: the details, the editor and the grid's selection take the new key from one place; an Occurrence's recurrence ID is read when deserialized. | core + window | P1 | none | none |
 
 The order of implementation is in `redesign-layout.md`, "By phase", which lists each phase's tickets in that order.
 
@@ -215,7 +214,7 @@ From an Explore subagent's sort by names and keywords, not test bodies; B2 confi
 
 ### Answers from B2
 
-- **Unsent Changes between 182 and 192**: little code, so the order stays. The write is one call in the Change Journal's recording step (about 12 lines), computed from the previous and new versions, not from journal rows; 182 moves it into the Snapshot Writer, and the Sender's three hooks (about 50 lines) move to the Sender, comparing row IDs in place of the hash. 192 deletes both with the table. Details: `redesign-layout.md`, P2, 182.
+- **Unsent Changes between 182 and 192**: little code, so the order stays; 182 moves it into the Snapshot Writer and 192 deletes it with the table. Details: `redesign-layout.md`, P2, 182.
 - **180 and 182's size**: 180 split (see "B2's changes"). 182 is mostly deletions once the server undo tests move to 181.
 - **177 and the Event Version's type**: 177 compares a value type of its own, the Event Version Content, which 178's row stores; no order change.
 - **Old Conflict tests**: none exist (no Conflict code yet); the ETag group of `caldav_send.rs` in the table is all that 189 switches off.

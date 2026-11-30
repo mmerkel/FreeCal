@@ -11,7 +11,7 @@
 
 Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content". ADRs 0017, 0019 ("Server Objects"). Layout: "Tables (end state)" (`caldav_server_object`, `caldav_ignored_resource`); "By phase", P2, 187.
 
-**Blocked by:** 176, 186
+**Blocked by:** 176, 186, 237
 
 **Status:** ready-for-agent
 
@@ -24,6 +24,7 @@ Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content"
 - [ ] The three cases above, each tested against Radicale, reading the resource back
 - [ ] An Event edited in FreeCal keeps its alarm and custom properties on the server
 - [ ] The showing of the server's original text is gone from the core interface and the window
+- [ ] `CoreError::UnreadableServerObject` and its i18n key go with `sync/caldav/resource/`, their only user (from the grilling on the first P2 `/simplify`, 2026-11-30)
 - [ ] The tests above deleted or rewritten; the other send and sync tests pass, changed only where they asserted the Mirror's text or a skipped request
 - [ ] `GLOSSARY.md` follows: Mirror goes; CalDAV Server Object (no text), Known Server Resources, Ignored Resource ("kept in the CalDAV table"), Database Transaction (the Mirror's writes), Sync Engine ("the only code that writes the Mirror"), Server Object and Sender where they speak of the text received
 
