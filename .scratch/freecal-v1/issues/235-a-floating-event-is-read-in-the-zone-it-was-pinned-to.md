@@ -54,5 +54,5 @@ Spec: "Untrusted content". ADR 0007. ADR 0012. ADR 0021.
   - Declined: one constructor for `PinningZones` from a Calendar, for the two callers (`preview_import`, `core/src/lib.rs`; the Incoming Sync, `core/src/sync/caldav/incoming.rs`). It would make the iCalendar reader depend on the Local Store. Con: a third caller could forget the Pinned Zones.
   - Declined: renaming `PinningZones::of` and its field `otherwise`; private, and read as "the zone of a UID", "otherwise". Con: `of` says little out of context.
   - Not a finding: a new Exception of a floating Recurring Event is sent with `RECURRENCE-ID;TZID=…`, as 176's decision 6 wrote.
-  - New terms: `PinningZones` stays "(new term)".
+  - New terms: `PinningZones`, approved by the user 2026-11-30.
   - Conformance Breaches: none. The skip in `Store::pinned_zones` that the implementation added, under open breach 3, ended in this review.
