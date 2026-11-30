@@ -51,6 +51,16 @@ impl WindowLogLines {
     }
 }
 
+/// The text of a panic's `payload`: `panic!` makes a `&str` of a fixed text
+/// and a `String` of a formatted one; any other payload, from `panic_any`,
+/// has no text.
+pub fn panic_text(payload: &(dyn std::any::Any + Send)) -> Option<&str> {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+}
+
 /// The Log line of a panic (ADR 0021): where it happened and its message.
 /// The message is passed through [`logged`], since code may build it from
 /// what it read.
@@ -69,13 +79,7 @@ pub fn panic_line(
             )
         },
     );
-    // `panic!` makes a `&str` of a fixed text and a `String` of a formatted
-    // one; any other payload, from `panic_any`, has no text to show.
-    let message = payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-    match message {
+    match panic_text(payload) {
         Some(message) => format!("Panicked at {place}: {}", logged(message)),
         None => format!("Panicked at {place}, without a message"),
     }

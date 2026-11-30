@@ -684,13 +684,11 @@ fn calendar_zone(answer: &Element, display: Tz) -> Result<Tz> {
 /// the Calendar's server FreeCal follows ([`member_url`]), is the server
 /// answering not as a CalDAV server.
 fn fetched(calendar: &Url, response: &Element) -> Result<Option<ServerObject>> {
-    let href = response
-        .child(DAV, "href")
-        .ok_or(CoreError::NotCalDavServer)?;
-    member_url(calendar, &href.text)?;
+    let href = response_href(response)?;
+    member_url(calendar, href)?;
     match response.found(CALENDAR_DATA) {
         Some(data) => Ok(Some(ServerObject {
-            href: href.text.clone(),
+            href: href.to_owned(),
             etag: etag(response),
             data: data.text.clone(),
         })),
@@ -880,10 +878,7 @@ fn may_change_events(privileges: &Element) -> bool {
 /// or with one that isn't a [`member_url`], is the server answering not as
 /// a CalDAV server: an object it can't fetch is one it would lose.
 fn member(calendar: &Url, response: &Element) -> Result<Option<String>> {
-    let href = response
-        .child(DAV, "href")
-        .ok_or(CoreError::NotCalDavServer)?;
-    let url = member_url(calendar, &href.text)?;
+    let url = member_url(calendar, response_href(response)?)?;
     let collection = response
         .found(RESOURCETYPE)
         .is_some_and(|kind| kind.child(DAV, "collection").is_some());
@@ -903,9 +898,15 @@ fn member_url(calendar: &Url, href: &str) -> Result<Url> {
 /// response has; one without, or with an href FreeCal won't follow, is the
 /// server answering not as a CalDAV server.
 fn answered_href(base: &Url, response: &Element) -> Result<Url> {
+    follow_href(base, response_href(response)?).ok_or(CoreError::NotCalDavServer)
+}
+
+/// The href of a `response`, which every response has: one without is the
+/// server answering not as a CalDAV server.
+fn response_href(response: &Element) -> Result<&str> {
     response
         .child(DAV, "href")
-        .and_then(|href| follow_href(base, &href.text))
+        .map(|href| href.text.as_str())
         .ok_or(CoreError::NotCalDavServer)
 }
 

@@ -78,7 +78,7 @@ pub(crate) struct StoredModificationOutline {
 /// Store Malfunction ([`event_fields`]).
 impl FromSql for ExcludedDates {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        ExcludedDates::read(value.as_str()?).ok_or(FromSqlError::InvalidType)
+        read_text(value, ExcludedDates::read)
     }
 }
 
@@ -93,7 +93,7 @@ impl ToSql for ExcludedDates {
 /// doesn't read, a Local Store Malfunction ([`event_fields`]).
 impl FromSql for RecurrenceId {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        RecurrenceId::read(value.as_str()?).ok_or(FromSqlError::InvalidType)
+        read_text(value, |text| RecurrenceId::read(text))
     }
 }
 
@@ -232,7 +232,7 @@ impl StoredRow {
     }
 
     /// A row of `table` that belongs to no Calendar, as an Account's.
-    fn of(table: &'static str, id: i64) -> Self {
+    const fn of(table: &'static str, id: i64) -> Self {
         Self {
             table,
             id,
@@ -305,11 +305,7 @@ fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
 }
 
 /// The one `app_state` row.
-const APP_STATE: StoredRow = StoredRow {
-    table: "app_state",
-    id: 1,
-    calendar_id: None,
-};
+const APP_STATE: StoredRow = StoredRow::of("app_state", 1);
 
 /// Stops FreeCal on the stored value `field` of the row `at` that doesn't
 /// read: a Local Store Malfunction, a bug or a hand-made change, from which
@@ -333,18 +329,13 @@ fn malfunction_line(at: StoredRow, field: &str) -> String {
     )
 }
 
-/// Reads `calendar_id` at column `first` and [`EVENT_FIELDS`] after it, of
-/// the Event `event_id`.
-fn stored_event(row: &Row, first: usize, event_id: i64) -> rusqlite::Result<StoredEvent> {
-    let calendar_id = stored(row, first, StoredRow::of("event", event_id));
-    Ok(StoredEvent {
-        calendar_id: CalendarId(calendar_id),
-        fields: event_fields(row, first + 1, StoredRow::event(event_id, calendar_id)),
-    })
-}
+/// The columns every query of Event Rows starts with, read by
+/// [`event_row`].
+const EVENT_ROW: &str = "id, calendar_id, uid";
 
-/// An Event read as `id, calendar_id, uid,` then [`EVENT_FIELDS`].
-fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
+/// An Event read as [`EVENT_ROW`], with [`EVENT_FIELDS`] from column
+/// `fields`: the one reader of an Event Row's ID, Calendar and UID.
+fn event_row(row: &Row, fields: usize) -> rusqlite::Result<UidEvent> {
     let id = row.get(0)?;
     let calendar_id = stored(row, 1, StoredRow::of("event", id));
     let at = StoredRow::event(id, calendar_id);
@@ -352,8 +343,13 @@ fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
         id: EventId(id),
         calendar_id: CalendarId(calendar_id),
         uid: stored(row, 2, at),
-        fields: event_fields(row, 3, at),
+        fields: event_fields(row, fields, at),
     })
+}
+
+/// An Event read as [`EVENT_ROW`], then [`EVENT_FIELDS`].
+fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
+    event_row(row, 3)
 }
 
 impl Store {
@@ -609,9 +605,9 @@ impl Store {
     pub fn find_event(&self, id: EventId) -> Result<StoredEvent> {
         self.conn
             .query_row(
-                &format!("SELECT calendar_id, {EVENT_FIELDS} FROM event WHERE id = ?1"),
+                &format!("SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event WHERE id = ?1"),
                 [id.0],
-                |row| stored_event(row, 0, id.0),
+                |row| Ok(uid_event(row)?.stored()),
             )
             .optional()?
             .ok_or(CoreError::EventNotFound)
@@ -631,7 +627,7 @@ impl Store {
             ),
         };
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT id, calendar_id, uid, {EVENT_FIELDS} FROM event WHERE {condition} ORDER BY id"
+            "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event WHERE {condition} ORDER BY id"
         ))?;
         let events = stmt
             .query_map(params_from_iter(key), uid_event)?
@@ -655,13 +651,14 @@ impl Store {
     /// The Pinned Zone of each UID of a Calendar whose Events have one: of
     /// the Event that isn't an Exception if it is pinned, otherwise of the
     /// first pinned Exception by ID, the order of [`Loaded::pinned_zone`].
-    /// Each Event's Pinned Zone is [`EventFields::pinned_zone`] of its
-    /// fields, read as every Event's are ([`event_fields`]).
+    /// Each pinned Event's Pinned Zone is [`EventFields::pinned_zone`] of
+    /// its fields, read as every Event's are ([`event_fields`]); the flag
+    /// alone picks the rows, since the table's check keeps it readable.
     ///
     /// [`Loaded::pinned_zone`]: crate::event::Loaded::pinned_zone
     pub fn pinned_zones(&self, calendar_id: CalendarId) -> Result<HashMap<String, Tz>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT uid, id, {EVENT_FIELDS} FROM event WHERE calendar_id = ?1 \
+            "SELECT uid, id, {EVENT_FIELDS} FROM event WHERE calendar_id = ?1 AND zone_pinned \
              ORDER BY recurrence_id IS NOT NULL, id"
         ))?;
         let mut rows = stmt.query([calendar_id.0])?;
@@ -692,16 +689,15 @@ impl Store {
                     range.to_instant
                 ],
                 |row| {
-                    let id = row.get(0)?;
-                    let calendar_id = stored(row, 1, StoredRow::of("event", id));
-                    let at = StoredRow::event(id, calendar_id);
+                    let event = event_row(row, 8)?;
+                    let at = StoredRow::event(event.id.0, event.calendar_id.0);
                     Ok(RangeEvent {
-                        id: EventId(id),
-                        calendar_id: CalendarId(calendar_id),
-                        uid: stored(row, 2, at),
                         start_utc: stored(row, 3, at),
-                        has_guests: has_guests(row, 4, calendar_id)?,
-                        fields: event_fields(row, 8, at),
+                        has_guests: has_guests(row, 4, event.calendar_id.0)?,
+                        id: event.id,
+                        calendar_id: event.calendar_id,
+                        uid: event.uid,
+                        fields: event.fields,
                     })
                 },
             )?
@@ -747,12 +743,11 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                &format!("SELECT uid, calendar_id, {EVENT_FIELDS} FROM event WHERE id = ?1"),
+                &format!("SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event WHERE id = ?1"),
                 [id.0],
                 |row| {
-                    let event = stored_event(row, 1, id.0)?;
-                    let at = StoredRow::event(id.0, event.calendar_id.0);
-                    Ok((stored(row, 0, at), event))
+                    let event = uid_event(row)?;
+                    Ok((event.uid.clone(), event.stored()))
                 },
             )
             .optional()?)
@@ -769,13 +764,13 @@ impl Store {
             .conn
             .query_row(
                 &format!(
-                    "SELECT id, calendar_id, {EVENT_FIELDS} FROM event \
+                    "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event \
                      WHERE journal_event_id = ?1 AND uid = ?2"
                 ),
                 params![id.0, uid],
                 |row| {
-                    let id = row.get(0)?;
-                    Ok((EventId(id), stored_event(row, 1, id)?))
+                    let event = uid_event(row)?;
+                    Ok((event.id, event.stored()))
                 },
             )
             .optional()?)
@@ -1051,17 +1046,13 @@ impl Store {
 
     /// Every Event's fields.
     pub(crate) fn all_event_fields(&self) -> Result<Vec<(EventId, EventFields)>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT id, calendar_id, {EVENT_FIELDS} FROM event"
-        ))?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!("SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event"))?;
         let events = stmt
             .query_map([], |row| {
-                let id = row.get(0)?;
-                let calendar_id = stored(row, 1, StoredRow::of("event", id));
-                Ok((
-                    EventId(id),
-                    event_fields(row, 2, StoredRow::event(id, calendar_id)),
-                ))
+                let event = uid_event(row)?;
+                Ok((event.id, event.fields))
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(events)
@@ -1251,10 +1242,7 @@ mod tests {
     /// The message of the panic `read` stops FreeCal with.
     pub(super) fn stop_of(read: impl FnOnce()) -> String {
         let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_err();
-        payload
-            .downcast_ref::<String>()
-            .cloned()
-            .unwrap_or_else(|| (*payload.downcast_ref::<&str>().unwrap()).to_owned())
+        crate::logged::panic_text(&*payload).unwrap().to_owned()
     }
 
     /// Each reader of a loose table stops FreeCal on a value that doesn't

@@ -4,7 +4,7 @@
 mod support;
 
 use chrono::DateTime;
-use freecal_core::{CalendarId, Colour, Core, ShownTimes};
+use freecal_core::{CalendarId, Core, ShownTimes};
 use support::{Harness, all_day, date, draft, timed};
 
 /// The title and time of each Occurrence on the dates `from` up to `to`
@@ -18,10 +18,7 @@ fn shown(core: &Core, from: &str, to: &str) -> Vec<(String, ShownTimes)> {
 }
 
 fn home(core: &Core) -> CalendarId {
-    let local = core.list_accounts().unwrap()[0].id;
-    core.create_calendar(local, "Home", Colour::parse("#3366cc").unwrap())
-        .unwrap()
-        .id
+    support::calendar(core, "Home").id
 }
 
 /// Unix seconds of an RFC 3339 time.

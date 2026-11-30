@@ -348,15 +348,22 @@ pub fn weekly(end: RepeatEnd) -> Repeat {
 
 /// Yoga on Mondays from 5 October 2026, 18:00 to 19:00 in Berlin.
 pub fn yoga(core: &Core, calendar_id: CalendarId, end: RepeatEnd) -> CombinedEventKey {
-    let draft = EventDraft {
+    core.create_event(yoga_draft(calendar_id, end))
+        .unwrap()
+        .value
+        .combined_event_key
+}
+
+/// The draft [`yoga`] creates.
+pub fn yoga_draft(calendar_id: CalendarId, end: RepeatEnd) -> EventDraft {
+    EventDraft {
         repeat: Some(weekly(end)),
         ..draft(
             calendar_id,
             "Yoga",
             timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
         )
-    };
-    core.create_event(draft).unwrap().value.combined_event_key
+    }
 }
 
 /// The one Occurrence of a shown Calendar on `date`.
@@ -381,6 +388,39 @@ pub fn titles(core: &Core, calendar_id: CalendarId) -> Vec<String> {
 
 /// An `.ics` file with `body` between `BEGIN:VCALENDAR` and `END:VCALENDAR`,
 /// one property per line.
+/// The start an Occurrence is shown at, as text: a date for an all-day one.
+pub fn start_text(shown_times: &ShownTimes) -> String {
+    match shown_times {
+        ShownTimes::Timed { start, .. } => start.to_string(),
+        ShownTimes::AllDay { start, .. } => start.to_string(),
+    }
+}
+
+/// The shown starts of the Occurrences in October 2026 titled `title`.
+pub fn october_starts(core: &Core, title: &str) -> Vec<String> {
+    core.occurrences(date("2026-10-01"), date("2026-11-01"))
+        .unwrap()
+        .into_iter()
+        .filter(|occurrence| occurrence.title == title)
+        .map(|occurrence| start_text(&occurrence.shown_times))
+        .collect()
+}
+
+/// A floating daily `VEVENT` of the UID `daily`, starting 5 October 2026 at
+/// 09:00 for half an hour, repeating as `rule`, with `extra` lines (ADR
+/// 0007's pinning).
+pub fn floating_daily(title: &str, rule: &str, extra: &str) -> String {
+    format!(
+        "BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\nDTSTART:20261005T090000\n\
+         DTEND:20261005T093000\nRRULE:{rule}\n{extra}END:VEVENT\n"
+    )
+}
+
+/// An Exception of [`floating_daily`], titled `Moved`: its Occurrence of 6
+/// October moved from 09:00 to 11:00, floating.
+pub const FLOATING_DAILY_MOVED: &str = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved\nRECURRENCE-ID:20261006T090000\n\
+     DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n";
+
 pub fn ics(body: &str) -> Vec<u8> {
     format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n{body}END:VCALENDAR\r\n")
         .replace("\r\n", "\n")
@@ -630,15 +670,9 @@ impl UndoApproved for Core {
 pub fn panic_message<T: std::fmt::Debug>(run: impl FnOnce() -> T) -> String {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
         Ok(returned) => panic!("expected a panic, got {returned:?}"),
-        Err(payload) => payload
-            .downcast_ref::<String>()
-            .cloned()
-            .or_else(|| {
-                payload
-                    .downcast_ref::<&str>()
-                    .map(|text| (*text).to_owned())
-            })
-            .unwrap_or_default(),
+        Err(payload) => freecal_core::panic_text(&*payload)
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 

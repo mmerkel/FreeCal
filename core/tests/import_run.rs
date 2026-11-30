@@ -396,14 +396,7 @@ mod pinned_zones {
 mod read_in_the_pinned_zone {
     use super::*;
 
-    /// A floating daily `VEVENT` of the UID `daily`, starting 5 October at
-    /// 09:00 for half an hour, repeating as `rule`, with `extra` lines.
-    fn daily(title: &str, rule: &str, extra: &str) -> String {
-        format!(
-            "BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\nDTSTART:20261005T090000\n\
-             DTEND:20261005T093000\nRRULE:{rule}\n{extra}END:VEVENT\n"
-        )
-    }
+    use support::{floating_daily as daily, october_starts as starts};
 
     /// Imports `body` into a new Calendar with the Display Time Zone in New
     /// York, west of Berlin, the zone the harness then returns to.
@@ -417,19 +410,6 @@ mod read_in_the_pinned_zone {
 
     fn update(core: &Core, home: &Calendar, body: &str) {
         import(core, home.id, ics(body), ExistingEvents::Update);
-    }
-
-    /// The shown starts of the Occurrences titled `title`.
-    fn starts(core: &Core, title: &str) -> Vec<String> {
-        core.occurrences(date("2026-10-01"), date("2026-11-01"))
-            .unwrap()
-            .into_iter()
-            .filter(|occurrence| occurrence.title == title)
-            .map(|occurrence| match occurrence.shown_times {
-                freecal_core::ShownTimes::Timed { start, .. } => start.to_string(),
-                freecal_core::ShownTimes::AllDay { .. } => panic!("a timed Occurrence"),
-            })
-            .collect()
     }
 
     #[test]
@@ -478,11 +458,7 @@ mod read_in_the_pinned_zone {
         update(
             &core,
             &home,
-            &format!(
-                "{}BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved\nRECURRENCE-ID:20261006T090000\n\
-                 DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n",
-                daily("Daily", rule, "")
-            ),
+            &(daily("Daily", rule, "") + support::FLOATING_DAILY_MOVED),
         );
 
         assert_eq!(

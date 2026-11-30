@@ -45,7 +45,7 @@ use super::{
 };
 use crate::EventTimes;
 use crate::Result;
-use crate::event::{EventFields, rule};
+use crate::event::EventFields;
 use crate::unimplemented::{
     Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
 };
@@ -295,8 +295,9 @@ fn vevent(
     if let Some(rule) = &fields.rule {
         out.line("RRULE", &unknown("RRULE"), rule.text());
         managed.push("RRULE");
-        let cancelled: Vec<Time> = rule::cancelled_starts(fields)
-            .into_iter()
+        let cancelled: Vec<Time> = fields
+            .exdates
+            .starts()
             .map(|start| match times {
                 EventTimes::AllDay { .. } => Time::Date(start.date()),
                 EventTimes::Timed { start_zone, .. } => Time::Wall(start, Some(start_zone)),
@@ -555,10 +556,7 @@ impl Lines {
     /// FreeCal knows them, as given from the start of `times` or the
     /// property's own earliest time.
     fn tree_zones(&mut self, tree: &UnimplementedFields, times: &EventTimes) {
-        let start = match *times {
-            EventTimes::AllDay { start, .. } => start.and_time(Default::default()),
-            EventTimes::Timed { start, .. } => start,
-        };
+        let start = times.first_start();
         for (tzid, walls) in tree_tzids(tree.entries()) {
             let tzid = without_controls(&tzid).replace('"', "");
             if let Some(zone) = iana_zone(&tzid).filter(|zone| *zone != Tz::UTC) {

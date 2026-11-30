@@ -4,14 +4,8 @@
 
 mod support;
 
-use freecal_core::{Calendar, Colour, CombinedEventKey, Core, EventDraft, RepeatEnd, Scope};
-use support::{Harness, dentist, on, yoga};
-
-fn calendar(core: &Core, name: &str) -> Calendar {
-    let local = core.list_accounts().unwrap()[0].id;
-    core.create_calendar(local, name, Colour::parse("#3366cc").unwrap())
-        .unwrap()
-}
+use freecal_core::{CombinedEventKey, EventDraft, RepeatEnd, Scope};
+use support::{Harness, calendar, dentist, on, yoga};
 
 fn snapshots(harness: &Harness) -> Vec<i64> {
     harness.read_local_store("SELECT id FROM snapshot ORDER BY id")
@@ -133,14 +127,7 @@ fn an_edit_of_every_occurrence_writes_all_its_event_versions_in_one_snapshot() {
 }
 
 fn yoga_draft(calendar_id: freecal_core::CalendarId) -> EventDraft {
-    EventDraft {
-        repeat: Some(support::weekly(RepeatEnd::Count { count: 3 })),
-        ..support::draft(
-            calendar_id,
-            "Yoga",
-            support::timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
-        )
-    }
+    support::yoga_draft(calendar_id, RepeatEnd::Count { count: 3 })
 }
 
 /// ADR 0018, "Snapshots": the Event Versions current at Snapshot `N` are

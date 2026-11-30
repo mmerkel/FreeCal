@@ -18,7 +18,7 @@ use icalendar::parser::unfold;
 
 use crate::EventTimes;
 use crate::Result;
-use crate::event::{EventFields, RepeatRule, normal_form, rule};
+use crate::event::{EventFields, RepeatRule, normal_form};
 use crate::ical::read::Time;
 use crate::ical::write::vtimezone_text;
 
@@ -296,7 +296,7 @@ impl Group {
             }
             Group::Cancelled => {
                 if row.rule.is_some() {
-                    let starts = rule::cancelled_starts(row);
+                    let starts: Vec<_> = row.exdates.starts().collect();
                     let excluded: Vec<Time> = match row.times {
                         EventTimes::AllDay { .. } => starts
                             .into_iter()

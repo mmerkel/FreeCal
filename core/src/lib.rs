@@ -62,7 +62,7 @@ pub use journal::{
 };
 pub use keyring::{Keyring, KeyringError};
 use logged::WindowLogLines;
-pub use logged::panic_line;
+pub use logged::{panic_line, panic_text};
 pub use remote::FIRST_SYNC_PAGE;
 pub use settings::{Appearance, Settings, SettingsUpdate};
 pub use sidebar::SidebarState;

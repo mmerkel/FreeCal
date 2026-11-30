@@ -49,10 +49,7 @@ fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
 fn starts(core: &Core, from: &str, to: &str) -> Vec<String> {
     occurrences(core, from, to)
         .into_iter()
-        .map(|occurrence| match occurrence.shown_times {
-            ShownTimes::AllDay { start, .. } => start.to_string(),
-            ShownTimes::Timed { start, .. } => start.to_string(),
-        })
+        .map(|occurrence| support::start_text(&occurrence.shown_times))
         .collect()
 }
 

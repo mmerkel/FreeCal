@@ -170,6 +170,16 @@ pub struct UidEvent {
     pub fields: EventFields,
 }
 
+impl UidEvent {
+    /// The Event without its row ID and UID.
+    pub fn stored(self) -> StoredEvent {
+        StoredEvent {
+            calendar_id: self.calendar_id,
+            fields: self.fields,
+        }
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;

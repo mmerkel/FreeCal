@@ -64,17 +64,17 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 217, an Exception created on both sides is compared with its Occurrence: from the build of 177 (with the user). Blocked by 198.
 - 218, an edited description drops its HTML: from the review of 177. Blocked by 186, 187. Ready for an agent.
 - 219, excluded dates are a set: from the grilling on `/simplify` over 174 to 177 (2026-11-28). Blocked by none; ran after 178. Done.
-- 220, the rules per property name in one table: from the same grilling. Blocked by none; runs before 178. 216 is blocked by it. Done.
+- 220, the rules per property name in one table: from the same grilling. Blocked by none; ran after 178. 216 is blocked by it. Done.
 - 221, the window refreshes every Combined Event Key it holds: from the same grilling. Blocked by none; runs before 183. Ready for an agent.
 - 222, writes name Events by Combined Event Key: from the review of 178 (with the user, 2026-11-29). Blocked by 182; 188 is blocked by it, and 189 through 188. Ready for an agent.
 - 223, a window reads only the Event Versions it shows: from the review of 178. Blocked by none. Needs triage: taken up when a real Calendar feels slow.
-- 224 to 228, ADR 0021 ("No failure is silent") for the existing code: from writing the ADR (with the user, 2026-11-29). 224 the shell and panics, 225 the iCalendar code (runs before 186 and 187), 226 the rest of the core (leaving out `journal/` and `sync/caldav/resource/`, which go), all three blocked by none and run next; 227 the window, through a core command that logs for it (decided with the user), blocked by none; 228 a repeating failure logged once, blocked by 190 and 193.
-- 229, a Local Store Malfunction stops FreeCal: from the grilling after the review of 225 (with the user, 2026-11-29), amending ADR 0021. Blocked by none; runs next, before 226. Ready for an agent.
+- 224 to 228, ADR 0021 ("No failure is silent") for the existing code: from writing the ADR (with the user, 2026-11-29). 224 the shell and panics, 225 the iCalendar code (runs before 186 and 187), 226 the rest of the core (leaving out `journal/` and `sync/caldav/resource/`, which go), all three blocked by none; 227 the window, through a core command that logs for it (decided with the user), blocked by none; 228 a repeating failure logged once, blocked by 190 and 193. 224 to 227 done; 228 ready for an agent.
+- 229, a Local Store Malfunction stops FreeCal: from the grilling after the review of 225 (with the user, 2026-11-29), amending ADR 0021. Blocked by none; ran before 226. Done.
 - 230, rescue from a Local Store Malfunction: from the same grilling. Blocked by 229 and 11. Needs triage: grilled before it is built.
 - 231 and 232, an Event's stored times, then its rule, parsed once, when read: from the discussion of 229's decision 1 (with the user, 2026-11-29). 231 blocked by none, 232 by 231; both run after 226 and before 179, so the tickets from 179 on build on parsed values and 216's Store Check reads every Event Version through the reader. 231 and 232 done.
 - 233, a Known Server Resource is held by its path: from the review of 226. Blocked by 187 (kept apart from it, as 187 is already M). Ready for an agent.
-- 234, an Event's times are named Event Times or Shown Times in code: from the review of 231. Blocked by none; runs next, before 232, which is blocked by it (decided with the user, 2026-11-29). Ready for an agent.
-- 235, a floating Event is read in the zone it was pinned to: from the review of 232's decision 4 (with the user, 2026-11-30; rewritten the same day from rewriting the UNTIL alone). Blocked by none. Ready for an agent.
+- 234, an Event's times are named Event Times or Shown Times in code: from the review of 231. Blocked by none; ran before 232, which is blocked by it (decided with the user, 2026-11-29). Done.
+- 235, a floating Event is read in the zone it was pinned to: from the review of 232's decision 4 (with the user, 2026-11-30; rewritten the same day from rewriting the UNTIL alone). Blocked by none. Done.
 
 ## Ticket plan
 

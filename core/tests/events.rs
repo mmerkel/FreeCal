@@ -1,18 +1,12 @@
 mod support;
 
 use freecal_core::{
-    Calendar, CalendarId, Colour, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents,
-    ImportFile, Piece, Signal, link_allowed,
+    CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents, ImportFile, Piece,
+    Signal, link_allowed,
 };
 use support::{
-    Harness, all_day, assert_malfunction, date, draft, event, ics, panic_message, timed,
+    Harness, all_day, assert_malfunction, calendar, date, draft, event, ics, panic_message, timed,
 };
-
-fn calendar(core: &Core, name: &str) -> Calendar {
-    let local = core.list_accounts().unwrap()[0].id;
-    core.create_calendar(local, name, Colour::parse("#3366cc").unwrap())
-        .unwrap()
-}
 
 /// The titles of the Occurrences on the dates `from` up to `to` (exclusive).
 fn titles(core: &Core, from: &str, to: &str) -> Vec<String> {

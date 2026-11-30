@@ -802,13 +802,9 @@ mod floating_times {
         );
     }
 
-    /// A floating daily `VEVENT` of the UID `daily`, starting 5 October at
-    /// 09:00 for half an hour, repeating as `rule`, with `more` after it.
+    /// [`support::floating_daily`] without extra lines, then `more`.
     fn daily(title: &str, rule: &str, more: &str) -> Vec<u8> {
-        ics(&format!(
-            "BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\nDTSTART:20261005T090000\n\
-             DTEND:20261005T093000\nRRULE:{rule}\nEND:VEVENT\n{more}"
-        ))
+        ics(&(support::floating_daily(title, rule, "") + more))
     }
 
     /// The Calendar with `daily` synced while the Display Time Zone was in
@@ -824,17 +820,7 @@ mod floating_times {
 
     /// The shown starts of the Occurrences titled `title`.
     fn starts(synced: &OnServer, title: &str) -> Vec<String> {
-        synced
-            .core
-            .occurrences(date("2026-10-01"), date("2026-11-01"))
-            .unwrap()
-            .into_iter()
-            .filter(|occurrence| occurrence.title == title)
-            .map(|occurrence| match occurrence.shown_times {
-                freecal_core::ShownTimes::Timed { start, .. } => start.to_string(),
-                freecal_core::ShownTimes::AllDay { .. } => panic!("a timed Occurrence"),
-            })
-            .collect()
+        support::october_starts(&synced.core, title)
     }
 
     /// ADR 0007, rule 2, for the rule's `UNTIL` (ticket 235).
@@ -878,15 +864,7 @@ mod floating_times {
     fn a_new_exception_gets_the_zone_of_its_recurring_event() {
         let rule = "FREQ=DAILY;COUNT=3";
         let synced = pinned_in_new_york(daily("Daily", rule, ""));
-        synced.put(
-            "daily",
-            daily(
-                "Daily",
-                rule,
-                "BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved\nRECURRENCE-ID:20261006T090000\n\
-                 DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n",
-            ),
-        );
+        synced.put("daily", daily("Daily", rule, support::FLOATING_DAILY_MOVED));
 
         synced.sync();
 

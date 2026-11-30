@@ -416,11 +416,7 @@ pub fn http_stub(response: &str) -> String {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             read_request(&mut stream);
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a client that hung up is the test's to notice, from what it read"
-            )]
-            let _ = stream.write_all(response.as_bytes());
+            reply(&mut stream, response.as_bytes());
         }
     });
     url
@@ -455,11 +451,7 @@ impl RoutingStub {
                     .find(|(route, _)| *route == path)
                     .map(|(_, response)| response.as_str())
                     .unwrap_or("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "a client that hung up is the test's to notice, from what it read"
-                )]
-                let _ = stream.write_all(response.as_bytes());
+                reply(&mut stream, response.as_bytes());
             }
         });
         Self { url, requests }
@@ -589,16 +581,8 @@ impl RewritingProxy {
                     "Content-Length: {}\r\nConnection: close\r\n\r\n",
                     answer.len()
                 ));
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "a client that hung up is the test's to notice, from what it read"
-                )]
-                let _ = stream.write_all(head.as_bytes());
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "a client that hung up is the test's to notice, from what it read"
-                )]
-                let _ = stream.write_all(answer.as_bytes());
+                reply(&mut stream, head.as_bytes());
+                reply(&mut stream, answer.as_bytes());
             }
         });
         Self {
@@ -640,6 +624,15 @@ impl RewritingProxy {
         let bodies = self.bodies.lock().unwrap();
         bodies.iter().filter(|body| body.contains(text)).count()
     }
+}
+
+/// Writes `bytes` to the client.
+fn reply(stream: &mut impl Write, bytes: &[u8]) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a client that hung up is the test's to notice, from what it read"
+    )]
+    let _ = stream.write_all(bytes);
 }
 
 /// Reads a whole request: its request line, its headers and its body.

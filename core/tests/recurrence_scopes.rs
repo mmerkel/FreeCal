@@ -777,10 +777,7 @@ fn moving_all_events_to_another_weekday_moves_the_weekdays_of_the_rule() {
 fn starts_from_september(core: &Core) -> Vec<String> {
     occurrences(core, "2026-09-01", "2026-12-01")
         .into_iter()
-        .map(|occurrence| match occurrence.shown_times {
-            ShownTimes::Timed { start, .. } => start.to_string(),
-            ShownTimes::AllDay { start, .. } => start.to_string(),
-        })
+        .map(|occurrence| support::start_text(&occurrence.shown_times))
         .collect()
 }
 

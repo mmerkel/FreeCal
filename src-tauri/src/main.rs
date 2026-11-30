@@ -633,7 +633,11 @@ fn version(app: AppHandle) -> String {
 /// Shows the window, which starts hidden.
 #[tauri::command]
 fn show_window(app: AppHandle) -> CommandResult<()> {
-    show_main_window(&app).map_err(|_| ErrorCode::WindowNotShown)
+    if show_main_window(&app) {
+        Ok(())
+    } else {
+        Err(ErrorCode::WindowNotShown)
+    }
 }
 
 /// Why FreeCal couldn't start, if it couldn't. The frontend asks before
@@ -783,9 +787,7 @@ fn open_main_window(app: &AppHandle) {
     #[cfg(target_os = "linux")]
     bring_to_front(app, None);
     #[cfg(not(target_os = "linux"))]
-    if let Err(error) = show_main_window(app) {
-        log::warn!("Couldn't show the window: {error}");
-    }
+    show_main_window(app);
 }
 
 /// Has the frontend quit as Quit in the main menu does, trying to send the
@@ -805,10 +807,8 @@ fn show_main_window_later(app: &AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(SHOW_WINDOW_FALLBACK);
-        if !handle.state::<WindowShown>().0.load(Ordering::SeqCst)
-            && let Err(error) = show_main_window(&handle)
-        {
-            log::warn!("Couldn't show the window: {error}");
+        if !handle.state::<WindowShown>().0.load(Ordering::SeqCst) {
+            show_main_window(&handle);
         }
     });
 }
@@ -823,15 +823,25 @@ fn main_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     window
 }
 
-fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
-    match main_window(app) {
-        Some(window) if !window.is_visible()? => {
-            window.show()?;
-            set_window_open(app, true);
-            window.set_focus()
+/// Shows the window, writing a Log line with the cause where that fails,
+/// so that each caller only decides whether to pass the failure on: false
+/// then.
+fn show_main_window(app: &AppHandle) -> bool {
+    let show = || -> tauri::Result<()> {
+        match main_window(app) {
+            Some(window) if !window.is_visible()? => {
+                window.show()?;
+                set_window_open(app, true);
+                window.set_focus()
+            }
+            _ => Ok(()),
         }
-        _ => Ok(()),
+    };
+    let shown = show();
+    if let Err(error) = &shown {
+        log::warn!("Couldn't show the window: {error}");
     }
+    shown.is_ok()
 }
 
 /// Tells the Sync Scheduler that the window is shown or hidden, so that it

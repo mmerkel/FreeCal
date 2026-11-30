@@ -14,7 +14,7 @@
 //! edit makes that doesn't build is [`CoreError::InvalidRepeat`].
 //!
 //! A leaf of the Event module: outside it, only [`RepeatRule`], [`span`],
-//! [`imported`] and, for writing iCalendar, [`cancelled_starts`] are open.
+//! and [`imported`] are open.
 //! Recurrence IDs here are in the Normal Form ([`super::recurrence_id`]).
 
 use std::str::FromStr;
@@ -191,12 +191,6 @@ fn until_value(until: NaiveDateTime, times: &EventTimes) -> String {
 /// The last second of `date`: the last start an `UNTIL` date allows.
 fn end_of_day(date: NaiveDate) -> NaiveDateTime {
     date.and_time(NaiveTime::MIN) + TimeDelta::days(1) - TimeDelta::seconds(1)
-}
-
-/// The starts of a Recurring Event's cancelled Occurrences, from their
-/// recurrence IDs in the Normal Form, midnight for a date.
-pub(crate) fn cancelled_starts(fields: &EventFields) -> Vec<NaiveDateTime> {
-    fields.exdates.starts().collect()
 }
 
 /// The span of an Event's Occurrences: its derived start and end as Unix
@@ -472,10 +466,7 @@ pub(super) fn rule_from(fields: &EventFields, id: &str) -> Option<String> {
         return Some(built.text.clone());
     };
     let without_count = built.rule.without(&["COUNT"]);
-    let before = (built.starts(&fields.times))
-        .take(MAX_COUNTED)
-        .take_while(|earlier| *earlier < start)
-        .count();
+    let before = starts_before(built, &fields.times, start).count();
     // `before` is at most MAX_COUNTED, which fits.
     let left = count.saturating_sub(u32::try_from(before).unwrap_or(u32::MAX));
     Some(format!("{without_count};COUNT={}", left.max(1)))
@@ -489,15 +480,23 @@ pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<Repeat
         return Ok(None);
     };
     let without_count = built.rule.without(&["COUNT"]);
-    let Some(last) = (built.starts(&fields.times))
-        .take(MAX_COUNTED)
-        .take_while(|earlier| *earlier < start)
-        .last()
-    else {
+    let Some(last) = starts_before(built, &fields.times, start).last() else {
         return Ok(None);
     };
     let until = until_value(last, &fields.times);
     RepeatRule::build(format!("{without_count};UNTIL={until}"), &fields.times).map(Some)
+}
+
+/// The starts of `rule`'s Occurrences before `start`, at most
+/// `MAX_COUNTED` of them.
+fn starts_before<'a>(
+    rule: &'a RepeatRule,
+    times: &'a EventTimes,
+    start: NaiveDateTime,
+) -> impl Iterator<Item = NaiveDateTime> + 'a {
+    (rule.starts(times))
+        .take(MAX_COUNTED)
+        .take_while(move |earlier| *earlier < start)
 }
 
 /// The start a recurrence ID in the Normal Form names, midnight for a
