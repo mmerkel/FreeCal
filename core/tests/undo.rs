@@ -6,8 +6,8 @@
 mod support;
 
 use freecal_core::{
-    Core, CoreError, EventDraft, ExistingEvents, ImportFile, RepeatEnd, Scope, SnapshotId,
-    StartedBy, TransactionOrigin, Undone, UserAction,
+    CalendarId, Core, CoreError, EventDraft, ExistingEvents, ImportFile, RepeatEnd, Scope, Signal,
+    SnapshotId, StartedBy, TransactionOrigin, Undone, UserAction,
 };
 use support::{
     Harness, OnServer, assert_malfunction, calendar, date, dentist, draft, event, ics, on,
@@ -196,6 +196,82 @@ mod each_kind_of_change {
         redo(&core);
         assert_eq!(starts(&core), imported);
     }
+}
+
+/// Ctrl+Z, redo and the Undo of a Snapshot each send the Signal for every
+/// Calendar they change; a refused one sends none.
+#[test]
+fn an_undo_signals_the_calendars_it_changes() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let work = calendar(&core, "Work");
+    let created = core.create_event(dentist(home.id)).unwrap().value;
+    core.edit_event(
+        &created.combined_event_key,
+        draft(work.id, "Dentist", created.shown_times),
+    )
+    .unwrap();
+    let moved = newest(&harness);
+    let both = vec![vec![home.id, work.id]];
+    // The Calendars of each Signal, in any order.
+    let received = || -> Vec<Vec<CalendarId>> {
+        harness
+            .signals
+            .received()
+            .into_iter()
+            .map(|signal| match signal {
+                Signal::OccurrencesChanged { mut calendar_ids } => {
+                    calendar_ids.sort();
+                    calendar_ids
+                }
+                other => panic!("unexpected Signal {other:?}"),
+            })
+            .collect()
+    };
+
+    harness.signals.clear();
+    let undone = ctrl_z(&core);
+    assert_eq!(received(), both);
+
+    harness.signals.clear();
+    redo(&core);
+    assert_eq!(received(), both);
+
+    harness.signals.clear();
+    core.undo_snapshot(undone.undo).unwrap_err();
+    assert!(received().is_empty());
+
+    core.undo_snapshot(moved).unwrap();
+    assert_eq!(received(), both);
+}
+
+/// An Event Version whose Snapshot was dropped (ADR 0018, "Keeping and
+/// dropping") began before every Snapshot kept: it is the version an
+/// Undo of a later change brings back.
+#[test]
+fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let creation = newest(&harness);
+    core.edit_event(
+        &created.combined_event_key,
+        draft(home.id, "Doctor", created.shown_times),
+    )
+    .unwrap();
+    drop(core);
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET \"begin\" = NULL WHERE \"begin\" = {0};
+         DELETE FROM snapshot WHERE id = {0};",
+        creation.0
+    ));
+
+    let core = harness.open();
+    ctrl_z(&core);
+
+    assert_eq!(titles(&core, home.id), ["Dentist"]);
 }
 
 /// The Undo is a Snapshot in the Local Store like any other.

@@ -407,16 +407,16 @@ const APP_STATE: StoredRow = StoredRow::of("app_state", 1);
 /// FreeCal sends and writes nothing more (ADR 0021, case 1). The shell's
 /// panic hook writes the Log line and ends the process; the open Database
 /// Transaction is rolled back.
+pub(crate) fn malfunction(at: StoredRow, field: &str) -> ! {
+    panic!("{}", malfunction_line(at, field))
+}
+
 /// The Event Version `version`, a second one for its Occurrence among the
 /// Event Versions of its UID current at one time: a Local Store
 /// Malfunction at its recurrence ID.
 pub(crate) fn second_version_of_an_occurrence(version: &UidEvent) -> ! {
     let at = StoredRow::in_calendar("event_version", version.id.0, version.calendar_id.0);
     malfunction(at, "recurrence_id")
-}
-
-pub(crate) fn malfunction(at: StoredRow, field: &str) -> ! {
-    panic!("{}", malfunction_line(at, field))
 }
 
 /// The panic's message for [`malfunction`]: the IDs and the field, no Event
@@ -498,13 +498,14 @@ impl Store {
     /// "Zero-length Event Versions").
     pub(crate) fn snapshot_uids(&self, snapshot: SnapshotId) -> Result<Vec<(CalendarId, String)>> {
         let mut stmt = self.conn.prepare(
-            "SELECT DISTINCT calendar_id, uid FROM event_version \
+            "SELECT calendar_id, uid, min(id) FROM event_version \
              WHERE (\"begin\" = ?1 OR \"end\" = ?1) AND \"begin\" IS NOT \"end\" \
-             ORDER BY calendar_id, uid",
+             GROUP BY calendar_id, uid ORDER BY calendar_id, uid",
         )?;
         let uids = stmt
             .query_map([snapshot.0], |row| {
-                Ok((CalendarId(row.get(0)?), row.get(1)?))
+                let at = StoredRow::of("event_version", row.get(2)?);
+                Ok((CalendarId(stored(row, 0, at)), stored(row, 1, at)))
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(uids)
@@ -512,7 +513,9 @@ impl Store {
 
     /// The Event Versions of the UID `uid` in the Calendar `calendar_id`
     /// that were current just before the Snapshot `snapshot`, and those
-    /// current just after it. Snapshots are numbered in the line's order.
+    /// current just after it. Snapshots are numbered in the line's order;
+    /// an Event Version whose Snapshot was dropped, `begin` empty, began
+    /// before every Snapshot kept (ADR 0018, "Keeping and dropping").
     pub(crate) fn uid_around_snapshot(
         &self,
         calendar_id: CalendarId,
@@ -530,8 +533,12 @@ impl Store {
             Ok(versions)
         };
         Ok((
-            current("\"begin\" < ?3 AND (\"end\" IS NULL OR \"end\" >= ?3)")?,
-            current("\"begin\" <= ?3 AND (\"end\" IS NULL OR \"end\" > ?3)")?,
+            current(
+                "(\"begin\" IS NULL OR \"begin\" < ?3) AND (\"end\" IS NULL OR \"end\" >= ?3)",
+            )?,
+            current(
+                "(\"begin\" IS NULL OR \"begin\" <= ?3) AND (\"end\" IS NULL OR \"end\" > ?3)",
+            )?,
         ))
     }
 

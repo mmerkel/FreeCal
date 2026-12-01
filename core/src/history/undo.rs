@@ -150,11 +150,11 @@ fn take_back(
     snapshots: &[StoredSnapshot],
     target: SnapshotId,
 ) -> Result<Undone> {
-    let taken_back = snapshots
+    let target_snapshot = snapshots
         .iter()
         .find(|snapshot| snapshot.id == target)
         .ok_or(CoreError::SnapshotNotFound(target))?;
-    if self::taken_back(snapshots).contains(&target) {
+    if taken_back(snapshots).contains(&target) {
         return Err(CoreError::SnapshotTakenBack(target));
     }
     journal_transaction.undoes(target);
@@ -164,7 +164,7 @@ fn take_back(
     // A move records it (ADR 0018), so one whose other Calendar was removed
     // with its Event Versions isn't taken for a creation or a deletion.
     let calendars: HashSet<CalendarId> = uids.iter().map(|(calendar, _)| *calendar).collect();
-    if taken_back.origin
+    if target_snapshot.origin
         == (TransactionOrigin::UserAction {
             action: UserAction::MovedBetweenCalendars,
         })
@@ -194,7 +194,7 @@ fn take_back(
     Ok(Undone {
         undo,
         taken_back: target,
-        origin: taken_back.origin,
+        origin: target_snapshot.origin,
     })
 }
 
@@ -242,14 +242,14 @@ fn compared(
 
 /// One side of the comparison, with its Event Versions under the key of
 /// their Occurrence, for pairing the outcome with them.
-type Side = (UidVersions, BTreeMap<Option<NormalForm>, UidEvent>);
+type ComparedSide = (UidVersions, BTreeMap<Option<NormalForm>, UidEvent>);
 
 /// One side of the comparison from the Event Versions `versions` of one
 /// UID, which were all current at one time. Two of them for one Occurrence
 /// break the Local Store's invariant that the Store Check checks: a Local
 /// Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
-fn side(versions: Vec<UidEvent>) -> Side {
+fn side(versions: Vec<UidEvent>) -> ComparedSide {
     let keys = occurrence_keys(versions.iter().map(|version| &version.fields));
     let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
         fields: version.fields.clone(),
