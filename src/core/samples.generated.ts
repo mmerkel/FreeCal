@@ -742,6 +742,70 @@ export const samples = {
   SnapshotId: [
     7
   ],
+  UndoReply: [
+    {
+      "kind": "undone",
+      "undo": 8,
+      "takenBack": 7,
+      "origin": {
+        "kind": "import"
+      }
+    },
+    {
+      "kind": "asksFirst",
+      "takenBack": 7,
+      "origin": {
+        "kind": "import"
+      },
+      "uid": "dentist@example.org",
+      "leftOut": [
+        {
+          "key": "[2,\"dentist@example.org\",null]",
+          "reason": {
+            "kind": "conflict",
+            "later_changes": [
+              {
+                "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+                "snapshot": 9,
+                "origin": {
+                  "kind": "userAction",
+                  "action": "rescheduled"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "[2,\"dentist@example.org\",null]",
+          "reason": {
+            "kind": "readOnly"
+          }
+        },
+        {
+          "key": "[2,\"dentist@example.org\",null]",
+          "reason": {
+            "kind": "moveSide",
+            "other_side": {
+              "kind": "readOnly",
+              "calendar": 3
+            },
+            "then": "restoredInOrigin"
+          }
+        },
+        {
+          "key": "[2,\"dentist@example.org\",null]",
+          "reason": {
+            "kind": "moveSide",
+            "other_side": {
+              "kind": "removed"
+            },
+            "then": "deletedFromTarget"
+          }
+        }
+      ],
+      "others": 2
+    }
+  ],
   Undone: [
     {
       "undo": 8,
@@ -750,6 +814,166 @@ export const samples = {
         "kind": "import"
       }
     }
+  ],
+  AsksFirst: [
+    {
+      "takenBack": 7,
+      "origin": {
+        "kind": "import"
+      },
+      "uid": "dentist@example.org",
+      "leftOut": [
+        {
+          "key": "[2,\"dentist@example.org\",null]",
+          "reason": {
+            "kind": "conflict",
+            "later_changes": [
+              {
+                "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+                "snapshot": 9,
+                "origin": {
+                  "kind": "userAction",
+                  "action": "rescheduled"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "[2,\"dentist@example.org\",null]",
+          "reason": {
+            "kind": "readOnly"
+          }
+        },
+        {
+          "key": "[2,\"dentist@example.org\",null]",
+          "reason": {
+            "kind": "moveSide",
+            "other_side": {
+              "kind": "readOnly",
+              "calendar": 3
+            },
+            "then": "restoredInOrigin"
+          }
+        },
+        {
+          "key": "[2,\"dentist@example.org\",null]",
+          "reason": {
+            "kind": "moveSide",
+            "other_side": {
+              "kind": "removed"
+            },
+            "then": "deletedFromTarget"
+          }
+        }
+      ],
+      "others": 2
+    }
+  ],
+  LeftOut: [
+    {
+      "key": "[2,\"dentist@example.org\",null]",
+      "reason": {
+        "kind": "conflict",
+        "later_changes": [
+          {
+            "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+            "snapshot": 9,
+            "origin": {
+              "kind": "userAction",
+              "action": "rescheduled"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "[2,\"dentist@example.org\",null]",
+      "reason": {
+        "kind": "readOnly"
+      }
+    },
+    {
+      "key": "[2,\"dentist@example.org\",null]",
+      "reason": {
+        "kind": "moveSide",
+        "other_side": {
+          "kind": "readOnly",
+          "calendar": 3
+        },
+        "then": "restoredInOrigin"
+      }
+    },
+    {
+      "key": "[2,\"dentist@example.org\",null]",
+      "reason": {
+        "kind": "moveSide",
+        "other_side": {
+          "kind": "removed"
+        },
+        "then": "deletedFromTarget"
+      }
+    }
+  ],
+  LeftOutReason: [
+    {
+      "kind": "conflict",
+      "later_changes": [
+        {
+          "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+          "snapshot": 9,
+          "origin": {
+            "kind": "userAction",
+            "action": "rescheduled"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "readOnly"
+    },
+    {
+      "kind": "moveSide",
+      "other_side": {
+        "kind": "readOnly",
+        "calendar": 3
+      },
+      "then": "restoredInOrigin"
+    },
+    {
+      "kind": "moveSide",
+      "other_side": {
+        "kind": "removed"
+      },
+      "then": "deletedFromTarget"
+    }
+  ],
+  LaterChange: [
+    {
+      "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+      "snapshot": 9,
+      "origin": {
+        "kind": "userAction",
+        "action": "rescheduled"
+      }
+    }
+  ],
+  Unwritable: [
+    {
+      "kind": "readOnly",
+      "calendar": 3
+    },
+    {
+      "kind": "removed"
+    }
+  ],
+  MoveSideTakenBack: [
+    "restoredInOrigin",
+    "deletedFromTarget"
+  ],
+  UndoAnswer: [
+    "theOthers",
+    "allOverTheLaterChanges"
   ],
   UndoTarget: [
     {
@@ -1218,7 +1442,15 @@ type Samples = {
   ImportOutcome: Unbranded<T.ImportOutcome>[];
   Changed: Unbranded<T.Changed<T.Event>>[];
   SnapshotId: Unbranded<T.SnapshotId>[];
+  UndoReply: Unbranded<T.UndoReply>[];
   Undone: Unbranded<T.Undone>[];
+  AsksFirst: Unbranded<T.AsksFirst>[];
+  LeftOut: Unbranded<T.LeftOut>[];
+  LeftOutReason: Unbranded<T.LeftOutReason>[];
+  LaterChange: Unbranded<T.LaterChange>[];
+  Unwritable: Unbranded<T.Unwritable>[];
+  MoveSideTakenBack: Unbranded<T.MoveSideTakenBack>[];
+  UndoAnswer: Unbranded<T.UndoAnswer>[];
   UndoTarget: Unbranded<T.UndoTarget>[];
   TransactionOrigin: Unbranded<T.TransactionOrigin>[];
   UserAction: Unbranded<T.UserAction>[];

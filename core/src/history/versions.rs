@@ -4,24 +4,32 @@
 
 use rusqlite::{Transaction, params};
 
-use super::{SnapshotId, TransactionOrigin};
+use super::{SnapshotId, TransactionOrigin, UndoOf};
 use crate::event::{RecurrenceId, RepeatRule};
 use crate::journal::JournalEventId;
 use crate::store::StoredEvent;
 use crate::{CalendarId, CoreError, EventId, Result};
 
 /// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,
-/// an Undo of the Snapshot `undoes` where it names one.
+/// the Undo `undo` where there is one.
 pub(super) fn insert_snapshot(
     sql: &Transaction,
     origin: TransactionOrigin,
     made_at: i64,
-    undoes: Option<SnapshotId>,
+    undo: Option<&UndoOf>,
 ) -> Result<SnapshotId> {
     let (origin, user_action) = origin.stored_as();
     sql.execute(
-        "INSERT INTO snapshot (made_at, origin, user_action, undoes) VALUES (?1, ?2, ?3, ?4)",
-        params![made_at, origin, user_action, undoes.map(|undoes| undoes.0)],
+        "INSERT INTO snapshot (made_at, origin, user_action, undoes, undo_uid, \
+         undo_over_later_change) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            made_at,
+            origin,
+            user_action,
+            undo.map(|undo| undo.undoes.0),
+            undo.and_then(|undo| undo.uid.as_deref()),
+            undo.is_some_and(|undo| undo.over_later_change),
+        ],
     )?;
     Ok(SnapshotId(sql.last_insert_rowid()))
 }

@@ -25,7 +25,7 @@ mod mirror {
 }
 mod unguarded;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
@@ -509,6 +509,56 @@ impl Store {
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(uids)
+    }
+
+    /// The Calendars and UIDs each Undo naming the Snapshot it takes back
+    /// changed, as [`Store::snapshot_uids`] reads them for one Snapshot.
+    pub(crate) fn undo_uids(&self) -> Result<HashMap<SnapshotId, HashSet<(CalendarId, String)>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT snapshot.id, calendar_id, uid, min(event_version.id) \
+             FROM snapshot JOIN event_version \
+               ON (\"begin\" = snapshot.id OR \"end\" = snapshot.id) AND \"begin\" IS NOT \"end\" \
+             WHERE snapshot.undoes IS NOT NULL \
+             GROUP BY snapshot.id, calendar_id, uid",
+        )?;
+        let mut uids: HashMap<SnapshotId, HashSet<(CalendarId, String)>> = HashMap::new();
+        let rows = stmt.query_map([], |row| {
+            let at = StoredRow::of("event_version", row.get(3)?);
+            Ok((
+                SnapshotId(row.get(0)?),
+                CalendarId(stored(row, 1, at)),
+                stored::<String>(row, 2, at),
+            ))
+        })?;
+        for row in rows {
+            let (undo, calendar_id, uid) = row?;
+            uids.entry(undo).or_default().insert((calendar_id, uid));
+        }
+        Ok(uids)
+    }
+
+    /// The Snapshots after `snapshot` that changed the Events of the UID
+    /// `uid` in the Calendar `calendar_id`, in the line's order.
+    pub(crate) fn uid_snapshots_after(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+        snapshot: SnapshotId,
+    ) -> Result<Vec<SnapshotId>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, \"begin\", \"end\" FROM event_version \
+             WHERE calendar_id = ?1 AND uid = ?2 AND \"begin\" IS NOT \"end\" \
+               AND (\"begin\" > ?3 OR \"end\" > ?3)",
+        )?;
+        let mut snapshots = BTreeSet::new();
+        let rows = stmt.query_map(rusqlite::params![calendar_id.0, uid, snapshot.0], |row| {
+            let at = StoredRow::of("event_version", row.get(0)?);
+            Ok([stored::<Option<i64>>(row, 1, at), stored(row, 2, at)])
+        })?;
+        for row in rows {
+            snapshots.extend(row?.into_iter().flatten().filter(|id| *id > snapshot.0));
+        }
+        Ok(snapshots.into_iter().map(SnapshotId).collect())
     }
 
     /// The Event Versions of the UID `uid` in the Calendar `calendar_id`

@@ -52,9 +52,10 @@ impl ReadOnly {
     /// the Calendar `id`, which have guests as `has_guests` reads, or why
     /// not: an Incoming Sync and a First Sync may always edit, as they load
     /// what the server has; every other Transaction Origin may not edit a
-    /// Read-only Calendar, nor an Event with guests. A Read-only Calendar is
-    /// named first, as the user can change that in FreeCal. `has_guests` is
-    /// read only when it decides, so that a sync costs no query for it.
+    /// Read-only Calendar, nor, but an Undo, an Event with guests (ADR
+    /// 0020, "Events with guests"). A Read-only Calendar is named first, as
+    /// the user can change that in FreeCal. `has_guests` is read only when
+    /// it decides, so that a sync and an Undo cost no query for it.
     pub fn may_edit_event(
         self,
         id: CalendarId,
@@ -65,7 +66,7 @@ impl ReadOnly {
             Ok(())
         } else if self.calendar_read_only() {
             Err(CoreError::CalendarReadOnly(id))
-        } else if has_guests()? {
+        } else if origin != TransactionOrigin::Undo && has_guests()? {
             Err(CoreError::EventHasGuests)
         } else {
             Ok(())
@@ -132,16 +133,16 @@ mod tests {
     }
 
     #[test]
-    fn guests_refuse_every_edit_but_a_syncs() {
+    fn guests_refuse_every_edit_but_a_syncs_and_an_undos() {
         let calendar = ReadOnly::calendar(false, false);
-        for origin in EDITS {
+        for origin in [TransactionOrigin::EDITED, TransactionOrigin::Import] {
             let refused = calendar.may_edit_event(ID, origin, || Ok(true));
             assert!(
                 matches!(refused, Err(CoreError::EventHasGuests)),
                 "{origin:?}"
             );
         }
-        for origin in SYNCS {
+        for origin in SYNCS.into_iter().chain([TransactionOrigin::Undo]) {
             assert!(calendar.may_edit_event(ID, origin, no_guests_read).is_ok());
         }
     }

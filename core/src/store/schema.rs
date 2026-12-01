@@ -209,8 +209,19 @@ const MIGRATIONS: &[&str] = &[
         -- an older one (the Store Check's `undo_takes_back_an_older_snapshot`).
         -- The Change Journal's undo names none until ticket 182 removes it.
         undoes INTEGER REFERENCES snapshot (id) DEFERRABLE INITIALLY DEFERRED,
+        -- ADR 0020, \"Limited to one Event\": the UID an Undo is limited to,
+        -- one the Snapshot it takes back changed (the Store Check's
+        -- `limited_undo_takes_back_a_changed_uid`).
+        undo_uid TEXT,
+        -- ADR 0020, \"Asking first\": an Undo made \"… all over the later
+        -- changes\", with the state before the Snapshot it takes back
+        -- winning where a later change made a Conflict.
+        undo_over_later_change INTEGER NOT NULL DEFAULT 0
+            CHECK (undo_over_later_change IN (0, 1)),
         CHECK ((origin = 'user') = (user_action IS NOT NULL)),
-        CHECK (undoes IS NULL OR origin = 'undo')
+        CHECK (undoes IS NULL OR origin = 'undo'),
+        CHECK (undo_uid IS NULL OR origin = 'undo'),
+        CHECK (undo_over_later_change = 0 OR origin = 'undo')
     ) STRICT;
     CREATE TABLE event_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

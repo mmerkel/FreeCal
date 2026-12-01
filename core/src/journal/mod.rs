@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::event::{RecurrenceId, RepeatRule, Source, rule};
-use crate::history::{self, SnapshotId, SnapshotWriter, TransactionOrigin, UserAction};
+use crate::history::{self, SnapshotId, SnapshotWriter, TransactionOrigin, UndoOf, UserAction};
 
 use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, Uid, UidEvent};
 use crate::sync::SendFailure;
@@ -289,10 +289,10 @@ impl JournalTransaction<'_> {
         self.origin
     }
 
-    /// Makes its Snapshot an Undo of `snapshot` (ADR 0020), before its
-    /// first write.
-    pub(crate) fn undoes(&mut self, snapshot: SnapshotId) {
-        self.snapshot_writer.undoes(snapshot);
+    /// Makes its Snapshot the Undo `undo` (ADR 0020), before its first
+    /// write.
+    pub(crate) fn undoes(&mut self, undo: UndoOf) {
+        self.snapshot_writer.undoes(undo);
     }
 
     /// The Snapshot it made, none while it changed nothing.

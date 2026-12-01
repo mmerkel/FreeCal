@@ -1,16 +1,13 @@
 //! Events with guests (spec: "Attendees", US-46): an Event whose
 //! Corresponding Server Object has an attendee other than the user is
 //! read-only, as an Event of a Read-only Calendar is, whatever the
-//! Transaction Origin but an Incoming Sync.
+//! Transaction Origin but an Incoming Sync and an Undo.
 
 mod support;
 
-use freecal_core::{
-    Colour, CoreError, ExistingEvents, ImportFile, Scope, SkipReason, SkippedEvent, StartedBy,
-    UndoOutcome, UndoTarget,
-};
+use freecal_core::{Colour, CoreError, ExistingEvents, ImportFile, Scope, StartedBy};
 use support::radicale::{NewCalendar, Radicale, User};
-use support::{OnServer, date, draft, ics, on, put_events, timed};
+use support::{OnServer, date, draft, ics, newest_snapshot, on, put_events, timed, undo};
 
 /// An attendee who isn't the user.
 const GUEST: &str = "ATTENDEE;CN=Bob;PARTSTAT=ACCEPTED:mailto:bob@example.com\n";
@@ -185,10 +182,9 @@ fn an_attendee_with_an_address_the_server_gives_for_the_user_is_no_guest() {
     ));
 }
 
-/// The sync's other Events are undone.
+/// ADR 0020: an Undo takes back an Event with guests like any other.
 #[test]
-#[ignore = "until ticket 181: undo becomes a Snapshot"]
-fn undoing_a_sync_skips_an_event_with_guests() {
+fn undoing_a_sync_takes_back_an_event_with_guests() {
     let server = OnServer::writable_with(&[("meeting", meeting("meeting", ""))]);
     let renamed = String::from_utf8(meeting("meeting", GUEST))
         .unwrap()
@@ -200,39 +196,15 @@ fn undoing_a_sync_skips_an_event_with_guests() {
     server
         .radicale
         .put_event(&server.user, &server.url, "other", meeting("other", ""));
-    let synced = server
+    server
         .core
         .sync_account(server.account, StartedBy::FreeCal)
         .unwrap();
-    let target = UndoTarget::JournalTransaction {
-        id: synced[0].journal_transaction.unwrap(),
-    };
-    let UndoOutcome::Dangerous { danger, .. } =
-        server.core.undo(target.clone(), None).unwrap().value
-    else {
-        panic!("an undo of a sync is a Dangerous Undo");
-    };
-
-    let ran = server.core.undo(target, Some(&danger)).unwrap();
-
-    assert_eq!(
-        ran.value,
-        UndoOutcome::Undone {
-            skipped: vec![SkippedEvent {
-                title: "renamed".to_owned(),
-                reason: SkipReason::HasGuests,
-            }]
-        }
-    );
     assert!(server.has_guests("renamed"));
-    let titles: Vec<_> = server
-        .core
-        .occurrences(date("2026-10-01"), date("2026-11-01"))
-        .unwrap()
-        .into_iter()
-        .map(|occurrence| occurrence.title)
-        .collect();
-    assert_eq!(titles, ["renamed"]);
+
+    undo(&server.core, newest_snapshot(&server.harness));
+
+    assert_eq!(server.titles(), ["meeting"]);
 }
 
 #[test]

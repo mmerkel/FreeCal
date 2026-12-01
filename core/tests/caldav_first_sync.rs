@@ -1,7 +1,5 @@
 mod support;
 
-use support::UndoApproved;
-
 use std::sync::{Arc, Mutex, Weak};
 
 use freecal_core::{
@@ -9,7 +7,7 @@ use freecal_core::{
     link_allowed,
 };
 use support::radicale::{NewCalendar, Radicale, User};
-use support::{Harness, add_account, all_day, date, draft, event, ics, timed, titles};
+use support::{Harness, add_account, all_day, ctrl_z, date, draft, event, ics, timed, titles};
 
 fn server_calendar(radicale: &Radicale, user: &User) -> String {
     radicale.create_calendar(
@@ -200,7 +198,6 @@ mod original_server_data {
     }
 
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn goes_with_a_move_to_another_calendar_and_comes_back_with_its_undo() {
         let (_harness, core, _, home) = pulled_standup();
         let id = standup(&core);
@@ -221,23 +218,20 @@ mod original_server_data {
                 .unwrap(),
             None
         );
-        core.undo_approved(moved.journal_transaction.unwrap())
-            .unwrap();
+        ctrl_z(&core);
 
         assert!(pulled.is_some());
         assert_eq!(core.original_server_data(&standup(&core)).unwrap(), pulled);
     }
 
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn comes_back_with_the_undo_of_a_delete() {
         let (_harness, core, _, _) = pulled_standup();
         let id = standup(&core);
         let pulled = core.original_server_data(&id).unwrap();
 
-        let deleted = core.delete_event(&id).unwrap();
-        core.undo_approved(deleted.journal_transaction.unwrap())
-            .unwrap();
+        core.delete_event(&id).unwrap();
+        ctrl_z(&core);
 
         assert!(pulled.is_some());
         assert_eq!(core.original_server_data(&standup(&core)).unwrap(), pulled);

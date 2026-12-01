@@ -70,10 +70,8 @@ pub enum CoreError {
     SnapshotTakenBack(SnapshotId),
     #[error("an Undo of Snapshot {0:?} would change nothing")]
     UndoChangesNothing(SnapshotId),
-    #[error("an Event Snapshot {0:?} changed was changed since in the same Field Group")]
-    ChangedSinceSnapshot(SnapshotId),
-    #[error("a Calendar the move of Snapshot {0:?} spans was removed")]
-    MovedFromOrToRemovedCalendar(SnapshotId),
+    #[error("Snapshot {0:?} didn't change the UID its Undo is limited to")]
+    UndoUidNotChanged(SnapshotId),
     #[error("Account {0:?} gets its Calendars from its server")]
     NotLocalAccount(AccountId),
     #[error("Calendar {0:?} comes from a server and is removed, not deleted")]
@@ -166,8 +164,7 @@ impl CoreError {
             CoreError::SnapshotNotFound(_) => ErrorCode::SnapshotNotFound,
             CoreError::SnapshotTakenBack(_) => ErrorCode::SnapshotTakenBack,
             CoreError::UndoChangesNothing(_) => ErrorCode::UndoChangesNothing,
-            CoreError::ChangedSinceSnapshot(_) => ErrorCode::ChangedSinceSnapshot,
-            CoreError::MovedFromOrToRemovedCalendar(_) => ErrorCode::MovedFromOrToRemovedCalendar,
+            CoreError::UndoUidNotChanged(_) => ErrorCode::UndoUidNotChanged,
             CoreError::NotLocalAccount(_) => ErrorCode::NotLocalAccount,
             CoreError::NotLocalCalendar(_) => ErrorCode::NotLocalCalendar,
             CoreError::NotServerCalendar(_) => ErrorCode::NotServerCalendar,
@@ -256,13 +253,9 @@ pub enum ErrorCode {
     SnapshotTakenBack,
     /// An Undo would change nothing (ADR 0020, "The Undo").
     UndoChangesNothing,
-    /// An Event a change to undo changed was changed since in a way the
-    /// Undo can't combine with (ADR 0020, "Where both changed"), until
-    /// ticket 181 asks first.
-    ChangedSinceSnapshot,
-    /// A change to undo moved an Event between Calendars, one of which was
-    /// removed since, until ticket 181 asks first.
-    MovedFromOrToRemovedCalendar,
+    /// An Undo limited to one UID takes back a Snapshot that didn't change
+    /// it (ADR 0020, "Limited to one Event").
+    UndoUidNotChanged,
     /// Calendars can be created only in the Local Account; a server
     /// Account's come from its server.
     NotLocalAccount,

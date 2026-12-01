@@ -27,6 +27,10 @@ use crate::{
     SyncStatus, SyncStatusReport, SyncStatuses,
 };
 use crate::{
+    AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, UndoAnswer, UndoReply,
+    Unwritable,
+};
+use crate::{
     DangerousUndo, JournalEventModificationKind, LaterJournalTransaction,
     ListedJournalEventModification, ListedJournalTransaction, SkipReason, SkippedEvent, SnapshotId,
     TransactionOrigin, UndoHistory, UndoHistoryStep, UndoOutcome, UndoTarget, Undone, UserAction,
@@ -90,7 +94,8 @@ fn types() -> (String, Vec<String>) {
     types.visit::<Changed<Event>>();
     types.visit::<UndoTarget>();
     types.visit::<Changed<UndoOutcome>>();
-    types.visit::<Changed<Undone>>();
+    types.visit::<Changed<UndoReply>>();
+    types.visit::<UndoAnswer>();
     types.visit::<ListedJournalTransaction>();
     types.visit::<ListedJournalEventModification>();
     types.visit::<UndoHistory>();
@@ -255,6 +260,47 @@ fn samples_file() -> (String, Vec<String>) {
     let skipped = SkippedEvent {
         title: "Team meeting".to_owned(),
         reason: SkipReason::NotInChangeJournal,
+    };
+    let undone = Undone {
+        undo: SnapshotId(8),
+        taken_back: SnapshotId(7),
+        origin: TransactionOrigin::Import,
+    };
+    let later_change = LaterChange {
+        key: exception_key.clone(),
+        snapshot: SnapshotId(9),
+        origin: TransactionOrigin::UserAction {
+            action: UserAction::Rescheduled,
+        },
+    };
+    let left_out_reasons = [
+        LeftOutReason::Conflict {
+            later_changes: vec![later_change.clone()],
+        },
+        LeftOutReason::ReadOnly,
+        LeftOutReason::MoveSide {
+            other_side: Unwritable::ReadOnly {
+                calendar: CalendarId(3),
+            },
+            then: MoveSideTakenBack::RestoredInOrigin,
+        },
+        LeftOutReason::MoveSide {
+            other_side: Unwritable::Removed,
+            then: MoveSideTakenBack::DeletedFromTarget,
+        },
+    ];
+    let asks_first = AsksFirst {
+        taken_back: SnapshotId(7),
+        origin: TransactionOrigin::Import,
+        uid: Some("dentist@example.org".into()),
+        left_out: left_out_reasons
+            .iter()
+            .map(|reason| LeftOut {
+                key: key.clone(),
+                reason: reason.clone(),
+            })
+            .collect(),
+        others: 2,
     };
     let entries = [
         samples(&[AccountId(1)]),
@@ -458,11 +504,26 @@ fn samples_file() -> (String, Vec<String>) {
             "Event",
         ),
         samples(&[SnapshotId(7)]),
-        samples(&[Undone {
-            undo: SnapshotId(8),
-            taken_back: SnapshotId(7),
-            origin: TransactionOrigin::Import,
-        }]),
+        samples(&[
+            UndoReply::Undone(undone),
+            UndoReply::AsksFirst(asks_first.clone()),
+        ]),
+        samples(&[undone]),
+        samples(std::slice::from_ref(&asks_first)),
+        samples(&asks_first.left_out),
+        samples(&left_out_reasons),
+        samples(&[later_change]),
+        samples(&[
+            Unwritable::ReadOnly {
+                calendar: CalendarId(3),
+            },
+            Unwritable::Removed,
+        ]),
+        samples(&[
+            MoveSideTakenBack::RestoredInOrigin,
+            MoveSideTakenBack::DeletedFromTarget,
+        ]),
+        samples(&[UndoAnswer::TheOthers, UndoAnswer::AllOverTheLaterChanges]),
         samples(&[
             UndoTarget::JournalTransaction {
                 id: JournalTransactionId(4),

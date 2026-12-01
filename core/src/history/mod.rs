@@ -11,8 +11,11 @@
 mod undo;
 mod versions;
 
-pub use undo::Undone;
-pub(crate) use undo::{ctrl_z, redo, undo_snapshot};
+pub use undo::{
+    AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, UndoAnswer, UndoReply,
+    Undone, Unwritable,
+};
+pub(crate) use undo::{UndoOf, ctrl_z, redo, undo_snapshot};
 
 use serde::{Deserialize, Serialize};
 
@@ -174,8 +177,8 @@ pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: TransactionOrigin,
     made_at: i64,
-    /// For an Undo, the Snapshot it takes back.
-    undoes: Option<SnapshotId>,
+    /// For an Undo, what it takes back.
+    undo: Option<UndoOf>,
     snapshot: Option<SnapshotId>,
 }
 
@@ -191,16 +194,16 @@ impl<'a> SnapshotWriter<'a> {
             database_transaction,
             origin,
             made_at,
-            undoes: None,
+            undo: None,
             snapshot: None,
         }
     }
 
-    /// Makes the Snapshot an Undo of `snapshot`, before its first change;
-    /// the Local Store refuses it for any origin but an Undo.
-    pub(crate) fn undoes(&mut self, snapshot: SnapshotId) {
+    /// Makes the Snapshot the Undo `undo`, before its first change; the
+    /// Local Store refuses it for any origin but an Undo.
+    pub(crate) fn undoes(&mut self, undo: UndoOf) {
         debug_assert!(self.snapshot.is_none(), "an Undo names its target first");
-        self.undoes = Some(snapshot);
+        self.undo = Some(undo);
     }
 
     /// The Snapshot it made, none while it changed nothing.
@@ -291,7 +294,7 @@ impl<'a> SnapshotWriter<'a> {
             return Ok(snapshot);
         }
         let snapshot =
-            versions::insert_snapshot(self.sql(), self.origin, self.made_at, self.undoes)?;
+            versions::insert_snapshot(self.sql(), self.origin, self.made_at, self.undo.as_ref())?;
         Ok(*self.snapshot.insert(snapshot))
     }
 

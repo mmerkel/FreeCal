@@ -50,7 +50,10 @@ pub use event::{
     Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, Repeat, RepeatEnd,
     Scope, ServerObject, ShownTimes, UnsentChange,
 };
-pub use history::{SnapshotId, TransactionOrigin, Undone, UserAction};
+pub use history::{
+    AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, SnapshotId,
+    TransactionOrigin, UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
+};
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,
     MAX_IMPORT_ENTRIES, MAX_IMPORT_SIZE, PinnedZone,
@@ -1080,23 +1083,32 @@ impl Core {
     }
 
     /// Takes back the Snapshot `snapshot` with an Undo, a Snapshot of its
-    /// own (ADR 0020, "An Undo"): each Event it changed goes back to the
-    /// version before, combined by Field Group with a later change. Any
-    /// Snapshot in effect can be taken back, an Incoming Sync Snapshot
-    /// too. Refused, writing nothing, where it would change nothing, where
-    /// it is taken back already, and, until ticket 181 asks first, where an
-    /// Event can't be taken back: a Conflict, a Calendar marked read-only
-    /// or removed. The window calls it from ticket 183.
-    pub fn undo_snapshot(&self, snapshot: SnapshotId) -> Result<Changed<Undone>> {
+    /// own (ADR 0020, "An Undo"), limited to the Events of the UID `uid`
+    /// where given ("Limited to one Event"): each Event it changed goes
+    /// back to the version before, combined by Field Group with a later
+    /// change. Any Snapshot in effect can be taken back, an Incoming Sync
+    /// Snapshot too. Where it would leave out an Event (a Conflict, a
+    /// Calendar marked read-only or removed), it writes nothing and asks
+    /// first, unless `answer` answers. Refused, writing nothing, where it
+    /// would change nothing, where it is taken back already and where it
+    /// didn't change `uid`. The window calls it from ticket 183.
+    pub fn undo_snapshot(
+        &self,
+        snapshot: SnapshotId,
+        uid: Option<&str>,
+        answer: Option<UndoAnswer>,
+    ) -> Result<Changed<UndoReply>> {
         self.record(TransactionOrigin::Undo, |journal_transaction| {
-            history::undo_snapshot(journal_transaction, snapshot)
+            history::undo_snapshot(journal_transaction, snapshot, uid, answer)
         })
     }
 
     /// Ctrl+Z (ADR 0020, "Ctrl+Z"): takes back the newest of the user's
     /// own Snapshots in effect, across all Calendars, as
-    /// [`Core::undo_snapshot`] does; none when there is none.
-    pub fn ctrl_z(&self) -> Result<Option<Changed<Undone>>> {
+    /// [`Core::undo_snapshot`] does, passing over those of which nothing
+    /// can be written or whose Undo would change nothing; none when there
+    /// is none.
+    pub fn ctrl_z(&self) -> Result<Option<Changed<UndoReply>>> {
         let undone = self.record(TransactionOrigin::Undo, history::ctrl_z)?;
         Ok(undone.value.map(|value| Changed {
             journal_transaction: undone.journal_transaction,
@@ -1107,7 +1119,7 @@ impl Core {
     /// Redo (ADR 0020, "Redo"): takes back the newest Undo in effect that
     /// isn't a redo, as [`Core::undo_snapshot`] does; none when there is
     /// none, as after a change of the user's own since.
-    pub fn redo(&self) -> Result<Option<Changed<Undone>>> {
+    pub fn redo(&self) -> Result<Option<Changed<UndoReply>>> {
         let redone = self.record(TransactionOrigin::Undo, history::redo)?;
         Ok(redone.value.map(|value| Changed {
             journal_transaction: redone.journal_transaction,

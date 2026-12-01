@@ -10,7 +10,7 @@ use support::UndoApproved;
 
 use freecal_core::{
     CalendarId, Changed, CombinedEventKey, Core, ErrorCode, EventDraft, JournalTransactionId,
-    Occurrence, RepeatEnd, Scope, ShownTimes, Signal, StartedBy, SyncStatus,
+    Occurrence, RepeatEnd, Scope, ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
@@ -204,13 +204,14 @@ impl OnServer {
             .unwrap()
     }
 
-    /// Undoes the Journal Transaction `id`, and returns the undo's.
-    fn undo(&self, id: JournalTransactionId) -> JournalTransactionId {
-        self.core
-            .undo_approved(id)
-            .unwrap()
-            .journal_transaction
-            .expect("an undo is a Journal Transaction")
+    /// Takes back the Snapshot `snapshot`, and returns the Undo's.
+    fn undo(&self, snapshot: SnapshotId) -> SnapshotId {
+        support::undo(&self.core, snapshot).undo
+    }
+
+    /// The newest Snapshot.
+    fn newest(&self) -> SnapshotId {
+        support::newest_snapshot(&self.harness)
     }
 }
 
@@ -1013,14 +1014,12 @@ mod recurrence {
 
         on_server.rename("2026-10-12", Scope::This, "Yoga in the park");
         on_server.rename("2026-10-19", Scope::This, "Yoga late");
-        let moved = on_server
-            .reschedule(
-                "2026-10-05",
-                Scope::All,
-                timed("2026-10-05T19:00:00", "2026-10-05T20:00:00"),
-            )
-            .journal_transaction
-            .unwrap();
+        on_server.reschedule(
+            "2026-10-05",
+            Scope::All,
+            timed("2026-10-05T19:00:00", "2026-10-05T20:00:00"),
+        );
+        let moved = on_server.newest();
         on_server.sync();
 
         let kept = [
@@ -1117,27 +1116,23 @@ mod undo {
     use super::*;
 
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn undoing_and_redoing_this_and_following_events_is_sent_under_the_original_identity() {
         let (on_server, _) = OnServer::with_yoga(4);
         let original = on_server.names(&on_server.url);
         let before = on_server.shows(on_server.work);
-        let split = on_server
-            .rename("2026-10-19", Scope::ThisAndFollowing, "Yoga later")
-            .journal_transaction
-            .unwrap();
+        on_server.rename("2026-10-19", Scope::ThisAndFollowing, "Yoga later");
         on_server.sync();
         let split_names = on_server.names(&on_server.url);
         let after = on_server.shows(on_server.work);
         assert_eq!(split_names.len(), 2);
 
-        let undo = on_server.undo(split);
+        support::ctrl_z(&on_server.core);
         on_server.sync();
         assert_eq!(on_server.names(&on_server.url), original);
         assert_eq!(on_server.shows(on_server.work), before);
         on_server.assert_read_back(on_server.work, &on_server.url);
 
-        on_server.undo(undo);
+        support::redo(&on_server.core);
         on_server.sync();
         assert_eq!(on_server.names(&on_server.url), split_names);
         assert_eq!(on_server.shows(on_server.work), after);
@@ -1145,16 +1140,14 @@ mod undo {
     }
 
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn undoing_a_cancelled_occurrence_is_sent() {
         let (on_server, _) = OnServer::with_yoga(3);
         let second = on_server.on("2026-10-12");
-        let cancelled = on_server
+        on_server
             .core
             .delete_occurrence(&second.combined_event_key, rid(&second))
-            .unwrap()
-            .journal_transaction
             .unwrap();
+        let cancelled = on_server.newest();
         on_server.sync();
         assert_eq!(on_server.another_client_shows(&on_server.url).len(), 2);
 
@@ -1175,15 +1168,13 @@ mod undo {
     /// Rows alone; keeping its href and what FreeCal doesn't show is
     /// ticket 129.
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn undoing_a_sent_delete_puts_the_event_back_under_its_uid() {
         let on_server = OnServer::writable_with(&[("from-elsewhere", standup("Standup"))]);
-        let deleted = on_server
+        on_server
             .core
             .delete_event(&on_server.event("Standup").combined_event_key)
-            .unwrap()
-            .journal_transaction
             .unwrap();
+        let deleted = on_server.newest();
         on_server.sync();
         assert_eq!(on_server.names(&on_server.url), Vec::<String>::new());
 
@@ -1200,7 +1191,6 @@ mod undo {
     /// The undo leaves the Calendar's sync token alone, so only sending it
     /// keeps the server's version from coming back.
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn an_undone_sync_is_sent_and_stays_undone() {
         let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
         on_server.radicale.put_event(
@@ -1209,10 +1199,11 @@ mod undo {
             "standup",
             standup("Standup on the server"),
         );
-        let synced = on_server.sync();
+        on_server.sync();
+        let synced = on_server.newest();
         assert_eq!(on_server.titles(), ["Standup on the server"]);
 
-        on_server.undo(synced[0]);
+        on_server.undo(synced);
         on_server.sync();
 
         assert_eq!(on_server.titles(), ["Standup"]);
@@ -1230,7 +1221,6 @@ mod undo {
     /// sending the undo writes them into it, so that no later sync drops
     /// them.
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn an_undone_sync_with_a_takeover_writes_the_events_back_into_the_resource_that_took_over() {
         let on_server = OnServer::writable_with_files(&[
             ("a-standup", standup("Standup A")),
@@ -1239,10 +1229,11 @@ mod undo {
         on_server
             .radicale
             .delete_event(&on_server.user, &on_server.url, "a-standup");
-        let synced = on_server.sync();
+        on_server.sync();
+        let synced = on_server.newest();
         assert_eq!(on_server.titles(), ["Standup B"]);
 
-        on_server.undo(synced[0]);
+        on_server.undo(synced);
         on_server.sync();
 
         assert_eq!(on_server.titles(), ["Standup A"]);

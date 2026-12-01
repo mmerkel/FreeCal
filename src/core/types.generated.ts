@@ -26,6 +26,15 @@ export type AddedAccount = { account: Account, available: Array<AvailableCalenda
 export type Appearance = "system" | "light" | "dark";
 
 /**
+ * An Undo that would leave out Events, asking first: the Snapshot it
+ * would take back, the UID it is limited to, the Events it would leave
+ * out with why, and how many it would take back ("Undo the others"). Its
+ * answer is a call of [`crate::Core::undo_snapshot`] with the same
+ * Snapshot and UID and an [`UndoAnswer`].
+ */
+export type AsksFirst = { takenBack: SnapshotId, origin: TransactionOrigin, uid: string | null, leftOut: Array<LeftOut>, others: number, };
+
+/**
  * A Calendar a server Account offers that the user hasn't added. FreeCal
  * stores nothing for it; it is fetched from the server each time.
  */
@@ -134,7 +143,7 @@ events: number, };
  * Most codes stand for a [`CoreError`]; the last ones are failures of the
  * shell's own commands.
  */
-export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "journalTransactionNotFound" } | { "code": "changedSinceJournalTransaction" } | { "code": "alreadyUndone" } | { "code": "undoneOnlyWhole" } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "changedSinceSnapshot" } | { "code": "movedFromOrToRemovedCalendar" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
+export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "journalTransactionNotFound" } | { "code": "changedSinceJournalTransaction" } | { "code": "alreadyUndone" } | { "code": "undoneOnlyWhole" } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "undoUidNotChanged" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
 
 /**
  * An Event with everything its details and editor show.
@@ -244,6 +253,13 @@ export type JournalEventModificationKind = "created" | "edited" | "deleted";
 export type JournalTransactionId = number & { readonly __brand: "JournalTransactionId" };
 
 /**
+ * The first Snapshot after the one taken back that changed the Occurrence
+ * `key`, and its origin, which names what the user did for one of their
+ * own.
+ */
+export type LaterChange = { key: CombinedEventKey, snapshot: SnapshotId, origin: TransactionOrigin, };
+
+/**
  * A later Journal Transaction an undo also undoes, part or whole.
  */
 export type LaterJournalTransaction = { id: JournalTransactionId,
@@ -255,6 +271,18 @@ madeAt: number,
  * The titles of the Events it undoes of it.
  */
 titles: Array<string>, };
+
+/**
+ * An Event an Undo leaves out, by the key of its Event in its Calendar
+ * that isn't an Exception, and why. For one side of a move, the key is
+ * the side the Undo takes back.
+ */
+export type LeftOut = { key: CombinedEventKey, reason: LeftOutReason, };
+
+/**
+ * Why an Undo leaves out an Event.
+ */
+export type LeftOutReason = { "kind": "conflict", later_changes: Array<LaterChange>, } | { "kind": "readOnly" } | { "kind": "moveSide", other_side: Unwritable, then: MoveSideTakenBack, };
 
 /**
  * A Journal Event Modification as a Journal Transaction in the Change
@@ -323,6 +351,11 @@ undonePerEvent: boolean,
  * Undo History passes over it.
  */
 undoChangedNothing: boolean, };
+
+/**
+ * What taking back the one side of a move that can be written does.
+ */
+export type MoveSideTakenBack = "restoredInOrigin" | "deletedFromTarget";
 
 /**
  * One dated appearance of an Event in the grid. A single Event has exactly
@@ -539,6 +572,16 @@ export type SyncStatuses = { overall: OverallStatus, accounts: Array<AccountSync
 export type TransactionOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
 
 /**
+ * (new term) The answer to an Undo that asks first (ADR 0020, "Asking
+ * first"): "Undo the others", which takes back what it can and leaves out
+ * the rest, or "… all over the later changes", which takes back, besides,
+ * the Events in a Conflict, the state before the Snapshot winning in every
+ * Occurrence changed on both sides. Neither writes into a Calendar marked
+ * read-only or removed.
+ */
+export type UndoAnswer = "theOthers" | "allOverTheLaterChanges";
+
+/**
  * What Ctrl+Z and Ctrl+Shift+Z undo next, from the Undo History: the
  * user's own changes, newest first, and the undos made since their last
  * change.
@@ -577,6 +620,13 @@ userChange: ListedJournalTransaction | null, };
 export type UndoOutcome = { "kind": "undone", skipped: Array<SkippedEvent>, } | { "kind": "dangerous", danger: DangerousUndo, skipped: Array<SkippedEvent>, };
 
 /**
+ * (new term) What a call for an Undo, Ctrl+Z or redo gives back: the Undo
+ * made, or, where it would leave out an Event, what it would leave out,
+ * with nothing written (ADR 0020, "Asking first").
+ */
+export type UndoReply = { "kind": "undone" } & Undone | { "kind": "asksFirst" } & AsksFirst;
+
+/**
  * What an undo picks (new term: Undo Target).
  */
 export type UndoTarget = { "kind": "journalTransaction", id: JournalTransactionId, } | { "kind": "event", journalTransaction: JournalTransactionId, combinedEventKey: CombinedEventKey, } | { "kind": "calendarSince", calendarId: CalendarId, since: number, };
@@ -597,6 +647,11 @@ export type UnsentChange = {
  * An instant, in RFC 3339 UTC.
  */
 since: string, sendFailure: SendFailure | null, };
+
+/**
+ * Why one side of a move can't be written.
+ */
+export type Unwritable = { "kind": "readOnly", calendar: CalendarId, } | { "kind": "removed" };
 
 /**
  * The kind of a user action.

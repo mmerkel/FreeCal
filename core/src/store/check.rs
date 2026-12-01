@@ -69,6 +69,16 @@ const INVARIANTS: &[Invariant] = &[
                   AND (undo.undoes >= undo.id \
                     OR NOT EXISTS (SELECT 1 FROM snapshot WHERE id = undo.undoes))",
     },
+    Invariant {
+        name: "limited_undo_takes_back_a_changed_uid",
+        rule: "An Undo limited to one UID takes back a Snapshot that changed that UID \
+               (ADR 0020, \"Limited to one Event\").",
+        query: "SELECT 'snapshot ' || undo.id FROM snapshot AS undo \
+                WHERE undo.undo_uid IS NOT NULL \
+                  AND NOT EXISTS (SELECT 1 FROM event_version \
+                    WHERE uid = undo.undo_uid \
+                      AND (\"begin\" = undo.undoes OR \"end\" = undo.undoes))",
+    },
 ];
 
 /// A violation the Store Check found: the invariant's name and rule, and
@@ -348,6 +358,28 @@ mod tests {
         assert_eq!(
             broken(&sql),
             [("undo_takes_back_an_older_snapshot", "snapshot 4".to_owned())]
+        );
+    }
+
+    /// Snapshot 1 created "dentist": an Undo of it limited to "dentist"
+    /// keeps the invariant, one limited to "lunch" doesn't.
+    #[test]
+    fn a_limited_undo_of_a_snapshot_that_didnt_change_its_uid_is_reported() {
+        let sql = keeping_every_invariant();
+        sql.execute_batch(
+            "INSERT INTO snapshot (made_at, origin, undoes, undo_uid) VALUES (2, 'undo', 1, 'dentist');
+             INSERT INTO snapshot (made_at, origin, undoes, undo_uid) VALUES (2, 'undo', 1, 'lunch');",
+        )
+        .unwrap();
+        insert(&sql, "breakfast", 3, None);
+        insert(&sql, "dinner", 4, None);
+
+        assert_eq!(
+            broken(&sql),
+            [(
+                "limited_undo_takes_back_a_changed_uid",
+                "snapshot 4".to_owned()
+            )]
         );
     }
 

@@ -7,7 +7,9 @@ use freecal_core::{
     UndoTarget,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
-use support::{Harness, OnServer, date, event, ics, put_events, write_files};
+use support::{
+    Harness, OnServer, date, event, ics, newest_snapshot, put_events, undo, undone, write_files,
+};
 
 impl OnServer {
     /// Like [`OnServer::with`], with the Calendar marked writable, so that
@@ -595,29 +597,28 @@ mod undo {
 
     /// ADR 0015: the next write is conditional on what the server has now.
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn restores_the_previous_event_version_and_leaves_the_object_as_the_server_has_it() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.put("standup", standup("Standup moved"));
-        let journal_transaction = synced.sync().unwrap();
+        synced.sync().unwrap();
+        let sync = newest_snapshot(&synced.harness);
         let served = synced
             .radicale
             .get_event(&synced.user, &synced.url, "standup");
 
-        let undone = synced.core.undo_approved(journal_transaction).unwrap();
+        undo(&synced.core, sync);
 
-        assert!(undone.journal_transaction.is_some());
         assert_eq!(synced.titles(), ["Standup"]);
         let held = synced.held("Standup").unwrap();
         assert_eq!((held.etag, held.data), (Some(served.0), served.1));
     }
 
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
-    fn of_a_journal_transaction_is_not_blocked_by_a_later_sync_that_changed_only_the_object() {
+    fn of_a_sync_is_not_asked_about_by_a_later_sync_that_changed_only_the_object() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.put("standup", standup("Standup moved"));
-        let journal_transaction = synced.sync().unwrap();
+        synced.sync().unwrap();
+        let sync = newest_snapshot(&synced.harness);
         // A property FreeCal doesn't read: a new ETag and data, the same Event.
         synced.put(
             "standup",
@@ -632,7 +633,7 @@ mod undo {
             synced.held_etag("Standup moved"),
             Some(synced.etag("standup"))
         );
-        synced.core.undo_approved(journal_transaction).unwrap();
+        undo(&synced.core, sync);
 
         assert_eq!(synced.titles(), ["Standup"]);
     }
@@ -640,27 +641,23 @@ mod undo {
     /// As a delete already sent would be: the Event counts as not yet on
     /// the server.
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn of_a_delete_brings_back_an_event_without_the_object_the_server_removed_since() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
-        let deleted = synced
+        synced
             .core
             .delete_event(&synced.event("Standup").combined_event_key)
             .unwrap();
+        let deleted = newest_snapshot(&synced.harness);
         synced.delete("standup");
         synced.sync();
 
-        synced
-            .core
-            .undo_approved(deleted.journal_transaction.unwrap())
-            .unwrap();
+        undo(&synced.core, deleted);
 
         let id = synced.event("Standup").combined_event_key;
         assert_eq!(synced.core.original_server_data(&id).unwrap(), None);
     }
 
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn brings_back_what_the_server_deleted_and_removes_what_it_added() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.delete("standup");
@@ -672,10 +669,11 @@ mod undo {
                 "DTEND:20261006T080000Z",
             )),
         );
-        let journal_transaction = synced.sync().unwrap();
+        synced.sync().unwrap();
+        let sync = newest_snapshot(&synced.harness);
         assert_eq!(synced.titles(), ["review"]);
 
-        synced.core.undo_approved(journal_transaction).unwrap();
+        undo(&synced.core, sync);
 
         assert_eq!(synced.titles(), ["Standup"]);
     }
@@ -721,7 +719,6 @@ mod undo {
     }
 
     #[test]
-    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn of_one_event_of_a_sync_leaves_the_others() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.delete("standup");
@@ -733,23 +730,19 @@ mod undo {
                 "DTEND:20261006T080000Z",
             )),
         );
-        let journal_transaction = synced.sync().unwrap();
-        let review = synced.event("review");
-        let target = UndoTarget::Event {
-            journal_transaction,
-            combined_event_key: review.combined_event_key,
-        };
-        let UndoOutcome::Dangerous { danger, .. } =
-            synced.core.undo(target.clone(), None).unwrap().value
-        else {
-            panic!("an undo of a server change is a Dangerous Undo");
-        };
-        assert_eq!(danger.server_changes, 1);
+        synced.sync().unwrap();
+        let sync = newest_snapshot(&synced.harness);
 
-        synced.core.undo(target, Some(&danger)).unwrap();
+        undone(
+            synced
+                .core
+                .undo_snapshot(sync, Some("review"), None)
+                .unwrap()
+                .value,
+        );
 
         assert_eq!(synced.titles(), Vec::<String>::new());
-        synced.core.undo_approved(journal_transaction).unwrap();
+        undo(&synced.core, sync);
         assert_eq!(synced.titles(), ["Standup"]);
     }
 }
@@ -1621,7 +1614,6 @@ mod server_objects {
         /// Undoing the Incoming Sync that brought its Recurring Event leaves
         /// it an Event of its own again.
         #[test]
-        #[ignore = "until ticket 181: undo becomes a Snapshot"]
         fn undoing_the_sync_that_brought_its_recurring_event_leaves_it_alone() {
             let synced = OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
             let id = synced.event("Moved").combined_event_key;
@@ -1633,9 +1625,9 @@ mod server_objects {
                     moved_in_new_york("Moved")
                 )),
             );
-            let journal_transaction = synced.sync().unwrap();
+            synced.sync().unwrap();
 
-            synced.core.undo_approved(journal_transaction).unwrap();
+            support::undo(&synced.core, support::newest_snapshot(&synced.harness));
 
             assert_eq!(shown(&synced), alone("Moved"));
             assert_eq!(synced.event("Moved").combined_event_key, id);

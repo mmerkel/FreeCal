@@ -15,8 +15,10 @@ use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
     Colour, CombinedEventKey, Core, CoreError, Event, EventDraft, Frequency, Keyring, KeyringError,
-    Occurrence, Repeat, RepeatEnd, ServerObject, ShownTimes, Signal, SignalSink, SyncStatus,
+    Occurrence, Repeat, RepeatEnd, ServerObject, ShownTimes, Signal, SignalSink, SnapshotId,
+    SyncStatus,
 };
+use freecal_core::{AsksFirst, UndoReply, Undone};
 use freecal_core::{Changed, JournalTransactionId, UndoOutcome, UndoTarget};
 use tempfile::TempDir;
 
@@ -783,4 +785,45 @@ pub fn assert_malfunction(message: &str, field: &str) {
             || matches!(words[..], [name, id] if table(name) && is_id(id)),
         "{message}"
     );
+}
+
+/// The newest Snapshot.
+pub fn newest_snapshot(harness: &Harness) -> SnapshotId {
+    SnapshotId(harness.read_local_store::<i64>("SELECT max(id) FROM snapshot")[0])
+}
+
+/// The Undo `reply` says was made.
+pub fn undone(reply: UndoReply) -> Undone {
+    match reply {
+        UndoReply::Undone(undone) => undone,
+        UndoReply::AsksFirst(asks) => panic!("asks first: {asks:?}"),
+    }
+}
+
+/// What the Undo `reply` says it would leave out, asking first.
+pub fn asks(reply: UndoReply) -> AsksFirst {
+    match reply {
+        UndoReply::AsksFirst(asks) => asks,
+        UndoReply::Undone(undone) => panic!("made at once: {undone:?}"),
+    }
+}
+
+/// The Undo Ctrl+Z made at once.
+pub fn ctrl_z(core: &Core) -> Undone {
+    undone(
+        core.ctrl_z()
+            .unwrap()
+            .expect("a Snapshot to take back")
+            .value,
+    )
+}
+
+/// The Undo redo made at once.
+pub fn redo(core: &Core) -> Undone {
+    undone(core.redo().unwrap().expect("an Undo to take back").value)
+}
+
+/// Takes back the Snapshot `snapshot`, which it does at once.
+pub fn undo(core: &Core, snapshot: SnapshotId) -> Undone {
+    undone(core.undo_snapshot(snapshot, None, None).unwrap().value)
 }
