@@ -251,8 +251,7 @@ impl StoredRow {
 /// ([`malfunction`]), naming the column. Every stored value but a row ID,
 /// which SQLite keeps an integer, is read through it.
 fn stored<T: FromSql>(row: &Row, index: usize, at: StoredRow) -> T {
-    row.get(index)
-        .unwrap_or_else(|_| malfunction(at, column_name(row, index)))
+    read_column(row, index).unwrap_or_else(|column| malfunction(at, &column))
 }
 
 /// The instant in Unix seconds in column `index` of the Stored Row `at`,

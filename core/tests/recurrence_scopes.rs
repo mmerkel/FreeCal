@@ -92,6 +92,41 @@ fn draft_of(core: &Core, occurrence: &Occurrence) -> EventDraft {
     }
 }
 
+/// An edit in any scope leaves control characters out of the managed text
+/// it brings, as one of the whole Event does (`events.rs`); the Store Check
+/// on drop finds any stored.
+#[test]
+fn an_edit_in_a_scope_stores_its_text_without_control_characters() {
+    for scope in [Scope::This, Scope::ThisAndFollowing, Scope::All] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+        let second = on(&core, "2026-10-12");
+
+        let edited = core
+            .edit_occurrence(
+                &id,
+                rid(&second),
+                scope,
+                false,
+                EventDraft {
+                    title: "Yoga\u{7}\u{1b}[31m".into(),
+                    location: "Caf\u{0}é".into(),
+                    description: "Mats:\r\n\tone\u{8}\ntwo".into(),
+                    ..draft_of(&core, &second)
+                },
+            )
+            .unwrap()
+            .value;
+
+        let event = core.event(&edited.combined_event_key).unwrap();
+        assert_eq!(event.title, "Yoga[31m", "{scope:?}");
+        assert_eq!(event.location.text, "Café", "{scope:?}");
+        assert_eq!(event.description.text, "Mats:\n\tone\ntwo", "{scope:?}");
+    }
+}
+
 #[test]
 fn editing_this_event_again_changes_its_exception_and_keeps_the_rest() {
     let harness = Harness::new();

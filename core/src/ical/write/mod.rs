@@ -369,9 +369,6 @@ fn vevent(
         "DESCRIPTION",
     ];
     let unknown = |name: &str| unknown_parameters(tree, name);
-    // The properties RFC 5545 allows once that are written, after which
-    // the tree's copy is a second one.
-    let mut once = HashSet::from(["UID", "DTSTAMP", "LAST-MODIFIED", "DTSTART", "DTEND"]);
     out.begin("VEVENT");
     out.escaped_text("UID", &unknown("UID"), uid);
     let now = [Time::Wall(now.naive_utc(), Some(Tz::UTC))];
@@ -389,7 +386,6 @@ fn vevent(
         };
         out.times("RECURRENCE-ID", &unknown("RECURRENCE-ID"), &[original]);
         managed.push("RECURRENCE-ID");
-        once.insert("RECURRENCE-ID");
     }
     let times = fields.times;
     let (start, end) = match times {
@@ -409,7 +405,6 @@ fn vevent(
     if let Some(rule) = &fields.rule {
         out.line("RRULE", &unknown("RRULE"), rule.text());
         managed.push("RRULE");
-        once.insert("RRULE");
         let cancelled: Vec<Time> = fields
             .exdates
             .starts()
@@ -428,9 +423,7 @@ fn vevent(
         ("LOCATION", &fields.location),
         ("DESCRIPTION", &fields.description),
     ] {
-        if out.escaped_text(name, &unknown(name), text) {
-            once.insert(name);
-        }
+        out.escaped_text(name, &unknown(name), text);
     }
     let entries = tree.entries().iter();
     let entries = entries.filter_map(|entry| Some((entry.name.strip_prefix(ICAL)?, &entry.value)));
@@ -458,9 +451,9 @@ fn vevent(
                 out.leave_out(LeftOut::SetByWriter);
                 continue;
             }
-            if let Some(rule) = rule.filter(|rule| rule.once)
-                && !once.insert(rule.name())
-            {
+            // A second copy of a property RFC 5545 allows once, after the
+            // managed one or the tree's first.
+            if rule.is_some_and(|rule| rule.once) && out.holds(name) {
                 out.leave_out(LeftOut::Repeated);
                 continue;
             }
@@ -522,15 +515,27 @@ struct Lines {
     text: String,
     zones: Vec<(String, Tz, NaiveDateTime)>,
     left_out: Vec<LeftOut>,
+    /// The names of the properties written in each component begun and not
+    /// yet ended, the innermost last.
+    written: Vec<Vec<String>>,
 }
 
 impl Lines {
     fn begin(&mut self, kind: &str) {
         self.line("BEGIN", &[], kind);
+        self.written.push(Vec::new());
     }
 
     fn end(&mut self, kind: &str) {
+        self.written.pop();
         self.line("END", &[], kind);
+    }
+
+    /// Whether the component being written holds the property `name`.
+    fn holds(&self, name: &str) -> bool {
+        self.written
+            .last()
+            .is_some_and(|names| names.iter().any(|held| held.eq_ignore_ascii_case(name)))
     }
 
     /// The content line `name`, with `parameters` and `value` as given, but
@@ -539,6 +544,9 @@ impl Lines {
         let (property, left_out) = as_written(name, parameters, value);
         for left_out in left_out {
             self.leave_out(left_out);
+        }
+        if let Some(names) = self.written.last_mut() {
+            names.push(property.name.clone());
         }
         let mut line = property.name;
         for parameter in &property.parameters {
@@ -589,18 +597,16 @@ impl Lines {
     }
 
     /// A TEXT property, escaped; none if `value` is empty
-    /// and there are no parameters to keep. Whether it wrote one.
-    fn escaped_text(&mut self, name: &str, parameters: &[Parameter], value: &str) -> bool {
+    /// and there are no parameters to keep.
+    fn escaped_text(&mut self, name: &str, parameters: &[Parameter], value: &str) {
         let held = text_value(value);
         if held.chars().count() != value.replace("\r\n", "\n").chars().count() {
             self.leave_out(LeftOut::ControlCharacter);
         }
         let value = escaped(&held);
-        let written = !value.is_empty() || !parameters.is_empty();
-        if written {
+        if !value.is_empty() || !parameters.is_empty() {
             self.line(name, parameters, &value);
         }
-        written
     }
 
     /// A property of the times `times`, all of the kind of the first, as
