@@ -36,8 +36,9 @@
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone, Utc};
 use chrono_tz::{OffsetComponents, OffsetName, Tz, TzOffset};
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::read::{
     PinningZones, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule, unquoted,
@@ -829,13 +830,41 @@ pub(crate) fn vtimezone_text(tzid: &str, zone: Tz, from: NaiveDateTime) -> Strin
     out.text
 }
 
-/// Writes the `VTIMEZONE` of `zone`, named `tzid`, from the time zone rules
+/// The `VTIMEZONE` texts built so far, by name, zone and first year: one
+/// takes milliseconds to build, and the Store Check writes every UID.
+type BuiltVtimezones = Mutex<HashMap<(String, Tz, i32), Arc<str>>>;
+
+/// Writes the `VTIMEZONE` of `zone`, named `tzid`, covering the year of
+/// `from` on, built once per process by [`built_vtimezone`].
+fn vtimezone(tzid: &str, zone: Tz, from: NaiveDateTime, out: &mut Lines) {
+    static BUILT: OnceLock<BuiltVtimezones> = OnceLock::new();
+    let key = (tzid.to_owned(), zone, from.year());
+    let built = BUILT.get_or_init(BuiltVtimezones::default);
+    // A panic elsewhere while it was held leaves only whole texts behind.
+    let cached = built
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .cloned();
+    let text = cached.unwrap_or_else(|| {
+        let text: Arc<str> = built_vtimezone(tzid, zone, from.year()).into();
+        built
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, Arc::clone(&text));
+        text
+    });
+    out.text.push_str(&text);
+}
+
+/// Builds the `VTIMEZONE` of `zone`, named `tzid`, from the time zone rules
 /// FreeCal is built with, so that clients that don't know IANA names read
-/// the times as FreeCal does: each offset change from the start of the year
-/// of `from` to the end of [`LAST_COVERED_YEAR`], those of one kind in one
+/// the times as FreeCal does: each offset change from the start of
+/// `first_year` to the end of [`LAST_COVERED_YEAR`], those of one kind in one
 /// observance, its first as its `DTSTART` and the others as `RDATE`s, after
 /// an observance for the offset the year starts with.
-fn vtimezone(tzid: &str, zone: Tz, from: NaiveDateTime, out: &mut Lines) {
+fn built_vtimezone(tzid: &str, zone: Tz, first_year: i32) -> String {
+    let mut out = Lines::default();
     let year_start = |year: i32| {
         NaiveDate::from_ymd_opt(year, 1, 1)
             .expect("the first of January exists")
@@ -843,7 +872,7 @@ fn vtimezone(tzid: &str, zone: Tz, from: NaiveDateTime, out: &mut Lines) {
             .expect("midnight exists")
     };
     // A day early, so that the start of the year in the zone is covered.
-    let start = year_start(from.year()).and_utc() - TimeDelta::days(1);
+    let start = year_start(first_year).and_utc() - TimeDelta::days(1);
     let until = year_start(LAST_COVERED_YEAR + 1).and_utc();
     let first = ZoneOffset::of(zone, start);
     let mut observances = vec![Observance {
@@ -920,6 +949,7 @@ fn vtimezone(tzid: &str, zone: Tz, from: NaiveDateTime, out: &mut Lines) {
         out.end(kind);
     }
     out.end("VTIMEZONE");
+    out.text
 }
 
 /// The offsets of one kind that a zone changes to, from the offset
