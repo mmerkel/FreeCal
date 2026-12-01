@@ -77,7 +77,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 235, a floating Event is read in the zone it was pinned to: from the review of 232's decision 4 (with the user, 2026-11-30; rewritten the same day from rewriting the UNTIL alone).
 - 236, an Event's rule is always built at its Event Times, and 237, Excluded Dates and the rule's steps take a Normal Form with its start: from the grilling on the first P2 `/simplify` (with the user, 2026-11-30), run after 182 and before 187 so the tickets that follow are written against the stricter types.
 - 238, the writer takes only what the Local Store holds, and reads it back exactly: from the discussion of 216's decisions (with the user, 2026-12-01), run after 216 and before 186, whose Store Check of the tree enforces its new Property Rules column.
-- 239, a second copy of a calendar-level property RFC 5545 allows once is left out (`CALSCALE`), and 240, the Store Check compares an Event Version's derived instants with its times: from the review of 216; both blocked by 216.
+- 239, a second `CALSCALE` is left out and the Store Check compares the derived instants: from the review of 216 (fused with the former 240, with the user, 2026-12-01); run after 238 and before 180 (decided with the user, 2026-12-01).
 
 ## Ticket plan
 

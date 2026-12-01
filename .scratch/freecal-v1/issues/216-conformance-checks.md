@@ -57,7 +57,7 @@ Spec: "Local Store"; "Untrusted content". ADRs 0017 ("What the reader can't repr
   - Declined: the Store Check doesn't read the UID for control characters. The ticket names managed text (title, Location, description); the reader strips them from every text, and FreeCal makes the UIDs it creates; con: a UID broken by hand is found only when a write leaves it out.
   - Declined: the read-back compares only when nothing was Left Out; decision 1 above, which 238 replaces.
   - Follow-up 239: a second `CALSCALE` is still written back (decision 4 above); RFC 5545 allows it once in a `VCALENDAR`. Added to `conformance.md` as item 6.
-  - Follow-up 240: the Store Check doesn't compare an Event Version's derived instants (`start_utc`, `end_utc`) with its times.
+  - Follow-up 240: the Store Check doesn't compare an Event Version's derived instants (`start_utc`, `end_utc`) with its times. (Fused into 239 with the user, 2026-12-01.)
   - The unreadable `DTEND` written as `Repeated` is 238's, as the comment of 2026-12-01 says.
   - New terms: **stray control** (new term), a control character other than a tab or a line end (`ical::stray_control`, `EventDraft::without_stray_controls`); **managed text** (new term), an Event's title, Location and description together (`MANAGED_TEXT_WITHOUT_CONTROLS`, `store/check.rs`); **read-back** (new term), the writer reading its own text back in tests and debug builds (`read_back`); **Parts** (new term), the named pieces of one Event the read-back compares (`parts`); **once-only rule** (new term), the `once` column of the Property Rules (`ONCE_RULE`).
   - Conformance Breaches: the review adds item 6 (a second `CALSCALE`, not new, found by the review) and ends none; 216's line stands.
