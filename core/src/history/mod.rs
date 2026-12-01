@@ -8,9 +8,13 @@
 //! it, and its [`JournalTransaction`](crate::journal::JournalTransaction)
 //! makes every write through a [`SnapshotWriter`].
 
+mod undo;
 mod versions;
 
-use serde::Serialize;
+pub use undo::Undone;
+pub(crate) use undo::{ctrl_z, redo, undo_snapshot};
+
+use serde::{Deserialize, Serialize};
 
 use crate::event::rule;
 use crate::journal::JournalEventId;
@@ -58,16 +62,29 @@ pub enum UserAction {
     Created,
     Edited,
     /// A drag or a resize in the grid.
-    Moved,
+    Rescheduled,
+    /// An edit that moves the Event to another Calendar (ADR 0020, "A move
+    /// with one side that can't be written").
+    MovedBetweenCalendars,
     Deleted,
 }
 
 impl UserAction {
+    /// Every kind, for reading one back.
+    const ALL: [UserAction; 5] = [
+        UserAction::Created,
+        UserAction::Edited,
+        UserAction::Rescheduled,
+        UserAction::MovedBetweenCalendars,
+        UserAction::Deleted,
+    ];
+
     fn stored_as(self) -> &'static str {
         match self {
             UserAction::Created => "created",
             UserAction::Edited => "edited",
-            UserAction::Moved => "moved",
+            UserAction::Rescheduled => "rescheduled",
+            UserAction::MovedBetweenCalendars => "moved_between_calendars",
             UserAction::Deleted => "deleted",
         }
     }
@@ -96,6 +113,35 @@ impl TransactionOrigin {
         }
     }
 
+    /// The origin a Snapshot stores as `origin` with the kind of a user
+    /// action `action` ([`TransactionOrigin::stored_as`]); none for one
+    /// FreeCal doesn't store. A First Sync's reads as an Incoming Sync.
+    pub(crate) fn read_stored(origin: &str, action: Option<&str>) -> Option<Self> {
+        let read = match (origin, action) {
+            ("user", Some(action)) => TransactionOrigin::UserAction {
+                action: UserAction::ALL
+                    .into_iter()
+                    .find(|kind| kind.stored_as() == action)?,
+            },
+            ("import", None) => TransactionOrigin::Import,
+            ("undo", None) => TransactionOrigin::Undo,
+            ("incoming_sync", None) => TransactionOrigin::IncomingSync,
+            _ => return None,
+        };
+        Some(read)
+    }
+
+    /// Whether it is one of the user's own changes, which Ctrl+Z takes
+    /// back (ADR 0020, "Ctrl+Z"): a user action or an import.
+    pub(crate) fn is_users_own(self) -> bool {
+        match self {
+            TransactionOrigin::UserAction { .. } | TransactionOrigin::Import => true,
+            TransactionOrigin::Undo
+            | TransactionOrigin::FirstSync
+            | TransactionOrigin::IncomingSync => false,
+        }
+    }
+
     /// Whether it is an Incoming Sync, whose changes come from the server
     /// and so aren't Unsent Changes.
     pub(crate) fn is_incoming_sync(self) -> bool {
@@ -107,8 +153,14 @@ impl TransactionOrigin {
 }
 
 /// A Snapshot (ADR 0018, "Snapshots"), by its place in the line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct SnapshotId(i64);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(type = "number & { readonly __brand: \"SnapshotId\" }")
+)]
+#[serde(transparent)]
+pub struct SnapshotId(pub i64);
 
 /// The Snapshot Writer: the handle through which one Database Transaction
 /// makes one Snapshot. Event Versions begin and end through it, and the
@@ -122,6 +174,8 @@ pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: TransactionOrigin,
     made_at: i64,
+    /// For an Undo, the Snapshot it takes back.
+    undoes: Option<SnapshotId>,
     snapshot: Option<SnapshotId>,
 }
 
@@ -137,8 +191,21 @@ impl<'a> SnapshotWriter<'a> {
             database_transaction,
             origin,
             made_at,
+            undoes: None,
             snapshot: None,
         }
+    }
+
+    /// Makes the Snapshot an Undo of `snapshot`, before its first change;
+    /// the Local Store refuses it for any origin but an Undo.
+    pub(crate) fn undoes(&mut self, snapshot: SnapshotId) {
+        debug_assert!(self.snapshot.is_none(), "an Undo names its target first");
+        self.undoes = Some(snapshot);
+    }
+
+    /// The Snapshot it made, none while it changed nothing.
+    pub(crate) fn made(&self) -> Option<SnapshotId> {
+        self.snapshot
     }
 
     /// The Database Transaction it writes in, for reads that see its writes
@@ -223,7 +290,8 @@ impl<'a> SnapshotWriter<'a> {
         if let Some(snapshot) = self.snapshot {
             return Ok(snapshot);
         }
-        let snapshot = versions::insert_snapshot(self.sql(), self.origin, self.made_at)?;
+        let snapshot =
+            versions::insert_snapshot(self.sql(), self.origin, self.made_at, self.undoes)?;
         Ok(*self.snapshot.insert(snapshot))
     }
 

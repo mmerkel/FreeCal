@@ -96,12 +96,16 @@ pub(crate) enum Edit {
 }
 
 impl Edit {
-    /// The Transaction Origin of the user action that makes it.
-    pub(crate) fn user_action(&self) -> TransactionOrigin {
+    /// The Transaction Origin of the user action that makes it, of an
+    /// Event in the Calendar `from`: a move when the draft names another.
+    pub(crate) fn user_action(&self, from: CalendarId) -> TransactionOrigin {
         TransactionOrigin::UserAction {
             action: match self {
+                Edit::Draft(draft) if draft.calendar_id != from => {
+                    UserAction::MovedBetweenCalendars
+                }
                 Edit::Draft(_) => UserAction::Edited,
-                Edit::Reschedule(_) => UserAction::Moved,
+                Edit::Reschedule(_) => UserAction::Rescheduled,
             },
         }
     }

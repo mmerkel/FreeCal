@@ -14,7 +14,7 @@ Spec: US-81, US-146, US-150; "Calendar History". ADRs 0018, 0020 ("An Undo", "Ct
 
 **Blocked by:** 177, 179
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -22,12 +22,31 @@ Spec: US-81, US-146, US-150; "Calendar History". ADRs 0018, 0020 ("An Undo", "Ct
 
 **Switched-off tests** (on again in 181), each `#[ignore = "until ticket 181: undo becomes a Snapshot"]`: in `core/tests/caldav_sync.rs` the undo of a sync (`restores_*`, `of_a_journal_transaction_*`, `of_a_delete_*`, `brings_back_*`, `of_one_event_of_a_sync_*`, `undoing_the_sync_that_brought_*`); in `caldav_send.rs` `undoing_*` and `an_undone_sync_*`; in `caldav_first_sync.rs` the two `comes_back_with_the_undo…`; in `guests.rs` `undoing_a_sync_skips_an_event_with_guests`.
 
-- [ ] An Undo is a Snapshot naming the one it takes back by a deferred foreign key, made by `compare_event` in one Database Transaction for every Calendar the Snapshot spans
-- [ ] Any Snapshot can be taken back, Incoming Sync Snapshots included; the Undo of one brings back the user's version, not a zero-length one
-- [ ] An Undo combines with a later change to another Field Group; a Conflict or a read-only or removed Calendar refuses it whole, for now; one changing nothing, or of a Snapshot already taken back, is refused
-- [ ] The core names the next Ctrl+Z's Snapshot and the next redo's Undo by the rules above; redo ends with the user's next change
-- [ ] Tests through the core interface: undo and redo of each kind of change, of a move and of an import into several Calendars, across a restart; Ctrl+Z passing over an Incoming Sync Snapshot and over Undos
-- [ ] Rewritten on the new functions: the undo tests of `recurrence_scopes.rs`, `recurring_events.rs`, `import_run.rs` ("no Journal Transaction" becomes "no Snapshot") and the whole-Snapshot scenarios of `undo_per_event.rs` worth keeping
-- [ ] The seven `undo_per_event.rs` tests 179 switched off are rewritten or deleted
-- [ ] `Moved` is `Rescheduled`; `MovedBetweenCalendars` exists and a move records it
-- [ ] The tests above switched off with their note; the Store Check passes after each step
+- [x] An Undo is a Snapshot naming the one it takes back by a deferred foreign key, made by `compare_event` in one Database Transaction for every Calendar the Snapshot spans
+- [x] Any Snapshot can be taken back, Incoming Sync Snapshots included; the Undo of one brings back the user's version, not a zero-length one
+- [x] An Undo combines with a later change to another Field Group; a Conflict or a read-only or removed Calendar refuses it whole, for now; one changing nothing, or of a Snapshot already taken back, is refused
+- [x] The core names the next Ctrl+Z's Snapshot and the next redo's Undo by the rules above; redo ends with the user's next change
+- [x] Tests through the core interface: undo and redo of each kind of change, of a move and of an import into several Calendars, across a restart; Ctrl+Z passing over an Incoming Sync Snapshot and over Undos
+- [x] Rewritten on the new functions: the undo tests of `recurrence_scopes.rs`, `recurring_events.rs`, `import_run.rs` ("no Journal Transaction" becomes "no Snapshot") and the whole-Snapshot scenarios of `undo_per_event.rs` worth keeping
+- [x] The seven `undo_per_event.rs` tests 179 switched off are rewritten or deleted
+- [x] `Moved` is `Rescheduled`; `MovedBetweenCalendars` exists and a move records it
+- [x] The tests above switched off with their note; the Store Check passes after each step
+
+## Comments
+
+- 2026-12-01 (implementation): Started from commit 3a0d4fb.
+  - **Decision, for review:** the fourteen tests the ticket names for 181 are switched off as it says, though the Change Journal's undo they test still works and they passed. Strongest con: the undo of a sync and its sending go untested until 181 rewrites them, for no failure.
+  - **Decision, for review:** an import goes into one Calendar (`import::run` writes to the preview's Calendar); an import into several comes with ticket 71, as 179 noted. The box is ticked with an import of several Events (`each_kind_of_change::an_import_of_several_events`) and a move as the Snapshot spanning two Calendars. Strongest con: the box's import into several Calendars is untested until 71.
+  - **Decision, for review:** `Base` and `Theirs` are the whole state of each Calendar and UID the Snapshot changed, just after and just before it (`Store::uid_around_snapshot`), not only the Event Versions it began and ended, as the layout plan said: a Snapshot that adds an Exception leaves its Recurring Event alone, and without it `Theirs` read as no Event and the Exception's Occurrence key (which takes the form of its Recurring Event's start, ADR 0012) came out different. ADR 0018's "only the Event Versions ending with it that began before it" holds for the versions the Snapshot touched; the untouched ones are the same on both sides. Strongest con: two more queries per Calendar and UID than the ADR's wording suggests.
+  - **Decision, for review:** an Event is compared per Calendar and UID, as the Local Store keys it, so a move is taken back in both Calendars, each as its own Event. Strongest con: an Event the Snapshot created and that was moved since to a Calendar the Snapshot doesn't span stays after the Undo (its old Calendar shows it gone already, so that part changes nothing).
+  - **Decision, for review:** `snapshot.undoes` has `CHECK (undoes IS NULL OR origin = 'undo')`, not `(origin = 'undo') = (undoes IS NOT NULL)`, as the Change Journal's undo writes Undos naming no Snapshot until 182; noted on 182 in the layout plan. Ctrl+Z and redo take such an Undo as taking back nothing. Strongest con: until 182 the Local Store accepts an Undo that names nothing.
+  - **Decision, for review:** a removed Calendar is found only for a Snapshot recording `MovedBetweenCalendars` whose Event Versions now span fewer than two Calendars (`CoreError::MovedFromOrToRemovedCalendar`), as removing a Calendar deletes its Event Versions (ADR 0018). Strongest con: any other Snapshot that spanned a removed Calendar is taken back in the Calendars left, without a word about the one removed, as the removal decided.
+  - **Decision, for review:** `Core::ctrl_z` and `Core::redo` choose their target and take it back in one Database Transaction, returning `None` when there is none; there is no reader of the targets alone. Strongest con: the window can't tell whether redo is available without doing it; 183 may add a reader.
+  - **Decision, for review:** `Changed` gains no Snapshot ID, so creating or editing an Event doesn't say which Snapshot it made; `Undone` names the Undo's and the target's. Tests read the newest Snapshot's ID from the Local Store. Strongest con: until 207's Calendar History window lists them, only Ctrl+Z reaches a Snapshot through the interface.
+  - **Decision, for review:** a side with two Event Versions for one Occurrence (`UidVersions::new` gives none) refuses the Undo as `ChangedSinceSnapshot`. The unique indexes keep it from the current versions, and the states before and after are read by the same rule. Strongest con: a Local Store Malfunction would be reported as a change since.
+  - **Decision, for review:** the five new ErrorCodes have English strings (`src/i18n/en.ts`) though the window calls the new functions only from 183, as `errorMessages` must name every ErrorCode. Strongest con: user-visible wording decided before the window that shows it.
+  - Built: `snapshot.undoes`, a deferred foreign key to `snapshot`; `history/undo.rs` with `undo_snapshot`, `ctrl_z`, `redo` and the choice of their targets (`ctrl_z_target`, `redo_target`, `taken_back`, newest first); `Core::undo_snapshot`, `Core::ctrl_z`, `Core::redo` (`lib.rs`) writing the Undo through the `JournalTransaction` so that it is sent; the readers `Store::snapshots`, `snapshot_uids`, `uid_around_snapshot` (`store/sql/mod.rs`); `UserAction::Rescheduled` (was `Moved`) and `MovedBetweenCalendars`, recorded by an edit to another Calendar (`Edit::user_action`, `event/scope.rs`); the Store Check's `undo_takes_back_an_older_snapshot`; refusals `SnapshotNotFound`, `SnapshotTakenBack`, `UndoChangesNothing`, `ChangedSinceSnapshot`, `MovedFromOrToRemovedCalendar`. Tests: `core/tests/undo.rs` (20) and `history::undo::tests` (6).
+  - Switched-off tests: the seven from 179 in `undo_per_event.rs` are deleted with their helper `cascades`; their cases are in `core/tests/undo.rs` (a move, a combination with a later change, a Conflict refusing the Undo, an Undo changing nothing). Fourteen switched off until 181 (above); the ticket's "two `comes_back_with_the_undo…`" are `comes_back_with_the_undo_of_a_delete` and `goes_with_a_move_to_another_calendar_and_comes_back_with_its_undo`.
+  - New terms: `Undone` (new term), what an Undo took back: the Undo's Snapshot, the target and its origin.
+  - Conformance Breaches: none.
+  - Seen while checking: two of four pre-commit runs failed three `caldav_sync.rs` tests with a connection reset from Radicale while the test harness itself arranged server data (`core/tests/support/radicale.rs:312`); the file passed alone five times, and the hook then passed. Not tested on 3a0d4fb.

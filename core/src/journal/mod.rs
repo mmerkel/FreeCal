@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::event::{RecurrenceId, RepeatRule, Source, rule};
-use crate::history::{self, SnapshotWriter, TransactionOrigin, UserAction};
+use crate::history::{self, SnapshotId, SnapshotWriter, TransactionOrigin, UserAction};
 
 use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, Uid, UidEvent};
 use crate::sync::SendFailure;
@@ -103,7 +103,8 @@ impl TransactionOrigin {
             _ => TransactionOrigin::UserAction {
                 action: match action {
                     Some("created") => UserAction::Created,
-                    Some("moved") => UserAction::Moved,
+                    Some("rescheduled") => UserAction::Rescheduled,
+                    Some("moved_between_calendars") => UserAction::MovedBetweenCalendars,
                     Some("deleted") => UserAction::Deleted,
                     _ => UserAction::Edited,
                 },
@@ -286,6 +287,17 @@ impl JournalTransaction<'_> {
     /// Its Transaction Origin.
     pub fn origin(&self) -> TransactionOrigin {
         self.origin
+    }
+
+    /// Makes its Snapshot an Undo of `snapshot` (ADR 0020), before its
+    /// first write.
+    pub(crate) fn undoes(&mut self, snapshot: SnapshotId) {
+        self.snapshot_writer.undoes(snapshot);
+    }
+
+    /// The Snapshot it made, none while it changed nothing.
+    pub(crate) fn snapshot(&self) -> Option<SnapshotId> {
+        self.snapshot_writer.made()
     }
 
     /// Records, with the Journal Transaction's changes, that an Incoming Sync

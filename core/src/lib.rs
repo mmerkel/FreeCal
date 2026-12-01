@@ -50,7 +50,7 @@ pub use event::{
     Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, Repeat, RepeatEnd,
     Scope, ServerObject, ShownTimes, UnsentChange,
 };
-pub use history::{TransactionOrigin, UserAction};
+pub use history::{SnapshotId, TransactionOrigin, Undone, UserAction};
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,
     MAX_IMPORT_ENTRIES, MAX_IMPORT_SIZE, PinnedZone,
@@ -887,7 +887,7 @@ impl Core {
 
     fn edit_whole(&self, key: &CombinedEventKey, edit: Edit) -> Result<Changed<Event>> {
         let zone = self.clock.time_zone();
-        let edited = self.record(edit.user_action(), |journal_transaction| {
+        let edited = self.record(edit.user_action(key.calendar_id), |journal_transaction| {
             event::edit_event(journal_transaction, zone, key, edit)
         })?;
         self.changed_event(Changed {
@@ -963,7 +963,7 @@ impl Core {
         edit: Edit,
     ) -> Result<Changed<Occurrence>> {
         let zone = self.clock.time_zone();
-        let edited = self.record(edit.user_action(), |journal_transaction| {
+        let edited = self.record(edit.user_action(key.calendar_id), |journal_transaction| {
             event::edit_occurrence(
                 journal_transaction,
                 zone,
@@ -1077,6 +1077,42 @@ impl Core {
             self.clock.now().timestamp(),
         )?;
         Ok(self.signal(undone, TransactionOrigin::Undo))
+    }
+
+    /// Takes back the Snapshot `snapshot` with an Undo, a Snapshot of its
+    /// own (ADR 0020, "An Undo"): each Event it changed goes back to the
+    /// version before, combined by Field Group with a later change. Any
+    /// Snapshot in effect can be taken back, an Incoming Sync Snapshot
+    /// too. Refused, writing nothing, where it would change nothing, where
+    /// it is taken back already, and, until ticket 181 asks first, where an
+    /// Event can't be taken back: a Conflict, a Calendar marked read-only
+    /// or removed. The window calls it from ticket 183.
+    pub fn undo_snapshot(&self, snapshot: SnapshotId) -> Result<Changed<Undone>> {
+        self.record(TransactionOrigin::Undo, |journal_transaction| {
+            history::undo_snapshot(journal_transaction, snapshot)
+        })
+    }
+
+    /// Ctrl+Z (ADR 0020, "Ctrl+Z"): takes back the newest of the user's
+    /// own Snapshots in effect, across all Calendars, as
+    /// [`Core::undo_snapshot`] does; none when there is none.
+    pub fn ctrl_z(&self) -> Result<Option<Changed<Undone>>> {
+        let undone = self.record(TransactionOrigin::Undo, history::ctrl_z)?;
+        Ok(undone.value.map(|value| Changed {
+            journal_transaction: undone.journal_transaction,
+            value,
+        }))
+    }
+
+    /// Redo (ADR 0020, "Redo"): takes back the newest Undo in effect that
+    /// isn't a redo, as [`Core::undo_snapshot`] does; none when there is
+    /// none, as after a change of the user's own since.
+    pub fn redo(&self) -> Result<Option<Changed<Undone>>> {
+        let redone = self.record(TransactionOrigin::Undo, history::redo)?;
+        Ok(redone.value.map(|value| Changed {
+            journal_transaction: redone.journal_transaction,
+            value,
+        }))
     }
 
     /// The Change Journal list: every Journal Transaction, newest first.

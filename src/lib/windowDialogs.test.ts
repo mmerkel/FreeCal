@@ -732,7 +732,7 @@ describe('the Undo History', () => {
     const { core, dialogs } = await started();
     const moved: ListedJournalTransaction = {
       ...deletion(4),
-      origin: { kind: 'userAction', action: 'moved' },
+      origin: { kind: 'userAction', action: 'rescheduled' },
       titles: ['Dentist'],
     };
     core.answer('undoHistory', { undo: step(6, moved), redo: step(7) });

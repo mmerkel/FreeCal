@@ -369,7 +369,11 @@ export class WindowDialogs {
     try {
       const { journalTransaction } = await write();
       this.#rescheduleFailure = undefined;
-      this.#recorded(journalTransaction, t('undo.done.moved'), actionText('moved', title));
+      this.#recorded(
+        journalTransaction,
+        t('undo.done.rescheduled'),
+        actionText('rescheduled', title),
+      );
     } catch (error) {
       this.#rescheduleFailure = t('event.rescheduleFailed', { error: errorText(error) });
       throw error;

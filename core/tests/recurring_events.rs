@@ -1,6 +1,6 @@
 mod support;
 
-use support::{UndoApproved, assert_malfunction, panic_message};
+use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents, Frequency,
@@ -431,8 +431,7 @@ fn deleting_one_occurrence_cancels_it_and_leaves_the_rest_and_can_be_undone() {
     let second = occurrences(&core, "2026-10-12", "2026-10-13").remove(0);
     harness.signals.clear();
 
-    let deleted = core
-        .delete_occurrence(&id, second.recurrence_id.as_deref().unwrap())
+    core.delete_occurrence(&id, second.recurrence_id.as_deref().unwrap())
         .unwrap();
 
     assert_eq!(
@@ -447,8 +446,7 @@ fn deleting_one_occurrence_cancels_it_and_leaves_the_rest_and_can_be_undone() {
         }]
     );
 
-    core.undo_approved(deleted.journal_transaction.unwrap())
-        .unwrap();
+    core.ctrl_z().unwrap().unwrap();
     assert_eq!(starts(&core, "2026-10-01", "2026-11-01").len(), 3);
 }
 
@@ -692,7 +690,7 @@ fn an_import_update_replaces_the_changed_occurrences_and_the_undo_restores_them(
     let preview = core.preview_import(&file, home.id).unwrap();
     assert_eq!((preview.new_events, preview.existing_events), (0, 1));
 
-    let outcome = core.run_import(&preview, ExistingEvents::Update).unwrap();
+    core.run_import(&preview, ExistingEvents::Update).unwrap();
 
     let moved = occurrences(&core, "2026-10-26", "2026-10-27");
     assert_eq!(
@@ -707,8 +705,7 @@ fn an_import_update_replaces_the_changed_occurrences_and_the_undo_restores_them(
     );
     assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 4);
 
-    core.undo_approved(outcome.journal_transaction.unwrap())
-        .unwrap();
+    core.ctrl_z().unwrap().unwrap();
     assert_eq!(
         occurrences(&core, "2026-10-26", "2026-10-27")[0].title,
         "Team (moved)"

@@ -18,7 +18,9 @@ mod sql;
 pub use check::{StoreCheckViolation, check_local_store};
 #[cfg(test)]
 pub use sql::UnsentChangeRow;
-pub(crate) use sql::{CalendarToSync, ServerCalendarState, StoredJournalTransaction};
+pub(crate) use sql::{
+    CalendarToSync, ServerCalendarState, StoredJournalTransaction, StoredSnapshot,
+};
 
 use std::cell::Cell;
 use std::ops::Deref;

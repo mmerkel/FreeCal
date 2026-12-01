@@ -28,8 +28,8 @@ use crate::{
 };
 use crate::{
     DangerousUndo, JournalEventModificationKind, LaterJournalTransaction,
-    ListedJournalEventModification, ListedJournalTransaction, SkipReason, SkippedEvent,
-    TransactionOrigin, UndoHistory, UndoHistoryStep, UndoOutcome, UndoTarget, UserAction,
+    ListedJournalEventModification, ListedJournalTransaction, SkipReason, SkippedEvent, SnapshotId,
+    TransactionOrigin, UndoHistory, UndoHistoryStep, UndoOutcome, UndoTarget, Undone, UserAction,
 };
 
 const TYPES: &str = "../src/core/types.generated.ts";
@@ -90,6 +90,7 @@ fn types() -> (String, Vec<String>) {
     types.visit::<Changed<Event>>();
     types.visit::<UndoTarget>();
     types.visit::<Changed<UndoOutcome>>();
+    types.visit::<Changed<Undone>>();
     types.visit::<ListedJournalTransaction>();
     types.visit::<ListedJournalEventModification>();
     types.visit::<UndoHistory>();
@@ -229,7 +230,7 @@ fn samples_file() -> (String, Vec<String>) {
     let moved = ListedJournalTransaction {
         id: JournalTransactionId(4),
         origin: TransactionOrigin::UserAction {
-            action: UserAction::Moved,
+            action: UserAction::Rescheduled,
         },
         made_at: 1_791_100_700,
         undoes: None,
@@ -456,6 +457,12 @@ fn samples_file() -> (String, Vec<String>) {
             ],
             "Event",
         ),
+        samples(&[SnapshotId(7)]),
+        samples(&[Undone {
+            undo: SnapshotId(8),
+            taken_back: SnapshotId(7),
+            origin: TransactionOrigin::Import,
+        }]),
         samples(&[
             UndoTarget::JournalTransaction {
                 id: JournalTransactionId(4),
@@ -471,7 +478,7 @@ fn samples_file() -> (String, Vec<String>) {
         ]),
         samples(&[
             TransactionOrigin::UserAction {
-                action: UserAction::Moved,
+                action: UserAction::Rescheduled,
             },
             TransactionOrigin::Import,
             TransactionOrigin::Undo,
@@ -481,7 +488,8 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[
             UserAction::Created,
             UserAction::Edited,
-            UserAction::Moved,
+            UserAction::Rescheduled,
+            UserAction::MovedBetweenCalendars,
             UserAction::Deleted,
         ]),
         samples(&[

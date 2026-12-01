@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::history::SnapshotId;
 use crate::{AccountId, CalendarId, JournalTransactionId, KeyringError};
 
 #[derive(Debug, thiserror::Error)]
@@ -63,6 +64,16 @@ pub enum CoreError {
     AlreadyUndone(JournalTransactionId),
     #[error("Journal Transaction {0:?} is a user action's, undone only whole")]
     UndoneOnlyWhole(JournalTransactionId),
+    #[error("there is no Snapshot {0:?}")]
+    SnapshotNotFound(SnapshotId),
+    #[error("Snapshot {0:?} is taken back already")]
+    SnapshotTakenBack(SnapshotId),
+    #[error("an Undo of Snapshot {0:?} would change nothing")]
+    UndoChangesNothing(SnapshotId),
+    #[error("an Event Snapshot {0:?} changed was changed since in the same Field Group")]
+    ChangedSinceSnapshot(SnapshotId),
+    #[error("a Calendar the move of Snapshot {0:?} spans was removed")]
+    MovedFromOrToRemovedCalendar(SnapshotId),
     #[error("Account {0:?} gets its Calendars from its server")]
     NotLocalAccount(AccountId),
     #[error("Calendar {0:?} comes from a server and is removed, not deleted")]
@@ -152,6 +163,11 @@ impl CoreError {
             }
             CoreError::AlreadyUndone(_) => ErrorCode::AlreadyUndone,
             CoreError::UndoneOnlyWhole(_) => ErrorCode::UndoneOnlyWhole,
+            CoreError::SnapshotNotFound(_) => ErrorCode::SnapshotNotFound,
+            CoreError::SnapshotTakenBack(_) => ErrorCode::SnapshotTakenBack,
+            CoreError::UndoChangesNothing(_) => ErrorCode::UndoChangesNothing,
+            CoreError::ChangedSinceSnapshot(_) => ErrorCode::ChangedSinceSnapshot,
+            CoreError::MovedFromOrToRemovedCalendar(_) => ErrorCode::MovedFromOrToRemovedCalendar,
             CoreError::NotLocalAccount(_) => ErrorCode::NotLocalAccount,
             CoreError::NotLocalCalendar(_) => ErrorCode::NotLocalCalendar,
             CoreError::NotServerCalendar(_) => ErrorCode::NotServerCalendar,
@@ -233,6 +249,20 @@ pub enum ErrorCode {
     /// One Event of a change was picked for undo, but the change is a user
     /// action's, whose Events are undone only together.
     UndoneOnlyWhole,
+    /// A change to undo is no longer in the Calendar History, as when its
+    /// Calendar was removed.
+    SnapshotNotFound,
+    /// A change to undo is taken back already.
+    SnapshotTakenBack,
+    /// An Undo would change nothing (ADR 0020, "The Undo").
+    UndoChangesNothing,
+    /// An Event a change to undo changed was changed since in a way the
+    /// Undo can't combine with (ADR 0020, "Where both changed"), until
+    /// ticket 181 asks first.
+    ChangedSinceSnapshot,
+    /// A change to undo moved an Event between Calendars, one of which was
+    /// removed since, until ticket 181 asks first.
+    MovedFromOrToRemovedCalendar,
     /// Calendars can be created only in the Local Account; a server
     /// Account's come from its server.
     NotLocalAccount,

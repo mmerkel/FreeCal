@@ -203,8 +203,14 @@ const MIGRATIONS: &[&str] = &[
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         made_at INTEGER NOT NULL,
         origin TEXT NOT NULL CHECK (origin IN ('user', 'import', 'undo', 'incoming_sync')),
-        user_action TEXT CHECK (user_action IN ('created', 'edited', 'moved', 'deleted')),
-        CHECK ((origin = 'user') = (user_action IS NOT NULL))
+        user_action TEXT CHECK (user_action IN
+            ('created', 'edited', 'rescheduled', 'moved_between_calendars', 'deleted')),
+        -- ADR 0020, \"An Undo\": an Undo names the Snapshot it takes back,
+        -- an older one (the Store Check's `undo_takes_back_an_older_snapshot`).
+        -- The Change Journal's undo names none until ticket 182 removes it.
+        undoes INTEGER REFERENCES snapshot (id) DEFERRABLE INITIALLY DEFERRED,
+        CHECK ((origin = 'user') = (user_action IS NOT NULL)),
+        CHECK (undoes IS NULL OR origin = 'undo')
     ) STRICT;
     CREATE TABLE event_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

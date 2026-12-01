@@ -1117,6 +1117,7 @@ mod undo {
     use super::*;
 
     #[test]
+    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn undoing_and_redoing_this_and_following_events_is_sent_under_the_original_identity() {
         let (on_server, _) = OnServer::with_yoga(4);
         let original = on_server.names(&on_server.url);
@@ -1144,6 +1145,7 @@ mod undo {
     }
 
     #[test]
+    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn undoing_a_cancelled_occurrence_is_sent() {
         let (on_server, _) = OnServer::with_yoga(3);
         let second = on_server.on("2026-10-12");
@@ -1173,6 +1175,7 @@ mod undo {
     /// Rows alone; keeping its href and what FreeCal doesn't show is
     /// ticket 129.
     #[test]
+    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn undoing_a_sent_delete_puts_the_event_back_under_its_uid() {
         let on_server = OnServer::writable_with(&[("from-elsewhere", standup("Standup"))]);
         let deleted = on_server
@@ -1197,6 +1200,7 @@ mod undo {
     /// The undo leaves the Calendar's sync token alone, so only sending it
     /// keeps the server's version from coming back.
     #[test]
+    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn an_undone_sync_is_sent_and_stays_undone() {
         let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
         on_server.radicale.put_event(
@@ -1226,6 +1230,7 @@ mod undo {
     /// sending the undo writes them into it, so that no later sync drops
     /// them.
     #[test]
+    #[ignore = "until ticket 181: undo becomes a Snapshot"]
     fn an_undone_sync_with_a_takeover_writes_the_events_back_into_the_resource_that_took_over() {
         let on_server = OnServer::writable_with_files(&[
             ("a-standup", standup("Standup A")),

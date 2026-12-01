@@ -60,6 +60,15 @@ const INVARIANTS: &[Invariant] = &[
                 WHERE \"begin\" IS NOT NULL AND \"end\" IS NOT \"begin\" \
                 GROUP BY \"begin\", calendar_id, uid, recurrence_id HAVING count(*) > 1",
     },
+    Invariant {
+        name: "undo_takes_back_an_older_snapshot",
+        rule: "An Undo takes back an older Snapshot, which is still kept \
+               (ADR 0020, \"An Undo\").",
+        query: "SELECT 'snapshot ' || undo.id FROM snapshot AS undo \
+                WHERE undo.undoes IS NOT NULL \
+                  AND (undo.undoes >= undo.id \
+                    OR NOT EXISTS (SELECT 1 FROM snapshot WHERE id = undo.undoes))",
+    },
 ];
 
 /// A violation the Store Check found: the invariant's name and rule, and
@@ -318,6 +327,27 @@ mod tests {
         assert_eq!(
             broken(&sql),
             [("snapshot_has_event_version", "snapshot 3".to_owned())]
+        );
+    }
+
+    /// The deferred foreign key refuses an Undo of no Snapshot at the
+    /// commit, so only the order is left to the Store Check.
+    #[test]
+    fn an_undo_of_a_newer_snapshot_is_reported() {
+        let sql = keeping_every_invariant();
+        sql.execute_batch(
+            "INSERT INTO snapshot (made_at, origin, undoes) VALUES (2, 'undo', 1);
+             INSERT INTO snapshot (made_at, origin, undoes) VALUES (2, 'undo', 4);
+             INSERT INTO snapshot (made_at, origin, user_action) VALUES (2, 'user', 'edited');",
+        )
+        .unwrap();
+        insert(&sql, "lunch", 3, None);
+        insert(&sql, "dinner", 4, None);
+        insert(&sql, "breakfast", 5, None);
+
+        assert_eq!(
+            broken(&sql),
+            [("undo_takes_back_an_older_snapshot", "snapshot 4".to_owned())]
         );
     }
 

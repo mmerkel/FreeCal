@@ -549,7 +549,7 @@ mod the_undo_history {
             timed("2026-10-05T12:00:00", "2026-10-05T13:00:00"),
         )
         .unwrap();
-        assert_eq!(action(&core), UserAction::Moved);
+        assert_eq!(action(&core), UserAction::Rescheduled);
 
         core.delete_event(&created.combined_event_key).unwrap();
         assert_eq!(action(&core), UserAction::Deleted);

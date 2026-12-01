@@ -10,16 +10,18 @@ use crate::journal::JournalEventId;
 use crate::store::StoredEvent;
 use crate::{CalendarId, CoreError, EventId, Result};
 
-/// Inserts a Snapshot of `origin` made at `made_at`, the next in the line.
+/// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,
+/// an Undo of the Snapshot `undoes` where it names one.
 pub(super) fn insert_snapshot(
     sql: &Transaction,
     origin: TransactionOrigin,
     made_at: i64,
+    undoes: Option<SnapshotId>,
 ) -> Result<SnapshotId> {
     let (origin, user_action) = origin.stored_as();
     sql.execute(
-        "INSERT INTO snapshot (made_at, origin, user_action) VALUES (?1, ?2, ?3)",
-        params![made_at, origin, user_action],
+        "INSERT INTO snapshot (made_at, origin, user_action, undoes) VALUES (?1, ?2, ?3, ?4)",
+        params![made_at, origin, user_action, undoes.map(|undoes| undoes.0)],
     )?;
     Ok(SnapshotId(sql.last_insert_rowid()))
 }

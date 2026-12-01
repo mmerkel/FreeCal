@@ -134,7 +134,7 @@ events: number, };
  * Most codes stand for a [`CoreError`]; the last ones are failures of the
  * shell's own commands.
  */
-export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "journalTransactionNotFound" } | { "code": "changedSinceJournalTransaction" } | { "code": "alreadyUndone" } | { "code": "undoneOnlyWhole" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
+export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "journalTransactionNotFound" } | { "code": "changedSinceJournalTransaction" } | { "code": "alreadyUndone" } | { "code": "undoneOnlyWhole" } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "changedSinceSnapshot" } | { "code": "movedFromOrToRemovedCalendar" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
 
 /**
  * An Event with everything its details and editor show.
@@ -481,6 +481,11 @@ export type SkipReason = { "kind": "readOnlyCalendar", calendarId: CalendarId, }
 export type SkippedEvent = { title: string, reason: SkipReason, };
 
 /**
+ * A Snapshot (ADR 0018, "Snapshots"), by its place in the line.
+ */
+export type SnapshotId = number & { readonly __brand: "SnapshotId" };
+
+/**
  * An Event's description or location, ready to show and to edit.
  */
 export type StructuredText = {
@@ -577,6 +582,12 @@ export type UndoOutcome = { "kind": "undone", skipped: Array<SkippedEvent>, } | 
 export type UndoTarget = { "kind": "journalTransaction", id: JournalTransactionId, } | { "kind": "event", journalTransaction: JournalTransactionId, combinedEventKey: CombinedEventKey, } | { "kind": "calendarSince", calendarId: CalendarId, since: number, };
 
 /**
+ * What an Undo took back: the Undo's own Snapshot, the Snapshot it took
+ * back and that Snapshot's origin, which its toast names.
+ */
+export type Undone = { undo: SnapshotId, takenBack: SnapshotId, origin: TransactionOrigin, };
+
+/**
  * The Unsent Change of an Event as the window gets it: since when it
  * waits, and why the Sender's last try to send it failed. A change made
  * after that try, or a Send Failure that can't be read, has none.
@@ -590,7 +601,7 @@ since: string, sendFailure: SendFailure | null, };
 /**
  * The kind of a user action.
  */
-export type UserAction = "created" | "edited" | "moved" | "deleted";
+export type UserAction = "created" | "edited" | "rescheduled" | "movedBetweenCalendars" | "deleted";
 
 /**
  * The views the grid offers. FreeCal opens in month view on first launch,

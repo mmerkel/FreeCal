@@ -7,10 +7,10 @@ mod support;
 
 use freecal_core::{
     Calendar, CalendarId, Core, CoreError, DangerousUndo, Event, ExistingEvents, ImportFile,
-    JournalTransactionId, LaterJournalTransaction, RepeatEnd, Scope, Signal, SkipReason,
-    SkippedEvent, UndoOutcome, UndoTarget,
+    JournalTransactionId, RepeatEnd, Scope, Signal, SkipReason, SkippedEvent, UndoOutcome,
+    UndoTarget,
 };
-use support::{Harness, UndoApproved, calendar, date, draft, event, ics, on, timed, yoga};
+use support::{Harness, calendar, date, draft, event, ics, on, timed, yoga};
 
 /// Every Event of the shown Calendars, one per Occurrence.
 fn contents(core: &Core) -> Vec<Event> {
@@ -61,12 +61,6 @@ fn danger(core: &Core, target: UndoTarget) -> DangerousUndo {
     }
 }
 
-/// The time the harness's clock stands at, as Journal Transactions record it.
-fn now(harness: &Harness) -> i64 {
-    use freecal_core::Clock;
-    harness.clock.now().timestamp()
-}
-
 fn the_event(core: &Core, day: &str) -> Event {
     core.event(&on(core, day).combined_event_key).unwrap()
 }
@@ -80,147 +74,6 @@ const WEDNESDAY: (&str, &str) = ("DTSTART:20261007T070000Z", "DTEND:20261007T080
 /// import undoes that change first, as a Dangerous Undo naming it.
 mod an_event_changed_since_has_its_later_changes_undone_first {
     use super::*;
-
-    fn cascades(change: impl FnOnce(&Core, &Calendar) -> JournalTransactionId, title: &str) {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let home = calendar(&core, "Home");
-        import(&core, home.id, &event("kept", MONDAY.0, MONDAY.1));
-        let before = contents(&core);
-        let both = [
-            event("kept", TUESDAY.0, TUESDAY.1),
-            event("new", MONDAY.0, MONDAY.1),
-        ]
-        .concat();
-        let imported = import(&core, home.id, &both);
-        let later = change(&core, &home);
-        let changed = contents(&core);
-        harness.signals.clear();
-
-        let danger = danger(&core, whole(imported));
-        let ran = core.undo(whole(imported), Some(&danger)).unwrap();
-
-        assert_eq!(
-            danger,
-            DangerousUndo {
-                later_journal_transactions: vec![LaterJournalTransaction {
-                    id: later,
-                    made_at: now(&harness),
-                    titles: vec![title.to_owned()],
-                }],
-                server_changes: 0,
-                exceeds_mass_change_guard: false,
-                events: 2,
-            }
-        );
-        assert!(ran.journal_transaction.is_some());
-        assert_eq!(ran.value, undone(vec![]));
-        assert_eq!(contents(&core), before);
-        assert!(matches!(
-            core.undo(whole(later), None),
-            Err(CoreError::AlreadyUndone(id)) if id == later
-        ));
-        // The undo of both is one Journal Transaction, which redoes both.
-        core.undo_approved(ran.journal_transaction.unwrap())
-            .unwrap();
-        assert_eq!(contents(&core), changed);
-    }
-
-    #[test]
-    #[ignore = "until ticket 180: the Change Journal's undo writes the Event twice in one Snapshot"]
-    fn an_added_event_moved_to_another_calendar() {
-        cascades(
-            |core, _| {
-                let work = calendar(core, "Work");
-                let new = the_event(core, "2026-10-05");
-                core.edit_event(
-                    &new.combined_event_key,
-                    draft(work.id, "new", new.shown_times),
-                )
-                .unwrap()
-                .journal_transaction
-                .unwrap()
-            },
-            "new",
-        );
-    }
-
-    #[test]
-    #[ignore = "until ticket 180: the Change Journal's undo writes the Event twice in one Snapshot"]
-    fn an_updated_event_edited() {
-        cascades(
-            |core, home| {
-                let kept = the_event(core, "2026-10-06");
-                core.edit_event(
-                    &kept.combined_event_key,
-                    draft(home.id, "Kept", kept.shown_times),
-                )
-                .unwrap()
-                .journal_transaction
-                .unwrap()
-            },
-            "Kept",
-        );
-    }
-
-    #[test]
-    #[ignore = "until ticket 180: the Change Journal's undo writes the Event twice in one Snapshot"]
-    fn an_updated_event_deleted() {
-        cascades(
-            |core, _| {
-                core.delete_event(&the_event(core, "2026-10-06").combined_event_key)
-                    .unwrap()
-                    .journal_transaction
-                    .unwrap()
-            },
-            "kept",
-        );
-    }
-
-    /// The later changes are undone newest first, each Event back through
-    /// every version it had.
-    #[test]
-    #[ignore = "until ticket 180: the Change Journal's undo writes the Event twice in one Snapshot"]
-    fn through_several_later_changes_newest_first() {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let home = calendar(&core, "Home");
-        let imported = import(&core, home.id, &event("new", MONDAY.0, MONDAY.1));
-        let new = the_event(&core, "2026-10-05");
-        let renamed = core
-            .edit_event(
-                &new.combined_event_key,
-                draft(home.id, "Renamed", new.shown_times),
-            )
-            .unwrap();
-        let moved = core
-            .edit_event(
-                &new.combined_event_key,
-                draft(
-                    home.id,
-                    "Renamed",
-                    the_event(&core, "2026-10-05").shown_times,
-                ),
-            )
-            .unwrap();
-        let deleted = core.delete_event(&new.combined_event_key).unwrap();
-
-        let danger = danger(&core, whole(imported));
-        core.undo(whole(imported), Some(&danger)).unwrap();
-
-        let later: Vec<_> = danger
-            .later_journal_transactions
-            .iter()
-            .map(|later| later.id)
-            .collect();
-        let expected: Vec<_> = [renamed.journal_transaction, moved.journal_transaction]
-            .into_iter()
-            .chain([deleted.journal_transaction])
-            .flatten()
-            .collect();
-        assert_eq!(later, expected);
-        assert_eq!(contents(&core), []);
-    }
 
     /// An Event whose later change was undone already is back where the
     /// undo needs it, so nothing more is undone and the undo is benign.
@@ -243,47 +96,6 @@ mod an_event_changed_since_has_its_later_changes_undone_first {
         let ran = core.undo(whole(imported), None).unwrap();
 
         assert_eq!(ran.value, undone(vec![]));
-        assert_eq!(contents(&core), []);
-    }
-
-    /// The Event's version now was made both by an undo and by the change
-    /// that undo's undone change followed; only the change leads back.
-    #[test]
-    #[ignore = "until ticket 180: the Change Journal's undo writes the Event twice in one Snapshot"]
-    fn past_an_undo_to_the_change_that_leads_back() {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let home = calendar(&core, "Home");
-        let imported = import(&core, home.id, &event("new", MONDAY.0, MONDAY.1));
-        let new = the_event(&core, "2026-10-05");
-        let one = core
-            .edit_event(
-                &new.combined_event_key,
-                draft(home.id, "One", new.shown_times),
-            )
-            .unwrap()
-            .journal_transaction
-            .unwrap();
-        let two = core
-            .edit_event(
-                &new.combined_event_key,
-                draft(home.id, "Two", new.shown_times),
-            )
-            .unwrap()
-            .journal_transaction
-            .unwrap();
-        core.undo(whole(two), None).unwrap();
-
-        let danger = danger(&core, whole(imported));
-        let ran = core.undo(whole(imported), Some(&danger)).unwrap();
-
-        assert_eq!(ran.value, undone(vec![]));
-        let later: Vec<_> = danger
-            .later_journal_transactions
-            .iter()
-            .map(|later| later.id)
-            .collect();
-        assert_eq!(later, [one]);
         assert_eq!(contents(&core), []);
     }
 
@@ -361,57 +173,6 @@ mod a_split_by_this_and_following {
         }
     }
 
-    /// A later change of either half undoes the split whole with it.
-    #[test]
-    #[ignore = "until ticket 180: the Change Journal's undo writes the Event twice in one Snapshot"]
-    fn is_undone_whole_after_a_change_of_either_half() {
-        for edited_half in ["2026-10-05", "2026-10-26"] {
-            let harness = Harness::new();
-            let core = harness.open_without_starting_calendars();
-            let home = calendar(&core, "Home");
-            yoga(&core, home.id, RepeatEnd::Count { count: 4 });
-            let before = contents(&core);
-            let third = on(&core, "2026-10-19");
-            let split = core
-                .reschedule_occurrence(
-                    &third.combined_event_key,
-                    third.recurrence_id.as_deref().unwrap(),
-                    Scope::ThisAndFollowing,
-                    false,
-                    timed("2026-10-19T19:00:00", "2026-10-19T20:00:00"),
-                )
-                .unwrap()
-                .journal_transaction
-                .unwrap();
-            let half = the_event(&core, edited_half);
-            let renamed = core
-                .edit_event(
-                    &half.combined_event_key,
-                    freecal_core::EventDraft {
-                        repeat: half.repeat,
-                        ..draft(half.calendar_id, "Pilates", half.shown_times)
-                    },
-                )
-                .unwrap()
-                .journal_transaction
-                .unwrap();
-
-            let danger = danger(&core, whole(split));
-            core.undo(whole(split), Some(&danger)).unwrap();
-
-            assert_eq!(
-                danger
-                    .later_journal_transactions
-                    .iter()
-                    .map(|later| later.id)
-                    .collect::<Vec<_>>(),
-                [renamed],
-                "{edited_half}"
-            );
-            assert_eq!(contents(&core), before, "{edited_half}");
-        }
-    }
-
     /// One half skipped skips the other: the split is undone only whole.
     #[test]
     fn is_skipped_whole_when_one_half_is_skipped() {
@@ -451,47 +212,6 @@ mod a_split_by_this_and_following {
             ])
         );
         assert_eq!(contents(&core), before);
-    }
-
-    /// Undoing the Recurring Event's creation after the split undoes the
-    /// split whole first, so the following half goes too.
-    #[test]
-    #[ignore = "until ticket 180: the Change Journal's undo writes the Event twice in one Snapshot"]
-    fn goes_with_an_earlier_change_it_followed() {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let home = calendar(&core, "Home");
-        let created = core
-            .create_event(freecal_core::EventDraft {
-                repeat: Some(support::weekly(RepeatEnd::Count { count: 4 })),
-                ..draft(
-                    home.id,
-                    "Yoga",
-                    timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
-                )
-            })
-            .unwrap()
-            .journal_transaction
-            .unwrap();
-        let third = on(&core, "2026-10-19");
-        let split = core
-            .reschedule_occurrence(
-                &third.combined_event_key,
-                third.recurrence_id.as_deref().unwrap(),
-                Scope::ThisAndFollowing,
-                false,
-                timed("2026-10-19T19:00:00", "2026-10-19T20:00:00"),
-            )
-            .unwrap()
-            .journal_transaction
-            .unwrap();
-
-        let danger = danger(&core, whole(created));
-        core.undo(whole(created), Some(&danger)).unwrap();
-
-        assert_eq!(danger.later_journal_transactions[0].id, split);
-        assert_eq!(danger.events, 2);
-        assert_eq!(contents(&core), []);
     }
 }
 

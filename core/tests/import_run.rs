@@ -47,6 +47,11 @@ const MONDAY: (&str, &str) = ("DTSTART:20261005T070000Z", "DTEND:20261005T080000
 const TUESDAY: (&str, &str) = ("DTSTART:20261006T070000Z", "DTEND:20261006T080000Z");
 
 /// A Calendar holding the imported Event `kept`, with no Signals recorded.
+/// How many Snapshots the Local Store holds.
+fn snapshots(harness: &Harness) -> i64 {
+    harness.read_local_store::<i64>("SELECT count(*) FROM snapshot")[0]
+}
+
 fn calendar_with_kept(harness: &Harness, core: &Core) -> Calendar {
     let home = calendar(core, "Home");
     import(
@@ -211,10 +216,11 @@ fn an_import_into_a_read_only_calendar_is_refused_even_when_it_would_skip_every_
 }
 
 #[test]
-fn an_import_that_changes_nothing_is_no_journal_transaction_and_sends_no_signal() {
+fn an_import_that_changes_nothing_is_no_snapshot_and_sends_no_signal() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar_with_kept(&harness, &core);
+    let snapshots = snapshots(&harness);
 
     let outcome = import(
         &core,
@@ -224,16 +230,17 @@ fn an_import_that_changes_nothing_is_no_journal_transaction_and_sends_no_signal(
     );
 
     assert_eq!(outcome.skipped, 1);
-    assert_eq!(outcome.journal_transaction, None);
+    assert_eq!(self::snapshots(&harness), snapshots);
     assert_eq!(harness.signals.received(), []);
 }
 
 #[test]
-fn an_update_that_leaves_every_event_as_it_was_is_no_journal_transaction_and_sends_no_signal() {
+fn an_update_that_leaves_every_event_as_it_was_is_no_snapshot_and_sends_no_signal() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar_with_kept(&harness, &core);
     let kept = the_one(&core, "kept");
+    let snapshots = snapshots(&harness);
 
     let outcome = import(
         &core,
@@ -246,7 +253,7 @@ fn an_update_that_leaves_every_event_as_it_was_is_no_journal_transaction_and_sen
         (outcome.imported, outcome.updated, outcome.skipped),
         (0, 1, 0)
     );
-    assert_eq!(outcome.journal_transaction, None);
+    assert_eq!(self::snapshots(&harness), snapshots);
     assert_eq!(the_one(&core, "kept"), kept);
     assert_eq!(harness.signals.received(), []);
 }

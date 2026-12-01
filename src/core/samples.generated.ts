@@ -739,6 +739,18 @@ export const samples = {
       }
     }
   ],
+  SnapshotId: [
+    7
+  ],
+  Undone: [
+    {
+      "undo": 8,
+      "takenBack": 7,
+      "origin": {
+        "kind": "import"
+      }
+    }
+  ],
   UndoTarget: [
     {
       "kind": "journalTransaction",
@@ -758,7 +770,7 @@ export const samples = {
   TransactionOrigin: [
     {
       "kind": "userAction",
-      "action": "moved"
+      "action": "rescheduled"
     },
     {
       "kind": "import"
@@ -776,7 +788,8 @@ export const samples = {
   UserAction: [
     "created",
     "edited",
-    "moved",
+    "rescheduled",
+    "movedBetweenCalendars",
     "deleted"
   ],
   ListedJournalTransaction: [
@@ -823,7 +836,7 @@ export const samples = {
       "id": 4,
       "origin": {
         "kind": "userAction",
-        "action": "moved"
+        "action": "rescheduled"
       },
       "madeAt": 1791100700,
       "undoes": null,
@@ -883,7 +896,7 @@ export const samples = {
           "id": 4,
           "origin": {
             "kind": "userAction",
-            "action": "moved"
+            "action": "rescheduled"
           },
           "madeAt": 1791100700,
           "undoes": null,
@@ -916,7 +929,7 @@ export const samples = {
         "id": 4,
         "origin": {
           "kind": "userAction",
-          "action": "moved"
+          "action": "rescheduled"
         },
         "madeAt": 1791100700,
         "undoes": null,
@@ -1204,6 +1217,8 @@ type Samples = {
   JournalTransactionId: Unbranded<T.JournalTransactionId>[];
   ImportOutcome: Unbranded<T.ImportOutcome>[];
   Changed: Unbranded<T.Changed<T.Event>>[];
+  SnapshotId: Unbranded<T.SnapshotId>[];
+  Undone: Unbranded<T.Undone>[];
   UndoTarget: Unbranded<T.UndoTarget>[];
   TransactionOrigin: Unbranded<T.TransactionOrigin>[];
   UserAction: Unbranded<T.UserAction>[];

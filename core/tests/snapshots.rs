@@ -54,7 +54,12 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
 
     assert_eq!(
         origins(&harness),
-        ["user:created", "user:edited", "user:moved", "user:deleted"]
+        [
+            "user:created",
+            "user:edited",
+            "user:rescheduled",
+            "user:deleted"
+        ]
     );
 }
 
@@ -97,7 +102,10 @@ fn a_move_between_calendars_is_one_snapshot_spanning_both() {
 
     core.edit_event(&key, dentist(work.id)).unwrap();
 
-    assert_eq!(origins(&harness), ["user:created", "user:edited"]);
+    assert_eq!(
+        origins(&harness),
+        ["user:created", "user:moved_between_calendars"]
+    );
     let mut both = [home.id.0, work.id.0];
     both.sort();
     assert_eq!(spanned(&harness, 2), both);

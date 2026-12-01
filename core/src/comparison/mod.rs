@@ -117,13 +117,9 @@ impl UidVersions {
     /// Recurring Event's time.
     pub(crate) fn new(versions: impl IntoIterator<Item = EventVersionContent>) -> Option<Self> {
         let versions: Vec<EventVersionContent> = versions.into_iter().collect();
-        let recurring = versions
-            .iter()
-            .find(|version| version.fields.recurrence_id.is_none() && version.fields.rule.is_some())
-            .map(|version| version.fields.times);
+        let keys = occurrence_keys(versions.iter().map(|version| &version.fields));
         let mut map = BTreeMap::new();
-        for version in versions {
-            let key = normal_form(&version.fields, recurring.as_ref());
+        for (key, version) in keys.into_iter().zip(versions) {
             let forms = version.forms();
             let version = ContentWithGroupForms {
                 content: version,
@@ -139,6 +135,23 @@ impl UidVersions {
     fn get(&self, key: &Option<NormalForm>) -> Option<&ContentWithGroupForms> {
         self.0.get(key)
     }
+}
+
+/// The Occurrence each of one side's versions of one UID, `fields`, is
+/// for, keyed as in [`UidVersions`], in their order: a caller pairs the
+/// outcome's keys with its own versions by it.
+pub(crate) fn occurrence_keys<'a>(
+    fields: impl IntoIterator<Item = &'a EventFields> + Clone,
+) -> Vec<Option<NormalForm>> {
+    let recurring = fields
+        .clone()
+        .into_iter()
+        .find(|fields| fields.recurrence_id.is_none() && fields.rule.is_some())
+        .map(|fields| fields.times);
+    fields
+        .into_iter()
+        .map(|fields| normal_form(fields, recurring.as_ref()))
+        .collect()
 }
 
 /// One side of the comparison that can win.

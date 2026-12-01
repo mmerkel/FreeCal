@@ -39,7 +39,7 @@ use crate::event::{
     StoredRange,
 };
 use crate::guests;
-use crate::history::TransactionOrigin;
+use crate::history::{SnapshotId, TransactionOrigin};
 use crate::journal::{JournalEventId, JournalEventModification, JournalTransactionId};
 use crate::read_only::ReadOnly;
 use crate::remote::SyncPoint;
@@ -447,7 +447,86 @@ fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
     event_row(row, 3)
 }
 
+/// A Snapshot as an Undo and the choice of Ctrl+Z and redo read it (ADR
+/// 0020): its place in the line, when it was made, its origin and, for an
+/// Undo, the Snapshot it takes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StoredSnapshot {
+    pub id: SnapshotId,
+    pub made_at: i64,
+    pub origin: TransactionOrigin,
+    pub undoes: Option<SnapshotId>,
+}
+
 impl Store {
+    /// Every Snapshot, in the line's order. One whose origin doesn't read
+    /// as FreeCal stores it is a Local Store Malfunction ([`malfunction`]).
+    pub(crate) fn snapshots(&self) -> Result<Vec<StoredSnapshot>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, made_at, origin, user_action, undoes FROM snapshot ORDER BY id")?;
+        let snapshots = stmt
+            .query_map([], |row| {
+                let id = row.get(0)?;
+                let at = StoredRow::of("snapshot", id);
+                let origin: String = stored(row, 2, at);
+                let action: Option<String> = stored(row, 3, at);
+                let undoes: Option<i64> = stored(row, 4, at);
+                Ok(StoredSnapshot {
+                    id: SnapshotId(id),
+                    made_at: stored(row, 1, at),
+                    origin: TransactionOrigin::read_stored(&origin, action.as_deref())
+                        .unwrap_or_else(|| malfunction(at, "origin")),
+                    undoes: undoes.map(SnapshotId),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(snapshots)
+    }
+
+    /// The Calendars and UIDs of the Events the Snapshot `snapshot`
+    /// changed: those of the Event Versions it ended or began, without the
+    /// zero-length ones an Incoming Sync Snapshot may hold (ADR 0018,
+    /// "Zero-length Event Versions").
+    pub(crate) fn snapshot_uids(&self, snapshot: SnapshotId) -> Result<Vec<(CalendarId, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT calendar_id, uid FROM event_version \
+             WHERE (\"begin\" = ?1 OR \"end\" = ?1) AND \"begin\" IS NOT \"end\" \
+             ORDER BY calendar_id, uid",
+        )?;
+        let uids = stmt
+            .query_map([snapshot.0], |row| {
+                Ok((CalendarId(row.get(0)?), row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(uids)
+    }
+
+    /// The Event Versions of the UID `uid` in the Calendar `calendar_id`
+    /// that were current just before the Snapshot `snapshot`, and those
+    /// current just after it. Snapshots are numbered in the line's order.
+    pub(crate) fn uid_around_snapshot(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+        snapshot: SnapshotId,
+    ) -> Result<(Vec<UidEvent>, Vec<UidEvent>)> {
+        let current = |condition: &str| -> Result<Vec<UidEvent>> {
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event_version \
+                 WHERE calendar_id = ?1 AND uid = ?2 AND {condition} ORDER BY id"
+            ))?;
+            let versions = stmt
+                .query_map(rusqlite::params![calendar_id.0, uid, snapshot.0], uid_event)?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(versions)
+        };
+        Ok((
+            current("\"begin\" < ?3 AND (\"end\" IS NULL OR \"end\" >= ?3)")?,
+            current("\"begin\" <= ?3 AND (\"end\" IS NULL OR \"end\" > ?3)")?,
+        ))
+    }
+
     pub fn list_accounts(&self) -> Result<Vec<Account>> {
         let mut stmt = self
             .conn

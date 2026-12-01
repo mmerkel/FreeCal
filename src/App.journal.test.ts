@@ -37,7 +37,7 @@ function listed(
 ): ListedJournalTransaction {
   return {
     id: journalTransactionId(id),
-    origin: { kind: 'userAction', action: 'moved' },
+    origin: { kind: 'userAction', action: 'rescheduled' },
     madeAt: 1791100700,
     undoes: null,
     events: 1,

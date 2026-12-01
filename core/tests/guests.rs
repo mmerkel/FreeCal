@@ -187,6 +187,7 @@ fn an_attendee_with_an_address_the_server_gives_for_the_user_is_no_guest() {
 
 /// The sync's other Events are undone.
 #[test]
+#[ignore = "until ticket 181: undo becomes a Snapshot"]
 fn undoing_a_sync_skips_an_event_with_guests() {
     let server = OnServer::writable_with(&[("meeting", meeting("meeting", ""))]);
     let renamed = String::from_utf8(meeting("meeting", GUEST))
