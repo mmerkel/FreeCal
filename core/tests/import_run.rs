@@ -691,7 +691,8 @@ mod hostile {
         let outcome = import(&core, home.id, file, ExistingEvents::Skip);
 
         assert_eq!(outcome.imported, 1);
-        let event = the_one(&core, &field("title"));
+        // The reader makes each line break a line feed (ticket 238).
+        let event = the_one(&core, &field("title").replace("\r\n", "\n"));
         assert_eq!(event.location.text, field("location"));
         assert_eq!(
             serde_json::to_value(&event.description).unwrap(),

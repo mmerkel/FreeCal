@@ -20,6 +20,7 @@ use super::{
     Source, Stored, new_uid, rule,
 };
 use crate::history::{TransactionOrigin, UserAction};
+use crate::ical::read::looks_like_html;
 use crate::journal::JournalTransaction;
 use crate::store::{CombinedEventKey, StoredEvent};
 use crate::{CalendarId, CoreError, EventId, Repeat, Result, ShownTimes};
@@ -303,8 +304,8 @@ impl Changing {
                 rule: None,
                 exdates: ExcludedDates::default(),
                 // FreeCal writes the recurrence IDs it makes in the normal
-                // form (ADR 0012).
-                recurrence_id: Some(rid.to_recurrence_id()),
+                // form, zoned when timed (ADR 0012).
+                recurrence_id: Some(rid.to_recurrence_id(Some(&recurring.times))),
                 ..recurring.clone()
             },
             slot,
@@ -435,7 +436,15 @@ impl Loaded {
         let (_, was) = self.recurring_event();
         let (_, now) = new.recurring_event();
         let mut kept = None;
-        for exception in &self.exceptions {
+        // Rewritten from the side the Recurring Event moves to, so that no
+        // two hold one recurrence ID at once: one moved by a whole period
+        // takes the place of the next.
+        let mut exceptions: Vec<&Exception> = self.exceptions.iter().collect();
+        exceptions.sort_by(|a, b| a.rid.cmp(&b.rid));
+        if now.times.first_start() > first.first_start() {
+            exceptions.reverse();
+        }
+        for exception in exceptions {
             let Exception {
                 id, rid, fields, ..
             } = exception;
@@ -475,16 +484,17 @@ impl Loaded {
                 exception
             };
             // Its recurrence ID stays as obtained while it names the same
-            // Occurrence of `new`; one whose Occurrence moved is written in
-            // the Normal Form (ADR 0012).
+            // Occurrence of `new` in the form RFC 5545 asks for beside it;
+            // one whose Occurrence moved is written in the Normal Form (ADR
+            // 0012).
             let recurring = new.recurring_times();
             let as_obtained = fields
                 .recurrence_id
                 .clone()
                 .filter(|obtained| obtained.normal_form(recurring.as_ref()) == moved);
             exception.recurrence_id = Some(match as_obtained {
-                Some(as_obtained) => as_obtained,
-                None => moved.to_recurrence_id(),
+                Some(as_obtained) => as_obtained.conforming_to(recurring.as_ref()),
+                None => moved.to_recurrence_id(recurring.as_ref()),
             });
             let written = self.write_exception(journal_transaction, Some(*id), new, exception)?;
             if Some(*id) == changing {
@@ -695,7 +705,7 @@ impl Changes {
         let was = &changing.fields;
         let description = was.description().text;
         let (draft, end_date) = match change {
-            Edit::Draft(draft) => (draft.without_stray_controls(), EndDate::Stays),
+            Edit::Draft(draft) => (draft.into_managed_text(), EndDate::Stays),
             Edit::Reschedule(shown_times) => (
                 EventDraft {
                     calendar_id,
@@ -751,7 +761,8 @@ impl Changes {
                 == (&was.description, was.description_html)
         {
             fields.description.clone_from(description);
-            fields.description_html = false;
+            // HTML when it looks like it, as the reader takes it.
+            fields.description_html = looks_like_html(description);
         }
     }
 

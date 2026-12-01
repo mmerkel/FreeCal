@@ -16,11 +16,14 @@
 
 use std::path::Path;
 
+use chrono::DateTime;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::Result;
 use crate::event::EventFields;
-use crate::ical::stray_control;
+use crate::ical::managed_text;
+use crate::ical::write::read_back_differences;
+use crate::unimplemented::UnimplementedFields;
 
 /// An invariant: its name, the rule it states with its ADR, and the query
 /// reading one line naming the rows for each violation.
@@ -78,11 +81,21 @@ const EVENT_VERSION_READS: (&str, &str) = (
 );
 
 /// That an Event Version's managed text holds no control character but a
-/// tab and the line ends, as the reader and an edit leave it.
+/// tab and a line feed, as the reader and an edit leave it.
 const MANAGED_TEXT_WITHOUT_CONTROLS: (&str, &str) = (
     "managed_text_without_controls",
     "An Event Version's title, Location and description hold no control character but a \
-     tab and the line ends (CODING_STANDARDS.md, \"Conformance\").",
+     tab and a line feed (CODING_STANDARDS.md, \"Conformance\").",
+);
+
+/// That the current Event Versions of each UID of a Calendar, written as a
+/// CalDAV resource, read back exactly as they are held: every field is in
+/// the form the reader makes of a text (ticket 238).
+const EVENT_VERSIONS_READ_BACK: (&str, &str) = (
+    "event_versions_read_back",
+    "The current Event Versions of a UID, written by FreeCal's iCalendar writer, read back \
+     exactly as held, nothing left out: every field is in the reader's form \
+     (CODING_STANDARDS.md, \"Conformance\").",
 );
 
 /// Runs every invariant's query on `sql`, then the checks of every Event
@@ -116,11 +129,26 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
             ),
         }
     }
+    for (uid, versions) in super::sql::current_event_versions_by_uid(sql)? {
+        // Until ticket 186 stores the tree, every Event Version's is empty.
+        let tree = UnimplementedFields::default();
+        let events: Vec<_> = versions.iter().map(|(_, fields)| (fields, &tree)).collect();
+        // Any instant does: the stamps it gives aren't read back.
+        if let Some(difference) = read_back_differences(&uid, &events, DateTime::UNIX_EPOCH) {
+            let ids: Vec<String> = versions.iter().map(|(id, _)| id.to_string()).collect();
+            violations.push(StoreCheckViolation {
+                invariant: EVENT_VERSIONS_READ_BACK.0,
+                rule: EVENT_VERSIONS_READ_BACK.1,
+                found: format!("event_version {}: {difference}", ids.join(", ")),
+            });
+        }
+    }
     Ok(violations)
 }
 
 /// The managed text fields of `fields` holding a control character but a
-/// tab and the line ends, by column.
+/// tab and a line feed, by column: those not in the reader's form
+/// ([`managed_text`]).
 fn with_controls(fields: &EventFields) -> Vec<&'static str> {
     [
         ("title", &fields.title),
@@ -128,7 +156,7 @@ fn with_controls(fields: &EventFields) -> Vec<&'static str> {
         ("description", &fields.description),
     ]
     .into_iter()
-    .filter(|(_, text)| text.chars().any(stray_control))
+    .filter(|(_, text)| **text != managed_text(text))
     .map(|(column, _)| column)
     .collect()
 }
@@ -290,22 +318,28 @@ mod tests {
         assert_eq!(broken(&sql), found);
     }
 
-    /// A tab and the line ends are no stray control characters.
+    /// A tab and a line feed are no stray control characters; a carriage
+    /// return is, as the reader makes each line break a line feed.
     #[test]
     fn managed_text_with_a_control_character_is_reported() {
         let sql = keeping_every_invariant();
-        insert_with(
-            &sql,
-            "lines",
-            "description",
-            "'a' || char(9, 13, 10) || 'b'",
-        );
+        insert_with(&sql, "lines", "description", "'a' || char(9, 10) || 'b'");
         insert_with(&sql, "title", "title", "'Den' || char(7) || 'tist'");
         insert_with(&sql, "location", "location", "'Room' || char(0)");
         insert_with(&sql, "description", "description", "char(27) || '[31m'");
+        insert_with(
+            &sql,
+            "carriage",
+            "description",
+            "'a' || char(13, 10) || 'b'",
+        );
 
+        let found: Vec<_> = broken(&sql)
+            .into_iter()
+            .filter(|(invariant, _)| *invariant == "managed_text_without_controls")
+            .collect();
         assert_eq!(
-            broken(&sql),
+            found,
             [
                 (
                     "managed_text_without_controls",
@@ -319,7 +353,39 @@ mod tests {
                     "managed_text_without_controls",
                     "event_version 6: description".to_owned()
                 ),
+                (
+                    "managed_text_without_controls",
+                    "event_version 7: description".to_owned()
+                ),
             ]
+        );
+    }
+
+    /// The current Event Versions of a UID that don't read back as held,
+    /// here a description with a carriage return, are reported together.
+    #[test]
+    fn event_versions_that_dont_read_back_as_held_are_reported() {
+        let sql = keeping_every_invariant();
+        insert_with(&sql, "lines", "description", "'a' || char(9, 10) || 'b'");
+        insert_with(
+            &sql,
+            "carriage",
+            "description",
+            "'a' || char(13, 10) || 'b'",
+        );
+
+        let found: Vec<_> = broken(&sql)
+            .into_iter()
+            .filter(|(invariant, _)| *invariant == "event_versions_read_back")
+            .collect();
+        assert_eq!(
+            found,
+            [(
+                "event_versions_read_back",
+                "event_version 4: the writer's text reads back with another description on its \
+                 Event 0"
+                    .to_owned()
+            )]
         );
     }
 

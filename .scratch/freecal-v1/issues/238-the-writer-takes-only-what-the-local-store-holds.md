@@ -13,7 +13,7 @@ Spec: "Untrusted content". ADRs 0017 ("What is in the tree", "What the reader ca
 
 **Blocked by:** 216
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -23,7 +23,7 @@ Spec: "Untrusted content". ADRs 0017 ("What is in the tree", "What the reader ca
 - [x] The writer's tests have no round trip that starts from a text; Server Texts used as input go through `event::latest` first
 - [x] The writer refuses two Event Versions of one Occurrence; its revision handling and the `Misplaced` for a revision without the calendar level are gone
 - [x] The read-back compares exactly, without `rule::imported` or another normalising, and on every write; it panics on any Left Out in tests and debug builds
-- [ ] Every path that stores a field stores the reader's form; every core-interface test passes with the exact read-back
+- [x] Every path that stores a field stores the reader's form; every core-interface test passes with the exact read-back
 - [x] ADR 0017 says the reader drops only what breaks an RFC FreeCal writes to, and that what the writer sets fresh is replaced, not dropped
 
 ## Comments
@@ -43,4 +43,19 @@ Spec: "Untrusted content". ADRs 0017 ("What is in the tree", "What the reader ca
     - Titles, locations and descriptions from edits: whether they lose stray control characters and CRLF as the reader's do (`without_stray_controls`, `escaped_text`).
     - Rules from edits (`rule::rule_for`, the splits in `event/rule.rs:297`, `:333`, `:487`, `set_times` in `event/times.rs:374`): whether their text is what `rule::imported` makes of it.
   - Switched-off tests: none turned off or on. Deleted with the feature: `exceptions_and_revisions_read_write_and_read_again_equal`, `a_revision_without_the_first_ones_calendar_level_is_reported`, `the_read_back_panics_on_an_entry_read_as_another_managed_field` (replaced by `a_whole_entry_of_a_managed_property_is_left_out` and `the_read_back_panics_on_anything_left_out`).
+  - Conformance Breaches: none.
+- 2026-12-01: Second session, box 7. Started from commit 3cd6516.
+  - **Decision, for review:** the Store Check checks the read-back: a new invariant, `event_versions_read_back` (`store/check.rs`), writes the current Event Versions of each UID of a Calendar (with empty trees until 186) and reads them back exactly (`read_back_differences`, `ical/write/mod.rs`). The tests run the Store Check after every scenario, so every core-interface test checks every path it stores through. Con: the Store Check now depends on the iCalendar writer, and a debug build runs the writer on every current Event at each commit that writes the Calendar History, which slows a debug build with a large Local Store.
+  - **Decision, for review:** the recurrence IDs FreeCal makes are the Normal Form's wall time with the Event Time Zone (`NormalForm::to_recurrence_id`, `event/recurrence_id.rs`), not floating, and the reader takes an Exception's recurrence ID of another kind than its Recurring Event's start (a date or a floating time beside a zoned start, a time beside a date) in that form, reporting `RfcViolation::RecurrenceIdOfAnotherKind`, but none for a floating one beside a floating start it pinned (`conform_recurrence_ids`, `ical/read/mod.rs`). One rule, `RecurrenceId::conforming_to`, serves the reader, the writer and the scope edits. ADR 0012 says so. Con: such a recurrence ID from a server is no longer stored as obtained, against ADR 0012's title; it still names the same Occurrence.
+  - **Decision, for review:** an edited or new description is HTML when it looks like HTML (`looks_like_html`), as the reader would take it from the server; the spec's "Descriptions are plain text" says so, and `an_edited_description_is_written_back_as_plain_text` became `an_edited_description_is_html_when_it_looks_like_it`. Con: a user who types a literal tag such as `<b>` into the editor sees it rendered as formatting once saved, the tag gone.
+  - **Decision, for review:** managed text has one form, `managed_text` (`ical/mod.rs`): no stray control characters and every line break a line feed (a CRLF or a lone CR becomes LF). The reader and every draft (`EventDraft::into_managed_text`, formerly `without_stray_controls`) take it, and `managed_text_without_controls` in the Store Check now finds a stored CR too. Con: a CR in a title, Location or description is stored as a line feed, not as it came.
+  - Rule "every field the Local Store holds is in the reader's form", each path:
+    - Title, Location, description: the reader through `managed_text`; `create_event` and every scope edit through `EventDraft::into_managed_text` (`event/mod.rs`, `event/scope.rs`).
+    - Description's form: the reader by `looks_like_html`; `create_event` and `Changes::follow` (`event/scope.rs`) by `looks_like_html` too.
+    - Recurrence ID: the reader by `conform_recurrence_ids`; a new Exception by `NormalForm::to_recurrence_id` with its Recurring Event's times (`Changing::occurrence`); an Exception carried by a series edit by `conforming_to` or `to_recurrence_id` (`carry_exceptions`), which now rewrites the Exceptions from the side the series moves to, as two zoned recurrence IDs could otherwise be held at once by a move of a whole period.
+    - Rule: `rule_for`, `rule_moved`, `rule_from`, `rule_until` and `set_times` already give the reader's form (keys in upper case, `UNTIL` last in RFC 5545's form) of a rule in the reader's form; the Store Check confirms it in every test; no change.
+    - Excluded dates: only beside a rule; an Exception FreeCal makes starts with none (`Changing::occurrence`).
+  - Test inputs fixed to the reader's form: the Exceptions of the journal tests (no excluded dates, a zoned recurrence ID); the hostile Event's CRLF stored as LF (`events.rs`, `import.rs`, `import_run.rs`); `a_stored_rule_is_written_back_as_the_same_text` (keys in upper case); `an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written_differently` (the same instant in New York, not `9:0:0`). Deleted with the feature: `an_exception_holding_a_rule_moves_with_its_recurring_event`, since the reader never stores an Exception with a rule (it keeps the rule whole in the tree).
+  - New terms: none.
+  - Switched-off tests: none turned off or on.
   - Conformance Breaches: none.

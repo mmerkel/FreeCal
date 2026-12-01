@@ -722,9 +722,10 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     let home = calendar(&core, "Home");
     import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
-    // Another form of the same time, as a stored field may have it.
+    // The same time in another zone, as a server may write it.
     harness.arrange_local_store(&format!(
-        "UPDATE event_version SET recurrence_id = '2026-10-26T9:0:0' WHERE {}",
+        "UPDATE event_version SET recurrence_id = '2026-10-26T04:00:00[America/New_York]' \
+         WHERE {}",
         harness.event_row(&moved.combined_event_key)
     ));
     let again = WEEKLY_FROM_A_FILE.replace("Team (moved)", "Team (moved again)");
@@ -1200,9 +1201,9 @@ fn a_stored_rule_is_written_back_as_the_same_text() {
             repeat(Frequency::Weekly, 1, count(4)),
         ),
     );
-    // A text the reader builds but FreeCal doesn't write itself: a part
-    // name in lower case, the parts in another order.
-    const RULE: &str = "byday=MO,WE;FREQ=WEEKLY;COUNT=4";
+    // A text the reader makes but FreeCal doesn't write itself: the parts
+    // in another order.
+    const RULE: &str = "BYDAY=MO,WE;FREQ=WEEKLY;COUNT=4";
     harness.arrange_local_store(&format!(
         "UPDATE event_version SET rrule = '{RULE}' WHERE {}",
         harness.event_row(&key)

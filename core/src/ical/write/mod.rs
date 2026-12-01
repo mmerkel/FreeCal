@@ -153,27 +153,59 @@ fn unchecked<'e>(
 
 /// Reads `written`, the text of `events` of the UID `uid`, back with the
 /// reader, as tests and debug builds do after every write: panics on
-/// anything left out, which a valid Local Store never holds, on a text
-/// that doesn't read or holds an RFC Violation, and on a part of an Event
-/// that reads back other than it went in ([`parts`]). The panic names the
-/// part, what was left out and the RFC Violations, never a value.
+/// anything that [`differences`] finds.
 fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written: &Written) {
-    assert!(
-        written.left_out.is_empty(),
-        "the writer left out what the Local Store holds: {:?}",
-        written.left_out
-    );
-    let read = read_events(
+    if let Some(difference) = differences(uid, events, written) {
+        panic!("{difference}");
+    }
+}
+
+/// What the Store Check asks of the current Event Versions `events` of the
+/// UID `uid` of one Calendar, written at `now`: what the writer's read-back
+/// finds ([`differences`]), if anything. A text that doesn't write is
+/// found too.
+pub(crate) fn read_back_differences(
+    uid: &str,
+    events: &[(&EventFields, &UnimplementedFields)],
+    now: DateTime<Utc>,
+) -> Option<String> {
+    match unchecked(uid, events, now) {
+        Ok((events, written)) => differences(uid, &events, &written),
+        // Its error may name a value, which the Store Check never shows.
+        Err(_) => Some("the writer refuses it".to_owned()),
+    }
+}
+
+/// What reading `written`, the text of `events` of the UID `uid`, back with
+/// the reader finds: anything left out, which a valid Local Store never
+/// holds, a text that doesn't read or holds an RFC Violation, or a part of
+/// an Event that reads back other than it went in ([`parts`]); none when it
+/// reads back exactly. It names the part, what was left out and the RFC
+/// Violations, never a value.
+fn differences(
+    uid: &str,
+    events: &[(&EventFields, &UnimplementedFields)],
+    written: &Written,
+) -> Option<String> {
+    if !written.left_out.is_empty() {
+        return Some(format!(
+            "the writer left out what the Local Store holds: {:?}",
+            written.left_out
+        ));
+    }
+    let Ok(read) = read_events(
         "the written resource",
         written.text.as_bytes(),
         &PinningZones::to(Tz::UTC),
-    )
-    .unwrap_or_else(|_| panic!("the writer's text doesn't read"));
-    assert!(
-        read.violations.is_empty(),
-        "the writer's text breaks RFC 5545: {:?}",
-        read.violations
-    );
+    ) else {
+        return Some("the writer's text doesn't read".to_owned());
+    };
+    if !read.violations.is_empty() {
+        return Some(format!(
+            "the writer's text breaks RFC 5545: {:?}",
+            read.violations
+        ));
+    }
     let read: Vec<_> = read.events.iter().chain(&read.exceptions).collect();
     let read_fields: Vec<EventFields> =
         read.iter().map(|event| EventFields::from(*event)).collect();
@@ -183,19 +215,19 @@ fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written
             .zip(&read_fields)
             .map(|(event, fields)| (event.uid.as_str(), fields, &event.unimplemented)),
     );
-    assert_eq!(
-        went_in.len(),
-        came_back.len(),
-        "the writer's text reads back as another number of Events"
-    );
+    if went_in.len() != came_back.len() {
+        return Some("the writer's text reads back as another number of Events".to_owned());
+    }
     for (at, (went_in, came_back)) in went_in.iter().zip(&came_back).enumerate() {
         for ((part, went_in), (_, came_back)) in went_in.iter().zip(came_back) {
-            assert!(
-                went_in == came_back,
-                "the writer's text reads back with another {part} on its Event {at}"
-            );
+            if went_in != came_back {
+                return Some(format!(
+                    "the writer's text reads back with another {part} on its Event {at}"
+                ));
+            }
         }
     }
+    None
 }
 
 /// The named parts of one Event the read-back compares.
@@ -383,15 +415,11 @@ fn vevent(
     out.times("DTSTAMP", &[], &now);
     out.times("LAST-MODIFIED", &[], &now);
     if let Some(recurrence_id) = &fields.recurrence_id {
-        // One in the Normal Form, a wall time without a zone, names the
-        // Occurrence in the Event Time Zone of its Recurring Event (ADR
-        // 0012).
-        let original = match (recurrence_id.original(), recurring) {
-            (&Time::Wall(wall, None), Some(&EventTimes::Timed { start_zone, .. })) => {
-                Time::Wall(wall, Some(start_zone))
-            }
-            (original, _) => original.clone(),
-        };
+        // In the form RFC 5545 asks for beside the Recurring Event's start,
+        // which a valid Local Store already holds: the read-back finds
+        // another.
+        let conforming = recurrence_id.clone().conforming_to(recurring);
+        let original = conforming.original().clone();
         out.times("RECURRENCE-ID", &unknown("RECURRENCE-ID"), &[original]);
         managed.push("RECURRENCE-ID");
     }

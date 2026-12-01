@@ -672,9 +672,13 @@ mod hostile {
         let preview = preview(&core, &field("location"), hostile_ics()).unwrap();
 
         let event = &preview.events[0];
-        assert_eq!(event.title, field("title"));
+        // The reader makes each line break a line feed (ticket 238).
+        assert_eq!(event.title, field("title").replace("\r\n", "\n"));
         assert_eq!(event.location, field("location"));
-        assert_eq!(event.description, field("description"));
+        assert_eq!(
+            event.description,
+            field("description").replace("\r\n", "\n")
+        );
         assert_eq!(
             serde_json::to_value(event.description()).unwrap(),
             fixture()["expected"]["html"]

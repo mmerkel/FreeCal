@@ -331,6 +331,42 @@ pub(in crate::store) fn event_versions(
     Ok(versions)
 }
 
+/// An Event Version's row ID and its fields.
+type RowFields = (i64, EventFields);
+
+/// The current Event Versions that read, by Calendar and UID in their
+/// order: each with its row ID and fields. One that doesn't read is left
+/// out, as [`event_versions`] gives it to the Store Check.
+pub(in crate::store) fn current_event_versions_by_uid(
+    sql: &rusqlite::Connection,
+) -> Result<Vec<(String, Vec<RowFields>)>> {
+    let mut statement = sql.prepare(&format!(
+        "SELECT calendar_id, uid, id, {EVENT_FIELDS} FROM event_version \
+         WHERE \"end\" IS NULL ORDER BY calendar_id, uid, id"
+    ))?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            (row.get::<_, i64>(0)?, row.get::<_, String>(1)?),
+            row.get::<_, i64>(2)?,
+            read_event_fields(row, 3),
+        ))
+    })?;
+    let mut by_uid: Vec<((i64, String), Vec<RowFields>)> = Vec::new();
+    for row in rows {
+        let (key, id, fields) = row?;
+        // Not a failure: the Store Check reports it through `event_versions`.
+        let Ok(fields) = fields else { continue };
+        match by_uid.last_mut() {
+            Some((last, versions)) if *last == key => versions.push((id, fields)),
+            _ => by_uid.push((key, vec![(id, fields)])),
+        }
+    }
+    Ok(by_uid
+        .into_iter()
+        .map(|((_, uid), versions)| (uid, versions))
+        .collect())
+}
+
 /// The one `app_state` row.
 const APP_STATE: StoredRow = StoredRow::of("app_state", 1);
 

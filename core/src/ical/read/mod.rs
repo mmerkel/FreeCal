@@ -41,8 +41,8 @@ use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 
 use super::windows_zones::WINDOWS_ZONES;
 use super::{
-    ONCE_RULE, PROPERTIES, PropertyRule, UNREADABLE_RULE, is_name, occurrence_order, stray_control,
-    tree_tzids, without_stray_controls,
+    ONCE_RULE, PROPERTIES, PropertyRule, UNREADABLE_RULE, is_name, managed_text, occurrence_order,
+    stray_control, tree_tzids, without_stray_controls,
 };
 use crate::event::{EventTimes, RecurrenceId, RepeatRule, in_normal_form, instant, new_uid, rule};
 use crate::import::ImportedEvent;
@@ -110,6 +110,10 @@ pub(crate) enum RfcViolation {
     EndBeforeStart,
     /// A control character other than a tab, which the reader leaves out.
     ControlCharacter,
+    /// A `RECURRENCE-ID` a date beside a `DTSTART` that is a time, a time
+    /// beside a date, or a time without a zone beside one with: taken in
+    /// the form of the start.
+    RecurrenceIdOfAnotherKind,
     /// A property, parameter or component whose name has characters other
     /// than letters, digits and dashes, which the reader leaves out.
     NotAName,
@@ -128,6 +132,10 @@ impl fmt::Display for RfcViolation {
                     "a VEVENT's DTEND is a date and its DTSTART a time, or the other way"
                 )
             }
+            RfcViolation::RecurrenceIdOfAnotherKind => write!(
+                f,
+                "a VEVENT's RECURRENCE-ID is not of the kind of its recurring DTSTART"
+            ),
             RfcViolation::ZoneWithoutTzid => write!(f, "a VTIMEZONE has no TZID, left out"),
             RfcViolation::EndBeforeStart => write!(f, "a VEVENT ends before it starts"),
             RfcViolation::ControlCharacter => {
@@ -344,6 +352,7 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
             });
         }
     }
+    conform_recurrence_ids(&mut read);
     let unknown_zones = unknown_zones(roots);
     for event in read.events.iter_mut().chain(&mut read.exceptions) {
         let used: HashSet<String> = tree_tzids(event.unimplemented.entries())
@@ -406,6 +415,34 @@ fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
         .iter_mut()
         .filter(|exception| Some(occurrence(exception)) == earliest)
         .collect()
+}
+
+/// Gives each Exception in `read` whose Recurring Event `read` holds its
+/// recurrence ID in the form RFC 5545 asks for beside that Recurring
+/// Event's start, as the writer writes it
+/// ([`RecurrenceId::conforming_to`]). One of another form breaks RFC 5545
+/// and is reported, but a wall time without a zone beside a start that had
+/// none either and was given one (ADR 0007).
+fn conform_recurrence_ids(read: &mut ReadFile) {
+    for exception in &mut read.exceptions {
+        let Some(recurring) = read.events.iter().find(|event| event.uid == exception.uid) else {
+            // Not a failure: without its Recurring Event, it is written as
+            // it is held.
+            continue;
+        };
+        let Some(obtained) = exception.recurrence_id.take() else {
+            continue;
+        };
+        let was_floating = matches!(obtained.original(), Time::Wall(_, None));
+        let conforming = obtained.clone().conforming_to(Some(&recurring.times));
+        if conforming.as_obtained() != obtained.as_obtained()
+            && !(was_floating && recurring.zone_pinned)
+        {
+            read.violations
+                .push(RfcViolation::RecurrenceIdOfAnotherKind);
+        }
+        exception.recurrence_id = Some(conforming);
+    }
 }
 
 /// The `VEVENT` `vevent` of a `VCALENDAR` naming its zones `zones`, with
@@ -480,7 +517,7 @@ fn read_vevent(
     };
     let text = |properties: &mut Properties, name| {
         properties
-            .read(name, |text| Some(unescaped(text.value())))
+            .read(name, |text| Some(managed_text(&unescaped(text.value()))))
             .unwrap_or_default()
     };
     let title = text(&mut properties, "SUMMARY");
@@ -1018,7 +1055,7 @@ const HTML_TAGS: &[&str] = &[
 
 /// Whether a description is HTML: whether it has an opening or closing tag
 /// of [`HTML_TAGS`], such as `<br>`, `</p>` or `<a href=…>`.
-fn looks_like_html(text: &str) -> bool {
+pub(crate) fn looks_like_html(text: &str) -> bool {
     text.match_indices('<').any(|(index, _)| {
         let rest = &text[index + 1..];
         let rest = rest.strip_prefix('/').unwrap_or(rest);

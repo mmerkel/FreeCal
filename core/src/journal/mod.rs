@@ -612,7 +612,7 @@ mod tests {
         }
     }
 
-    const EXCEPTION: &str = "2026-10-19T09:00:00";
+    const EXCEPTION: &str = "2026-10-19T09:00:00[Europe/Berlin]";
 
     /// `event` with another title.
     fn renamed(event: &StoredEvent) -> StoredEvent {
@@ -625,7 +625,10 @@ mod tests {
     fn exception(event: &StoredEvent, rid: &str) -> StoredEvent {
         let mut exception = event.clone();
         exception.fields.rule = None;
-        exception.fields.recurrence_id = Some(RecurrenceId::read(rid).unwrap());
+        exception.fields.exdates = ExcludedDates::default();
+        let recurrence_id = RecurrenceId::read(rid).unwrap();
+        exception.fields.recurrence_id =
+            Some(recurrence_id.conforming_to(Some(&event.fields.times)));
         exception
     }
 

@@ -23,7 +23,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use crate::ical::without_stray_controls;
+use crate::ical::managed_text;
+use crate::ical::read::looks_like_html;
 use crate::journal::JournalTransaction;
 use crate::store::{
     CombinedEventKey, KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent,
@@ -59,15 +60,14 @@ pub struct EventDraft {
 }
 
 impl EventDraft {
-    /// The draft with its title, Location and description without the
-    /// control characters managed text can't hold, as the reader leaves
-    /// them out of a text ([`crate::ical::stray_control`]): every edit
-    /// through the core interface takes its draft so.
-    pub(crate) fn without_stray_controls(self) -> Self {
+    /// The draft with its title, Location and description in the form the
+    /// reader makes of a text ([`managed_text`]): every edit through the
+    /// core interface takes its draft so.
+    pub(crate) fn into_managed_text(self) -> Self {
         Self {
-            title: without_stray_controls(&self.title),
-            location: without_stray_controls(&self.location),
-            description: without_stray_controls(&self.description),
+            title: managed_text(&self.title),
+            location: managed_text(&self.location),
+            description: managed_text(&self.description),
             ..self
         }
     }
@@ -831,7 +831,7 @@ pub(crate) fn create_event(
     zone: Tz,
     draft: EventDraft,
 ) -> Result<EventId> {
-    let draft = draft.without_stray_controls();
+    let draft = draft.into_managed_text();
     let times = EventTimes::new(draft.shown_times, zone)?;
     let rule = draft
         .repeat
@@ -843,8 +843,9 @@ pub(crate) fn create_event(
             title: draft.title,
             times,
             location: draft.location,
+            // HTML when it looks like it, as the reader takes it.
+            description_html: looks_like_html(&draft.description),
             description: draft.description,
-            description_html: false,
             zone_pinned: false,
             rule,
             exdates: ExcludedDates::default(),

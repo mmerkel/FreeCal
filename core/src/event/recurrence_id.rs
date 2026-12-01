@@ -16,7 +16,7 @@ use crate::EventTimes;
 use crate::ical::read::Time;
 
 /// A recurrence ID as obtained: from a file or a server, from FreeCal in the
-/// Normal Form for the Exceptions it makes, or read back from a stored field
+/// Normal Form, zoned when timed, for the Exceptions it makes, or read back from a stored field
 /// or from the window, untrusted. It is read once, when FreeCal obtains it
 /// (ticket 105), and always names the original start of an Occurrence
 /// (ticket 215). It has no `PartialEq`, so that no code compares recurrence
@@ -61,6 +61,24 @@ impl RecurrenceId {
         &self.original
     }
 
+    /// The recurrence ID in the form RFC 5545 asks for of an Exception of a
+    /// Recurring Event at `recurring` (§3.8.4.4): a date beside an all-day
+    /// start, a wall time with a zone beside a timed one. One in that form
+    /// stays as it is; another becomes its Normal Form, a timed one in the
+    /// Event Time Zone. With no Recurring Event, it stays as it is. The
+    /// reader, the writer and the Exceptions FreeCal makes take recurrence
+    /// IDs so, so that each is written and read back as it is held.
+    pub fn conforming_to(self, recurring: Option<&EventTimes>) -> Self {
+        match (recurring, &self.original) {
+            (None, _)
+            | (Some(EventTimes::AllDay { .. }), Time::Date(_))
+            | (Some(EventTimes::Timed { .. }), Time::Wall(_, Some(_))) => self,
+            (Some(recurring), _) => self
+                .normal_form(Some(recurring))
+                .to_recurrence_id(Some(recurring)),
+        }
+    }
+
     /// The Normal Form of the Occurrence it names of a Recurring Event at
     /// `recurring`. With no Recurring Event, the recurrence ID as obtained,
     /// written as [`Self::of_original`] writes it.
@@ -87,7 +105,9 @@ pub(super) fn recurrence_id_text(original: &Time) -> String {
 /// that is all-day. It exists only in memory, computed against one
 /// Recurring Event, so two compare by Occurrence when they were computed
 /// against the same one. FreeCal writes the recurrence IDs of the
-/// Exceptions it makes in it, and the window gets an Occurrence's as its ID.
+/// Exceptions it makes in it, a timed one with the Event Time Zone
+/// ([`NormalForm::to_recurrence_id`]), and the window gets an Occurrence's
+/// as its ID.
 /// Two are equal, and ordered, by their text alone; the original start it
 /// keeps is the one the text names.
 #[derive(Debug, Clone)]
@@ -116,9 +136,17 @@ impl NormalForm {
         self.text
     }
 
-    /// The recurrence ID to store for it, as FreeCal writes those it makes.
-    pub fn to_recurrence_id(&self) -> RecurrenceId {
-        RecurrenceId::of_original(self.original.clone())
+    /// The recurrence ID to store for it, of an Exception of a Recurring
+    /// Event at `recurring`, as FreeCal writes those it makes: a timed one
+    /// in the Event Time Zone ([`RecurrenceId::conforming_to`]).
+    pub fn to_recurrence_id(&self, recurring: Option<&EventTimes>) -> RecurrenceId {
+        let original = match (recurring, &self.original) {
+            (Some(&EventTimes::Timed { start_zone, .. }), &Time::Wall(wall, None)) => {
+                Time::Wall(wall, Some(start_zone))
+            }
+            (_, original) => original.clone(),
+        };
+        RecurrenceId::of_original(original)
     }
 }
 

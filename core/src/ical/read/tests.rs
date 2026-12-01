@@ -877,3 +877,49 @@ fn html_is_told_apart_from_plain_text_with_angle_brackets() {
         assert!(!looks_like_html(plain), "{plain:?}");
     }
 }
+
+/// An Exception's recurrence ID is read in the form RFC 5545 asks for
+/// beside its Recurring Event's start, as the writer writes it (ticket
+/// 238): a floating one beside a zoned start breaks RFC 5545 and is
+/// reported; beside a floating start, which the reader gives a zone, it is
+/// none.
+#[test]
+fn an_exceptions_recurrence_id_is_read_in_the_form_of_its_recurring_start() {
+    let resource = |start: &str, recurrence_id: &str| {
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n\
+             BEGIN:VEVENT\r\nUID:a\r\n{STAMP}DTSTART{start}:20261005T090000\r\n\
+             RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n\
+             BEGIN:VEVENT\r\nUID:a\r\n{STAMP}RECURRENCE-ID{recurrence_id}\r\n\
+             DTSTART{start}:20261012T100000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    };
+    let read_id = |text: String| {
+        let read = read(&text);
+        let id = read.exceptions[0].recurrence_id.clone().unwrap();
+        (id.as_obtained().to_owned(), read.violations)
+    };
+
+    let zoned = ";TZID=Europe/Berlin";
+    assert_eq!(
+        read_id(resource(zoned, ":20261012T090000")),
+        (
+            "2026-10-12T09:00:00[Europe/Berlin]".to_owned(),
+            vec![RfcViolation::RecurrenceIdOfAnotherKind]
+        )
+    );
+    assert_eq!(
+        read_id(resource(zoned, ";VALUE=DATE:20261012")),
+        (
+            "2026-10-12T09:00:00[Europe/Berlin]".to_owned(),
+            vec![RfcViolation::RecurrenceIdOfAnotherKind]
+        )
+    );
+    assert_eq!(
+        read_id(resource(zoned, ";TZID=America/New_York:20261012T030000")),
+        ("2026-10-12T03:00:00[America/New_York]".to_owned(), vec![])
+    );
+    let (floating, violations) = read_id(resource("", ":20261012T090000"));
+    assert!(floating.starts_with("2026-10-12T09:00:00["), "{floating}");
+    assert_eq!(violations, []);
+}

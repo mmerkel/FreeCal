@@ -658,10 +658,12 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
 
 /// Arranges an Event whose description came in as HTML, as from Google or an
 /// import, which the interface can't create yet.
+/// Stores `html` as the description of the Event `key`, HTML, as the reader
+/// takes it: each line break a line feed.
 fn arrange_html_description(harness: &Harness, key: &CombinedEventKey, html: &str) {
     harness.arrange_local_store(&format!(
         "UPDATE event_version SET description = '{}', description_html = 1 WHERE {}",
-        html.replace('\'', "''"),
+        html.replace("\r\n", "\n").replace('\'', "''"),
         harness.event_row(key)
     ));
 }
@@ -704,8 +706,11 @@ fn an_untouched_description_keeps_its_original_bytes() {
     );
 }
 
+/// An edited description is stored as the reader takes the text it is
+/// written as: HTML when it looks like HTML, so that it reads back as it
+/// is held (ticket 238).
 #[test]
-fn an_edited_description_is_written_back_as_plain_text() {
+fn an_edited_description_is_html_when_it_looks_like_it() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -727,7 +732,7 @@ fn an_edited_description_is_written_back_as_plain_text() {
             .description
             .paragraphs,
         vec![vec![Piece::Text {
-            text: "Slides <b>soon</b>".to_owned()
+            text: "Slides soon".to_owned()
         }]]
     );
 }
@@ -943,6 +948,12 @@ mod hostile {
         fixture()[name].as_str().unwrap().to_owned()
     }
 
+    /// The field `name` as an edit stores it, and the reader: each line
+    /// break a line feed.
+    fn stored(name: &str) -> String {
+        field(name).replace("\r\n", "\n")
+    }
+
     fn create(core: &Core) -> CombinedEventKey {
         let home = calendar(core, "Home");
         core.create_event(EventDraft {
@@ -976,14 +987,14 @@ mod hostile {
     }
 
     #[test]
-    fn its_fields_are_stored_and_returned_as_plain_text() {
+    fn its_fields_are_stored_as_the_reader_takes_them() {
         let harness = Harness::new();
         let core = harness.open();
 
         let id = create(&core);
 
         let event = core.event(&id).unwrap();
-        assert_eq!(event.title, field("title"));
+        assert_eq!(event.title, stored("title"));
         assert_eq!(
             serde_json::to_value(&event.location).unwrap(),
             fixture()["expected"]["location"]
@@ -993,11 +1004,13 @@ mod hostile {
             core.occurrences(date("2026-10-05"), date("2026-10-06"))
                 .unwrap()[0]
                 .title,
-            field("title")
+            stored("title")
         );
+        // It looks like HTML, so it is stored as HTML, as the reader takes
+        // it (ticket 238).
         assert_eq!(
             serde_json::to_value(&event.description).unwrap(),
-            fixture()["expected"]["plainText"]
+            fixture()["expected"]["html"]
         );
         assert_only_allowed_links(&event.description.paragraphs);
     }

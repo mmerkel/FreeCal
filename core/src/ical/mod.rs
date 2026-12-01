@@ -357,6 +357,14 @@ pub(crate) fn without_stray_controls(text: &str) -> String {
     text.chars().filter(|&c| !stray_control(c)).collect()
 }
 
+/// `text`, a title, Location or description, in the form the reader makes
+/// of one and an edit stores: without the control characters
+/// [`stray_control`] names, and with each line break a line feed, as a TEXT
+/// value holds it (RFC 5545, 3.3.11).
+pub(crate) fn managed_text(text: &str) -> String {
+    without_stray_controls(&text.replace("\r\n", "\n").replace('\r', "\n"))
+}
+
 /// Whether `name` can name a property, parameter or component: an
 /// iCalendar name of letters, digits and dashes.
 pub(crate) fn is_name(name: &str) -> bool {
