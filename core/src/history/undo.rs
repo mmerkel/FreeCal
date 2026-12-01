@@ -22,7 +22,7 @@ use crate::comparison::{
 };
 use crate::event::NormalForm;
 use crate::journal::JournalTransaction;
-use crate::store::{StoredEvent, StoredSnapshot, Uid, UidEvent};
+use crate::store::{StoredEvent, StoredSnapshot, Uid, UidEvent, second_version_of_an_occurrence};
 use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, EventId, Result};
 
@@ -201,9 +201,7 @@ fn take_back(
 /// The writes that take back the change of the Snapshot `target` to the
 /// UID `uid` in the Calendar `calendar`: compared with what it left behind,
 /// `base`, the current versions `ours` and the versions it ended,
-/// `theirs`. Refused as a Conflict where the comparison finds one, or
-/// where a side has two versions of one Occurrence, which can't be
-/// compared.
+/// `theirs`. Refused as a Conflict where the comparison finds one.
 fn compared(
     target: SnapshotId,
     calendar: CalendarId,
@@ -212,13 +210,12 @@ fn compared(
     ours: Vec<UidEvent>,
     theirs: Vec<UidEvent>,
 ) -> Result<Vec<Write>> {
-    let conflict = || CoreError::ChangedSinceSnapshot(target);
-    let (base, _) = side(base).ok_or_else(conflict)?;
-    let (ours, our_rows) = side(ours).ok_or_else(conflict)?;
-    let (theirs, their_versions) = side(theirs).ok_or_else(conflict)?;
+    let (base, _) = side(base);
+    let (ours, our_rows) = side(ours);
+    let (theirs, their_versions) = side(theirs);
     let UidOutcome::Decided(outcome) = compare_event(&base, &ours, &theirs, OnConflict::Report)
     else {
-        return Err(conflict());
+        return Err(CoreError::ChangedSinceSnapshot(target));
     };
     let mut writes = Vec::new();
     for (key, outcome) in outcome {
@@ -248,15 +245,18 @@ fn compared(
 type Side = (UidVersions, BTreeMap<Option<NormalForm>, UidEvent>);
 
 /// One side of the comparison from the Event Versions `versions` of one
-/// UID; none where two are for one Occurrence. Event Versions don't hold
-/// the Unimplemented Fields yet (ticket 186).
-fn side(versions: Vec<UidEvent>) -> Option<Side> {
+/// UID, which were all current at one time. Two of them for one Occurrence
+/// break the Local Store's invariant that the Store Check checks: a Local
+/// Store Malfunction, and FreeCal stops. Event Versions don't hold the
+/// Unimplemented Fields yet (ticket 186).
+fn side(versions: Vec<UidEvent>) -> Side {
     let keys = occurrence_keys(versions.iter().map(|version| &version.fields));
     let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
         fields: version.fields.clone(),
         unimplemented: UnimplementedFields::default(),
-    }))?;
-    Some((compared, keys.into_iter().zip(versions).collect()))
+    }))
+    .unwrap_or_else(|second| second_version_of_an_occurrence(&versions[second]));
+    (compared, keys.into_iter().zip(versions).collect())
 }
 
 #[cfg(test)]

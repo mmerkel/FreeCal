@@ -643,7 +643,7 @@ fn two_versions_for_one_occurrence_are_refused() {
         exception(TUESDAY, "a"),
         exception(TUESDAY, "b"),
     ];
-    assert!(UidVersions::new(twice).is_none());
+    assert!(matches!(UidVersions::new(twice), Err(2)));
 }
 
 #[test]

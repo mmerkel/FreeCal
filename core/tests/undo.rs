@@ -6,11 +6,12 @@
 mod support;
 
 use freecal_core::{
-    Core, CoreError, ExistingEvents, ImportFile, SnapshotId, StartedBy, TransactionOrigin, Undone,
-    UserAction,
+    Core, CoreError, EventDraft, ExistingEvents, ImportFile, RepeatEnd, Scope, SnapshotId,
+    StartedBy, TransactionOrigin, Undone, UserAction,
 };
 use support::{
-    Harness, OnServer, calendar, date, dentist, draft, event, ics, on, start_text, timed, titles,
+    Harness, OnServer, assert_malfunction, calendar, date, dentist, draft, event, ics, on,
+    panic_message, start_text, timed, titles, yoga_draft,
 };
 
 /// The newest Snapshot.
@@ -511,4 +512,45 @@ mod refused {
         ));
         assert_eq!(titles(&core, work.id), ["Dentist"]);
     }
+}
+
+/// Two current Event Versions of one Occurrence, their recurrence IDs in
+/// two zones, break an invariant of the Local Store: Ctrl+Z stops FreeCal
+/// as a Local Store Malfunction (ADR 0021, case 1), not refused as a
+/// change since.
+#[test]
+fn two_versions_of_one_occurrence_stop_freecal() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let yoga = yoga_draft(home.id, RepeatEnd::Count { count: 3 });
+    core.create_event(yoga.clone()).unwrap();
+    let second = on(&core, "2026-10-12");
+    core.edit_occurrence(
+        &second.combined_event_key,
+        second.recurrence_id.as_deref().unwrap(),
+        Scope::This,
+        false,
+        EventDraft {
+            title: "Yoga in the park".into(),
+            shown_times: second.shown_times,
+            ..yoga
+        },
+    )
+    .unwrap();
+    let columns = "\"begin\", calendar_id, uid, title, all_day, start_at, end_at, start_zone, \
+                   end_zone, start_utc, end_utc, location, description, description_html, \
+                   zone_pinned, rrule, exdates";
+    harness.break_local_store(
+        "event_versions_read_back",
+        &format!(
+            "INSERT INTO event_version ({columns}, recurrence_id) \
+             SELECT {columns}, '2026-10-12T12:00:00[America/New_York]' FROM event_version \
+             WHERE recurrence_id IS NOT NULL AND \"end\" IS NULL"
+        ),
+    );
+
+    let message = panic_message(|| core.ctrl_z());
+    assert_malfunction(&message, "recurrence_id");
+    assert!(message.contains("event_version"), "{message}");
 }

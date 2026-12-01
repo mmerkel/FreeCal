@@ -17,10 +17,14 @@ use tempfile::TempDir;
 
 /// Runs Radicale and exits as soon as its standard input closes, which
 /// happens when the test run ends, however it ends. So no server outlives
-/// the run.
+/// the run. Parallel tests open many connections at once: Radicale serves
+/// them all (`max_connections = 0` in the config), and its listen queue
+/// holds as many as the kernel allows, not Python's 5, past which a
+/// connection was reset before Radicale read it.
 const RUN_RADICALE: &str = "
-import os, sys, threading, runpy
+import os, sys, threading, runpy, socket, socketserver
 threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+socketserver.TCPServer.request_queue_size = socket.SOMAXCONN
 sys.argv = ['radicale'] + sys.argv[1:]
 runpy.run_module('radicale', run_name='__main__')
 ";
@@ -62,7 +66,7 @@ impl Radicale {
         std::fs::write(
             &config,
             format!(
-                "[server]\nhosts = 127.0.0.1:0\n\
+                "[server]\nhosts = 127.0.0.1:0\nmax_connections = 0\n\
                  [auth]\ntype = htpasswd\nhtpasswd_filename = {users}\n\
                  htpasswd_encryption = plain\ndelay = 0\n\
                  [rights]\ntype = from_file\nfile = {rights}\n\

@@ -20,6 +20,7 @@ pub use check::{StoreCheckViolation, check_local_store};
 pub use sql::UnsentChangeRow;
 pub(crate) use sql::{
     CalendarToSync, ServerCalendarState, StoredJournalTransaction, StoredSnapshot,
+    second_version_of_an_occurrence,
 };
 
 use std::cell::Cell;

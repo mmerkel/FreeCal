@@ -112,24 +112,26 @@ struct ContentWithGroupForms {
 }
 
 impl UidVersions {
-    /// The versions of one UID on one side; none when two of them are for
-    /// one Occurrence. Its Exceptions are paired by Occurrence against the
-    /// Recurring Event's time.
-    pub(crate) fn new(versions: impl IntoIterator<Item = EventVersionContent>) -> Option<Self> {
+    /// The versions of one UID on one side; when two of them are for one
+    /// Occurrence, the index of the later one instead. Its Exceptions are
+    /// paired by Occurrence against the Recurring Event's time.
+    pub(crate) fn new(
+        versions: impl IntoIterator<Item = EventVersionContent>,
+    ) -> Result<Self, usize> {
         let versions: Vec<EventVersionContent> = versions.into_iter().collect();
         let keys = occurrence_keys(versions.iter().map(|version| &version.fields));
         let mut map = BTreeMap::new();
-        for (key, version) in keys.into_iter().zip(versions) {
+        for (index, (key, version)) in keys.into_iter().zip(versions).enumerate() {
             let forms = version.forms();
             let version = ContentWithGroupForms {
                 content: version,
                 forms,
             };
             if map.insert(key, version).is_some() {
-                return None;
+                return Err(index);
             }
         }
-        Some(Self(map))
+        Ok(Self(map))
     }
 
     fn get(&self, key: &Option<NormalForm>) -> Option<&ContentWithGroupForms> {

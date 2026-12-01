@@ -407,6 +407,14 @@ const APP_STATE: StoredRow = StoredRow::of("app_state", 1);
 /// FreeCal sends and writes nothing more (ADR 0021, case 1). The shell's
 /// panic hook writes the Log line and ends the process; the open Database
 /// Transaction is rolled back.
+/// The Event Version `version`, a second one for its Occurrence among the
+/// Event Versions of its UID current at one time: a Local Store
+/// Malfunction at its recurrence ID.
+pub(crate) fn second_version_of_an_occurrence(version: &UidEvent) -> ! {
+    let at = StoredRow::in_calendar("event_version", version.id.0, version.calendar_id.0);
+    malfunction(at, "recurrence_id")
+}
+
 pub(crate) fn malfunction(at: StoredRow, field: &str) -> ! {
     panic!("{}", malfunction_line(at, field))
 }
