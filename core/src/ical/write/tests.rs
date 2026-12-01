@@ -813,6 +813,26 @@ fn a_second_copy_of_a_once_only_property_in_the_tree_is_left_out() {
 }
 
 #[test]
+fn a_second_calscale_in_the_tree_is_left_out() {
+    let level = Component {
+        name: "VCALENDAR".to_owned(),
+        properties: vec![
+            property("CALSCALE", Vec::new(), "JULIAN"),
+            property("CALSCALE", Vec::new(), "HEBREW"),
+        ],
+        components: Vec::new(),
+    };
+    let tree =
+        UnimplementedFields::new(vec![entry("ical:VCALENDAR", EntryValue::Component(level))]);
+
+    let written = unchecked_write("a", &[(&fields(), &tree)]);
+
+    assert_eq!(written.left_out, [LeftOut::Repeated]);
+    assert!(written.text.contains("CALSCALE:JULIAN"), "{}", written.text);
+    assert!(!written.text.contains("HEBREW"), "{}", written.text);
+}
+
+#[test]
 fn method_in_the_tree_is_left_out() {
     let level = Component {
         name: "VCALENDAR".to_owned(),

@@ -53,9 +53,9 @@ use crate::unimplemented::{
 use crate::{CoreError, Result};
 
 /// What the reader's precise rules leave out on purpose, each with the
-/// rule: the dropped rows of [`PROPERTIES`], by path, and of the others
-/// those RFC 5545 allows once, whose second copy it leaves out
-/// ([`ONCE_RULE`]), and the managed properties it never keeps whole, one
+/// rule: the dropped rows of [`PROPERTIES`], by path; those RFC 5545
+/// allows once, but where it drops every value, whose second copy it
+/// leaves out ([`ONCE_RULE`]); and the managed properties it never keeps whole, one
 /// of which that doesn't read it leaves out ([`UNREADABLE_RULE`]). Each
 /// breaks an RFC FreeCal writes to; what the writer sets fresh is
 /// replaced, not dropped. The round-trip check (ticket 197) accepts these
@@ -64,16 +64,15 @@ use crate::{CoreError, Result};
 pub(crate) static DROPPED: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
     PROPERTIES
         .iter()
-        .flat_map(|rule| match rule.dropped {
-            Some(dropped) => vec![(rule.path, dropped.why)],
-            None => [
-                rule.once.then_some((rule.path, ONCE_RULE)),
-                rule.never_whole().then_some((rule.path, UNREADABLE_RULE)),
+        .flat_map(|rule| {
+            [
+                rule.dropped.map(|dropped| (rule.path, dropped.why)),
+                (rule.once && !rule.drops_all()).then_some((rule.path, ONCE_RULE)),
+                (rule.dropped.is_none() && rule.never_whole())
+                    .then_some((rule.path, UNREADABLE_RULE)),
             ]
-            .into_iter()
-            .flatten()
-            .collect(),
         })
+        .flatten()
         .collect()
 });
 
@@ -92,7 +91,8 @@ pub(crate) struct ReadFile {
 /// untrusted content, so a Log line may hold it as it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RfcViolation {
-    /// A property the RFC allows once came more than once.
+    /// A property the RFC allows once in its component came more than
+    /// once, by its rule's path (`VEVENT.SUMMARY`, `VCALENDAR.CALSCALE`).
     Repeated(&'static str),
     /// A required property is missing.
     Missing(&'static str),
@@ -122,7 +122,10 @@ pub(crate) enum RfcViolation {
 impl fmt::Display for RfcViolation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RfcViolation::Repeated(name) => write!(f, "a VEVENT has {name} more than once"),
+            RfcViolation::Repeated(path) => {
+                let (component, name) = path.split_once('.').unwrap_or(("component", path));
+                write!(f, "a {component} has {name} more than once")
+            }
             RfcViolation::Missing(name) => write!(f, "a VEVENT has no {name}"),
             RfcViolation::EndAndDuration => write!(f, "a VEVENT has both DTEND and DURATION"),
             RfcViolation::Unreadable(name) => write!(f, "a VEVENT's {name} doesn't read"),
@@ -313,6 +316,8 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
         read.violations.push(RfcViolation::ZoneWithoutTzid);
     }
     let mut calendar_level = Vec::new();
+    // The writer writes one `VCALENDAR` for all of them.
+    let mut seen = HashSet::new();
     for root in roots {
         let zones = Zones::of(root);
         let mut level = Component {
@@ -322,6 +327,12 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
         };
         for property in root.properties.iter().filter(named).map(tree_property) {
             let rule = PropertyRule::of_calendar_property(&property.name);
+            if let Some(rule) = rule.filter(|rule| rule.once)
+                && !seen.insert(rule.path)
+            {
+                read.violations.push(RfcViolation::Repeated(rule.path));
+                continue;
+            }
             if !rule.is_some_and(|rule| rule.drops(&property.value)) {
                 level.properties.push(property);
             }
@@ -580,7 +591,7 @@ impl Properties {
             if let Some(rule) = once
                 && !seen.insert(rule.path)
             {
-                violations.push(RfcViolation::Repeated(rule.name()));
+                violations.push(RfcViolation::Repeated(rule.path));
                 continue;
             }
             left.push(Some(property));

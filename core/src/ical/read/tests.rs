@@ -255,12 +255,12 @@ fn a_second_copy_of_a_once_only_property_is_left_out_and_a_violation() {
     assert_eq!(
         read.violations,
         [
-            RfcViolation::Repeated("SUMMARY"),
-            RfcViolation::Repeated("DTSTART"),
-            RfcViolation::Repeated("RRULE"),
-            RfcViolation::Repeated("DESCRIPTION"),
-            RfcViolation::Repeated("UID"),
-            RfcViolation::Repeated("CLASS"),
+            RfcViolation::Repeated("VEVENT.SUMMARY"),
+            RfcViolation::Repeated("VEVENT.DTSTART"),
+            RfcViolation::Repeated("VEVENT.RRULE"),
+            RfcViolation::Repeated("VEVENT.DESCRIPTION"),
+            RfcViolation::Repeated("VEVENT.UID"),
+            RfcViolation::Repeated("VEVENT.CLASS"),
         ]
     );
     let dropped: BTreeSet<&str> = DROPPED.iter().map(|(path, _)| *path).collect();
@@ -287,7 +287,42 @@ fn a_second_copy_after_one_freecal_cant_read_is_left_out_too() {
         entries(event, "ical:RRULE"),
         [&whole(Vec::new(), "FREQ=FORTNIGHTLY")]
     );
-    assert_eq!(read.violations, [RfcViolation::Repeated("RRULE")]);
+    assert_eq!(read.violations, [RfcViolation::Repeated("VEVENT.RRULE")]);
+}
+
+/// RFC 5545 allows `CALSCALE` once in a `VCALENDAR`; the writer writes
+/// one `VCALENDAR` for all a text's, so a copy after the first of any of
+/// them is left out.
+#[test]
+fn a_second_calscale_is_left_out_and_a_violation() {
+    let text = vevent("").replace("PRODID", "CALSCALE:JULIAN\r\nCALSCALE:HEBREW\r\nPRODID");
+    let read = read(&text);
+
+    let EntryValue::Component(level) = entries(&read.events[0], "ical:VCALENDAR")[0] else {
+        panic!("no calendar level");
+    };
+    assert_eq!(
+        level.properties,
+        [property("CALSCALE", Vec::new(), "JULIAN")]
+    );
+    assert_eq!(
+        read.violations,
+        [RfcViolation::Repeated("VCALENDAR.CALSCALE")]
+    );
+    assert!(DROPPED.contains(&("VCALENDAR.CALSCALE", ONCE_RULE)));
+}
+
+/// A `GREGORIAN` the reader leaves out is a first copy all the same.
+#[test]
+fn a_calscale_after_a_gregorian_one_is_left_out() {
+    let text = vevent("").replace("PRODID", "CALSCALE:GREGORIAN\r\nCALSCALE:JULIAN\r\nPRODID");
+    let read = read(&text);
+
+    assert!(entries(&read.events[0], "ical:VCALENDAR").is_empty());
+    assert_eq!(
+        read.violations,
+        [RfcViolation::Repeated("VCALENDAR.CALSCALE")]
+    );
 }
 
 #[test]

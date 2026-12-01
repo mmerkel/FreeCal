@@ -196,7 +196,7 @@ impl Store {
         // version 0 and both try to create the schema.
         let database_transaction = store.begin_with(TransactionBehavior::Immediate)?;
         schema::migrate(&database_transaction.tx)?;
-        crate::journal::recompute_instants(&database_transaction)?;
+        crate::history::recompute_instants(&database_transaction)?;
         database_transaction.commit()?;
         Ok(store)
     }

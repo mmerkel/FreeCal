@@ -26,8 +26,54 @@ fn seconds(rfc3339: &str) -> i64 {
     DateTime::parse_from_rfc3339(rfc3339).unwrap().timestamp()
 }
 
+/// The Log lines about recomputed instants this thread wrote.
+mod captured_log {
+    use std::cell::RefCell;
+    use std::sync::Once;
+
+    thread_local! {
+        static LINES: RefCell<Vec<(log::Level, String)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    struct Capture;
+
+    impl log::Log for Capture {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record) {
+            let line = record.args().to_string();
+            if line.starts_with("Recomputed the instants") {
+                LINES.with(|lines| lines.borrow_mut().push((record.level(), line)));
+            }
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// Starts capturing this thread's Log lines, forgetting earlier ones.
+    pub(crate) fn start() {
+        static INSTALL: Once = Once::new();
+        INSTALL.call_once(|| {
+            log::set_logger(&Capture).unwrap();
+            log::set_max_level(log::LevelFilter::Info);
+        });
+        LINES.with(|lines| lines.borrow_mut().clear());
+    }
+
+    /// The Log lines about recomputed instants this thread wrote since
+    /// [`start`], with their Log Levels.
+    pub(crate) fn lines() -> Vec<(log::Level, String)> {
+        LINES.with(|lines| lines.borrow().clone())
+    }
+}
+
+/// The open recomputes the instants of the current Event Versions and says
+/// so in one info Log line, not a failure (ticket 239).
 #[test]
 fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
+    captured_log::start();
     let harness = Harness::new();
     let core = harness.open();
     let home = home(&core);
@@ -53,6 +99,17 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
         [("Call".to_owned(), call.shown_times)]
     );
     assert!(shown(&core, "1970-01-01", "1970-01-02").is_empty());
+    assert_eq!(
+        captured_log::lines(),
+        [(
+            log::Level::Info,
+            format!(
+                "Recomputed the instants of the current Event Versions, as the time zone \
+                 rules changed from \"2020a\" to {}: 1 changed",
+                chrono_tz::IANA_TZDB_VERSION
+            )
+        )]
+    );
 }
 
 #[test]

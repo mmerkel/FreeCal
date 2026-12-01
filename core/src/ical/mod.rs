@@ -64,8 +64,8 @@ pub(crate) struct PropertyRule {
     /// The writer writes it itself, fresh or from a managed field, and
     /// leaves out an entry of the tree that would give it again.
     pub(crate) set_by_writer: bool,
-    /// RFC 5545 allows it once in a `VEVENT`: the reader leaves out every
-    /// copy after the first, and the writer writes no second one.
+    /// RFC 5545 allows it once in its component: the reader leaves out
+    /// every copy after the first, and the writer writes no second one.
     pub(crate) once: bool,
     /// The reader can leave this managed property whole in the tree, as a
     /// value form FreeCal doesn't model (a rule it can't expand, with its
@@ -162,8 +162,8 @@ const ROW: PropertyRule = PropertyRule {
 };
 
 /// Why the reader leaves out a second copy of a property RFC 5545 allows
-/// once in a `VEVENT`.
-pub(crate) const ONCE_RULE: &str = "a second copy: RFC 5545 allows it once in a VEVENT";
+/// once in its component.
+pub(crate) const ONCE_RULE: &str = "a second copy: RFC 5545 allows it once in its component";
 
 /// Why the reader leaves out a managed property it can't read, but for
 /// those it keeps whole ([`PropertyRule::kept_whole`]).
@@ -195,8 +195,8 @@ const fn managed(path: &'static str, field: ManagedField) -> PropertyRule {
     }
 }
 
-/// A property FreeCal doesn't manage that RFC 5545 allows once in a
-/// `VEVENT`: the tree keeps its first copy.
+/// A property FreeCal doesn't manage that RFC 5545 allows once in its
+/// component: the tree keeps its first copy.
 const fn once(path: &'static str) -> PropertyRule {
     PropertyRule {
         path,
@@ -263,6 +263,7 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
             why: "only GREGORIAN, the default, which a text without CALSCALE has too",
             value: Some("GREGORIAN"),
         }),
+        once: true,
         ..ROW
     },
     PropertyRule {

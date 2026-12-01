@@ -137,6 +137,10 @@ fn write_without_read_back(
             // The reader leaves it out, as `METHOD`, which RFC 4791 forbids
             // in a CalDAV resource.
             Some(rule) if rule.drops(&property.value) => out.leave_out(LeftOut::Misplaced),
+            // A second `CALSCALE`, of this tree or of another `VCALENDAR`.
+            Some(rule) if rule.once && out.holds(&property.name) => {
+                out.leave_out(LeftOut::Repeated);
+            }
             _ => out.tree_property(property),
         }
     }
@@ -316,7 +320,7 @@ pub(crate) enum LeftOut {
     /// A property `BEGIN` or `END`, or a `VEVENT` or `VTIMEZONE` at the
     /// calendar level, which would change the text's structure.
     Structure,
-    /// A second copy of a property RFC 5545 allows once in a `VEVENT`,
+    /// A second copy of a property RFC 5545 allows once in its component,
     /// beside the managed one or another of the tree.
     Repeated,
     /// A property the writer sets itself, such as `DTSTAMP` or `DURATION`

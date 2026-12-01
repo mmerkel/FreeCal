@@ -50,24 +50,6 @@ pub(crate) struct JournalWritePermission(());
 /// The [`JournalWritePermission`] this module's writes pass.
 const WRITE_PERMISSION: &JournalWritePermission = &JournalWritePermission(());
 
-/// The time zone rules FreeCal was built with, which the derived UTC columns
-/// are computed with.
-const TIME_ZONE_RULES: &str = chrono_tz::IANA_TZDB_VERSION;
-
-/// Recomputes every Event's derived UTC instants when the Local Store's were
-/// computed with other time zone rules than this build's, while it opens, in
-/// its Database Transaction `database_transaction`. The Journal doesn't
-/// record them, so this writes outside any Journal Transaction.
-pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> Result<()> {
-    if database_transaction.time_zone_rules()? == TIME_ZONE_RULES {
-        return Ok(());
-    }
-    for (id, fields) in database_transaction.all_event_fields()? {
-        history::write_instants(database_transaction, id, rule::span(&fields))?;
-    }
-    database_transaction.set_time_zone_rules(TIME_ZONE_RULES)
-}
-
 /// A Journal Transaction: what undoes a change, or changes made together.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(

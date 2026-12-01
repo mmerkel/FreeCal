@@ -12,7 +12,9 @@ mod versions;
 
 use serde::Serialize;
 
+use crate::event::rule;
 use crate::journal::JournalEventId;
+use crate::logged::logged;
 use crate::store::{DatabaseTransaction, StoredEvent};
 use crate::{CalendarId, EventId, Result};
 
@@ -230,18 +232,45 @@ impl<'a> SnapshotWriter<'a> {
     }
 }
 
-/// Writes the current Event Version `id`'s derived UTC instants, which
-/// are computed from its fields with the time zone rules of the build, and
-/// so no part of what it holds: no Snapshot records them.
-pub(crate) fn write_instants(
-    database_transaction: &DatabaseTransaction,
-    id: EventId,
-    instants: (i64, i64),
-) -> Result<()> {
-    versions::write_instants(
-        database_transaction.history_sql(WRITE_PERMISSION),
-        id,
-        instants,
+/// The time zone rules FreeCal was built with, which the derived UTC
+/// instants are computed with.
+const TIME_ZONE_RULES: &str = chrono_tz::IANA_TZDB_VERSION;
+
+/// Recomputes the current Event Versions' derived UTC instants when the
+/// Local Store's were computed with other time zone rules than this
+/// build's, while it opens, in its Database Transaction
+/// `database_transaction`. They are computed from the fields, and so no
+/// part of what an Event Version holds: no Snapshot records the change,
+/// and one that isn't current keeps those of the rules it was written
+/// under. A change is no failure: one info Log line says how many changed.
+pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> Result<()> {
+    let recorded = database_transaction.time_zone_rules()?;
+    if recorded == TIME_ZONE_RULES {
+        return Ok(());
+    }
+    let mut changed = 0;
+    for (id, fields, held) in database_transaction.current_event_instants()? {
+        let instants = rule::span(&fields);
+        if instants != held {
+            let sql = database_transaction.history_sql(WRITE_PERMISSION);
+            versions::write_instants(sql, id, instants)?;
+            changed += 1;
+        }
+    }
+    if changed > 0 {
+        log::info!("{}", instants_recomputed(&recorded, changed));
+    }
+    database_transaction.set_time_zone_rules(TIME_ZONE_RULES)
+}
+
+/// The Log line of [`recompute_instants`]: the time zone rules the Local
+/// Store `recorded`, untrusted, this build's, and how many current Event
+/// Versions' instants `changed`.
+fn instants_recomputed(recorded: &str, changed: usize) -> String {
+    format!(
+        "Recomputed the instants of the current Event Versions, as the time zone rules \
+         changed from {} to {TIME_ZONE_RULES}: {changed} changed",
+        logged(recorded)
     )
 }
 
@@ -258,7 +287,7 @@ pub(crate) fn remove_calendar(
 
 #[cfg(test)]
 mod tests {
-    use super::WRITE_PERMISSION;
+    use super::{TIME_ZONE_RULES, WRITE_PERMISSION, instants_recomputed};
     use crate::store::Store;
 
     /// Ticket 179 (ADR 0018, "Where the invariants are recorded"): a debug
@@ -283,5 +312,20 @@ mod tests {
             .unwrap();
 
         database_transaction.commit().unwrap();
+    }
+
+    /// The recorded rules are untrusted, so the Log line quotes and cuts
+    /// them (`logged`).
+    #[test]
+    fn the_recompute_log_line_quotes_the_recorded_rules() {
+        let line = instants_recomputed("2020a\nforged line", 3);
+
+        assert_eq!(
+            line,
+            format!(
+                "Recomputed the instants of the current Event Versions, as the time zone \
+                 rules changed from \"2020a\\nforged line\" to {TIME_ZONE_RULES}: 3 changed"
+            )
+        );
     }
 }

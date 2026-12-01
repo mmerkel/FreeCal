@@ -21,6 +21,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::Result;
 use crate::event::EventFields;
+use crate::event::rule::span;
 use crate::ical::managed_text;
 use crate::ical::write::read_back_differences;
 use crate::unimplemented::UnimplementedFields;
@@ -98,6 +99,17 @@ const EVENT_VERSIONS_READ_BACK: (&str, &str) = (
      (CODING_STANDARDS.md, \"Conformance\").",
 );
 
+/// That a current Event Version's derived instants are the span of its
+/// fields under the build's time zone rules, which opening the Local Store
+/// recomputes them with (`history::recompute_instants`). One that isn't
+/// current keeps those of the rules it was written under.
+const INSTANTS_ARE_SPANS: (&str, &str) = (
+    "instants_are_spans",
+    "A current Event Version's start_utc and end_utc are the span of its fields under the \
+     build's time zone rules, so that the window's range query finds its Occurrences \
+     (ADR 0007; CODING_STANDARDS.md, \"Conformance\").",
+);
+
 /// Runs every invariant's query on `sql`, then the checks of every Event
 /// Version's fields, and gives each violation found.
 pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
@@ -127,6 +139,23 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
                     .into_iter()
                     .map(|field| violation(MANAGED_TEXT_WITHOUT_CONTROLS, field)),
             ),
+        }
+    }
+    for ((id, fields), (start_utc, end_utc)) in super::sql::current_instants(sql)? {
+        let (start, end) = span(&fields);
+        let columns: Vec<&str> = [
+            ("start_utc", start_utc != start),
+            ("end_utc", end_utc != end),
+        ]
+        .into_iter()
+        .filter_map(|(column, differs)| differs.then_some(column))
+        .collect();
+        if !columns.is_empty() {
+            violations.push(StoreCheckViolation {
+                invariant: INSTANTS_ARE_SPANS.0,
+                rule: INSTANTS_ARE_SPANS.1,
+                found: format!("event_version {id}: {}", columns.join(", ")),
+            });
         }
     }
     for (uid, versions) in super::sql::current_event_versions_by_uid(sql)? {
@@ -196,14 +225,16 @@ mod tests {
         sql.execute(
             "INSERT INTO event_version (calendar_id, uid, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
-             VALUES (1, ?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 86400, '', '', ?2, ?3)",
+             VALUES (1, ?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 1791158400, 1791244800, \
+             '', '', ?2, ?3)",
             rusqlite::params![uid, begin, end],
         )
         .unwrap();
     }
 
     /// Inserts an Event Version of Calendar 1 with the UID `uid`, current
-    /// since Snapshot 1, with `column` set to the SQL literal `value`.
+    /// since Snapshot 1, with `column` set to the SQL literal `value`; its
+    /// instants are those of its times without a rule.
     fn insert_with(sql: &Connection, uid: &str, column: &str, value: &str) {
         let mut columns = vec![
             ("title", "'Dentist'".to_owned()),
@@ -212,8 +243,8 @@ mod tests {
             ("end_at", "'2026-10-05T10:00:00'".to_owned()),
             ("start_zone", "'Europe/Berlin'".to_owned()),
             ("end_zone", "'Europe/Berlin'".to_owned()),
-            ("start_utc", "0".to_owned()),
-            ("end_utc", "3600".to_owned()),
+            ("start_utc", "1791183600".to_owned()),
+            ("end_utc", "1791187200".to_owned()),
             ("location", "''".to_owned()),
             ("description", "''".to_owned()),
         ];
@@ -293,7 +324,7 @@ mod tests {
     #[test]
     fn an_event_version_whose_fields_dont_read_is_reported() {
         let sql = keeping_every_invariant();
-        insert_with(&sql, "readable", "rrule", "'FREQ=DAILY;COUNT=3'");
+        insert_with(&sql, "readable", "rrule", "'FREQ=DAILY;COUNT=1'");
         let kinds = [
             ("start_at", "'tomorrow'"),
             ("end_zone", "'Mars/Olympus'"),
@@ -419,6 +450,36 @@ mod tests {
                 "event_version 3, 4, 5: the writer was given two Event Versions of one Occurrence"
                     .to_owned()
             )]
+        );
+    }
+
+    /// A current Event Version whose derived instants aren't the span of its
+    /// fields is reported by column, a rule's last Occurrence included; one
+    /// that isn't current keeps those of the rules it was written under.
+    #[test]
+    fn instants_that_arent_the_span_of_the_fields_are_reported() {
+        let sql = keeping_every_invariant();
+        insert_with(&sql, "start", "start_utc", "0");
+        insert_with(&sql, "end", "end_utc", "0");
+        insert_with(&sql, "ruled", "rrule", "'FREQ=DAILY;COUNT=3'");
+        sql.execute(
+            "INSERT INTO event_version (calendar_id, uid, title, all_day, start_at, end_at, \
+             start_utc, end_utc, location, description, \"begin\", \"end\") \
+             VALUES (1, 'ended', 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', 1, 2)",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(
+            broken(&sql),
+            [
+                (
+                    "instants_are_spans",
+                    "event_version 3: start_utc".to_owned()
+                ),
+                ("instants_are_spans", "event_version 4: end_utc".to_owned()),
+                ("instants_are_spans", "event_version 5: end_utc".to_owned()),
+            ]
         );
     }
 

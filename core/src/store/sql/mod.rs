@@ -334,6 +334,38 @@ pub(in crate::store) fn event_versions(
 /// An Event Version's row ID and its fields.
 type RowFields = (i64, EventFields);
 
+/// A current Event Version's ID, its fields and its derived instants
+/// (`start_utc`, `end_utc`).
+pub(crate) type EventInstants = (EventId, EventFields, (i64, i64));
+
+/// The current Event Versions that read, each with its row ID, its fields
+/// and its derived instants (`start_utc`, `end_utc`), for the Store Check.
+/// One that doesn't read is left out, as [`event_versions`] gives it to
+/// the Store Check.
+pub(in crate::store) fn current_instants(
+    sql: &rusqlite::Connection,
+) -> Result<Vec<(RowFields, (i64, i64))>> {
+    let mut statement = sql.prepare(&format!(
+        "SELECT id, start_utc, end_utc, {EVENT_FIELDS} FROM event_version \
+         WHERE \"end\" IS NULL ORDER BY id"
+    ))?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            (row.get(1)?, row.get(2)?),
+            read_event_fields(row, 3),
+        ))
+    })?;
+    let mut versions = Vec::new();
+    for row in rows {
+        let (id, instants, fields) = row?;
+        // Not a failure: the Store Check reports it through `event_versions`.
+        let Ok(fields) = fields else { continue };
+        versions.push(((id, fields), instants));
+    }
+    Ok(versions)
+}
+
 /// The current Event Versions that read, by Calendar and UID in their
 /// order: each with its row ID and fields. One that doesn't read is left
 /// out, as [`event_versions`] gives it to the Store Check.
@@ -1107,15 +1139,19 @@ impl Store {
             })?)
     }
 
-    /// Every Event's fields.
-    pub(crate) fn all_event_fields(&self) -> Result<Vec<(EventId, EventFields)>> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!("SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event"))?;
+    /// Every current Event Version's fields and derived instants
+    /// (`start_utc`, `end_utc`).
+    pub(crate) fn current_event_instants(&self) -> Result<Vec<EventInstants>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {EVENT_ROW}, {EVENT_FIELDS}, start_utc, end_utc FROM event"
+        ))?;
+        let after = 3 + EVENT_FIELDS.split(',').count();
         let events = stmt
             .query_map([], |row| {
                 let event = uid_event(row)?;
-                Ok((event.id, event.fields))
+                let at = StoredRow::event(event.id.0, event.calendar_id.0);
+                let instants = (stored(row, after, at), stored(row, after + 1, at));
+                Ok((event.id, event.fields, instants))
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(events)
