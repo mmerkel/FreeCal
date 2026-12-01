@@ -47,7 +47,7 @@ use super::{
 };
 use crate::EventTimes;
 use crate::Result;
-use crate::event::{EventFields, rule};
+use crate::event::{EventFields, normal_form};
 use crate::unimplemented::{
     Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
 };
@@ -57,21 +57,45 @@ const PRODID: &str = "-//FreeCal//FreeCal//EN";
 
 /// The iCalendar text of the CalDAV resource of the UID `uid`, holding
 /// `events`, its single Events, each as managed fields and tree, stamped
-/// and last modified `now`.
+/// and last modified `now`. `events` are what the Local Store holds, one
+/// Event Version per Occurrence: two of one Occurrence are a caller's bug,
+/// and panic.
 #[allow(dead_code, reason = "until ticket 187 sends through it")]
 pub(crate) fn write_resource(
     uid: &str,
     events: &[(&EventFields, &UnimplementedFields)],
     now: DateTime<Utc>,
 ) -> Result<Written> {
+    let (events, written) = unchecked(uid, events, now)?;
+    // A release build returns what was left out, which the sender reports
+    // as a bug (ticket 187, ADR 0021).
+    if cfg!(debug_assertions) {
+        read_back(uid, &events, &written);
+    }
+    Ok(written)
+}
+
+/// The Events of [`write_resource`] in the writer's order, and their text,
+/// without the read-back.
+fn unchecked<'e>(
+    uid: &str,
+    events: &[(&'e EventFields, &'e UnimplementedFields)],
+    now: DateTime<Utc>,
+) -> Result<(Vec<(&'e EventFields, &'e UnimplementedFields)>, Written)> {
     let mut events = events.to_vec();
-    // Stable, so that revisions of one Occurrence keep their order.
-    let occurrence = |fields: &EventFields| occurrence_order(fields.recurrence_id.as_ref());
-    events.sort_by_cached_key(|(fields, _)| occurrence(fields));
+    events.sort_by_cached_key(|(fields, _)| occurrence_order(fields.recurrence_id.as_ref()));
     let recurring = match events.first() {
         Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.times),
         _ => None,
     };
+    let occurrences: Vec<_> = events
+        .iter()
+        .map(|(fields, _)| normal_form(fields, recurring.as_ref()))
+        .collect();
+    assert!(
+        occurrences.windows(2).all(|pair| pair[0] != pair[1]),
+        "the writer was given two Event Versions of one Occurrence"
+    );
     let mut vevents = Lines::default();
     for (fields, tree) in &events {
         vevent(uid, fields, tree, recurring.as_ref(), now, &mut vevents)?;
@@ -83,15 +107,9 @@ pub(crate) fn write_resource(
     // The reader puts the calendar level on the first Event of this order.
     let level = events.first().map(|(_, tree)| calendar_level(tree));
     let (properties, components) = level.unwrap_or_default();
-    let first = events.first().map(|(fields, _)| occurrence(fields));
-    for (fields, tree) in events.iter().skip(1) {
-        let other = calendar_level(tree);
-        let held = !other.0.is_empty() || !other.1.is_empty();
-        let revision = Some(occurrence(fields)) == first;
-        // The reader puts the calendar level on every revision of the first
-        // Event, so one without it is unlike the first's too.
-        let unlike = (&other.0, &other.1) != (&properties, &components);
-        if if revision { unlike } else { held } {
+    for (_, tree) in events.iter().skip(1) {
+        let (other_properties, other_components) = calendar_level(tree);
+        if !other_properties.is_empty() || !other_components.is_empty() {
             out.leave_out(LeftOut::Misplaced);
         }
     }
@@ -130,19 +148,21 @@ pub(crate) fn write_resource(
         text: out.text,
         left_out: out.left_out,
     };
-    if cfg!(debug_assertions) {
-        read_back(uid, &events, &written);
-    }
-    Ok(written)
+    Ok((events, written))
 }
 
 /// Reads `written`, the text of `events` of the UID `uid`, back with the
-/// reader, as tests and debug builds do after every write: panics on a
-/// text that doesn't read or holds an RFC Violation, and, where nothing
-/// was left out, on a part of an Event that reads back other than it went
-/// in ([`parts`]). The panic names the part and the RFC Violations, never
-/// a value.
+/// reader, as tests and debug builds do after every write: panics on
+/// anything left out, which a valid Local Store never holds, on a text
+/// that doesn't read or holds an RFC Violation, and on a part of an Event
+/// that reads back other than it went in ([`parts`]). The panic names the
+/// part, what was left out and the RFC Violations, never a value.
 fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written: &Written) {
+    assert!(
+        written.left_out.is_empty(),
+        "the writer left out what the Local Store holds: {:?}",
+        written.left_out
+    );
     let read = read_events(
         "the written resource",
         written.text.as_bytes(),
@@ -154,9 +174,6 @@ fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written
         "the writer's text breaks RFC 5545: {:?}",
         read.violations
     );
-    if !written.left_out.is_empty() {
-        return;
-    }
     let read: Vec<_> = read.events.iter().chain(&read.exceptions).collect();
     let read_fields: Vec<EventFields> =
         read.iter().map(|event| EventFields::from(*event)).collect();
@@ -185,24 +202,17 @@ fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written
 type Parts = Vec<(&'static str, String)>;
 
 /// Each part of `events` the read-back compares, named, in the writer's
-/// order of Occurrences: the UID, the managed fields (the rule in the form
-/// the reader gives it, the recurrence ID by Occurrence, ADR 0012) and the
-/// tree's `ical:` entries, the only ones written.
+/// order of Occurrences: the UID, the managed fields, each exactly as
+/// held, and the tree's `ical:` entries, the only ones written.
 pub(super) fn parts<'e>(
     events: impl Iterator<Item = (&'e str, &'e EventFields, &'e UnimplementedFields)>,
 ) -> Vec<Parts> {
     let events: Vec<_> = events.collect();
-    let recurring = events
-        .iter()
-        .find(|(_, fields, _)| fields.recurrence_id.is_none())
-        .map(|(_, fields, _)| fields.times);
     let mut parts: Vec<(Option<String>, Parts)> = events
         .iter()
         .map(|(uid, fields, tree)| {
             let id = fields.recurrence_id.as_ref();
-            let rule = fields.rule.as_ref().map(|rule| {
-                rule::imported(rule.text(), &fields.times).map(|rule| rule.text().to_owned())
-            });
+            let rule = fields.rule.as_ref().map(|rule| rule.text());
             let written = tree
                 .entries()
                 .iter()
@@ -217,10 +227,7 @@ pub(super) fn parts<'e>(
                 ("description's form", fields.description_html.to_string()),
                 ("rule", format!("{rule:?}")),
                 ("excluded dates", format!("{:?}", fields.exdates)),
-                (
-                    "recurrence ID",
-                    format!("{:?}", id.map(|id| id.normal_form(recurring.as_ref()))),
-                ),
+                ("recurrence ID", format!("{id:?}")),
                 ("tree", tree.canonical()),
             ];
             (occurrence_order(id), parts)
@@ -238,8 +245,8 @@ pub(super) fn parts<'e>(
 )]
 pub(crate) struct Written {
     pub(crate) text: String,
-    /// For the sender's Log; none unless the Local Store holds what the
-    /// reader never makes.
+    /// None unless the Local Store holds what the reader never makes, a bug
+    /// the sender reports to the user and in the Log (ticket 187).
     pub(crate) left_out: Vec<LeftOut>,
 }
 
@@ -268,11 +275,12 @@ pub(crate) enum LeftOut {
     /// property that isn't written; a property the reader would read as a
     /// managed field (a `RECURRENCE-ID` on an Event that isn't an
     /// Exception, a rule FreeCal can expand, a readable `EXDATE` of a
-    /// Recurring Event); a calendar-level property the reader leaves out,
-    /// such as `METHOD`; a calendar level other than on the revisions of
-    /// the first Event, or unlike the first's; a `VCALENDAR` or
-    /// `VTIMEZONE` that isn't a component; or a `VTIMEZONE` of a `TZID` the
-    /// tree doesn't use.
+    /// Recurring Event); a whole entry of a managed property the reader
+    /// never keeps whole ([`PropertyRule::kept_whole`]); a calendar-level
+    /// property the reader leaves out, such as `METHOD`; a calendar level
+    /// other than on the first Event; a `VCALENDAR` or `VTIMEZONE` that
+    /// isn't a component; or a `VTIMEZONE` of a `TZID` the tree doesn't
+    /// use.
     Misplaced,
 }
 
@@ -451,6 +459,11 @@ fn vevent(
                 out.leave_out(LeftOut::SetByWriter);
                 continue;
             }
+            // The reader reads it, or leaves it out, written field or not.
+            if rule.is_some_and(PropertyRule::never_whole) {
+                out.leave_out(LeftOut::Misplaced);
+                continue;
+            }
             // A second copy of a property RFC 5545 allows once, after the
             // managed one or the tree's first.
             if rule.is_some_and(|rule| rule.once) && out.holds(name) {
@@ -464,11 +477,8 @@ fn vevent(
             };
             let (written, _) = as_written(name, parameters, value);
             // What the reader would read, as written, as a managed field,
-            // where the managed property doesn't come first. The reader
-            // takes the first `RECURRENCE-ID` whatever it holds (ticket
-            // 215).
+            // where the managed property doesn't come first.
             let read_as_managed = match rule.and_then(|rule| rule.field) {
-                Some(Field::Read(ManagedField::RecurrenceId)) => !exception,
                 Some(Field::Read(ManagedField::Rule)) => {
                     !exception && !ruled && reads_as_rule(&written, &fields.times)
                 }

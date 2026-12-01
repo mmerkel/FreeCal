@@ -399,6 +399,29 @@ fn a_value_read_past_is_a_violation() {
     );
 }
 
+/// The Event keeps its stored end, the default for no `DTEND`; the tree
+/// holds no `ical:DTEND` (ticket 238).
+#[test]
+fn a_dtend_that_doesnt_read_is_left_out_reported_and_listed_in_dropped() {
+    let read = read(&vevent("DTEND;X-A=1:tomorrow\r\n"));
+    let event = &read.events[0];
+
+    assert_eq!(read.violations, [RfcViolation::Unreadable("DTEND")]);
+    assert_eq!(event.times, one(&vevent("")).times);
+    assert!(names(event).is_empty(), "{:?}", names(event));
+    assert!(DROPPED.contains(&("VEVENT.DTEND", UNREADABLE_RULE)));
+}
+
+#[test]
+fn only_the_rule_and_its_excluded_dates_are_kept_whole() {
+    let whole: Vec<&str> = PROPERTIES
+        .iter()
+        .filter(|rule| rule.kept_whole)
+        .map(|rule| rule.path)
+        .collect();
+    assert_eq!(whole, ["VEVENT.RRULE", "VEVENT.EXDATE"]);
+}
+
 #[test]
 fn names_that_arent_and_control_characters_are_left_out_and_reported() {
     let read = read(&vevent(

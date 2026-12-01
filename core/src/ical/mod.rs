@@ -67,6 +67,12 @@ pub(crate) struct PropertyRule {
     /// RFC 5545 allows it once in a `VEVENT`: the reader leaves out every
     /// copy after the first, and the writer writes no second one.
     pub(crate) once: bool,
+    /// The reader can leave this managed property whole in the tree, as a
+    /// value form FreeCal doesn't model (a rule it can't expand, with its
+    /// excluded dates). The reader leaves out a copy of any other managed
+    /// property that doesn't read ([`UNREADABLE_RULE`]), and the writer
+    /// any whole entry of one.
+    pub(crate) kept_whole: bool,
     pub(crate) dropped: Option<Dropped>,
 }
 
@@ -116,6 +122,12 @@ impl PropertyRule {
         path.rsplit_once('.').map_or(path, |(_, name)| name)
     }
 
+    /// Whether the reader reads it into a Managed Field and never leaves it
+    /// whole in the tree.
+    pub(crate) fn never_whole(&self) -> bool {
+        matches!(self.field, Some(Field::Read(_))) && !self.kept_whole
+    }
+
     /// Whether the reader leaves out every value of this name.
     pub(crate) fn drops_all(&self) -> bool {
         self.dropped.is_some_and(|dropped| dropped.value.is_none())
@@ -145,12 +157,18 @@ const ROW: PropertyRule = PropertyRule {
     field: None,
     set_by_writer: false,
     once: false,
+    kept_whole: false,
     dropped: None,
 };
 
 /// Why the reader leaves out a second copy of a property RFC 5545 allows
 /// once in a `VEVENT`.
 pub(crate) const ONCE_RULE: &str = "a second copy: RFC 5545 allows it once in a VEVENT";
+
+/// Why the reader leaves out a managed property it can't read, but for
+/// those it keeps whole ([`PropertyRule::kept_whole`]).
+pub(crate) const UNREADABLE_RULE: &str =
+    "one that doesn't read, which breaks RFC 5545's value form; the Event keeps what it read";
 
 const fn dropped(why: &'static str) -> Option<Dropped> {
     Some(Dropped { why, value: None })
@@ -254,6 +272,7 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         field: Some(Field::KeptWith(ManagedField::Times)),
         set_by_writer: true,
         once: false,
+        kept_whole: false,
         dropped: dropped(
             "time zone definitions: the writer writes those its times need; one whose \
              TZID FreeCal doesn't know is kept on each Event whose tree uses it",
@@ -268,6 +287,7 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         field: Some(Field::Read(ManagedField::Times)),
         set_by_writer: true,
         once: true,
+        kept_whole: false,
         dropped: dropped(
             "read as the end, which the writer writes as DTEND; its parameters, \
              a second one, one FreeCal can't read and one beside a DTEND are left out",
@@ -275,9 +295,13 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
     },
     // A rule FreeCal can't expand stays whole in the tree with its
     // excluded dates.
-    managed("VEVENT.RRULE", ManagedField::Rule),
+    PropertyRule {
+        kept_whole: true,
+        ..managed("VEVENT.RRULE", ManagedField::Rule)
+    },
     PropertyRule {
         once: false,
+        kept_whole: true,
         ..managed("VEVENT.EXDATE", ManagedField::ExcludedDates)
     },
     managed("VEVENT.RECURRENCE-ID", ManagedField::RecurrenceId),

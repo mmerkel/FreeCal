@@ -4,10 +4,12 @@
 //! neither.
 //!
 //! What a precise rule decides is consumed; what the reader can't represent
-//! exactly goes into the tree whole: an unmanaged property or component, a
-//! second managed property RFC 5545 allows once, a value form FreeCal
-//! doesn't model (a rule it can't expand, with the excluded dates, or an
-//! excluded date on an Event without a rule). The unknown parameters of a
+//! exactly goes into the tree whole: an unmanaged property or component, or
+//! a value form FreeCal doesn't model (a rule it can't expand, with the
+//! excluded dates, or an excluded date on an Event without a rule), the
+//! only managed properties it keeps whole ([`PropertyRule::kept_whole`]).
+//! Another managed property that doesn't read, such as a `DTEND`, is left
+//! out. The unknown parameters of a
 //! managed property go into the tree under its name, without its value.
 //! `SEQUENCE` is an entry like any other; the reader also looks at it to
 //! tell revisions of one Occurrence apart. What the precise rules leave out
@@ -39,8 +41,8 @@ use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 
 use super::windows_zones::WINDOWS_ZONES;
 use super::{
-    ONCE_RULE, PROPERTIES, PropertyRule, is_name, occurrence_order, stray_control, tree_tzids,
-    without_stray_controls,
+    ONCE_RULE, PROPERTIES, PropertyRule, UNREADABLE_RULE, is_name, occurrence_order, stray_control,
+    tree_tzids, without_stray_controls,
 };
 use crate::event::{EventTimes, RecurrenceId, RepeatRule, in_normal_form, instant, new_uid, rule};
 use crate::import::ImportedEvent;
@@ -53,15 +55,24 @@ use crate::{CoreError, Result};
 /// What the reader's precise rules leave out on purpose, each with the
 /// rule: the dropped rows of [`PROPERTIES`], by path, and of the others
 /// those RFC 5545 allows once, whose second copy it leaves out
-/// ([`ONCE_RULE`]). The round-trip check (ticket 197) accepts these as
-/// missing.
+/// ([`ONCE_RULE`]), and the managed properties it never keeps whole, one
+/// of which that doesn't read it leaves out ([`UNREADABLE_RULE`]). Each
+/// breaks an RFC FreeCal writes to; what the writer sets fresh is
+/// replaced, not dropped. The round-trip check (ticket 197) accepts these
+/// as missing.
 #[allow(dead_code, reason = "until ticket 197's round-trip check reads it")]
 pub(crate) static DROPPED: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
     PROPERTIES
         .iter()
-        .filter_map(|rule| match rule.dropped {
-            Some(dropped) => Some((rule.path, dropped.why)),
-            None => rule.once.then_some((rule.path, ONCE_RULE)),
+        .flat_map(|rule| match rule.dropped {
+            Some(dropped) => vec![(rule.path, dropped.why)],
+            None => [
+                rule.once.then_some((rule.path, ONCE_RULE)),
+                rule.never_whole().then_some((rule.path, UNREADABLE_RULE)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
         })
         .collect()
 });
@@ -88,7 +99,7 @@ pub(crate) enum RfcViolation {
     /// Both `DTEND` and `DURATION`.
     EndAndDuration,
     /// A property whose value doesn't read, read past: a `SEQUENCE` taken as
-    /// 0, a `DURATION` left out.
+    /// 0, a `DURATION` or a `DTEND` left out.
     Unreadable(&'static str),
     /// A `DTSTART` and a `DTEND` one a date, the other a time: the end is
     /// taken of the start's kind.
@@ -479,6 +490,7 @@ fn read_vevent(
         properties.violations.push(RfcViolation::Missing("DTSTAMP"));
     }
     properties.drop_dropped();
+    properties.drop_unreadable();
     // The `SEQUENCE` stays in the tree, read or not.
     let sequence = match properties.value("SEQUENCE").map(|text| text.trim().parse()) {
         None => 0,
@@ -598,6 +610,22 @@ impl Properties {
                 PropertyRule::of_event(&left.name).is_some_and(|rule| rule.drops(&left.value))
             });
             if dropped {
+                *left = None;
+            }
+        }
+    }
+
+    /// Leaves out every managed property not read yet that the reader
+    /// never keeps whole: one whose value doesn't read, each an RFC
+    /// violation.
+    fn drop_unreadable(&mut self) {
+        for left in &mut self.left {
+            let rule = left
+                .as_ref()
+                .and_then(|left| PropertyRule::of_event(&left.name))
+                .filter(|rule| rule.never_whole());
+            if let Some(rule) = rule {
+                self.violations.push(RfcViolation::Unreadable(rule.name()));
                 *left = None;
             }
         }

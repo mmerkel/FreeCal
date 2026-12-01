@@ -17,16 +17,30 @@ Spec: "Untrusted content". ADRs 0017 ("What is in the tree", "What the reader ca
 
 **Effort:** M
 
-- [ ] A `DTEND` the reader can't read is left out, reported and listed in `DROPPED`; the Event keeps its stored end, and the tree holds no `ical:DTEND`
-- [ ] The Property Rules have a column saying whether the reader can leave a managed property whole in the tree, set for `RRULE` and `EXDATE` only
-- [ ] The writer leaves out a whole entry of any other managed property, written field or not, and returns it as Left Out; a test with a whole `ical:SUMMARY` beside an empty title sees it
-- [ ] The writer's tests have no round trip that starts from a text; Server Texts used as input go through `event::latest` first
-- [ ] The writer refuses two Event Versions of one Occurrence; its revision handling and the `Misplaced` for a revision without the calendar level are gone
-- [ ] The read-back compares exactly, without `rule::imported` or another normalising, and on every write; it panics on any Left Out in tests and debug builds
+- [x] A `DTEND` the reader can't read is left out, reported and listed in `DROPPED`; the Event keeps its stored end, and the tree holds no `ical:DTEND`
+- [x] The Property Rules have a column saying whether the reader can leave a managed property whole in the tree, set for `RRULE` and `EXDATE` only
+- [x] The writer leaves out a whole entry of any other managed property, written field or not, and returns it as Left Out; a test with a whole `ical:SUMMARY` beside an empty title sees it
+- [x] The writer's tests have no round trip that starts from a text; Server Texts used as input go through `event::latest` first
+- [x] The writer refuses two Event Versions of one Occurrence; its revision handling and the `Misplaced` for a revision without the calendar level are gone
+- [x] The read-back compares exactly, without `rule::imported` or another normalising, and on every write; it panics on any Left Out in tests and debug builds
 - [ ] Every path that stores a field stores the reader's form; every core-interface test passes with the exact read-back
-- [ ] ADR 0017 says the reader drops only what breaks an RFC FreeCal writes to, and that what the writer sets fresh is replaced, not dropped
+- [x] ADR 0017 says the reader drops only what breaks an RFC FreeCal writes to, and that what the writer sets fresh is replaced, not dropped
 
 ## Comments
 
 - 2026-12-01: From the discussion of 216's decisions 3 and 6 and its follow-up on an unreadable `DTEND` (with the user). Runs after 216 while its code is fresh, before 186, whose Store Check of the tree enforces the new column.
 - 2026-12-01: The user decided how a release build treats a Left Out (see "The read-back compares exactly").
+- 2026-12-01: Started from commit bd47ed2.
+- 2026-12-01: First session, stopped at the context budget with the iCalendar layer done (boxes 1 to 6 and 8); box 7 is left for the next `/implement-redesign 238`.
+  - **Decision, for review:** two Event Versions of one Occurrence make `write_resource` panic (`assert!`) in every build, as a caller's bug. Con: in a release build it takes the core down where an `Err` would fail only the one send.
+  - **Decision, for review:** the reader's rule is general: every managed property not kept whole that doesn't read is left out as `Unreadable` (`Properties::drop_unreadable`, `ical/read/mod.rs`), and `DROPPED` lists each with `UNREADABLE_RULE`, not only `DTEND`. Con: `DROPPED` also lists `UID`, `DTSTART` and `RECURRENCE-ID`, though a `UID` always reads and an unreadable `DTSTART` or `RECURRENCE-ID` refuses the Event whole.
+  - **Decision, for review:** a whole entry of a managed property is returned as `LeftOut::Misplaced`, no new variant. Con: a Log line can't tell it from the other misplaced entries.
+  - **Decision, for review:** tests of Left Out call `unchecked` (`ical/write/mod.rs`), the writer without its read-back, since the read-back now panics on any Left Out. Con: a second way into the writer, used by tests only.
+  - New term: **Kept Whole** (new term), a managed property the reader can leave whole in the tree as a value form FreeCal doesn't model (`PropertyRule.kept_whole`): `RRULE` and `EXDATE`.
+  - Rule "every field the Local Store holds is in the reader's form", where it applies. Nothing calls `write_resource` outside its tests until 187, so the core-interface tests pass with the exact read-back without reaching it. Left for box 7, found while orienting, each unchecked or not yet following the rule:
+    - Exceptions FreeCal makes store their recurrence ID in the Normal Form, a floating wall time (`NormalForm::to_recurrence_id`, `event/scope.rs:307` and `:487`), which the writer writes in the Recurring Event's zone, so it reads back zoned. RFC 5545 wants a `RECURRENCE-ID` floating only beside a floating `DTSTART`, so the writer can't write it as held: storing it zoned changes ADR 0012's "FreeCal writes the recurrence IDs it makes in the Normal Form". A server's floating `RECURRENCE-ID` beside a zoned `DTSTART` has the same mismatch, from the reader's side.
+    - `description_html` of a new Event and of a description edit is `false` (`event/mod.rs:847`, `event/scope.rs:754`), where the reader sets it by `looks_like_html`.
+    - Titles, locations and descriptions from edits: whether they lose stray control characters and CRLF as the reader's do (`without_stray_controls`, `escaped_text`).
+    - Rules from edits (`rule::rule_for`, the splits in `event/rule.rs:297`, `:333`, `:487`, `set_times` in `event/times.rs:374`): whether their text is what `rule::imported` makes of it.
+  - Switched-off tests: none turned off or on. Deleted with the feature: `exceptions_and_revisions_read_write_and_read_again_equal`, `a_revision_without_the_first_ones_calendar_level_is_reported`, `the_read_back_panics_on_an_entry_read_as_another_managed_field` (replaced by `a_whole_entry_of_a_managed_property_is_left_out` and `the_read_back_panics_on_anything_left_out`).
+  - Conformance Breaches: none.
