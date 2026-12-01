@@ -389,6 +389,39 @@ mod tests {
         );
     }
 
+    /// Two current Exceptions of one Occurrence, their recurrence IDs in
+    /// two zones, are reported, not a panic of the writer.
+    #[test]
+    fn two_event_versions_of_one_occurrence_are_reported() {
+        let sql = keeping_every_invariant();
+        insert_with(&sql, "daily", "rrule", "'FREQ=DAILY'");
+        insert_with(
+            &sql,
+            "daily",
+            "recurrence_id",
+            "'2026-10-05T09:00:00[Europe/Berlin]'",
+        );
+        insert_with(
+            &sql,
+            "daily",
+            "recurrence_id",
+            "'2026-10-05T03:00:00[America/New_York]'",
+        );
+
+        let found: Vec<_> = broken(&sql)
+            .into_iter()
+            .filter(|(invariant, _)| *invariant == "event_versions_read_back")
+            .collect();
+        assert_eq!(
+            found,
+            [(
+                "event_versions_read_back",
+                "event_version 3, 4, 5: the writer was given two Event Versions of one Occurrence"
+                    .to_owned()
+            )]
+        );
+    }
+
     /// A zero-length Event Version beside the one of its key in the same
     /// Incoming Sync Snapshot is no violation.
     #[test]

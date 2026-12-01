@@ -8,18 +8,7 @@ use freecal_core::{
     MAX_IMPORT_SIZE, PinnedZone, link_allowed,
 };
 use icalendar::{Component, EventLike};
-use support::{Harness, calendar, date, event, ics, time};
-
-fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, contents) in entries {
-        writer
-            .start_file(*name, zip::write::SimpleFileOptions::default())
-            .unwrap();
-        writer.write_all(contents).unwrap();
-    }
-    writer.finish().unwrap().into_inner()
-}
+use support::{Harness, calendar, date, event, ics, time, zip};
 
 fn preview(core: &Core, name: &str, contents: Vec<u8>) -> Result<ImportPreview, CoreError> {
     let home = core.list_calendars().unwrap()[0].id;

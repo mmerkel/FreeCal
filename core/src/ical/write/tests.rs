@@ -43,7 +43,8 @@ fn stored(text: &str) -> (String, Vec<(EventFields, UnimplementedFields)>) {
 /// What the writer makes of `events` of the UID `uid`, without its
 /// read-back, which panics on anything left out.
 fn unchecked_write(uid: &str, events: &[(&EventFields, &UnimplementedFields)]) -> Written {
-    unchecked(uid, events, now()).unwrap().1
+    let events = in_writer_order(events).expect("one Event Version per Occurrence");
+    write_without_read_back(uid, &events, now()).unwrap()
 }
 
 /// The resource of `uid` with `events`, each as fields and tree, of which
@@ -626,8 +627,9 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
     );
 }
 
-/// A rule goes out as the text stored, the reader's form: here a part
-/// name in lower case and parts in an order FreeCal doesn't write.
+/// A rule goes out as the text stored, the reader's form: here the form
+/// it gives a text with a part name in lower case and parts in an order
+/// FreeCal doesn't write.
 #[test]
 fn a_rule_is_written_as_the_text_stored() {
     let (_, events) = stored(&vevent("RRULE:byday=MO,WE;FREQ=WEEKLY;COUNT=4\r\n"));
@@ -996,7 +998,8 @@ fn whatever_doesnt_read_back_is_reported() {
                     })
                     .collect();
                 let pairs: Vec<_> = events.iter().zip(&trees).collect();
-                let (pairs, written) = unchecked("a", &pairs, now()).unwrap();
+                let pairs = in_writer_order(&pairs).unwrap();
+                let written = write_without_read_back("a", &pairs, now()).unwrap();
                 if written.left_out.is_empty() {
                     read_back("a", &pairs, &written);
                 }

@@ -67,7 +67,9 @@ pub(crate) fn write_resource(
     events: &[(&EventFields, &UnimplementedFields)],
     now: DateTime<Utc>,
 ) -> Result<Written> {
-    let (events, written) = unchecked(uid, events, now)?;
+    let events =
+        in_writer_order(events).expect("the writer was given two Event Versions of one Occurrence");
+    let written = write_without_read_back(uid, &events, now)?;
     // A release build returns what was left out, which the sender reports
     // as a bug (ticket 187, ADR 0021).
     if cfg!(debug_assertions) {
@@ -76,29 +78,44 @@ pub(crate) fn write_resource(
     Ok(written)
 }
 
-/// The Events of [`write_resource`] in the writer's order, and their text,
-/// without the read-back.
-fn unchecked<'e>(
-    uid: &str,
+/// The Events `events` of [`write_resource`] in the writer's order of
+/// Occurrences; none when two are of one Occurrence, which a valid Local
+/// Store never holds.
+fn in_writer_order<'e>(
     events: &[(&'e EventFields, &'e UnimplementedFields)],
-    now: DateTime<Utc>,
-) -> Result<(Vec<(&'e EventFields, &'e UnimplementedFields)>, Written)> {
+) -> Option<Vec<(&'e EventFields, &'e UnimplementedFields)>> {
     let mut events = events.to_vec();
     events.sort_by_cached_key(|(fields, _)| occurrence_order(fields.recurrence_id.as_ref()));
-    let recurring = match events.first() {
-        Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.times),
-        _ => None,
-    };
+    let recurring = start_of(&events);
     let occurrences: Vec<_> = events
         .iter()
         .map(|(fields, _)| normal_form(fields, recurring.as_ref()))
         .collect();
-    assert!(
-        occurrences.windows(2).all(|pair| pair[0] != pair[1]),
-        "the writer was given two Event Versions of one Occurrence"
-    );
+    occurrences
+        .windows(2)
+        .all(|pair| pair[0] != pair[1])
+        .then_some(events)
+}
+
+/// The start of the Event that isn't an Exception of `events`, in the
+/// writer's order; none when they are all Exceptions.
+fn start_of(events: &[(&EventFields, &UnimplementedFields)]) -> Option<EventTimes> {
+    match events.first() {
+        Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.times),
+        _ => None,
+    }
+}
+
+/// The text of `events`, in the writer's order ([`in_writer_order`]),
+/// without the read-back.
+fn write_without_read_back(
+    uid: &str,
+    events: &[(&EventFields, &UnimplementedFields)],
+    now: DateTime<Utc>,
+) -> Result<Written> {
+    let recurring = start_of(events);
     let mut vevents = Lines::default();
-    for (fields, tree) in &events {
+    for (fields, tree) in events {
         vevent(uid, fields, tree, recurring.as_ref(), now, &mut vevents)?;
     }
     let mut out = Lines::default();
@@ -126,7 +143,7 @@ fn unchecked<'e>(
     for (tzid, zone, from) in &vevents.zones {
         vtimezone(tzid, *zone, *from, &mut out);
     }
-    for kept in kept_vtimezones(&events, &vevents.zones, &mut out) {
+    for kept in kept_vtimezones(events, &vevents.zones, &mut out) {
         out.tree_component(&kept);
     }
     for component in &components {
@@ -145,45 +162,47 @@ fn unchecked<'e>(
     for left_out in vevents.left_out {
         out.leave_out(left_out);
     }
-    let written = Written {
+    Ok(Written {
         text: out.text,
         left_out: out.left_out,
-    };
-    Ok((events, written))
+    })
 }
 
 /// Reads `written`, the text of `events` of the UID `uid`, back with the
 /// reader, as tests and debug builds do after every write: panics on
-/// anything that [`differences`] finds.
+/// anything that [`first_difference`] finds.
 fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written: &Written) {
-    if let Some(difference) = differences(uid, events, written) {
+    if let Some(difference) = first_difference(uid, events, written) {
         panic!("{difference}");
     }
 }
 
 /// What the Store Check asks of the current Event Versions `events` of the
 /// UID `uid` of one Calendar, written at `now`: what the writer's read-back
-/// finds ([`differences`]), if anything. A text that doesn't write is
-/// found too.
+/// finds ([`first_difference`]), if anything. Two Event Versions of one
+/// Occurrence and a text that doesn't write are found too.
 pub(crate) fn read_back_differences(
     uid: &str,
     events: &[(&EventFields, &UnimplementedFields)],
     now: DateTime<Utc>,
 ) -> Option<String> {
-    match unchecked(uid, events, now) {
-        Ok((events, written)) => differences(uid, &events, &written),
+    let Some(events) = in_writer_order(events) else {
+        return Some("the writer was given two Event Versions of one Occurrence".to_owned());
+    };
+    match write_without_read_back(uid, &events, now) {
+        Ok(written) => first_difference(uid, &events, &written),
         // Its error may name a value, which the Store Check never shows.
         Err(_) => Some("the writer refuses it".to_owned()),
     }
 }
 
-/// What reading `written`, the text of `events` of the UID `uid`, back with
+/// The first thing reading `written`, the text of `events` of the UID `uid`, back with
 /// the reader finds: anything left out, which a valid Local Store never
 /// holds, a text that doesn't read or holds an RFC Violation, or a part of
 /// an Event that reads back other than it went in ([`parts`]); none when it
 /// reads back exactly. It names the part, what was left out and the RFC
 /// Violations, never a value.
-fn differences(
+fn first_difference(
     uid: &str,
     events: &[(&EventFields, &UnimplementedFields)],
     written: &Written,

@@ -470,6 +470,74 @@ mod read_in_the_pinned_zone {
         assert_eq!(moved.pinned_zone.as_deref(), Some("America/New_York"));
     }
 
+    /// ADR 0012: an Exception imported without its Recurring Event, which
+    /// the Calendar holds, takes the recurrence ID's form of its start, as
+    /// the reader gives one beside its Recurring Event; the Store Check's
+    /// read-back finds any other.
+    #[test]
+    fn an_exception_imported_alone_takes_the_form_of_its_recurring_events_start() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let rule = "FREQ=DAILY;COUNT=3";
+        let home = pinned_in_new_york(&harness, &core, &daily("Daily", rule, ""));
+
+        update(&core, &home, &late("RECURRENCE-ID:20261007T090000"));
+
+        assert_eq!(
+            starts(&core, "Daily"),
+            ["2026-10-05 15:00:00", "2026-10-06 15:00:00"]
+        );
+        assert_eq!(starts(&core, "Late"), ["2026-10-07 17:00:00"]);
+    }
+
+    /// An Exception the Calendar holds without its Recurring Event, which
+    /// a later import brings without it, joins it in that form too.
+    #[test]
+    fn a_stored_exception_takes_the_form_of_its_recurring_events_start_when_it_arrives() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = pinned_in_new_york(&harness, &core, &late("RECURRENCE-ID:20261007T090000"));
+
+        update(&core, &home, &daily("Daily", "FREQ=DAILY;COUNT=3", ""));
+
+        assert_eq!(
+            starts(&core, "Daily"),
+            ["2026-10-05 15:00:00", "2026-10-06 15:00:00"]
+        );
+        assert_eq!(starts(&core, "Late"), ["2026-10-07 17:00:00"]);
+    }
+
+    /// An Exception in another file of the import than its Recurring Event
+    /// joins it as one in the same file would.
+    #[test]
+    fn an_exception_in_another_file_takes_the_form_of_its_recurring_events_start() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        harness.clock.set_time_zone("America/New_York");
+
+        let files = support::zip(&[
+            (
+                "Calendar/a.ics",
+                &ics(&daily("Daily", "FREQ=DAILY;COUNT=3", "")),
+            ),
+            (
+                "Calendar/b.ics",
+                &ics(&late("RECURRENCE-ID:20261007T090000")),
+            ),
+        ]);
+        core.run_import(
+            &core
+                .preview_import(&ImportFile::new("takeout.zip", files), home.id)
+                .unwrap(),
+            ExistingEvents::Skip,
+        )
+        .unwrap();
+
+        harness.clock.set_time_zone("Europe/Berlin");
+        assert_eq!(starts(&core, "Late"), ["2026-10-07 17:00:00"]);
+    }
+
     /// ADR 0007, rule 5: the preview counts the zone the Events keep.
     #[test]
     fn the_preview_counts_the_zone_a_new_version_keeps() {

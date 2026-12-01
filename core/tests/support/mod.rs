@@ -498,6 +498,19 @@ pub fn ics(body: &str) -> Vec<u8> {
         .into_bytes()
 }
 
+/// A `.zip` holding `entries`, each a file's name and contents.
+pub fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, contents) in entries {
+        writer
+            .start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(contents).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
 /// A `VEVENT` whose title is its UID, with `start` and `end` as whole lines.
 pub fn event(uid: &str, start: &str, end: &str) -> String {
     format!("BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{uid}\n{start}\n{end}\nEND:VEVENT\n")

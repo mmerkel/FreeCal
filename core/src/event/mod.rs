@@ -360,8 +360,8 @@ impl Loaded {
     /// ([`Loaded::pair`]): those `incoming` has replace them, keeping their
     /// recurrence IDs as stored, or are added. The others are deleted, but
     /// for Events of their own ([`Loaded::of_its_own`]), which stay and join
-    /// `incoming` without being written, as their recurrence IDs stay as
-    /// obtained (ADR 0012).
+    /// `incoming`, rewritten only when their recurrence IDs take the form of
+    /// its start (ADR 0012).
     pub fn take(
         &self,
         journal_transaction: &mut JournalTransaction,
@@ -373,9 +373,23 @@ impl Loaded {
             recurring,
         );
         self.write_paired(journal_transaction, &pairing.paired, Kept::Stored)?;
+        let start = Some(incoming.times);
         for stored in pairing.exceptions_left {
             if !self.of_its_own(stored) {
                 journal_transaction.delete(stored.id)?;
+                continue;
+            }
+            let conforming = stored.obtained.clone().conforming_to(start.as_ref());
+            if conforming.as_obtained() != stored.obtained.as_obtained() {
+                let fields = EventFields {
+                    recurrence_id: Some(conforming),
+                    ..stored.fields.clone()
+                };
+                let event = StoredEvent {
+                    calendar_id: self.calendar_id,
+                    fields,
+                };
+                journal_transaction.replace(stored.id, &event)?;
             }
         }
         Ok(())
@@ -386,7 +400,9 @@ impl Loaded {
     /// Recurring Event if they have one, otherwise an Event of its own
     /// (ticket 88). It replaces the Exception for the same Occurrence
     /// ([`Loaded::pair`]), keeping its recurrence ID as stored, or is added,
-    /// and the others stay.
+    /// its recurrence ID in the form of the start of the Event that isn't
+    /// an Exception, if they have one ([`Loaded::write_paired`]); the others
+    /// stay.
     pub fn take_exception(
         &self,
         journal_transaction: &mut JournalTransaction,
@@ -440,35 +456,47 @@ impl Loaded {
 
     /// Writes each of `paired`'s incoming Events over the stored Event it
     /// is paired with, keeping the recurrence ID `kept` (ADR 0012), or adds
-    /// it. ADR 0007's rules 2 and 3 apply.
+    /// it. ADR 0007's rules 2 and 3 apply. An Exception's recurrence ID
+    /// takes the form of the start of the Event that isn't an Exception
+    /// after the write ([`Loaded::start_after`], ADR 0012), as the reader
+    /// gives one beside it.
     fn write_paired(
         &self,
         journal_transaction: &mut JournalTransaction,
         paired: &[Paired<'_, '_>],
         kept: Kept,
     ) -> Result<()> {
+        let start = self.start_after(paired.iter().map(|(incoming, _)| *incoming));
         let event = |fields| StoredEvent {
             calendar_id: self.calendar_id,
             fields,
         };
         for (incoming, stored) in paired {
+            let rid = match (kept, stored) {
+                (Kept::Stored, Some((_, stored))) => stored.recurrence_id.clone(),
+                _ => incoming.recurrence_id.clone(),
+            };
+            let fields = fields_over(incoming, rid.map(|rid| rid.conforming_to(start.as_ref())));
             match stored {
-                Some((id, stored)) => {
-                    let rid = match kept {
-                        Kept::Stored => stored.recurrence_id.clone(),
-                        Kept::Incoming => incoming.recurrence_id.clone(),
-                    };
-                    journal_transaction
-                        .replace(*id, &event(fields_over(incoming, rid)))
-                        .map(drop)?
-                }
-                None => {
-                    _ = journal_transaction
-                        .create(&self.uid, &event(EventFields::from(*incoming)))?
-                }
+                Some((id, _)) => journal_transaction.replace(*id, &event(fields)).map(drop)?,
+                None => _ = journal_transaction.create(&self.uid, &event(fields))?,
             }
         }
         Ok(())
+    }
+
+    /// The start of the Event that isn't an Exception once `incoming` is
+    /// written: the incoming one's if `incoming` has one, otherwise the
+    /// stored one's; none when there is neither. The writer and the reader
+    /// take an Exception's recurrence ID in its form.
+    fn start_after<'b>(
+        &self,
+        mut incoming: impl Iterator<Item = &'b ImportedEvent>,
+    ) -> Option<EventTimes> {
+        incoming
+            .find(|incoming| incoming.recurrence_id.is_none())
+            .map(|incoming| incoming.times)
+            .or_else(|| self.event.as_ref().map(|(_, fields)| fields.times))
     }
 
     /// The Recurring Event's time, none when the Event doesn't repeat or is
