@@ -73,8 +73,8 @@ const MIGRATIONS: &[&str] = &[
     // Incoming Sync: FreeCal couldn't read the server's version, so that a
     // Server Object holds the last one it could, or the server gave none.
     // Recurrence IDs
-    // everywhere are stored as obtained and compared by Occurrence, never in
-    // SQL (ADR 0012).
+    // everywhere are stored as obtained, in the form of their Recurring
+    // Event's start, and compared by Occurrence, never in SQL (ADR 0012).
     //
     // An Unsent Change is the Combined Event Key of an Event in a server
     // Calendar that FreeCal changed since, to be sent: its UID and
