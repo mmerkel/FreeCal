@@ -44,3 +44,4 @@ Spec: "Local Store"; "Untrusted content". ADRs 0017 ("What the reader can't repr
   - Switched-off tests: none turned off or on.
   - New terms: none; `EventInstants` (`store/sql/mod.rs`) is a type alias for clippy, an Event Version's ID, fields and derived instants.
   - Conformance Breaches: ends item 6, a second `CALSCALE` written back.
+- 2026-12-01: The user accepts the three decisions. On the first: a CalDAV resource holds one `VCALENDAR` (RFC 4791), so two from a server break a rule; an `.ics` stream of several is legal (RFC 5545), and its Log line then names a violation the file didn't commit, kept as a case too rare for a violation kind of its own.
