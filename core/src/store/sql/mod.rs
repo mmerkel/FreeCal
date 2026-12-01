@@ -334,35 +334,35 @@ pub(in crate::store) fn event_versions(
 /// An Event Version's row ID and its fields.
 type RowFields = (i64, EventFields);
 
+/// A current Event Version as [`current_instants`] reads it: its row ID,
+/// its derived instants (`start_utc`, `end_utc`), and its fields or the
+/// first that doesn't read.
+type VersionInstants = (i64, (i64, i64), std::result::Result<EventFields, String>);
+
 /// A current Event Version's ID, its fields and its derived instants
-/// (`start_utc`, `end_utc`).
+/// (`start_utc`, `end_utc`), for the open's recompute.
 pub(crate) type EventInstants = (EventId, EventFields, (i64, i64));
 
-/// The current Event Versions that read, each with its row ID, its fields
-/// and its derived instants (`start_utc`, `end_utc`), for the Store Check.
-/// One that doesn't read is left out, as [`event_versions`] gives it to
-/// the Store Check.
+/// Every current Event Version with its derived instants, read as every
+/// Event Row is ([`read_event_fields`]): the one reader of the instants
+/// beside the fields. The Store Check skips one whose fields don't read, as
+/// [`event_versions`] reports it; the open's recompute stops FreeCal on it
+/// ([`Store::current_event_instants`]).
 pub(in crate::store) fn current_instants(
     sql: &rusqlite::Connection,
-) -> Result<Vec<(RowFields, (i64, i64))>> {
+) -> Result<Vec<VersionInstants>> {
     let mut statement = sql.prepare(&format!(
         "SELECT id, start_utc, end_utc, {EVENT_FIELDS} FROM event_version \
          WHERE \"end\" IS NULL ORDER BY id"
     ))?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            (row.get(1)?, row.get(2)?),
-            read_event_fields(row, 3),
-        ))
-    })?;
-    let mut versions = Vec::new();
-    for row in rows {
-        let (id, instants, fields) = row?;
-        // Not a failure: the Store Check reports it through `event_versions`.
-        let Ok(fields) = fields else { continue };
-        versions.push(((id, fields), instants));
-    }
+    let versions = statement
+        .query_map([], |row| {
+            let id = row.get(0)?;
+            let at = StoredRow::of("event_version", id);
+            let instants = (stored(row, 1, at), stored(row, 2, at));
+            Ok((id, instants, read_event_fields(row, 3)))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(versions)
 }
 
@@ -1140,21 +1140,18 @@ impl Store {
     }
 
     /// Every current Event Version's fields and derived instants
-    /// (`start_utc`, `end_utc`).
+    /// ([`current_instants`]); one whose fields don't read is a Local Store
+    /// Malfunction, and FreeCal stops ([`malfunction`]).
     pub(crate) fn current_event_instants(&self) -> Result<Vec<EventInstants>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {EVENT_ROW}, {EVENT_FIELDS}, start_utc, end_utc FROM event"
-        ))?;
-        let after = 3 + EVENT_FIELDS.split(',').count();
-        let events = stmt
-            .query_map([], |row| {
-                let event = uid_event(row)?;
-                let at = StoredRow::event(event.id.0, event.calendar_id.0);
-                let instants = (stored(row, after, at), stored(row, after + 1, at));
-                Ok((event.id, event.fields, instants))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(events)
+        Ok(current_instants(&self.conn)?
+            .into_iter()
+            .map(|(id, instants, fields)| {
+                let fields = fields.unwrap_or_else(|field| {
+                    malfunction(StoredRow::of("event_version", id), &field)
+                });
+                (EventId(id), fields, instants)
+            })
+            .collect())
     }
 }
 

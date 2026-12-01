@@ -141,7 +141,9 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
             ),
         }
     }
-    for ((id, fields), (start_utc, end_utc)) in super::sql::current_instants(sql)? {
+    for (id, (start_utc, end_utc), fields) in super::sql::current_instants(sql)? {
+        // Not a failure: `event_versions` gives it to the check above.
+        let Ok(fields) = fields else { continue };
         let (start, end) = span(&fields);
         let columns: Vec<&str> = [
             ("start_utc", start_utc != start),

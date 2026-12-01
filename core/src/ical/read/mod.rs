@@ -123,6 +123,8 @@ impl fmt::Display for RfcViolation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RfcViolation::Repeated(path) => {
+                // No failure: every rule's path is `COMPONENT.NAME`
+                // (`PROPERTIES`), so the whole path is never taken.
                 let (component, name) = path.split_once('.').unwrap_or(("component", path));
                 write!(f, "a {component} has {name} more than once")
             }

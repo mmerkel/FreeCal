@@ -1,5 +1,5 @@
 //! The SQL of the tables `event_version` and `snapshot`, which only the
-//! [`SnapshotWriter`](super::SnapshotWriter) and [`super::write_instants`]
+//! [`SnapshotWriter`](super::SnapshotWriter) and [`super::recompute_instants`]
 //! call (ADR 0018, "Who may write").
 
 use rusqlite::{Transaction, params};
