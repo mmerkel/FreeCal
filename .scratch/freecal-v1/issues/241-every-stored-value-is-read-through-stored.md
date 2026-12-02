@@ -56,3 +56,4 @@ Spec: "Untrusted content". ADR 0021 (case 1). `CODING_STANDARDS.md`, "Conformanc
   - Conformance Breaches: none added or ended; item 3 says what Clippy leaves to review.
 - 2026-12-02 (with the user, after the review): decisions 1, 2, 5 and 6 approved. For 5: FreeCal only writes UTF-8, so a UID that isn't comes only from a test or a Local Store file changed or damaged outside FreeCal, and the Store Check may stop on it.
 - 2026-12-02: correction to the review: the reads left to review (`TryFrom<&Row>`, a column under the wrong reader) end in 245, not 244, as the Store Check, the migrations and the Calendar History's SQL still reach a `Row` until then. The documents and the box say 245 now.
+- 2026-12-02 (with the user): the terms `row_id`, `RowId`, `computed`, `read_field`, `read_column`, `calendar_and_uid` and Stored Row approved as they are; not added to `GLOSSARY.md`.
