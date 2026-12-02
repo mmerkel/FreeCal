@@ -3,7 +3,7 @@
 # a value SQL computes through `computed`; `read_column` is the one direct
 # read (CODING_STANDARDS.md, "Local Store"). A read through rusqlite's
 # `TryFrom<&Row>` for tuples can't be listed here: review refuses it, until
-# ticket 244 hands out no `Row`.
+# no `Row` leaves the Local Store Connection (ticket 245).
 disallowed-methods = [
     { path = "rusqlite::Row::get", reason = "read a stored value through `stored`" },
     { path = "rusqlite::Row::get_ref", reason = "read a stored value through `stored`" },

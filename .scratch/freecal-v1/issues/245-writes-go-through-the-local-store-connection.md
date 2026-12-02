@@ -20,7 +20,7 @@ Spec: "Untrusted content". ADR 0015; ADR 0018 ("Who may write"); ADR 0021 (case 
 - [ ] The Calendar History writes through a write-only handle; the Store Check and the migrations run on the Local Store Connection
 - [ ] No code outside the Local Store Connection's file names a rusqlite connection, transaction or row, test code aside
 - [ ] `core/clippy.toml` refuses opening a connection outside it; a second one added to the library fails the pre-commit hook (checked by hand once, then removed)
-- [ ] `CODING_STANDARDS.md` and `conformance.md` item 3 say the rule; every test that passed before passes
+- [ ] `CODING_STANDARDS.md` and `conformance.md` item 3 say the rule, without the reads they leave to review until this ticket; every test that passed before passes
 
 ## Comments
 
