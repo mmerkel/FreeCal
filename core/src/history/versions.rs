@@ -5,7 +5,7 @@
 use rusqlite::{Transaction, params};
 
 use super::{SnapshotId, SnapshotOrigin, UndoOf};
-use crate::event::{RecurrenceId, RepeatRule};
+use crate::event::{EventTimesText, RecurrenceId, RepeatRule, rule};
 use crate::store::StoredEvent;
 use crate::{CalendarId, CoreError, EventId, Result};
 
@@ -32,17 +32,62 @@ pub(super) fn insert_snapshot(
     Ok(SnapshotId(sql.last_insert_rowid()))
 }
 
-/// Inserts `event` with the UID `uid` and the derived UTC instants
-/// `(start_utc, end_utc)` as an Event Version beginning in `snapshot`.
+/// What an Event Version stores of an Event, the columns its fields fill,
+/// one list for writing them and for comparing them: a change that changes
+/// none of them writes nothing.
+#[derive(PartialEq)]
+pub(super) struct EventVersionColumns<'a> {
+    calendar_id: CalendarId,
+    title: &'a str,
+    times: EventTimesText,
+    location: &'a str,
+    description: &'a str,
+    description_html: bool,
+    zone_pinned: bool,
+    rrule: Option<&'a str>,
+    exdates: String,
+    recurrence_id: Option<&'a str>,
+}
+
+impl<'a> EventVersionColumns<'a> {
+    pub(super) fn of(event: &'a StoredEvent) -> Self {
+        let fields = &event.fields;
+        Self {
+            calendar_id: event.calendar_id,
+            title: &fields.title,
+            times: fields.times.columns(),
+            location: &fields.location,
+            description: &fields.description,
+            description_html: fields.description_html,
+            zone_pinned: fields.zone_pinned,
+            rrule: fields.rule.as_ref().map(RepeatRule::text),
+            exdates: fields.exdates.to_text(),
+            recurrence_id: fields.recurrence_id.as_ref().map(RecurrenceId::as_obtained),
+        }
+    }
+}
+
+/// Inserts `event` with the UID `uid`, and its derived UTC instants, as an
+/// Event Version beginning in `snapshot`.
 pub(super) fn insert(
     sql: &Transaction,
     snapshot: SnapshotId,
     uid: &str,
     event: &StoredEvent,
-    (start_utc, end_utc): (i64, i64),
 ) -> Result<EventId> {
-    let fields = &event.fields;
-    let times_text = fields.times.columns();
+    let (start_utc, end_utc) = rule::span(&event.fields);
+    let EventVersionColumns {
+        calendar_id,
+        title,
+        times,
+        location,
+        description,
+        description_html,
+        zone_pinned,
+        rrule,
+        exdates,
+        recurrence_id,
+    } = EventVersionColumns::of(event);
     sql.execute(
         "INSERT INTO event_version (uid, calendar_id, title, all_day, \
          start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
@@ -51,22 +96,22 @@ pub(super) fn insert(
            ?18)",
         params![
             uid,
-            event.calendar_id.0,
-            fields.title,
-            times_text.all_day,
-            times_text.start,
-            times_text.end,
-            times_text.start_zone,
-            times_text.end_zone,
+            calendar_id.0,
+            title,
+            times.all_day,
+            times.start,
+            times.end,
+            times.start_zone,
+            times.end_zone,
             start_utc,
             end_utc,
-            fields.location,
-            fields.description,
-            fields.description_html,
-            fields.zone_pinned,
-            fields.rule.as_ref().map(RepeatRule::text),
-            fields.exdates,
-            fields.recurrence_id.as_ref().map(RecurrenceId::as_obtained),
+            location,
+            description,
+            description_html,
+            zone_pinned,
+            rrule,
+            exdates,
+            recurrence_id,
             snapshot.0,
         ],
     )?;

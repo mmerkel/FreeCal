@@ -7,8 +7,8 @@
 //! Every change the user makes to an Event goes through it: one that
 //! doesn't repeat is changed as one Occurrence alone would be (`scope.rs`).
 //!
-//! Loading from the Local Store serves reads; changes load from a Journal
-//! Transaction and write through it, never the Store (ADR 0009).
+//! Loading from the Local Store serves reads; changes load from a Snapshot
+//! Writer and write through it, never the Store (ADR 0018).
 
 mod excluded_dates;
 mod recurrence_id;
@@ -196,8 +196,8 @@ impl Occurrence {
     }
 }
 
-/// Where Events are loaded from: the Local Store for reads, a Journal
-/// Transaction for changes.
+/// Where Events are loaded from: the Local Store for reads, a Snapshot
+/// Writer for changes.
 pub(crate) trait Source {
     fn events_with_uid(&self, uid: Uid) -> Result<Vec<UidEvent>>;
 }

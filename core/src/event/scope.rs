@@ -96,7 +96,7 @@ pub(crate) enum Edit {
 }
 
 impl Edit {
-    /// The Transaction Origin of the user action that makes it, of an
+    /// The Snapshot's origin of the user action that makes it, of an
     /// Event in the Calendar `from`: a move when the draft names another.
     pub(crate) fn user_action(&self, from: CalendarId) -> SnapshotOrigin {
         SnapshotOrigin::UserAction {

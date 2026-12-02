@@ -90,7 +90,7 @@ impl UserAction {
 
 #[cfg(test)]
 impl SnapshotOrigin {
-    /// An edit by the user, the Transaction Origin most tests record.
+    /// An edit by the user, the origin most tests' Snapshots have.
     pub(crate) const EDITED: Self = SnapshotOrigin::UserAction {
         action: UserAction::Edited,
     };
@@ -249,7 +249,7 @@ impl<'a> SnapshotWriter<'a> {
     pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<EventId> {
         self.event_writable(event.calendar_id, uid)?;
         let snapshot = self.snapshot()?;
-        let id = versions::insert(self.sql(), snapshot, uid, event, rule::span(&event.fields))?;
+        let id = versions::insert(self.sql(), snapshot, uid, event)?;
         self.changed(uid, None, Some(event))?;
         Ok(id)
     }
@@ -266,12 +266,13 @@ impl<'a> SnapshotWriter<'a> {
         if event.calendar_id != previous.calendar_id {
             self.event_writable(event.calendar_id, &uid)?;
         }
-        if stored_columns(&previous) == stored_columns(event) {
+        if versions::EventVersionColumns::of(&previous) == versions::EventVersionColumns::of(event)
+        {
             return Ok(id);
         }
         let snapshot = self.snapshot()?;
         versions::end(self.sql(), id, snapshot)?;
-        let new = versions::insert(self.sql(), snapshot, &uid, event, rule::span(&event.fields))?;
+        let new = versions::insert(self.sql(), snapshot, &uid, event)?;
         self.changed(&uid, Some(&previous), Some(event))?;
         Ok(new)
     }
@@ -364,27 +365,6 @@ impl Source for SnapshotWriter<'_> {
     fn events_with_uid(&self, uid: Uid) -> Result<Vec<UidEvent>> {
         self.database_transaction.events_with_uid(uid)
     }
-}
-
-/// What an Event Version stores of `event`, so that a change that changes
-/// none of it writes nothing.
-fn stored_columns(event: &StoredEvent) -> impl PartialEq {
-    let fields = &event.fields;
-    (
-        event.calendar_id,
-        fields.title.clone(),
-        fields.times.columns(),
-        fields.location.clone(),
-        fields.description.clone(),
-        fields.description_html,
-        fields.zone_pinned,
-        fields.rule.as_ref().map(|rule| rule.text().to_owned()),
-        fields.exdates.to_text(),
-        fields
-            .recurrence_id
-            .as_ref()
-            .map(|rid| rid.as_obtained().to_owned()),
-    )
 }
 
 /// The time zone rules FreeCal was built with, which the derived UTC

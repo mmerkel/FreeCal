@@ -1,7 +1,7 @@
 //! Events with guests (spec: "Attendees", US-46): an Event whose
 //! Corresponding Server Object has an attendee other than the user is
 //! read-only, as an Event of a Read-only Calendar is, whatever the
-//! Transaction Origin but an Incoming Sync and an Undo.
+//! Snapshot's origin but an Incoming Sync and an Undo.
 
 mod support;
 

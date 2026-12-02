@@ -5,8 +5,8 @@
 //! `caldav_ignored_resource`, which aren't part of the Mirror. Each takes a
 //! [`SyncEngineWritePermission`], which only [`crate::sync`] can make, and is
 //! a method of a [`DatabaseTransaction`]. The CalDAV Sender's writes of the
-//! Unsent Changes sit here too until ticket 192. The CalDAV Sync Engine's reads of
-//! those tables sit here too, methods of [`Store`]. The Corresponding Server
+//! Unsent Changes sit here too until ticket 192. The CalDAV Sync Engine's
+//! reads of those tables sit here too, methods of [`Store`]. The Corresponding Server
 //! Object, which the Provider-neutral Sender and Conflicts read (ADR 0014),
 //! stays with the shared readers.
 

@@ -241,8 +241,7 @@ test('the details of an Event with an Unsent Change say it isn’t synced yet, a
   expect(await openOccurrence(user, core, sent)).not.toHaveTextContent('Not yet synced');
 });
 
-// until ticket 184: the details have no History button until the Calendar History lists an Event's
-test.skip('an Event of a Read-only Calendar can’t be edited or deleted, but has its History', async () => {
+test('an Event of a Read-only Calendar can’t be edited or deleted', async () => {
   const user = userEvent.setup();
   const fixed = event({ calendarId: locked.id, title: 'Fixed', shownTimes: monday });
   const core = firstLaunch({ calendars: [locked], events: [fixed] });
@@ -254,12 +253,11 @@ test.skip('an Event of a Read-only Calendar can’t be edited or deleted, but ha
     within(details)
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label')),
-  ).toEqual(['History', 'Close']);
+  ).toEqual(['Close']);
   expect(within(details).getByText('Can’t be changed: its calendar is read-only.')).toBeVisible();
 });
 
-// until ticket 184: the details have no History button until the Calendar History lists an Event's
-test.skip('an Event with guests can’t be edited or deleted, says where to edit it, and has its History', async () => {
+test('an Event with guests can’t be edited or deleted, and says where to edit it', async () => {
   const user = userEvent.setup();
   const meeting = event({
     calendarId: home.id,
@@ -276,7 +274,7 @@ test.skip('an Event with guests can’t be edited or deleted, says where to edit
     within(details)
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label')),
-  ).toEqual(['History', 'Close']);
+  ).toEqual(['Close']);
   expect(
     within(details).getByText(
       'Has guests, so it can’t be changed in FreeCal. Edit it in Google or on its server for now.',

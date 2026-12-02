@@ -358,7 +358,8 @@ impl Core {
     /// Error, and stops the sync: the Calendars not synced yet keep their
     /// Sync Status. Any other failure is a Sync Error of the Calendar whose
     /// sync it stopped, and the other Calendars still sync. The first error
-    /// is returned. Returns each Calendar synced. None for the Local Account, which has no Sync Status.
+    /// is returned. Returns each Calendar synced. None for the Local
+    /// Account, which has no Sync Status.
     ///
     /// A sync the user starts looks for permissions the server granted
     /// again, as [`sync::sync_calendar`] says.
@@ -945,18 +946,18 @@ impl Core {
         edit: Edit,
     ) -> Result<Occurrence> {
         let zone = self.clock.time_zone();
-        let edited = self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
-            event::edit_occurrence(
-                snapshot_writer,
-                zone,
-                key,
-                recurrence_id,
-                scope,
-                exceptions_too,
-                edit,
-            )
-        })?;
-        let occurrence = edited;
+        let occurrence =
+            self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
+                event::edit_occurrence(
+                    snapshot_writer,
+                    zone,
+                    key,
+                    recurrence_id,
+                    scope,
+                    exceptions_too,
+                    edit,
+                )
+            })?;
         let (combined_event_key, unsent_change) = {
             let store = self.store();
             let opened = Opened::load_row(&*store, occurrence.id)?;
@@ -1156,7 +1157,7 @@ fn offered_by(remote: Option<&dyn Remote>) -> Result<Vec<AvailableCalendar>> {
     remote.map_or_else(|| Ok(Vec::new()), Remote::discover)
 }
 
-/// The Transaction Origin of a user action of the kind `action`.
+/// The Snapshot's origin of a user action of the kind `action`.
 fn user_action(action: UserAction) -> SnapshotOrigin {
     SnapshotOrigin::UserAction { action }
 }

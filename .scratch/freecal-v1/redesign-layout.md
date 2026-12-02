@@ -53,8 +53,11 @@ core/src/
   unimplemented.rs          the tree of Unimplemented Fields, canonical form, prefixes per Provider (175)
   comparison/               EventVersionContent, Field Groups, compare_event (177; mod.rs and tests.rs)
   history/                  the Calendar History: the only writer of the user's side (178–185)
-    mod.rs                  SnapshotWriter, Snapshot origins, reading a Snapshot's state
-    versions.rs             SQL of event_version and snapshot (moved from store/sql/journal.rs)
+    mod.rs                  SnapshotWriter, run by write_snapshot giving a Written<T>; SnapshotOrigin; reading a Snapshot's state
+    versions.rs             SQL of event_version and snapshot (moved from store/sql/journal.rs); EventVersionColumns
+                            (changed in ticket 182: the JournalTransaction merged into the SnapshotWriter;
+                            changed in the review of 182: one list of an Event Version's columns, for the
+                            insert and for "changes nothing")
     undo.rs                 Undo, redo, Ctrl+Z's choice, asking first (180, 181)
     drop.rs                 dropping Snapshots no root reaches (185)
     event_history.rs        An Event's History (184)
@@ -64,6 +67,9 @@ core/src/
     mod.rs, schema.rs       the Local Store and migrations
     check.rs                the Store Check (179)
     sql/mod.rs              readers, through the `event` view
+    sql/history.rs          the Calendar History's other writes: Unsent Change adds until 192, deleting
+                            Calendars and accounts (changed in ticket 182: was store/sql/journal.rs)
+    sql/mirror/caldav.rs    the Sync Engine's writes, the Sender's Unsent Change writes until 192 (changed in ticket 182)
     sql/settings.rs         today's unguarded.rs, renamed when Guards go (196)
     sql/caldav.rs           the CalDAV table and Ignored Resources, visible to the Sync Engine only (187, 192)
   event/                    as today; writes go through SnapshotWriter (178); propagate goes (189)
@@ -93,6 +99,7 @@ Decision 8 of the plan asks for "design it twice" on three interfaces. Each name
 
 - **A, a handle like today's Journal Transaction.** `history::write(core, origin, |w| …)` opens the Database Transaction and gives a `SnapshotWriter` with `put(key, EventVersionContent)`, `remove(key)`, `current(key)` and the reads the edit needs; the Snapshot row is inserted with the first change; nothing changed means no Snapshot. `event/scope.rs` and `import/` keep their shape, calling `w` where they call the `JournalTransaction` today.
 - **B, a list of changes.** Callers compute every change up front and call `history::apply(origin, Vec<(CombinedEventKey, Option<EventVersionContent>)>)`.
+- (changed in ticket 182: `history::write_snapshot(core, origin, |w| …)` gives a `Written<T>`, the closure's value and the Calendars whose Events changed; the writer's operations are `create(uid, StoredEvent)`, `replace(id, StoredEvent)` and `delete(id)` by Event Version row ID, with the reads through the `Source` trait; `EventVersionContent` isn't the argument until a later ticket needs it.)
 - **Chosen: A.** B is purer, but the scope edits read and write in turns (`Loaded::write_paired`), and rewriting them all is scope no ticket carries. A keeps one writer for every origin, the way the Journal Transaction is today. Con: the order of `put`s inside one Snapshot is free, so the Store Check (not the type) catches a key written twice in one Snapshot.
 - Visibility: `SnapshotWriter`'s SQL lives in `history/versions.rs`, `pub(super)`; nothing outside `history` writes `event_version`, `snapshot` or `conflict` (ADR 0018, "Who may write"). Incoming Sync gets its own handle, `IncomingSyncWriter` (189), because only it moves the server's marks and writes Conflicts: it has no operation that moves marks alone.
 

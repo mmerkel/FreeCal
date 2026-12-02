@@ -41,8 +41,8 @@ impl DatabaseTransaction<'_> {
     }
 
     /// Deletes the Calendar row `id`, once the Calendar History has
-    /// deleted its Event Versions (`history::remove_calendar`). Its Server Objects go
-    /// with it, by the schema's cascade.
+    /// deleted its Event Versions (`history::remove_calendar`). Its Server
+    /// Objects go with it, by the schema's cascade.
     pub(crate) fn delete_calendar_row(
         &self,
         _: &HistoryWritePermission,

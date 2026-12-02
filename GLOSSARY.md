@@ -322,7 +322,7 @@ The code that sends the Unsent Changes, comparing the Event Rows they are about 
 _Avoid_: Uploader, pusher, outbox
 
 **Sent Event Rows**:
-The Event Rows of one Calendar and UID as the Sender read them to send them, each Event Version by its hash. A send that succeeds removes the UID's Unsent Changes only while its Event Rows still are the Sent Event Rows, so that a change made while it ran is sent next time. Goes when the code follows ADR 0019.
+The Event Rows of one Calendar and UID as the Sender read them to send them, each Event Version by its row ID, which never changes. A send that succeeds removes the UID's Unsent Changes only while its Event Rows still are the Sent Event Rows, so that a change made while it ran is sent next time. Goes when the code follows ADR 0019.
 _Avoid_: Snapshot (a Snapshot is a state in the Calendar History), sent version
 
 **Sync Scheduler**:

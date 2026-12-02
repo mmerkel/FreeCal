@@ -4,8 +4,8 @@
 //! [`mirror`] beside its writes. Every write is a method of a
 //! [`DatabaseTransaction`](super::DatabaseTransaction), and sits in the file
 //! of the Guard whose Write Permission it takes (ADR 0015): [`history`] for
-//! the Calendar History's beside its Event Versions, [`mirror`] for the Sync Engine's, and [`unguarded`]
-//! for the Unguarded Writes.
+//! the Calendar History's beside its Event Versions, [`mirror`] for the
+//! Sync Engine's, and [`unguarded`] for the Unguarded Writes.
 //!
 //! Writing the tables a Guard holds, `event_version`, `snapshot`,
 //! `caldav_server_object`, `caldav_ignored_resource` and `unsent_change`,

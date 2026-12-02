@@ -4,8 +4,9 @@
 //! Event, it asks whether its UID has guests (see [`crate::guests`]) only
 //! when that decides. The Snapshot Writer, through which every Event
 //! Version is written, is the only one that asks it to decide on an edit;
-//! the Local Store's Calendar reader asks it only for [`crate::Calendar::read_only`], and the Sync
-//! Engine only for Server read-only. The window keeps its own copy of the
+//! the Local Store's Calendar reader asks it only for
+//! [`crate::Calendar::read_only`], and the Sync Engine only for Server
+//! read-only. The window keeps its own copy of the
 //! rule as a hint (`whyReadOnly` in `src/lib/windowModel.svelte.ts`).
 
 use crate::history::SnapshotOrigin;
