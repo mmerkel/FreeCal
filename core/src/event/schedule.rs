@@ -1,12 +1,12 @@
-//! The Event Schedule: an Event's Event Times with its Repeat Rule.
+//! The Event Schedule: an Event's Event Times with its repeat rule.
 
 use super::{EventTimes, RepeatRule};
 use crate::Result;
 
 /// An Event Schedule: an Event's Event Times and, for a Recurring Event, its
-/// repeat rule built at them. The fields are private and only
-/// this module builds a [`RepeatRule`], so no Event has a rule built at
-/// other times than its own.
+/// repeat rule built at them. The fields are private and nothing here takes a
+/// built [`RepeatRule`], so no Event has a rule built at other times than its
+/// own.
 #[derive(Debug, Clone)]
 pub(crate) struct EventSchedule {
     times: EventTimes,
@@ -14,12 +14,12 @@ pub(crate) struct EventSchedule {
 }
 
 impl EventSchedule {
-    /// The schedule of an Event at `times` that doesn't repeat.
+    /// The Event Schedule at `times` of an Event that doesn't repeat.
     pub(crate) fn once(times: EventTimes) -> Self {
         Self { times, rule: None }
     }
 
-    /// The schedule of a Recurring Event at `times` with the rule `text`:
+    /// The Event Schedule at `times` of a Recurring Event with the rule `text`:
     /// [`CoreError::InvalidRepeat`] when it doesn't build there
     /// ([`RepeatRule::build`]).
     ///
@@ -37,7 +37,7 @@ impl EventSchedule {
         self.rule.as_ref()
     }
 
-    /// This schedule at `times`, its rule built again at them:
+    /// This Event Schedule at `times`, its rule built again at them:
     /// [`CoreError::InvalidRepeat`] when it doesn't build there.
     ///
     /// [`CoreError::InvalidRepeat`]: crate::CoreError::InvalidRepeat

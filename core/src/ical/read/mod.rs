@@ -522,7 +522,7 @@ fn read_vevent(
     // A rule FreeCal can't expand stays in the tree with its excluded
     // dates, and the Event is its first Occurrence.
     let repeating = match recurrence_id {
-        None => properties.read("RRULE", |property| read_rule(property, &times)),
+        None => properties.read("RRULE", |property| read_schedule(property, &times)),
         Some(_) => None,
     };
     let exdates = match repeating {
@@ -813,16 +813,16 @@ fn ical_property(property: &Property) -> IcalProperty {
     ical
 }
 
-/// The schedule of an Event at `times` with the rule of the `RRULE`
+/// The Event Schedule at `times` with the rule of the `RRULE`
 /// `property`, if FreeCal can expand it.
-fn read_rule(property: &IcalProperty, times: &EventTimes) -> Option<EventSchedule> {
+fn read_schedule(property: &IcalProperty, times: &EventTimes) -> Option<EventSchedule> {
     rule::imported(property.value(), times)
 }
 
 /// Whether the reader reads the `RRULE` `property`, the first of the
 /// `VEVENT` of an Event at `times` that isn't an Exception, as its rule.
 pub(crate) fn reads_as_rule(property: &Property, times: &EventTimes) -> bool {
-    read_rule(&ical_property(property), times).is_some()
+    read_schedule(&ical_property(property), times).is_some()
 }
 
 /// The times of the `EXDATE` `property`, each value trimmed, if each

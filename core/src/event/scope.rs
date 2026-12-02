@@ -366,7 +366,7 @@ impl Loaded {
         }
         // The days the rule names move with its first Occurrence.
         let moved = |rule: Option<&str>| {
-            rule.map(|text| rule::rule_moved(text, first, &times, changes.end_date))
+            rule.map(|text| rule::schedule_moved(text, first, &times, changes.end_date))
                 .transpose()
         };
         let repeating = match changes.repeat {
@@ -375,7 +375,7 @@ impl Loaded {
             Some(Some(repeat)) => {
                 let kept = moved(was.rule().map(RepeatRule::text))?;
                 let kept = kept.as_ref().and_then(EventSchedule::rule);
-                Some(rule::rule_for(repeat, kept, &times)?)
+                Some(rule::schedule_for(repeat, kept, &times)?)
             }
         };
         new.schedule = repeating.unwrap_or_else(|| EventSchedule::once(times));
@@ -575,7 +575,7 @@ fn following(
         .slot
         .as_ref()
         .ok_or(CoreError::OccurrenceNotFound)?;
-    let Some(ended) = rule::rule_until(recurring, rid.as_str())? else {
+    let Some(ended) = rule::schedule_until(recurring, rid.as_str())? else {
         return all(
             snapshot_writer,
             zone,
@@ -799,7 +799,7 @@ fn alone(
     match changes.repeat {
         None => {}
         Some(Some(repeat)) if recurring.is_none() && changing.fields.recurrence_id.is_none() => {
-            fields.schedule = rule::rule_for(repeat, None, fields.times())?;
+            fields.schedule = rule::schedule_for(repeat, None, fields.times())?;
         }
         // An Exception can't repeat.
         Some(_) => return Err(CoreError::InvalidRepeat),

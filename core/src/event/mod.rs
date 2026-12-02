@@ -864,7 +864,7 @@ pub(crate) fn create_event(
     let draft = draft.into_managed_text();
     let times = EventTimes::new(draft.shown_times, zone)?;
     let schedule = match draft.repeat {
-        Some(repeat) => rule::rule_for(repeat, None, &times)?,
+        Some(repeat) => rule::schedule_for(repeat, None, &times)?,
         None => EventSchedule::once(times),
     };
     let event = StoredEvent {

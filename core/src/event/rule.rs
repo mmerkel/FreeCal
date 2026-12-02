@@ -118,12 +118,12 @@ pub(super) fn repeat_of(fields: &EventFields) -> (Option<Repeat>, bool) {
     (Some(repeat), custom)
 }
 
-/// The schedule of an Event at `times` with the rule for `repeat`. The parts
+/// The Event Schedule at `times` with the rule for `repeat`. The parts
 /// of `kept`, the rule the Event had, that the editor doesn't set are kept
 /// while the frequency stays, so that "every 2 weeks on Sunday and Tuesday" made
 /// weekly stays on Sunday and Tuesday. Rules keep their own `WKST`; new
 /// rules get RFC 5545's default, Monday.
-pub(super) fn rule_for(
+pub(super) fn schedule_for(
     repeat: Repeat,
     kept: Option<&RepeatRule>,
     times: &EventTimes,
@@ -161,7 +161,7 @@ pub(super) fn rule_for(
     EventSchedule::repeating(*times, text)
 }
 
-/// The schedule of an Event at `times` with a rule from a file as FreeCal
+/// The Event Schedule at `times` with a rule from a file as FreeCal
 /// stores it: the rule as obtained, but with an `UNTIL` in the form RFC 5545
 /// asks for the Event at `times`, where one without a zone is read in the
 /// Event Time Zone. None when FreeCal can't expand it.
@@ -280,13 +280,13 @@ pub(super) fn occurrence_at(fields: &EventFields, id: &str) -> Option<EventTimes
     None
 }
 
-/// The schedule at `to` of an Event with the rule `text` whose first
+/// The Event Schedule at `to` of an Event with the rule `text` whose first
 /// Occurrence moved there from `from`, with the days the rule names moved by
 /// as many days: "Mondays and Wednesdays" a day later is "Tuesdays and
 /// Thursdays", "the 5th" the 6th. A day of the month moved outside 1 to 31
 /// can't be kept, and the rule repeats from its start instead. Its `UNTIL`
 /// does as `end_date` says.
-pub(super) fn rule_moved(
+pub(super) fn schedule_moved(
     text: &str,
     from: &EventTimes,
     to: &EventTimes,
@@ -473,10 +473,10 @@ pub(super) fn rule_from(fields: &EventFields, id: &str) -> Option<String> {
     Some(format!("{without_count};COUNT={}", left.max(1)))
 }
 
-/// A Recurring Event's schedule with its rule ended with the last
+/// A Recurring Event's Event Schedule with its rule ended with the last
 /// Occurrence before the one with the recurrence ID `id`; none when it has
 /// no rule, `id` isn't one, or there is none before.
-pub(super) fn rule_until(fields: &EventFields, id: &str) -> Result<Option<EventSchedule>> {
+pub(super) fn schedule_until(fields: &EventFields, id: &str) -> Result<Option<EventSchedule>> {
     let (Some(built), Some(start)) = (fields.rule(), start_of_id(id)) else {
         return Ok(None);
     };
@@ -730,14 +730,15 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    RepeatRule::build(text.to_owned(), &times),
+                    EventSchedule::repeating(times, text.to_owned()),
                     Err(CoreError::InvalidRepeat)
                 ),
                 "{text:?}"
             );
         }
-        let built = RepeatRule::build("byday=MO;FREQ=WEEKLY".to_owned(), &times).unwrap();
-        assert_eq!(built.text(), "byday=MO;FREQ=WEEKLY");
+        let text = "byday=MO;FREQ=WEEKLY";
+        let built = EventSchedule::repeating(times, text.to_owned()).unwrap();
+        assert_eq!(built.rule().unwrap().text(), text);
     }
 
     /// Other times build the rule again: it gives its starts from the new

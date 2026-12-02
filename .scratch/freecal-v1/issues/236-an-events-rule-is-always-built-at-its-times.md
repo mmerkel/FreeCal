@@ -35,3 +35,14 @@ Started from commit 2c8fc00.
 - Switched-off tests: none turned off or on.
 - Conformance Breaches: none
 - 2026-12-02 (with the user): decisions 1 and 2 approved; the term Event Schedule approved and added to `GLOSSARY.md`'s Internals.
+- 2026-12-02: Review of 2c8fc00..af38cdc.
+  - Fixed: what returns an Event Schedule was named for a rule. `rule_for`, `rule_moved` and `rule_until` (`core/src/event/rule.rs`) are `schedule_for`, `schedule_moved` and `schedule_until`, and the iCalendar reader's `read_rule` (`core/src/ical/read/mod.rs`) is `read_schedule`; 237 and the layout plan follow. `rule_from` keeps its name, as it returns the rule's text. Strongest con: the functions stay in `rule.rs`, so a call reads `rule::schedule_for`.
+  - Fixed: "Only `EventSchedule` calls it" (`RepeatRule::build`) wasn't true, as a test called it. The test `a_rule_freecal_cant_expand_or_write_doesnt_build` goes through `EventSchedule::repeating`.
+  - Fixed: the doc comment of `EventSchedule` gave "only this module builds a `RepeatRule`" as a reason for the invariant, which the compiler doesn't hold (`build` is open to `event/`). It names what does: the private fields, and that nothing there takes a built rule.
+  - Fixed: the new doc comments said "schedule" on its own, which `GLOSSARY.md` avoids, and "Repeat Rule" where it has "repeat rule".
+  - Fixed, in this comment: the test named for box 3 finds only an Exception at the new times. The one that finds plain Occurrences there is `moving_this_and_following_events_a_day_later_keeps_their_last_occurrence` (`core/tests/recurrence_scopes.rs`), also there before and unchanged. The box stays ticked.
+  - Declined: "a rule's text, or none, at these times" is turned into an Event Schedule in both `EventSchedule::at` and `read_event_fields` (`core/src/store/sql/mod.rs`). A third constructor for two short matches isn't worth it, and the reader names the field that fails. Strongest con: two places to change should an Event Schedule get a third form.
+  - Declined: `read_event_fields` builds the rule before it reads the title and the fields after it, so an Event Row with several unreadable fields may be reported by its rule instead of its title. It is still reported, and the order was never a promise. Strongest con: a small change the ticket didn't ask for.
+  - Decisions for review: none. Follow-ups: none. New terms: none.
+  - Switched-off tests: none turned off or on.
+  - Conformance Breaches: none
