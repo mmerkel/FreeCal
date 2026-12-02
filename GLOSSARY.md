@@ -278,12 +278,15 @@ A Calendar, a UID and a recurrence ID as the Event Row holds it, compared by Occ
 _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Row's own ID)
 
 **Recurrence ID as obtained**:
-An Exception's recurrence ID as FreeCal stores it: the text it arrived in, from a file or a server (a date, a wall time with no zone, or a wall time with the zone it came in), unless its Recurring Event is known and its kind differs from the start's (a date or a floating time beside a zoned start, a time beside an all-day start); then its Normal Form, a timed one with the Event Time Zone. One in another zone stays as it came. Event Versions and Unsent Changes store it so; a Server Object holds the server's text. Code compares it only by Occurrence, through its Normal Form (ADR 0012).
+An Exception's recurrence ID as FreeCal stores it: the text it arrived in, from a file or a server (a date, a wall time with no zone, or a wall time with the zone it came in), unless its Recurring Event is known and its kind differs from the start's (a date or a floating time beside a zoned start, a time beside an all-day start); then its Normal Form, a timed one with the Event Time Zone. One in another zone stays as it came. Event Versions and Unsent Changes store it so; a Server Object holds the server's text. Code compares it only by Occurrence, through its Occurrence Key (ADR 0012).
 _Avoid_: Recurrence ID as given, raw recurrence ID, normalised recurrence ID
 
 **Normal Form**:
-The form of a recurrence ID that names its Occurrence against the Recurring Event: the Occurrence's wall time in the Recurring Event's Event Time Zone, or its date when the Recurring Event is all-day; without a Recurring Event, the recurrence ID as obtained. It exists only in memory, and the window gets an Occurrence's as its ID. The recurrence IDs FreeCal makes, and those of another kind than their Recurring Event's start, are stored in it, a timed one with the Event Time Zone.
+The form of a recurrence ID that names its Occurrence against the Recurring Event: the Occurrence's wall time in the Recurring Event's Event Time Zone, or its date when the Recurring Event is all-day. Without a Recurring Event there is none. It exists only in memory, but for the excluded dates, which are stored in it, and the window gets an Occurrence's as its ID. The recurrence IDs FreeCal makes, and those of another kind than their Recurring Event's start, are stored in it, a timed one with the Event Time Zone.
 _Avoid_: Normalised recurrence ID, canonical form
+
+**Occurrence Key**:
+What the recurrence IDs of one UID are compared by: the Normal Form against their Recurring Event, or, without one, the recurrence ID as obtained.
 
 **Original start**:
 The start an Occurrence has by its Recurring Event's Repeat Rule, before any change moves it; what its recurrence ID names.
