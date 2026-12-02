@@ -44,3 +44,4 @@ Started from commit b9b425f.
 - Switched-off tests: none turned off or on.
 - Conformance Breaches: none
 - 2026-12-02 (with the user): decisions 1 and 3, the wording of 4 and the term Occurrence Key approved; `GLOSSARY.md` and ADR 0012 follow. Decision 2 is open: the user asked whether the key should be an enum.
+- 2026-12-02 (with the user): decision 2 approved, the Occurrence Key stays text. An enum of the Normal Form and the recurrence ID as obtained would only add a label: compared by text where one of the two has no Recurring Event, it is equal exactly where the text is. Keys made with and without the Recurring Event do meet in the Event Comparison, where a side has none; ticket 246 ends that.

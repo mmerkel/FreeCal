@@ -82,6 +82,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 241, every stored value is read through `stored`, which Clippy enforces: from the review of 180 (with the user, 2026-12-01). Blocked by 182; numbered 241 as 239 names the former 240.
 - 242, the calendar level of a text isn't kept in the Unimplemented Fields: from a discussion with the user (2026-12-02), amending ADR 0017. Run before 186, which then needs no rule for leaving calendar-level entries out.
 - 243, `account`, `calendar` and `app_state` are `STRICT`, and 244 and 245, every read, then every write, goes through the Local Store Connection: from the discussion of 241 (with the user, 2026-12-02). 244 runs after 196, so that reads 192 deletes or 196 moves aren't rewritten first.
+- 246, a side of the comparison without its Recurring Event is compared against another side's: from the discussion of 237's decision 2 (with the user, 2026-12-02). Run before 189, the comparison's next caller.
 
 ## Ticket plan
 

@@ -12,7 +12,7 @@
 
 Spec: US-73 to US-76; "Sync engine"; "Calendar History". ADRs 0017 ("Part of the version"), 0018, 0019 ("Whether the server changed", "An Incoming Sync", "The invariant", "Conflicts end at once"). Layout: "New terms" (Incoming Sync Plan, Sides); "Interfaces designed twice", "The Incoming Sync"; "Seams for `/tdd`", 1 and 3; "By phase", P3, 189.
 
-**Blocked by:** 177, 188
+**Blocked by:** 177, 188, 246
 
 **Status:** ready-for-agent
 
