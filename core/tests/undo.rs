@@ -803,6 +803,30 @@ mod a_move_with_one_side_unwritable {
         assert_eq!(titles(&core, home), ["Dentist"]);
     }
 
+    /// The redo of an Undo that restored a move's origin only, its target
+    /// read-only, names no side as removed: the move's sides are read from
+    /// the move, not from the Undo, which changed one Calendar.
+    #[test]
+    fn the_redo_of_its_undo_in_the_origin_only_takes_that_back() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let (home, work, moved) = moved(&harness, &core);
+        core.set_calendar_read_only(work, true).unwrap();
+        let undo = undone(
+            core.undo_snapshot(moved, None, Some(UndoAnswer::TheOthers))
+                .unwrap()
+                .value,
+        )
+        .undo;
+
+        assert_eq!(
+            undone(core.undo_snapshot(undo, None, None).unwrap().value).taken_back,
+            undo
+        );
+        assert!(titles(&core, home).is_empty());
+        assert_eq!(titles(&core, work), ["Dentist"]);
+    }
+
     /// The redo of a move's Undo is a move too.
     #[test]
     fn an_undo_of_one_is_reported_as_a_move() {
