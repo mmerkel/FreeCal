@@ -6,7 +6,7 @@
 - **A CalDAV Incoming Sync** reads each resource through 175's reader and gives every Event Version it writes its tree. Propagate, until 189, treats the tree as part of the Event it replaces; the First Sync, until 194, does the same.
 - **An import** of an `.ics` file or a `.zip` reads through the same reader, so imported Events keep their alarms and other fields under `ical:` names, in a Local Calendar too.
 - **An edit in FreeCal** carries the tree from the old Event Version to the new one. For each managed field the edit changes, the entries under that property's name are dropped, as they described the old value: its unknown parameters (a title's `LANGUAGE`) and what the reader couldn't represent exactly (a second `DESCRIPTION`).
-- **A new Exception,** made by changing one Occurrence, takes the Recurring Event's tree without the calendar-level entries, so the changed Occurrence keeps its alarm. **"This and following events":** the new Recurring Event takes the original's tree, without the calendar-level entries.
+- **A new Exception,** made by changing one Occurrence, takes the Recurring Event's tree, so the changed Occurrence keeps its alarm. **"This and following events":** the new Recurring Event takes the original's tree. Since 242 the tree holds no calendar-level entries, so neither leaves anything out.
 - **A move to another Calendar** carries the neutral entries and those with a prefix the target's Provider holds, and drops the rest: Local holds `ical:`, CalDAV `ical:` and `caldav:`. No move drops anything yet; the rule is still one function that asks the target's Provider for its prefixes, and a unit test gives it a `google:` entry and a Local target.
 - **Undo** brings a tree back with its Event Version, with no code of its own.
 - **An Event's History** (184): a version that differs from the one before in the Unimplemented Fields alone reads "changed in fields FreeCal doesn't show"; their content isn't shown.
@@ -14,7 +14,7 @@
 
 Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Import/export". ADR 0017 ("What is in the tree", "Part of the version"). Layout: "Tables (end state)" (`event_version.unimplemented`); "By phase", P2, 186.
 
-**Blocked by:** 175, 184, 216, 238
+**Blocked by:** 175, 184, 216, 238, 242
 
 **Status:** ready-for-agent
 
@@ -24,13 +24,14 @@ Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Impo
 - [ ] An Incoming Sync and a First Sync fill it; a change on the server to an alarm alone makes an Incoming Sync Snapshot, and an Undo of that Snapshot takes it back
 - [ ] An import fills it
 - [ ] An edit carries the tree and drops the entries under the names of the fields it changed (unknown parameters, what the reader couldn't represent exactly), and only those
-- [ ] A new Exception and the new Recurring Event of "this and following events" have the original's tree, without the calendar-level entries
+- [ ] A new Exception and the new Recurring Event of "this and following events" have the original's tree
 - [ ] A move between CalDAV Calendars, into a Local Calendar and out of one carries the tree
 - [ ] An Event's History reads "changed in fields FreeCal doesn't show" for a change to the tree alone
 - [ ] The tree isn't in any type of the core interface; the Store Check passes after every scenario
-- [ ] 216's Store Check also reads each Event Version's tree: it deserialises, is already in canonical form, and holds a whole entry of a managed property only where 238's Property Rules column allows it; a test breaks each by hand and sees it reported
+- [ ] 216's Store Check also reads each Event Version's tree: it deserialises, is already in canonical form, holds a whole entry of a managed property only where 238's Property Rules column allows it, and holds no `ical:VCALENDAR` entry (242); a test breaks each by hand and sees it reported
 - [ ] `GLOSSARY.md` follows (Event Version: Unimplemented Fields stored)
 
 ## Comments
 
 - 2026-11-30 (from the discussion of 235): when an edit gives a pinned Event its zone (ADR 0007, rule 4), `DTSTART` is written with a `TZID`, but floating times in tree entries under other names stay floating: an `RDATE` (until 73), and an `RRULE` FreeCal can't expand, with its floating `UNTIL` and the `EXDATE`s kept beside it. RFC 5545 then no longer holds: an `UNTIL` must be UTC when the start has a zone, and `RDATE` and `EXDATE` should match the start's type. Decide here whether the edit drops, rewrites in the Pinned Zone, or keeps such entries (and says so). Not reproduced in a test.
+- 2026-12-02 (with the user): the calendar level is no longer kept (242, ADR 0017 amended), so a new Exception and "this and following events" take the tree whole, and the Store Check of the tree also finds an `ical:VCALENDAR` entry.
