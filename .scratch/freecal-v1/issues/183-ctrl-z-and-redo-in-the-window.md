@@ -17,7 +17,11 @@ Spec: US-146, US-150; "Calendar History"; "Toasts"; "Untrusted content". ADR 002
 
 **Effort:** M
 
-**Switched-off tests:** turns on and rewrites every test 182 switched off with "until ticket 183": `src/lib/UndoDialog.test.ts`'s remaining tests; `src/lib/windowDialogs.test.ts`'s Undo flow; `src/App.events.test.ts`'s undo toast and Ctrl+Z tests; `src/App.import.test.ts`'s "Undo undoes its Journal Transaction" (now its Snapshot) and "offers no Undo".
+**Switched-off tests:** turns on and rewrites the tests 182 switched off with "until ticket 183": "an import that changed nothing offers no Undo" in `src/lib/windowDialogs.test.ts` and in `src/App.import.test.ts`. 182 deleted the rest, as they called the removed `undo`/`undoHistory` and a skipped test must still typecheck; this ticket's boxes ask for their replacements, and the old ones are at `git show 5b7e772:<path>` for their setups and the cases they covered (their Change Journal and Dangerous Undo semantics don't carry over):
+- `src/lib/UndoDialog.test.ts` (whole, with `UndoDialog.svelte`, `undo.ts`, `skippedEvents.ts` and its test);
+- `src/lib/windowDialogs.test.ts`, the import flow's "Undo says "Working…", then that the import was undone" and "a failed Undo says why and can be retried";
+- `src/App.events.test.ts`: the toast's Undo of a delete (the test keeps its toast without Undo), "Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open", "the toast after undoing a delete names a hostile Event as text" (with the fixture's `undoneDelete`, also gone);
+- `src/App.import.test.ts`, "after an import, Undo undoes its Journal Transaction under “Working…”" (now "after an import, the toast says what it changed", without its Undo half; with the fixture's `undoneImport`, also gone).
 
 - [ ] The core reports the number of Events changed per Calendar for an Undo and a redo; core tests for the counts
 - [ ] Ctrl+Z undoes at once; the toast names what was undone, a change on the server with Calendar, time and number of Events, and offers "Redo" for exactly that Undo; the redo toast has no button

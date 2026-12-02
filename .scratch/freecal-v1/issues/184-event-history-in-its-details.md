@@ -16,7 +16,7 @@ Spec: US-148; "Calendar History"; "Untrusted content". ADRs 0018 ("An Event's Hi
 
 **Effort:** S
 
-**Switched-off tests:** turns on and rewrites the tests 182 switched off with "until ticket 184": the core's tests of `event_history` and `src/App.events.test.ts`'s "has its History".
+**Switched-off tests:** turns on and rewrites the tests 182 switched off with "until ticket 184": `src/App.events.test.ts`'s two "… has its History" tests and "the details offer History, Edit, Delete and Close as icons with tooltips, ✕ focused". The core's `event_history` tests were deleted in 182 with `core/tests/change_journal_list.rs`, as they called the removed `Core::event_history`; this ticket's first three boxes ask for their replacements, and the old ones are at `git show 5b7e772:core/tests/change_journal_list.rs` for the cases they covered (`lists_its_journal_event_modifications_newest_first_and_no_other_events`, `of_a_recurring_event_has_its_exceptions`; `an_undo_from_the_history_…` doesn't carry over, as the History has no undo), though they listed Journal Event Modifications, not Event Versions.
 
 - [ ] The core returns an Event's versions with time and origin, for a single Event, a Recurring Event and an Exception
 - [ ] A delete followed by an Undo shows as "deleted" and then the version again; an edit back by hand and an Undo each show a line

@@ -41,3 +41,4 @@ Spec: US-81; "Calendar History". ADRs 0018, 0020. Layout: "Today's code, in brie
   - The send and offline tests pass with their assertions about sending unchanged; only their calls changed (no `.value`, a Snapshot in place of a Journal Transaction).
   - `GLOSSARY.md`: also the Local Store, Log, Write Permission and Guard entries name the Calendar History in place of the Change Journal. `CODING_STANDARDS.md`: "Local Store" and "Signals" follow.
   - Conformance Breaches: none.
+- 2026-12-02 (user, on the decisions): all accepted. For the review: "changes nothing" gets one function that turns a `StoredEvent` into its column values, which both the Event Version insert (`history/versions.rs`) and the comparison (`stored_columns`, `history/mod.rs`) use, so the two column lists can't drift apart. 183 and 184 now name the tests 182 deleted, with where to find them.
