@@ -1,0 +1,26 @@
+# 243: `account`, `calendar` and `app_state` are `STRICT`
+
+**What to build:** Since ticket 178, `event_version` and `snapshot` are `STRICT`, so a value of the wrong type is refused when it is written, by FreeCal or by hand. The older tables that stay in the target design are still loose: a hand-made change can leave text in `calendar.account_id` or a flag, found only when `stored` reads it. Make them `STRICT` too, as the rule "every table a redesign ticket creates is `STRICT`" (layout plan, "Tables") would have, had a ticket created them.
+
+- **The tables:** `account`, `calendar` and `app_state` (`core/src/store/schema.rs`, the baseline migration, edited in place; no real Local Store exists). Not `unsent_change`, which 192 removes, nor `caldav_server_object` and `caldav_ignored_resource`, which 187 rebuilds `STRICT` by the rule.
+- **`CHECK`s, each with a comment naming its rule:** the flags `calendar.shown`, `read_only`, `synced`, `server_read_only`, `app_state.sidebar_shown`, `run_in_background` and `start_at_login` carry `CHECK (… IN (0, 1))`, as `event_version`'s flags do; `account.provider` carries `CHECK (provider IN ('local', 'caldav'))`.
+- **What stays with the readers:** a value of the right type in the wrong form (a colour, an `own_addresses` list, a sync outcome, a width of 0) is still found by `stored` and stops FreeCal.
+- **Tests:** a test writes a value of the wrong type into each table, a flag of 2 and an unknown provider, and sees each refused. The tests that damage a value's type to see FreeCal stop (`store/sql/mod.rs`'s damaged `calendar.url` and `synced`; `sidebar_state.rs`, `settings.rs`, `sync_status.rs`'s `last_sync_at = 1e30`, `local_store.rs`'s unknown provider) keep the damages SQLite still accepts, damage the form instead, or are deleted where no damage of that field can be written any more.
+- **Docs:** `conformance.md` item 3 narrows: the loose tables left are those 187 and 192 replace.
+
+Spec: "Untrusted content". ADR 0021 (case 1). `CODING_STANDARDS.md`, "Conformance". Layout: "Tables (end state)"; "By phase", P2, 243.
+
+**Blocked by:** none
+
+**Status:** ready-for-agent
+
+**Effort:** S
+
+- [ ] `account`, `calendar` and `app_state` are `STRICT`; their flags and `account.provider` carry `CHECK`s
+- [ ] A test sees a wrong type, a flag of 2 and an unknown provider refused
+- [ ] Each test of a damaged value still damages something SQLite accepts, or is deleted where nothing can be
+- [ ] `conformance.md` item 3 is narrowed; the Store Check passes; every other test passes
+
+## Comments
+
+- 2026-12-02 (with the user, discussing 241): written `ready-for-agent`. Strongest con: some tests of FreeCal stopping on a damaged value lose their case, as SQLite now refuses the damage; the readers' handling of those types is then untested, though no write can reach it.

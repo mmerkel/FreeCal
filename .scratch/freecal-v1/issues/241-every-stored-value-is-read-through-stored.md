@@ -41,3 +41,4 @@ Spec: "Untrusted content". ADR 0021 (case 1). `CODING_STANDARDS.md`, "Conformanc
 - New terms: `RowId` (trait, `store/sql/mod.rs`), what `row_id` reads; `read_field`, the reader naming the column that doesn't read; `row_id` and `computed` as the ticket proposed them.
 - Checked by hand: `row.get(3)` planted in `known_server_resources` failed `cargo clippy --all-targets -- -D warnings` from the repo root, then removed.
 - Conformance Breaches: none added or ended; item 3 now says Clippy enforces its one reader.
+- 2026-12-02 (with the user, after implementing): a wrapper beats the lint long-term, so 244 and 245 put every read and write behind the Local Store Connection, after 196. Decision 3 is reversed there: a failure in any of the three readers is a Local Store Malfunction and stops FreeCal. Decision 4's rule tightens there: computed values only from row IDs and constants, through named methods. 243 makes `account`, `calendar` and `app_state` `STRICT`.
