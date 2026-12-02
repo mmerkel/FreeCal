@@ -571,17 +571,11 @@ fn key_of(core: &Core, calendar: CalendarId, date: &str) -> CombinedEventKey {
     occurrence.combined_event_key
 }
 
-/// The newest Snapshot's record of being made over a later change, and
-/// the UID it is limited to.
-fn newest_undo_record(harness: &Harness) -> (i64, Option<String>) {
-    let over = harness.read_local_store::<i64>(
+/// The newest Snapshot's record of being made over a later change.
+fn newest_undo_over_later_change(harness: &Harness) -> i64 {
+    harness.read_local_store::<i64>(
         "SELECT undo_over_later_change FROM snapshot ORDER BY id DESC LIMIT 1",
-    )[0];
-    let uid = harness.read_local_store::<Option<String>>(
-        "SELECT undo_uid FROM snapshot ORDER BY id DESC LIMIT 1",
     )[0]
-    .clone();
-    (over, uid)
 }
 
 /// ADR 0020, "Asking first": an Event changed since in the same Field
@@ -635,7 +629,7 @@ mod asking_first {
                 .value,
         );
         assert_eq!(titles(&core, home.id), ["Renamed"]);
-        assert_eq!(newest_undo_record(&harness), (0, None));
+        assert_eq!(newest_undo_over_later_change(&harness), 0);
 
         // What it left out stays in effect: asked about again, alone.
         let asked = asks(core.undo_snapshot(imported, None, None).unwrap().value);
@@ -648,7 +642,7 @@ mod asking_first {
                 .value,
         );
         assert!(titles(&core, home.id).is_empty());
-        assert_eq!(newest_undo_record(&harness), (1, None));
+        assert_eq!(newest_undo_over_later_change(&harness), 1);
         assert!(matches!(
             core.undo_snapshot(imported, None, None),
             Err(CoreError::SnapshotTakenBack(id)) if id == imported
@@ -863,7 +857,6 @@ mod limited_to_one_uid {
 
         undone(core.undo_snapshot(imported, Some("a"), None).unwrap().value);
         assert_eq!(titles(&core, home.id), ["b"]);
-        assert_eq!(newest_undo_record(&harness), (0, Some("a".to_owned())));
 
         assert_eq!(ctrl_z(&core).taken_back, imported);
         assert!(titles(&core, home.id).is_empty());
@@ -894,6 +887,49 @@ mod limited_to_one_uid {
 
         assert_eq!(titles(&core, home.id), ["Lunch", "Dentist"]);
         assert!(titles(&core, work.id).is_empty());
+    }
+
+    /// A move into a Calendar holding its UID gives the Event a new one
+    /// there; limited to either UID, the Undo takes back both sides, as a
+    /// move is one Event (ADR 0020, "Limited to one Event").
+    #[test]
+    fn takes_back_both_sides_of_a_move_that_gave_a_new_uid() {
+        for limited_to_the_new_uid in [false, true] {
+            let harness = Harness::new();
+            let core = harness.open_without_starting_calendars();
+            let home = calendar(&core, "Home");
+            let work = calendar(&core, "Work");
+            import_a_and_b(&harness, &core, home.id);
+            import_a_and_b(&harness, &core, work.id);
+            let a_at_home = core
+                .occurrences(date("2026-10-05"), date("2026-10-06"))
+                .unwrap()
+                .into_iter()
+                .find(|occurrence| occurrence.calendar_id == home.id)
+                .unwrap();
+            core.edit_event(
+                &a_at_home.combined_event_key,
+                draft(work.id, "a", a_at_home.shown_times),
+            )
+            .unwrap();
+            let moved = newest(&harness);
+            let new_uid = harness.read_local_store::<String>(&format!(
+                "SELECT uid FROM event_version WHERE \"begin\" = {} AND calendar_id = {}",
+                moved.0, work.id.0
+            ))[0]
+                .clone();
+            assert_ne!(new_uid, "a");
+            let uid = if limited_to_the_new_uid {
+                &new_uid
+            } else {
+                "a"
+            };
+
+            undone(core.undo_snapshot(moved, Some(uid), None).unwrap().value);
+
+            assert_eq!(titles(&core, home.id), ["a", "b"], "limited to {uid}");
+            assert_eq!(titles(&core, work.id), ["a", "b"], "limited to {uid}");
+        }
     }
 
     #[test]

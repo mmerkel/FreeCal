@@ -20,14 +20,13 @@ pub(super) fn insert_snapshot(
 ) -> Result<SnapshotId> {
     let (origin, user_action) = origin.stored_as();
     sql.execute(
-        "INSERT INTO snapshot (made_at, origin, user_action, undoes, undo_uid, \
-         undo_over_later_change) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO snapshot (made_at, origin, user_action, undoes, \
+         undo_over_later_change) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             made_at,
             origin,
             user_action,
             undo.map(|undo| undo.undoes.0),
-            undo.and_then(|undo| undo.uid.as_deref()),
             undo.is_some_and(|undo| undo.over_later_change),
         ],
     )?;

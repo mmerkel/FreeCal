@@ -1084,9 +1084,9 @@ impl Core {
 
     /// Takes back the Snapshot `snapshot` with an Undo, a Snapshot of its
     /// own (ADR 0020, "An Undo"), limited to the Events of the UID `uid`
-    /// where given ("Limited to one Event"): each Event it changed goes
-    /// back to the version before, combined by Field Group with a later
-    /// change. Any Snapshot in effect can be taken back, an Incoming Sync
+    /// where given, a move with both its sides ("Limited to one Event"):
+    /// each Event it changed goes back to the version before, combined by
+    /// Field Group with a later change. Any Snapshot in effect can be taken back, an Incoming Sync
     /// Snapshot too. Where it would leave out an Event (a Conflict, a
     /// Calendar marked read-only or removed), it writes nothing and asks
     /// first, unless `answer` answers. Refused, writing nothing, where it

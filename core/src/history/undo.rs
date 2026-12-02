@@ -150,18 +150,18 @@ pub struct LaterChange {
 }
 
 /// What the Snapshot an Undo makes records of it: the Snapshot it takes
-/// back, the UID it is limited to, and whether it was made over a later
-/// change (ADR 0020).
+/// back, and whether it was made over a later change (ADR 0020). Which
+/// Events it took back, and so whether it was limited to one UID, its
+/// Event Versions say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UndoOf {
     pub undoes: SnapshotId,
-    pub uid: Option<String>,
     pub over_later_change: bool,
 }
 
 /// Takes back the Snapshot `target` as the Undo `journal_transaction`
-/// writes, limited to the UID `uid` where given: any Snapshot in effect, an
-/// Incoming Sync Snapshot included. Where it would leave out an Event and
+/// writes, limited to the UID `uid` where given, a move whole: any Snapshot
+/// in effect, an Incoming Sync Snapshot included. Where it would leave out an Event and
 /// `answer` is none, it asks first, writing nothing. Refused, writing
 /// nothing, where the Snapshot isn't found or is taken back already, where
 /// it didn't change `uid`, and where it would change nothing.
@@ -187,7 +187,12 @@ pub(crate) fn undo_snapshot(
         if !changed {
             return Err(CoreError::UndoUidNotChanged(target));
         }
-        events.retain(|(_, changed)| changed == uid);
+        // A move is one Event, whatever its UIDs: one into a Calendar
+        // holding its UID gives it a new one there, and both sides are
+        // taken back (ADR 0020, "Limited to one Event").
+        if undos.move_of(target_snapshot).is_none() {
+            events.retain(|(_, changed)| changed == uid);
+        }
     }
     if events.is_empty() {
         return Err(CoreError::SnapshotTakenBack(target));
@@ -623,7 +628,6 @@ fn write(
     }
     journal_transaction.undoes(UndoOf {
         undoes: target.id,
-        uid: uid.map(str::to_owned),
         over_later_change: plan.over_later_change,
     });
     for write in plan.writes {
