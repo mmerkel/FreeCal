@@ -3,9 +3,10 @@
 //! obtained: a date, a wall time with no zone, or a wall time in the zone it
 //! was obtained in. Whether two of them name the same Occurrence depends on
 //! the Recurring Event, so it is worked out when comparing, against the
-//! Recurring Event, through their Normal Forms, which exist only in memory.
-//! Without a Recurring Event there is no Normal Form, and a recurrence ID
-//! counts as obtained (ticket 88): the Occurrence Key compares either.
+//! Recurring Event, through their Normal Forms, of which only the excluded
+//! dates are stored. Without a Recurring Event there is no Normal Form, and a
+//! recurrence ID counts as obtained (ticket 88): the Occurrence Key compares
+//! either.
 //! A recurrence ID always names the original start of an Occurrence: text
 //! that doesn't read is refused where it comes in (ticket 215).
 
@@ -21,7 +22,8 @@ use crate::ical::read::Time;
 /// or from the window, untrusted. It is read once, when FreeCal obtains it
 /// (ticket 105), and always names the original start of an Occurrence
 /// (ticket 215). It has no `PartialEq`: recurrence IDs compare by their
-/// [`OccurrenceKey`], which takes the Recurring Event, or its absence.
+/// [`NormalForm`] against a Recurring Event, or, where that may be missing,
+/// by their [`OccurrenceKey`].
 #[derive(Debug, Clone)]
 pub(crate) struct RecurrenceId {
     /// The text as obtained, which the Local Store writes.
@@ -143,10 +145,10 @@ impl NormalForm {
     /// The Normal Form [`Self::to_text`] wrote as `text`, untrusted; none
     /// when it isn't one, such as a wall time with a zone.
     pub(super) fn read(text: &str) -> Option<Self> {
-        // No failure: a text that is no wall time may be a date.
-        match NaiveDateTime::parse_from_str(text, WALL_TIME) {
-            Ok(start) => Some(Self { start, timed: true }),
-            Err(_) => text.parse().ok().map(Self::date),
+        match original_of(text)? {
+            Time::Date(date) => Some(Self::date(date)),
+            Time::Wall(start, None) => Some(Self { start, timed: true }),
+            Time::Wall(_, Some(_)) => None,
         }
     }
 
@@ -226,11 +228,12 @@ fn original_of(text: &str) -> Option<Time> {
         Some((wall, zone)) => (wall, Some(zone.parse::<Tz>().ok()?)),
         None => (text, None),
     };
-    let NormalForm { start, timed } = NormalForm::read(wall)?;
-    match (timed, zone) {
-        (true, zone) => Some(Time::Wall(start, zone)),
-        (false, None) => Some(Time::Date(start.date())),
-        (false, Some(_)) => None,
+    match (NaiveDateTime::parse_from_str(wall, WALL_TIME), zone) {
+        (Ok(wall), zone) => Some(Time::Wall(wall, zone)),
+        // No failure: a text that is no wall time may be a date, which has
+        // no zone.
+        (Err(_), None) => wall.parse().ok().map(Time::Date),
+        (Err(_), Some(_)) => None,
     }
 }
 

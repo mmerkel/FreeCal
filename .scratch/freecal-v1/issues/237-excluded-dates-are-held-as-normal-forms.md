@@ -45,3 +45,17 @@ Started from commit b9b425f.
 - Conformance Breaches: none
 - 2026-12-02 (with the user): decisions 1 and 3, the wording of 4 and the term Occurrence Key approved; `GLOSSARY.md` and ADR 0012 follow. Decision 2 is open: the user asked whether the key should be an enum.
 - 2026-12-02 (with the user): decision 2 approved, the Occurrence Key stays text. An enum of the Normal Form and the recurrence ID as obtained would only add a label: compared by text where one of the two has no Recurring Event, it is equal exactly where the text is. Keys made with and without the Recurring Event do meet in the Event Comparison, where a side has none; ticket 246 ends that.
+- 2026-12-02: Review of b9b425f..255442c.
+  - Fixed: the module doc of `core/src/event/recurrence_id.rs` still said Normal Forms exist only in memory, against `GLOSSARY.md` and ADR 0012; the excluded dates are stored in it.
+  - Fixed: reading a recurrence ID's text made a Normal Form without a Recurring Event on the way (`original_of` through `NormalForm::read`), against decision 1. `original_of` now parses the text to its original start, and `NormalForm::read` takes that, refusing one with a zone. Strongest con: reading an excluded date also looks for a zone it can't have.
+  - Fixed: the doc of `RecurrenceId` said recurrence IDs compare by their Occurrence Key only; the step that carries Exceptions along (`carry_exceptions`, `core/src/event/scope.rs`) compares their Normal Forms, as the Recurring Event is in hand.
+  - Fixed: `moved_original` and `first_original` (`core/src/event/rule.rs`) return a Normal Form since this ticket and are now `moved_normal_form` and `first_normal_form` (`CODING_STANDARDS.md`, "Words"). Strongest con: the ticket names the old one.
+  - Fixed: a loaded Exception's Occurrence Key was the field `key`, and local variables `key` shadowed or stood beside Combined Event Keys; they are `occurrence_key` and `named_key`.
+  - Fixed: a comment in `exception_counts` (`scope.rs`) said no scope changes an Exception without its Recurring Event; a change to one reaches no other.
+  - Fixed: ADR 0012's "Amendments" had no entry for the approved change.
+  - Declined: an Exception's Normal Form is computed by the same call in four places (decision 3); a method on `Exception` would take the same argument and save nothing. Strongest con: nothing ties an Exception to its own Recurring Event's times.
+  - Declined: `RecurrenceId::read(…).ok_or(OccurrenceNotFound)` in three places; 221 has these functions take a `RecurrenceId`. Strongest con: the repetition until then.
+  - Decision, for review: `GLOSSARY.md`, "Recurrence ID as obtained", last sentence, approved as "Code compares it only by Occurrence, through its Occurrence Key (ADR 0012)", leaves out the comparison by Normal Form. Proposed: "Code compares it only by Occurrence, through its Normal Form or, where the Recurring Event may be missing, its Occurrence Key (ADR 0012)." Strongest con: longer, and the Occurrence Key's entry already says it is the Normal Form where there is one.
+  - Follow-up: 252, an `EXDATE` or a recurrence ID in UTC misses an Occurrence in the hour skipped when the clocks go forward; 253, moving a monthly Recurring Event across the start of a month brings a cancelled Occurrence back; 254, stored Excluded Dates of another kind than the start cancel nothing. All three are older than this ticket; 252 and 253 were seen through the core interface.
+  - New terms: none.
+  - Conformance Breaches: none

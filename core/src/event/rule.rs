@@ -408,7 +408,7 @@ pub(super) fn shifted_or_moved(
 
 /// The recurrence ID `id` of a Recurring Event, its original start moved by
 /// as much as the first Occurrence moved from `from` to `to`.
-pub(super) fn moved_original(id: NormalForm, from: &EventTimes, to: &EventTimes) -> NormalForm {
+pub(super) fn moved_normal_form(id: NormalForm, from: &EventTimes, to: &EventTimes) -> NormalForm {
     NormalForm::at(id.start() + (to.first_start() - from.first_start()), to)
 }
 
@@ -420,12 +420,12 @@ pub(super) fn moved_dates(
     to: &EventTimes,
 ) -> ExcludedDates {
     (dates.iter())
-        .map(|id| moved_original(id, from, to))
+        .map(|id| moved_normal_form(id, from, to))
         .collect()
 }
 
 /// The recurrence ID of the first Occurrence of an Event at `times`.
-pub(super) fn first_original(times: &EventTimes) -> NormalForm {
+pub(super) fn first_normal_form(times: &EventTimes) -> NormalForm {
     NormalForm::at(times.first_start(), times)
 }
 

@@ -19,3 +19,4 @@ An Exception can arrive without its Recurring Event, with a recurrence ID in ano
 ## Amendments
 
 - 2026-12-01, ticket 238 and its review: recurrence IDs take the form of their Recurring Event's start where it is known, in the reader, in the Exceptions FreeCal makes and when an import or an Incoming Sync joins an Exception to its Recurring Event. The title was "Recurrence IDs are stored as obtained and compared by Occurrence", and the file `0012-recurrence-ids-stored-as-obtained.md`.
+- 2026-12-02, ticket 237 (with the user): a Normal Form exists only against a Recurring Event and is computed where it is needed; it was "computed once per Loaded Event" and "exists only in memory", though the excluded dates were stored in it. A loaded Exception holds its Occurrence Key.

@@ -65,7 +65,7 @@ pub(crate) fn exception_counts(
     let named_key = loaded.occurrence_key(&named);
     let changing = match opened.exception() {
         // As for a change, an Exception gives only its own Occurrence.
-        Some(own) if own.key != named_key => {
+        Some(own) if own.occurrence_key != named_key => {
             return Err(CoreError::OccurrenceNotFound);
         }
         Some(own) => Some(own.id),
@@ -79,7 +79,7 @@ pub(crate) fn exception_counts(
     };
     let Some(recurring) = loaded.recurring_times() else {
         // No failure: without a Recurring Event, its Exceptions are Events
-        // of their own, which no scope changes.
+        // of their own, and a change to one reaches no other.
         return Ok(counts);
     };
     let split = named.normal_form(&recurring);
@@ -166,11 +166,11 @@ fn edit_opened(
     exceptions_too: bool,
     change: Edit,
 ) -> Result<Edited> {
-    let key = opened.loaded.occurrence_key(named);
+    let named_key = opened.loaded.occurrence_key(named);
     let exception = match opened.exception() {
-        Some(own) if own.key != key => return Err(CoreError::OccurrenceNotFound),
+        Some(own) if own.occurrence_key != named_key => return Err(CoreError::OccurrenceNotFound),
         Some(own) => Some(own),
-        None => opened.loaded.exception_at(&key),
+        None => opened.loaded.exception_at(&named_key),
     }
     .map(|exception| (exception.id, exception.fields.clone()));
     let loaded = &opened.loaded;
@@ -271,7 +271,7 @@ pub(crate) fn edit_event(
         Some(_) => {
             // A Recurring Event's start is its first Occurrence's, in the
             // Normal Form.
-            let start = rule::first_original(fields.times());
+            let start = rule::first_normal_form(fields.times());
             let changing = Changing::occurrence(fields, start, *fields.times(), None);
             (changing, start)
         }
@@ -456,7 +456,7 @@ impl Loaded {
             if !carried(rid) {
                 continue;
             }
-            let moved = rule::moved_original(rid, first, now.times());
+            let moved = rule::moved_normal_form(rid, first, now.times());
             // The Exception's new place, none when it is gone.
             let Some(slot) = rule::occurrence_at(now, moved) else {
                 snapshot_writer.delete(*id)?;
@@ -545,7 +545,7 @@ fn all(
             fields: fields.clone(),
         },
     )?;
-    let moved = rule::moved_original(rid, was, fields.times());
+    let moved = rule::moved_normal_form(rid, was, fields.times());
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
         snapshot_writer,
@@ -616,7 +616,7 @@ fn following(
             fields: fields.clone(),
         },
     )?;
-    let moved = rule::moved_original(rid, slot, fields.times());
+    let moved = rule::moved_normal_form(rid, slot, fields.times());
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
         snapshot_writer,
@@ -650,7 +650,7 @@ fn now_at(
     let recurrence_id = match &slot {
         Some(_) => Some(rid.to_text()),
         None => {
-            let first = rule::first_original(fields.times());
+            let first = rule::first_normal_form(fields.times());
             rule::occurrence_at(fields, first).map(|_| first.to_text())
         }
     };

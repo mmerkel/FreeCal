@@ -135,7 +135,7 @@ impl UnsentChange {
         exception: Option<&Exception>,
         recurring: Option<&EventTimes>,
     ) -> Option<Self> {
-        let key = exception.map(|exception| &exception.key);
+        let key = exception.map(|exception| &exception.occurrence_key);
         let found = kept.iter().find(|kept| {
             let rid = kept.recurrence_id.as_ref();
             rid.map(|rid| rid.occurrence_key(recurring)).as_ref() == key
@@ -224,7 +224,7 @@ struct Exception {
     obtained: RecurrenceId,
     /// The Occurrence Key of `obtained` against the Recurring Event loaded
     /// with it, if there is one.
-    key: OccurrenceKey,
+    occurrence_key: OccurrenceKey,
     fields: EventFields,
 }
 
@@ -306,7 +306,7 @@ impl Loaded {
         loaded.exceptions = exceptions
             .into_iter()
             .map(|(id, obtained, fields)| Exception {
-                key: obtained.occurrence_key(recurring.as_ref()),
+                occurrence_key: obtained.occurrence_key(recurring.as_ref()),
                 id,
                 obtained,
                 fields,
@@ -549,12 +549,12 @@ impl Loaded {
         rule::occurrence_at(recurring, rid).map(|slot| (recurring, slot))
     }
 
-    /// The Exception that changed the Occurrence `key`, if there is one: of
-    /// several, the first by ID.
-    fn exception_at(&self, key: &OccurrenceKey) -> Option<&Exception> {
+    /// The Exception that changed the Occurrence `occurrence_key`, if there
+    /// is one: of several, the first by ID.
+    fn exception_at(&self, occurrence_key: &OccurrenceKey) -> Option<&Exception> {
         self.exceptions
             .iter()
-            .find(|exception| exception.key == *key)
+            .find(|exception| exception.occurrence_key == *occurrence_key)
     }
 
     /// Cancels the Occurrence `rid` of the Recurring Event, which it must
@@ -562,9 +562,9 @@ impl Loaded {
     /// that changed it is deleted.
     fn cancel(&self, snapshot_writer: &mut SnapshotWriter, rid: NormalForm) -> Result<()> {
         let (id, fields) = self.recurring_event();
-        let key = rid.occurrence_key();
+        let cancelled = rid.occurrence_key();
         for exception in &self.exceptions {
-            if exception.key == key {
+            if exception.occurrence_key == cancelled {
                 snapshot_writer.delete(exception.id)?;
             }
         }
@@ -650,7 +650,7 @@ impl Loaded {
 fn moved_with(event: &ImportedEvent, from: &EventTimes, to: &EventTimes) -> ImportedEvent {
     let moved = match &event.recurrence_id {
         Some(was) => {
-            let moved = rule::moved_original(was.normal_form(from), from, to);
+            let moved = rule::moved_normal_form(was.normal_form(from), from, to);
             Some(moved.to_recurrence_id(to))
         }
         None => None,
@@ -702,11 +702,11 @@ impl Opened {
                 None
             }
             Some(named) => {
-                let key = loaded.occurrence_key(named);
+                let named_key = loaded.occurrence_key(named);
                 let found = loaded
                     .exceptions
                     .iter()
-                    .position(|exception| exception.key == key);
+                    .position(|exception| exception.occurrence_key == named_key);
                 Some(found.ok_or(CoreError::EventNotFound)?)
             }
         };
@@ -803,7 +803,7 @@ impl Opened {
             custom_repeat,
             recurrence_id: self
                 .exception()
-                .map(|exception| exception.key.clone().into_string()),
+                .map(|exception| exception.occurrence_key.clone().into_string()),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
         })
@@ -925,12 +925,12 @@ pub(crate) fn occurrences(
             if let Some(own) = own {
                 let recurring = with_uid.recurring_times();
                 unsent_since = UnsentChange::of_event_row(kept, Some(own), recurring.as_ref());
-                let first = with_uid.exception_at(&own.key);
+                let first = with_uid.exception_at(&own.occurrence_key);
                 if first.is_some_and(|first| first.id != own.id) {
                     continue;
                 }
                 if !with_uid.of_its_own(own) {
-                    recurrence_id = Some(own.key.clone().into_string());
+                    recurrence_id = Some(own.occurrence_key.clone().into_string());
                 }
             }
         } else {
