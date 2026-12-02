@@ -125,7 +125,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
     let mut violations = Vec::new();
     for invariant in INVARIANTS {
         let mut statement = sql.prepare_cached(invariant.query)?;
-        let found = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let found = statement.query_map([], |row| super::sql::computed::<String>(row, 0))?;
         for found in found {
             violations.push(StoreCheckViolation {
                 invariant: invariant.name,

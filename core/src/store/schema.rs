@@ -323,7 +323,8 @@ fn add_starting_calendars(conn: &Connection) -> Result<()> {
 /// Brings the schema to this build's, inside the transaction opening the
 /// Local Store began. A new Local Store gets the starting Calendars.
 pub(super) fn migrate(conn: &Connection) -> Result<()> {
-    let applied: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let applied: i64 =
+        conn.pragma_query_value(None, "user_version", |row| super::sql::computed(row, 0))?;
     let known = MIGRATIONS.len() as i64;
     if applied > known {
         return Err(CoreError::NewerLocalStore {

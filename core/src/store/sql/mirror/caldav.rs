@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, params};
 
-use super::super::{StoredRow, stored};
+use super::super::{StoredRow, computed, row_id, stored};
 use crate::event::ServerObject;
 use crate::guests;
 use crate::store::{DatabaseTransaction, Store};
@@ -39,13 +39,13 @@ impl Store {
         )?;
         let known = stmt
             .query_map([calendar_id.0], |row| {
-                let ignored = row.get(3)?;
+                let ignored = computed(row, 3)?;
                 let table = if ignored {
                     "caldav_ignored_resource"
                 } else {
                     "caldav_server_object"
                 };
-                let at = StoredRow::in_calendar(table, row.get(4)?, calendar_id.0);
+                let at = StoredRow::in_calendar(table, row_id(row, 4)?, calendar_id.0);
                 Ok((
                     stored(row, 0, at),
                     KnownServerResource {
@@ -68,8 +68,11 @@ impl Store {
                 "SELECT uid, id FROM caldav_server_object WHERE calendar_id = ?1 AND href = ?2",
                 params![calendar_id.0, href],
                 |row| {
-                    let at =
-                        StoredRow::in_calendar("caldav_server_object", row.get(1)?, calendar_id.0);
+                    let at = StoredRow::in_calendar(
+                        "caldav_server_object",
+                        row_id(row, 1)?,
+                        calendar_id.0,
+                    );
                     Ok(stored(row, 0, at))
                 },
             )
@@ -164,7 +167,7 @@ impl DatabaseTransaction<'_> {
                     Ok(stored(
                         row,
                         0,
-                        StoredRow::in_calendar(table, row.get(1)?, calendar_id.0),
+                        StoredRow::in_calendar(table, row_id(row, 1)?, calendar_id.0),
                     ))
                 },
             )

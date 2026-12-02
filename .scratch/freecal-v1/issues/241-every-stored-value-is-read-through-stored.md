@@ -15,18 +15,29 @@ Spec: "Untrusted content". ADR 0021 (case 1). `CODING_STANDARDS.md`, "Conformanc
 
 **Blocked by:** 182
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `core/clippy.toml` disallows rusqlite's `Row::get`, `get_ref`, `get_unwrap`, `get_ref_unwrap`; the only allowed call is in `read_column`
-- [ ] A row's own ID and a computed value each have one reader; every direct read outside test code goes through `stored` or one of them
-- [ ] Test code may read directly; the library without `test` is checked
-- [ ] A direct read added to the library fails the pre-commit hook (checked by hand once, then removed)
-- [ ] `CODING_STANDARDS.md` names the three readers; `conformance.md` item 3 says Clippy enforces the rule
-- [ ] The Store Check passes; every test that passed before passes
+- [x] `core/clippy.toml` disallows rusqlite's `Row::get`, `get_ref`, `get_unwrap`, `get_ref_unwrap`; the only allowed call is in `read_column`
+- [x] A row's own ID and a computed value each have one reader; every direct read outside test code goes through `stored` or one of them
+- [x] Test code may read directly; the library without `test` is checked
+- [x] A direct read added to the library fails the pre-commit hook (checked by hand once, then removed)
+- [x] `CODING_STANDARDS.md` names the three readers; `conformance.md` item 3 says Clippy enforces the rule
+- [x] The Store Check passes; every test that passed before passes
 
 ## Comments
 
 - From the review of 180. Strongest con: it's a lint, not a type guarantee. An `#[expect]`, or a stored field read through the ID or computed reader, still gets past it, and the line between a row's own ID and a stored value stays a judgement for review.
 - 2026-12-01 (with the user): written `ready-for-agent`. After 182, so `journal/`'s reads aren't moved only to be deleted. Numbered 241, not 240, as 239 and the plan name "the former 240", which was fused into 239.
+- Started from commit 461e1dd.
+- 2026-12-02 (implemented, user away). Decisions, for review:
+  1. `read_column` (`store/sql/mod.rs`) is now the bare read, returning `rusqlite::Result`, which `stored`, `row_id` and `computed` all go through, so the one `#[expect]` is in it as the ticket says. What it did before, naming the column that doesn't read, is `read_field` (new name), for `stored` and `read_event_fields`. Strongest con: one more small function beside `stored`.
+  2. `row_id` reads only `i64`, or `Option<i64>` for a `LEFT JOIN`'s missing row (`has_guests`), through a trait `RowId` (new term): a stored text can't be read through it. Strongest con: a trait existing only to narrow a lint's escape hatch; a stored integer foreign key still type-checks through it, so review still judges it.
+  3. `row_id` and `computed` return `rusqlite::Result` rather than stopping FreeCal: neither reads a stored value, so a failure is a bug in the query (a wrong index), not a Local Store Malfunction. Strongest con: the readers differ in how they fail, so a stored value misfiled under `row_id` would fail as an ordinary error, not a Malfunction.
+  4. A `min(id)`/`MIN(rowid)` naming the Stored Row (`snapshot_uids`, `undo_uids`, `unsent_uids`) goes through `computed`, as the ticket's list puts aggregates there; `snapshot.id` in `undo_uids`'s join through `row_id`. `server_calendar_states`' `COUNT(*)` of Unsent Changes moved from `stored` to `computed`; the literal `TRUE`/`FALSE` in `known_server_resources` and the Store Check's invariant lines (text the query builds) and `PRAGMA user_version` too. Strongest con: an aggregate's failure is no longer reported naming a row.
+  5. The Store Check's `current_event_versions_by_uid` reads the row ID first and `calendar_id` and `uid` through `stored`: one that doesn't read stops FreeCal with a Malfunction line rather than failing the check with an error. Strongest con: the Store Check reports every other unreadable field as a violation; these two now panic. `event_version` is `STRICT` (178), so it can't happen short of a schema change.
+  6. The Harness's three readers (`arrange_local_store`, `event_row`, `read_local_store`) each carry an `allow`, not the whole `tests/support/mod.rs`, per the ticket; no other integration test reads directly.
+- New terms: `RowId` (trait, `store/sql/mod.rs`), what `row_id` reads; `read_field`, the reader naming the column that doesn't read; `row_id` and `computed` as the ticket proposed them.
+- Checked by hand: `row.get(3)` planted in `known_server_resources` failed `cargo clippy --all-targets -- -D warnings` from the repo root, then removed.
+- Conformance Breaches: none added or ended; item 3 now says Clippy enforces its one reader.

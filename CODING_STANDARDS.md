@@ -51,6 +51,7 @@ No failure is silent (ADR 0021). A failure is a value or an action the input, th
 - Every write is a method of `DatabaseTransaction`, or for the Calendar History's writes takes the SQL a Database Transaction hands out against the History Write Permission (`DatabaseTransaction::history_sql`), so none runs outside a Database Transaction; reads are methods of `Store` (ADR 0015). Code writes through `Store::write`, which commits once its closure succeeds; only what must hold a Database Transaction, as a Snapshot Writer does, calls `Store::begin`.
 - Every statement that writes a guarded table (`event_version`, `snapshot`, `caldav_server_object`, `caldav_ignored_resource`, `unsent_change`) is in a function that takes its Guard's Write Permission: `&HistoryWritePermission` in `history.rs` and `history/` (until ticket 196, ADR 0018), `&SyncEngineWritePermission` in `mirror/` (ADR 0015). Unguarded Writes in `unguarded.rs` take none.
 - A Write Permission's field stays private, so that only its Guard's module can make one.
+- Every column is read through one of three readers in `sql/mod.rs`: a stored value, foreign-key IDs and `uid` included, through `stored`, which stops FreeCal on one that doesn't read (ADR 0021, case 1); a row's own ID, its `INTEGER PRIMARY KEY` or `rowid`, through `row_id`, read first to name the Stored Row; a value SQL computes, an aggregate, a literal, a `PRAGMA`'s, through `computed`, never a column read straight from a table. Clippy refuses any other read (`core/clippy.toml`); test code may read directly.
 
 ## Dependencies
 

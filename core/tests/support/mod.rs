@@ -98,6 +98,10 @@ impl Harness {
     /// It runs past the triggers on `event_version`, which refuse a
     /// change to an Event Version's content, as a Local Store written by
     /// something else, or damaged, would be.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "test code may read the Local Store directly"
+    )]
     pub fn arrange_local_store(&self, sql: &str) {
         let path = self.data_dir.path().join("freecal.sqlite3");
         let conn = rusqlite::Connection::open(path).expect("open the Local Store");
@@ -125,6 +129,10 @@ impl Harness {
     /// `combined_event_key` names, by its ID, for arranging the Local Store.
     /// Only test support reads a key's parts, from its serialized form; the
     /// window treats it as opaque.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "test code may read the Local Store directly"
+    )]
     pub fn event_row(&self, combined_event_key: &CombinedEventKey) -> String {
         let text = serde_json::to_value(combined_event_key).unwrap();
         let (calendar_id, uid, recurrence_id): (i64, String, Option<String>) =
@@ -146,6 +154,10 @@ impl Harness {
     /// The first column of what the query `sql` reads from the Local Store,
     /// for tests of how it keeps what the core interface doesn't show, such
     /// as the Event Versions' rows.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "test code may read the Local Store directly"
+    )]
     pub fn read_local_store<T: rusqlite::types::FromSql>(&self, sql: &str) -> Vec<T> {
         let path = self.data_dir.path().join("freecal.sqlite3");
         let conn = rusqlite::Connection::open(path).unwrap();

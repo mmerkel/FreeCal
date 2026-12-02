@@ -1,0 +1,9 @@
+# Every stored value is read through `stored` (`src/store/sql/mod.rs`), a
+# row's own ID through `row_id`, a value SQL computes through `computed`;
+# `read_column` is the one direct read (CODING_STANDARDS.md, "Local Store").
+disallowed-methods = [
+    { path = "rusqlite::Row::get", reason = "read a stored value through `stored`" },
+    { path = "rusqlite::Row::get_ref", reason = "read a stored value through `stored`" },
+    { path = "rusqlite::Row::get_unwrap", reason = "read a stored value through `stored`" },
+    { path = "rusqlite::Row::get_ref_unwrap", reason = "read a stored value through `stored`" },
+]

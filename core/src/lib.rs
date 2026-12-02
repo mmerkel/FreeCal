@@ -3,6 +3,10 @@
 //! The frontend talks only to [`Core`]. Besides answering requests, the core
 //! pushes [`Signal`]s to a [`SignalSink`].
 
+// Test code may read a stored value directly; the library reads it through
+// `stored` (`store/sql/mod.rs`), which `core/clippy.toml` enforces.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 mod account;
 mod caldav;
 mod calendar;

@@ -171,7 +171,7 @@ impl FromSql for Addresses {
 /// a CalDAV Account's, which always has Own Addresses: one stored without
 /// doesn't read.
 fn has_guests(row: &Row, first: usize, calendar_id: i64) -> rusqlite::Result<bool> {
-    let Some(object) = row.get(first)? else {
+    let Some(object) = row_id(row, first)? else {
         return Ok(false);
     };
     let at = StoredRow::in_calendar("caldav_server_object", object, calendar_id);
@@ -179,7 +179,7 @@ fn has_guests(row: &Row, first: usize, calendar_id: i64) -> rusqlite::Result<boo
     let Addresses(own) = stored(
         row,
         first + 3,
-        StoredRow::of("account", row.get(first + 2)?),
+        StoredRow::of("account", row_id(row, first + 2)?),
     );
     Ok(guests::has_guests(&attendees, &own))
 }
@@ -227,7 +227,31 @@ impl StoredRow {
 /// ([`malfunction`]), naming the column. Every stored value but a row ID,
 /// which SQLite keeps an integer, is read through it.
 fn stored<T: FromSql>(row: &Row, index: usize, at: StoredRow) -> T {
-    read_column(row, index).unwrap_or_else(|column| malfunction(at, &column))
+    read_field(row, index).unwrap_or_else(|column| malfunction(at, &column))
+}
+
+/// A Stored Row's own ID, its `INTEGER PRIMARY KEY` (or `rowid`), in
+/// column `index`: read before its other columns, to name the row
+/// [`stored`] reports. SQLite keeps it an integer, so it doesn't fail to
+/// read; none where a `LEFT JOIN` found no row. Nothing else is read
+/// through it.
+pub(in crate::store) fn row_id<T: RowId>(row: &Row, index: usize) -> rusqlite::Result<T> {
+    read_column(row, index)
+}
+
+/// What [`row_id`] reads: a row ID, or none for a `LEFT JOIN`'s missing row.
+pub(in crate::store) trait RowId: FromSql {}
+
+impl RowId for i64 {}
+
+impl RowId for Option<i64> {}
+
+/// The value SQL computes in column `index`, not one it stores: an
+/// aggregate such as `count(*)` or `min(id)`, a literal, a text the query
+/// builds, or a `PRAGMA`'s. A column read straight from a table is never
+/// read through it, but through [`stored`] or [`row_id`].
+pub(in crate::store) fn computed<T: FromSql>(row: &Row, index: usize) -> rusqlite::Result<T> {
+    read_column(row, index)
 }
 
 /// The instant in Unix seconds in column `index` of the Stored Row `at`,
@@ -264,34 +288,45 @@ fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
 /// ([`event_versions`]).
 fn read_event_fields(row: &Row, first: usize) -> std::result::Result<EventFields, String> {
     let times_text = EventTimesText {
-        all_day: read_column(row, first + 1)?,
-        start: read_column(row, first + 2)?,
-        end: read_column(row, first + 3)?,
-        start_zone: read_column(row, first + 4)?,
-        end_zone: read_column(row, first + 5)?,
+        all_day: read_field(row, first + 1)?,
+        start: read_field(row, first + 2)?,
+        end: read_field(row, first + 3)?,
+        start_zone: read_field(row, first + 4)?,
+        end_zone: read_field(row, first + 5)?,
     };
     let times = EventTimes::read(&times_text).map_err(str::to_owned)?;
-    let rule: Option<String> = read_column(row, first + 10)?;
+    let rule: Option<String> = read_field(row, first + 10)?;
     Ok(EventFields {
-        title: read_column(row, first)?,
+        title: read_field(row, first)?,
         times,
-        location: read_column(row, first + 6)?,
-        description: read_column(row, first + 7)?,
-        description_html: read_column(row, first + 8)?,
-        zone_pinned: read_column(row, first + 9)?,
+        location: read_field(row, first + 6)?,
+        description: read_field(row, first + 7)?,
+        description_html: read_field(row, first + 8)?,
+        zone_pinned: read_field(row, first + 9)?,
         rule: rule
             .map(|text| RepeatRule::build(text, &times).map_err(|_| "rrule".to_owned()))
             .transpose()?,
-        exdates: read_column(row, first + 11)?,
-        recurrence_id: read_column(row, first + 12)?,
+        exdates: read_field(row, first + 11)?,
+        recurrence_id: read_field(row, first + 12)?,
     })
 }
 
 /// The value in column `index` of `row`, or the column's name if it
 /// doesn't read as `T`.
-fn read_column<T: FromSql>(row: &Row, index: usize) -> std::result::Result<T, String> {
+fn read_field<T: FromSql>(row: &Row, index: usize) -> std::result::Result<T, String> {
+    read_column(row, index).map_err(|_| column_name(row, index).to_owned())
+}
+
+/// The value in column `index` of `row`: the one direct read of a column,
+/// which `core/clippy.toml` refuses everywhere else. A stored value is read
+/// through [`stored`] (or [`read_event_fields`]), a row's own ID through
+/// [`row_id`], a value SQL computes through [`computed`].
+fn read_column<T: FromSql>(row: &Row, index: usize) -> rusqlite::Result<T> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one direct read, which the three readers go through"
+    )]
     row.get(index)
-        .map_err(|_| column_name(row, index).to_owned())
 }
 
 /// Every Event Version, current or not, read as every Event Row is
@@ -302,7 +337,7 @@ pub(in crate::store) fn event_versions(
 ) -> Result<Vec<(i64, std::result::Result<EventFields, String>)>> {
     let mut statement = sql.prepare(&format!("SELECT id, {EVENT_FIELDS} FROM event_version"))?;
     let versions = statement
-        .query_map([], |row| Ok((row.get(0)?, read_event_fields(row, 1))))?
+        .query_map([], |row| Ok((row_id(row, 0)?, read_event_fields(row, 1))))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(versions)
 }
@@ -333,7 +368,7 @@ pub(in crate::store) fn current_instants(
     ))?;
     let versions = statement
         .query_map([], |row| {
-            let id = row.get(0)?;
+            let id = row_id(row, 0)?;
             let at = StoredRow::of("event_version", id);
             let instants = (stored(row, 1, at), stored(row, 2, at));
             Ok((id, instants, read_event_fields(row, 3)))
@@ -349,15 +384,14 @@ pub(in crate::store) fn current_event_versions_by_uid(
     sql: &rusqlite::Connection,
 ) -> Result<Vec<(String, Vec<RowFields>)>> {
     let mut statement = sql.prepare(&format!(
-        "SELECT calendar_id, uid, id, {EVENT_FIELDS} FROM event_version \
+        "SELECT id, calendar_id, uid, {EVENT_FIELDS} FROM event_version \
          WHERE \"end\" IS NULL ORDER BY calendar_id, uid, id"
     ))?;
     let rows = statement.query_map([], |row| {
-        Ok((
-            (row.get::<_, i64>(0)?, row.get::<_, String>(1)?),
-            row.get::<_, i64>(2)?,
-            read_event_fields(row, 3),
-        ))
+        let id = row_id(row, 0)?;
+        let at = StoredRow::of("event_version", id);
+        let key: (i64, String) = (stored(row, 1, at), stored(row, 2, at));
+        Ok((key, id, read_event_fields(row, 3)))
     })?;
     let mut by_uid: Vec<((i64, String), Vec<RowFields>)> = Vec::new();
     for row in rows {
@@ -415,7 +449,7 @@ const EVENT_ROW: &str = "id, calendar_id, uid";
 /// An Event read as [`EVENT_ROW`], with [`EVENT_FIELDS`] from column
 /// `fields`: the one reader of an Event Row's ID, Calendar and UID.
 fn event_row(row: &Row, fields: usize) -> rusqlite::Result<UidEvent> {
-    let id = row.get(0)?;
+    let id = row_id(row, 0)?;
     let calendar_id = stored(row, 1, StoredRow::of("event", id));
     let at = StoredRow::event(id, calendar_id);
     Ok(UidEvent {
@@ -451,7 +485,7 @@ impl Store {
             .prepare("SELECT id, made_at, origin, user_action, undoes FROM snapshot ORDER BY id")?;
         let snapshots = stmt
             .query_map([], |row| {
-                let id = row.get(0)?;
+                let id = row_id(row, 0)?;
                 let at = StoredRow::of("snapshot", id);
                 let origin: String = stored(row, 2, at);
                 let action: Option<String> = stored(row, 3, at);
@@ -480,7 +514,7 @@ impl Store {
         )?;
         let uids = stmt
             .query_map([snapshot.0], |row| {
-                let at = StoredRow::of("event_version", row.get(2)?);
+                let at = StoredRow::of("event_version", computed(row, 2)?);
                 Ok((CalendarId(stored(row, 0, at)), stored(row, 1, at)))
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -499,9 +533,9 @@ impl Store {
         )?;
         let mut uids: HashMap<SnapshotId, HashSet<(CalendarId, String)>> = HashMap::new();
         let rows = stmt.query_map([], |row| {
-            let at = StoredRow::of("event_version", row.get(3)?);
+            let at = StoredRow::of("event_version", computed(row, 3)?);
             Ok((
-                SnapshotId(row.get(0)?),
+                SnapshotId(row_id(row, 0)?),
                 CalendarId(stored(row, 1, at)),
                 stored::<String>(row, 2, at),
             ))
@@ -528,7 +562,7 @@ impl Store {
         )?;
         let mut snapshots = BTreeSet::new();
         let rows = stmt.query_map(rusqlite::params![calendar_id.0, uid, snapshot.0], |row| {
-            let at = StoredRow::of("event_version", row.get(0)?);
+            let at = StoredRow::of("event_version", row_id(row, 0)?);
             Ok([stored::<Option<i64>>(row, 1, at), stored(row, 2, at)])
         })?;
         for row in rows {
@@ -574,7 +608,7 @@ impl Store {
             .prepare("SELECT id, provider, url, username FROM account ORDER BY id")?;
         let accounts = stmt
             .query_map([], |row| {
-                let id = row.get(0)?;
+                let id = row_id(row, 0)?;
                 let at = StoredRow::of("account", id);
                 let provider = stored(row, 1, at);
                 // A server Account always has its server; one stored
@@ -630,7 +664,7 @@ impl Store {
         )?;
         let calendars = stmt
             .query_map([], |row| {
-                let id = row.get(0)?;
+                let id = row_id(row, 0)?;
                 let at = StoredRow::calendar(id);
                 let server_read_only = stored(row, 6, at);
                 Ok(Calendar {
@@ -656,7 +690,7 @@ impl Store {
             .prepare("SELECT id, url FROM calendar WHERE account_id = ?1 AND url IS NOT NULL")?;
         let urls = stmt
             .query_map([account_id.0], |row| {
-                Ok(stored(row, 1, StoredRow::calendar(row.get(0)?)))
+                Ok(stored(row, 1, StoredRow::calendar(row_id(row, 0)?)))
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(urls)
@@ -671,7 +705,7 @@ impl Store {
         )?;
         let calendars = stmt
             .query_map([account_id.0], |row| {
-                let id = row.get(0)?;
+                let id = row_id(row, 0)?;
                 let at = StoredRow::calendar(id);
                 let synced: bool = stored(row, 2, at);
                 Ok((
@@ -699,7 +733,7 @@ impl Store {
         )?;
         let states = stmt
             .query_map([], |row| {
-                let id = row.get(0)?;
+                let id = row_id(row, 0)?;
                 let at = StoredRow::calendar(id);
                 // Read as `server_calendars` reads it, so that the Sync Status
                 // and the next sync agree.
@@ -708,7 +742,7 @@ impl Store {
                     calendar_id: CalendarId(id),
                     account_id: AccountId(stored(row, 4, at)),
                     record: sync_record(row, at),
-                    unsent_changes: stored(row, 5, at),
+                    unsent_changes: computed(row, 5)?,
                     first_sync_unfinished: !synced,
                 })
             })?
@@ -725,7 +759,7 @@ impl Store {
         )?;
         let records = stmt
             .query_map([], |row| {
-                let id = row.get(0)?;
+                let id = row_id(row, 0)?;
                 Ok((
                     AccountId(id),
                     sync_record(row, StoredRow::of("account", id)),
@@ -751,8 +785,11 @@ impl Store {
                  WHERE calendar_id = ?1 AND uid = ?2",
                 params![calendar_id.0, uid],
                 |row| {
-                    let at =
-                        StoredRow::in_calendar("caldav_server_object", row.get(3)?, calendar_id.0);
+                    let at = StoredRow::in_calendar(
+                        "caldav_server_object",
+                        row_id(row, 3)?,
+                        calendar_id.0,
+                    );
                     Ok(ServerObject {
                         href: stored(row, 0, at),
                         etag: stored(row, 1, at),
@@ -857,7 +894,11 @@ impl Store {
             .prepare("SELECT uid, id FROM event WHERE calendar_id = ?1")?;
         let uids = stmt
             .query_map([calendar_id.0], |row| {
-                Ok(stored(row, 0, StoredRow::event(row.get(1)?, calendar_id.0)))
+                Ok(stored(
+                    row,
+                    0,
+                    StoredRow::event(row_id(row, 1)?, calendar_id.0),
+                ))
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(uids)
@@ -879,7 +920,7 @@ impl Store {
         let mut rows = stmt.query([calendar_id.0])?;
         let mut zones = HashMap::new();
         while let Some(row) = rows.next()? {
-            let at = StoredRow::event(row.get(1)?, calendar_id.0);
+            let at = StoredRow::event(row_id(row, 1)?, calendar_id.0);
             let uid: String = stored(row, 0, at);
             if let Some(zone) = event_fields(row, 2, at).pinned_zone() {
                 zones.entry(uid).or_insert(zone);
@@ -978,7 +1019,7 @@ impl Store {
                  GROUP BY uid ORDER BY MIN(rowid)",
             )?
             .query_map([calendar_id.0], |row| {
-                let at = StoredRow::in_calendar("unsent_change", row.get(1)?, calendar_id.0);
+                let at = StoredRow::in_calendar("unsent_change", computed(row, 1)?, calendar_id.0);
                 Ok(stored(row, 0, at))
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -1000,7 +1041,7 @@ impl Store {
                  WHERE calendar_id = ?1 AND uid = ?2 ORDER BY rowid",
             )?
             .query_map(params![calendar_id.0, uid], |row| {
-                let at = StoredRow::in_calendar("unsent_change", row.get(3)?, calendar_id.0);
+                let at = StoredRow::in_calendar("unsent_change", row_id(row, 3)?, calendar_id.0);
                 Ok(KeptUnsentChange {
                     recurrence_id: stored(row, 0, at),
                     since: stored_instant(row, 1, at)
@@ -1033,7 +1074,7 @@ impl Store {
         let calendars = self
             .conn
             .prepare("SELECT id FROM calendar WHERE account_id = ?1")?
-            .query_map([id.0], |row| row.get(0).map(CalendarId))?
+            .query_map([id.0], |row| row_id(row, 0).map(CalendarId))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(calendars)
     }
