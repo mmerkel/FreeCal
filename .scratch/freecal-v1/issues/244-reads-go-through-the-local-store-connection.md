@@ -22,7 +22,8 @@ Spec: "Untrusted content". ADR 0015 (reads are methods of `Store`); ADR 0021 (ca
 - [ ] Stored values are read only after the Stored Row is identified, without an `at` argument
 - [ ] A value that doesn't read through any of the three readers stops FreeCal; a test sees each stop, a computed value's line naming its table and column
 - [ ] Computed values come only from row IDs and constants, through named methods; no `TRUE`/`FALSE` literal is read
-- [ ] `CODING_STANDARDS.md` states the readers and the rule for computed values
+- [ ] `CODING_STANDARDS.md` states the readers and the rule for computed values, without what it leaves to review until this ticket; so do `core/clippy.toml`'s comment and `conformance.md` item 3
+- [ ] `GLOSSARY.md`'s Internals have the Local Store Connection and Stored Columns
 - [ ] The Store Check passes; every test that passed before passes
 
 ## Comments

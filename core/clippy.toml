@@ -1,6 +1,9 @@
-# Every stored value is read through `stored` (`src/store/sql/mod.rs`), a
-# row's own ID through `row_id`, a value SQL computes through `computed`;
-# `read_column` is the one direct read (CODING_STANDARDS.md, "Local Store").
+# Every stored value is read through `stored` (`src/store/sql/mod.rs`), an
+# Event's fields through `read_event_fields`, a row's own ID through `row_id`,
+# a value SQL computes through `computed`; `read_column` is the one direct
+# read (CODING_STANDARDS.md, "Local Store"). A read through rusqlite's
+# `TryFrom<&Row>` for tuples can't be listed here: review refuses it, until
+# ticket 244 hands out no `Row`.
 disallowed-methods = [
     { path = "rusqlite::Row::get", reason = "read a stored value through `stored`" },
     { path = "rusqlite::Row::get_ref", reason = "read a stored value through `stored`" },

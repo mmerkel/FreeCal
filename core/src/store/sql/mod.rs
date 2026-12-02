@@ -224,17 +224,18 @@ impl StoredRow {
 /// The value in column `index` of the Stored Row `at`, untrusted like every
 /// stored field: one that doesn't read as `T`, as its type or as FreeCal
 /// stores it, is a Local Store Malfunction, and FreeCal stops
-/// ([`malfunction`]), naming the column. Every stored value but a row ID,
-/// which SQLite keeps an integer, is read through it.
+/// ([`malfunction`]), naming the column. Every stored value is read through
+/// it but a row's own ID ([`row_id`]) and an Event's fields
+/// ([`read_event_fields`]).
 fn stored<T: FromSql>(row: &Row, index: usize, at: StoredRow) -> T {
     read_field(row, index).unwrap_or_else(|column| malfunction(at, &column))
 }
 
 /// A Stored Row's own ID, its `INTEGER PRIMARY KEY` (or `rowid`), in
-/// column `index`: read before its other columns, to name the row
-/// [`stored`] reports. SQLite keeps it an integer, so it doesn't fail to
-/// read; none where a `LEFT JOIN` found no row. Nothing else is read
-/// through it.
+/// column `index`: what a reader returns as the row's ID, and what names
+/// the row [`stored`] reports. SQLite keeps it an integer, so it doesn't
+/// fail to read; none where a `LEFT JOIN` found no row. Nothing else is
+/// read through it.
 pub(in crate::store) fn row_id<T: RowId>(row: &Row, index: usize) -> rusqlite::Result<T> {
     read_column(row, index)
 }
@@ -324,7 +325,7 @@ fn read_field<T: FromSql>(row: &Row, index: usize) -> std::result::Result<T, Str
 fn read_column<T: FromSql>(row: &Row, index: usize) -> rusqlite::Result<T> {
     #[expect(
         clippy::disallowed_methods,
-        reason = "the one direct read, which the three readers go through"
+        reason = "the one direct read, which every reader goes through"
     )]
     row.get(index)
 }
@@ -378,8 +379,9 @@ pub(in crate::store) fn current_instants(
 }
 
 /// The current Event Versions that read, by Calendar and UID in their
-/// order: each with its row ID and fields. One that doesn't read is left
-/// out, as [`event_versions`] gives it to the Store Check.
+/// order: each with its row ID and fields. One whose fields don't read is
+/// left out, as [`event_versions`] gives it to the Store Check; a Calendar
+/// or UID that doesn't read stops FreeCal ([`stored`]).
 pub(in crate::store) fn current_event_versions_by_uid(
     sql: &rusqlite::Connection,
 ) -> Result<Vec<(String, Vec<RowFields>)>> {
@@ -389,11 +391,10 @@ pub(in crate::store) fn current_event_versions_by_uid(
     ))?;
     let rows = statement.query_map([], |row| {
         let id = row_id(row, 0)?;
-        let at = StoredRow::of("event_version", id);
-        let key: (i64, String) = (stored(row, 1, at), stored(row, 2, at));
+        let key = calendar_and_uid(row, 1, "event_version", id);
         Ok((key, id, read_event_fields(row, 3)))
     })?;
-    let mut by_uid: Vec<((i64, String), Vec<RowFields>)> = Vec::new();
+    let mut by_uid: Vec<((CalendarId, String), Vec<RowFields>)> = Vec::new();
     for row in rows {
         let (key, id, fields) = row?;
         // Not a failure: the Store Check reports it through `event_versions`.
@@ -450,14 +451,22 @@ const EVENT_ROW: &str = "id, calendar_id, uid";
 /// `fields`: the one reader of an Event Row's ID, Calendar and UID.
 fn event_row(row: &Row, fields: usize) -> rusqlite::Result<UidEvent> {
     let id = row_id(row, 0)?;
-    let calendar_id = stored(row, 1, StoredRow::of("event", id));
-    let at = StoredRow::event(id, calendar_id);
+    let (calendar_id, uid) = calendar_and_uid(row, 1, "event", id);
     Ok(UidEvent {
         id: EventId(id),
-        calendar_id: CalendarId(calendar_id),
-        uid: stored(row, 2, at),
-        fields: event_fields(row, fields, at),
+        calendar_id,
+        uid,
+        fields: event_fields(row, fields, StoredRow::event(id, calendar_id.0)),
     })
+}
+
+/// The Calendar in column `first` and the UID in the next, of the row `id`
+/// of `table`: the Calendar first, so that a UID that doesn't read is
+/// reported with it ([`stored`]).
+fn calendar_and_uid(row: &Row, first: usize, table: &'static str, id: i64) -> (CalendarId, String) {
+    let calendar_id = stored(row, first, StoredRow::of(table, id));
+    let at = StoredRow::in_calendar(table, id, calendar_id);
+    (CalendarId(calendar_id), stored(row, first + 1, at))
 }
 
 /// An Event read as [`EVENT_ROW`], then [`EVENT_FIELDS`].
@@ -514,8 +523,8 @@ impl Store {
         )?;
         let uids = stmt
             .query_map([snapshot.0], |row| {
-                let at = StoredRow::of("event_version", computed(row, 2)?);
-                Ok((CalendarId(stored(row, 0, at)), stored(row, 1, at)))
+                let id = computed(row, 2)?;
+                Ok(calendar_and_uid(row, 0, "event_version", id))
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(uids)
@@ -533,16 +542,13 @@ impl Store {
         )?;
         let mut uids: HashMap<SnapshotId, HashSet<(CalendarId, String)>> = HashMap::new();
         let rows = stmt.query_map([], |row| {
-            let at = StoredRow::of("event_version", computed(row, 3)?);
-            Ok((
-                SnapshotId(row_id(row, 0)?),
-                CalendarId(stored(row, 1, at)),
-                stored::<String>(row, 2, at),
-            ))
+            let id = computed(row, 3)?;
+            let undo = SnapshotId(row_id(row, 0)?);
+            Ok((undo, calendar_and_uid(row, 1, "event_version", id)))
         })?;
         for row in rows {
-            let (undo, calendar_id, uid) = row?;
-            uids.entry(undo).or_default().insert((calendar_id, uid));
+            let (undo, calendar_and_uid) = row?;
+            uids.entry(undo).or_default().insert(calendar_and_uid);
         }
         Ok(uids)
     }
@@ -562,7 +568,7 @@ impl Store {
         )?;
         let mut snapshots = BTreeSet::new();
         let rows = stmt.query_map(rusqlite::params![calendar_id.0, uid, snapshot.0], |row| {
-            let at = StoredRow::of("event_version", row_id(row, 0)?);
+            let at = StoredRow::in_calendar("event_version", row_id(row, 0)?, calendar_id.0);
             Ok([stored::<Option<i64>>(row, 1, at), stored(row, 2, at)])
         })?;
         for row in rows {
@@ -1175,11 +1181,11 @@ fn shown_events_sql() -> String {
 mod tests {
     use rusqlite::Connection;
 
-    use super::{StoredRow, malfunction_line, shown_events_sql};
+    use super::{StoredRow, current_event_versions_by_uid, malfunction_line, shown_events_sql};
     use crate::store::Store;
     use crate::store::schema::migrate;
     use crate::sync_status::SyncOutcome;
-    use crate::{AccountId, CalendarId};
+    use crate::{AccountId, CalendarId, SnapshotId};
 
     /// The panic's message names the row and the field, and nothing of the
     /// value that didn't read.
@@ -1272,8 +1278,7 @@ mod tests {
     }
 
     /// Each reader of a loose table stops FreeCal on a value that doesn't
-    /// read, naming it, where it skipped the row or took a default. (An
-    /// Event's UID is in a `STRICT` table and always reads.)
+    /// read, naming it, where it skipped the row or took a default.
     #[test]
     fn every_reader_of_a_loose_table_stops_on_a_value_that_doesnt_read() {
         let at = |damaged: &Damaged| StoredRow::calendar(damaged.calendar.0);
@@ -1308,6 +1313,30 @@ mod tests {
         let d = damaged("UPDATE caldav_server_object SET attendees = 'not a list'");
         let stop = stop_of(|| drop(d.store.has_guests(d.calendar, "u")));
         assert_eq!(stop, malfunction_line(object(&d), "attendees"));
+    }
+
+    /// `STRICT` keeps a UID text, not UTF-8: one that isn't UTF-8 stops each
+    /// reader of `event_version`'s UIDs, naming the Calendar too (ADR 0021,
+    /// case 1).
+    #[test]
+    fn every_reader_of_an_event_versions_uid_names_its_calendar() {
+        let d = damaged(
+            "INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
+             INSERT INTO snapshot (id, made_at, origin, undoes) VALUES (2, 0, 'undo', 1); \
+             INSERT INTO event_version (id, calendar_id, uid, title, all_day, start_at, end_at, \
+                 start_utc, end_utc, location, description, \"begin\") \
+             SELECT 7, MAX(id), CAST(X'FF' AS TEXT), '', 1, '2026-01-01', '2026-01-02', \
+                 0, 0, '', '', 2 FROM calendar",
+        );
+        let at = StoredRow::in_calendar("event_version", 7, d.calendar.0);
+        let expected = malfunction_line(at, "uid");
+
+        let stop = stop_of(|| drop(d.store.snapshot_uids(SnapshotId(2))));
+        assert_eq!(stop, expected);
+        let stop = stop_of(|| drop(d.store.undo_uids()));
+        assert_eq!(stop, expected);
+        let stop = stop_of(|| drop(current_event_versions_by_uid(d.store.connection())));
+        assert_eq!(stop, expected);
     }
 
     /// The Server Object of a UID is a CalDAV Account's, which always has
