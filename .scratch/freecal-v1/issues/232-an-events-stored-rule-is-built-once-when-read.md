@@ -72,3 +72,5 @@ The user approved decisions 1 to 4 (2026-11-30). Decision 4 found a bug from bef
 - New terms: **Repeat Rule** (`RepeatRule`), from the build. The review lists without a glossary term: to **build** a rule (parse it and prepare its starts at given Event Times; "a rule that doesn't build") and `RepeatRule::built_at`, the Event Times it was built at.
 
 Conformance Breaches: one ended that `conformance.md` didn't list: a stored rule with an empty or repeated part, or a signed `COUNT` or `INTERVAL`, was written out as stored.
+
+2026-12-02: The user approved **Repeat Rule** for the glossary; it is in `GLOSSARY.md`'s Internals.

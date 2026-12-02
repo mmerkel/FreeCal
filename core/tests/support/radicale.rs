@@ -1,8 +1,15 @@
 //! A real Radicale CalDAV server, started once per test run, and stand-ins
 //! for servers that misbehave in ways Radicale doesn't.
 //!
-//! Radicale must be installed for `python3` (`pip install --user radicale`),
-//! or for the Python that `FREECAL_RADICALE_PYTHON` names.
+//! Radicale 3.6 to 3.8 must be installed for `python3`
+//! (`pip install --user 'radicale>=3.6,<3.9'`), or for the Python that
+//! `FREECAL_RADICALE_PYTHON` names. 3.9 refuses `hosts = 127.0.0.1:0`, by
+//! which the tests get a free port; 3.5 answers 400 to an Event with
+//! floating times.
+//!
+//! Tests that failed now and then with "Connection reset by peer" had more
+//! connections open than Radicale took; [`RUN_RADICALE`] says how the server
+//! is set up against that.
 
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -91,13 +98,16 @@ impl Radicale {
         let stdin = process.stdin.take().unwrap();
         let mut log = BufReader::new(process.stderr.take().unwrap()).lines();
         // Radicale chose a free port and names it as it starts listening.
+        let mut output = String::new();
         let address = loop {
             let line = log.next().and_then(Result::ok).unwrap_or_else(|| {
                 panic!(
-                    "Radicale didn't start; is it installed for {python}? \
-                         (pip install --user radicale)"
+                    "Radicale didn't start; is a version from 3.6 to 3.8 installed for \
+                     {python}? (pip install --user 'radicale>=3.6,<3.9') Its output:\n{output}"
                 )
             });
+            output.push_str(&line);
+            output.push('\n');
             if let Some((_, rest)) = line.split_once("Listening on '") {
                 break rest.split('\'').next().unwrap().to_owned();
             }

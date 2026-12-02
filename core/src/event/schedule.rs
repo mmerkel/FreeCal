@@ -1,10 +1,10 @@
-//! The Event Schedule: an Event's Event Times with its repeat rule.
+//! The Event Schedule: an Event's Event Times with its Repeat Rule.
 
 use super::{EventTimes, RepeatRule};
 use crate::Result;
 
 /// An Event Schedule: an Event's Event Times and, for a Recurring Event, its
-/// repeat rule built at them. The fields are private and nothing here takes a
+/// Repeat Rule built at them. The fields are private and nothing here takes a
 /// built [`RepeatRule`], so no Event has a rule built at other times than its
 /// own.
 #[derive(Debug, Clone)]

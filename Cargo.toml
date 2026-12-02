@@ -14,6 +14,10 @@ self_named_module_files = "warn"
 # Ignoring a result is explicit and says why (ADR 0021).
 let_underscore_must_use = "warn"
 
+# A doc comment links only to what exists; the pre-commit hook runs `cargo doc`.
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+
 # The import tests deflate and inflate a .zip of over 128 MiB, which takes
 # seconds unoptimised.
 [profile.dev.package.zlib-rs]

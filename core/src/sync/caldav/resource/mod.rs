@@ -16,7 +16,7 @@
 //! and an Event Row no `VEVENT` holds gets a new one.
 //!
 //! The Server Object's text and the Event Rows are untrusted (spec:
-//! "Untrusted content"); see [`write`] for how what is written stays valid
+//! "Untrusted content"); see [`mod@write`] for how what is written stays valid
 //! iCalendar.
 
 mod write;

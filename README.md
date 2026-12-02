@@ -14,7 +14,7 @@ You need:
 - Node.js (a current LTS release) and npm
 - The system packages Tauri needs on Linux, such as WebKitGTK. See Tauri's [prerequisites](https://v2.tauri.app/start/prerequisites/).
 - OpenSSL's development files (`libssl-dev` on Debian and Ubuntu, `openssl-devel` on Fedora), for connections to CalDAV servers
-- For the tests, the [Radicale](https://radicale.org) CalDAV server, installed for `python3` (`pip install --user radicale`). The tests start it themselves; `FREECAL_RADICALE_PYTHON` names another Python to run it with.
+- For the tests, the [Radicale](https://radicale.org) CalDAV server, installed for `python3` (`pip install --user 'radicale>=3.6,<3.9'`; the tests fail with older and newer versions). The tests start it themselves; `FREECAL_RADICALE_PYTHON` names another Python to run it with.
 - For the licence check, [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) (`cargo install cargo-deny --locked`)
 
 Then:
@@ -30,6 +30,7 @@ Checks:
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets
+cargo doc --workspace --no-deps --document-private-items
 cargo fmt --all --check
 cargo deny check licenses
 npm run lint

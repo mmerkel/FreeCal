@@ -531,7 +531,7 @@ fn occurrence(times: &EventTimes, start: NaiveDateTime) -> EventTimes {
     times.with_walls(start, end)
 }
 
-/// A Recurring Event's repeat rule, an RFC 5545 `RRULE` value, built at its
+/// A Recurring Event's Repeat Rule, an RFC 5545 `RRULE` value, built at its
 /// Event Times: the text as stored, which the writers send unchanged, and
 /// the starts it gives, built once. Building doesn't expand it. The Local
 /// Store's reader builds every stored rule and stops FreeCal on one that

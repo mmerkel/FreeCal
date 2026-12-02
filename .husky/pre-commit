@@ -51,5 +51,7 @@ if $rust; then
     quiet cargo deny --log-level error check licenses
   fi
   quiet cargo clippy --all-targets -- -D warnings
+  # Refuses doc comments that link to what doesn't exist (`Cargo.toml`).
+  quiet cargo doc --workspace --no-deps --document-private-items
   quiet cargo test
 fi

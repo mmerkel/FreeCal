@@ -159,7 +159,7 @@ impl ImportedEvent {
         self.schedule.times()
     }
 
-    /// A Recurring Event's repeat rule, built at its times.
+    /// A Recurring Event's Repeat Rule, built at its times.
     pub(crate) fn rule(&self) -> Option<&RepeatRule> {
         self.schedule.rule()
     }

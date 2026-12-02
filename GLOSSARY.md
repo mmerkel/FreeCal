@@ -33,7 +33,7 @@ A single entry in a Calendar.
 _Avoid_: Appointment, entry, item
 
 **Recurring Event**:
-An Event with a repeat rule, taken as a whole: its rule, its Occurrences and its Exceptions. An Exception without its Recurring Event, gone or not yet arrived, or that changes none of its Occurrences, is an Event of its own.
+An Event with a Repeat Rule, taken as a whole: its rule, its Occurrences and its Exceptions. An Exception without its Recurring Event, gone or not yet arrived, or that changes none of its Occurrences, is an Event of its own.
 _Avoid_: Series, repeating event, recurrence
 
 **Location**:
@@ -195,7 +195,7 @@ What an Incoming Sync Snapshot does to one Event that both sides changed in diff
 _Avoid_: Automatic Resolution, auto-merge, merge (lowercase: a Snapshot with two parents, `design/snapshot-tree`)
 
 **Field Group**:
-One of the parts an Event is compared by where both sides changed it: the times (with the time zone and the repeat rule), the title, the Location, the description, or the Unimplemented Fields. Changes to different Field Groups are combined; changes to the same one, or to the times against another group of the fields FreeCal shows, are a Conflict.
+One of the parts an Event is compared by where both sides changed it: the times (with the time zone and the Repeat Rule), the title, the Location, the description, or the Unimplemented Fields. Changes to different Field Groups are combined; changes to the same one, or to the times against another group of the fields FreeCal shows, are a Conflict.
 _Avoid_: Part (on its own), field set, section
 
 **Zero-length Event Version**:
@@ -226,8 +226,11 @@ _Avoid_: When, display times
 The text of an Event's Event Times in their five Local Store columns (all-day, start, end, start zone, end zone), as the Local Store's reader reads them and the writers write them.
 _Avoid_: When Columns
 
+**Repeat Rule**:
+A Recurring Event's rule text with the rule built from it at its Event Times, which gives its Occurrences.
+
 **Event Schedule**:
-An Event's Event Times with, for a Recurring Event, its repeat rule built at them. The two change only together, so a rule is never one built at other times than its Event's.
+An Event's Event Times with, for a Recurring Event, its Repeat Rule built at them. The two change only together, so a rule is never one built at other times than its Event's.
 _Avoid_: Schedule (on its own: the Sync Scheduler decides when FreeCal syncs)
 
 **Derived UTC instants**:
@@ -283,7 +286,7 @@ The form of a recurrence ID that names its Occurrence against the Recurring Even
 _Avoid_: Normalised recurrence ID, canonical form
 
 **Original start**:
-The start an Occurrence has by its Recurring Event's repeat rule, before any change moves it; what its recurrence ID names.
+The start an Occurrence has by its Recurring Event's Repeat Rule, before any change moves it; what its recurrence ID names.
 
 **Corresponding Server Object**:
 The one Server Object of a Calendar that a UID's Event Versions belong to. On CalDAV, the one CalDAV Server Object holding that UID, as any other resource holding it is an Ignored Resource; on Google, the Google Server Object holding that UID and Occurrence.

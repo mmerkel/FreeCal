@@ -333,7 +333,7 @@ impl EventFields {
 #[derive(Debug, Clone)]
 pub(crate) struct EventFields {
     pub title: String,
-    /// Its Event Times, and a Recurring Event's repeat rule built at them.
+    /// Its Event Times, and a Recurring Event's Repeat Rule built at them.
     pub schedule: EventSchedule,
     pub location: String,
     /// The description exactly as it was received or written.
@@ -357,7 +357,7 @@ impl EventFields {
         self.schedule.times()
     }
 
-    /// A Recurring Event's repeat rule, built at its times.
+    /// A Recurring Event's Repeat Rule, built at its times.
     pub fn rule(&self) -> Option<&RepeatRule> {
         self.schedule.rule()
     }

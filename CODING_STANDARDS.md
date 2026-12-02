@@ -6,6 +6,12 @@ The rules a review checks a diff against. They are judgement calls; mechanical r
 
 - The core's push messages are always called Signals, never "events" (calendar Events) or "notifications" (desktop notifications).
 - Domain terms follow `GLOSSARY.md`.
+- A comment claims only what the code holds. "Only", "every", "always" and "can't" name what enforces them (a type, private fields, a constraint, a lint), or go.
+- A change to what a function returns or does also changes its name and every comment that describes it, where they no longer fit.
+
+## Invariants
+
+- An invariant is held by the first of these that can hold it: (1) a type with private fields, or the Local Store's schema for what is stored; (2) a lint or a check in `.husky/pre-commit`; (3) a test or a debug assertion; (4) review. A ticket or decision that takes a later one says why each earlier one doesn't fit, and what it would cost.
 
 ## Signals
 

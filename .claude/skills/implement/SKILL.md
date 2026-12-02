@@ -20,7 +20,7 @@ Use /tdd where possible, at pre-agreed seams.
 
 Run typechecking regularly and single test files regularly. The commit's pre-commit hook runs the full suite; a failing hook means the work isn't done.
 
-Use the vocabulary of `GLOSSARY.md`, including its "Internals" section, for names and comments. If a concept needs a term that isn't there, use one and mark it "(new term)" with a one-line definition in the ticket comment; don't add it to `GLOSSARY.md` yourself. The user approves or renames it after `/code-review` lists it.
+Use the vocabulary of `GLOSSARY.md`, including its "Internals" section, for names and comments. If a concept needs a term that isn't there, use one and mark it "(new term)" with a one-line definition and its place (glossary or code only) in the ticket comment. The user approves or changes it after `/code-review` lists it; "Talking to the user" in `CLAUDE.md` says what happens then.
 
 Once done, review the work with /code-review, in a fresh session, from the commit recorded in the ticket comment.
 
