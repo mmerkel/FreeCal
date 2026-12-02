@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::*;
-use crate::event::ExcludedDates;
+use crate::event::{ExcludedDates, RepeatRule};
 use crate::ical::server_texts::SERVER_TEXTS;
 use crate::unimplemented::tests::{parameter, property};
 
@@ -205,7 +205,7 @@ fn unknown_parameters_of_each_managed_property_go_into_the_tree_without_its_valu
         "a DURATION's parameters are left out"
     );
     assert!(
-        matches!(duration.times, EventTimes::Timed { end, .. } if end.format("%H").to_string() == "08")
+        matches!(*duration.times(), EventTimes::Timed { end, .. } if end.format("%H").to_string() == "08")
     );
 
     let exception = one(&vevent(&format!(
@@ -246,10 +246,7 @@ fn a_second_copy_of_a_once_only_property_is_left_out_and_a_violation() {
     assert_eq!(event.uid, "a");
     assert_eq!(event.title, "First");
     assert_eq!(event.description, "One");
-    assert_eq!(
-        event.rule.as_ref().map(RepeatRule::text),
-        Some("FREQ=DAILY")
-    );
+    assert_eq!(event.rule().map(RepeatRule::text), Some("FREQ=DAILY"));
     assert_eq!(names(event), ["ical:CLASS"]);
     assert_eq!(entries(event, "ical:CLASS"), [&whole(Vec::new(), "PUBLIC")]);
     assert_eq!(
@@ -282,7 +279,7 @@ fn a_second_copy_after_one_freecal_cant_read_is_left_out_too() {
     let read = read(&vevent("RRULE:FREQ=FORTNIGHTLY\r\nRRULE:FREQ=DAILY\r\n"));
     let event = &read.events[0];
 
-    assert!(event.rule.is_none());
+    assert!(event.rule().is_none());
     assert_eq!(
         entries(event, "ical:RRULE"),
         [&whole(Vec::new(), "FREQ=FORTNIGHTLY")]
@@ -345,7 +342,7 @@ fn a_value_form_freecal_doesn_t_model_goes_into_the_tree_whole() {
     let event = one(&vevent(
         "RRULE:FREQ=FORTNIGHTLY\r\nEXDATE:20261006T070000Z\r\n",
     ));
-    assert!(event.rule.is_none());
+    assert!(event.rule().is_none());
     assert_eq!(event.exdates, ExcludedDates::default());
     assert_eq!(names(&event), ["ical:EXDATE", "ical:RRULE"]);
 
@@ -442,7 +439,7 @@ fn a_dtend_that_doesnt_read_is_left_out_reported_and_listed_in_dropped() {
     let event = &read.events[0];
 
     assert_eq!(read.violations, [RfcViolation::Unreadable("DTEND")]);
-    assert_eq!(event.times, one(&vevent("")).times);
+    assert_eq!(event.times(), one(&vevent("")).times());
     assert!(names(event).is_empty(), "{:?}", names(event));
     assert!(DROPPED.contains(&("VEVENT.DTEND", UNREADABLE_RULE)));
 }

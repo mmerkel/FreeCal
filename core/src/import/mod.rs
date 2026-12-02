@@ -17,7 +17,9 @@ use std::path::Path;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use crate::event::{ExcludedDates, Loaded, RecurrenceId, RepeatRule, latest, new_uid};
+use crate::event::{
+    EventSchedule, ExcludedDates, Loaded, RecurrenceId, RepeatRule, latest, new_uid,
+};
 use crate::history::SnapshotWriter;
 use crate::ical::read::{PinningZones, ReadFile, log_violations, read_events};
 use crate::unimplemented::UnimplementedFields;
@@ -122,7 +124,9 @@ pub struct PinnedZone {
 pub struct ImportedEvent {
     pub uid: String,
     pub title: String,
-    pub times: EventTimes,
+    /// Its Event Times, and a Recurring Event's repeat rule, as FreeCal
+    /// stores it, built at them.
+    pub(crate) schedule: EventSchedule,
     pub location: String,
     pub description: String,
     /// Whether `description` is HTML, as Google writes it, rather than plain
@@ -135,8 +139,6 @@ pub struct ImportedEvent {
     pub all_floating: bool,
     /// Whether the Calendar already has an Event with this UID.
     pub exists: bool,
-    /// A Recurring Event's repeat rule, as FreeCal stores it.
-    pub(crate) rule: Option<RepeatRule>,
     /// A Recurring Event's excluded dates, the recurrence IDs of its
     /// cancelled Occurrences.
     pub(crate) exdates: ExcludedDates,
@@ -153,6 +155,15 @@ pub struct ImportedEvent {
 }
 
 impl ImportedEvent {
+    pub fn times(&self) -> &EventTimes {
+        self.schedule.times()
+    }
+
+    /// A Recurring Event's repeat rule, built at its times.
+    pub(crate) fn rule(&self) -> Option<&RepeatRule> {
+        self.schedule.rule()
+    }
+
     pub fn description(&self) -> StructuredText {
         StructuredText::from_description(&self.description, self.description_html)
     }
@@ -303,7 +314,7 @@ fn assemble(files: impl IntoIterator<Item = ReadFile>) -> Vec<ImportedEvent> {
         let recurring = seen
             .get(&exception.uid)
             .map(|&index| &mut events[index])
-            .filter(|recurring| recurring.rule.is_some());
+            .filter(|recurring| recurring.rule().is_some());
         match recurring {
             Some(recurring) => recurring.exceptions.push(exception),
             None => without_recurring.push(exception),
@@ -371,7 +382,7 @@ fn calendar_files(file: &ImportFile) -> Result<Vec<(String, Vec<u8>)>> {
 
 /// The zone a pinned Event's floating time was pinned to.
 fn pinned_zone(event: &ImportedEvent) -> Option<Tz> {
-    event.times.start_zone().filter(|_| event.zone_pinned)
+    event.times().start_zone().filter(|_| event.zone_pinned)
 }
 
 #[cfg(test)]

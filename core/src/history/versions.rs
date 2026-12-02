@@ -55,12 +55,12 @@ impl<'a> EventVersionColumns<'a> {
         Self {
             calendar_id: event.calendar_id,
             title: &fields.title,
-            times: fields.times.columns(),
+            times: fields.times().columns(),
             location: &fields.location,
             description: &fields.description,
             description_html: fields.description_html,
             zone_pinned: fields.zone_pinned,
-            rrule: fields.rule.as_ref().map(RepeatRule::text),
+            rrule: fields.rule().map(RepeatRule::text),
             exdates: fields.exdates.to_text(),
             recurrence_id: fields.recurrence_id.as_ref().map(RecurrenceId::as_obtained),
         }

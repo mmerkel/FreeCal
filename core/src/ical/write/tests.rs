@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use std::collections::HashSet;
 
 use super::*;
-use crate::event::{EventTimes, ExcludedDates, RecurrenceId};
+use crate::event::{EventSchedule, EventTimes, ExcludedDates, RecurrenceId};
 use crate::guests;
 use crate::ical::read::tests::{read, vevent};
 use crate::ical::server_texts::*;
@@ -28,7 +28,7 @@ fn stored(text: &str) -> (String, Vec<(EventFields, UnimplementedFields)>) {
     let recurring = events
         .iter()
         .find(|event| event.recurrence_id.is_none())
-        .map(|event| event.times);
+        .map(|event| *event.times());
     let occurrences = events.iter().map(|event| {
         let id = event.recurrence_id.as_ref();
         (id.map(|id| id.normal_form(recurring.as_ref())), event)
@@ -137,16 +137,15 @@ fn component(name: &str, properties: Vec<Property>, components: Vec<Component>) 
 fn fields() -> EventFields {
     EventFields {
         title: "Yoga".to_owned(),
-        times: EventTimes::timed_in(
+        schedule: EventSchedule::once(EventTimes::timed_in(
             "2026-10-12T09:00:00",
             "2026-10-12T10:00:00",
             "Europe/Berlin",
-        ),
+        )),
         location: "Room 1".to_owned(),
         description: "Bring a mat".to_owned(),
         description_html: false,
         zone_pinned: false,
-        rule: None,
         exdates: ExcludedDates::default(),
         recurrence_id: None,
     }
@@ -420,12 +419,12 @@ fn the_vtimezones_are_those_the_times_need() {
 #[test]
 fn a_flight_gets_the_vtimezone_of_each_end_and_a_utc_time_none() {
     let flight = EventFields {
-        times: EventTimes::Timed {
+        schedule: EventSchedule::once(EventTimes::Timed {
             start: "2026-10-15T10:00:00".parse().unwrap(),
             start_zone: Tz::Europe__Berlin,
             end: "2026-10-15T13:00:00".parse().unwrap(),
             end_zone: Tz::America__New_York,
-        },
+        }),
         ..fields()
     };
     let text = assert_round_trip("a", &[(flight, UnimplementedFields::default())]);
@@ -633,7 +632,7 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
 #[test]
 fn a_rule_is_written_as_the_text_stored() {
     let (_, events) = stored(&vevent("RRULE:byday=MO,WE;FREQ=WEEKLY;COUNT=4\r\n"));
-    let rule = events[0].0.rule.as_ref().unwrap().text().to_owned();
+    let rule = events[0].0.rule().unwrap().text().to_owned();
 
     let written = write("a", &events);
 
@@ -910,7 +909,7 @@ fn two_event_versions_of_one_occurrence_are_refused() {
 /// asks for.
 fn shapes() -> Vec<(&'static str, Vec<EventFields>)> {
     let utc = |fields: EventFields| EventFields {
-        times: match fields.times {
+        schedule: EventSchedule::once(match *fields.times() {
             EventTimes::Timed { start, end, .. } => EventTimes::Timed {
                 start,
                 start_zone: Tz::UTC,
@@ -918,7 +917,7 @@ fn shapes() -> Vec<(&'static str, Vec<EventFields>)> {
                 end_zone: Tz::UTC,
             },
             all_day => all_day,
-        },
+        }),
         recurrence_id: fields.recurrence_id.map(|id| {
             let Time::Wall(wall, _) = id.original().clone() else {
                 unreachable!("the Exceptions are timed")

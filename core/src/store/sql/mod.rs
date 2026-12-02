@@ -35,8 +35,8 @@ use rusqlite::{OptionalExtension, Row, params, params_from_iter};
 
 use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
 use crate::event::{
-    EventFields, EventTimes, EventTimesText, ExcludedDates, RecurrenceId, RepeatRule, ServerObject,
-    StoredRange,
+    EventFields, EventSchedule, EventTimes, EventTimesText, ExcludedDates, RecurrenceId,
+    ServerObject, StoredRange,
 };
 use crate::guests;
 use crate::history::{SnapshotId, SnapshotOrigin};
@@ -275,7 +275,7 @@ fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
 
 /// Reads [`EVENT_FIELDS`] starting at column `first` of `row`, parsing its
 /// times once ([`EventTimes::read`]) and building its rule at them
-/// ([`RepeatRule::build`]); the first field that doesn't read, as its
+/// ([`EventSchedule`]); the first field that doesn't read, as its
 /// column's type or as FreeCal stores it, if one doesn't. The one reader
 /// of an Event Row's fields: the Local Store's readers stop FreeCal on
 /// that field ([`event_fields`]), the Store Check reports it
@@ -289,17 +289,17 @@ fn read_event_fields(row: &Row, first: usize) -> std::result::Result<EventFields
         end_zone: read_field(row, first + 5)?,
     };
     let times = EventTimes::read(&times_text).map_err(str::to_owned)?;
-    let rule: Option<String> = read_field(row, first + 10)?;
+    let schedule = match read_field(row, first + 10)? {
+        Some(rule) => EventSchedule::repeating(times, rule).map_err(|_| "rrule".to_owned())?,
+        None => EventSchedule::once(times),
+    };
     Ok(EventFields {
         title: read_field(row, first)?,
-        times,
+        schedule,
         location: read_field(row, first + 6)?,
         description: read_field(row, first + 7)?,
         description_html: read_field(row, first + 8)?,
         zone_pinned: read_field(row, first + 9)?,
-        rule: rule
-            .map(|text| RepeatRule::build(text, &times).map_err(|_| "rrule".to_owned()))
-            .transpose()?,
         exdates: read_field(row, first + 11)?,
         recurrence_id: read_field(row, first + 12)?,
     })

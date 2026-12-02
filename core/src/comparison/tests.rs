@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use chrono_tz::Tz;
 
 use super::*;
+use crate::event::EventTimes;
 use crate::ical::read::Time;
 use crate::unimplemented::tests::{parameter, property};
 use crate::unimplemented::{Component, Entry, EntryValue};
@@ -10,16 +11,15 @@ use crate::unimplemented::{Component, Entry, EntryValue};
 fn fields() -> EventFields {
     EventFields {
         title: "Yoga".to_owned(),
-        times: EventTimes::timed_in(
+        schedule: EventSchedule::once(EventTimes::timed_in(
             "2026-10-12T09:00:00",
             "2026-10-12T10:00:00",
             "Europe/Berlin",
-        ),
+        )),
         location: "Room 1".to_owned(),
         description: "Bring a mat".to_owned(),
         description_html: false,
         zone_pinned: false,
-        rule: None,
         exdates: ExcludedDates::default(),
         recurrence_id: None,
     }
@@ -56,12 +56,11 @@ fn located(location: &str) -> EventVersionContent {
 }
 
 fn starting(start: &str) -> EventVersionContent {
-    content(EventFields {
-        times: fields()
-            .times
-            .with_walls(start.parse().unwrap(), fields().times.last_end()),
-        ..fields()
-    })
+    let mut fields = fields();
+    let times = fields.times();
+    let times = times.with_walls(start.parse().unwrap(), times.last_end());
+    fields.set_times(times).unwrap();
+    content(fields)
 }
 
 fn alarm(trigger: &str) -> Entry {
@@ -342,7 +341,7 @@ const TUESDAY: &str = "2026-10-13T09:00:00";
 const WEDNESDAY: &str = "2026-10-14T09:00:00";
 
 fn key(wall: &str) -> Option<NormalForm> {
-    let recurring = recurring().fields.times;
+    let recurring = *recurring().fields.times();
     let id = exception(wall, "").fields.recurrence_id.unwrap();
     Some(id.normal_form(Some(&recurring)))
 }

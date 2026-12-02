@@ -327,7 +327,7 @@ mod tests {
     use chrono_tz::Tz;
 
     use super::*;
-    use crate::event::{EventFields, EventTimes, ExcludedDates};
+    use crate::event::{EventFields, EventSchedule, EventTimes, ExcludedDates};
     use crate::history::{SnapshotOrigin, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
@@ -385,16 +385,15 @@ mod tests {
             calendar_id,
             fields: EventFields {
                 title: title.to_owned(),
-                times: EventTimes::timed_in(
+                schedule: EventSchedule::once(EventTimes::timed_in(
                     "2026-10-05T09:00:00",
                     "2026-10-05T10:00:00",
                     "Europe/Berlin",
-                ),
+                )),
                 location: String::new(),
                 description: String::new(),
                 description_html: false,
                 zone_pinned: false,
-                rule: None,
                 exdates: ExcludedDates::default(),
                 recurrence_id: None,
             },

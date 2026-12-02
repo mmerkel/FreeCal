@@ -102,7 +102,7 @@ fn in_writer_order<'e>(
 /// writer's order; none when they are all Exceptions.
 fn start_of(events: &[(&EventFields, &UnimplementedFields)]) -> Option<EventTimes> {
     match events.first() {
-        Some((fields, _)) if fields.recurrence_id.is_none() => Some(fields.times),
+        Some((fields, _)) if fields.recurrence_id.is_none() => Some(*fields.times()),
         _ => None,
     }
 }
@@ -269,7 +269,7 @@ pub(super) fn parts<'e>(
         .iter()
         .map(|(uid, fields, tree)| {
             let id = fields.recurrence_id.as_ref();
-            let rule = fields.rule.as_ref().map(|rule| rule.text());
+            let rule = fields.rule().map(|rule| rule.text());
             let written = tree
                 .entries()
                 .iter()
@@ -277,7 +277,7 @@ pub(super) fn parts<'e>(
             let tree = UnimplementedFields::new(written.cloned().collect());
             let parts = vec![
                 ("UID", (*uid).to_owned()),
-                ("times", format!("{:?}", fields.times)),
+                ("times", format!("{:?}", fields.times())),
                 ("title", fields.title.clone()),
                 ("location", fields.location.clone()),
                 ("description", fields.description.clone()),
@@ -448,7 +448,7 @@ fn vevent(
         out.times("RECURRENCE-ID", &unknown("RECURRENCE-ID"), &[original]);
         managed.push("RECURRENCE-ID");
     }
-    let times = fields.times;
+    let times = *fields.times();
     let (start, end) = match times {
         EventTimes::AllDay { start, end } => (Time::Date(start), Time::Date(end)),
         EventTimes::Timed {
@@ -463,7 +463,7 @@ fn vevent(
     };
     out.times("DTSTART", &unknown("DTSTART"), &[start]);
     out.times("DTEND", &unknown("DTEND"), &[end]);
-    if let Some(rule) = &fields.rule {
+    if let Some(rule) = fields.rule() {
         out.line("RRULE", &unknown("RRULE"), rule.text());
         managed.push("RRULE");
         let cancelled: Vec<Time> = fields
@@ -533,7 +533,7 @@ fn vevent(
             // where the managed property doesn't come first.
             let read_as_managed = match rule.and_then(|rule| rule.field) {
                 Some(Field::Read(ManagedField::Rule)) => {
-                    !exception && !ruled && reads_as_rule(&written, &fields.times)
+                    !exception && !ruled && reads_as_rule(&written, fields.times())
                 }
                 Some(Field::Read(ManagedField::ExcludedDates)) => {
                     ruled && reads_as_excluded_dates(&written)

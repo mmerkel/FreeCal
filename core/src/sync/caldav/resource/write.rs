@@ -236,11 +236,8 @@ impl Group {
     ) -> bool {
         match self {
             Group::RecurrenceId => normal_form(row, recurring) != normal_form(server, recurring),
-            Group::Times => row.times != server.times,
-            Group::Rule => {
-                row.rule.as_ref().map(RepeatRule::text)
-                    != server.rule.as_ref().map(RepeatRule::text)
-            }
+            Group::Times => row.times() != server.times(),
+            Group::Rule => row.rule().map(RepeatRule::text) != server.rule().map(RepeatRule::text),
             Group::Cancelled => row.exdates != server.exdates,
             Group::Title => row.title != server.title,
             Group::Location => row.location != server.location,
@@ -274,7 +271,7 @@ impl Group {
                     out.times("RECURRENCE-ID", &[original]);
                 }
             }
-            Group::Times => match row.times {
+            Group::Times => match *row.times() {
                 EventTimes::AllDay { start, end } => {
                     out.times("DTSTART", &[Time::Date(start)]);
                     out.times("DTEND", &[Time::Date(end)]);
@@ -290,14 +287,14 @@ impl Group {
                 }
             },
             Group::Rule => {
-                if let Some(rule) = &row.rule {
+                if let Some(rule) = row.rule() {
                     out.property(Property::new("RRULE", rule.text()));
                 }
             }
             Group::Cancelled => {
-                if row.rule.is_some() {
+                if row.rule().is_some() {
                     let starts: Vec<_> = row.exdates.starts().collect();
-                    let excluded: Vec<Time> = match row.times {
+                    let excluded: Vec<Time> = match *row.times() {
                         EventTimes::AllDay { .. } => starts
                             .into_iter()
                             .map(|start| Time::Date(start.date()))

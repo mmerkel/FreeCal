@@ -4,8 +4,7 @@ use chrono::{
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use super::rule::RepeatRule;
-use super::{ExcludedDates, RecurrenceId};
+use super::{EventSchedule, ExcludedDates, RecurrenceId, RepeatRule};
 use crate::{CoreError, Result, StructuredText};
 
 /// An Event Row's ID. It changes with every edit (ADR 0018), so it stays
@@ -323,9 +322,8 @@ impl EventTimes {
 impl EventFields {
     /// These fields with the rule `text`, built at their times.
     pub fn with_rule(self, text: &str) -> Self {
-        let rule = RepeatRule::build(text.to_owned(), &self.times).unwrap();
         Self {
-            rule: Some(rule),
+            schedule: EventSchedule::repeating(*self.times(), text.to_owned()).unwrap(),
             ..self
         }
     }
@@ -335,7 +333,8 @@ impl EventFields {
 #[derive(Debug, Clone)]
 pub(crate) struct EventFields {
     pub title: String,
-    pub times: EventTimes,
+    /// Its Event Times, and a Recurring Event's repeat rule built at them.
+    pub schedule: EventSchedule,
     pub location: String,
     /// The description exactly as it was received or written.
     pub description: String,
@@ -345,9 +344,6 @@ pub(crate) struct EventFields {
     /// Whether the Event arrived with a floating time that was pinned to its
     /// Event Time Zone (ADR 0007).
     pub zone_pinned: bool,
-    /// A Recurring Event's repeat rule, built at `times`: a change to
-    /// `times` builds it again.
-    pub rule: Option<RepeatRule>,
     /// A Recurring Event's excluded dates, the recurrence IDs of its
     /// cancelled Occurrences.
     pub exdates: ExcludedDates,
@@ -357,6 +353,15 @@ pub(crate) struct EventFields {
 }
 
 impl EventFields {
+    pub fn times(&self) -> &EventTimes {
+        self.schedule.times()
+    }
+
+    /// A Recurring Event's repeat rule, built at its times.
+    pub fn rule(&self) -> Option<&RepeatRule> {
+        self.schedule.rule()
+    }
+
     pub fn description(&self) -> StructuredText {
         StructuredText::from_description(&self.description, self.description_html)
     }
@@ -364,16 +369,13 @@ impl EventFields {
     /// The Pinned Zone: the start's zone, if FreeCal pinned the Event's
     /// floating time to it (ADR 0007).
     pub fn pinned_zone(&self) -> Option<Tz> {
-        self.times.start_zone().filter(|_| self.zone_pinned)
+        self.times().start_zone().filter(|_| self.zone_pinned)
     }
 
     /// Sets the times to `times`, building the rule again at them:
     /// [`CoreError::InvalidRepeat`] when it doesn't build there.
     pub(crate) fn set_times(&mut self, times: EventTimes) -> Result<()> {
-        if let Some(rule) = &self.rule {
-            self.rule = Some(RepeatRule::build(rule.text().to_owned(), &times)?);
-        }
-        self.times = times;
+        self.schedule = self.schedule.at(times)?;
         Ok(())
     }
 }

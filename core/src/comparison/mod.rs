@@ -34,8 +34,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::event::{
-    EventFields, EventTimes, EventTimesText, ExcludedDates, NormalForm, RecurrenceId, RepeatRule,
-    normal_form,
+    EventFields, EventSchedule, EventTimesText, ExcludedDates, NormalForm, RecurrenceId,
+    RepeatRule, normal_form,
 };
 use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
@@ -148,8 +148,8 @@ pub(crate) fn occurrence_keys<'a>(
     let recurring = fields
         .clone()
         .into_iter()
-        .find(|fields| fields.recurrence_id.is_none() && fields.rule.is_some())
-        .map(|fields| fields.times);
+        .find(|fields| fields.recurrence_id.is_none() && fields.rule().is_some())
+        .map(|fields| *fields.times());
     fields
         .into_iter()
         .map(|fields| normal_form(fields, recurring.as_ref()))
@@ -429,9 +429,8 @@ struct Grouped {
 
 /// The managed fields of the times.
 struct Times {
-    times: EventTimes,
+    schedule: EventSchedule,
     zone_pinned: bool,
-    rule: Option<RepeatRule>,
     exdates: ExcludedDates,
     recurrence_id: Option<RecurrenceId>,
 }
@@ -439,9 +438,8 @@ struct Times {
 impl Times {
     fn form(&self) -> Value {
         let Self {
-            times,
+            schedule,
             zone_pinned,
-            rule,
             exdates,
             recurrence_id,
         } = self;
@@ -451,7 +449,7 @@ impl Times {
             end,
             start_zone,
             end_zone,
-        } = times.columns();
+        } = schedule.times().columns();
         let recurrence_id = recurrence_id
             .as_ref()
             .map(|id| id.normal_form(None).into_string());
@@ -463,7 +461,7 @@ impl Times {
             start_zone,
             end_zone,
             zone_pinned,
-            rule.as_ref().map(RepeatRule::text),
+            schedule.rule().map(RepeatRule::text),
             exdates,
             recurrence_id
         ])
@@ -484,20 +482,18 @@ struct Description {
 fn grouped(fields: EventFields) -> Grouped {
     let EventFields {
         title,
-        times,
+        schedule,
         location,
         description,
         description_html,
         zone_pinned,
-        rule,
         exdates,
         recurrence_id,
     } = fields;
     Grouped {
         times: Times {
-            times,
+            schedule,
             zone_pinned,
-            rule,
             exdates,
             recurrence_id,
         },
@@ -515,9 +511,8 @@ fn ungrouped(grouped: Grouped) -> EventFields {
     let Grouped {
         times:
             Times {
-                times,
+                schedule,
                 zone_pinned,
-                rule,
                 exdates,
                 recurrence_id,
             },
@@ -527,12 +522,11 @@ fn ungrouped(grouped: Grouped) -> EventFields {
     } = grouped;
     EventFields {
         title,
-        times,
+        schedule,
         location,
         description: text,
         description_html: html,
         zone_pinned,
-        rule,
         exdates,
         recurrence_id,
     }

@@ -14,10 +14,23 @@ Spec: "Untrusted content". ADR 0021.
 
 **Blocked by:** 182
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] No code outside `EventFields` can set an Event's times or rule without building the rule at those times (the fields are private)
-- [ ] `RepeatRule::starts` takes no times; `RepeatRule::built_at` and its `debug_assert` are gone
-- [ ] A test edits a Recurring Event's times from one Occurrence on and finds its Occurrences at the new times, as today
+- [x] No code outside `EventFields` can set an Event's times or rule without building the rule at those times (the fields are private)
+- [x] `RepeatRule::starts` takes no times; `RepeatRule::built_at` and its `debug_assert` are gone
+- [x] A test edits a Recurring Event's times from one Occurrence on and finds its Occurrences at the new times, as today
+
+## Comments
+
+Started from commit 2c8fc00.
+
+- 2026-12-02: implemented.
+  1. Decision, for review: the private fields are those of a type of their own, the Event Schedule, which an Event's fields hold as `schedule`, not of `EventFields` itself. Any code can replace an Event's schedule, but only by a whole one, whose rule is built at its times. Private fields in `EventFields` would have ended every `EventFields { .., ..was.clone() }` literal outside `event/times.rs` and the Event Comparison's `grouped` (`core/src/comparison/mod.rs`), which takes the fields apart without `..` so that a new Managed Field doesn't compile until it has a Field Group. Strongest con: one more type between an Event and its times, where the ticket asked for none.
+  2. Decision, for review: an Event read from a file (`ImportedEvent`) holds an Event Schedule too, so that making an Event's fields of it neither fails nor builds the rule again. Its public field `times` became the getter `times()`. Strongest con: the ticket names only `EventFields`.
+- What makes a rule returns an Event Schedule: the editor's rule (`rule_for`), a moved one (`rule_moved`), one ended before an Occurrence (`rule_until`) and a file's (`imported`), all in `core/src/event/rule.rs`. `RepeatRule::build` is called only by `EventSchedule`, but for a test of it.
+- Box 3 is the test `moving_this_and_following_events_splits_the_recurring_event` (`core/tests/recurrence_scopes.rs`), which was there and passes unchanged. New test: `a_schedule_at_other_times_has_its_rule_built_there` (`core/src/event/rule.rs`).
+- New terms: **Event Schedule** (new term), an Event's Event Times with, for a Recurring Event, its repeat rule built at them. Type `EventSchedule`, `core/src/event/schedule.rs`.
+- Switched-off tests: none turned off or on.
+- Conformance Breaches: none

@@ -44,7 +44,9 @@ use super::{
     ONCE_RULE, PROPERTIES, PropertyRule, UNREADABLE_RULE, is_name, managed_text, occurrence_order,
     stray_control, tree_tzids, without_stray_controls,
 };
-use crate::event::{EventTimes, RecurrenceId, RepeatRule, in_normal_form, instant, new_uid, rule};
+use crate::event::{
+    EventSchedule, EventTimes, RecurrenceId, in_normal_form, instant, new_uid, rule,
+};
 use crate::import::ImportedEvent;
 use crate::logged::logged;
 use crate::unimplemented::{
@@ -452,7 +454,7 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
             continue;
         };
         let was_floating = matches!(obtained.original(), Time::Wall(_, None));
-        let conforming = obtained.clone().conforming_to(Some(&recurring.times));
+        let conforming = obtained.clone().conforming_to(Some(recurring.times()));
         if conforming.as_obtained() != obtained.as_obtained()
             && !(was_floating && recurring.zone_pinned)
         {
@@ -519,11 +521,11 @@ fn read_vevent(
     }
     // A rule FreeCal can't expand stays in the tree with its excluded
     // dates, and the Event is its first Occurrence.
-    let rule = match recurrence_id {
+    let repeating = match recurrence_id {
         None => properties.read("RRULE", |property| read_rule(property, &times)),
         Some(_) => None,
     };
-    let exdates = match rule {
+    let exdates = match repeating {
         Some(_) => properties.read_all("EXDATE", |exdate| {
             let excluded = excluded_times(exdate)?;
             let ids = excluded
@@ -561,14 +563,13 @@ fn read_vevent(
     Some(ImportedEvent {
         uid: uid.unwrap_or_else(new_uid),
         title,
-        times,
+        schedule: repeating.unwrap_or_else(|| EventSchedule::once(times)),
         location,
         description_html: looks_like_html(&description),
         description,
         zone_pinned: read_times.zone_pinned,
         all_floating: read_times.all_floating,
         exists: false,
-        rule,
         exdates: exdates.into_iter().flatten().collect(),
         sequence,
         exceptions: Vec::new(),
@@ -812,9 +813,9 @@ fn ical_property(property: &Property) -> IcalProperty {
     ical
 }
 
-/// The rule of the `RRULE` `property` of an Event at `times`, if FreeCal
-/// can expand it.
-fn read_rule(property: &IcalProperty, times: &EventTimes) -> Option<RepeatRule> {
+/// The schedule of an Event at `times` with the rule of the `RRULE`
+/// `property`, if FreeCal can expand it.
+fn read_rule(property: &IcalProperty, times: &EventTimes) -> Option<EventSchedule> {
     rule::imported(property.value(), times)
 }
 

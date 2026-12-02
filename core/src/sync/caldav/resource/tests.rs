@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
 use super::*;
-use crate::event::{EventId, EventTimes, ExcludedDates, RecurrenceId, Source};
+use crate::event::{EventId, EventSchedule, EventTimes, ExcludedDates, RecurrenceId, Source};
 use crate::history;
 use crate::history::SnapshotOrigin;
 use crate::ical::server_texts::*;
@@ -206,8 +206,11 @@ fn an_edited_title_changes_only_its_line_and_the_revision() {
 #[test]
 fn edited_times_replace_dtstart_dtend_and_add_the_vtimezone_they_need() {
     let mut rows = rows_of(EXCHANGE);
-    let times = &mut event(&mut rows).fields.times;
-    *times = times.moved_to("2026-10-15T16:00:00", "2026-10-15T17:00:00");
+    let fields = &mut event(&mut rows).fields;
+    let times = fields
+        .times()
+        .moved_to("2026-10-15T16:00:00", "2026-10-15T17:00:00");
+    fields.set_times(times).unwrap();
 
     let sent = send(rows.clone(), Some(EXCHANGE));
 
@@ -233,8 +236,11 @@ fn edited_times_replace_dtstart_dtend_and_add_the_vtimezone_they_need() {
 #[test]
 fn a_utc_time_is_written_in_utc_without_a_vtimezone() {
     let mut rows = rows_of(GOOGLE);
-    let times = &mut event(&mut rows).fields.times;
-    *times = times.moved_to("2026-10-13T15:00:00", "2026-10-13T16:00:00");
+    let fields = &mut event(&mut rows).fields;
+    let times = fields
+        .times()
+        .moved_to("2026-10-13T15:00:00", "2026-10-13T16:00:00");
+    fields.set_times(times).unwrap();
 
     let sent = send(rows.clone(), Some(GOOGLE));
 
@@ -254,8 +260,10 @@ fn a_duration_gives_way_to_an_end_and_new_groups_come_before_alarms() {
         )
         .replace("SUMMARY:Lunch\r\n", "");
     let mut rows = rows_of(&server);
-    let times = &mut event(&mut rows).fields.times;
-    *times = times.with_walls(times.first_start(), "2026-10-14T12:30:00".parse().unwrap());
+    let fields = &mut event(&mut rows).fields;
+    let times = fields.times();
+    let times = times.with_walls(times.first_start(), "2026-10-14T12:30:00".parse().unwrap());
+    fields.set_times(times).unwrap();
     event(&mut rows).fields.title = "Lunch".to_owned();
 
     let sent = send(rows.clone(), Some(&server));
@@ -308,7 +316,7 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
 fn an_exception_whose_recurring_event_moved_keeps_its_vevent() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows);
-    let moved = (recurring.fields.times).moved_to("2026-10-12T10:00:00", "2026-10-12T10:30:00");
+    let moved = (recurring.fields.times()).moved_to("2026-10-12T10:00:00", "2026-10-12T10:30:00");
     recurring.fields.set_times(moved).unwrap();
     recurring.fields.exdates = ExcludedDates::read("2026-10-14T10:00:00").unwrap();
     let exception = rows
@@ -337,12 +345,10 @@ fn an_exception_the_event_rows_add_gets_a_vevent_after_the_last() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows).clone();
     let mut fields = recurring.fields.clone();
-    fields.rule = None;
     fields.exdates = ExcludedDates::default();
     fields.recurrence_id = Some(RecurrenceId::read("2026-10-21T09:00:00").unwrap());
-    fields.times = fields
-        .times
-        .moved_to("2026-10-21T11:00:00", "2026-10-21T11:30:00");
+    let times = (fields.times()).moved_to("2026-10-21T11:00:00", "2026-10-21T11:30:00");
+    fields.schedule = EventSchedule::once(times);
     fields.title = "Standup, Wednesday".to_owned();
     rows.push(UidEvent {
         id: EventId(99),
