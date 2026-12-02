@@ -27,3 +27,7 @@ Spec: US-16, US-17, US-19, US-154; "Writability"; "Calendar History". ADRs 0019 
 - [ ] The core counts a Calendar's waiting Events
 - [ ] Tests through the core interface against Radicale with a user whose rights change, test-first: a refused write leaves the Calendar editable and the change waiting; an edit made while writes are refused waits too; a Poll that finds the rights back sends the waiting changes; removing the mark fails while the server says no and works once it allows; "Stop waiting" drops the waiting changes and sets the mark; after it and removing the mark, Ctrl+Z brings the dropped changes back; a Calendar added without rights is marked, one with rights isn't
 - [ ] The tests above rewritten; the Store Check passes after every scenario
+
+## Comments
+
+- 2026-12-02 (from the discussion of 181's decisions): 181's Undo leaves out an Event, and Ctrl+Z and redo pass over a Snapshot, by the same `ReadOnly::calendar_read_only` (`core/src/read_only.rs`) that refuses edits; it is called in `Plan::make` (`core/src/history/undo.rs`). Making it follow the mark alone covers the Undo too. The test of "Undo, redo … work as in any writable Calendar" should include an Undo that would have asked first, as 181's did for a Calendar refusing writes.
