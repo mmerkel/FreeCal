@@ -19,13 +19,8 @@ test('an error without a file is translated from its code alone', () => {
 });
 
 test('a refused undo says why', () => {
-  expect(errorText({ code: 'changedSinceJournalTransaction' })).toBe(
-    'events it changed were changed since',
-  );
-  expect(errorText({ code: 'alreadyUndone' })).toBe('it was undone already');
-  expect(errorText({ code: 'journalTransactionNotFound' })).toBe(
-    'the change is no longer in the Change Journal',
-  );
+  expect(errorText({ code: 'snapshotTakenBack' })).toBe('it was undone already');
+  expect(errorText({ code: 'snapshotNotFound' })).toBe('the change is no longer kept');
 });
 
 test('a server’s own text is quoted as text, never read for placeholders', () => {

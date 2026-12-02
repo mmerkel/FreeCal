@@ -1,6 +1,6 @@
 //! Reading `.ics` files, or `.zip` files of them such as a Google Takeout
-//! export, into an import preview, and running a previewed import in one
-//! Journal Transaction.
+//! export, into an import preview, and running a previewed import as one
+//! Snapshot.
 //!
 //! The files are untrusted (spec: "Untrusted content"): they are parsed by
 //! the `icalendar` and `zip` libraries, a `.zip` is read in memory and never
@@ -18,8 +18,8 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
 use crate::event::{ExcludedDates, Loaded, RecurrenceId, RepeatRule, latest, new_uid};
+use crate::history::SnapshotWriter;
 use crate::ical::read::{PinningZones, ReadFile, log_violations, read_events};
-use crate::journal::{JournalTransaction, JournalTransactionId};
 use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, EventTimes, Result, StructuredText};
 
@@ -181,27 +181,23 @@ pub enum ExistingEvents {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportOutcome {
-    /// What undoes it; none when it changed nothing.
-    pub journal_transaction: Option<JournalTransactionId>,
     /// How many Events it added, copies included.
     pub imported: usize,
     pub updated: usize,
     pub skipped: usize,
 }
 
-/// Runs the import `preview` in `journal_transaction`, which records each
-/// Event's previous Event Version. Whether an Event exists is looked up again
+/// Runs the import `preview` as the Snapshot `snapshot_writer`. Whether an Event exists is looked up again
 /// rather than taken from the preview, once per UID, as an Exception without
 /// its Recurring Event is an Event of its own with its Recurring Event's UID.
 pub(crate) fn run(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     preview: &ImportPreview,
     existing: ExistingEvents,
 ) -> Result<ImportOutcome> {
     let calendar_id = preview.calendar_id;
-    journal_transaction.writable(calendar_id)?;
+    snapshot_writer.writable(calendar_id)?;
     let mut outcome = ImportOutcome {
-        journal_transaction: None,
         imported: 0,
         updated: 0,
         skipped: 0,
@@ -213,7 +209,7 @@ pub(crate) fn run(
         let (exists, into) = match decided.get(event.uid.as_str()) {
             Some(decision) => decision.clone(),
             None => {
-                let exists = Loaded::of_uid(journal_transaction, calendar_id, &event.uid)?.exists();
+                let exists = Loaded::of_uid(snapshot_writer, calendar_id, &event.uid)?.exists();
                 let into = match (exists, existing) {
                     (true, ExistingEvents::Skip) => None,
                     // A copy is added under a UID of its own.
@@ -233,10 +229,10 @@ pub(crate) fn run(
         } else {
             outcome.imported += 1;
         }
-        let loaded = Loaded::of_uid(journal_transaction, calendar_id, &uid)?;
+        let loaded = Loaded::of_uid(snapshot_writer, calendar_id, &uid)?;
         match event.recurrence_id {
-            None => loaded.take(journal_transaction, event)?,
-            Some(_) => loaded.take_exception(journal_transaction, event)?,
+            None => loaded.take(snapshot_writer, event)?,
+            Some(_) => loaded.take_exception(snapshot_writer, event)?,
         }
     }
     Ok(outcome)
@@ -381,8 +377,8 @@ fn pinned_zone(event: &ImportedEvent) -> Option<Tz> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::TransactionOrigin;
-    use crate::journal;
+    use crate::history;
+    use crate::history::SnapshotOrigin;
     use crate::store::Store;
 
     /// UIDs aren't part of the core interface, so this looks at the Local
@@ -407,12 +403,9 @@ mod tests {
         .unwrap();
 
         for _ in 0..2 {
-            journal::record(
-                &store,
-                TransactionOrigin::Import,
-                0,
-                |journal_transaction| run(journal_transaction, &preview, ExistingEvents::Copy),
-            )
+            history::write_snapshot(&store, SnapshotOrigin::Import, 0, |snapshot_writer| {
+                run(snapshot_writer, &preview, ExistingEvents::Copy)
+            })
             .unwrap();
         }
 

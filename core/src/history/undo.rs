@@ -10,21 +10,20 @@
 //! taking it back ([`TakenBack`]), so what an Undo left out stays in effect.
 //! An Undo that would leave out an Event (a Conflict, a Calendar marked
 //! read-only or removed) writes nothing and reports it ([`AsksFirst`]) until
-//! the caller answers ([`UndoAnswer`]). Until ticket 182 an Undo is written
-//! through the Change Journal's [`JournalTransaction`], so that it is sent
-//! like any change.
+//! the caller answers ([`UndoAnswer`]). An Undo is written through a
+//! [`SnapshotWriter`], so that it is sent like any change.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{SnapshotId, TransactionOrigin, UserAction};
+use super::SnapshotWriter;
+use super::{SnapshotId, SnapshotOrigin, UserAction};
 use crate::comparison::{
     EventVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
     compare_event, occurrence_keys,
 };
 use crate::event::NormalForm;
-use crate::journal::JournalTransaction;
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, Uid, UidEvent,
     second_version_of_an_occurrence,
@@ -40,7 +39,7 @@ use crate::{CalendarId, CoreError, EventId, Result};
 pub struct Undone {
     pub undo: SnapshotId,
     pub taken_back: SnapshotId,
-    pub origin: TransactionOrigin,
+    pub origin: SnapshotOrigin,
 }
 
 /// (new term) What a call for an Undo, Ctrl+Z or redo gives back: the Undo
@@ -64,7 +63,7 @@ pub enum UndoReply {
 #[serde(rename_all = "camelCase")]
 pub struct AsksFirst {
     pub taken_back: SnapshotId,
-    pub origin: TransactionOrigin,
+    pub origin: SnapshotOrigin,
     pub uid: Option<String>,
     pub left_out: Vec<LeftOut>,
     pub others: usize,
@@ -146,7 +145,7 @@ pub enum MoveSideTakenBack {
 pub struct LaterChange {
     pub key: CombinedEventKey,
     pub snapshot: SnapshotId,
-    pub origin: TransactionOrigin,
+    pub origin: SnapshotOrigin,
 }
 
 /// What the Snapshot an Undo makes records of it: the Snapshot it takes
@@ -159,27 +158,27 @@ pub(crate) struct UndoOf {
     pub over_later_change: bool,
 }
 
-/// Takes back the Snapshot `target` as the Undo `journal_transaction`
+/// Takes back the Snapshot `target` as the Undo `snapshot_writer`
 /// writes, limited to the UID `uid` where given, a move whole: any Snapshot
 /// in effect, an Incoming Sync Snapshot included. Where it would leave out an Event and
 /// `answer` is none, it asks first, writing nothing. Refused, writing
 /// nothing, where the Snapshot isn't found or is taken back already, where
 /// it didn't change `uid`, and where it would change nothing.
 pub(crate) fn undo_snapshot(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     target: SnapshotId,
     uid: Option<&str>,
     answer: Option<UndoAnswer>,
 ) -> Result<UndoReply> {
-    let snapshots = journal_transaction.database_transaction().snapshots()?;
+    let snapshots = snapshot_writer.database_transaction().snapshots()?;
     let target_snapshot = snapshots
         .iter()
         .find(|snapshot| snapshot.id == target)
         .ok_or(CoreError::SnapshotNotFound(target))?;
-    let undos = Undos::read(journal_transaction.database_transaction(), &snapshots)?;
-    let mut events = undos.in_effect(journal_transaction.database_transaction(), target)?;
+    let undos = Undos::read(snapshot_writer.database_transaction(), &snapshots)?;
+    let mut events = undos.in_effect(snapshot_writer.database_transaction(), target)?;
     if let Some(uid) = uid {
-        let changed = journal_transaction
+        let changed = snapshot_writer
             .database_transaction()
             .snapshot_uids(target)?
             .iter()
@@ -202,44 +201,44 @@ pub(crate) fn undo_snapshot(
         None | Some(UndoAnswer::TheOthers) => OnConflict::Report,
     };
     let plan = Plan::make(
-        journal_transaction.database_transaction(),
+        snapshot_writer.database_transaction(),
         &undos,
         target_snapshot,
         &events,
         on_conflict,
     )?;
-    write(journal_transaction, target_snapshot, uid, answer, plan)
+    write(snapshot_writer, target_snapshot, uid, answer, plan)
 }
 
 /// Takes back the Snapshot Ctrl+Z takes back next ([`ctrl_z_candidates`]),
 /// passing over those whose Undo could write nothing however the user
 /// answered ([`Plan::passes_over`]); none when there is none.
-pub(crate) fn ctrl_z(journal_transaction: &mut JournalTransaction) -> Result<Option<UndoReply>> {
-    let snapshots = journal_transaction.database_transaction().snapshots()?;
-    let undos = Undos::read(journal_transaction.database_transaction(), &snapshots)?;
+pub(crate) fn ctrl_z(snapshot_writer: &mut SnapshotWriter) -> Result<Option<UndoReply>> {
+    let snapshots = snapshot_writer.database_transaction().snapshots()?;
+    let undos = Undos::read(snapshot_writer.database_transaction(), &snapshots)?;
     let candidates = ctrl_z_candidates(&snapshots);
-    first_to_take_back(journal_transaction, &undos, candidates)
+    first_to_take_back(snapshot_writer, &undos, candidates)
 }
 
 /// Takes back the Undo redo takes back next ([`redo_candidates`]), passing
 /// over those as Ctrl+Z does; none when there is none.
-pub(crate) fn redo(journal_transaction: &mut JournalTransaction) -> Result<Option<UndoReply>> {
-    let snapshots = journal_transaction.database_transaction().snapshots()?;
-    let undos = Undos::read(journal_transaction.database_transaction(), &snapshots)?;
+pub(crate) fn redo(snapshot_writer: &mut SnapshotWriter) -> Result<Option<UndoReply>> {
+    let snapshots = snapshot_writer.database_transaction().snapshots()?;
+    let undos = Undos::read(snapshot_writer.database_transaction(), &snapshots)?;
     let candidates = redo_candidates(&snapshots, &undos);
-    first_to_take_back(journal_transaction, &undos, candidates)
+    first_to_take_back(snapshot_writer, &undos, candidates)
 }
 
 /// Takes back the first of `candidates` that is in effect and whose Undo
 /// could write something, whole: none when there is none. Checked at each
 /// call, as a read-only mark may have been removed since.
 fn first_to_take_back(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     undos: &Undos,
     candidates: Vec<&StoredSnapshot>,
 ) -> Result<Option<UndoReply>> {
     for candidate in candidates {
-        let store = journal_transaction.database_transaction();
+        let store = snapshot_writer.database_transaction();
         let events = undos.in_effect(store, candidate.id)?;
         if events.is_empty() {
             continue;
@@ -248,7 +247,7 @@ fn first_to_take_back(
         if plan.passes_over() {
             continue;
         }
-        return write(journal_transaction, candidate, None, None, plan).map(Some);
+        return write(snapshot_writer, candidate, None, None, plan).map(Some);
     }
     Ok(None)
 }
@@ -285,7 +284,7 @@ fn redo_candidates<'a>(snapshots: &'a [StoredSnapshot], undos: &Undos) -> Vec<&'
         .iter()
         .filter(|snapshot| {
             snapshot.undoes.is_some_and(|undone| {
-                origin(undone) != Some(TransactionOrigin::Undo)
+                origin(undone) != Some(SnapshotOrigin::Undo)
                     && undos.in_effect_somewhere(snapshot.id)
                     && users_newest.is_none_or(|users| newest(snapshot) > users)
             })
@@ -366,7 +365,7 @@ impl Undos {
         let mut snapshot = Some(snapshot);
         while let Some(current) = snapshot {
             if current.origin
-                == (TransactionOrigin::UserAction {
+                == (SnapshotOrigin::UserAction {
                     action: UserAction::MovedBetweenCalendars,
                 })
             {
@@ -377,7 +376,7 @@ impl Undos {
         None
     }
 
-    fn origin(&self, snapshot: SnapshotId) -> Option<TransactionOrigin> {
+    fn origin(&self, snapshot: SnapshotId) -> Option<SnapshotOrigin> {
         self.origins.get(&snapshot).map(|snapshot| snapshot.origin)
     }
 }
@@ -608,10 +607,10 @@ impl Plan {
 }
 
 /// Writes the Undo `plan` of `target`, limited to `uid` where given, as
-/// `journal_transaction`'s Snapshot, or asks first where it leaves out an
+/// `snapshot_writer`'s Snapshot, or asks first where it leaves out an
 /// Event and the caller gave no `answer`.
 fn write(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     target: &StoredSnapshot,
     uid: Option<&str>,
     answer: Option<UndoAnswer>,
@@ -626,20 +625,20 @@ fn write(
             others: plan.others,
         }));
     }
-    journal_transaction.undoes(UndoOf {
+    snapshot_writer.undoes(UndoOf {
         undoes: target.id,
         over_later_change: plan.over_later_change,
     });
     for write in plan.writes {
         match (write.current, write.new) {
-            (Some(current), Some(new)) => journal_transaction.replace(current, &new).map(drop)?,
-            (Some(current), None) => journal_transaction.delete(current)?,
-            (None, Some(new)) => journal_transaction.create(&write.uid, &new).map(drop)?,
+            (Some(current), Some(new)) => snapshot_writer.replace(current, &new).map(drop)?,
+            (Some(current), None) => snapshot_writer.delete(current)?,
+            (None, Some(new)) => snapshot_writer.create(&write.uid, &new).map(drop)?,
             (None, None) => {}
         }
     }
-    let undo = journal_transaction
-        .snapshot()
+    let undo = snapshot_writer
+        .made()
         .ok_or(CoreError::UndoChangesNothing(target.id))?;
     Ok(UndoReply::Undone(Undone {
         undo,
@@ -789,9 +788,9 @@ mod tests {
         EventOf, StoredSnapshot, Undos, ctrl_z_candidates, is_taken_back, redo_candidates,
     };
     use crate::CalendarId;
-    use crate::history::{SnapshotId, TransactionOrigin};
+    use crate::history::{SnapshotId, SnapshotOrigin};
 
-    const EDIT: TransactionOrigin = TransactionOrigin::EDITED;
+    const EDIT: SnapshotOrigin = SnapshotOrigin::EDITED;
 
     fn event(uid: &str) -> EventOf {
         (CalendarId(1), uid.to_owned())
@@ -799,7 +798,7 @@ mod tests {
 
     /// Snapshots made one a minute apart, each `(origin, undoes)`; each
     /// Undo changed the Event "a".
-    fn line(snapshots: &[(TransactionOrigin, Option<i64>)]) -> (Vec<StoredSnapshot>, Undos) {
+    fn line(snapshots: &[(SnapshotOrigin, Option<i64>)]) -> (Vec<StoredSnapshot>, Undos) {
         let line: Vec<_> = snapshots
             .iter()
             .zip(1..)
@@ -819,8 +818,8 @@ mod tests {
         (line, undos)
     }
 
-    fn undo(of: i64) -> (TransactionOrigin, Option<i64>) {
-        (TransactionOrigin::Undo, Some(of))
+    fn undo(of: i64) -> (SnapshotOrigin, Option<i64>) {
+        (SnapshotOrigin::Undo, Some(of))
     }
 
     /// The first candidate whose Event "a" is in effect.
@@ -842,12 +841,12 @@ mod tests {
     #[test]
     fn ctrl_z_passes_over_incoming_syncs_undos_and_what_is_taken_back() {
         let snapshots = line(&[
-            (TransactionOrigin::Import, None),
+            (SnapshotOrigin::Import, None),
             (EDIT, None),
             (EDIT, None),
             undo(3),
-            (TransactionOrigin::IncomingSync, None),
-            (TransactionOrigin::FirstSync, None),
+            (SnapshotOrigin::IncomingSync, None),
+            (SnapshotOrigin::FirstSync, None),
         ]);
 
         assert_eq!(ctrl_z_target(&snapshots), Some(SnapshotId(2)));
@@ -884,7 +883,7 @@ mod tests {
             StoredSnapshot {
                 id: SnapshotId(2),
                 made_at: 120,
-                origin: TransactionOrigin::Undo,
+                origin: SnapshotOrigin::Undo,
                 undoes: Some(SnapshotId(1)),
             },
         ];
@@ -920,26 +919,12 @@ mod tests {
     /// Syncs don't end it; a change of the user's own does, an import too.
     #[test]
     fn redo_ends_with_the_users_next_change() {
-        let synced = line(&[
-            (EDIT, None),
-            undo(1),
-            (TransactionOrigin::IncomingSync, None),
-        ]);
+        let synced = line(&[(EDIT, None), undo(1), (SnapshotOrigin::IncomingSync, None)]);
         let edited = line(&[(EDIT, None), undo(1), (EDIT, None)]);
-        let imported = line(&[(EDIT, None), undo(1), (TransactionOrigin::Import, None)]);
+        let imported = line(&[(EDIT, None), undo(1), (SnapshotOrigin::Import, None)]);
 
         assert_eq!(redo_target(&synced), Some(SnapshotId(2)));
         assert_eq!(redo_target(&edited), None);
         assert_eq!(redo_target(&imported), None);
-    }
-
-    /// The Change Journal's undo names no Snapshot it takes back (until
-    /// ticket 182): it takes back nothing, and isn't redone.
-    #[test]
-    fn an_undo_naming_no_snapshot_takes_back_nothing() {
-        let snapshots = line(&[(EDIT, None), (TransactionOrigin::Undo, None)]);
-
-        assert_eq!(ctrl_z_target(&snapshots), Some(SnapshotId(1)));
-        assert_eq!(redo_target(&snapshots), None);
     }
 }

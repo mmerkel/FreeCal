@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::history::SnapshotId;
-use crate::{AccountId, CalendarId, JournalTransactionId, KeyringError};
+use crate::{AccountId, CalendarId, KeyringError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -56,14 +56,6 @@ pub enum CoreError {
     ImportZipWithoutCalendars { file: String },
     #[error("{file:?} is larger than an import may be")]
     ImportTooLarge { file: String },
-    #[error("there is no Journal Transaction {0:?}")]
-    JournalTransactionNotFound(JournalTransactionId),
-    #[error("an Event of Journal Transaction {0:?} changed since")]
-    ChangedSinceJournalTransaction(JournalTransactionId),
-    #[error("Journal Transaction {0:?} is undone already")]
-    AlreadyUndone(JournalTransactionId),
-    #[error("Journal Transaction {0:?} is a user action's, undone only whole")]
-    UndoneOnlyWhole(JournalTransactionId),
     #[error("there is no Snapshot {0:?}")]
     SnapshotNotFound(SnapshotId),
     #[error("Snapshot {0:?} is taken back already")]
@@ -155,12 +147,6 @@ impl CoreError {
                 ErrorCode::ImportZipWithoutCalendars { file: file.clone() }
             }
             CoreError::ImportTooLarge { file } => ErrorCode::ImportTooLarge { file: file.clone() },
-            CoreError::JournalTransactionNotFound(_) => ErrorCode::JournalTransactionNotFound,
-            CoreError::ChangedSinceJournalTransaction(_) => {
-                ErrorCode::ChangedSinceJournalTransaction
-            }
-            CoreError::AlreadyUndone(_) => ErrorCode::AlreadyUndone,
-            CoreError::UndoneOnlyWhole(_) => ErrorCode::UndoneOnlyWhole,
             CoreError::SnapshotNotFound(_) => ErrorCode::SnapshotNotFound,
             CoreError::SnapshotTakenBack(_) => ErrorCode::SnapshotTakenBack,
             CoreError::UndoChangesNothing(_) => ErrorCode::UndoChangesNothing,
@@ -235,17 +221,6 @@ pub enum ErrorCode {
     ImportTooLarge {
         file: String,
     },
-    /// A change to undo is no longer in the Change Journal, as when its
-    /// Calendar was deleted.
-    JournalTransactionNotFound,
-    /// A change to undo can't be: an Event Version it puts back would join
-    /// another Event of its UID in its Calendar that came since.
-    ChangedSinceJournalTransaction,
-    /// A change to undo was undone already.
-    AlreadyUndone,
-    /// One Event of a change was picked for undo, but the change is a user
-    /// action's, whose Events are undone only together.
-    UndoneOnlyWhole,
     /// A change to undo is no longer in the Calendar History, as when its
     /// Calendar was removed.
     SnapshotNotFound,
@@ -362,10 +337,6 @@ impl ErrorCode {
             ErrorCode::ImportNotCalendar { file: file() },
             ErrorCode::ImportZipWithoutCalendars { file: file() },
             ErrorCode::ImportTooLarge { file: file() },
-            ErrorCode::JournalTransactionNotFound,
-            ErrorCode::ChangedSinceJournalTransaction,
-            ErrorCode::AlreadyUndone,
-            ErrorCode::UndoneOnlyWhole,
             ErrorCode::NotLocalAccount,
             ErrorCode::NotLocalCalendar,
             ErrorCode::NotServerCalendar,

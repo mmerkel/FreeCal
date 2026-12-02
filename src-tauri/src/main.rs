@@ -19,12 +19,11 @@ use std::time::Duration;
 
 use chrono::NaiveDate;
 use freecal_core::{
-    Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId,
-    Changed, Colour, CombinedEventKey, Core, DangerousUndo, ErrorCode, Event, EventDraft,
-    ExceptionCounts, ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary,
-    JournalTransactionId, ListedJournalEventModification, ListedJournalTransaction, Occurrence,
-    Scope, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SyncStatuses,
-    SyncTrigger, SystemClock, UndoHistory, UndoOutcome, UndoTarget, View, link_allowed,
+    Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
+    CombinedEventKey, Core, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents,
+    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, Scope, Settings,
+    SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SyncStatuses, SyncTrigger,
+    SystemClock, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -374,7 +373,7 @@ fn event(core: State<Core>, combined_event_key: CombinedEventKey) -> CommandResu
 }
 
 #[tauri::command]
-fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<Changed<Event>> {
+fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<Event> {
     core.create_event(draft).map_err(ErrorCode::from)
 }
 
@@ -383,7 +382,7 @@ fn edit_event(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
     draft: EventDraft,
-) -> CommandResult<Changed<Event>> {
+) -> CommandResult<Event> {
     core.edit_event(&combined_event_key, draft)
         .map_err(ErrorCode::from)
 }
@@ -393,7 +392,7 @@ fn reschedule_event(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
     shown_times: ShownTimes,
-) -> CommandResult<Changed<Event>> {
+) -> CommandResult<Event> {
     core.reschedule_event(&combined_event_key, shown_times)
         .map_err(ErrorCode::from)
 }
@@ -406,7 +405,7 @@ fn edit_occurrence(
     scope: Scope,
     exceptions_too: bool,
     draft: EventDraft,
-) -> CommandResult<Changed<Occurrence>> {
+) -> CommandResult<Occurrence> {
     core.edit_occurrence(
         &combined_event_key,
         &recurrence_id,
@@ -425,7 +424,7 @@ fn reschedule_occurrence(
     scope: Scope,
     exceptions_too: bool,
     shown_times: ShownTimes,
-) -> CommandResult<Changed<Occurrence>> {
+) -> CommandResult<Occurrence> {
     core.reschedule_occurrence(
         &combined_event_key,
         &recurrence_id,
@@ -447,10 +446,7 @@ fn exception_counts(
 }
 
 #[tauri::command]
-fn delete_event(
-    core: State<Core>,
-    combined_event_key: CombinedEventKey,
-) -> CommandResult<Changed<()>> {
+fn delete_event(core: State<Core>, combined_event_key: CombinedEventKey) -> CommandResult<()> {
     core.delete_event(&combined_event_key)
         .map_err(ErrorCode::from)
 }
@@ -460,7 +456,7 @@ fn delete_occurrence(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
     recurrence_id: String,
-) -> CommandResult<Changed<()>> {
+) -> CommandResult<()> {
     core.delete_occurrence(&combined_event_key, &recurrence_id)
         .map_err(ErrorCode::from)
 }
@@ -566,49 +562,6 @@ async fn run_import(
 #[tauri::command]
 fn discard_import(picked: State<PickedImport>) {
     *picked.0.lock().unwrap() = None;
-}
-
-/// Undoes a Journal Transaction or one Event of it; a Dangerous Undo runs
-/// only with the danger the user approved.
-#[tauri::command]
-async fn undo(
-    core: State<'_, Core>,
-    target: UndoTarget,
-    approved: Option<DangerousUndo>,
-) -> CommandResult<Changed<UndoOutcome>> {
-    core.undo(target, approved.as_ref())
-        .map_err(ErrorCode::from)
-}
-
-/// The Change Journal list: every Journal Transaction, newest first.
-#[tauri::command]
-fn change_journal(core: State<Core>) -> CommandResult<Vec<ListedJournalTransaction>> {
-    core.change_journal().map_err(ErrorCode::from)
-}
-
-/// The Events a Journal Transaction changed, each with what its Undo undoes.
-#[tauri::command]
-fn journal_transaction_events(
-    core: State<Core>,
-    id: JournalTransactionId,
-) -> CommandResult<Vec<ListedJournalEventModification>> {
-    core.journal_transaction_events(id).map_err(ErrorCode::from)
-}
-
-/// An Event's History, newest first, each change with what its Undo undoes.
-#[tauri::command]
-fn event_history(
-    core: State<Core>,
-    combined_event_key: CombinedEventKey,
-) -> CommandResult<Vec<ListedJournalEventModification>> {
-    core.event_history(&combined_event_key)
-        .map_err(ErrorCode::from)
-}
-
-/// What Ctrl+Z undoes and Ctrl+Shift+Z redoes next, from the Undo History.
-#[tauri::command]
-fn undo_history(core: State<Core>) -> CommandResult<UndoHistory> {
-    core.undo_history().map_err(ErrorCode::from)
 }
 
 /// Opens a link from a description or location in the system browser. The scheme
@@ -1122,11 +1075,6 @@ fn main() {
             preview_import,
             run_import,
             discard_import,
-            undo,
-            change_journal,
-            journal_transaction_events,
-            event_history,
-            undo_history,
             open_link,
             version,
             show_window,

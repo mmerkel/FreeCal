@@ -4,9 +4,8 @@
 
 use rusqlite::{Transaction, params};
 
-use super::{SnapshotId, TransactionOrigin, UndoOf};
+use super::{SnapshotId, SnapshotOrigin, UndoOf};
 use crate::event::{RecurrenceId, RepeatRule};
-use crate::journal::JournalEventId;
 use crate::store::StoredEvent;
 use crate::{CalendarId, CoreError, EventId, Result};
 
@@ -14,7 +13,7 @@ use crate::{CalendarId, CoreError, EventId, Result};
 /// the Undo `undo` where there is one.
 pub(super) fn insert_snapshot(
     sql: &Transaction,
-    origin: TransactionOrigin,
+    origin: SnapshotOrigin,
     made_at: i64,
     undo: Option<&UndoOf>,
 ) -> Result<SnapshotId> {
@@ -34,12 +33,10 @@ pub(super) fn insert_snapshot(
 }
 
 /// Inserts `event` with the UID `uid` and the derived UTC instants
-/// `(start_utc, end_utc)` as an Event Version beginning in `snapshot`,
-/// carrying the Change Journal's `journal_event_id`, none for a new Event.
+/// `(start_utc, end_utc)` as an Event Version beginning in `snapshot`.
 pub(super) fn insert(
     sql: &Transaction,
     snapshot: SnapshotId,
-    journal_event_id: Option<JournalEventId>,
     uid: &str,
     event: &StoredEvent,
     (start_utc, end_utc): (i64, i64),
@@ -47,13 +44,12 @@ pub(super) fn insert(
     let fields = &event.fields;
     let times_text = fields.times.columns();
     sql.execute(
-        "INSERT INTO event_version (journal_event_id, uid, calendar_id, title, all_day, \
+        "INSERT INTO event_version (uid, calendar_id, title, all_day, \
          start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
          description_html, zone_pinned, rrule, exdates, recurrence_id, \"begin\") \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-           ?18, ?19)",
+           ?18)",
         params![
-            journal_event_id.map(|id| id.0),
             uid,
             event.calendar_id.0,
             fields.title,

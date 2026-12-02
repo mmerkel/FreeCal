@@ -1,7 +1,5 @@
 mod support;
 
-use support::UndoApproved;
-
 use freecal_core::{AccountId, Calendar, Colour, Core, CoreError, ErrorCode, Signal};
 use support::radicale::{NewCalendar, Radicale, User};
 use support::{Harness, add_account, calendar, draft, timed};
@@ -387,23 +385,22 @@ fn removing_an_account_removes_its_calendars_their_events_and_their_history() {
     let harness = Harness::new();
     let core = harness.open();
     let calendars = core.list_calendars().unwrap();
-    let dentist = core
-        .create_event(draft(
-            calendars[0].id,
-            "Dentist",
-            timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
-        ))
-        .unwrap();
+    core.create_event(draft(
+        calendars[0].id,
+        "Dentist",
+        timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
+    ))
+    .unwrap();
+    let dentist_snapshot = support::newest_snapshot(&harness);
     let account = add_account(&core, radicale, &user);
     let added = core.add_calendars(account, &[work]).unwrap()[0].clone();
     core.set_calendar_read_only(added.id, false).unwrap();
-    let created = core
-        .create_event(draft(
-            added.id,
-            "Stand-up",
-            timed("2026-10-05T09:00:00", "2026-10-05T09:15:00"),
-        ))
-        .unwrap();
+    core.create_event(draft(
+        added.id,
+        "Stand-up",
+        timed("2026-10-05T09:00:00", "2026-10-05T09:15:00"),
+    ))
+    .unwrap();
     harness.signals.clear();
 
     core.remove_account(account).unwrap();
@@ -428,14 +425,8 @@ fn removing_an_account_removes_its_calendars_their_events_and_their_history() {
         harness.read_local_store::<i64>("SELECT COUNT(*) FROM snapshot"),
         [1]
     );
-    let journal_transaction = created.journal_transaction.unwrap();
-    let refused = core.undo_approved(journal_transaction);
-    assert!(
-        matches!(refused, Err(CoreError::JournalTransactionNotFound(id)) if id == journal_transaction)
-    );
     // The Local Calendar's history stays.
-    core.undo_approved(dentist.journal_transaction.unwrap())
-        .unwrap();
+    assert_eq!(support::ctrl_z(&core).taken_back, dentist_snapshot);
 }
 
 #[test]
@@ -480,12 +471,9 @@ fn several_accounts_side_by_side_each_keep_their_own_password_and_calendars() {
     assert!(accounts.contains(&bobs) && !accounts.contains(&alices));
     assert_eq!(harness.keyring.secrets(), vec![bob.password.clone()]);
     assert_eq!(core.list_calendars().unwrap(), vec![bobs_calendar]);
-    assert_eq!(
-        core.event(&stand_up.value.combined_event_key).unwrap(),
-        stand_up.value
-    );
-    core.undo_approved(stand_up.journal_transaction.unwrap())
-        .unwrap();
+    assert_eq!(core.event(&stand_up.combined_event_key).unwrap(), stand_up);
+    // Bob's history stays.
+    support::ctrl_z(&core);
     // Bob's password still logs in.
     server_calendar(radicale, &bob, "Home");
     assert_eq!(available_urls(&core, bobs).len(), 1);

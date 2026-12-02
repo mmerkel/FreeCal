@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { samples } from '../core/samples.generated';
 import { tauriCore } from '../core/tauriCore';
-import type { Calendar, Changed, EventDraft, Signal, UndoOutcome } from '../core/types';
-import { accountId, calendarId, combinedEventKey, journalTransactionId } from './ids';
+import type { Calendar, Event, EventDraft, Signal } from '../core/types';
+import { accountId, calendarId, combinedEventKey } from './ids';
 import { failure, FakeCore, first, settled } from './fakeCore';
 
 const draft = first<EventDraft>(samples.EventDraft);
@@ -14,13 +14,10 @@ describe('a call nobody scripted', () => {
     expect(await core.listCalendars()).toEqual(samples.Calendar);
     expect(await core.event(combinedEventKey('event-3'))).toEqual(samples.Event[0]);
     expect(await core.settings()).toEqual(samples.Settings[0]);
-    expect(await core.createEvent(draft)).toEqual(samples.Changed[0]);
+    expect(await core.createEvent(draft)).toEqual(samples.Event[0]);
     expect(
       await core.editOccurrence(combinedEventKey('event-3'), 'r', 'this', false, draft),
-    ).toEqual({
-      journalTransaction: samples.Changed[0].journalTransaction,
-      value: samples.Occurrence[0],
-    });
+    ).toEqual(samples.Occurrence[0]);
   });
 
   test('answers with nothing where the answer can be nothing', async () => {
@@ -97,19 +94,15 @@ describe('a scripted answer', () => {
 
   test('gives way to the next one', async () => {
     const core = new FakeCore();
-    const target = { kind: 'journalTransaction', id: journalTransactionId(1) } as const;
-    core.answer('undo', failure({ code: 'localStoreFailed' }));
-    await expect(core.undo(target, null)).rejects.toEqual({
+    core.answer('createEvent', failure({ code: 'localStoreFailed' }));
+    await expect(core.createEvent(draft)).rejects.toEqual({
       code: 'localStoreFailed',
     });
 
-    const undone: Changed<UndoOutcome> = {
-      journalTransaction: null,
-      value: { kind: 'undone', skipped: [] },
-    };
-    core.answer('undo', undone);
+    const created: Event = { ...first<Event>(samples.Event), title: 'Created' };
+    core.answer('createEvent', created);
 
-    expect(await core.undo(target, null)).toEqual(undone);
+    expect(await core.createEvent(draft)).toEqual(created);
   });
 });
 

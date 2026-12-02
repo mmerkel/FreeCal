@@ -23,9 +23,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
+use crate::history::SnapshotWriter;
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
-use crate::journal::JournalTransaction;
 use crate::store::{
     CombinedEventKey, KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent,
 };
@@ -364,7 +364,7 @@ impl Loaded {
     /// its start (ADR 0012).
     pub fn take(
         &self,
-        journal_transaction: &mut JournalTransaction,
+        snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
     ) -> Result<()> {
         let recurring = incoming.rule.as_ref().map(|_| &incoming.times);
@@ -372,11 +372,11 @@ impl Loaded {
             std::iter::once(incoming).chain(&incoming.exceptions),
             recurring,
         );
-        self.write_paired(journal_transaction, &pairing.paired, Kept::Stored)?;
+        self.write_paired(snapshot_writer, &pairing.paired, Kept::Stored)?;
         let start = Some(incoming.times);
         for stored in pairing.exceptions_left {
             if !self.of_its_own(stored) {
-                journal_transaction.delete(stored.id)?;
+                snapshot_writer.delete(stored.id)?;
                 continue;
             }
             let conforming = stored.obtained.clone().conforming_to(start.as_ref());
@@ -389,7 +389,7 @@ impl Loaded {
                     calendar_id: self.calendar_id,
                     fields,
                 };
-                journal_transaction.replace(stored.id, &event)?;
+                snapshot_writer.replace(stored.id, &event)?;
             }
         }
         Ok(())
@@ -405,11 +405,11 @@ impl Loaded {
     /// stay.
     pub fn take_exception(
         &self,
-        journal_transaction: &mut JournalTransaction,
+        snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
     ) -> Result<()> {
         let pairing = self.pair([incoming], self.recurring_times().as_ref());
-        self.write_paired(journal_transaction, &pairing.paired, Kept::Stored)
+        self.write_paired(snapshot_writer, &pairing.paired, Kept::Stored)
     }
 
     /// Pairs `incoming`, new versions of Events with the UID, with the
@@ -462,7 +462,7 @@ impl Loaded {
     /// gives one beside it.
     fn write_paired(
         &self,
-        journal_transaction: &mut JournalTransaction,
+        snapshot_writer: &mut SnapshotWriter,
         paired: &[Paired<'_, '_>],
         kept: Kept,
     ) -> Result<()> {
@@ -478,8 +478,8 @@ impl Loaded {
             };
             let fields = fields_over(incoming, rid.map(|rid| rid.conforming_to(start.as_ref())));
             match stored {
-                Some((id, _)) => journal_transaction.replace(*id, &event(fields)).map(drop)?,
-                None => _ = journal_transaction.create(&self.uid, &event(fields))?,
+                Some((id, _)) => snapshot_writer.replace(*id, &event(fields)).map(drop)?,
+                None => _ = snapshot_writer.create(&self.uid, &event(fields))?,
             }
         }
         Ok(())
@@ -510,7 +510,7 @@ impl Loaded {
     /// given. Returns its ID.
     fn write_exception(
         &self,
-        journal_transaction: &mut JournalTransaction,
+        snapshot_writer: &mut SnapshotWriter,
         previous: Option<EventId>,
         into: &Loaded,
         fields: EventFields,
@@ -520,12 +520,12 @@ impl Loaded {
             fields,
         };
         match previous {
-            Some(id) if into.uid == self.uid => journal_transaction.replace(id, &event),
+            Some(id) if into.uid == self.uid => snapshot_writer.replace(id, &event),
             Some(id) => {
-                journal_transaction.delete(id)?;
-                journal_transaction.create(&into.uid, &event)
+                snapshot_writer.delete(id)?;
+                snapshot_writer.create(&into.uid, &event)
             }
-            None => journal_transaction.create(&into.uid, &event),
+            None => snapshot_writer.create(&into.uid, &event),
         }
     }
 
@@ -557,14 +557,14 @@ impl Loaded {
     /// Cancels the Occurrence `rid`, in the Normal Form, of the Recurring Event,
     /// which it must have: the Occurrence becomes a cancelled Exception, and
     /// an Exception that changed it is deleted.
-    fn cancel(&self, journal_transaction: &mut JournalTransaction, rid: &NormalForm) -> Result<()> {
+    fn cancel(&self, snapshot_writer: &mut SnapshotWriter, rid: &NormalForm) -> Result<()> {
         let (id, fields) = self.recurring_event();
         for exception in &self.exceptions {
             if exception.rid == *rid {
-                journal_transaction.delete(exception.id)?;
+                snapshot_writer.delete(exception.id)?;
             }
         }
-        journal_transaction
+        snapshot_writer
             .replace(
                 *id,
                 &StoredEvent {
@@ -579,10 +579,10 @@ impl Loaded {
     }
 
     /// Deletes the Events with the UID, the Event and every Exception.
-    pub fn delete_all(&self, journal_transaction: &mut JournalTransaction) -> Result<()> {
+    pub fn delete_all(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
         let exceptions = self.exceptions.iter().map(|exception| exception.id);
         for id in self.event.iter().map(|(id, _)| *id).chain(exceptions) {
-            journal_transaction.delete(id)?;
+            snapshot_writer.delete(id)?;
         }
         Ok(())
     }
@@ -821,10 +821,10 @@ impl Opened {
     /// Deletes the Event, and with a Recurring Event or one of its
     /// Exceptions, the whole Recurring Event with all its Exceptions. An
     /// Exception that is an Event of its own goes alone.
-    pub fn delete(&self, journal_transaction: &mut JournalTransaction) -> Result<()> {
+    pub fn delete(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
         match self.loaded.recurring() {
-            Some(_) if !self.is_of_its_own() => self.loaded.delete_all(journal_transaction),
-            _ => journal_transaction.delete(self.id()),
+            Some(_) if !self.is_of_its_own() => self.loaded.delete_all(snapshot_writer),
+            _ => snapshot_writer.delete(self.id()),
         }
     }
 }
@@ -836,26 +836,26 @@ impl Opened {
 /// Occurrence of a single Event, or of an Exception whose Recurring Event is
 /// gone, is the Event.
 pub(crate) fn cancel_occurrence(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     key: &CombinedEventKey,
     recurrence_id: &str,
 ) -> Result<()> {
-    let opened = Opened::load(journal_transaction, key)?;
+    let opened = Opened::load(snapshot_writer, key)?;
     let id = opened.id();
     let cancelled = opened
         .loaded
         .rid_of(recurrence_id)
         .ok_or(CoreError::OccurrenceNotFound)?;
     match opened.loaded.recurring() {
-        Some(_) => opened.loaded.cancel(journal_transaction, &cancelled),
-        None => journal_transaction.delete(id),
+        Some(_) => opened.loaded.cancel(snapshot_writer, &cancelled),
+        None => snapshot_writer.delete(id),
     }
 }
 
 /// Creates an Event from the editor's `draft`, with times in the Display
 /// Time Zone `zone`: a Recurring Event when the draft repeats.
 pub(crate) fn create_event(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     draft: EventDraft,
 ) -> Result<EventId> {
@@ -880,7 +880,7 @@ pub(crate) fn create_event(
             recurrence_id: None,
         },
     };
-    journal_transaction.create(&new_uid(), &event)
+    snapshot_writer.create(&new_uid(), &event)
 }
 
 /// The Occurrences of shown Calendars on the dates `from` up to `to`
@@ -1004,12 +1004,12 @@ fn with_uid_of<'a>(
 /// Event Rows hold (ADR 0012), taking its recurrence ID as the Server Object
 /// gives it, or is added; the UID's other Event Rows are deleted.
 pub(crate) fn propagate_to_event_rows(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     uid: &str,
     events: &[ImportedEvent],
 ) -> Result<()> {
-    let loaded = Loaded::of_uid(journal_transaction, calendar_id, uid)?;
+    let loaded = Loaded::of_uid(snapshot_writer, calendar_id, uid)?;
     let held = events
         .iter()
         .find(|event| event.recurrence_id.is_none() && event.rule.is_some())
@@ -1019,10 +1019,10 @@ pub(crate) fn propagate_to_event_rows(
         None => loaded.recurring_times(),
     };
     let pairing = loaded.pair(events, recurring.as_ref());
-    loaded.write_paired(journal_transaction, &pairing.paired, Kept::Incoming)?;
+    loaded.write_paired(snapshot_writer, &pairing.paired, Kept::Incoming)?;
     let exceptions_left = pairing.exceptions_left.iter().map(|stored| stored.id);
     for id in pairing.event_left.into_iter().chain(exceptions_left) {
-        journal_transaction.delete(id)?;
+        snapshot_writer.delete(id)?;
     }
     Ok(())
 }

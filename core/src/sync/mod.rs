@@ -5,8 +5,8 @@
 //! make. Each Provider's part lives in a module of its own, CalDAV's in
 //! [`caldav`] (ADR 0015); this module holds what every Provider and both
 //! directions share: the entry that syncs a Calendar both ways and picks the
-//! Provider's Sync Engine ([`sync_calendar`]), the [`Recorder`] it opens
-//! Journal Transactions through, and the Write Permission. A Calendar's
+//! Provider's Sync Engine ([`sync_calendar`]), the [`Recorder`] it makes
+//! Snapshots through, and the Write Permission. A Calendar's
 //! Event Rows with one UID belong to the UID's Corresponding Server Object,
 //! and only that Server Object writes them (ADR 0015).
 
@@ -17,34 +17,28 @@ use std::sync::Mutex;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use crate::history::TransactionOrigin;
-use crate::journal::{JournalTransaction, JournalTransactionId};
+use crate::history::SnapshotOrigin;
+use crate::history::SnapshotWriter;
 use crate::remote::Remote;
 use crate::store::{CalendarToSync, Store};
 use crate::sync_status::{StartedBy, about_account};
 use crate::{Clock, CoreError, ErrorCode, Provider, Result};
 
-/// Runs a change as one Journal Transaction of a Transaction Origin and then
-/// sends its Signals, as `Core::record` does, so that what follows a commit
-/// stays in one place, `Core::signal`. Returns the Journal Transaction, none
-/// when the change changed nothing. The Sync Engine opens every Journal
-/// Transaction through it.
-pub(crate) type Recorder<'a> = &'a dyn Fn(
-    TransactionOrigin,
-    &mut dyn FnMut(&mut JournalTransaction) -> Result<()>,
-) -> Result<Option<JournalTransactionId>>;
+/// Runs a change as one Snapshot of an origin and then sends its Signals,
+/// as `Core::write_snapshot` does, so that what follows a commit stays in
+/// one place, `Core::signal`. The Sync Engine makes every Snapshot through
+/// it.
+pub(crate) type Recorder<'a> =
+    &'a dyn Fn(SnapshotOrigin, &mut dyn FnMut(&mut SnapshotWriter) -> Result<()>) -> Result<()>;
 
 /// What syncing a Calendar both ways ([`sync_calendar`]) came to, from
 /// which the core sends its Signals (new term: Calendar Sync Result).
 /// Server read-only may have changed and the sync still failed, as when the
 /// server refused a write.
 pub(crate) struct CalendarSyncResult {
-    /// How the sync ended: the Journal Transaction of the Calendar's
-    /// Incoming Sync, none for a First Sync, which the Change Journal
-    /// doesn't record (ADR 0009), or for one that changed nothing. When the
-    /// Outgoing Sync failed but the Incoming Sync ran, its Journal
-    /// Transaction is committed but the failure is returned.
-    pub outcome: Result<Option<JournalTransactionId>>,
+    /// How the sync ended. When the Outgoing Sync failed but the Incoming
+    /// Sync ran, its Snapshot is committed but the failure is returned.
+    pub outcome: Result<()>,
     /// Whether the Calendar's Server read-only changed, which "Calendars
     /// changed" tells.
     pub server_read_only_changed: bool,
@@ -52,7 +46,7 @@ pub(crate) struct CalendarSyncResult {
 
 /// Syncs `calendar` both ways through its Account's server `remote`, by the
 /// Sync Engine of the Account's Provider, in a sync started by `started_by`,
-/// the launch sync when `at_launch`. Journal Transactions open through
+/// the launch sync when `at_launch`. Snapshots are made through
 /// `record`; `clock` gives the time of revision of what the Outgoing Sync
 /// writes, and the Display Time Zone, where floating times without a zone
 /// of the Calendar's show.
@@ -70,7 +64,7 @@ pub(crate) struct CalendarSyncResult {
 /// Outgoing Sync about the whole Account (see [`about_account`]) stops the
 /// sync; any other still lets the Incoming Sync run, and is the outcome
 /// once it ran, so that the Calendar shows a Sync Error. The Outgoing Sync
-/// records nothing in the Change Journal.
+/// makes no Snapshot.
 ///
 /// A Server read-only Calendar sends nothing: its Unsent Changes fail with
 /// [`CoreError::WritesRefused`] without a request, the Calendar's Sync
@@ -128,7 +122,7 @@ fn sync_both_ways(
     clock: &dyn Clock,
     record: Recorder,
     server_read_only_changed: &mut bool,
-) -> Result<Option<JournalTransactionId>> {
+) -> Result<()> {
     let (calendar_id, _, ref state) = *calendar;
     let mut server_read_only = store
         .lock()
@@ -180,15 +174,15 @@ fn sync_both_ways(
     if let Err(error) = &sent
         && about_account(error)
     {
-        return sent.map(|()| None);
+        return sent;
     }
-    let journal_transaction = match remote.provider() {
+    match remote.provider() {
         Provider::Local => unreachable!("the Local Provider has no server"),
         Provider::CalDav => {
-            caldav::incoming::sync(remote, store, calendar, clock.time_zone(), record)?
+            caldav::incoming::sync(remote, store, calendar, clock.time_zone(), record)?;
         }
-    };
-    sent.map(|()| journal_transaction)
+    }
+    sent
 }
 
 /// Reads from the server `remote` whether it lets the user change

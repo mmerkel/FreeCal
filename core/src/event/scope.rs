@@ -19,9 +19,9 @@ use super::{
     EventDraft, EventFields, EventTimes, Exception, ExcludedDates, Loaded, NormalForm, Opened,
     Source, Stored, new_uid, rule,
 };
-use crate::history::{TransactionOrigin, UserAction};
+use crate::history::SnapshotWriter;
+use crate::history::{SnapshotOrigin, UserAction};
 use crate::ical::read::looks_like_html;
-use crate::journal::JournalTransaction;
 use crate::store::{CombinedEventKey, StoredEvent};
 use crate::{CalendarId, CoreError, EventId, Repeat, Result, ShownTimes};
 
@@ -98,8 +98,8 @@ pub(crate) enum Edit {
 impl Edit {
     /// The Transaction Origin of the user action that makes it, of an
     /// Event in the Calendar `from`: a move when the draft names another.
-    pub(crate) fn user_action(&self, from: CalendarId) -> TransactionOrigin {
-        TransactionOrigin::UserAction {
+    pub(crate) fn user_action(&self, from: CalendarId) -> SnapshotOrigin {
+        SnapshotOrigin::UserAction {
             action: match self {
                 Edit::Draft(draft) if draft.calendar_id != from => {
                     UserAction::MovedBetweenCalendars
@@ -127,7 +127,7 @@ pub(crate) struct Edited {
 /// (see [`ExceptionCounts`]). Times in `change` are in the Display Time Zone
 /// `zone`.
 pub(crate) fn edit_occurrence(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     key: &CombinedEventKey,
     recurrence_id: &str,
@@ -135,13 +135,13 @@ pub(crate) fn edit_occurrence(
     exceptions_too: bool,
     change: Edit,
 ) -> Result<Edited> {
-    let opened = Opened::load(journal_transaction, key)?;
+    let opened = Opened::load(snapshot_writer, key)?;
     let rid = opened
         .loaded
         .rid_of(recurrence_id)
         .ok_or(CoreError::OccurrenceNotFound)?;
     edit_opened(
-        journal_transaction,
+        snapshot_writer,
         zone,
         &opened,
         rid,
@@ -154,7 +154,7 @@ pub(crate) fn edit_occurrence(
 /// Changes the Occurrence `rid` of the Event `opened` in `scope`, as
 /// [`edit_occurrence`] does.
 fn edit_opened(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     opened: &Opened,
     rid: NormalForm,
@@ -177,7 +177,7 @@ fn edit_opened(
             fields,
             slot: None,
         };
-        return alone(journal_transaction, zone, loaded, &changing, None, change);
+        return alone(snapshot_writer, zone, loaded, &changing, None, change);
     };
     let (_, fields) = recurring;
     let slot = rule::occurrence_at(fields, rid.as_str());
@@ -194,7 +194,7 @@ fn edit_opened(
     };
     match scope {
         Scope::This => alone(
-            journal_transaction,
+            snapshot_writer,
             zone,
             loaded,
             &changing,
@@ -202,7 +202,7 @@ fn edit_opened(
             change,
         ),
         Scope::ThisAndFollowing => following(
-            journal_transaction,
+            snapshot_writer,
             zone,
             loaded,
             &changing,
@@ -211,7 +211,7 @@ fn edit_opened(
             change,
         ),
         Scope::All => all(
-            journal_transaction,
+            snapshot_writer,
             zone,
             loaded,
             &changing,
@@ -225,16 +225,16 @@ fn edit_opened(
 /// Changes an Event as a whole: a single Event or an Exception alone, a
 /// Recurring Event with all its Occurrences, from its first date.
 pub(crate) fn edit_event(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     key: &CombinedEventKey,
     change: Edit,
 ) -> Result<Edited> {
-    let opened = Opened::load(journal_transaction, key)?;
+    let opened = Opened::load(snapshot_writer, key)?;
     let id = opened.id();
     if let Some(own) = opened.exception() {
         return edit_opened(
-            journal_transaction,
+            snapshot_writer,
             zone,
             &opened,
             own.rid.clone(),
@@ -254,7 +254,7 @@ pub(crate) fn edit_event(
                 slot: None,
             };
             return alone(
-                journal_transaction,
+                snapshot_writer,
                 zone,
                 &opened.loaded,
                 &changing,
@@ -271,7 +271,7 @@ pub(crate) fn edit_event(
         }
     };
     all(
-        journal_transaction,
+        snapshot_writer,
         zone,
         &opened.loaded,
         &changing,
@@ -396,19 +396,18 @@ impl Loaded {
     /// Returns its ID and UID.
     fn write_over(
         &self,
-        journal_transaction: &mut JournalTransaction,
+        snapshot_writer: &mut SnapshotWriter,
         id: EventId,
         event: &StoredEvent,
     ) -> Result<(EventId, String)> {
         let arrives = event.calendar_id != self.calendar_id;
-        if !(arrives && Loaded::of_uid(journal_transaction, event.calendar_id, &self.uid)?.exists())
-        {
-            let id = journal_transaction.replace(id, event)?;
+        if !(arrives && Loaded::of_uid(snapshot_writer, event.calendar_id, &self.uid)?.exists()) {
+            let id = snapshot_writer.replace(id, event)?;
             return Ok((id, self.uid.clone()));
         }
         let uid = new_uid();
-        journal_transaction.delete(id)?;
-        Ok((journal_transaction.create(&uid, event)?, uid))
+        snapshot_writer.delete(id)?;
+        Ok((snapshot_writer.create(&uid, event)?, uid))
     }
 
     /// Whether `exception`, one of these Exceptions, is an Occurrence of the
@@ -430,7 +429,7 @@ impl Loaded {
     /// `changing`, if it is kept.
     fn carry_exceptions(
         &self,
-        journal_transaction: &mut JournalTransaction,
+        snapshot_writer: &mut SnapshotWriter,
         carried: impl Fn(&str) -> bool,
         changes: &Changes,
         first: &EventTimes,
@@ -462,7 +461,7 @@ impl Loaded {
                 _ => None,
             };
             let (Some(moved), Some(slot)) = (moved, slot) else {
-                journal_transaction.delete(*id)?;
+                snapshot_writer.delete(*id)?;
                 continue;
             };
             let mut exception = if Some(*id) == changing {
@@ -500,7 +499,7 @@ impl Loaded {
                 Some(as_obtained) => as_obtained.conforming_to(recurring.as_ref()),
                 None => moved.to_recurrence_id(recurring.as_ref()),
             });
-            let written = self.write_exception(journal_transaction, Some(*id), new, exception)?;
+            let written = self.write_exception(snapshot_writer, Some(*id), new, exception)?;
             if Some(*id) == changing {
                 kept = Some(written);
             }
@@ -523,7 +522,7 @@ fn differs(fields: &EventFields, recurring: &EventFields, slot: &EventTimes) -> 
 /// Changes every Occurrence: the whole Recurring Event. Its cancelled
 /// Occurrences and Exceptions move with it.
 fn all(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     loaded: &Loaded,
     changing: &Changing,
@@ -542,7 +541,7 @@ fn all(
     };
     let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
     let (id, uid) = loaded.write_over(
-        journal_transaction,
+        snapshot_writer,
         *id,
         &StoredEvent {
             calendar_id,
@@ -552,14 +551,14 @@ fn all(
     let moved = rule::moved_original(rid.as_str(), was, &fields.times).map(NormalForm::of);
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
-        journal_transaction,
+        snapshot_writer,
         |_| true,
         &changes,
         was,
         &new,
         changing.stored,
     )?;
-    now_at(journal_transaction, &new, kept, moved)
+    now_at(snapshot_writer, &new, kept, moved)
 }
 
 /// Changes the Occurrence `rid` and every later one: the Recurring Event
@@ -567,7 +566,7 @@ fn all(
 /// cancelled Occurrences and Exceptions among them. From the first
 /// Occurrence on, that is all of them.
 fn following(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     loaded: &Loaded,
     changing: &Changing,
@@ -582,7 +581,7 @@ fn following(
         .ok_or(CoreError::OccurrenceNotFound)?;
     let Some(ended) = rule::rule_until(recurring, rid.as_str())? else {
         return all(
-            journal_transaction,
+            snapshot_writer,
             zone,
             loaded,
             changing,
@@ -598,7 +597,7 @@ fn following(
         Some(_) => rule::moved_dates(&recurring.exdates.filter(carried), slot, &fields.times),
         None => ExcludedDates::default(),
     };
-    journal_transaction
+    snapshot_writer
         .replace(
             *id,
             &StoredEvent {
@@ -613,7 +612,7 @@ fn following(
         .map(drop)?;
     let uid = new_uid();
     let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
-    let id = journal_transaction.create(
+    let id = snapshot_writer.create(
         &uid,
         &StoredEvent {
             calendar_id,
@@ -623,29 +622,27 @@ fn following(
     let moved = rule::moved_original(rid.as_str(), slot, &fields.times).map(NormalForm::of);
     let new = became(calendar_id, uid, id, fields);
     let kept = loaded.carry_exceptions(
-        journal_transaction,
+        snapshot_writer,
         carried,
         &changes,
         slot,
         &new,
         changing.stored,
     )?;
-    now_at(journal_transaction, &new, kept, moved)
+    now_at(snapshot_writer, &new, kept, moved)
 }
 
 /// The Occurrence that the changed one is now: the Exception `kept`, or the
 /// Occurrence `rid` of `new`, or its first when it has no such Occurrence
 /// any more.
 fn now_at(
-    journal_transaction: &JournalTransaction,
+    snapshot_writer: &SnapshotWriter,
     new: &Loaded,
     kept: Option<EventId>,
     rid: Option<NormalForm>,
 ) -> Result<Edited> {
     if let Some(kept) = kept {
-        let event = journal_transaction
-            .database_transaction()
-            .find_event(kept)?;
+        let event = snapshot_writer.database_transaction().find_event(kept)?;
         let recurring = new.recurring_times();
         let recurrence_id =
             super::normal_form(&event.fields, recurring.as_ref()).map(NormalForm::into_string);
@@ -792,7 +789,7 @@ impl Changes {
 /// Form, none for an Event that doesn't repeat or an Exception whose
 /// Recurring Event is gone.
 fn alone(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     loaded: &Loaded,
     changing: &Changing,
@@ -813,7 +810,7 @@ fn alone(
     }
     match (recurring, changes.calendar_id) {
         (Some((_, rid)), Some(target)) => {
-            loaded.cancel(journal_transaction, rid)?;
+            loaded.cancel(snapshot_writer, rid)?;
             let event = StoredEvent {
                 calendar_id: target,
                 fields: EventFields {
@@ -821,7 +818,7 @@ fn alone(
                     ..fields
                 },
             };
-            let id = journal_transaction.create(&new_uid(), &event)?;
+            let id = snapshot_writer.create(&new_uid(), &event)?;
             Ok(edited(id, event, None))
         }
         (Some(((id, recurring), rid)), None) if changes.is_empty() && changing.stored.is_none() => {
@@ -840,8 +837,8 @@ fn alone(
             };
             // Only a Recurring Event gives an Occurrence that isn't stored.
             let id = match changing.stored {
-                Some(id) => loaded.write_over(journal_transaction, id, &event)?.0,
-                None => journal_transaction.create(&loaded.uid, &event)?,
+                Some(id) => loaded.write_over(snapshot_writer, id, &event)?.0,
+                None => snapshot_writer.create(&loaded.uid, &event)?,
             };
             // One without its Recurring Event, or changing none of its
             // Occurrences, is an Event of its own.

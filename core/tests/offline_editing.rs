@@ -169,7 +169,7 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
         .unwrap();
 
     let since = Some(at("2026-10-03T10:10:00Z"));
-    assert_eq!(changed.value.unsent_since, since);
+    assert_eq!(changed.unsent_since, since);
     assert_eq!(on(&on_server.core, "2026-10-12").unsent_since, since);
     assert_eq!(on(&on_server.core, "2026-10-05").unsent_since, None);
     assert_eq!(on(&on_server.core, "2026-10-19").unsent_since, None);

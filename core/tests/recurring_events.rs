@@ -37,7 +37,7 @@ fn recurring(
 }
 
 fn create(core: &Core, draft: EventDraft) -> CombinedEventKey {
-    core.create_event(draft).unwrap().value.combined_event_key
+    core.create_event(draft).unwrap().combined_event_key
 }
 
 fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
@@ -304,8 +304,7 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
             timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
             rule,
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     assert_eq!(created.repeat, Some(rule));
     assert!(!created.custom_repeat);
     assert_eq!(created.recurrence_id, None);
@@ -322,7 +321,7 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
         )
         .unwrap();
 
-    assert_eq!(edited.value.repeat, Some(rule));
+    assert_eq!(edited.repeat, Some(rule));
     assert_eq!(starts(&core, "2026-10-01", "2026-10-31").len(), 2);
 }
 
@@ -1156,8 +1155,7 @@ fn an_unreadable_stored_rule_stops_freecal() {
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
             repeat(Frequency::Daily, 1, RepeatEnd::Never),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     harness.break_local_store(
         "event_version_reads",
         &format!(
@@ -1183,7 +1181,7 @@ fn an_unreadable_stored_rule_stops_freecal() {
 
 /// A stored rule goes back into the Local Store as the text stored, not in
 /// FreeCal's own form: an edit that keeps it writes the same text into the
-/// new Event Version and into the Change Journal's copy of the previous one.
+/// new Event Version.
 #[test]
 fn a_stored_rule_is_written_back_as_the_same_text() {
     let harness = Harness::new();
@@ -1224,11 +1222,5 @@ fn a_stored_rule_is_written_back_as_the_same_text() {
     assert_eq!(
         harness.read_local_store::<String>("SELECT rrule FROM event_version ORDER BY id"),
         [RULE, RULE]
-    );
-    assert_eq!(
-        harness.read_local_store::<String>(
-            "SELECT rrule FROM journal_event_modification WHERE rrule IS NOT NULL"
-        ),
-        [RULE]
     );
 }

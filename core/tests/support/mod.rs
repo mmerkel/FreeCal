@@ -19,7 +19,6 @@ use freecal_core::{
     SyncStatus,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
-use freecal_core::{Changed, JournalTransactionId, UndoOutcome, UndoTarget};
 use tempfile::TempDir;
 
 use radicale::{NewCalendar, Radicale, RewritingProxy, User};
@@ -422,7 +421,6 @@ pub fn weekly(end: RepeatEnd) -> Repeat {
 pub fn yoga(core: &Core, calendar_id: CalendarId, end: RepeatEnd) -> CombinedEventKey {
     core.create_event(yoga_draft(calendar_id, end))
         .unwrap()
-        .value
         .combined_event_key
 }
 
@@ -732,24 +730,6 @@ pub fn calendar_sync_status(core: &Core, id: CalendarId) -> CalendarSyncStatus {
         .unwrap()
 }
 
-/// Undo as a user who confirms every Dangerous Undo does it.
-pub trait UndoApproved {
-    /// Undoes the Journal Transaction `id` whole, approving it when it is
-    /// a Dangerous Undo.
-    fn undo_approved(&self, id: JournalTransactionId) -> Result<Changed<UndoOutcome>, CoreError>;
-}
-
-impl UndoApproved for Core {
-    fn undo_approved(&self, id: JournalTransactionId) -> Result<Changed<UndoOutcome>, CoreError> {
-        let target = UndoTarget::JournalTransaction { id };
-        let undone = self.undo(target.clone(), None)?;
-        match &undone.value {
-            UndoOutcome::Dangerous { danger, .. } => self.undo(target, Some(danger)),
-            UndoOutcome::Undone { .. } => Ok(undone),
-        }
-    }
-}
-
 /// The message of the panic `run` ends in, as a Local Store Malfunction
 /// stops FreeCal (ADR 0021, case 1); fails when `run` returns.
 pub fn panic_message<T: std::fmt::Debug>(run: impl FnOnce() -> T) -> String {
@@ -810,20 +790,15 @@ pub fn asks(reply: UndoReply) -> AsksFirst {
 
 /// The Undo Ctrl+Z made at once.
 pub fn ctrl_z(core: &Core) -> Undone {
-    undone(
-        core.ctrl_z()
-            .unwrap()
-            .expect("a Snapshot to take back")
-            .value,
-    )
+    undone(core.ctrl_z().unwrap().expect("a Snapshot to take back"))
 }
 
 /// The Undo redo made at once.
 pub fn redo(core: &Core) -> Undone {
-    undone(core.redo().unwrap().expect("an Undo to take back").value)
+    undone(core.redo().unwrap().expect("an Undo to take back"))
 }
 
 /// Takes back the Snapshot `snapshot`, which it does at once.
 pub fn undo(core: &Core, snapshot: SnapshotId) -> Undone {
-    undone(core.undo_snapshot(snapshot, None, None).unwrap().value)
+    undone(core.undo_snapshot(snapshot, None, None).unwrap())
 }

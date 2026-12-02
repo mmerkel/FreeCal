@@ -1,6 +1,6 @@
 //! The CalDAV Incoming Sync: what changed in a Calendar on its server,
-//! asked for before the Journal Transaction ([`changes`]), then brought
-//! into its local copy in one Journal Transaction, with its Mirror writes
+//! asked for before its Snapshot is begun ([`changes`]), then brought
+//! into its local copy as one Snapshot, with its Mirror writes
 //! in the same Database Transaction. Fetched resources are matched with the
 //! Known Server Resources by address, and a CalDAV Server Object is its
 //! Calendar and UID: an Ambiguous UID is kept by one at a time (ADR 0015).
@@ -15,9 +15,9 @@ use super::{
     ignored_to_fetch, mirror, read_caldav_resource, remove_object, unreadable,
 };
 use crate::event::{self, ServerObject};
-use crate::history::TransactionOrigin;
+use crate::history::SnapshotOrigin;
+use crate::history::SnapshotWriter;
 use crate::ical::read::PinningZones;
-use crate::journal::{JournalTransaction, JournalTransactionId};
 use crate::remote::{Changes, KnownVersions, Remote};
 use crate::store::{CalendarToSync, Store};
 use crate::sync::Recorder;
@@ -28,35 +28,34 @@ use crate::{CalendarId, ImportedEvent, Result};
 /// Resources: a Calendar whose First Sync is unfinished, without a sync
 /// point, gets the rest of it, unrecorded like the rest: page by page
 /// ([`first_sync`]) while it holds nothing from its server yet, otherwise
-/// as one Journal Transaction with the Transaction Origin First Sync. Any other Calendar gets what changed
-/// since its sync point as one Journal Transaction with the Transaction
-/// Origin Incoming Sync.
+/// as one Snapshot of the origin First Sync. Any other Calendar gets what
+/// changed since its sync point as one Snapshot of the origin Incoming
+/// Sync.
 pub(crate) fn sync(
     remote: &dyn Remote,
     store: &Mutex<Store>,
     &(calendar_id, ref url, ref state): &CalendarToSync,
     display: Tz,
     record: Recorder,
-) -> Result<Option<JournalTransactionId>> {
+) -> Result<()> {
     let known = store.lock().unwrap().known_server_resources(calendar_id)?;
     let origin = match state {
         None if known.is_empty() => {
-            first_sync(remote, store, calendar_id, url, display, record)?;
-            return Ok(None);
+            return first_sync(remote, store, calendar_id, url, display, record);
         }
-        None => TransactionOrigin::FirstSync,
-        Some(_) => TransactionOrigin::IncomingSync,
+        None => SnapshotOrigin::FirstSync,
+        Some(_) => SnapshotOrigin::IncomingSync,
     };
     let token = state.as_ref().and_then(|state| state.token.as_deref());
     let changes = changes(remote, &known, url, token, display)?;
-    record(origin, &mut |journal_transaction| {
-        incoming_sync(journal_transaction, calendar_id, &changes)
+    record(origin, &mut |snapshot_writer| {
+        incoming_sync(snapshot_writer, calendar_id, &changes)
     })
 }
 
 /// Pulls every Event of the Calendar `calendar_id` at `url` on the server,
-/// page by page, as a First Sync, each page one Journal Transaction, which
-/// the Change Journal doesn't record (ADR 0009), with "Occurrences changed"
+/// page by page, as a First Sync, each page one Snapshot, with "Occurrences
+/// changed"
 /// for each page. A Calendar removed meanwhile ends it with
 /// [`CoreError::CalendarNotFound`](crate::CoreError::CalendarNotFound).
 fn first_sync(
@@ -68,10 +67,9 @@ fn first_sync(
     record: Recorder,
 ) -> Result<()> {
     let state = remote.all_events(url, display, &mut |fetched, zone| {
-        record(TransactionOrigin::FirstSync, &mut |journal_transaction| {
-            mirror_and_propagate(journal_transaction, calendar_id, &fetched, &[], zone)
+        record(SnapshotOrigin::FirstSync, &mut |snapshot_writer| {
+            mirror_and_propagate(snapshot_writer, calendar_id, &fetched, &[], zone)
         })
-        .map(drop)
     })?;
     store.lock().unwrap().write(|database_transaction| {
         database_transaction.set_synced(calendar_id, state.token.as_deref())
@@ -81,8 +79,8 @@ fn first_sync(
 /// Asks `remote` what changed in the Calendar at `url` since `token`, given
 /// `known`, its Known Server Resources by address. The Ignored Resources
 /// that a takeover may need ([`ignored_to_fetch`](super::ignored_to_fetch))
-/// are fetched in the same request as the rest. Runs before the Journal
-/// Transaction, as no network request runs inside a Database Transaction.
+/// are fetched in the same request as the rest. Runs before the
+/// Snapshot, as no network request runs inside a Database Transaction.
 fn changes(
     remote: &dyn Remote,
     known: &HashMap<String, KnownServerResource>,
@@ -99,22 +97,22 @@ fn changes(
     })
 }
 
-/// Brings `changes` into the Calendar `calendar_id` in `journal_transaction`,
+/// Brings `changes` into the Calendar `calendar_id` in `snapshot_writer`,
 /// as [`mirror_and_propagate`] does it, and records its new sync state with
 /// them.
 fn incoming_sync(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     changes: &Changes,
 ) -> Result<()> {
     mirror_and_propagate(
-        journal_transaction,
+        snapshot_writer,
         calendar_id,
         &changes.changed,
         &changes.removed,
         changes.zone,
     )?;
-    journal_transaction.synced(calendar_id, changes.state.token.as_deref())
+    snapshot_writer.synced(calendar_id, changes.state.token.as_deref())
 }
 
 /// A fetched CalDAV resource holding the Events `events` of one UID: a
@@ -132,7 +130,7 @@ impl Candidate<'_> {
 }
 
 /// Mirrors and propagates the resources `fetched` into the Calendar
-/// `calendar_id` in `journal_transaction`, their floating times pinned to
+/// `calendar_id` in `snapshot_writer`, their floating times pinned to
 /// `zone`, and removes those at the addresses `removed`. A removed Server
 /// Object, or one that no longer holds the UID it kept, goes from the
 /// Mirror first, and the UID's Event Rows with it unless a resource takes
@@ -150,24 +148,24 @@ impl Candidate<'_> {
 /// that arrives joins the Calendar's Exceptions that had none without
 /// writing them, as they keep their recurrence IDs as obtained (ADR 0012).
 fn mirror_and_propagate(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     fetched: &[ServerObject],
     removed: &[String],
     zone: Tz,
 ) -> Result<()> {
-    journal_transaction.writable(calendar_id)?;
+    snapshot_writer.writable(calendar_id)?;
     // First every Server Object that goes or stops keeping its UID goes, so
     // that the UID is free for another before any is mirrored, and its
     // address for another UID.
     let mut lost = Vec::new();
     for href in removed {
-        forget_ignored(journal_transaction, calendar_id, href)?;
-        lost.extend(remove_at(journal_transaction, calendar_id, href, |_| true)?);
+        forget_ignored(snapshot_writer, calendar_id, href)?;
+        lost.extend(remove_at(snapshot_writer, calendar_id, href, |_| true)?);
     }
     // Each UID's floating times are read in its Pinned Zone, any other's in
     // `zone` (ADR 0007).
-    let pinned = journal_transaction
+    let pinned = snapshot_writer
         .database_transaction()
         .pinned_zones(calendar_id)?;
     let pinning = PinningZones::new(pinned, zone);
@@ -178,15 +176,15 @@ fn mirror_and_propagate(
     let mut by_uid: Vec<(&str, Vec<Candidate>)> = Vec::new();
     for (object, holds) in &read {
         let href = &object.href;
-        lost.extend(remove_at(journal_transaction, calendar_id, href, |uid| {
+        lost.extend(remove_at(snapshot_writer, calendar_id, href, |uid| {
             !holds.keeps(uid)
         })?);
         match holds {
-            Holds::Unreadable => unreadable(journal_transaction, calendar_id, href)?,
-            Holds::NoEvents => forget_ignored(journal_transaction, calendar_id, href)?,
+            Holds::Unreadable => unreadable(snapshot_writer, calendar_id, href)?,
+            Holds::NoEvents => forget_ignored(snapshot_writer, calendar_id, href)?,
             Holds::SeveralUids(uids) => {
                 ignore(
-                    journal_transaction,
+                    snapshot_writer,
                     calendar_id,
                     object,
                     Ignored::SeveralUids(uids),
@@ -202,10 +200,10 @@ fn mirror_and_propagate(
         }
     }
     for (uid, candidates) in by_uid {
-        keep(journal_transaction, calendar_id, uid, &candidates, &pinning)?;
+        keep(snapshot_writer, calendar_id, uid, &candidates, &pinning)?;
     }
     for uid in lost {
-        delete_if_unkept(journal_transaction, calendar_id, &uid)?;
+        delete_if_unkept(snapshot_writer, calendar_id, &uid)?;
     }
     Ok(())
 }
@@ -213,17 +211,17 @@ fn mirror_and_propagate(
 /// Removes the Server Object at `href` in the Calendar `calendar_id` from
 /// the Mirror if `goes` says so of the UID it keeps, and returns that UID.
 fn remove_at(
-    journal_transaction: &JournalTransaction,
+    snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,
     href: &str,
     goes: impl Fn(&str) -> bool,
 ) -> Result<Option<String>> {
-    let uid = journal_transaction
+    let uid = snapshot_writer
         .database_transaction()
         .uid_at(calendar_id, href)?
         .filter(|uid| goes(uid));
     if let Some(uid) = &uid {
-        remove_object(journal_transaction.database_transaction(), calendar_id, uid)?;
+        remove_object(snapshot_writer.database_transaction(), calendar_id, uid)?;
     }
     Ok(uid)
 }
@@ -242,7 +240,7 @@ fn remove_at(
 /// with the candidates by the fixed order, and becomes an Ignored Resource
 /// if one comes first.
 fn keep(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     uid: &str,
     candidates: &[Candidate],
@@ -253,7 +251,7 @@ fn keep(
         .enumerate()
         .min_by(|(_, a), (_, b)| a.fixed_order().cmp(&b.fixed_order()))
         .map(|(index, _)| index);
-    let held = journal_transaction
+    let held = snapshot_writer
         .database_transaction()
         .server_object(calendar_id, uid)?;
     let keeper = match held {
@@ -264,16 +262,16 @@ fn keep(
                 .position(|candidate| candidate.object.href == held.href)
             {
                 Some(index)
-            } else if journal_transaction.origin() == TransactionOrigin::FirstSync
+            } else if snapshot_writer.origin() == SnapshotOrigin::FirstSync
                 && let Holds::OneUid { events, .. } = read_caldav_resource(&held, pinning)
                 && let Some(index) = first.filter(|&index| {
                     candidates[index].fixed_order() < fixed_order(&held.href, &events)
                 })
             {
-                remove_object(journal_transaction.database_transaction(), calendar_id, uid)?;
+                remove_object(snapshot_writer.database_transaction(), calendar_id, uid)?;
                 let kept_by = &candidates[index].object.href;
                 ignore(
-                    journal_transaction,
+                    snapshot_writer,
                     calendar_id,
                     &held,
                     Ignored::UidKept { uid, kept_by },
@@ -281,13 +279,7 @@ fn keep(
                 Some(index)
             } else {
                 // It stays and keeps the UID.
-                return ignore_others(
-                    journal_transaction,
-                    calendar_id,
-                    uid,
-                    candidates,
-                    &held.href,
-                );
+                return ignore_others(snapshot_writer, calendar_id, uid, candidates, &held.href);
             }
         }
     };
@@ -296,25 +288,19 @@ fn keep(
     };
     let Candidate { object, events } = candidates[index];
     mirror(
-        journal_transaction.database_transaction(),
+        snapshot_writer.database_transaction(),
         calendar_id,
         object,
         uid,
     )?;
-    event::propagate_to_event_rows(journal_transaction, calendar_id, uid, events)?;
-    ignore_others(
-        journal_transaction,
-        calendar_id,
-        uid,
-        candidates,
-        &object.href,
-    )
+    event::propagate_to_event_rows(snapshot_writer, calendar_id, uid, events)?;
+    ignore_others(snapshot_writer, calendar_id, uid, candidates, &object.href)
 }
 
 /// Makes each of `candidates` but the one at `kept_by`, which keeps `uid`,
 /// an Ignored Resource holding `uid`.
 fn ignore_others(
-    journal_transaction: &JournalTransaction,
+    snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,
     uid: &str,
     candidates: &[Candidate],
@@ -323,7 +309,7 @@ fn ignore_others(
     for candidate in candidates {
         if candidate.object.href != kept_by {
             ignore(
-                journal_transaction,
+                snapshot_writer,
                 calendar_id,
                 candidate.object,
                 Ignored::UidKept { uid, kept_by },

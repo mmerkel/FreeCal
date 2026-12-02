@@ -10,8 +10,8 @@
 //! create on nothing being at its address. A success updates the Mirror and
 //! removes the UID's Unsent Changes; a server change met while sending
 //! leaves them in place, for the Incoming Sync to find (ADR 0014). The
-//! Sender records nothing in the Change Journal, which holds every change
-//! since it was made.
+//! Sender makes no Snapshot: the Calendar History holds every change since
+//! it was made.
 
 use std::sync::Mutex;
 
@@ -21,13 +21,12 @@ use sha2::{Digest, Sha256};
 use super::resource::resource_to_send;
 use super::{deleted_by_sender, mirror};
 use crate::event::{Loaded, ServerObject};
-use crate::journal::{self, SentEventRows};
 use crate::logged::logged;
 use crate::remote::{Precondition, Remote, WriteOutcome};
-use crate::store::{CalendarToSync, Store};
-use crate::sync::SendFailure;
+use crate::store::{CalendarToSync, DatabaseTransaction, Store, Uid};
+use crate::sync::{SendFailure, WRITE_PERMISSION};
 use crate::sync_status::about_account;
-use crate::{CalendarId, CoreError, Result};
+use crate::{CalendarId, CoreError, EventId, Result};
 
 /// Sends the Unsent Changes of the CalDAV Calendar `calendar` through its
 /// Account's server `remote`, UID by UID, in the order they were first
@@ -109,7 +108,7 @@ impl ToSend<'_> {
             ),
         };
         store.lock().unwrap().write(|database_transaction| {
-            journal::not_sent(
+            not_sent(
                 database_transaction,
                 self.calendar_id,
                 self.uid,
@@ -140,7 +139,7 @@ impl ToSend<'_> {
             let store = store.lock().unwrap();
             let loaded = Loaded::of_uid(&*store, self.calendar_id, self.uid)?;
             let held = store.server_object(self.calendar_id, self.uid)?;
-            let sending = journal::sending(&store, self.calendar_id, self.uid)?;
+            let sending = sending(&store, self.calendar_id, self.uid)?;
             (loaded, held, sending)
         };
         let built = resource_to_send(&loaded, held.as_ref().map(|held| held.data.as_str()), now);
@@ -219,7 +218,7 @@ impl ToSend<'_> {
                     deleted_by_sender(database_transaction, self.calendar_id, self.uid)?
                 }
             }
-            journal::sent(database_transaction, sending)
+            sent(database_transaction, sending)
         })
     }
 
@@ -264,6 +263,63 @@ fn new_resource_name(uid: &str) -> String {
     format!("{hash}.ics")
 }
 
+/// The Event Rows of one Calendar and UID as the Sender read them to send
+/// them, the Sent Event Rows, each by its Event Version's row ID, so that
+/// [`sent`] can tell whether they changed while it sent them: an Event
+/// Version never changes, so a change gives a new row. Goes with the Unsent
+/// Changes in ticket 192.
+struct SentEventRows {
+    calendar_id: CalendarId,
+    uid: String,
+    versions: Vec<EventId>,
+}
+
+/// The Event Rows of the UID `uid` in the Calendar `calendar_id` as they
+/// are now, which the Sender is about to send.
+fn sending(store: &Store, calendar_id: CalendarId, uid: &str) -> Result<SentEventRows> {
+    let versions = store
+        .events_with_uid(Uid::In(calendar_id, uid))?
+        .into_iter()
+        .map(|event_row| event_row.id)
+        .collect();
+    Ok(SentEventRows {
+        calendar_id,
+        uid: uid.to_owned(),
+        versions,
+    })
+}
+
+/// Records that the Sender sent `sent`, with the Mirror's writes in the
+/// Database Transaction `database_transaction`: the Unsent Changes of its
+/// Calendar and UID go, whatever their recurrence IDs, unless its Event
+/// Rows changed since they were read, as a change made while they were
+/// sent is sent with the next Outgoing Sync.
+fn sent(database_transaction: &DatabaseTransaction, sent: &SentEventRows) -> Result<()> {
+    let current = sending(database_transaction, sent.calendar_id, &sent.uid)?;
+    if current.versions != sent.versions {
+        return Ok(());
+    }
+    database_transaction.delete_unsent_changes(WRITE_PERMISSION, sent.calendar_id, &sent.uid)
+}
+
+/// Records that the Sender tried to send the Unsent Changes of the UID
+/// `uid` in the Calendar `calendar_id` and didn't, because of
+/// `send_failure`: it is kept with them, in place of the last one, until
+/// a send succeeds and they go.
+fn not_sent(
+    database_transaction: &DatabaseTransaction,
+    calendar_id: CalendarId,
+    uid: &str,
+    send_failure: &SendFailure,
+) -> Result<()> {
+    database_transaction.set_send_failure(
+        WRITE_PERMISSION,
+        calendar_id,
+        uid,
+        &send_failure.stored(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -272,8 +328,7 @@ mod tests {
 
     use super::*;
     use crate::event::{EventFields, EventTimes, ExcludedDates};
-    use crate::history::TransactionOrigin;
-    use crate::journal::record;
+    use crate::history::{SnapshotOrigin, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
     use crate::store::StoredEvent;
@@ -433,15 +488,10 @@ mod tests {
         let directory = tempfile::TempDir::new().unwrap();
         let store = Store::open(&directory.path().join("freecal.sqlite3")).unwrap();
         let calendar_id = store.writable_server_calendar();
-        record(
-            &store,
-            TransactionOrigin::EDITED,
-            0,
-            |journal_transaction| {
-                journal_transaction.create("dentist", &dentist(calendar_id, "Dentist"))?;
-                Ok(())
-            },
-        )
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))?;
+            Ok(())
+        })
         .unwrap();
         if let Some(etag) = held {
             let object = ServerObject {
@@ -625,22 +675,22 @@ mod tests {
         let directory = tempfile::TempDir::new().unwrap();
         let store = Mutex::new(Store::open(&directory.path().join("freecal.sqlite3")).unwrap());
         let calendar_id = store.lock().unwrap().writable_server_calendar();
-        let change = |change: &dyn Fn(&mut journal::JournalTransaction) -> Result<()>| {
-            record(
+        let change = |change: &dyn Fn(&mut SnapshotWriter) -> Result<()>| {
+            write_snapshot(
                 &store.lock().unwrap(),
-                TransactionOrigin::EDITED,
+                SnapshotOrigin::EDITED,
                 0,
-                |journal_transaction| change(journal_transaction),
+                |snapshot_writer| change(snapshot_writer),
             )
             .unwrap();
         };
         let mut id = None;
-        record(
+        write_snapshot(
             &store.lock().unwrap(),
-            TransactionOrigin::EDITED,
+            SnapshotOrigin::EDITED,
             0,
-            |journal_transaction| {
-                id = Some(journal_transaction.create("dentist", &dentist(calendar_id, "Dentist"))?);
+            |snapshot_writer| {
+                id = Some(snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))?);
                 Ok(())
             },
         )
@@ -649,8 +699,8 @@ mod tests {
         let server = Answering {
             answer: done,
             meanwhile: RefCell::new(Some(Box::new(|| {
-                change(&|journal_transaction| {
-                    journal_transaction
+                change(&|snapshot_writer| {
+                    snapshot_writer
                         .replace(id, &dentist(calendar_id, "Dentist, moved"))
                         .map(drop)
                 });

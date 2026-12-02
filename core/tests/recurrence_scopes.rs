@@ -3,7 +3,7 @@
 
 mod support;
 
-use support::{UndoApproved, assert_malfunction, panic_message};
+use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
@@ -65,7 +65,7 @@ fn moving_this_event_changes_only_that_occurrence() {
     );
     let exception = on(&core, "2026-10-13");
     assert_ne!(exception.combined_event_key, id);
-    assert_eq!(moved.value, exception);
+    assert_eq!(moved, exception);
     assert_eq!(
         core.event(&exception.combined_event_key)
             .unwrap()
@@ -116,8 +116,7 @@ fn an_edit_in_a_scope_stores_its_text_without_control_characters() {
                     ..draft_of(&core, &second)
                 },
             )
-            .unwrap()
-            .value;
+            .unwrap();
 
         let event = core.event(&edited.combined_event_key).unwrap();
         assert_eq!(event.title, "Yoga[31m", "{scope:?}");
@@ -145,8 +144,7 @@ fn editing_this_event_again_changes_its_exception_and_keeps_the_rest() {
                 ..draft_of(&core, &second)
             },
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     let moved = core
         .edit_occurrence(
@@ -159,8 +157,7 @@ fn editing_this_event_again_changes_its_exception_and_keeps_the_rest() {
                 ..draft_of(&core, &renamed)
             },
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(moved.combined_event_key, renamed.combined_event_key);
     assert_eq!(
@@ -209,8 +206,7 @@ fn this_event_in_another_calendar_leaves_the_recurring_event() {
                 ..draft_of(&core, &second)
             },
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(
         (moved.calendar_id, moved.recurrence_id.as_deref()),
@@ -338,7 +334,7 @@ fn moving_all_events_moves_every_occurrence_by_as_much_and_keeps_the_exceptions(
             ),
         ]
     );
-    assert_eq!(moved.value, on(&core, "2026-10-06"));
+    assert_eq!(moved, on(&core, "2026-10-06"));
 
     core.ctrl_z().unwrap().unwrap();
     assert_eq!(shown(&core)[0].1, first.shown_times);
@@ -366,8 +362,7 @@ fn editing_all_events_from_an_exception_changes_only_what_was_changed() {
                 ..draft_of(&core, &outside)
             },
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(
         shown(&core),
@@ -493,8 +488,7 @@ fn all_events_without_a_repeat_rule_is_the_first_event_alone() {
                 ..draft_of(&core, &third)
             },
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(
         shown(&core),
@@ -545,7 +539,7 @@ fn moving_this_and_following_events_splits_the_recurring_event() {
             ),
         ]
     );
-    assert_eq!(moved.value, on(&core, "2026-10-13"));
+    assert_eq!(moved, on(&core, "2026-10-13"));
     let first = core.event(&id).unwrap();
     assert_eq!(
         first.repeat.unwrap().end,
@@ -621,8 +615,7 @@ fn this_and_following_from_the_first_occurrence_changes_all_events() {
             false,
             timed("2026-10-05T17:00:00", "2026-10-05T18:00:00"),
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(moved.combined_event_key, id);
     assert_eq!(
@@ -669,8 +662,7 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
                 ..whole.clone()
             },
         )
-        .unwrap()
-        .value;
+        .unwrap();
     assert!(
         occurrences(&core, "2026-10-01", "2026-12-01")
             .iter()
@@ -710,7 +702,6 @@ fn an_all_day_recurring_event_splits_with_its_cancelled_days() {
             ..draft(home.id, "Course", all_day("2026-10-05", "2026-10-06"))
         })
         .unwrap()
-        .value
         .combined_event_key;
     core.delete_occurrence(&id, "2026-10-08").unwrap();
     let third = on(&core, "2026-10-07");
@@ -928,7 +919,6 @@ fn moving_all_day_events_moves_the_end_date_of_their_rule_by_as_many_days() {
             ..draft(home.id, "Course", all_day("2026-10-05", "2026-10-06"))
         })
         .unwrap()
-        .value
         .combined_event_key;
     let first = on(&core, "2026-10-05");
 
@@ -1156,8 +1146,7 @@ fn all_events_at_a_time_set_from_a_moved_exception_are_at_that_time() {
             false,
             timed("2026-10-19T19:00:00", "2026-10-19T20:00:00"),
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(
         shown(&core),
@@ -1421,7 +1410,6 @@ fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days
             ..draft(home.id, "Course", all_day("2026-10-05", "2026-10-06"))
         })
         .unwrap()
-        .value
         .combined_event_key;
     let second = on(&core, "2026-10-06");
     core.edit_occurrence(
@@ -1593,8 +1581,8 @@ fn an_event_moved_into_a_calendar_with_its_uid_gets_a_new_one() {
 
     assert_eq!(titles(core, home), Vec::<String>::new());
     assert_eq!(titles(core, work), ["Dentist at work", "Dentist"]);
-    assert_eq!(moved.value.calendar_id, work);
-    assert_eq!(moved.value.title, "Dentist");
+    assert_eq!(moved.calendar_id, work);
+    assert_eq!(moved.title, "Dentist");
 
     core.ctrl_z().unwrap().unwrap();
     assert_eq!(titles(core, home), ["Dentist"]);
@@ -1676,8 +1664,7 @@ fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
             false,
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         )
-        .unwrap()
-        .value;
+        .unwrap();
     harness.break_local_store(
         "event_version_reads",
         &format!(
@@ -1717,8 +1704,7 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_stops_freecal() {
             false,
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         )
-        .unwrap()
-        .value;
+        .unwrap();
     harness.break_local_store(
         "event_version_reads",
         &format!(
@@ -1751,8 +1737,7 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
             false,
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         )
-        .unwrap()
-        .value;
+        .unwrap();
     harness.break_local_store(
         "event_version_reads",
         &format!(
@@ -1775,46 +1760,4 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
         "rrule",
     );
     assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
-}
-
-/// A recurrence ID that doesn't read in a Journal Event Modification stops
-/// FreeCal on undoing it, as in an Event Row (ticket 215; ADR 0021, case 1).
-#[test]
-fn an_unreadable_recurrence_id_in_the_change_journal_stops_freecal() {
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home");
-    let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
-    let second = on(&core, "2026-10-12");
-    let moved = core
-        .reschedule_occurrence(
-            &id,
-            rid(&second),
-            Scope::This,
-            false,
-            timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
-        )
-        .unwrap()
-        .value;
-    // Moved again, its earlier version, with its recurrence ID, is kept.
-    let moved_again = core
-        .reschedule_occurrence(
-            &moved.combined_event_key,
-            rid(&moved),
-            Scope::This,
-            false,
-            timed("2026-10-14T08:00:00", "2026-10-14T09:00:00"),
-        )
-        .unwrap()
-        .journal_transaction
-        .unwrap();
-    harness.arrange_local_store(
-        "UPDATE journal_event_modification SET recurrence_id = 'not a time' \
-         WHERE recurrence_id IS NOT NULL",
-    );
-
-    assert_malfunction(
-        &panic_message(|| core.undo_approved(moved_again)),
-        "recurrence_id",
-    );
 }

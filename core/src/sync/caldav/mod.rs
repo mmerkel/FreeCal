@@ -18,8 +18,8 @@ use std::collections::{HashMap, HashSet};
 use super::WRITE_PERMISSION;
 
 use crate::event::{Loaded, ServerObject};
+use crate::history::SnapshotWriter;
 use crate::ical::read::{PinningZones, log_violations, read_events};
-use crate::journal::JournalTransaction;
 use crate::logged::logged;
 use crate::store::DatabaseTransaction;
 use crate::{CalendarId, ImportedEvent, Result};
@@ -47,7 +47,7 @@ pub(crate) struct KnownServerResource {
 /// of those an Incoming Sync fetches or finds removed, for a takeover (ADR
 /// 0015): those holding a UID that a Server Object among `asked` keeps,
 /// whether or not it still keeps it once fetched. Which resource keeps the
-/// UID is decided inside the Journal Transaction; fetching them in the same
+/// UID is decided inside the Snapshot Writer; fetching them in the same
 /// request needs no second one, at the price of fetching them when the
 /// Server Object still keeps its UID.
 fn ignored_to_fetch(known: &HashMap<String, KnownServerResource>, asked: &[String]) -> Vec<String> {
@@ -144,18 +144,18 @@ fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds 
 /// CalDAV Server Object holds it any more, as an Incoming Sync found the
 /// one keeping it gone and none taking over.
 fn delete_if_unkept(
-    journal_transaction: &mut JournalTransaction,
+    snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     uid: &str,
 ) -> Result<()> {
-    if journal_transaction
+    if snapshot_writer
         .database_transaction()
         .server_object(calendar_id, uid)?
         .is_some()
     {
         return Ok(());
     }
-    Loaded::of_uid(journal_transaction, calendar_id, uid)?.delete_all(journal_transaction)
+    Loaded::of_uid(snapshot_writer, calendar_id, uid)?.delete_all(snapshot_writer)
 }
 
 /// The most UIDs a Log line of [`ignore`] lists.
@@ -226,16 +226,11 @@ fn mirror(
 /// Resource keeps its UID; a new resource becomes an Ignored Resource
 /// holding no UID. Writes to the Log when it becomes unreadable, not on
 /// each fetch while it stays so.
-fn unreadable(
-    journal_transaction: &JournalTransaction,
-    calendar_id: CalendarId,
-    href: &str,
-) -> Result<()> {
-    if journal_transaction.database_transaction().forget_etag(
-        WRITE_PERMISSION,
-        calendar_id,
-        href,
-    )? {
+fn unreadable(snapshot_writer: &SnapshotWriter, calendar_id: CalendarId, href: &str) -> Result<()> {
+    if snapshot_writer
+        .database_transaction()
+        .forget_etag(WRITE_PERMISSION, calendar_id, href)?
+    {
         log::warn!("{}", unreadable_line(calendar_id, href));
     }
     Ok(())
@@ -293,7 +288,7 @@ fn deleted_by_sender(
 /// unchanged ETag, as for a takeover that didn't happen, writes no Log
 /// line. The Mirror holds nothing at its address any more.
 fn ignore(
-    journal_transaction: &JournalTransaction,
+    snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,
     object: &ServerObject,
     why: Ignored,
@@ -302,7 +297,7 @@ fn ignore(
         Ignored::SeveralUids(_) => None,
         Ignored::UidKept { uid, .. } => Some(uid),
     };
-    if journal_transaction.database_transaction().ignore_resource(
+    if snapshot_writer.database_transaction().ignore_resource(
         WRITE_PERMISSION,
         calendar_id,
         object,
@@ -317,44 +312,13 @@ fn ignore(
 /// as an Incoming Sync finds it gone from the server or no longer breaking
 /// a rule. Mirroring a resource forgets it too ([`mirror`]).
 fn forget_ignored(
-    journal_transaction: &JournalTransaction,
+    snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,
     href: &str,
 ) -> Result<()> {
-    journal_transaction
+    snapshot_writer
         .database_transaction()
         .forget_ignored_resource(WRITE_PERMISSION, calendar_id, href)
-}
-
-/// The Sync Engine's Mirror writes, for other modules' tests to set the
-/// Mirror up with.
-#[cfg(test)]
-pub(crate) mod testing {
-    use super::*;
-
-    /// [`mirror`](super::mirror).
-    pub(crate) fn mirror(
-        journal_transaction: &JournalTransaction,
-        calendar_id: CalendarId,
-        object: &ServerObject,
-        uid: &str,
-    ) -> Result<()> {
-        super::mirror(
-            journal_transaction.database_transaction(),
-            calendar_id,
-            object,
-            uid,
-        )
-    }
-
-    /// [`remove_object`](super::remove_object).
-    pub(crate) fn remove_object(
-        journal_transaction: &JournalTransaction,
-        calendar_id: CalendarId,
-        uid: &str,
-    ) -> Result<()> {
-        super::remove_object(journal_transaction.database_transaction(), calendar_id, uid)
-    }
 }
 
 #[cfg(test)]
@@ -362,8 +326,8 @@ mod tests {
     use chrono_tz::Tz;
 
     use super::*;
-    use crate::history::TransactionOrigin;
-    use crate::journal::{self, record};
+    use crate::history::SnapshotOrigin;
+    use crate::history::{self, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::store::Store;
 
@@ -423,23 +387,18 @@ mod tests {
             data: String::new(),
         };
         let uids = ["a".to_owned(), "b".to_owned()];
-        record(
-            &store,
-            TransactionOrigin::IncomingSync,
-            0,
-            |journal_transaction| {
-                ignore(
-                    journal_transaction,
-                    calendar_id,
-                    &object,
-                    Ignored::SeveralUids(&uids),
-                )
-            },
-        )
+        write_snapshot(&store, SnapshotOrigin::IncomingSync, 0, |snapshot_writer| {
+            ignore(
+                snapshot_writer,
+                calendar_id,
+                &object,
+                Ignored::SeveralUids(&uids),
+            )
+        })
         .unwrap();
         assert_eq!(store.known_server_resources(calendar_id).unwrap().len(), 1);
 
-        journal::delete_calendar(&store, calendar_id).unwrap();
+        history::delete_calendar(&store, calendar_id).unwrap();
 
         assert!(
             store

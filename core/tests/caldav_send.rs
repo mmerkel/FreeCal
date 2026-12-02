@@ -6,11 +6,9 @@
 
 mod support;
 
-use support::UndoApproved;
-
 use freecal_core::{
-    CalendarId, Changed, CombinedEventKey, Core, ErrorCode, EventDraft, JournalTransactionId,
-    Occurrence, RepeatEnd, Scope, ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
+    CalendarId, CombinedEventKey, Core, ErrorCode, EventDraft, Occurrence, RepeatEnd, Scope,
+    ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
@@ -62,14 +60,21 @@ impl OnServer {
         (home, url)
     }
 
-    /// Syncs the Account, and returns the Journal Transactions its
-    /// Calendars' syncs recorded.
-    fn sync(&self) -> Vec<JournalTransactionId> {
+    /// Syncs the Account, and returns the Snapshots its Calendars' syncs
+    /// made.
+    fn sync(&self) -> Vec<SnapshotId> {
+        let before = self
+            .harness
+            .read_local_store::<i64>("SELECT coalesce(max(id), 0) FROM snapshot")[0];
         self.core
             .sync_account(self.account, StartedBy::FreeCal)
-            .unwrap()
+            .unwrap();
+        self.harness
+            .read_local_store::<i64>(&format!(
+                "SELECT id FROM snapshot WHERE id > {before} ORDER BY id"
+            ))
             .into_iter()
-            .filter_map(|changed| changed.journal_transaction)
+            .map(SnapshotId)
             .collect()
     }
 
@@ -172,7 +177,7 @@ impl OnServer {
     }
 
     /// Renames the Occurrence on `date` to `title`, in `scope`.
-    fn rename(&self, date: &str, scope: Scope, title: &str) -> Changed<Occurrence> {
+    fn rename(&self, date: &str, scope: Scope, title: &str) -> Occurrence {
         let occurrence = self.on(date);
         let event = self.core.event(&occurrence.combined_event_key).unwrap();
         self.core
@@ -191,7 +196,7 @@ impl OnServer {
     }
 
     /// Moves the Occurrence on `date` to `shown_times`, in `scope`.
-    fn reschedule(&self, date: &str, scope: Scope, shown_times: ShownTimes) -> Changed<Occurrence> {
+    fn reschedule(&self, date: &str, scope: Scope, shown_times: ShownTimes) -> Occurrence {
         let occurrence = self.on(date);
         self.core
             .reschedule_occurrence(
@@ -390,7 +395,7 @@ fn an_unsent_change_matching_nothing_is_dropped() {
         .unwrap();
     on_server
         .core
-        .delete_event(&created.value.combined_event_key)
+        .delete_event(&created.combined_event_key)
         .unwrap();
     assert_eq!(on_server.unsent(on_server.work), 1);
 
@@ -423,25 +428,23 @@ fn unsent_changes_made_before_the_user_marked_the_calendar_read_only_are_sent() 
     );
 }
 
-/// Ticket 69: every change is in the Change Journal as it is made, before
-/// it is sent; sending it records nothing more.
+/// Ticket 69: every change is in the Calendar History as it is made,
+/// before it is sent; sending it makes no Snapshot.
 #[test]
-fn a_sent_change_is_in_the_change_journal_and_sending_records_nothing() {
+fn a_sent_change_is_in_the_calendar_history_and_sending_makes_no_snapshot() {
     let on_server = OnServer::writable_with(&[]);
-    let created = on_server
+    on_server
         .core
         .create_event(dentist(on_server.work))
         .unwrap();
-    let creation = created
-        .journal_transaction
-        .expect("recorded as it was made");
+    let creation = on_server.newest();
 
     assert_eq!(on_server.sync(), []);
 
     let href = on_server.held("Dentist").expect("sent").href;
-    // The Change Journal holds the Event's previous Event Version, none,
-    // so undoing the creation deletes it, and that is sent too.
-    on_server.core.undo_approved(creation).unwrap();
+    // The creation's Snapshot holds no earlier Event Version, so its Undo
+    // deletes the Event, and that is sent too.
+    on_server.undo(creation);
     assert_eq!(on_server.sync(), []);
     let status = on_server.radicale.status_of(
         &on_server.user,
@@ -455,13 +458,13 @@ fn a_sent_change_is_in_the_change_journal_and_sending_records_nothing() {
     assert_eq!(on_server.unsent(on_server.work), 0);
 }
 
-/// Ticket 69, for an edit and a delete: the Change Journal holds each
-/// Event's previous Event Version, so undoing a sent change gives it back,
-/// and the undo is sent like any change.
+/// Ticket 69, for an edit and a delete: the Calendar History holds each
+/// Event's earlier Event Version, so undoing a sent change gives it back,
+/// and the Undo is sent like any change.
 #[test]
-fn a_sent_edit_and_delete_are_in_the_change_journal() {
+fn a_sent_edit_and_delete_are_in_the_calendar_history() {
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
-    let edited = on_server
+    on_server
         .core
         .edit_event(
             &on_server.event("Standup").combined_event_key,
@@ -470,9 +473,8 @@ fn a_sent_edit_and_delete_are_in_the_change_journal() {
                 ..draft(on_server.work, "", on_server.event("Standup").shown_times)
             },
         )
-        .unwrap()
-        .journal_transaction
         .unwrap();
+    let edited = on_server.newest();
     assert_eq!(on_server.sync(), []);
     assert!(
         on_server
@@ -480,7 +482,7 @@ fn a_sent_edit_and_delete_are_in_the_change_journal() {
             .contains("SUMMARY:Standup moved")
     );
 
-    on_server.core.undo_approved(edited).unwrap();
+    on_server.undo(edited);
     assert_eq!(on_server.sync(), []);
     assert!(
         on_server
@@ -488,14 +490,13 @@ fn a_sent_edit_and_delete_are_in_the_change_journal() {
             .contains("SUMMARY:Standup\r\n")
     );
 
-    let deleted = on_server
+    on_server
         .core
         .delete_event(&on_server.event("Standup").combined_event_key)
-        .unwrap()
-        .journal_transaction
         .unwrap();
+    let deleted = on_server.newest();
     assert_eq!(on_server.sync(), []);
-    on_server.core.undo_approved(deleted).unwrap();
+    on_server.undo(deleted);
     assert_eq!(on_server.sync(), []);
 
     let held = on_server.held("Standup").expect("created again");
@@ -978,9 +979,7 @@ mod recurrence {
     fn an_unsent_change_with_an_unreadable_recurrence_id_stops_freecal_but_sends() {
         let unreadable = "UPDATE unsent_change SET recurrence_id = 'not a time'";
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
-        let late = on_server
-            .rename("2026-10-19", Scope::This, "Yoga late")
-            .value;
+        let late = on_server.rename("2026-10-19", Scope::This, "Yoga late");
         on_server.harness.arrange_local_store(unreadable);
 
         assert_malfunction(

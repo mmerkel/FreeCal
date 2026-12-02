@@ -22,7 +22,7 @@ fn an_edit_ends_the_event_version_and_adds_one_behind_the_same_key() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let created = core.create_event(dentist(home.id)).unwrap();
     let before = current_row(&harness, &created.combined_event_key);
 
     let edited = core
@@ -33,8 +33,7 @@ fn an_edit_ends_the_event_version_and_adds_one_behind_the_same_key() {
                 ..dentist(home.id)
             },
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(edited.combined_event_key, created.combined_event_key);
     let after = current_row(&harness, &created.combined_event_key);
@@ -61,7 +60,7 @@ fn an_edit_that_changes_nothing_makes_no_snapshot_and_no_row() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let created = core.create_event(dentist(home.id)).unwrap();
     let before = current_row(&harness, &created.combined_event_key);
 
     core.edit_event(&created.combined_event_key, dentist(home.id))
@@ -140,7 +139,6 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
     let dentist_key = core
         .create_event(dentist(home.id))
         .unwrap()
-        .value
         .combined_event_key;
     let lunch = core
         .create_event(EventDraft {
@@ -148,7 +146,6 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
             ..dentist(home.id)
         })
         .unwrap()
-        .value
         .combined_event_key;
     core.edit_event(
         &dentist_key,
@@ -193,7 +190,7 @@ fn a_reschedule_makes_one_snapshot_that_replaces_the_event_version() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let created = core.create_event(dentist(home.id)).unwrap();
     let before = current_row(&harness, &created.combined_event_key);
 
     core.reschedule_event(
@@ -234,25 +231,18 @@ fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() 
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let created = core.create_event(dentist(home.id)).unwrap();
     let first = current_row(&harness, &created.combined_event_key);
-    let edit = core
-        .edit_event(
-            &created.combined_event_key,
-            EventDraft {
-                title: "Dentist, again".into(),
-                ..dentist(home.id)
-            },
-        )
-        .unwrap()
-        .journal_transaction
-        .unwrap();
-
-    core.undo(
-        freecal_core::UndoTarget::JournalTransaction { id: edit },
-        None,
+    core.edit_event(
+        &created.combined_event_key,
+        EventDraft {
+            title: "Dentist, again".into(),
+            ..dentist(home.id)
+        },
     )
     .unwrap();
+
+    support::ctrl_z(&core);
 
     assert_eq!(snapshots(&harness).len(), 3);
     assert_eq!(newest_snapshot_wrote(&harness), (1, 1));

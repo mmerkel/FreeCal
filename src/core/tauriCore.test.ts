@@ -1,7 +1,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, test } from 'vitest';
-import { accountId, calendarId, combinedEventKey, journalTransactionId } from '../test/ids';
+import { accountId, calendarId, combinedEventKey } from '../test/ids';
 import { tauriCore } from './tauriCore';
 
 afterEach(() => clearMocks());
@@ -191,22 +191,12 @@ test('the import commands pass their arguments under the names the shell expects
   await tauriCore.previewImport(calendarId(2));
   await tauriCore.runImport(calendarId(2), 'skip');
   await tauriCore.discardImport();
-  await tauriCore.undo({ kind: 'journalTransaction', id: journalTransactionId(4) }, null);
-  await tauriCore.changeJournal();
-  await tauriCore.journalTransactionEvents(journalTransactionId(4));
-  await tauriCore.eventHistory(combinedEventKey('event-3'));
-  await tauriCore.undoHistory();
 
   expect(invoked).toEqual([
     ['pick_import_file', { title: 'Import', filter: 'Calendar files' }],
     ['preview_import', { calendarId: 2 }],
     ['run_import', { calendarId: 2, existing: 'skip' }],
     ['discard_import', {}],
-    ['undo', { target: { kind: 'journalTransaction', id: 4 }, approved: null }],
-    ['change_journal', {}],
-    ['journal_transaction_events', { id: 4 }],
-    ['event_history', { combinedEventKey: combinedEventKey('event-3') }],
-    ['undo_history', {}],
   ]);
 });
 

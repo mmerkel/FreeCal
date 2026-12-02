@@ -184,11 +184,11 @@ Spans count tickets from off to on; all are within 3. Tests not listed are eithe
 | `core/tests/caldav_send.rs`, `undoing_*` and `an_undone_sync_*` | 180 | 181 | same |
 | `core/tests/caldav_first_sync.rs`, the two `comes_back_with_the_undo…` tests | 180 | 181 | same |
 | `core/tests/guests.rs`, `undoing_a_sync_skips_an_event_with_guests` | 180 | 181 | same |
-| `src/lib/UndoDialog.test.ts`, the non-dangerous tests | 182 | 183 | the interface's undo types change; 183 rewrites the toasts and dialog |
-| `src/lib/windowDialogs.test.ts`, the Undo flow outside the describe "the Undo History" (the Change Journal's dialog) | 182 | 183 | same |
-| `src/App.events.test.ts`, the undo toast and Ctrl+Z tests | 182 | 183 | same |
-| `src/App.import.test.ts`, "Undo undoes its Journal Transaction", "offers no Undo" | 182 | 183 | same |
-| the core's tests of `event_history` and `App.events.test.ts`'s "has its History" | 182 | 184 | An Event's History is read from the Calendar History |
+| `src/lib/UndoDialog.test.ts`, the non-dangerous tests (deleted in 182 with the dialog: they pass a Dangerous Undo, a removed type) | 182 | 183 | the interface's undo types change; 183 rewrites the toasts and dialog |
+| `src/lib/windowDialogs.test.ts`, the Undo flow outside the describe "the Undo History" (the Change Journal's dialog; in 182 those calling the removed `undo` were deleted, "offers no Undo" switched off) | 182 | 183 | same |
+| `src/App.events.test.ts`, the undo toast and Ctrl+Z tests (deleted in 182, as they call the removed `undo`/`undoHistory`; the delete test keeps its toast without Undo) | 182 | 183 | same |
+| `src/App.import.test.ts`, "Undo undoes its Journal Transaction" (in 182 cut to the import's toast, as its Undo called the removed `undo`), "offers no Undo" | 182 | 183 | same |
+| the core's tests of `event_history` (deleted in 182 with `change_journal_list.rs`, as they call the removed `Core::event_history`; 184 writes them anew) and `App.events.test.ts`'s "has its History" tests | 182 | 184 | An Event's History is read from the Calendar History |
 | `core/tests/caldav_send.rs`, the ETag and Conflict group (`an_edit_is_not_written_over_a_newer_*`, `an_update…`/`a_delete_without_a_stored_etag_waits`, `a_write_answered_without_an_etag_*`) | 189 | 192 (the last one 193) | the old Conflict detection goes; 192 sends from the marks, 193 reads back |
 
 Deleted, not switched off, though their feature comes back: the Change Journal's listing (`core/tests/change_journal_list.rs`, `src/App.journal.test.ts`, `windowDialogs.test.ts` "the Undo History") goes in 182, and the Calendar History window (207) is 25 tickets later; 207 writes its tests anew from US-83 and US-155, using those files' scenarios (git keeps them).

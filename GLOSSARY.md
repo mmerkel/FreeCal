@@ -59,11 +59,11 @@ _Avoid_: Original time zone, floating time (FreeCal has none)
 ## Storage
 
 **Local Store**:
-The one place on this computer where FreeCal keeps everything it knows: the local copy of every Calendar, the changes not yet sent, the Change Journal and the settings.
+The one place on this computer where FreeCal keeps everything it knows: the local copy of every Calendar, the changes not yet sent, the Calendar History and the settings.
 _Avoid_: Database, cache, local copy
 
 **Log**:
-A text file in which FreeCal notes, for troubleshooting, what it skipped or couldn't do, such as a server resource it ignored, where nothing else reports it (ADR 0021). Nothing in FreeCal reads it back, and it is not the Change Journal.
+A text file in which FreeCal notes, for troubleshooting, what it skipped or couldn't do, such as a server resource it ignored, where nothing else reports it (ADR 0021). Nothing in FreeCal reads it back, and it is not the Calendar History.
 _Avoid_: Diagnostic log, debug log
 
 ## Sync
@@ -101,18 +101,6 @@ The current sync state of one server Account or one of its Calendars (the Local 
 _Avoid_: Connection state, health
 
 ## Safety
-
-**Change Journal**:
-The local record of every change to an Event, whether made in FreeCal or pulled from a server. Each change is a Journal Event Modification holding the Event's previous Event Version, so that the change can be reversed exactly. Changes made together, such as an import or one sync of a Calendar, form one Journal Transaction, which records its Transaction Origin. Goes when the code follows ADR 0018.
-_Avoid_: History, audit trail, undo stack
-
-**Journal Transaction**:
-Changes recorded together in the Change Journal, such as one user action, an import or one sync of a Calendar, with their Transaction Origin. It runs as one database transaction, and all writes to Event Rows go through one. Goes when the code follows ADR 0018.
-_Avoid_: Unit, transaction (on its own: a plain database transaction), batch, change set
-
-**Journal Event Modification**:
-One change to one Event inside a Journal Transaction, holding the Event's previous Event Version and the hash of its new one. Creating and deleting an Event are Journal Event Modifications too. Goes when the code follows ADR 0018.
-_Avoid_: Modification (on its own), entry, journal entry, change (on its own: Unsent Change and Change Journal use it)
 
 **Event Version**:
 One Event at one moment: the fields FreeCal manages and its Unimplemented Fields, for a single Event, a Recurring Event or one Exception. Once stored it never changes; a change to the Event makes a new one. Until the code follows ADR 0017, an Event Version holds the managed fields only.
@@ -302,31 +290,27 @@ Bring what a Server Object holds into the Event Rows of its UID, as part of its 
 _Avoid_: Take, apply, reconcile, rewrite Combined Event Keys
 
 **Database Transaction**:
-One SQLite transaction on the Local Store, committed all or nothing. Every write takes one; a Journal Transaction runs inside one, and so do the Mirror's writes of an Incoming Sync.
+One SQLite transaction on the Local Store, committed all or nothing. Every write takes one; a Snapshot is made inside one, and so are the Mirror's writes of an Incoming Sync.
 _Avoid_: Transaction (on its own), db transaction
 
 **Write Permission**:
-A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Change Journal's covers Event Rows, the Change Journal, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0018.
+A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Event Rows, Event Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0018.
 _Avoid_: Token, Journaled, owner
 
 **Guard**:
-The module that alone writes a set of tables, by holding their Write Permission: the Change Journal or the Sync Engine. Not the Mass-Change Guard, which is user-facing. Goes when the code follows ADR 0018.
+The module that alone writes a set of tables, by holding their Write Permission: the Calendar History or the Sync Engine. Not the Mass-Change Guard, which is user-facing. Goes when the code follows ADR 0018.
 _Avoid_: Owner, gatekeeper
 
 **Unguarded Write**:
 A write to the Local Store that no Guard's Write Permission covers, such as to accounts, Calendars, settings, the sidebar, the view or the time zone rules. It still runs in a Database Transaction. Goes when the code follows ADR 0018.
 _Avoid_: Free write, open write
 
-**Record a Journal Event Modification**:
-Store one Journal Event Modification in the Change Journal, starting the Journal Transaction with its first one. Goes when the code follows ADR 0018.
-_Avoid_: Entry, add entry
-
 **Sync Engine**:
 The code that exchanges a Calendar's changes with its server, by Incoming Syncs and Outgoing Syncs. It is the only code that writes the Mirror.
 _Avoid_: Syncer, sync module, server code
 
 **Incoming Sync**:
-The Sync Engine bringing in what the server changed in one Calendar, as one Journal Transaction. A First Sync is a Calendar's first Incoming Sync. "Sync" on its own means both directions, as the user sees it.
+The Sync Engine bringing in what the server changed in one Calendar. A First Sync is a Calendar's first Incoming Sync. "Sync" on its own means both directions, as the user sees it.
 _Avoid_: Sync (on its own, for this direction), pull, fetch
 
 **Outgoing Sync**:
@@ -353,17 +337,9 @@ _Avoid_: Refresh, periodic sync, tick
 One sync of a server Account or Calendar while it runs, from its start, which shows Syncing, to its end, which gives its Sync Status how it ended. Ending it is the only way a sync changes a Sync Status; one dropped without an end leaves the Sync Status as before the sync.
 _Avoid_: Sync job, sync handle, active sync
 
-**Transaction Origin**:
-Where a Journal Transaction's changes came from: a user action, an import, an undo, a First Sync or an Incoming Sync. Goes when the code follows ADR 0018.
-_Avoid_: Origin (on its own), source, cause
-
 **First Sync**:
-A Calendar's first Incoming Sync, a Full Fetch with no server's marks yet, after the Calendar was stored empty when the user added it. Until the Calendar History is built, the Change Journal doesn't record it.
+A Calendar's first Incoming Sync, a Full Fetch with no server's marks yet, after the Calendar was stored empty when the user added it.
 _Avoid_: Baseline (that word is the squashed schema migration, ADR 0008), initial import
-
-**Dangerous Undo**:
-An undo that also undoes later changes, reverts a change from a server, or exceeds the Mass-Change Guard's thresholds, and so asks first. Every other undo is benign and runs at once. Goes when the code follows ADR 0020.
-_Avoid_: Risky undo, unsafe undo
 
 **Pinned Zone**:
 The Event Time Zone FreeCal gave an Event that arrived with floating times (ADR 0007). It stays until the user changes the Event's time.

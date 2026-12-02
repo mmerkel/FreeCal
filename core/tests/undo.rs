@@ -8,7 +8,7 @@ mod support;
 use freecal_core::{
     AsksFirst, CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents,
     ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, RepeatEnd, Scope, Signal,
-    SnapshotId, StartedBy, TransactionOrigin, UndoAnswer, Unwritable, UserAction,
+    SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, Unwritable, UserAction,
 };
 use support::{
     Harness, OnServer, asks, assert_malfunction, calendar, ctrl_z, date, dentist, draft, event,
@@ -30,7 +30,7 @@ mod each_kind_of_change {
         let undone = ctrl_z(&core);
         assert_eq!(
             undone.origin,
-            TransactionOrigin::UserAction {
+            SnapshotOrigin::UserAction {
                 action: UserAction::Created
             }
         );
@@ -45,7 +45,7 @@ mod each_kind_of_change {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         core.edit_event(
             &created.combined_event_key,
             draft(home.id, "Doctor", created.shown_times),
@@ -54,7 +54,7 @@ mod each_kind_of_change {
 
         assert_eq!(
             ctrl_z(&core).origin,
-            TransactionOrigin::UserAction {
+            SnapshotOrigin::UserAction {
                 action: UserAction::Edited
             }
         );
@@ -69,7 +69,7 @@ mod each_kind_of_change {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         core.reschedule_event(
             &created.combined_event_key,
             timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
@@ -78,7 +78,7 @@ mod each_kind_of_change {
 
         assert_eq!(
             ctrl_z(&core).origin,
-            TransactionOrigin::UserAction {
+            SnapshotOrigin::UserAction {
                 action: UserAction::Rescheduled
             }
         );
@@ -99,7 +99,7 @@ mod each_kind_of_change {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         core.delete_event(&created.combined_event_key).unwrap();
 
         ctrl_z(&core);
@@ -116,7 +116,7 @@ mod each_kind_of_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let work = calendar(&core, "Work");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         core.edit_event(
             &created.combined_event_key,
             draft(work.id, "Dentist", created.shown_times),
@@ -125,7 +125,7 @@ mod each_kind_of_change {
 
         assert_eq!(
             ctrl_z(&core).origin,
-            TransactionOrigin::UserAction {
+            SnapshotOrigin::UserAction {
                 action: UserAction::MovedBetweenCalendars
             }
         );
@@ -175,7 +175,7 @@ mod each_kind_of_change {
         };
         let imported = starts(&core);
 
-        assert_eq!(ctrl_z(&core).origin, TransactionOrigin::Import);
+        assert_eq!(ctrl_z(&core).origin, SnapshotOrigin::Import);
         assert_eq!(starts(&core), ["2026-10-05 09:00:00"]);
 
         redo(&core);
@@ -191,7 +191,7 @@ fn an_undo_signals_the_calendars_it_changes() {
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let work = calendar(&core, "Work");
-    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let created = core.create_event(dentist(home.id)).unwrap();
     core.edit_event(
         &created.combined_event_key,
         draft(work.id, "Dentist", created.shown_times),
@@ -239,7 +239,7 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
-    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let created = core.create_event(dentist(home.id)).unwrap();
     let creation = newest(&harness);
     core.edit_event(
         &created.combined_event_key,
@@ -286,7 +286,7 @@ fn ctrl_z_passes_over_undos() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
-    let created = core.create_event(dentist(home.id)).unwrap().value;
+    let created = core.create_event(dentist(home.id)).unwrap();
     core.edit_event(
         &created.combined_event_key,
         draft(home.id, "Doctor", created.shown_times),
@@ -386,7 +386,7 @@ mod an_incoming_sync_snapshot {
 
         let undone = undo(&on_server.core, sync);
 
-        assert_eq!(undone.origin, TransactionOrigin::IncomingSync);
+        assert_eq!(undone.origin, SnapshotOrigin::IncomingSync);
         assert!(on_server.titles().is_empty());
         assert_eq!(on_server.unsent(on_server.work), 1);
     }
@@ -428,7 +428,7 @@ mod a_later_change {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         let key = created.combined_event_key;
         core.edit_event(&key, draft(home.id, "Doctor", created.shown_times))
             .unwrap();
@@ -488,7 +488,7 @@ mod refused {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         let creation = newest(&harness);
         core.delete_event(&created.combined_event_key).unwrap();
         let deletion = newest(&harness);
@@ -598,12 +598,12 @@ mod asking_first {
         let renamed = newest(&harness);
         let a = key_of(&core, home.id, "2026-10-05");
 
-        let asked = asks(core.undo_snapshot(imported, None, None).unwrap().value);
+        let asked = asks(core.undo_snapshot(imported, None, None).unwrap());
         assert_eq!(
             asked,
             AsksFirst {
                 taken_back: imported,
-                origin: TransactionOrigin::Import,
+                origin: SnapshotOrigin::Import,
                 uid: None,
                 left_out: vec![LeftOut {
                     key: a.clone(),
@@ -611,7 +611,7 @@ mod asking_first {
                         later_changes: vec![LaterChange {
                             key: a.clone(),
                             snapshot: renamed,
-                            origin: TransactionOrigin::UserAction {
+                            origin: SnapshotOrigin::UserAction {
                                 action: UserAction::Edited,
                             },
                         }],
@@ -625,21 +625,19 @@ mod asking_first {
 
         undone(
             core.undo_snapshot(imported, None, Some(UndoAnswer::TheOthers))
-                .unwrap()
-                .value,
+                .unwrap(),
         );
         assert_eq!(titles(&core, home.id), ["Renamed"]);
         assert_eq!(newest_undo_over_later_change(&harness), 0);
 
         // What it left out stays in effect: asked about again, alone.
-        let asked = asks(core.undo_snapshot(imported, None, None).unwrap().value);
+        let asked = asks(core.undo_snapshot(imported, None, None).unwrap());
         assert_eq!(asked.left_out.len(), 1);
         assert_eq!(asked.others, 0);
 
         undone(
             core.undo_snapshot(imported, None, Some(UndoAnswer::AllOverTheLaterChanges))
-                .unwrap()
-                .value,
+                .unwrap(),
         );
         assert!(titles(&core, home.id).is_empty());
         assert_eq!(newest_undo_over_later_change(&harness), 1);
@@ -655,7 +653,7 @@ mod asking_first {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         let creation = newest(&harness);
         // The edit, a Snapshot of the server's, isn't the user's own.
         harness.arrange_local_store(&format!(
@@ -668,7 +666,7 @@ mod asking_first {
             .unwrap()
         ));
 
-        let asked = asks(core.ctrl_z().unwrap().unwrap().value);
+        let asked = asks(core.ctrl_z().unwrap().unwrap());
         assert_eq!(asked.taken_back, creation);
         assert_eq!(titles(&core, home.id), ["Doctor"]);
     }
@@ -683,7 +681,7 @@ mod asking_first {
         let created = newest(&harness);
         core.set_calendar_read_only(home.id, true).unwrap();
 
-        let asked = asks(core.undo_snapshot(created, None, None).unwrap().value);
+        let asked = asks(core.undo_snapshot(created, None, None).unwrap());
         assert_eq!(
             asked.left_out,
             [LeftOut {
@@ -709,7 +707,7 @@ mod a_move_with_one_side_unwritable {
     fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId) {
         let home = calendar(core, "Home");
         let work = calendar(core, "Work");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         core.edit_event(
             &created.combined_event_key,
             draft(work.id, "Dentist", created.shown_times),
@@ -725,7 +723,7 @@ mod a_move_with_one_side_unwritable {
         let (home, work, moved) = moved(&harness, &core);
         core.set_calendar_read_only(work, true).unwrap();
 
-        let asked = asks(core.undo_snapshot(moved, None, None).unwrap().value);
+        let asked = asks(core.undo_snapshot(moved, None, None).unwrap());
         assert_eq!(asked.left_out.len(), 1);
         assert_eq!(
             asked.left_out[0].reason,
@@ -738,8 +736,7 @@ mod a_move_with_one_side_unwritable {
 
         undone(
             core.undo_snapshot(moved, None, Some(UndoAnswer::TheOthers))
-                .unwrap()
-                .value,
+                .unwrap(),
         );
         assert_eq!(titles(&core, home), ["Dentist"]);
         assert_eq!(titles(&core, work), ["Dentist"]);
@@ -752,7 +749,7 @@ mod a_move_with_one_side_unwritable {
         let (home, work, moved) = moved(&harness, &core);
         core.delete_calendar(home).unwrap();
 
-        let asked = asks(core.undo_snapshot(moved, None, None).unwrap().value);
+        let asked = asks(core.undo_snapshot(moved, None, None).unwrap());
         assert_eq!(
             asked.left_out,
             [LeftOut {
@@ -766,8 +763,7 @@ mod a_move_with_one_side_unwritable {
 
         undone(
             core.undo_snapshot(moved, None, Some(UndoAnswer::TheOthers))
-                .unwrap()
-                .value,
+                .unwrap(),
         );
         assert!(titles(&core, work).is_empty());
     }
@@ -779,7 +775,7 @@ mod a_move_with_one_side_unwritable {
         let (home, work, moved) = moved(&harness, &core);
         core.delete_calendar(work).unwrap();
 
-        let asked = asks(core.undo_snapshot(moved, None, None).unwrap().value);
+        let asked = asks(core.undo_snapshot(moved, None, None).unwrap());
         assert_eq!(asked.left_out.len(), 1);
         assert_eq!(
             asked.left_out[0].reason,
@@ -791,8 +787,7 @@ mod a_move_with_one_side_unwritable {
 
         undone(
             core.undo_snapshot(moved, None, Some(UndoAnswer::TheOthers))
-                .unwrap()
-                .value,
+                .unwrap(),
         );
         assert_eq!(titles(&core, home), ["Dentist"]);
     }
@@ -808,13 +803,12 @@ mod a_move_with_one_side_unwritable {
         core.set_calendar_read_only(work, true).unwrap();
         let undo = undone(
             core.undo_snapshot(moved, None, Some(UndoAnswer::TheOthers))
-                .unwrap()
-                .value,
+                .unwrap(),
         )
         .undo;
 
         assert_eq!(
-            undone(core.undo_snapshot(undo, None, None).unwrap().value).taken_back,
+            undone(core.undo_snapshot(undo, None, None).unwrap()).taken_back,
             undo
         );
         assert!(titles(&core, home).is_empty());
@@ -830,7 +824,7 @@ mod a_move_with_one_side_unwritable {
         let undo = ctrl_z(&core).undo;
         core.delete_calendar(work).unwrap();
 
-        let asked = asks(core.undo_snapshot(undo, None, None).unwrap().value);
+        let asked = asks(core.undo_snapshot(undo, None, None).unwrap());
         assert_eq!(
             asked.left_out,
             [LeftOut {
@@ -855,7 +849,7 @@ mod limited_to_one_uid {
         let home = calendar(&core, "Home");
         let imported = import_a_and_b(&harness, &core, home.id);
 
-        undone(core.undo_snapshot(imported, Some("a"), None).unwrap().value);
+        undone(core.undo_snapshot(imported, Some("a"), None).unwrap());
         assert_eq!(titles(&core, home.id), ["b"]);
 
         assert_eq!(ctrl_z(&core).taken_back, imported);
@@ -868,7 +862,7 @@ mod limited_to_one_uid {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let work = calendar(&core, "Work");
-        let created = core.create_event(dentist(home.id)).unwrap().value;
+        let created = core.create_event(dentist(home.id)).unwrap();
         core.create_event(draft(home.id, "Lunch", created.shown_times))
             .unwrap();
         core.edit_event(
@@ -883,7 +877,7 @@ mod limited_to_one_uid {
         ))[0]
             .clone();
 
-        undone(core.undo_snapshot(moved, Some(&uid), None).unwrap().value);
+        undone(core.undo_snapshot(moved, Some(&uid), None).unwrap());
 
         assert_eq!(titles(&core, home.id), ["Lunch", "Dentist"]);
         assert!(titles(&core, work.id).is_empty());
@@ -925,7 +919,7 @@ mod limited_to_one_uid {
                 "a"
             };
 
-            undone(core.undo_snapshot(moved, Some(uid), None).unwrap().value);
+            undone(core.undo_snapshot(moved, Some(uid), None).unwrap());
 
             assert_eq!(titles(&core, home.id), ["a", "b"], "limited to {uid}");
             assert_eq!(titles(&core, work.id), ["a", "b"], "limited to {uid}");

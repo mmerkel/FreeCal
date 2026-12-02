@@ -620,123 +620,11 @@ export const samples = {
     "skip",
     "copy"
   ],
-  JournalTransactionId: [
-    4
-  ],
   ImportOutcome: [
     {
-      "journalTransaction": 4,
       "imported": 40,
       "updated": 2,
       "skipped": 0
-    }
-  ],
-  Changed: [
-    {
-      "journalTransaction": 4,
-      "value": {
-        "combinedEventKey": "[2,\"dentist@example.org\",null]",
-        "calendarId": 2,
-        "title": "Dentist",
-        "shownTimes": {
-          "kind": "timed",
-          "start": "2026-10-05T09:30:00",
-          "end": "2026-10-05T10:00:00"
-        },
-        "location": {
-          "paragraphs": [
-            [
-              {
-                "kind": "text",
-                "text": "Main Street 1"
-              }
-            ]
-          ],
-          "text": "Main Street 1"
-        },
-        "description": {
-          "paragraphs": [
-            [
-              {
-                "kind": "text",
-                "text": "Agenda: "
-              },
-              {
-                "kind": "link",
-                "text": "notes",
-                "url": "https://example.org/notes"
-              }
-            ]
-          ],
-          "text": "Agenda: notes (https://example.org/notes)"
-        },
-        "pinnedZone": "Europe/Berlin",
-        "repeat": {
-          "frequency": "weekly",
-          "interval": 2,
-          "end": {
-            "kind": "until",
-            "date": "2026-10-31"
-          }
-        },
-        "customRepeat": true,
-        "recurrenceId": null,
-        "hasGuests": false,
-        "unsentChange": null
-      }
-    },
-    {
-      "journalTransaction": null,
-      "value": {
-        "combinedEventKey": "[2,\"dentist@example.org\",null]",
-        "calendarId": 2,
-        "title": "Dentist",
-        "shownTimes": {
-          "kind": "timed",
-          "start": "2026-10-05T09:30:00",
-          "end": "2026-10-05T10:00:00"
-        },
-        "location": {
-          "paragraphs": [
-            [
-              {
-                "kind": "text",
-                "text": "Main Street 1"
-              }
-            ]
-          ],
-          "text": "Main Street 1"
-        },
-        "description": {
-          "paragraphs": [
-            [
-              {
-                "kind": "text",
-                "text": "Agenda: "
-              },
-              {
-                "kind": "link",
-                "text": "notes",
-                "url": "https://example.org/notes"
-              }
-            ]
-          ],
-          "text": "Agenda: notes (https://example.org/notes)"
-        },
-        "pinnedZone": "Europe/Berlin",
-        "repeat": {
-          "frequency": "weekly",
-          "interval": 2,
-          "end": {
-            "kind": "until",
-            "date": "2026-10-31"
-          }
-        },
-        "customRepeat": true,
-        "recurrenceId": null,
-        "hasGuests": false,
-        "unsentChange": null
-      }
     }
   ],
   SnapshotId: [
@@ -975,23 +863,7 @@ export const samples = {
     "theOthers",
     "allOverTheLaterChanges"
   ],
-  UndoTarget: [
-    {
-      "kind": "journalTransaction",
-      "id": 4
-    },
-    {
-      "kind": "event",
-      "journalTransaction": 4,
-      "combinedEventKey": "[2,\"dentist@example.org\",null]"
-    },
-    {
-      "kind": "calendarSince",
-      "calendarId": 2,
-      "since": 1791100800
-    }
-  ],
-  TransactionOrigin: [
+  SnapshotOrigin: [
     {
       "kind": "userAction",
       "action": "rescheduled"
@@ -1015,240 +887,6 @@ export const samples = {
     "rescheduled",
     "movedBetweenCalendars",
     "deleted"
-  ],
-  ListedJournalTransaction: [
-    {
-      "id": 6,
-      "origin": {
-        "kind": "undo"
-      },
-      "madeAt": 1791100860,
-      "undoes": 5,
-      "events": 1,
-      "undoneEvents": 0,
-      "calendarIds": [
-        2
-      ],
-      "titles": [
-        "Dentist"
-      ],
-      "undonePerEvent": false,
-      "undoChangedNothing": false
-    },
-    {
-      "id": 5,
-      "origin": {
-        "kind": "incomingSync"
-      },
-      "madeAt": 1791100800,
-      "undoes": null,
-      "events": 3,
-      "undoneEvents": 1,
-      "calendarIds": [
-        2,
-        3
-      ],
-      "titles": [
-        "Standup",
-        "Yoga",
-        ""
-      ],
-      "undonePerEvent": true,
-      "undoChangedNothing": true
-    },
-    {
-      "id": 4,
-      "origin": {
-        "kind": "userAction",
-        "action": "rescheduled"
-      },
-      "madeAt": 1791100700,
-      "undoes": null,
-      "events": 1,
-      "undoneEvents": 0,
-      "calendarIds": [
-        2
-      ],
-      "titles": [
-        "Dentist"
-      ],
-      "undonePerEvent": false,
-      "undoChangedNothing": false
-    }
-  ],
-  JournalEventModificationKind: [
-    "created",
-    "edited",
-    "deleted"
-  ],
-  ListedJournalEventModification: [
-    {
-      "journalTransaction": 5,
-      "origin": {
-        "kind": "incomingSync"
-      },
-      "madeAt": 1791100800,
-      "title": "Standup",
-      "calendarId": 2,
-      "kind": "edited",
-      "undone": false,
-      "undo": {
-        "kind": "event",
-        "journalTransaction": 5,
-        "combinedEventKey": "[2,\"dentist@example.org\",null]"
-      }
-    },
-    {
-      "journalTransaction": 4,
-      "origin": {
-        "kind": "userAction",
-        "action": "deleted"
-      },
-      "madeAt": 1791100700,
-      "title": "Standup",
-      "calendarId": 2,
-      "kind": "deleted",
-      "undone": true,
-      "undo": null
-    }
-  ],
-  UndoHistory: [
-    {
-      "undo": {
-        "journalTransaction": 6,
-        "userChange": {
-          "id": 4,
-          "origin": {
-            "kind": "userAction",
-            "action": "rescheduled"
-          },
-          "madeAt": 1791100700,
-          "undoes": null,
-          "events": 1,
-          "undoneEvents": 0,
-          "calendarIds": [
-            2
-          ],
-          "titles": [
-            "Dentist"
-          ],
-          "undonePerEvent": false,
-          "undoChangedNothing": false
-        }
-      },
-      "redo": {
-        "journalTransaction": 7,
-        "userChange": null
-      }
-    },
-    {
-      "undo": null,
-      "redo": null
-    }
-  ],
-  UndoHistoryStep: [
-    {
-      "journalTransaction": 6,
-      "userChange": {
-        "id": 4,
-        "origin": {
-          "kind": "userAction",
-          "action": "rescheduled"
-        },
-        "madeAt": 1791100700,
-        "undoes": null,
-        "events": 1,
-        "undoneEvents": 0,
-        "calendarIds": [
-          2
-        ],
-        "titles": [
-          "Dentist"
-        ],
-        "undonePerEvent": false,
-        "undoChangedNothing": false
-      }
-    }
-  ],
-  LaterJournalTransaction: [
-    {
-      "id": 5,
-      "madeAt": 1791100800,
-      "titles": [
-        "Dentist"
-      ]
-    }
-  ],
-  DangerousUndo: [
-    {
-      "laterJournalTransactions": [
-        {
-          "id": 5,
-          "madeAt": 1791100800,
-          "titles": [
-            "Dentist"
-          ]
-        }
-      ],
-      "serverChanges": 3,
-      "exceedsMassChangeGuard": true,
-      "events": 412
-    }
-  ],
-  SkipReason: [
-    {
-      "kind": "readOnlyCalendar",
-      "calendarId": 2
-    },
-    {
-      "kind": "hasGuests"
-    },
-    {
-      "kind": "notInChangeJournal"
-    },
-    {
-      "kind": "changedTogetherWith",
-      "title": "Yoga"
-    }
-  ],
-  SkippedEvent: [
-    {
-      "title": "Team meeting",
-      "reason": {
-        "kind": "notInChangeJournal"
-      }
-    }
-  ],
-  UndoOutcome: [
-    {
-      "kind": "undone",
-      "skipped": [
-        {
-          "title": "Team meeting",
-          "reason": {
-            "kind": "notInChangeJournal"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "dangerous",
-      "danger": {
-        "laterJournalTransactions": [
-          {
-            "id": 5,
-            "madeAt": 1791100800,
-            "titles": [
-              "Dentist"
-            ]
-          }
-        ],
-        "serverChanges": 3,
-        "exceedsMassChangeGuard": true,
-        "events": 412
-      },
-      "skipped": []
-    }
   ],
   ErrorCode: [
     {
@@ -1317,18 +955,6 @@ export const samples = {
     {
       "code": "importTooLarge",
       "file": "takeout.zip/Calendar/Work.ics"
-    },
-    {
-      "code": "journalTransactionNotFound"
-    },
-    {
-      "code": "changedSinceJournalTransaction"
-    },
-    {
-      "code": "alreadyUndone"
-    },
-    {
-      "code": "undoneOnlyWhole"
     },
     {
       "code": "notLocalAccount"
@@ -1438,9 +1064,7 @@ type Samples = {
   ImportSummary: Unbranded<T.ImportSummary>[];
   PinnedZone: Unbranded<T.PinnedZone>[];
   ExistingEvents: Unbranded<T.ExistingEvents>[];
-  JournalTransactionId: Unbranded<T.JournalTransactionId>[];
   ImportOutcome: Unbranded<T.ImportOutcome>[];
-  Changed: Unbranded<T.Changed<T.Event>>[];
   SnapshotId: Unbranded<T.SnapshotId>[];
   UndoReply: Unbranded<T.UndoReply>[];
   Undone: Unbranded<T.Undone>[];
@@ -1451,18 +1075,7 @@ type Samples = {
   Unwritable: Unbranded<T.Unwritable>[];
   MoveSideTakenBack: Unbranded<T.MoveSideTakenBack>[];
   UndoAnswer: Unbranded<T.UndoAnswer>[];
-  UndoTarget: Unbranded<T.UndoTarget>[];
-  TransactionOrigin: Unbranded<T.TransactionOrigin>[];
+  SnapshotOrigin: Unbranded<T.SnapshotOrigin>[];
   UserAction: Unbranded<T.UserAction>[];
-  ListedJournalTransaction: Unbranded<T.ListedJournalTransaction>[];
-  JournalEventModificationKind: Unbranded<T.JournalEventModificationKind>[];
-  ListedJournalEventModification: Unbranded<T.ListedJournalEventModification>[];
-  UndoHistory: Unbranded<T.UndoHistory>[];
-  UndoHistoryStep: Unbranded<T.UndoHistoryStep>[];
-  LaterJournalTransaction: Unbranded<T.LaterJournalTransaction>[];
-  DangerousUndo: Unbranded<T.DangerousUndo>[];
-  SkipReason: Unbranded<T.SkipReason>[];
-  SkippedEvent: Unbranded<T.SkippedEvent>[];
-  UndoOutcome: Unbranded<T.UndoOutcome>[];
   ErrorCode: Unbranded<T.ErrorCode>[];
 };

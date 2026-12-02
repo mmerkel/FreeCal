@@ -168,8 +168,7 @@ mod original_server_data {
                     "Lunch",
                     timed("2026-10-06T12:00:00", "2026-10-06T13:00:00"),
                 ))
-                .unwrap()
-                .value;
+                .unwrap();
             assert_eq!(
                 core.original_server_data(&made.combined_event_key).unwrap(),
                 None
@@ -214,7 +213,7 @@ mod original_server_data {
             )
             .unwrap();
         assert_eq!(
-            core.original_server_data(&moved.value.combined_event_key)
+            core.original_server_data(&moved.combined_event_key)
                 .unwrap(),
             None
         );

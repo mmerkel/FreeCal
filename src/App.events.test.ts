@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
 import hostile from '../fixtures/hostile-event.json';
-import type { Event, Repeat, StructuredText, UndoHistoryStep, ShownTimes } from './core/types';
+import type { Event, Repeat, StructuredText, ShownTimes } from './core/types';
 import {
   caldavAccount,
   calendar,
@@ -17,7 +17,6 @@ import {
   occurrence,
   occurrencesChanged,
 } from './test/answers';
-import { journalTransactionId } from './test/ids';
 import { failure, type FakeCore } from './test/fakeCore';
 import { stubGrid } from './test/stubGrid';
 import { showApp } from './test/showApp';
@@ -242,7 +241,8 @@ test('the details of an Event with an Unsent Change say it isn’t synced yet, a
   expect(await openOccurrence(user, core, sent)).not.toHaveTextContent('Not yet synced');
 });
 
-test('an Event of a Read-only Calendar can’t be edited or deleted, but has its History', async () => {
+// until ticket 184: the details have no History button until the Calendar History lists an Event's
+test.skip('an Event of a Read-only Calendar can’t be edited or deleted, but has its History', async () => {
   const user = userEvent.setup();
   const fixed = event({ calendarId: locked.id, title: 'Fixed', shownTimes: monday });
   const core = firstLaunch({ calendars: [locked], events: [fixed] });
@@ -258,7 +258,8 @@ test('an Event of a Read-only Calendar can’t be edited or deleted, but has its
   expect(within(details).getByText('Can’t be changed: its calendar is read-only.')).toBeVisible();
 });
 
-test('an Event with guests can’t be edited or deleted, says where to edit it, and has its History', async () => {
+// until ticket 184: the details have no History button until the Calendar History lists an Event's
+test.skip('an Event with guests can’t be edited or deleted, says where to edit it, and has its History', async () => {
   const user = userEvent.setup();
   const meeting = event({
     calendarId: home.id,
@@ -284,7 +285,8 @@ test('an Event with guests can’t be edited or deleted, says where to edit it, 
   expect(within(details).queryByText(/calendar is read-only/)).toBeNull();
 });
 
-test('the details offer History, Edit, Delete and Close as icons with tooltips, ✕ focused', async () => {
+// until ticket 184: the details have no History button until the Calendar History lists an Event's
+test.skip('the details offer History, Edit, Delete and Close as icons with tooltips, ✕ focused', async () => {
   const user = userEvent.setup();
   const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [dentist] });
@@ -341,7 +343,7 @@ test('editing an Event changes it and returns to its details', async () => {
   await showApp(core);
   const grid = screen.getByRole('list', { name: 'Grid' });
   const details = await openOccurrence(user, core, lunch);
-  core.answer('editEvent', { journalTransaction: journalTransactionId(7), value: longLunch });
+  core.answer('editEvent', longLunch);
 
   await user.click(within(details).getByRole('button', { name: 'Edit' }));
   const editor = screen.getByRole('dialog', { name: 'Edit event' });
@@ -374,7 +376,7 @@ test('cancelling an edit returns to the unchanged details', async () => {
   expect(core.callsOf('editEvent')).toEqual([]);
 });
 
-test('deleting an Event deletes it at once, and the toast’s Undo brings it back', async () => {
+test('deleting an Event deletes it at once and says so in the toast', async () => {
   const user = userEvent.setup();
   const doomed = event({ calendarId: home.id, title: 'Doomed', shownTimes: monday });
   const kept = event({ calendarId: home.id, title: 'Kept', shownTimes: monday });
@@ -393,63 +395,6 @@ test('deleting an Event deletes it at once, and the toast’s Undo brings it bac
   expect(within(grid).getByRole('button', { name: 'Kept' })).toBeInTheDocument();
   const toast = screen.getByRole('status');
   expect(toast).toHaveTextContent('Event deleted');
-
-  await user.click(within(toast).getByRole('button', { name: 'Undo' }));
-
-  expect(core.callsOf('undo')).toHaveLength(1);
-  await waitFor(() =>
-    expect(screen.getByRole('status')).toHaveTextContent('Undone: deleting “⁨Doomed⁩”.'),
-  );
-  expect(
-    within(screen.getByRole('status')).getByRole('button', { name: 'Redo' }),
-  ).toBeInTheDocument();
-});
-
-/**
- * The Undo History Step that undoes Journal Transaction `id`, about the
- * user's delete of `deleted`.
- */
-function deletedAs(deleted: Event, id: number): UndoHistoryStep {
-  return {
-    journalTransaction: journalTransactionId(id),
-    userChange: {
-      id: journalTransactionId(1),
-      origin: { kind: 'userAction', action: 'deleted' },
-      madeAt: 0,
-      undoes: null,
-      events: 1,
-      undoneEvents: 0,
-      calendarIds: [deleted.calendarId],
-      titles: [deleted.title],
-      undonePerEvent: false,
-      undoChangedNothing: false,
-    },
-  };
-}
-
-test('Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open', async () => {
-  const user = userEvent.setup();
-  const doomed = event({ calendarId: home.id, title: 'Doomed', shownTimes: monday });
-  const core = firstLaunch({ calendars: [home], events: [doomed] });
-  await showApp(core);
-  const details = await openOccurrence(user, core, doomed);
-  await user.click(within(details).getByRole('button', { name: 'Delete' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-  core.answer('undoHistory', { undo: deletedAs(doomed, 1), redo: null });
-
-  await user.keyboard('{Control>}z{/Control}');
-  await waitFor(() => expect(core.callsOf('undo')).toHaveLength(1));
-  core.answer('undoHistory', { undo: null, redo: deletedAs(doomed, 2) });
-  await user.keyboard('{Control>}{Shift>}Z{/Shift}{/Control}');
-  await waitFor(() => expect(core.callsOf('undo')).toHaveLength(2));
-  expect(screen.getByRole('status')).toHaveTextContent('Redone: deleting “⁨Doomed⁩”.');
-
-  await user.keyboard('{Control>},{/Control}');
-  expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
-  await user.keyboard('{Control>}z{/Control}');
-
-  expect(core.callsOf('undo')).toHaveLength(2);
 });
 
 test('“Occurrences changed” re-fetches the visible range and keeps the open Event', async () => {
@@ -755,31 +700,6 @@ test('a refused drag names a hostile Event and Calendar as text', async () => {
   expect(document.querySelector('img, script')).toBeNull();
 });
 
-test('the toast after undoing a delete names a hostile Event as text', async () => {
-  const user = userEvent.setup();
-  const hostileTitle = event({ calendarId: home.id, title: hostile.title, shownTimes: monday });
-  const core = firstLaunch({ calendars: [home], events: [hostileTitle] });
-  await showApp(core);
-  const details = await openOccurrence(
-    user,
-    core,
-    hostileTitle,
-    hostile.title.replace(/\r\n/g, ' '),
-  );
-  await user.click(within(details).getByRole('button', { name: 'Delete' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  core.answer('undoHistory', { undo: deletedAs(hostileTitle, 1), redo: null });
-
-  await user.keyboard('{Control>}z{/Control}');
-
-  await waitFor(() =>
-    expect(screen.getByRole('status').querySelector('p')!.textContent).toBe(
-      hostile.expected.undoneDelete,
-    ),
-  );
-  expect(document.querySelector('img, script')).toBeNull();
-});
-
 const weeklyThreeTimes: Repeat = {
   frequency: 'weekly',
   interval: 1,
@@ -890,7 +810,7 @@ test('editing an Occurrence starts from its date and asks which events to change
   const user = userEvent.setup();
   const { core, details } = await openYoga(user, 2);
   const pilates = { ...yogaOccurrences[2], title: 'Pilates' };
-  core.answer('editOccurrence', { journalTransaction: journalTransactionId(7), value: pilates });
+  core.answer('editOccurrence', pilates);
 
   await user.click(within(details).getByRole('button', { name: 'Edit' }));
   const editor = screen.getByRole('dialog', { name: 'Edit event' });

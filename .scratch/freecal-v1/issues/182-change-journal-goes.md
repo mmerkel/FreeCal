@@ -12,7 +12,7 @@ Spec: US-81; "Calendar History". ADRs 0018, 0020. Layout: "Today's code, in brie
 
 **Blocked by:** 181
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -22,8 +22,22 @@ Spec: US-81; "Calendar History". ADRs 0018, 0020. Layout: "Today's code, in brie
 - until ticket 183 (the interface's undo types change): `UndoDialog.test.ts`'s other tests; `windowDialogs.test.ts`'s Undo flow outside "the Undo History"; `App.events.test.ts`'s undo toast and Ctrl+Z tests; `App.import.test.ts`'s "Undo undoes its Journal Transaction" and "offers no Undo";
 - until ticket 184 (An Event's History is read from the Calendar History): the core's tests of `event_history` and `App.events.test.ts`'s "has its History".
 
-- [ ] `journal/`, its tables, the hash, undo per Event, the listings, the Dangerous Undo and the carried ID column are gone from code and schema
-- [ ] The core interface and the window name no Journal Transaction; the generated types are rewritten; the dialog, its menu entry, the History button and the toasts' Undo button are gone
-- [ ] Unsent Changes are written by the `SnapshotWriter` and the Sent Event Rows compare row IDs; the send and offline tests pass unchanged
-- [ ] The tests above deleted or switched off with their notes; every other test passes
-- [ ] `GLOSSARY.md` and `CODING_STANDARDS.md` follow
+- [x] `journal/`, its tables, the hash, undo per Event, the listings, the Dangerous Undo and the carried ID column are gone from code and schema
+- [x] The core interface and the window name no Journal Transaction; the generated types are rewritten; the dialog, its menu entry, the History button and the toasts' Undo button are gone
+- [x] Unsent Changes are written by the `SnapshotWriter` and the Sent Event Rows compare row IDs; the send and offline tests pass unchanged
+- [x] The tests above deleted or switched off with their notes; every other test passes
+- [x] `GLOSSARY.md` and `CODING_STANDARDS.md` follow
+
+## Comments
+
+- 2026-12-02 (implementation): Started from commit 5b7e772.
+- 2026-12-02 (implementation): Done. Every write is one Snapshot: the Journal Transaction merged into the Snapshot Writer, run by `history::write_snapshot` (`core/src/history/mod.rs`), which gives back a **Written** (new term: what one Snapshot Writer step did, its value and the Calendars whose Events changed, for the Signals). The Change Journal, its tables, the hash, undo per Event, the listings, `event_history`, the Dangerous Undo, the 90-day removal and the carried ID column are gone from the core, the interface, `src-tauri` and the window; Ctrl+Z and redo do nothing until 183.
+  - Decision, for review: the `JournalTransaction` is merged into the `SnapshotWriter` rather than kept as a wrapper. Con: until 192 the writer also carries the read-only checks and the Unsent Change write.
+  - Decision, for review: "changes nothing" compares the stored columns (`stored_columns`). Con: a second list of the columns to keep in step.
+  - Decision, for review: `store/sql/journal.rs` became `store/sql/history.rs` (Unsent Change adds, deleting Calendars and accounts as `history::delete_calendar`/`delete_account`), and the Sender's Unsent Change writes moved to `store/sql/mirror/caldav.rs` under the Sync Engine's Write Permission. Con: Provider-neutral writes sit in a CalDAV file until 192, and deleting an account isn't Calendar History.
+  - Decision, for review: `TransactionOrigin` is renamed `SnapshotOrigin`; a sync returns no Snapshot (`sync_account` gives the Calendar IDs); the `snapshot` CHECK tightens to `(origin = 'undo') = (undoes IS NOT NULL)`.
+  - Decision, for review: tests that call a removed command or type were deleted, not switched off, as a skipped test must still typecheck: the core's `event_history` tests (in `change_journal_list.rs`), `UndoDialog.test.ts` whole (with `UndoDialog.svelte`, `undo.ts`, `skippedEvents.ts`), `windowDialogs.test.ts`'s import Undo tests, `App.events.test.ts`'s toast Undo, Ctrl+Z and hostile-undo tests, and `App.import.test.ts`'s Undo part (the test keeps its toast). Con: 183 and 184 rewrite them from git (`git show 5b7e772:<path>`). Switched off: `windowDialogs.test.ts` and `App.import.test.ts`'s "offers no Undo" (183), `App.events.test.ts`'s two "has its History" tests and the details' icon test, which names History (184).
+  - Decision, for review: dead code and data went with it: the test-only Unsent Change reader, `calendar_event_row_count`, the i18n strings of the Change Journal and Undo, and the hostile fixture's `undoneDelete`, `undoneImport`, `undoLaterTitle`, `undoSkippedReadOnly`. Con: 183 adds back the strings and fixture lines it needs.
+  - The send and offline tests pass with their assertions about sending unchanged; only their calls changed (no `.value`, a Snapshot in place of a Journal Transaction).
+  - `GLOSSARY.md`: also the Local Store, Log, Write Permission and Guard entries name the Calendar History in place of the Change Journal. `CODING_STANDARDS.md`: "Local Store" and "Signals" follow.
+  - Conformance Breaches: none.

@@ -83,8 +83,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
             "Call",
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     drop(core);
     harness.arrange_local_store(&format!(
         "UPDATE app_state SET time_zone_rules = '2020a';
@@ -125,8 +124,7 @@ fn a_time_the_clocks_skip_happens_shifted_by_the_gap() {
             "Gap",
             timed("2026-03-29T02:30:00", "2026-03-29T04:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     harness.clock.set_time_zone("UTC");
 
     assert_eq!(
@@ -145,8 +143,7 @@ fn a_time_the_clocks_repeat_is_the_first_one_and_round_trips() {
 
     let repeated = core
         .create_event(draft(home, "Twice", shown_times))
-        .unwrap()
-        .value;
+        .unwrap();
     core.edit_event(
         &repeated.combined_event_key,
         draft(home, "Twice, renamed", shown_times),

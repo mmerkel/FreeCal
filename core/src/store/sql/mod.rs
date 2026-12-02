@@ -3,21 +3,21 @@
 //! [`Store`], but those of a Provider's own Mirror tables, which sit in
 //! [`mirror`] beside its writes. Every write is a method of a
 //! [`DatabaseTransaction`](super::DatabaseTransaction), and sits in the file
-//! of the Guard whose Write Permission it takes (ADR 0015): [`journal`] for
-//! the Change Journal's, [`mirror`] for the Sync Engine's, and [`unguarded`]
+//! of the Guard whose Write Permission it takes (ADR 0015): [`history`] for
+//! the Calendar History's beside its Event Versions, [`mirror`] for the Sync Engine's, and [`unguarded`]
 //! for the Unguarded Writes.
 //!
-//! Writing the tables a Guard holds, `event`, `caldav_server_object`,
-//! `caldav_ignored_resource`, `unsent_change`, `journal_transaction` and
-//! `journal_event_modification`, takes that Guard's Write Permission
-//! ([`JournalWritePermission`], [`SyncEngineWritePermission`]), which only
+//! Writing the tables a Guard holds, `event_version`, `snapshot`,
+//! `caldav_server_object`, `caldav_ignored_resource` and `unsent_change`,
+//! takes that Guard's Write Permission ([`HistoryWritePermission`],
+//! [`SyncEngineWritePermission`]), which only
 //! its module can make: so the compiler keeps everything else from writing
 //! them. A new write to one of those tables takes one too.
 //!
-//! [`JournalWritePermission`]: crate::journal::JournalWritePermission
+//! [`HistoryWritePermission`]: crate::history::HistoryWritePermission
 //! [`SyncEngineWritePermission`]: crate::sync::SyncEngineWritePermission
 
-mod journal;
+mod history;
 /// The Sync Engine's writes of the Mirror, one file per Provider (ADR 0015),
 /// with the reads of the Provider's own Mirror tables.
 mod mirror {
@@ -39,8 +39,7 @@ use crate::event::{
     StoredRange,
 };
 use crate::guests;
-use crate::history::{SnapshotId, TransactionOrigin};
-use crate::journal::{JournalEventId, JournalEventModification, JournalTransactionId};
+use crate::history::{SnapshotId, SnapshotOrigin};
 use crate::read_only::ReadOnly;
 use crate::remote::SyncPoint;
 use crate::sync::SendFailure;
@@ -49,28 +48,6 @@ use crate::{
     Account, AccountId, Appearance, Calendar, CalendarId, Colour, CoreError, EventId, Provider,
     Result, ServerLogin, Settings, SidebarState, View,
 };
-
-/// A Journal Transaction as [`Store::journal_transactions`] reads
-/// it: its fields, and the Calendar and title before and after each of its
-/// Journal Event Modifications, in the order they were made.
-pub(crate) struct StoredJournalTransaction {
-    pub id: JournalTransactionId,
-    pub origin: TransactionOrigin,
-    pub made_at: i64,
-    pub undoes: Option<JournalTransactionId>,
-    /// Whether undoing it whole changed nothing.
-    pub undo_changed_nothing: bool,
-    pub modifications: Vec<StoredModificationOutline>,
-}
-
-/// What the Change Journal list shows of a Journal Event Modification:
-/// whether it is undone, and the Calendar and title of the Event Version
-/// before and after it, none where it created or deleted the Event.
-pub(crate) struct StoredModificationOutline {
-    pub undone: bool,
-    pub previous: Option<(CalendarId, Option<String>)>,
-    pub made: Option<(CalendarId, Option<String>)>,
-}
 
 /// A Recurring Event's stored excluded dates, untrusted: a text with one
 /// that doesn't read, or a value that isn't text, doesn't read, a Local
@@ -169,8 +146,7 @@ fn sync_record(row: &Row, at: StoredRow) -> SyncRecord {
     }
 }
 
-/// The columns [`event_fields`] reads, in its order, which the Change
-/// Journal's Journal Event Modifications share with the `event` table.
+/// The columns [`event_fields`] reads, in its order.
 const EVENT_FIELDS: &str = "title, all_day, start_at, end_at, start_zone, end_zone, location, \
      description, description_html, zone_pinned, rrule, exdates, recurrence_id";
 
@@ -462,7 +438,7 @@ fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
 pub(crate) struct StoredSnapshot {
     pub id: SnapshotId,
     pub made_at: i64,
-    pub origin: TransactionOrigin,
+    pub origin: SnapshotOrigin,
     pub undoes: Option<SnapshotId>,
 }
 
@@ -483,7 +459,7 @@ impl Store {
                 Ok(StoredSnapshot {
                     id: SnapshotId(id),
                     made_at: stored(row, 1, at),
-                    origin: TransactionOrigin::read_stored(&origin, action.as_deref())
+                    origin: SnapshotOrigin::read_stored(&origin, action.as_deref())
                         .unwrap_or_else(|| malfunction(at, "origin")),
                     undoes: undoes.map(SnapshotId),
                 })
@@ -992,42 +968,6 @@ impl Store {
             .optional()?)
     }
 
-    /// The current Event Version of the Event the Change Journal names
-    /// `id`, with its row ID, if it still has the UID `uid`.
-    pub(crate) fn current_event(
-        &self,
-        id: JournalEventId,
-        uid: &str,
-    ) -> Result<Option<(EventId, StoredEvent)>> {
-        Ok(self
-            .conn
-            .query_row(
-                &format!(
-                    "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event \
-                     WHERE journal_event_id = ?1 AND uid = ?2"
-                ),
-                params![id.0, uid],
-                |row| {
-                    let event = uid_event(row)?;
-                    Ok((event.id, event.stored()))
-                },
-            )
-            .optional()?)
-    }
-
-    /// The ID by which the Change Journal names the Event of the current
-    /// Event Version `id`. Glue until ticket 182.
-    pub(crate) fn journal_event_id(&self, id: EventId) -> Result<JournalEventId> {
-        self.conn
-            .query_row(
-                "SELECT journal_event_id FROM event WHERE id = ?1",
-                [id.0],
-                |row| Ok(JournalEventId(stored(row, 0, StoredRow::of("event", id.0)))),
-            )
-            .optional()?
-            .ok_or(CoreError::EventNotFound)
-    }
-
     /// The UIDs the Unsent Changes of a Calendar are about, each once, in
     /// the order their first Unsent Change was added.
     pub(crate) fn unsent_uids(&self, calendar_id: CalendarId) -> Result<Vec<String>> {
@@ -1088,182 +1028,6 @@ impl Store {
         Ok(failures)
     }
 
-    /// Every Unsent Change, in the order they were added.
-    #[cfg(test)]
-    pub fn unsent_changes(&self) -> Result<Vec<UnsentChangeRow>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT calendar_id, uid, recurrence_id, since FROM unsent_change ORDER BY rowid",
-        )?;
-        let unsent = stmt
-            .query_map([], |row| {
-                Ok(UnsentChangeRow {
-                    calendar_id: CalendarId(row.get(0)?),
-                    uid: row.get(1)?,
-                    recurrence_id: row.get(2)?,
-                    since: row.get(3)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(unsent)
-    }
-
-    /// The Journal Event Modifications of the Journal Transaction `id`, in the
-    /// order they were made.
-    pub(crate) fn journal_event_modifications(
-        &self,
-        id: JournalTransactionId,
-    ) -> Result<Vec<JournalEventModification>> {
-        let modifications =
-            self.read_journal_event_modifications("journal_transaction_id = ?1", params![id.0])?;
-        if modifications.is_empty() {
-            return Err(CoreError::JournalTransactionNotFound(id));
-        }
-        Ok(modifications)
-    }
-
-    /// The Journal Event Modifications of the Event `id` while it had the
-    /// UID `uid`, in the order they were made.
-    pub(crate) fn event_journal_event_modifications(
-        &self,
-        id: JournalEventId,
-        uid: &str,
-    ) -> Result<Vec<JournalEventModification>> {
-        self.read_journal_event_modifications("event_id = ?1 AND uid = ?2", params![id.0, uid])
-    }
-
-    /// The Journal Event Modifications of the Events with the UID `uid`, in
-    /// the order they were made.
-    pub(crate) fn uid_journal_event_modifications(
-        &self,
-        uid: &str,
-    ) -> Result<Vec<JournalEventModification>> {
-        self.read_journal_event_modifications("uid = ?1", params![uid])
-    }
-
-    /// The Journal Event Modifications made at `since` (Unix seconds) or
-    /// later that changed an Event in the Calendar `id` or put one into it,
-    /// in the order they were made.
-    pub(crate) fn calendar_journal_event_modifications(
-        &self,
-        id: CalendarId,
-        since: i64,
-    ) -> Result<Vec<JournalEventModification>> {
-        self.read_journal_event_modifications(
-            "journal_transaction.made_at >= ?1 AND (calendar_id = ?2 OR made_calendar_id = ?2)",
-            params![since, id.0],
-        )
-    }
-
-    /// Every Journal Transaction, newest first, each with what the Change
-    /// Journal list shows of its Journal Event Modifications.
-    pub(crate) fn journal_transactions(&self) -> Result<Vec<StoredJournalTransaction>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT journal_transaction.id, origin, made_at, undoes, undone, \
-               calendar_id, title, made_calendar_id, made_title, user_action, \
-               undo_changed_nothing, journal_event_modification.id \
-             FROM journal_transaction JOIN journal_event_modification \
-               ON journal_transaction.id = journal_event_modification.journal_transaction_id \
-             ORDER BY journal_transaction.id DESC, journal_event_modification.id",
-        )?;
-        let mut rows = stmt.query([])?;
-        let mut transactions: Vec<StoredJournalTransaction> = Vec::new();
-        while let Some(row) = rows.next()? {
-            let id = row.get(0)?;
-            let transaction = StoredRow::of("journal_transaction", id);
-            let at = StoredRow::of("journal_event_modification", row.get(11)?);
-            if transactions.last().is_none_or(|last| last.id.0 != id) {
-                transactions.push(StoredJournalTransaction {
-                    id: JournalTransactionId(id),
-                    origin: TransactionOrigin::recorded(
-                        &stored::<String>(row, 1, transaction),
-                        stored::<Option<String>>(row, 9, transaction).as_deref(),
-                    ),
-                    made_at: stored(row, 2, transaction),
-                    undoes: stored::<Option<i64>>(row, 3, transaction).map(JournalTransactionId),
-                    undo_changed_nothing: stored(row, 10, transaction),
-                    modifications: Vec::new(),
-                });
-            }
-            let version = |calendar, title| {
-                stored::<Option<i64>>(row, calendar, at)
-                    .map(|calendar| (CalendarId(calendar), stored(row, title, at)))
-            };
-            let outline = StoredModificationOutline {
-                undone: stored(row, 4, at),
-                previous: version(5, 6),
-                made: version(7, 8),
-            };
-            if let Some(last) = transactions.last_mut() {
-                last.modifications.push(outline);
-            }
-        }
-        Ok(transactions)
-    }
-
-    /// The Journal Event Modifications that match `condition`, in the order
-    /// they were made, each with its Journal Transaction's origin and time.
-    fn read_journal_event_modifications(
-        &self,
-        condition: &str,
-        params: impl rusqlite::Params,
-    ) -> Result<Vec<JournalEventModification>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT journal_event_modification.id, journal_transaction.id, \
-               journal_transaction.origin, journal_transaction.made_at, \
-               journal_transaction.user_action, \
-               event_id, uid, hash, undone, made_calendar_id, made_title, \
-               calendar_id, {EVENT_FIELDS} \
-             FROM journal_event_modification JOIN journal_transaction \
-               ON journal_transaction.id = journal_event_modification.journal_transaction_id \
-             WHERE {condition} ORDER BY journal_event_modification.id"
-        ))?;
-        let modifications = stmt
-            .query_map(params, |row| {
-                let id = row.get(0)?;
-                let at = StoredRow::of("journal_event_modification", id);
-                let transaction_id = row.get(1)?;
-                let transaction = StoredRow::of("journal_transaction", transaction_id);
-                let made_calendar: Option<i64> = stored(row, 9, at);
-                let previous_calendar: Option<i64> = stored(row, 11, at);
-                Ok(JournalEventModification {
-                    id,
-                    journal_transaction: JournalTransactionId(transaction_id),
-                    origin: TransactionOrigin::recorded(
-                        &stored::<String>(row, 2, transaction),
-                        stored::<Option<String>>(row, 4, transaction).as_deref(),
-                    ),
-                    made_at: stored(row, 3, transaction),
-                    event_id: JournalEventId(stored(row, 5, at)),
-                    uid: stored(row, 6, at),
-                    hash: stored(row, 7, at),
-                    undone: stored(row, 8, at),
-                    made: made_calendar.map(|calendar| (CalendarId(calendar), stored(row, 10, at))),
-                    // None where the Journal Event Modification created the
-                    // Event.
-                    previous: previous_calendar.map(|calendar_id| {
-                        let at =
-                            StoredRow::in_calendar("journal_event_modification", id, calendar_id);
-                        StoredEvent {
-                            calendar_id: CalendarId(calendar_id),
-                            fields: event_fields(row, 12, at),
-                        }
-                    }),
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(modifications)
-    }
-
-    /// How many Event Rows the Calendar `id` has.
-    pub(crate) fn calendar_event_row_count(&self, id: CalendarId) -> Result<usize> {
-        let count: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM event WHERE calendar_id = ?1",
-            [id.0],
-            |row| row.get(0),
-        )?;
-        Ok(count.try_into().expect("a count is never negative"))
-    }
-
     /// The Calendars of an Account.
     pub(crate) fn account_calendars(&self, id: AccountId) -> Result<Vec<CalendarId>> {
         let calendars = self
@@ -1313,17 +1077,6 @@ pub struct ServerCalendarState {
     pub record: SyncRecord,
     pub unsent_changes: u32,
     pub first_sync_unfinished: bool,
-}
-
-/// A row of `unsent_change` as stored, its recurrence ID as text, for tests
-/// to compare.
-#[cfg(test)]
-#[derive(Debug, PartialEq, Eq)]
-pub struct UnsentChangeRow {
-    pub calendar_id: CalendarId,
-    pub uid: String,
-    pub recurrence_id: Option<String>,
-    pub since: i64,
 }
 
 /// The sidebar's stored columns: whether it is shown, and its width, none
@@ -1382,7 +1135,6 @@ mod tests {
     use rusqlite::Connection;
 
     use super::{StoredRow, malfunction_line, shown_events_sql};
-    use crate::journal::JournalTransactionId;
     use crate::store::Store;
     use crate::store::schema::migrate;
     use crate::sync_status::SyncOutcome;
@@ -1437,8 +1189,7 @@ mod tests {
         );
     }
     /// A Local Store with a server Calendar, its Account, a Server Object of
-    /// the UID "u" and a Journal Transaction of one Journal Event
-    /// Modification, then damaged by `damage`.
+    /// the UID "u", then damaged by `damage`.
     pub(super) struct Damaged {
         _directory: tempfile::TempDir,
         pub store: Store,
@@ -1455,12 +1206,6 @@ mod tests {
             "INSERT INTO caldav_server_object (calendar_id, href, etag, data, uid) \
              VALUES (?1, '/cal/u.ics', '\"1\"', '', 'u')",
             [calendar.0],
-        )
-        .unwrap();
-        conn.execute_batch(
-            "INSERT INTO journal_transaction (id, origin, made_at) VALUES (1, 'edited', 0); \
-             INSERT INTO journal_event_modification (id, journal_transaction_id, event_id, uid) \
-               VALUES (1, 1, 1, 'u');",
         )
         .unwrap();
         conn.execute_batch(damage).unwrap();
@@ -1499,7 +1244,6 @@ mod tests {
                 .unwrap();
             StoredRow::in_calendar("caldav_server_object", id, damaged.calendar.0)
         };
-        let modification = StoredRow::of("journal_event_modification", 1);
 
         let d =
             damaged("UPDATE calendar SET url = X'00' WHERE id = (SELECT MAX(id) FROM calendar)");
@@ -1523,12 +1267,6 @@ mod tests {
         let d = damaged("UPDATE caldav_server_object SET attendees = 'not a list'");
         let stop = stop_of(|| drop(d.store.has_guests(d.calendar, "u")));
         assert_eq!(stop, malfunction_line(object(&d), "attendees"));
-
-        let d = damaged("UPDATE journal_event_modification SET undone = 'maybe'");
-        let stop = stop_of(|| drop(d.store.journal_transactions()));
-        assert_eq!(stop, malfunction_line(modification, "undone"));
-        let stop = stop_of(|| drop(d.store.journal_event_modifications(JournalTransactionId(1))));
-        assert_eq!(stop, malfunction_line(modification, "undone"));
     }
 
     /// The Server Object of a UID is a CalDAV Account's, which always has

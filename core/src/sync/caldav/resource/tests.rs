@@ -5,10 +5,10 @@ use chrono_tz::Tz;
 
 use super::*;
 use crate::event::{EventId, EventTimes, ExcludedDates, RecurrenceId, Source};
-use crate::history::TransactionOrigin;
+use crate::history;
+use crate::history::SnapshotOrigin;
 use crate::ical::server_texts::*;
 use crate::import::{self, ExistingEvents, ImportFile};
-use crate::journal;
 use crate::store::{Store, Uid, UidEvent};
 use crate::{CalendarId, guests};
 
@@ -36,12 +36,9 @@ fn rows_of(text: &str) -> Vec<UidEvent> {
         &PinningZones::to(Tz::UTC),
     )
     .unwrap();
-    journal::record(
-        &store,
-        TransactionOrigin::Import,
-        0,
-        |journal_transaction| import::run(journal_transaction, &preview, ExistingEvents::Update),
-    )
+    history::write_snapshot(&store, SnapshotOrigin::Import, 0, |snapshot_writer| {
+        import::run(snapshot_writer, &preview, ExistingEvents::Update)
+    })
     .unwrap();
     let uid = preview.events[0].uid.clone();
     store.events_with_uid(Uid::In(calendar_id, &uid)).unwrap()

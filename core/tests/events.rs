@@ -39,8 +39,7 @@ fn a_created_event_can_be_read_back_and_is_signalled() {
             description: "Bring the card".to_owned(),
             repeat: None,
         })
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(core.event(&created.combined_event_key).unwrap(), created);
     assert_eq!(created.calendar_id, home.id);
@@ -162,8 +161,7 @@ fn a_time_the_clocks_skip_is_read_as_an_hour_later() {
             "Gap",
             timed("2026-03-29T02:30:00", "2026-03-29T04:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(
         created.shown_times,
@@ -189,11 +187,10 @@ fn an_edit_stores_its_text_without_control_characters() {
         repeat: None,
     };
 
-    let created = core.create_event(with_controls("Lunch")).unwrap().value;
+    let created = core.create_event(with_controls("Lunch")).unwrap();
     let edited = core
         .edit_event(&created.combined_event_key, with_controls("Long lunch"))
-        .unwrap()
-        .value;
+        .unwrap();
 
     for event in [&created, &edited] {
         assert!(event.title.ends_with("[31m"), "{:?}", event.title);
@@ -219,8 +216,7 @@ fn editing_changes_every_field_and_survives_a_relaunch() {
             "Lunch",
             timed("2026-10-05T12:00:00", "2026-10-05T13:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     let signals_before = harness.signals.received().len();
 
     let edited = core
@@ -235,8 +231,7 @@ fn editing_changes_every_field_and_survives_a_relaunch() {
                 repeat: None,
             },
         )
-        .unwrap()
-        .value;
+        .unwrap();
     drop(core);
     let relaunch = harness.open();
 
@@ -258,16 +253,12 @@ fn moving_an_event_to_another_calendar_signals_both() {
     let home = calendar(&core, "Home");
     let work = calendar(&core, "Work");
     let day = all_day("2026-10-05", "2026-10-06");
-    let created = core
-        .create_event(draft(home.id, "Review", day))
-        .unwrap()
-        .value;
+    let created = core.create_event(draft(home.id, "Review", day)).unwrap();
     let signals_before = harness.signals.received().len();
 
     let moved = core
         .edit_event(&created.combined_event_key, draft(work.id, "Review", day))
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(moved.calendar_id, work.id);
     assert_eq!(
@@ -290,8 +281,7 @@ fn rescheduling_changes_only_the_time_and_is_signalled() {
             description: "Bring the card".to_owned(),
             repeat: None,
         })
-        .unwrap()
-        .value;
+        .unwrap();
     let signals_before = harness.signals.received().len();
 
     let moved = core
@@ -299,8 +289,7 @@ fn rescheduling_changes_only_the_time_and_is_signalled() {
             &created.combined_event_key,
             timed("2026-10-06T14:00:00", "2026-10-06T15:30:00"),
         )
-        .unwrap()
-        .value;
+        .unwrap();
     drop(core);
     let relaunch = harness.open();
 
@@ -340,23 +329,20 @@ fn rescheduling_can_make_a_timed_event_all_day_and_back() {
             "Lunch",
             timed("2026-10-05T12:00:00", "2026-10-05T13:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
 
     let all_day_now = core
         .reschedule_event(
             &created.combined_event_key,
             all_day("2026-10-07", "2026-10-08"),
         )
-        .unwrap()
-        .value;
+        .unwrap();
     let timed_again = core
         .reschedule_event(
             &created.combined_event_key,
             timed("2026-10-08T08:00:00", "2026-10-08T09:00:00"),
         )
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(all_day_now.shown_times, all_day("2026-10-07", "2026-10-08"));
     assert_eq!(
@@ -372,14 +358,8 @@ fn rescheduling_is_refused_for_read_only_events_and_backwards_times() {
     let home = calendar(&core, "Home");
     let work = calendar(&core, "Work");
     let day = all_day("2026-10-05", "2026-10-06");
-    let in_home = core
-        .create_event(draft(home.id, "Mine", day))
-        .unwrap()
-        .value;
-    let in_work = core
-        .create_event(draft(work.id, "Theirs", day))
-        .unwrap()
-        .value;
+    let in_home = core.create_event(draft(home.id, "Mine", day)).unwrap();
+    let in_work = core.create_event(draft(work.id, "Theirs", day)).unwrap();
     harness.arrange_local_store(&format!(
         "UPDATE calendar SET read_only = 1 WHERE id = {}",
         work.id.0
@@ -422,14 +402,12 @@ fn an_event_is_edited_twice_through_the_key_it_got_at_creation() {
     let key = core
         .create_event(draft(home.id, "Draft", day))
         .unwrap()
-        .value
         .combined_event_key;
 
     core.edit_event(&key, draft(home.id, "First", day)).unwrap();
     let second = core
         .edit_event(&key, draft(home.id, "Second", day))
-        .unwrap()
-        .value;
+        .unwrap();
 
     assert_eq!(second.combined_event_key, key);
     assert_eq!(core.event(&key).unwrap(), second);
@@ -474,7 +452,6 @@ fn gone(core: &Core, calendar_id: CalendarId) -> CombinedEventKey {
             all_day("2026-10-05", "2026-10-06"),
         ))
         .unwrap()
-        .value
         .combined_event_key;
     core.delete_event(&gone).unwrap();
     gone
@@ -486,10 +463,7 @@ fn deleting_an_event_removes_it_and_is_signalled() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let day = all_day("2026-10-05", "2026-10-06");
-    let doomed = core
-        .create_event(draft(home.id, "Doomed", day))
-        .unwrap()
-        .value;
+    let doomed = core.create_event(draft(home.id, "Doomed", day)).unwrap();
     core.create_event(draft(home.id, "Kept", day)).unwrap();
     let signals_before = harness.signals.received().len();
 
@@ -513,8 +487,7 @@ fn deleting_a_calendar_deletes_its_events() {
     let home = calendar(&core, "Home");
     let created = core
         .create_event(draft(home.id, "Gone", all_day("2026-10-05", "2026-10-06")))
-        .unwrap()
-        .value;
+        .unwrap();
 
     core.delete_calendar(home.id).unwrap();
 
@@ -551,14 +524,8 @@ fn events_of_read_only_calendars_cannot_be_changed() {
     let home = calendar(&core, "Home");
     let work = calendar(&core, "Work");
     let day = all_day("2026-10-05", "2026-10-06");
-    let in_home = core
-        .create_event(draft(home.id, "Mine", day))
-        .unwrap()
-        .value;
-    let in_work = core
-        .create_event(draft(work.id, "Theirs", day))
-        .unwrap()
-        .value;
+    let in_home = core.create_event(draft(home.id, "Mine", day)).unwrap();
+    let in_work = core.create_event(draft(work.id, "Theirs", day)).unwrap();
     harness.arrange_local_store(&format!(
         "UPDATE calendar SET read_only = 1 WHERE id = {}",
         work.id.0
@@ -598,10 +565,7 @@ fn changing_a_missing_event_or_calendar_is_refused_without_a_signal() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let day = all_day("2026-10-05", "2026-10-06");
-    let created = core
-        .create_event(draft(home.id, "Here", day))
-        .unwrap()
-        .value;
+    let created = core.create_event(draft(home.id, "Here", day)).unwrap();
     let missing = gone(&core, home.id);
     let signals_before = harness.signals.received().len();
 
@@ -638,8 +602,7 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
             "Call",
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     harness.clock.set_time_zone("America/New_York");
     let shown_in_new_york = core.event(&created.combined_event_key).unwrap().shown_times;
 
@@ -674,10 +637,7 @@ fn an_untouched_description_keeps_its_original_bytes() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let day = all_day("2026-10-05", "2026-10-06");
-    let created = core
-        .create_event(draft(home.id, "Talk", day))
-        .unwrap()
-        .value;
+    let created = core.create_event(draft(home.id, "Talk", day)).unwrap();
     arrange_html_description(
         &harness,
         &created.combined_event_key,
@@ -715,10 +675,7 @@ fn an_edited_description_is_html_when_it_looks_like_it() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let day = all_day("2026-10-05", "2026-10-06");
-    let created = core
-        .create_event(draft(home.id, "Talk", day))
-        .unwrap()
-        .value;
+    let created = core.create_event(draft(home.id, "Talk", day)).unwrap();
     arrange_html_description(&harness, &created.combined_event_key, "<b>Slides</b>");
 
     let mut edited = draft(home.id, "Talk", day);
@@ -745,7 +702,7 @@ fn links_in_the_location_become_link_pieces() {
     let mut zoom = draft(home.id, "Call", all_day("2026-10-05", "2026-10-06"));
     zoom.location = "Zoom: https://zoom.us/j/123?pwd=x, or javascript:alert(1)".to_owned();
 
-    let created = core.create_event(zoom.clone()).unwrap().value;
+    let created = core.create_event(zoom.clone()).unwrap();
 
     assert_eq!(
         created.location.paragraphs,
@@ -776,8 +733,7 @@ fn an_unreadable_stored_time_stops_freecal() {
             "Broken",
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     harness.break_local_store(
         "event_version_reads",
         &format!(
@@ -821,8 +777,7 @@ fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
         let home = calendar(&core, "Home");
         let created = core
             .create_event(draft(home.id, "Broken", shown_times))
-            .unwrap()
-            .value;
+            .unwrap();
         harness.break_local_store(
             "event_version_reads",
             &format!(
@@ -887,14 +842,6 @@ fn a_stored_time_is_written_back_as_the_same_text() {
         harness.read_local_store::<String>(TIMES),
         [imported.clone(), imported.clone()].concat()
     );
-    assert_eq!(
-        harness.read_local_store::<String>(&TIMES.replace(
-            "FROM event_version",
-            "FROM journal_event_modification WHERE start_at IS NOT NULL"
-        )),
-        imported,
-        "the Change Journal keeps each edit's previous times as the same text"
-    );
 }
 
 /// Moving an Event whose stored time doesn't read stops FreeCal and changes
@@ -911,8 +858,7 @@ fn moving_an_event_whose_stored_time_doesnt_read_stops_freecal() {
             "Broken",
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     harness.break_local_store(
         "event_version_reads",
         &format!(
@@ -965,7 +911,6 @@ mod hostile {
             repeat: None,
         })
         .unwrap()
-        .value
         .combined_event_key
     }
 
@@ -1044,8 +989,7 @@ fn rescheduling_keeps_the_event_time_zone_and_an_html_description() {
             "Call",
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
         ))
-        .unwrap()
-        .value;
+        .unwrap();
     arrange_html_description(&harness, &created.combined_event_key, "<b>Agenda</b>");
     let before = core.event(&created.combined_event_key).unwrap().description;
     harness.clock.set_time_zone("America/New_York");

@@ -1,11 +1,6 @@
 mod support;
 
-use support::UndoApproved;
-
-use freecal_core::{
-    CalendarId, Changed, DangerousUndo, ErrorCode, Signal, StartedBy, SyncStatus, UndoOutcome,
-    UndoTarget,
-};
+use freecal_core::{CalendarId, ErrorCode, Signal, SnapshotId, StartedBy, SyncStatus};
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
     Harness, OnServer, date, event, ics, newest_snapshot, put_events, undo, undone, write_files,
@@ -92,20 +87,18 @@ impl OnServer {
     }
 
     /// Syncs the Account, which has only this Calendar, and returns the
-    /// Calendar's Journal Transaction.
-    fn sync(&self) -> Option<freecal_core::JournalTransactionId> {
+    /// Snapshot the Calendar's sync made, if any.
+    fn sync(&self) -> Option<SnapshotId> {
+        const NEWEST: &str = "SELECT coalesce(max(id), 0) FROM snapshot";
+        let before = self.harness.read_local_store::<i64>(NEWEST)[0];
         let synced = self
             .core
             .sync_account(self.account, StartedBy::FreeCal)
             .unwrap();
-        assert_eq!(
-            synced
-                .iter()
-                .map(|changed| changed.value)
-                .collect::<Vec<_>>(),
-            [self.work]
-        );
-        synced[0].journal_transaction
+        assert_eq!(synced, [self.work]);
+        let after = self.harness.read_local_store::<i64>(NEWEST)[0];
+        assert!(after - before <= 1, "one Snapshot at most");
+        (after != before).then_some(SnapshotId(after))
     }
 
     /// The ETag the server serves the object `name` with.
@@ -230,9 +223,9 @@ fn a_sync_pulls_an_event_changed_on_the_server_with_its_new_server_data() {
     let synced = OnServer::with(&[("standup", standup("Standup"))]);
     synced.put("standup", standup("Standup moved"));
 
-    let journal_transaction = synced.sync();
+    let snapshot = synced.sync();
 
-    assert!(journal_transaction.is_some());
+    assert!(snapshot.is_some());
     assert_eq!(synced.titles(), ["Standup moved"]);
     assert_eq!(
         synced.held_etag("Standup moved"),
@@ -321,12 +314,12 @@ fn a_sync_makes_one_snapshot_for_what_it_changes_and_none_for_nothing() {
 }
 
 #[test]
-fn a_sync_that_changes_nothing_records_no_journal_transaction_and_sends_nothing() {
+fn a_sync_that_changes_nothing_makes_no_snapshot_and_sends_nothing() {
     let synced = OnServer::with(&[("standup", standup("Standup"))]);
 
-    let journal_transaction = synced.sync();
+    let snapshot = synced.sync();
 
-    assert_eq!(journal_transaction, None);
+    assert_eq!(snapshot, None);
     assert_eq!(synced.harness.signals.received_but_sync_status(), []);
 }
 
@@ -348,7 +341,7 @@ fn many_changes_send_one_occurrences_changed() {
 }
 
 #[test]
-fn each_calendar_syncs_as_a_journal_transaction_of_its_own_with_its_own_signal() {
+fn each_calendar_syncs_as_a_snapshot_of_its_own_with_its_own_signal() {
     let synced = OnServer::with(&[("standup", standup("Standup"))]);
     let home_url = synced.radicale.create_calendar(
         &synced.user,
@@ -367,28 +360,15 @@ fn each_calendar_syncs_as_a_journal_transaction_of_its_own_with_its_own_signal()
         .radicale
         .put_event(&synced.user, &home_url, "standup", standup("Dentist"));
     synced.harness.signals.clear();
+    let before = newest_snapshot(&synced.harness);
 
-    let changed = synced
+    let synced_calendars = synced
         .core
         .sync_account(synced.account, StartedBy::FreeCal)
         .unwrap();
 
-    assert_eq!(
-        changed
-            .iter()
-            .map(|changed| changed.value)
-            .collect::<Vec<_>>(),
-        [synced.work, home]
-    );
-    assert!(
-        changed
-            .iter()
-            .all(|changed| changed.journal_transaction.is_some())
-    );
-    assert_ne!(
-        changed[0].journal_transaction,
-        changed[1].journal_transaction
-    );
+    assert_eq!(synced_calendars, [synced.work, home]);
+    assert_eq!(newest_snapshot(&synced.harness).0, before.0 + 2);
     assert_eq!(
         synced.harness.signals.received_but_sync_status(),
         [
@@ -409,9 +389,9 @@ fn a_sync_writes_into_a_read_only_calendar_and_records_it() {
     assert!(synced.core.list_calendars().unwrap()[0].read_only);
     synced.put("standup", standup("Standup moved"));
 
-    let journal_transaction = synced.sync();
+    let snapshot = synced.sync();
 
-    assert!(journal_transaction.is_some());
+    assert!(snapshot.is_some());
     assert_eq!(synced.titles(), ["Standup moved"]);
 }
 
@@ -578,23 +558,6 @@ mod privileges {
 mod undo {
     use super::*;
 
-    /// Ticket 19: "Changed on the server: 1 Event in Work", which Ctrl+Z
-    /// never undoes.
-    #[test]
-    fn an_incoming_sync_is_listed_in_the_change_journal_and_not_on_undo_history() {
-        let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
-        synced.put("standup", standup("Standup moved"));
-
-        let journal_transaction = synced.sync().unwrap();
-
-        let listed = synced.core.change_journal().unwrap().remove(0);
-        assert_eq!(listed.id, journal_transaction);
-        assert_eq!(listed.origin, freecal_core::TransactionOrigin::IncomingSync);
-        assert_eq!((listed.events, listed.calendar_ids), (1, vec![synced.work]));
-        assert!(listed.undone_per_event);
-        assert_eq!(synced.core.undo_history().unwrap().undo, None);
-    }
-
     /// ADR 0015: the next write is conditional on what the server has now.
     #[test]
     fn restores_the_previous_event_version_and_leaves_the_object_as_the_server_has_it() {
@@ -678,46 +641,6 @@ mod undo {
         assert_eq!(synced.titles(), ["Standup"]);
     }
 
-    /// ADR 0009: it reverts changes made on the server, so it asks first.
-    #[test]
-    fn is_a_dangerous_undo_counting_the_server_changes_and_runs_once_approved() {
-        let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
-        synced.put("standup", standup("Standup moved"));
-        synced.put(
-            "review",
-            ics(&event(
-                "review",
-                "DTSTART:20261006T070000Z",
-                "DTEND:20261006T080000Z",
-            )),
-        );
-        let journal_transaction = synced.sync().unwrap();
-        let target = UndoTarget::JournalTransaction {
-            id: journal_transaction,
-        };
-
-        let asked = synced.core.undo(target.clone(), None).unwrap();
-        let UndoOutcome::Dangerous { danger, skipped } = asked.value else {
-            panic!("expected a Dangerous Undo, got {:?}", asked.value);
-        };
-        assert_eq!((asked.journal_transaction, skipped), (None, vec![]));
-        assert_eq!(
-            danger,
-            DangerousUndo {
-                later_journal_transactions: vec![],
-                server_changes: 2,
-                exceeds_mass_change_guard: false,
-                events: 2,
-            }
-        );
-        assert_eq!(synced.titles(), ["Standup moved", "review"]);
-
-        let ran = synced.core.undo(target, Some(&danger)).unwrap();
-
-        assert_eq!(ran.value, UndoOutcome::Undone { skipped: vec![] });
-        assert_eq!(synced.titles(), ["Standup"]);
-    }
-
     #[test]
     fn of_one_event_of_a_sync_leaves_the_others() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
@@ -737,8 +660,7 @@ mod undo {
             synced
                 .core
                 .undo_snapshot(sync, Some("review"), None)
-                .unwrap()
-                .value,
+                .unwrap(),
         );
 
         assert_eq!(synced.titles(), Vec::<String>::new());
@@ -879,7 +801,7 @@ mod floating_times {
 }
 
 #[test]
-fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it_unrecorded() {
+fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it() {
     let synced = OnServer::with(&[
         ("standup", standup("Standup")),
         (
@@ -909,9 +831,8 @@ fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it_unrecorded() {
     );
     synced.delete("standup");
 
-    let journal_transaction = synced.sync();
+    synced.sync();
 
-    assert_eq!(journal_transaction, None, "the First Sync isn't recorded");
     assert_eq!(synced.titles(), ["review", "late"]);
     assert_eq!(
         synced.harness.signals.received_but_sync_status(),
@@ -955,9 +876,9 @@ fn a_sync_token_the_server_refuses_lists_the_whole_calendar_instead() {
     synced.delete("standup");
     synced.put("review", titled("review", "review moved", "20261006"));
 
-    let journal_transaction = synced.sync();
+    let snapshot = synced.sync();
 
-    assert!(journal_transaction.is_some());
+    assert!(snapshot.is_some());
     assert_eq!(synced.titles(), ["review moved"]);
 }
 
@@ -969,7 +890,7 @@ fn the_local_account_has_nothing_to_sync() {
 
     assert_eq!(
         core.sync_account(local, StartedBy::FreeCal).unwrap(),
-        Vec::<Changed<CalendarId>>::new()
+        Vec::<CalendarId>::new()
     );
 }
 
@@ -1147,12 +1068,12 @@ mod server_objects {
             }
             synced.delete("weekly");
 
-            let journal_transaction = synced.sync().unwrap();
+            let sync = synced.sync().unwrap();
 
             assert_eq!(synced.titles(), ["Moved"], "tokens: {tokens}");
             assert!(synced.href("Moved").ends_with("/weekly-moved.ics"));
             assert_eq!(synced.sync(), None, "tokens: {tokens}");
-            synced.core.undo_approved(journal_transaction).unwrap();
+            undo(&synced.core, sync);
             assert_eq!(synced.titles(), ["Weekly", "Weekly", "Weekly"]);
         }
     }
@@ -1231,7 +1152,7 @@ mod server_objects {
             synced.write(later.0, later.1);
             captured_log::start();
 
-            assert_eq!(synced.sync(), None, "a First Sync records nothing");
+            synced.sync();
 
             assert_eq!(synced.titles(), titles, "{kept} kept");
             assert!(synced.href(titles[0]).ends_with(&format!("/{kept}.ics")));
@@ -1466,8 +1387,7 @@ mod server_objects {
                 false,
                 support::timed("2026-10-12T12:00:00", "2026-10-12T13:00:00"),
             )
-            .unwrap()
-            .value;
+            .unwrap();
 
         assert_ne!(
             moved.combined_event_key, second.combined_event_key,

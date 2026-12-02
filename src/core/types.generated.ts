@@ -32,7 +32,7 @@ export type Appearance = "system" | "light" | "dark";
  * answer is a call of [`crate::Core::undo_snapshot`] with the same
  * Snapshot and UID and an [`UndoAnswer`].
  */
-export type AsksFirst = { takenBack: SnapshotId, origin: TransactionOrigin, uid: string | null, leftOut: Array<LeftOut>, others: number, };
+export type AsksFirst = { takenBack: SnapshotId, origin: SnapshotOrigin, uid: string | null, leftOut: Array<LeftOut>, others: number, };
 
 /**
  * A Calendar a server Account offers that the user hasn't added. FreeCal
@@ -91,12 +91,6 @@ export type CalendarSyncStatus = { calendarId: CalendarId, report: SyncStatusRep
 firstSyncUnfinished: boolean, };
 
 /**
- * What a change to Events returns: its value, and the Journal Transaction
- * that undoes it, none when it changed nothing.
- */
-export type Changed<T> = { journalTransaction: JournalTransactionId | null, value: T, };
-
-/**
  * A Calendar's colour, always `#rrggbb` in lower case, so that it can only
  * ever be a colour wherever it is used.
  */
@@ -114,36 +108,12 @@ export type Colour = string;
 export type CombinedEventKey = string & { readonly __brand: "CombinedEventKey" };
 
 /**
- * Why an undo is a Dangerous Undo, which runs only once the user approved
- * it.
- */
-export type DangerousUndo = {
-/**
- * The later Journal Transactions it also undoes, oldest first.
- */
-laterJournalTransactions: Array<LaterJournalTransaction>,
-/**
- * How many of the Events it undoes have a change from a server among
- * the changes undone.
- */
-serverChanges: number,
-/**
- * Whether it changes more Events of a Calendar than the Mass-Change
- * Guard's thresholds allow.
- */
-exceedsMassChangeGuard: boolean,
-/**
- * How many Events it changes.
- */
-events: number, };
-
-/**
  * A failure as it crosses the application interface: a code the frontend
  * translates through its i18n layer, with the names of files it is about.
  * Most codes stand for a [`CoreError`]; the last ones are failures of the
  * shell's own commands.
  */
-export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "journalTransactionNotFound" } | { "code": "changedSinceJournalTransaction" } | { "code": "alreadyUndone" } | { "code": "undoneOnlyWhole" } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "undoUidNotChanged" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
+export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "undoUidNotChanged" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
 
 /**
  * An Event with everything its details and editor show.
@@ -229,10 +199,6 @@ export type Frequency = "daily" | "weekly" | "monthly" | "yearly";
  */
 export type ImportOutcome = {
 /**
- * What undoes it; none when it changed nothing.
- */
-journalTransaction: JournalTransactionId | null,
-/**
  * How many Events it added, copies included.
  */
 imported: number, updated: number, skipped: number, };
@@ -243,34 +209,11 @@ imported: number, updated: number, skipped: number, };
 export type ImportSummary = { calendarId: CalendarId, newEvents: number, existingEvents: number, pinned: Array<PinnedZone>, };
 
 /**
- * What a Journal Event Modification did to its Event.
- */
-export type JournalEventModificationKind = "created" | "edited" | "deleted";
-
-/**
- * A Journal Transaction: what undoes a change, or changes made together.
- */
-export type JournalTransactionId = number & { readonly __brand: "JournalTransactionId" };
-
-/**
  * The first Snapshot after the one taken back that changed the Occurrence
  * `key`, and its origin, which names what the user did for one of their
  * own.
  */
-export type LaterChange = { key: CombinedEventKey, snapshot: SnapshotId, origin: TransactionOrigin, };
-
-/**
- * A later Journal Transaction an undo also undoes, part or whole.
- */
-export type LaterJournalTransaction = { id: JournalTransactionId,
-/**
- * When it was made, in Unix seconds.
- */
-madeAt: number,
-/**
- * The titles of the Events it undoes of it.
- */
-titles: Array<string>, };
+export type LaterChange = { key: CombinedEventKey, snapshot: SnapshotId, origin: SnapshotOrigin, };
 
 /**
  * An Event an Undo leaves out, by the key of its Event in its Calendar
@@ -283,74 +226,6 @@ export type LeftOut = { key: CombinedEventKey, reason: LeftOutReason, };
  * Why an Undo leaves out an Event.
  */
 export type LeftOutReason = { "kind": "conflict", later_changes: Array<LaterChange>, } | { "kind": "readOnly" } | { "kind": "moveSide", other_side: Unwritable, then: MoveSideTakenBack, };
-
-/**
- * A Journal Event Modification as a Journal Transaction in the Change
- * Journal list, or an Event's History, shows it.
- */
-export type ListedJournalEventModification = { journalTransaction: JournalTransactionId, origin: TransactionOrigin,
-/**
- * When its Journal Transaction was made, in Unix seconds.
- */
-madeAt: number,
-/**
- * The Event's title as the change left it, or as it was before the
- * change deleted it.
- */
-title: string,
-/**
- * The Event's Calendar, likewise.
- */
-calendarId: CalendarId, kind: JournalEventModificationKind, undone: boolean,
-/**
- * What its Undo undoes, none once it is undone: the Event, with the
- * Event Rows of its UID in the Journal Transaction, where the Journal
- * Transaction is undone one Event at a time, else the whole Journal
- * Transaction.
- */
-undo: UndoTarget | null, };
-
-/**
- * A Journal Transaction as the Change Journal list shows it.
- */
-export type ListedJournalTransaction = { id: JournalTransactionId, origin: TransactionOrigin,
-/**
- * When it was made, in Unix seconds.
- */
-madeAt: number,
-/**
- * For an undo, the Journal Transaction it was asked to undo; none for
- * one of a Calendar since a given time.
- */
-undoes: JournalTransactionId | null,
-/**
- * How many Events it changed, counted as Event Rows.
- */
-events: number,
-/**
- * How many of those are undone.
- */
-undoneEvents: number,
-/**
- * The Calendars it changed Events in, in the order first changed.
- */
-calendarIds: Array<CalendarId>,
-/**
- * The first few different titles of its Events, as it left them, or as
- * they were before it deleted them.
- */
-titles: Array<string>,
-/**
- * Whether its Events can be undone one at a time, as an import's and an
- * Incoming Sync's; a user action's and an undo's are undone only whole
- * (ADR 0009).
- */
-undonePerEvent: boolean,
-/**
- * Whether undoing it whole changed nothing, every Event skipped; the
- * Undo History passes over it.
- */
-undoChangedNothing: boolean, };
 
 /**
  * What taking back the one side of a move that can be written does.
@@ -504,19 +379,16 @@ export type SidebarState = { shown: boolean, width: number | null, };
 export type Signal = { "kind": "calendarsChanged" } | { "kind": "occurrencesChanged", calendarIds: Array<CalendarId>, } | { "kind": "dateChanged", date: string, } | { "kind": "accountSyncStatusChanged" } & AccountSyncStatus | { "kind": "calendarSyncStatusChanged" } & CalendarSyncStatus;
 
 /**
- * Why an undo skips an Event.
- */
-export type SkipReason = { "kind": "readOnlyCalendar", calendarId: CalendarId, } | { "kind": "hasGuests" } | { "kind": "notInChangeJournal" } | { "kind": "changedTogetherWith", title: string, };
-
-/**
- * An Event an undo leaves as it is (new term: Skipped Event).
- */
-export type SkippedEvent = { title: string, reason: SkipReason, };
-
-/**
  * A Snapshot (ADR 0018, "Snapshots"), by its place in the line.
  */
 export type SnapshotId = number & { readonly __brand: "SnapshotId" };
+
+/**
+ * Where a Snapshot's changes came from (ADR 0018, "Snapshots"), which
+ * also decides where they may write. A Backup restore comes with
+ * ticket 11, "Stop waiting and mark read-only" with ticket 200.
+ */
+export type SnapshotOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
 
 /**
  * An Event's description or location, ready to show and to edit.
@@ -564,14 +436,6 @@ unsentChanges: number, };
 export type SyncStatuses = { overall: OverallStatus, accounts: Array<AccountSyncStatus>, calendars: Array<CalendarSyncStatus>, };
 
 /**
- * Where a Snapshot's changes came from (ADR 0018, "Snapshots"), which
- * also decides where they may write; the Change Journal records it for
- * its Journal Transactions until ticket 182. A Backup restore comes with
- * ticket 11, "Stop waiting and mark read-only" with ticket 200.
- */
-export type TransactionOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
-
-/**
  * (new term) The answer to an Undo that asks first (ADR 0020, "Asking
  * first"): "Undo the others", which takes back what it can and leaves out
  * the rest, or "… all over the later changes", which takes back, besides,
@@ -582,44 +446,6 @@ export type TransactionOrigin = { "kind": "userAction", action: UserAction, } | 
 export type UndoAnswer = "theOthers" | "allOverTheLaterChanges";
 
 /**
- * What Ctrl+Z and Ctrl+Shift+Z undo next, from the Undo History: the
- * user's own changes, newest first, and the undos made since their last
- * change.
- */
-export type UndoHistory = {
-/**
- * What Ctrl+Z undoes: the newest Journal Transaction that is a user
- * action, an import or a redo, isn't wholly undone, and whose undo
- * didn't change nothing.
- */
-undo: UndoHistoryStep | null,
-/**
- * What Ctrl+Shift+Z redoes, by undoing it: the newest undo made since
- * the user's last change that isn't a redo and isn't undone.
- */
-redo: UndoHistoryStep | null, };
-
-/**
- * One step of the Undo History.
- */
-export type UndoHistoryStep = {
-/**
- * The Journal Transaction to undo whole.
- */
-journalTransaction: JournalTransactionId,
-/**
- * The user action or import the step undoes or redoes, through the
- * undos between, which a toast names; none for an undo of a Calendar
- * since a given time, or of an Incoming Sync.
- */
-userChange: ListedJournalTransaction | null, };
-
-/**
- * What an undo did.
- */
-export type UndoOutcome = { "kind": "undone", skipped: Array<SkippedEvent>, } | { "kind": "dangerous", danger: DangerousUndo, skipped: Array<SkippedEvent>, };
-
-/**
  * (new term) What a call for an Undo, Ctrl+Z or redo gives back: the Undo
  * made, or, where it would leave out an Event, what it would leave out,
  * with nothing written (ADR 0020, "Asking first").
@@ -627,15 +453,10 @@ export type UndoOutcome = { "kind": "undone", skipped: Array<SkippedEvent>, } | 
 export type UndoReply = { "kind": "undone" } & Undone | { "kind": "asksFirst" } & AsksFirst;
 
 /**
- * What an undo picks (new term: Undo Target).
- */
-export type UndoTarget = { "kind": "journalTransaction", id: JournalTransactionId, } | { "kind": "event", journalTransaction: JournalTransactionId, combinedEventKey: CombinedEventKey, } | { "kind": "calendarSince", calendarId: CalendarId, since: number, };
-
-/**
  * What an Undo took back: the Undo's own Snapshot, the Snapshot it took
  * back and that Snapshot's origin, which its toast names.
  */
-export type Undone = { undo: SnapshotId, takenBack: SnapshotId, origin: TransactionOrigin, };
+export type Undone = { undo: SnapshotId, takenBack: SnapshotId, origin: SnapshotOrigin, };
 
 /**
  * The Unsent Change of an Event as the window gets it: since when it

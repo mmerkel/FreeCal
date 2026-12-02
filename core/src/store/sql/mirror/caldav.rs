@@ -4,7 +4,8 @@
 //! holds; and of the Ignored Resources,
 //! `caldav_ignored_resource`, which aren't part of the Mirror. Each takes a
 //! [`SyncEngineWritePermission`], which only [`crate::sync`] can make, and is
-//! a method of a [`DatabaseTransaction`]. The CalDAV Sync Engine's reads of
+//! a method of a [`DatabaseTransaction`]. The CalDAV Sender's writes of the
+//! Unsent Changes sit here too until ticket 192. The CalDAV Sync Engine's reads of
 //! those tables sit here too, methods of [`Store`]. The Corresponding Server
 //! Object, which the Provider-neutral Sender and Conflicts read (ADR 0014),
 //! stays with the shared readers.
@@ -77,6 +78,38 @@ impl Store {
 }
 
 impl DatabaseTransaction<'_> {
+    /// Removes the Unsent Changes of the UID `uid` in a Calendar, whatever
+    /// their recurrence IDs, as they were sent.
+    pub(crate) fn delete_unsent_changes(
+        &self,
+        _: &SyncEngineWritePermission,
+        calendar_id: CalendarId,
+        uid: &str,
+    ) -> Result<()> {
+        self.tx.execute(
+            "DELETE FROM unsent_change WHERE calendar_id = ?1 AND uid = ?2",
+            params![calendar_id.0, uid],
+        )?;
+        Ok(())
+    }
+
+    /// Keeps `send_failure`, a Send Failure as the Local Store keeps it,
+    /// with the Unsent Changes of the UID `uid` in a Calendar, whatever
+    /// their recurrence IDs, in place of any they had.
+    pub(crate) fn set_send_failure(
+        &self,
+        _: &SyncEngineWritePermission,
+        calendar_id: CalendarId,
+        uid: &str,
+        send_failure: &str,
+    ) -> Result<()> {
+        self.tx.execute(
+            "UPDATE unsent_change SET send_failure = ?3 WHERE calendar_id = ?1 AND uid = ?2",
+            params![calendar_id.0, uid, send_failure],
+        )?;
+        Ok(())
+    }
+
     /// Writes `object` as the CalDAV Server Object of a Calendar and the
     /// UID `uid`, address included, over the one there is (ADR 0015), with
     /// the attendees of its text (see [`guests`]), so that they always

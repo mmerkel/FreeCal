@@ -1,14 +1,6 @@
 import type { CoreApi } from '../core/CoreApi';
 import { samples } from '../core/samples.generated';
-import type {
-  Changed,
-  Event,
-  ErrorCode,
-  Occurrence,
-  Signal,
-  UndoOutcome,
-  Unbranded,
-} from '../core/types';
+import type { Event, ErrorCode, Occurrence, Signal, Unbranded } from '../core/types';
 
 type Method = keyof CoreApi;
 type Args<M extends Method> = Parameters<CoreApi[M]>;
@@ -63,12 +55,6 @@ export const first = <T>(samplesOfType: readonly Unbranded<NoInfer<T>>[]): T =>
 /** Every sample of a type. */
 const every = <T>(samplesOfType: readonly Unbranded<NoInfer<T>>[]): T[] =>
   samplesOfType.map((sample) => branded<T>(sample));
-
-/** A `Changed` with `value` and the Journal Transaction of the first sample `Changed<Event>`. */
-const changed = <T>(value: T): Changed<T> => ({
-  journalTransaction: first<Changed<Event>>(samples.Changed).journalTransaction,
-  value,
-});
 
 /**
  * The fake core interface of the frontend tests (spec: "Testing Decisions",
@@ -134,24 +120,18 @@ export class FakeCore {
     showOnlyCalendar: () => undefined,
     listOccurrences: () => every(samples.Occurrence),
     event: () => first(samples.Event),
-    createEvent: () => first(samples.Changed),
-    editEvent: () => first(samples.Changed),
-    rescheduleEvent: () => first(samples.Changed),
-    editOccurrence: () => changed(first<Occurrence>(samples.Occurrence)),
-    rescheduleOccurrence: () => changed(first<Occurrence>(samples.Occurrence)),
+    createEvent: () => first(samples.Event),
+    editEvent: () => first(samples.Event),
+    rescheduleEvent: () => first(samples.Event),
+    editOccurrence: () => first(samples.Occurrence),
+    rescheduleOccurrence: () => first(samples.Occurrence),
     exceptionCounts: () => first(samples.ExceptionCounts),
-    deleteEvent: () => changed(null),
-    deleteOccurrence: () => changed(null),
+    deleteEvent: () => undefined,
+    deleteOccurrence: () => undefined,
     pickImportFile: () => null,
     previewImport: () => first(samples.ImportSummary),
     runImport: () => first(samples.ImportOutcome),
     discardImport: () => undefined,
-    undo: () => changed<UndoOutcome>({ kind: 'undone', skipped: [] }),
-    changeJournal: () => every(samples.ListedJournalTransaction),
-    journalTransactionEvents: () => every(samples.ListedJournalEventModification),
-    eventHistory: () => every(samples.ListedJournalEventModification),
-    // Nothing to undo or redo, as on a new Local Store.
-    undoHistory: () => ({ undo: null, redo: null }),
     openLink: () => undefined,
     // A version is no type of the interface, so it has no sample.
     version: () => '0.0.0',

@@ -1,14 +1,14 @@
 //! The Local Store: one SQLite database (ADR 0004).
 //!
-//! Journaling is one of its invariants (ADR 0015): code changes an Event only
-//! through a [`JournalTransaction`](crate::journal::JournalTransaction). The
-//! Local Store's SQL lives in this module: [`schema`] holds the schema and
+//! Code changes an Event only through a
+//! [`SnapshotWriter`](crate::history::SnapshotWriter) (ADR 0018, "Who may
+//! write"). The Local Store's SQL lives in this module: [`schema`] holds the schema and
 //! its migrations, [`sql`] every query and write, but the Calendar
 //! History's writes, which [`crate::history`] holds (ADR 0018, "Who may
 //! write"). Every write runs in a [`DatabaseTransaction`], so none runs
 //! outside one. The Guards that
-//! alone write a set of tables, the Change Journal ([`crate::journal`]) and
-//! the Sync Engine ([`crate::sync`]), hold no SQL; their writes take their
+//! alone write a set of tables, the Calendar History ([`crate::history`])
+//! and the Sync Engine ([`crate::sync`]), hold no SQL; their writes take their
 //! Write Permission too.
 
 mod check;
@@ -16,11 +16,8 @@ mod schema;
 mod sql;
 
 pub use check::{StoreCheckViolation, check_local_store};
-#[cfg(test)]
-pub use sql::UnsentChangeRow;
 pub(crate) use sql::{
-    CalendarToSync, ServerCalendarState, StoredJournalTransaction, StoredSnapshot,
-    second_version_of_an_occurrence,
+    CalendarToSync, ServerCalendarState, StoredSnapshot, second_version_of_an_occurrence,
 };
 
 use std::cell::Cell;
@@ -243,7 +240,8 @@ impl Store {
     /// Runs `write` in a Database Transaction of its own, and commits it
     /// once `write` succeeds: if it fails, nothing it wrote is kept. How
     /// code writes, but where something must hold the Database Transaction,
-    /// as a Journal Transaction holds its own ([`Store::begin`]).
+    /// as a [`SnapshotWriter`](crate::history::SnapshotWriter) holds its own
+    /// ([`Store::begin`]).
     pub fn write<T>(&self, write: impl FnOnce(&DatabaseTransaction) -> Result<T>) -> Result<T> {
         let database_transaction = self.begin()?;
         let written = write(&database_transaction)?;
@@ -374,7 +372,7 @@ mod tests {
     fn only_its_guard_makes_a_write_permission() {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for (permission, guard) in [
-            ("JournalWritePermission", "journal"),
+            ("HistoryWritePermission", "history"),
             ("SyncEngineWritePermission", "sync"),
         ] {
             let made = [format!("{permission}(())"), format!("{permission} {{")];

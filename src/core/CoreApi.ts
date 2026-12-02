@@ -5,9 +5,7 @@ import type {
   AvailableCalendar,
   Calendar,
   CalendarId,
-  Changed,
   CombinedEventKey,
-  DangerousUndo,
   Event,
   ErrorCode,
   EventDraft,
@@ -15,9 +13,6 @@ import type {
   ExistingEvents,
   ImportOutcome,
   ImportSummary,
-  JournalTransactionId,
-  ListedJournalEventModification,
-  ListedJournalTransaction,
   Occurrence,
   Scope,
   Settings,
@@ -25,9 +20,6 @@ import type {
   SidebarState,
   Signal,
   SyncStatuses,
-  UndoHistory,
-  UndoOutcome,
-  UndoTarget,
   View,
   ShownTimes,
 } from './types';
@@ -130,26 +122,19 @@ export interface CoreApi {
   listOccurrences(from: Temporal.PlainDate, to: Temporal.PlainDate): Promise<Occurrence[]>;
   /** An Event with everything its details and editor show. */
   event(combinedEventKey: CombinedEventKey): Promise<Event>;
-  /**
-   * Creates an Event in a writable Calendar. Each change to Events comes
-   * back with its Journal Transaction, which undoes it, or `null` when it
-   * changed nothing.
-   */
-  createEvent(draft: EventDraft): Promise<Changed<Event>>;
+  /** Creates an Event in a writable Calendar. */
+  createEvent(draft: EventDraft): Promise<Event>;
   /**
    * Changes an Event, possibly moving it to another writable Calendar. A
    * repeat rule left as the Event's `repeat` keeps its stored rule. A
    * Recurring Event changes as a whole, an Exception alone.
    */
-  editEvent(combinedEventKey: CombinedEventKey, draft: EventDraft): Promise<Changed<Event>>;
+  editEvent(combinedEventKey: CombinedEventKey, draft: EventDraft): Promise<Event>;
   /**
    * Moves an Event to another time, as a drag or a resize in the grid does,
    * and leaves everything else as it is.
    */
-  rescheduleEvent(
-    combinedEventKey: CombinedEventKey,
-    shownTimes: ShownTimes,
-  ): Promise<Changed<Event>>;
+  rescheduleEvent(combinedEventKey: CombinedEventKey, shownTimes: ShownTimes): Promise<Event>;
   /**
    * Changes one Occurrence of a Recurring Event, given by its Event's Combined Event Key and
    * `recurrenceId`, in `scope`: alone, with every later one, or with all of
@@ -164,7 +149,7 @@ export interface CoreApi {
     scope: Scope,
     exceptionsToo: boolean,
     draft: EventDraft,
-  ): Promise<Changed<Occurrence>>;
+  ): Promise<Occurrence>;
   /** Moves one Occurrence of a Recurring Event to another time in `scope`, as a drag or a resize does. */
   rescheduleOccurrence(
     combinedEventKey: CombinedEventKey,
@@ -172,7 +157,7 @@ export interface CoreApi {
     scope: Scope,
     exceptionsToo: boolean,
     shownTimes: ShownTimes,
-  ): Promise<Changed<Occurrence>>;
+  ): Promise<Occurrence>;
   /**
    * How many Exceptions with values of their own a change to one Occurrence,
    * given as for `editOccurrence`, reaches in each scope besides the
@@ -187,15 +172,12 @@ export interface CoreApi {
    * Deletes an Event; for a Recurring Event or one of its Exceptions, the
    * whole Recurring Event.
    */
-  deleteEvent(combinedEventKey: CombinedEventKey): Promise<Changed<null>>;
+  deleteEvent(combinedEventKey: CombinedEventKey): Promise<void>;
   /**
    * Deletes one Occurrence of a Recurring Event, given by its Event's Combined Event Key and
    * `recurrenceId`, and leaves the rest of the Recurring Event in place.
    */
-  deleteOccurrence(
-    combinedEventKey: CombinedEventKey,
-    recurrenceId: string,
-  ): Promise<Changed<null>>;
+  deleteOccurrence(combinedEventKey: CombinedEventKey, recurrenceId: string): Promise<void>;
   /**
    * Asks the user for an `.ics` or `.zip` file to import through the system's
    * file dialog, with the dialog's `title` and the name of its file `filter`,
@@ -207,35 +189,12 @@ export interface CoreApi {
   previewImport(calendarId: CalendarId): Promise<ImportSummary>;
   /**
    * Imports the picked file into a writable Calendar, doing with the Events
-   * it already has (same UID) what `existing` says, as one Journal Transaction.
+   * it already has (same UID) what `existing` says, as one Snapshot.
    * Afterwards no file is picked.
    */
   runImport(calendarId: CalendarId, existing: ExistingEvents): Promise<ImportOutcome>;
   /** Lets go of the picked file without importing it. */
   discardImport(): Promise<void>;
-  /**
-   * Undoes a Journal Transaction, or one Event of an import's or a sync's,
-   * with the later changes of its Events first, newest first. Events it
-   * can't undo are skipped and named. A Dangerous Undo changes nothing and
-   * says why, unless `approved` is the danger it has. A Journal Event
-   * Modification is undone once; the undo is a Journal Transaction itself,
-   * which redoes it.
-   */
-  undo(target: UndoTarget, approved: DangerousUndo | null): Promise<Changed<UndoOutcome>>;
-  /** The Change Journal list: every Journal Transaction, newest first. */
-  changeJournal(): Promise<ListedJournalTransaction[]>;
-  /** The Events a Journal Transaction changed, in that order, each with what its Undo undoes. */
-  journalTransactionEvents(id: JournalTransactionId): Promise<ListedJournalEventModification[]>;
-  /**
-   * An Event's History: the changes to it, a Recurring Event with its
-   * Exceptions, newest first, each with what its Undo undoes.
-   */
-  eventHistory(combinedEventKey: CombinedEventKey): Promise<ListedJournalEventModification[]>;
-  /**
-   * What Ctrl+Z undoes and Ctrl+Shift+Z redoes next, from the Undo History,
-   * each step with the user change it is about.
-   */
-  undoHistory(): Promise<UndoHistory>;
   /** Opens an `http(s)://` or `mailto:` link in the system browser. */
   openLink(url: string): Promise<void>;
   /** FreeCal's version, such as `0.1.0`. */

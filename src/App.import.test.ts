@@ -8,7 +8,6 @@ import { expect, test, vi } from 'vitest';
 import hostile from '../fixtures/hostile-event.json';
 import type { Calendar, ImportSummary } from './core/types';
 import { calendar, event, firstLaunch, scriptWindow } from './test/answers';
-import { journalTransactionId } from './test/ids';
 import { failure, type FakeCore } from './test/fakeCore';
 import { showApp } from './test/showApp';
 
@@ -182,43 +181,24 @@ test('the import runs under the modal “Working…” dialog, and the grid foll
   expect(await within(grid()).findByRole('button', { name: 'Standup' })).toBeInTheDocument();
 });
 
-test('after an import, Undo undoes its Journal Transaction under “Working…”', async () => {
+test('after an import, the toast says what it changed', async () => {
   const home = calendar({ name: 'Home' });
   const core = firstLaunch({ calendars: [home] });
   const { user } = await showApp(core);
   const dialog = await openImport(user, core, preview(home, { newEvents: 1, existingEvents: 1 }));
-  core.answer('runImport', {
-    journalTransaction: journalTransactionId(7),
-    imported: 1,
-    updated: 1,
-    skipped: 0,
-  });
+  core.answer('runImport', { imported: 1, updated: 1, skipped: 0 });
 
   await user.click(within(dialog).getByRole('button', { name: 'Import' }));
 
   const toast = await screen.findByRole('status');
   expect(toast).toHaveTextContent('Imported “⁨work.ics⁩”: 1 added, 1 updated, 0 skipped.');
-  const undone = core.pending('undo');
 
-  await user.click(within(toast).getByRole('button', { name: 'Undo' }));
-
-  const working = await screen.findByRole('dialog', { name: 'Working…' });
-  expect(within(working).getByText('Undoing the import of “⁨work.ics⁩”…')).toBeInTheDocument();
-  expect(core.callsOf('undo')).toEqual([
-    [{ kind: 'journalTransaction', id: journalTransactionId(7) }, null],
-  ]);
-  undone.resolve();
-  await waitFor(() =>
-    expect(screen.getByRole('status')).toHaveTextContent('Undone: the import of “⁨work.ics⁩”.'),
-  );
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(within(screen.getByRole('status')).getByRole('button', { name: 'Redo' })).toBeVisible();
-
-  await user.click(within(screen.getByRole('status')).getByRole('button', { name: 'Dismiss' }));
+  await user.click(within(toast).getByRole('button', { name: 'Dismiss' }));
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
-test('an import that changed nothing offers no Undo', async () => {
+// until ticket 183: an import offers Undo again, whereas one that changed nothing doesn't
+test.skip('an import that changed nothing offers no Undo', async () => {
   const home = calendar({ name: 'Home' });
   const core = firstLaunch({ calendars: [home] });
   const { user } = await showApp(core);
@@ -228,7 +208,7 @@ test('an import that changed nothing offers no Undo', async () => {
     preview(home, { newEvents: 0, existingEvents: 1 }),
     'one.ics',
   );
-  core.answer('runImport', { journalTransaction: null, imported: 0, updated: 0, skipped: 1 });
+  core.answer('runImport', { imported: 0, updated: 0, skipped: 1 });
 
   await user.click(within(dialog).getByRole('radio', { name: 'Skip them' }));
   await user.click(within(dialog).getByRole('button', { name: 'Import' }));
@@ -329,12 +309,7 @@ test('the hostile file name and zone are shown only as text', async () => {
   const home = calendar({ name: 'Home' });
   const core = firstLaunch({ calendars: [home] });
   const { user } = await showApp(core);
-  core.answer('runImport', {
-    journalTransaction: journalTransactionId(7),
-    imported: 1,
-    updated: 0,
-    skipped: 0,
-  });
+  core.answer('runImport', { imported: 1, updated: 0, skipped: 0 });
 
   const dialog = await openImport(
     user,

@@ -22,7 +22,7 @@ const MIGRATIONS: &[&str] = &[
     // A Snapshot is one Database Transaction's changes to the user's side
     // (ADR 0018, "Snapshots"): `id` is its place in the line, never given
     // out again, `made_at` when it was made, in Unix seconds, and `origin`
-    // where its changes came from (`TransactionOrigin`), with the kind of
+    // where its changes came from (`SnapshotOrigin`), with the kind of
     // a user action in `user_action`, which only a user action has.
     //
     // An Event Version is a row whose content never changes (ADR 0018,
@@ -40,11 +40,6 @@ const MIGRATIONS: &[&str] = &[
     // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
     // SQL can't check.
     //
-    // `journal_event_id` is glue until ticket 182: the Change Journal names
-    // an Event by an ID that is never given out again (ticket 85), carried
-    // from each Event Version to the one that replaces it; none means the
-    // row's own ID, for the first Event Version of an Event.
-    //
     // Among current Event Versions, a Calendar has one per UID and
     // recurrence ID, and at most one per UID that isn't an Exception, so
     // that Exceptions pair with one Recurring Event (ticket 104): the two
@@ -54,8 +49,7 @@ const MIGRATIONS: &[&str] = &[
     // (ADR 0018, "Event Versions"). Dropping a Snapshot, removing a
     // Calendar and the Store Check find Event Versions by the Snapshot they
     // begin or end in: the indexes on `begin` and `end`.
-    // `event` shows the current Event Versions as Event Rows, with the
-    // Change Journal's ID of each.
+    // `event` shows the current Event Versions as Event Rows.
     //
     // Each Provider has Mirror tables of its own (ADR 0015). A CalDAV
     // Server Object mirrors one resource, the only one at its href in its
@@ -83,13 +77,6 @@ const MIGRATIONS: &[&str] = &[
     // previous and new Combined Event Key; each is there once, the two
     // indexes keeping it so with and without a recurrence ID (ADR 0015).
     //
-    // A Journal Transaction records its Transaction Origin. A Journal Event
-    // Modification holds the Event's previous Event Version with its Calendar,
-    // none when the change created it, and the hash of its new Event Version,
-    // none when the change deleted it (ADR 0009). Neither its `event_id` nor
-    // its `calendar_id` has a foreign key, because what they name may be gone
-    // since.
-    //
     // Ticket 15: a server Account's or Calendar's Sync Record, so that a
     // relaunch shows how its last sync ended until it syncs again: when its
     // last sync finished (Unix seconds) and its Sync Outcome as JSON, and
@@ -109,21 +96,6 @@ const MIGRATIONS: &[&str] = &[
     // Ticket 13: whether closing the window keeps FreeCal running in the
     // background where a tray exists, and whether it starts at login. Both
     // untrusted when read.
-    //
-    // Ticket 19: what the Change Journal list, an Event's History and the
-    // Undo History show. An undo's Journal Transaction keeps the Journal
-    // Transaction it was asked to undo, none for a Calendar since a given
-    // time, so that the Undo History tells an undo from a redo; no foreign
-    // key, as the 90-day removal may take that one first. A Journal Event
-    // Modification keeps the Calendar and title of the Event Version it
-    // made, none when it deleted the Event. Its History is read by UID. All
-    // untrusted when read.
-    //
-    // Ticket 19: the Undo History outlasts a restart. A user action's
-    // Journal Transaction keeps its kind (`UserAction`), which a toast
-    // names; `undo_changed_nothing` marks one whose undo whole changed
-    // nothing, every Event skipped, which the Undo History passes over.
-    // Untrusted when read.
     "
     CREATE TABLE account (
         id INTEGER PRIMARY KEY,
@@ -206,8 +178,8 @@ const MIGRATIONS: &[&str] = &[
         user_action TEXT CHECK (user_action IN
             ('created', 'edited', 'rescheduled', 'moved_between_calendars', 'deleted')),
         -- ADR 0020, \"An Undo\": an Undo names the Snapshot it takes back,
-        -- an older one (the Store Check's `undo_takes_back_an_older_snapshot`).
-        -- The Change Journal's undo names none until ticket 182 removes it.
+        -- an older one (the Store Check's `undo_takes_back_an_older_snapshot`),
+        -- and only an Undo names one.
         undoes INTEGER REFERENCES snapshot (id) DEFERRABLE INITIALLY DEFERRED,
         -- ADR 0020, \"Asking first\": an Undo made \"… all over the later
         -- changes\", with the state before the Snapshot it takes back
@@ -215,12 +187,11 @@ const MIGRATIONS: &[&str] = &[
         undo_over_later_change INTEGER NOT NULL DEFAULT 0
             CHECK (undo_over_later_change IN (0, 1)),
         CHECK ((origin = 'user') = (user_action IS NOT NULL)),
-        CHECK (undoes IS NULL OR origin = 'undo'),
+        CHECK ((origin = 'undo') = (undoes IS NOT NULL)),
         CHECK (undo_over_later_change = 0 OR origin = 'undo')
     ) STRICT;
     CREATE TABLE event_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        journal_event_id INTEGER,
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
         uid TEXT NOT NULL,
         title TEXT NOT NULL,
@@ -257,7 +228,7 @@ const MIGRATIONS: &[&str] = &[
     -- ADR 0018, \"Who may write\": an Event Version's content never changes.
     CREATE TRIGGER event_version_content_never_changes
         BEFORE UPDATE ON event_version
-        WHEN NEW.id IS NOT OLD.id OR NEW.journal_event_id IS NOT OLD.journal_event_id OR NEW.calendar_id IS NOT OLD.calendar_id
+        WHEN NEW.id IS NOT OLD.id OR NEW.calendar_id IS NOT OLD.calendar_id
             OR NEW.uid IS NOT OLD.uid OR NEW.title IS NOT OLD.title OR NEW.all_day IS NOT OLD.all_day
             OR NEW.start_at IS NOT OLD.start_at OR NEW.end_at IS NOT OLD.end_at OR NEW.start_zone IS NOT OLD.start_zone
             OR NEW.end_zone IS NOT OLD.end_zone OR NEW.location IS NOT OLD.location OR NEW.description IS NOT OLD.description
@@ -311,46 +282,10 @@ const MIGRATIONS: &[&str] = &[
         SELECT RAISE(ABORT, 'a zero-length Event Version only in an Incoming Sync Snapshot');
     END;
     CREATE VIEW event AS
-        SELECT id, coalesce(journal_event_id, id) AS journal_event_id, calendar_id, uid, title,
+        SELECT id, calendar_id, uid, title,
             all_day, start_at, end_at, start_zone, end_zone, start_utc, end_utc, location,
             description, description_html, zone_pinned, rrule, exdates, recurrence_id
         FROM event_version WHERE \"end\" IS NULL;
-    CREATE TABLE journal_transaction (
-        id INTEGER PRIMARY KEY,
-        origin TEXT NOT NULL,
-        made_at INTEGER NOT NULL,
-        undoes INTEGER,
-        user_action TEXT,
-        undo_changed_nothing INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE TABLE journal_event_modification (
-        id INTEGER PRIMARY KEY,
-        journal_transaction_id INTEGER NOT NULL REFERENCES journal_transaction (id) ON DELETE CASCADE,
-        event_id INTEGER NOT NULL,
-        uid TEXT NOT NULL,
-        hash BLOB,
-        undone INTEGER NOT NULL DEFAULT 0,
-        calendar_id INTEGER,
-        title TEXT,
-        all_day INTEGER,
-        start_at TEXT,
-        end_at TEXT,
-        start_zone TEXT,
-        end_zone TEXT,
-        location TEXT,
-        description TEXT,
-        description_html INTEGER,
-        zone_pinned INTEGER,
-        rrule TEXT,
-        exdates TEXT,
-        recurrence_id TEXT,
-        made_calendar_id INTEGER,
-        made_title TEXT
-    );
-    CREATE INDEX journal_event_modification_journal_transaction
-        ON journal_event_modification (journal_transaction_id);
-    CREATE INDEX journal_event_modification_event ON journal_event_modification (event_id, uid);
-    CREATE INDEX journal_event_modification_uid ON journal_event_modification (uid);
     CREATE TABLE app_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         view TEXT NOT NULL DEFAULT 'month',
@@ -523,7 +458,6 @@ mod tests {
 
         let refused_columns = [
             ("id", "7"),
-            ("journal_event_id", "7"),
             ("calendar_id", "2"),
             ("uid", "'other'"),
             ("title", "'Other'"),

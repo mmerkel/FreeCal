@@ -2,13 +2,13 @@
 //! rule for a Read-only Calendar and an Event with guests. A [`ReadOnly`]
 //! is built from a stored Calendar's user mark and Server read-only; for an
 //! Event, it asks whether its UID has guests (see [`crate::guests`]) only
-//! when that decides. The Change Journal, the Guard of Event Rows, is the
-//! only one that asks it to decide on an edit; the Local Store's Calendar
-//! reader asks it only for [`crate::Calendar::read_only`], and the Sync
+//! when that decides. The Snapshot Writer, through which every Event
+//! Version is written, is the only one that asks it to decide on an edit;
+//! the Local Store's Calendar reader asks it only for [`crate::Calendar::read_only`], and the Sync
 //! Engine only for Server read-only. The window keeps its own copy of the
 //! rule as a hint (`whyReadOnly` in `src/lib/windowModel.svelte.ts`).
 
-use crate::history::TransactionOrigin;
+use crate::history::SnapshotOrigin;
 use crate::{CalendarId, CoreError, Result};
 
 /// What decides whether the Events of a Calendar, or of one UID in it, may
@@ -44,14 +44,14 @@ impl ReadOnly {
     /// Whether an edit of `origin` that targets the Calendar `id`, not one
     /// of its UIDs, may be made, or why not, as
     /// [`ReadOnly::may_edit_event`] says for a UID without guests.
-    pub fn may_edit(self, id: CalendarId, origin: TransactionOrigin) -> Result<()> {
+    pub fn may_edit(self, id: CalendarId, origin: SnapshotOrigin) -> Result<()> {
         self.may_edit_event(id, origin, || Ok(false))
     }
 
     /// Whether an edit of `origin` may be made to the Events of a UID in
     /// the Calendar `id`, which have guests as `has_guests` reads, or why
     /// not: an Incoming Sync and a First Sync may always edit, as they load
-    /// what the server has; every other Transaction Origin may not edit a
+    /// what the server has; every other origin may not edit a
     /// Read-only Calendar, nor, but an Undo, an Event with guests (ADR
     /// 0020, "Events with guests"). A Read-only Calendar is named first, as
     /// the user can change that in FreeCal. `has_guests` is read only when
@@ -59,14 +59,14 @@ impl ReadOnly {
     pub fn may_edit_event(
         self,
         id: CalendarId,
-        origin: TransactionOrigin,
+        origin: SnapshotOrigin,
         has_guests: impl FnOnce() -> Result<bool>,
     ) -> Result<()> {
         if origin.is_incoming_sync() {
             Ok(())
         } else if self.calendar_read_only() {
             Err(CoreError::CalendarReadOnly(id))
-        } else if origin != TransactionOrigin::Undo && has_guests()? {
+        } else if origin != SnapshotOrigin::Undo && has_guests()? {
             Err(CoreError::EventHasGuests)
         } else {
             Ok(())
@@ -80,16 +80,13 @@ mod tests {
 
     const ID: CalendarId = CalendarId(7);
 
-    const EDITS: [TransactionOrigin; 3] = [
-        TransactionOrigin::EDITED,
-        TransactionOrigin::Import,
-        TransactionOrigin::Undo,
+    const EDITS: [SnapshotOrigin; 3] = [
+        SnapshotOrigin::EDITED,
+        SnapshotOrigin::Import,
+        SnapshotOrigin::Undo,
     ];
 
-    const SYNCS: [TransactionOrigin; 2] = [
-        TransactionOrigin::IncomingSync,
-        TransactionOrigin::FirstSync,
-    ];
+    const SYNCS: [SnapshotOrigin; 2] = [SnapshotOrigin::IncomingSync, SnapshotOrigin::FirstSync];
 
     /// The ways a Calendar is read-only: the user's mark, Server read-only.
     const READ_ONLY: [(bool, bool); 2] = [(true, false), (false, true)];
@@ -135,14 +132,14 @@ mod tests {
     #[test]
     fn guests_refuse_every_edit_but_a_syncs_and_an_undos() {
         let calendar = ReadOnly::calendar(false, false);
-        for origin in [TransactionOrigin::EDITED, TransactionOrigin::Import] {
+        for origin in [SnapshotOrigin::EDITED, SnapshotOrigin::Import] {
             let refused = calendar.may_edit_event(ID, origin, || Ok(true));
             assert!(
                 matches!(refused, Err(CoreError::EventHasGuests)),
                 "{origin:?}"
             );
         }
-        for origin in SYNCS.into_iter().chain([TransactionOrigin::Undo]) {
+        for origin in SYNCS.into_iter().chain([SnapshotOrigin::Undo]) {
             assert!(calendar.may_edit_event(ID, origin, no_guests_read).is_ok());
         }
     }
@@ -152,7 +149,7 @@ mod tests {
         for (marked, server_read_only) in READ_ONLY {
             let refused = ReadOnly::calendar(marked, server_read_only).may_edit_event(
                 ID,
-                TransactionOrigin::EDITED,
+                SnapshotOrigin::EDITED,
                 no_guests_read,
             );
             assert!(matches!(refused, Err(CoreError::CalendarReadOnly(ID))));

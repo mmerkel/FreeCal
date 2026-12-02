@@ -5,7 +5,7 @@
 
 mod support;
 
-use freecal_core::{EventDraft, ExistingEvents, ImportFile, StartedBy, UndoTarget};
+use freecal_core::{EventDraft, ExistingEvents, ImportFile, StartedBy};
 use support::radicale::{NewCalendar, Radicale};
 use support::{Harness, add_account, calendar, dentist, ics};
 
@@ -34,7 +34,6 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
     let key = core
         .create_event(dentist(home.id))
         .unwrap()
-        .value
         .combined_event_key;
 
     core.edit_event(
@@ -77,14 +76,9 @@ fn an_import_and_its_undo_make_one_snapshot_each_with_their_origin() {
         )),
     );
     let preview = core.preview_import(&file, home.id).unwrap();
-    let imported = core
-        .run_import(&preview, ExistingEvents::Update)
-        .unwrap()
-        .journal_transaction
-        .unwrap();
+    core.run_import(&preview, ExistingEvents::Update).unwrap();
 
-    core.undo(UndoTarget::JournalTransaction { id: imported }, None)
-        .unwrap();
+    support::ctrl_z(&core);
 
     assert_eq!(origins(&harness), ["import", "undo"]);
 }
@@ -97,7 +91,6 @@ fn a_move_between_calendars_is_one_snapshot_spanning_both() {
     let key = core
         .create_event(dentist(home.id))
         .unwrap()
-        .value
         .combined_event_key;
 
     core.edit_event(&key, dentist(work.id)).unwrap();
@@ -126,7 +119,6 @@ fn removing_a_calendar_removes_its_event_versions_and_the_snapshots_left_empty()
     let key = core
         .create_event(dentist(home.id))
         .unwrap()
-        .value
         .combined_event_key;
     core.edit_event(&key, dentist(work.id)).unwrap();
 

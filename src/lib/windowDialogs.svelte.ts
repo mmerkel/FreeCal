@@ -2,19 +2,15 @@ import type { CoreApi } from '../core/CoreApi';
 import type {
   Calendar,
   CalendarId,
-  DangerousUndo,
   EventDraft,
   CombinedEventKey,
   ExceptionCounts,
   ExistingEvents,
-  JournalTransactionId,
   ShownTimes,
 } from '../core/types';
 import { errorText, t, tCount } from '../i18n';
 import { logFailure } from './logFailure';
 import { sameRepeat } from './repeat';
-import { actionText, runUndo, stepUndoing, type Undoing, type UndoResult } from './undo';
-import { skippedText } from './skippedEvents';
 import type { ScopeChange, ScopeChoice } from './ScopeDialog.svelte';
 import { unsentAtQuit, unsentCount, type UnsentAtQuit } from './unsent';
 import { canEdit, whyReadOnly, type WindowModel } from './windowModel.svelte';
@@ -40,8 +36,7 @@ type Open =
   | { kind: 'importing'; file: string; calendarId: CalendarId }
   | { kind: 'notice'; title: string; body: string }
   | { kind: 'settings' }
-  | { kind: 'about' }
-  | { kind: 'changeJournal' };
+  | { kind: 'about' };
 
 /**
  * The open question which Occurrences of a Recurring Event a change
@@ -65,19 +60,10 @@ interface Toast {
   stays: boolean;
 }
 
-/** The question before a Dangerous Undo or redo, with how to answer it. */
-interface UndoQuestion {
-  danger: DangerousUndo;
-  /** The change it undoes or redoes, as `Undoing` names it. */
-  change: string;
-  redo: boolean;
-  answer: (approved: boolean) => void;
-}
-
 /**
  * What is open over the calendar grid, one at a time, and the steps between
  * them: an Event's details and editor, the recurrence scope question,
- * import from asking for the file to its Undo, notices, settings and About,
+ * import from asking for the file to its outcome, notices, settings and About,
  * with the message at the bottom of the window and the modal "Working…".
  * It writes through the core and tells the Window Model which Event's
  * details are open; the Window Model never knows about it. Read its fields
@@ -95,11 +81,6 @@ export class WindowDialogs {
   #failure = $state<string>();
   #rescheduleFailure = $state<string>();
   #toast = $state<Toast>();
-  /** Whether an undo or redo runs, during which another does nothing. */
-  #undoing = false;
-  /** Counts the user's changes, so that an undo knows whether one came while it ran. */
-  #changes = 0;
-  #undoQuestion = $state<UndoQuestion>();
   /** Counts editor sessions, so that each one starts from its own draft. */
   #editorSession = $state(0);
   /** FreeCal's version, read when About first opens. */
@@ -132,20 +113,13 @@ export class WindowDialogs {
     return this.#open;
   }
   /**
-   * Whether anything is open over the grid, the Scope Prompt, the question
-   * before a Dangerous Undo and the quit dialog too.
+   * Whether anything is open over the grid, the Scope Prompt and the quit
+   * dialog too.
    */
   get isOpen() {
     return (
-      this.#open !== undefined ||
-      this.#scopePrompt !== undefined ||
-      this.#undoQuestion !== undefined ||
-      this.#quitting !== undefined
+      this.#open !== undefined || this.#scopePrompt !== undefined || this.#quitting !== undefined
     );
-  }
-  /** The question before a Dangerous Undo or redo, while it asks. */
-  get undoQuestion() {
-    return this.#undoQuestion;
   }
   get scopePrompt() {
     return this.#scopePrompt;
@@ -297,34 +271,33 @@ export class WindowDialogs {
    */
   async save(draft: EventDraft) {
     const editor = this.#open;
-    const title = draft.title;
     if (editor?.kind === 'creating') {
-      const { journalTransaction } = await this.#core.createEvent(draft);
+      await this.#core.createEvent(draft);
       this.close();
-      this.#recorded(journalTransaction, t('undo.done.created'), actionText('created', title));
+      this.#confirm(t('undo.done.created'));
       return;
     }
     if (editor?.kind !== 'editing') return;
     const { combinedEventKey, recurrenceId } = editor;
     if (recurrenceId === null) {
-      const { journalTransaction, value } = await this.#core.editEvent(combinedEventKey, draft);
-      this.openDetails(value.combinedEventKey, value.recurrenceId);
-      this.#recorded(journalTransaction, t('undo.done.edited'), actionText('edited', title));
+      const edited = await this.#core.editEvent(combinedEventKey, draft);
+      this.openDetails(edited.combinedEventKey, edited.recurrenceId);
+      this.#confirm(t('undo.done.edited'));
       return;
     }
     const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
     const choice = await this.#askScope(change, combinedEventKey, recurrenceId);
     if (choice === null) return;
     const { scope, exceptionsToo } = choice;
-    const { journalTransaction, value } = await this.#core.editOccurrence(
+    const edited = await this.#core.editOccurrence(
       combinedEventKey,
       recurrenceId,
       scope,
       exceptionsToo,
       draft,
     );
-    this.openDetails(value.combinedEventKey, value.recurrenceId);
-    this.#recorded(journalTransaction, t('undo.done.edited'), actionText('edited', title));
+    this.openDetails(edited.combinedEventKey, edited.recurrenceId);
+    this.#confirm(t('undo.done.edited'));
   }
 
   /** Leaves the editor: back to the details of an existing Event, else closed. */
@@ -349,8 +322,7 @@ export class WindowDialogs {
     recurrenceId: string | null,
     shownTimes: ShownTimes,
   ) {
-    const title = this.#occurrence(combinedEventKey, recurrenceId)?.title ?? '';
-    let write: () => Promise<{ journalTransaction: JournalTransactionId | null }>;
+    let write: () => Promise<unknown>;
     if (recurrenceId === null) {
       write = () => this.#core.rescheduleEvent(combinedEventKey, shownTimes);
     } else {
@@ -367,13 +339,9 @@ export class WindowDialogs {
         );
     }
     try {
-      const { journalTransaction } = await write();
+      await write();
       this.#rescheduleFailure = undefined;
-      this.#recorded(
-        journalTransaction,
-        t('undo.done.rescheduled'),
-        actionText('rescheduled', title),
-      );
+      this.#confirm(t('undo.done.rescheduled'));
     } catch (error) {
       this.#rescheduleFailure = t('event.rescheduleFailed', { error: errorText(error) });
       throw error;
@@ -432,11 +400,6 @@ export class WindowDialogs {
     this.#show({ kind: 'settings' });
   }
 
-  /** Opens the Change Journal list. */
-  openChangeJournal() {
-    this.#show({ kind: 'changeJournal' });
-  }
-
   openAbout() {
     this.#failure = undefined;
     this.#show({ kind: 'about' });
@@ -491,8 +454,8 @@ export class WindowDialogs {
 
   /**
    * Imports the open import dialog's file into `calendarId`, saying
-   * "Working…" meanwhile; once done, the toast says what changed and offers
-   * Undo. A failure stays in the dialog.
+   * "Working…" meanwhile; once done, the toast says what changed. A failure
+   * stays in the dialog.
    */
   async runImport(calendarId: CalendarId, existing: ExistingEvents) {
     if (this.#open?.kind !== 'importing') return;
@@ -508,11 +471,7 @@ export class WindowDialogs {
         updated: String(outcome.updated),
         skipped: String(outcome.skipped),
       });
-      // An import that changed nothing has no Journal Transaction to undo,
-      // yet its toast says what it skipped.
-      if (outcome.journalTransaction === null) this.#toast = { message, stays: false };
-      const change = t('undo.action.importedFile', { file });
-      this.#recorded(outcome.journalTransaction, message, change, true);
+      this.#confirm(message);
     } catch (error) {
       this.#importFailure = t('import.failed', { error: errorText(error) });
     }
@@ -522,32 +481,11 @@ export class WindowDialogs {
     this.#toast = undefined;
   }
 
-  /**
-   * Ctrl+Z: undoes the next step of the Undo History, asking first if it is
-   * a Dangerous Undo; the toast says what it did and offers Redo.
-   */
-  undo() {
-    return this.#undoStep(false);
-  }
+  /** Ctrl+Z: does nothing until ticket 183 steps back through the Undo History. */
+  async undo() {}
 
-  /** Ctrl+Shift+Z: redoes the next step of the Undo History, by undoing an undo. */
-  redo() {
-    return this.#undoStep(true);
-  }
-
-  /**
-   * Undoes `undoing`, from a toast, the Change Journal list or an Event's
-   * History, asking first if it is a Dangerous Undo; the toast says what it
-   * did and offers Redo. Resolves once it is done or failed.
-   */
-  undoChange(undoing: Undoing) {
-    return this.#runUndo(undoing, false);
-  }
-
-  /** The user approved the Dangerous Undo asked about, or not. */
-  answerUndo(approved: boolean) {
-    this.#undoQuestion?.answer(approved);
-  }
+  /** Ctrl+Shift+Z: does nothing until ticket 183. */
+  async redo() {}
 
   /**
    * Quit, from the main menu or the window's close (spec: "Quitting").
@@ -607,7 +545,6 @@ export class WindowDialogs {
 
   /** Closes what is open over the grid. */
   close() {
-    this.#undoQuestion?.answer(false);
     this.#show(undefined);
     this.#failure = undefined;
   }
@@ -623,128 +560,9 @@ export class WindowDialogs {
       .catch(logFailure(this.#core, 'Letting go of the file picked to import failed'));
   }
 
-  /**
-   * After the user's change made as `journalTransaction`, the toast says
-   * `message` and offers Undo, which names it `change` and runs under
-   * "Working…" if `slow`. A change that changed nothing has no Undo; a
-   * change of the user's ends what Ctrl+Shift+Z redoes.
-   */
-  #recorded(
-    journalTransaction: JournalTransactionId | null,
-    message: string,
-    change: string,
-    slow = false,
-  ) {
-    if (journalTransaction === null) return;
-    this.#changes += 1;
-    const target = { kind: 'journalTransaction', id: journalTransaction } as const;
-    this.#toast = {
-      message,
-      action: {
-        label: t('common.undo'),
-        run: () => void this.undoChange({ target, change, slow }),
-      },
-      stays: false,
-    };
-  }
-
-  /** Undoes or redoes the next step of the Undo History, read from the core. */
-  async #undoStep(redo: boolean) {
-    if (this.#undoing) return;
-    this.dismissToast();
-    let step;
-    try {
-      const history = await this.#core.undoHistory();
-      step = redo ? history.redo : history.undo;
-    } catch (error) {
-      this.#toast = { message: t('undo.historyFailed', { error: errorText(error) }), stays: true };
-      return;
-    }
-    if (!step) {
-      this.#toast = {
-        message: t(redo ? 'undo.nothingToRedo' : 'undo.nothingToUndo'),
-        stays: false,
-      };
-      return;
-    }
-    await this.#runUndo(stepUndoing(step), redo);
-  }
-
-  /**
-   * Runs `undoing`, an undo or a redo, asking first if it is a Dangerous
-   * Undo, under "Working…" if it is slow; another one meanwhile does nothing.
-   */
-  async #runUndo(undoing: Undoing, redo: boolean) {
-    if (this.#undoing) return;
-    this.#undoing = true;
-    this.dismissToast();
-    const changes = this.#changes;
-    try {
-      const { change } = undoing;
-      const result = await runUndo(this.#core, undoing.target, {
-        approve: (danger) =>
-          new Promise((resolve) => {
-            this.#undoQuestion = {
-              danger,
-              change,
-              redo,
-              answer: (approved) => {
-                this.#undoQuestion = undefined;
-                resolve(approved);
-              },
-            };
-          }),
-        running: (run) =>
-          undoing.slow
-            ? this.#whileWorking(t(redo ? 'working.redoing' : 'working.undoing', { change }), run)
-            : run(),
-      });
-      // A change of the user's while it ran ends redo.
-      this.#reportUndo(undoing, redo, result, redo || this.#changes === changes);
-    } finally {
-      this.#undoing = false;
-    }
-  }
-
-  /**
-   * Says in the toast what the undo or redo `undoing` did, with the Events
-   * it skipped, and offers to take it back, if `reversible` and it changed
-   * something, or to try again.
-   */
-  #reportUndo(undoing: Undoing, redo: boolean, result: UndoResult, reversible: boolean) {
-    if (result.kind === 'cancelled') return;
-    const action = undoing.change;
-    if (result.kind === 'failed') {
-      const error = errorText(result.error);
-      this.#toast = {
-        message: t(redo ? 'undo.redoFailed' : 'undo.undoFailed', { action, error }),
-        action: result.retryable
-          ? {
-              label: t(redo ? 'common.redo' : 'common.undo'),
-              run: () => void this.#runUndo(undoing, redo),
-            }
-          : undefined,
-        stays: true,
-      };
-      return;
-    }
-    const { changed, skipped } = result;
-    const calendars = this.#model.directory?.calendars ?? [];
-    const done = changed
-      ? t(redo ? 'undo.redone' : 'undo.undone', { action })
-      : t(redo ? 'undo.nothingRedone' : 'undo.nothingUndone', { action });
-    this.#toast = {
-      message: [done, ...skipped.map((event) => skippedText(event, calendars))].join(' '),
-      // Taking it back is the next step of the Undo History the other way.
-      action:
-        changed && reversible
-          ? {
-              label: t(redo ? 'common.undo' : 'common.redo'),
-              run: () => void (redo ? this.undo() : this.redo()),
-            }
-          : undefined,
-      stays: !changed || skipped.length > 0,
-    };
+  /** After the user's change, the toast says `message`. */
+  #confirm(message: string) {
+    this.#toast = { message, stays: false };
   }
 
   /** Runs `run`, saying `message` under "Working…" until it settles. */
@@ -765,12 +583,11 @@ export class WindowDialogs {
   }
 
   /** Deletes as `write` does the Event whose details are open, then closes them. */
-  async #deleting(write: () => Promise<{ journalTransaction: JournalTransactionId | null }>) {
-    const title = this.#model.opened?.title ?? '';
+  async #deleting(write: () => Promise<void>) {
     try {
-      const { journalTransaction } = await write();
+      await write();
       this.close();
-      this.#recorded(journalTransaction, t('undo.done.deleted'), actionText('deleted', title));
+      this.#confirm(t('undo.done.deleted'));
     } catch (error) {
       this.#failure = t('event.deleteFailed', { error: errorText(error) });
     }

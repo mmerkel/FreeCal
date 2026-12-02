@@ -2,8 +2,8 @@
 //! user, spec: "Attendees"). An Event has guests when the Corresponding
 //! Server Object of its UID names a Guest in an `ATTENDEE` of any of its
 //! Events. It is then read-only, as an Event of a Read-only Calendar is
-//! (US-46): the Change Journal refuses every change to it but an Incoming
-//! Sync's. That holds for the whole Recurring Event, as FreeCal writes a
+//! (US-46): the Snapshot Writer refuses every change to it but an Incoming
+//! Sync's and an Undo's. That holds for the whole Recurring Event, as FreeCal writes a
 //! UID's Server Object as one piece: an Exception with a Guest makes all of
 //! it read-only. An Event that no Server Object holds, such as one of a
 //! Local Calendar, has none.

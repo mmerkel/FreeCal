@@ -16,11 +16,11 @@ use ts_rs::{Config, TS, TypeVisitor};
 use crate::event::RecurrenceId;
 
 use crate::{
-    Account, AccountId, AddedAccount, Appearance, AvailableCalendar, Calendar, CalendarId, Changed,
-    Colour, CombinedEventKey, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents,
-    Frequency, ImportOutcome, ImportSummary, JournalTransactionId, Occurrence, Piece, PinnedZone,
-    Provider, Repeat, RepeatEnd, Scope, SendFailure, ServerLogin, Settings, SettingsUpdate,
-    ShownTimes, SidebarState, Signal, StructuredText, UnsentChange, View,
+    Account, AccountId, AddedAccount, Appearance, AvailableCalendar, Calendar, CalendarId, Colour,
+    CombinedEventKey, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents, Frequency,
+    ImportOutcome, ImportSummary, Occurrence, Piece, PinnedZone, Provider, Repeat, RepeatEnd,
+    Scope, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
+    StructuredText, UnsentChange, View,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -30,11 +30,7 @@ use crate::{
     AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, UndoAnswer, UndoReply,
     Unwritable,
 };
-use crate::{
-    DangerousUndo, JournalEventModificationKind, LaterJournalTransaction,
-    ListedJournalEventModification, ListedJournalTransaction, SkipReason, SkippedEvent, SnapshotId,
-    TransactionOrigin, UndoHistory, UndoHistoryStep, UndoOutcome, UndoTarget, Undone, UserAction,
-};
+use crate::{SnapshotId, SnapshotOrigin, Undone, UserAction};
 
 const TYPES: &str = "../src/core/types.generated.ts";
 const SAMPLES: &str = "../src/core/samples.generated.ts";
@@ -91,14 +87,8 @@ fn types() -> (String, Vec<String>) {
     types.visit::<ImportSummary>();
     types.visit::<ExistingEvents>();
     types.visit::<ImportOutcome>();
-    types.visit::<Changed<Event>>();
-    types.visit::<UndoTarget>();
-    types.visit::<Changed<UndoOutcome>>();
-    types.visit::<Changed<UndoReply>>();
+    types.visit::<UndoReply>();
     types.visit::<UndoAnswer>();
-    types.visit::<ListedJournalTransaction>();
-    types.visit::<ListedJournalEventModification>();
-    types.visit::<UndoHistory>();
     types.visit::<ErrorCode>();
     types.visit::<SyncStatuses>();
     let names = types.declarations.keys().cloned().collect();
@@ -116,13 +106,6 @@ fn samples<T: TS + Serialize>(values: &[T]) -> (String, String, String) {
         format!("  {name}: {},\n", json.replace('\n', "\n  ")),
         format!("  {name}: Unbranded<T.{name}>[];\n"),
     )
-}
-
-/// Like [`samples`], for a generic type with the argument `argument`.
-fn generic_samples<T: TS + Serialize>(values: &[T], argument: &str) -> (String, String, String) {
-    let (name, value, _) = samples(values);
-    let r#type = format!("  {name}: Unbranded<T.{name}<T.{argument}>>[];\n");
-    (name, value, r#type)
 }
 
 /// The samples file, and the names of the types it has samples of.
@@ -232,44 +215,15 @@ fn samples_file() -> (String, Vec<String>) {
         colour: Some(Colour::parse("#3a86ff").unwrap()),
         read_only: false,
     };
-    let moved = ListedJournalTransaction {
-        id: JournalTransactionId(4),
-        origin: TransactionOrigin::UserAction {
-            action: UserAction::Rescheduled,
-        },
-        made_at: 1_791_100_700,
-        undoes: None,
-        events: 1,
-        undone_events: 0,
-        calendar_ids: vec![CalendarId(2)],
-        titles: vec!["Dentist".to_owned()],
-        undone_per_event: false,
-        undo_changed_nothing: false,
-    };
-    let later = LaterJournalTransaction {
-        id: JournalTransactionId(5),
-        made_at: 1_791_100_800,
-        titles: vec!["Dentist".to_owned()],
-    };
-    let danger = DangerousUndo {
-        later_journal_transactions: vec![later.clone()],
-        server_changes: 3,
-        exceeds_mass_change_guard: true,
-        events: 412,
-    };
-    let skipped = SkippedEvent {
-        title: "Team meeting".to_owned(),
-        reason: SkipReason::NotInChangeJournal,
-    };
     let undone = Undone {
         undo: SnapshotId(8),
         taken_back: SnapshotId(7),
-        origin: TransactionOrigin::Import,
+        origin: SnapshotOrigin::Import,
     };
     let later_change = LaterChange {
         key: exception_key.clone(),
         snapshot: SnapshotId(9),
-        origin: TransactionOrigin::UserAction {
+        origin: SnapshotOrigin::UserAction {
             action: UserAction::Rescheduled,
         },
     };
@@ -291,7 +245,7 @@ fn samples_file() -> (String, Vec<String>) {
     ];
     let asks_first = AsksFirst {
         taken_back: SnapshotId(7),
-        origin: TransactionOrigin::Import,
+        origin: SnapshotOrigin::Import,
         uid: Some("dentist@example.org".into()),
         left_out: left_out_reasons
             .iter()
@@ -483,26 +437,11 @@ fn samples_file() -> (String, Vec<String>) {
             ExistingEvents::Skip,
             ExistingEvents::Copy,
         ]),
-        samples(&[JournalTransactionId(4)]),
         samples(&[ImportOutcome {
-            journal_transaction: Some(JournalTransactionId(4)),
             imported: 40,
             updated: 2,
             skipped: 0,
         }]),
-        generic_samples(
-            &[
-                Changed {
-                    journal_transaction: Some(JournalTransactionId(4)),
-                    value: event.clone(),
-                },
-                Changed {
-                    journal_transaction: None,
-                    value: event,
-                },
-            ],
-            "Event",
-        ),
         samples(&[SnapshotId(7)]),
         samples(&[
             UndoReply::Undone(undone),
@@ -525,26 +464,13 @@ fn samples_file() -> (String, Vec<String>) {
         ]),
         samples(&[UndoAnswer::TheOthers, UndoAnswer::AllOverTheLaterChanges]),
         samples(&[
-            UndoTarget::JournalTransaction {
-                id: JournalTransactionId(4),
-            },
-            UndoTarget::Event {
-                journal_transaction: JournalTransactionId(4),
-                combined_event_key: key.clone(),
-            },
-            UndoTarget::CalendarSince {
-                calendar_id: CalendarId(2),
-                since: 1_791_100_800,
-            },
-        ]),
-        samples(&[
-            TransactionOrigin::UserAction {
+            SnapshotOrigin::UserAction {
                 action: UserAction::Rescheduled,
             },
-            TransactionOrigin::Import,
-            TransactionOrigin::Undo,
-            TransactionOrigin::FirstSync,
-            TransactionOrigin::IncomingSync,
+            SnapshotOrigin::Import,
+            SnapshotOrigin::Undo,
+            SnapshotOrigin::FirstSync,
+            SnapshotOrigin::IncomingSync,
         ]),
         samples(&[
             UserAction::Created,
@@ -552,107 +478,6 @@ fn samples_file() -> (String, Vec<String>) {
             UserAction::Rescheduled,
             UserAction::MovedBetweenCalendars,
             UserAction::Deleted,
-        ]),
-        samples(&[
-            ListedJournalTransaction {
-                id: JournalTransactionId(6),
-                origin: TransactionOrigin::Undo,
-                made_at: 1_791_100_860,
-                undoes: Some(JournalTransactionId(5)),
-                events: 1,
-                undone_events: 0,
-                calendar_ids: vec![CalendarId(2)],
-                titles: vec!["Dentist".to_owned()],
-                undone_per_event: false,
-                undo_changed_nothing: false,
-            },
-            ListedJournalTransaction {
-                id: JournalTransactionId(5),
-                origin: TransactionOrigin::IncomingSync,
-                made_at: 1_791_100_800,
-                undoes: None,
-                events: 3,
-                undone_events: 1,
-                calendar_ids: vec![CalendarId(2), CalendarId(3)],
-                titles: vec!["Standup".to_owned(), "Yoga".to_owned(), String::new()],
-                undone_per_event: true,
-                undo_changed_nothing: true,
-            },
-            moved.clone(),
-        ]),
-        samples(&[
-            JournalEventModificationKind::Created,
-            JournalEventModificationKind::Edited,
-            JournalEventModificationKind::Deleted,
-        ]),
-        samples(&[
-            ListedJournalEventModification {
-                journal_transaction: JournalTransactionId(5),
-                origin: TransactionOrigin::IncomingSync,
-                made_at: 1_791_100_800,
-                title: "Standup".to_owned(),
-                calendar_id: CalendarId(2),
-                kind: JournalEventModificationKind::Edited,
-                undone: false,
-                undo: Some(UndoTarget::Event {
-                    journal_transaction: JournalTransactionId(5),
-                    combined_event_key: key.clone(),
-                }),
-            },
-            ListedJournalEventModification {
-                journal_transaction: JournalTransactionId(4),
-                origin: TransactionOrigin::UserAction {
-                    action: UserAction::Deleted,
-                },
-                made_at: 1_791_100_700,
-                title: "Standup".to_owned(),
-                calendar_id: CalendarId(2),
-                kind: JournalEventModificationKind::Deleted,
-                undone: true,
-                undo: None,
-            },
-        ]),
-        samples(&[
-            UndoHistory {
-                undo: Some(UndoHistoryStep {
-                    journal_transaction: JournalTransactionId(6),
-                    user_change: Some(moved.clone()),
-                }),
-                redo: Some(UndoHistoryStep {
-                    journal_transaction: JournalTransactionId(7),
-                    user_change: None,
-                }),
-            },
-            UndoHistory {
-                undo: None,
-                redo: None,
-            },
-        ]),
-        samples(&[UndoHistoryStep {
-            journal_transaction: JournalTransactionId(6),
-            user_change: Some(moved),
-        }]),
-        samples(std::slice::from_ref(&later)),
-        samples(std::slice::from_ref(&danger)),
-        samples(&[
-            SkipReason::ReadOnlyCalendar {
-                calendar_id: CalendarId(2),
-            },
-            SkipReason::HasGuests,
-            SkipReason::NotInChangeJournal,
-            SkipReason::ChangedTogetherWith {
-                title: "Yoga".to_owned(),
-            },
-        ]),
-        samples(std::slice::from_ref(&skipped)),
-        samples(&[
-            UndoOutcome::Undone {
-                skipped: vec![skipped.clone()],
-            },
-            UndoOutcome::Dangerous {
-                danger,
-                skipped: Vec::new(),
-            },
         ]),
         samples(&ErrorCode::all()),
     ];

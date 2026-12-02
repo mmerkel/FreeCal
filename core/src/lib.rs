@@ -15,9 +15,9 @@ mod guests;
 mod history;
 mod ical;
 mod import;
-mod journal;
 mod keyring;
 mod logged;
+#[cfg_attr(not(test), expect(dead_code, reason = "unused until ticket 201"))]
 mod mass_change_guard;
 mod read_only;
 mod remote;
@@ -51,17 +51,12 @@ pub use event::{
     Scope, ServerObject, ShownTimes, UnsentChange,
 };
 pub use history::{
-    AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, SnapshotId,
-    TransactionOrigin, UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
+    AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, SnapshotId, SnapshotOrigin,
+    UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
 };
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,
     MAX_IMPORT_ENTRIES, MAX_IMPORT_SIZE, PinnedZone,
-};
-pub use journal::{
-    Changed, DangerousUndo, JournalEventModificationKind, JournalTransactionId,
-    LaterJournalTransaction, ListedJournalEventModification, ListedJournalTransaction, SkipReason,
-    SkippedEvent, UndoHistory, UndoHistoryStep, UndoOutcome, UndoTarget,
 };
 pub use keyring::{Keyring, KeyringError};
 use logged::WindowLogLines;
@@ -82,8 +77,8 @@ pub use view::View;
 use calendar::calendar_name;
 use event::EventId;
 use event::{Edit, Opened};
+use history::SnapshotWriter;
 use ical::read::PinningZones;
-use journal::JournalTransaction;
 use remote::Remote;
 use store::{CalendarToSync, Store};
 pub use store::{CombinedEventKey, StoreCheckViolation, check_local_store};
@@ -138,7 +133,6 @@ impl Core {
         std::fs::create_dir_all(data_dir)?;
         let lock = lock_local_store(data_dir)?;
         let store = Store::open(&data_dir.join(store::FILE_NAME))?;
-        journal::remove_expired(&store, clock.now().timestamp())?;
         let date = Mutex::new(clock.now().date_naive());
         Ok(Self {
             _lock: lock,
@@ -348,11 +342,11 @@ impl Core {
     /// Calendar gets what changed on its server since its last sync,
     /// fetching only that where the server can tell (see
     /// [`Remote::changes`]). Each Calendar's
-    /// Incoming Sync is one Journal Transaction with the Transaction Origin
-    /// Incoming Sync, in Read-only Calendars too, and sends one "Occurrences
-    /// changed" once committed; an Incoming Sync that changes nothing records
-    /// no Journal Transaction. A Calendar whose First Sync is unfinished gets
-    /// the rest of it, unrecorded like the rest: page by page while it holds
+    /// Incoming Sync is one Snapshot of the origin Incoming Sync, in
+    /// Read-only Calendars too, and sends one "Occurrences changed" once
+    /// committed; an Incoming Sync that changes nothing makes no Snapshot.
+    /// A Calendar whose First Sync is unfinished gets the rest of it: page
+    /// by page while it holds
     /// nothing from its server yet, otherwise as one Incoming Sync. A
     /// Calendar syncing now, or removed meanwhile, is left out.
     ///
@@ -364,16 +358,11 @@ impl Core {
     /// Error, and stops the sync: the Calendars not synced yet keep their
     /// Sync Status. Any other failure is a Sync Error of the Calendar whose
     /// sync it stopped, and the other Calendars still sync. The first error
-    /// is returned. Returns each Calendar synced, with its Journal
-    /// Transaction. None for the Local Account, which has no Sync Status.
+    /// is returned. Returns each Calendar synced. None for the Local Account, which has no Sync Status.
     ///
     /// A sync the user starts looks for permissions the server granted
     /// again, as [`sync::sync_calendar`] says.
-    pub fn sync_account(
-        &self,
-        id: AccountId,
-        started_by: StartedBy,
-    ) -> Result<Vec<Changed<CalendarId>>> {
+    pub fn sync_account(&self, id: AccountId, started_by: StartedBy) -> Result<Vec<CalendarId>> {
         self.sync_account_calendars(id, None, started_by, false)
     }
 
@@ -388,7 +377,7 @@ impl Core {
         only: Option<&BTreeSet<CalendarId>>,
         started_by: StartedBy,
         at_launch: bool,
-    ) -> Result<Vec<Changed<CalendarId>>> {
+    ) -> Result<Vec<CalendarId>> {
         let account = self.store().find_account(id)?;
         if account.ok_or(CoreError::AccountNotFound(id))?.provider == Provider::Local {
             return Ok(Vec::new());
@@ -433,7 +422,7 @@ impl Core {
         at_launch: bool,
         remote: &dyn Remote,
         calendars: Vec<(CalendarToSync, Option<RunningSync>)>,
-    ) -> Result<Vec<Changed<CalendarId>>> {
+    ) -> Result<Vec<CalendarId>> {
         let mut synced = Vec::new();
         let mut failed = None;
         let mut about_account = None;
@@ -633,23 +622,19 @@ impl Core {
     /// a sync started by `started_by`, the launch sync when `at_launch`, as
     /// the Sync Engine decides ([`sync::sync_calendar`]), and sends
     /// "Calendars changed" when that changed its Server read-only, even when
-    /// the sync failed. Returns the Calendar with the Journal Transaction of
-    /// its Incoming Sync, or how the sync failed.
+    /// the sync failed. Returns the Calendar, or how the sync failed.
     fn sync_calendar(
         &self,
         remote: &dyn Remote,
         calendar: &CalendarToSync,
         started_by: StartedBy,
         at_launch: bool,
-    ) -> Result<Changed<CalendarId>> {
-        // Sending records no Journal Transaction, but it changes what the
+    ) -> Result<CalendarId> {
+        // Sending makes no Snapshot, but it changes what the
         // window shows of the Events it sends: their Unsent Changes go, or
         // get a Send Failure.
         let had_unsent = !self.store().unsent_uids(calendar.0)?.is_empty();
-        let record: sync::Recorder = &|origin, change| {
-            self.record(origin, change)
-                .map(|changed| changed.journal_transaction)
-        };
+        let record: sync::Recorder = &|origin, change| self.write_snapshot(origin, change);
         let synced = sync::sync_calendar(
             remote,
             &self.store,
@@ -667,10 +652,7 @@ impl Core {
                 calendar_ids: vec![calendar.0],
             });
         }
-        synced.outcome.map(|journal_transaction| Changed {
-            journal_transaction,
-            value: calendar.0,
-        })
+        synced.outcome.map(|()| calendar.0)
     }
 
     /// Every Calendar a server Account's server offers now, added or not;
@@ -717,7 +699,7 @@ impl Core {
                 .delete(&key)
                 .map_err(CoreError::KeyringUnavailable)?;
         }
-        journal::delete_account(&self.store(), id)?;
+        history::delete_account(&self.store(), id)?;
         self.signals.send(Signal::CalendarsChanged);
         Ok(())
     }
@@ -768,8 +750,8 @@ impl Core {
         Ok(())
     }
 
-    /// Deletes a Local Calendar with all its Events.
-    /// Its changes leave the Change Journal (ADR 0009).
+    /// Deletes a Local Calendar with all its Events and its part of the
+    /// Calendar History.
     pub fn delete_calendar(&self, id: CalendarId) -> Result<()> {
         self.delete_local_copy(id, false)
     }
@@ -798,7 +780,7 @@ impl Core {
                 (Provider::Local, true) => return Err(CoreError::NotServerCalendar(id)),
                 (Provider::CalDav, false) => return Err(CoreError::NotLocalCalendar(id)),
             }
-            journal::delete_calendar(&store, id)?;
+            history::delete_calendar(&store, id)?;
         }
         self.signals.send(Signal::CalendarsChanged);
         Ok(())
@@ -857,10 +839,10 @@ impl Core {
 
     /// Creates an Event in a writable Calendar, a Recurring Event when the
     /// draft has a repeat rule.
-    pub fn create_event(&self, draft: EventDraft) -> Result<Changed<Event>> {
+    pub fn create_event(&self, draft: EventDraft) -> Result<Event> {
         let zone = self.clock.time_zone();
-        let created = self.record(user_action(UserAction::Created), |journal_transaction| {
-            event::create_event(journal_transaction, zone, draft)
+        let created = self.write_snapshot(user_action(UserAction::Created), |snapshot_writer| {
+            event::create_event(snapshot_writer, zone, draft)
         })?;
         self.changed_event(created)
     }
@@ -872,7 +854,7 @@ impl Core {
     /// unchanged repeat rule its stored rule. A Recurring Event changes with
     /// all its Occurrences, from its first date, and an Exception alone (see
     /// [`Core::edit_occurrence`]).
-    pub fn edit_event(&self, key: &CombinedEventKey, draft: EventDraft) -> Result<Changed<Event>> {
+    pub fn edit_event(&self, key: &CombinedEventKey, draft: EventDraft) -> Result<Event> {
         self.edit_whole(key, Edit::Draft(draft))
     }
 
@@ -884,19 +866,16 @@ impl Core {
         &self,
         key: &CombinedEventKey,
         shown_times: ShownTimes,
-    ) -> Result<Changed<Event>> {
+    ) -> Result<Event> {
         self.edit_whole(key, Edit::Reschedule(shown_times))
     }
 
-    fn edit_whole(&self, key: &CombinedEventKey, edit: Edit) -> Result<Changed<Event>> {
+    fn edit_whole(&self, key: &CombinedEventKey, edit: Edit) -> Result<Event> {
         let zone = self.clock.time_zone();
-        let edited = self.record(edit.user_action(key.calendar_id), |journal_transaction| {
-            event::edit_event(journal_transaction, zone, key, edit)
+        let edited = self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
+            event::edit_event(snapshot_writer, zone, key, edit)
         })?;
-        self.changed_event(Changed {
-            journal_transaction: edited.journal_transaction,
-            value: edited.value.id,
-        })
+        self.changed_event(edited.id)
     }
 
     /// Changes one Occurrence of a Recurring Event, given by the Event and
@@ -914,7 +893,7 @@ impl Core {
         scope: Scope,
         exceptions_too: bool,
         draft: EventDraft,
-    ) -> Result<Changed<Occurrence>> {
+    ) -> Result<Occurrence> {
         self.edit_in_scope(
             key,
             recurrence_id,
@@ -933,7 +912,7 @@ impl Core {
         scope: Scope,
         exceptions_too: bool,
         shown_times: ShownTimes,
-    ) -> Result<Changed<Occurrence>> {
+    ) -> Result<Occurrence> {
         self.edit_in_scope(
             key,
             recurrence_id,
@@ -964,11 +943,11 @@ impl Core {
         scope: Scope,
         exceptions_too: bool,
         edit: Edit,
-    ) -> Result<Changed<Occurrence>> {
+    ) -> Result<Occurrence> {
         let zone = self.clock.time_zone();
-        let edited = self.record(edit.user_action(key.calendar_id), |journal_transaction| {
+        let edited = self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
             event::edit_occurrence(
-                journal_transaction,
+                snapshot_writer,
                 zone,
                 key,
                 recurrence_id,
@@ -977,33 +956,30 @@ impl Core {
                 edit,
             )
         })?;
-        let occurrence = edited.value;
+        let occurrence = edited;
         let (combined_event_key, unsent_change) = {
             let store = self.store();
             let opened = Opened::load_row(&*store, occurrence.id)?;
             (opened.combined_event_key(), opened.unsent_change(&store)?)
         };
-        Ok(Changed {
-            journal_transaction: edited.journal_transaction,
-            value: Occurrence {
-                combined_event_key,
-                calendar_id: occurrence.calendar_id,
-                title: occurrence.title,
-                shown_times: occurrence.times.to_shown(zone),
-                recurrence_id: occurrence.recurrence_id,
-                // The Change Journal changes no Event with guests.
-                has_guests: false,
-                unsent_since: unsent_change.map(|unsent| unsent.since),
-            },
+        Ok(Occurrence {
+            combined_event_key,
+            calendar_id: occurrence.calendar_id,
+            title: occurrence.title,
+            shown_times: occurrence.times.to_shown(zone),
+            recurrence_id: occurrence.recurrence_id,
+            // A user's change writes no Event with guests.
+            has_guests: false,
+            unsent_since: unsent_change.map(|unsent| unsent.since),
         })
     }
 
     /// Deletes an Event from a writable Calendar. For a Recurring Event or
     /// one of its Exceptions, that is the whole Recurring Event with all its
     /// Exceptions.
-    pub fn delete_event(&self, key: &CombinedEventKey) -> Result<Changed<()>> {
-        self.record(user_action(UserAction::Deleted), |journal_transaction| {
-            Opened::load(journal_transaction, key)?.delete(journal_transaction)
+    pub fn delete_event(&self, key: &CombinedEventKey) -> Result<()> {
+        self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
+            Opened::load(snapshot_writer, key)?.delete(snapshot_writer)
         })
     }
 
@@ -1012,13 +988,9 @@ impl Core {
     /// Recurring Event in place: the Occurrence becomes a cancelled
     /// Exception, and an Exception that changed it is deleted. The only
     /// Occurrence of a single Event is the Event.
-    pub fn delete_occurrence(
-        &self,
-        key: &CombinedEventKey,
-        recurrence_id: &str,
-    ) -> Result<Changed<()>> {
-        self.record(user_action(UserAction::Deleted), |journal_transaction| {
-            event::cancel_occurrence(journal_transaction, key, recurrence_id)
+    pub fn delete_occurrence(&self, key: &CombinedEventKey, recurrence_id: &str) -> Result<()> {
+        self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
+            event::cancel_occurrence(snapshot_writer, key, recurrence_id)
         })
     }
 
@@ -1043,43 +1015,15 @@ impl Core {
     }
 
     /// Runs a previewed import into a writable Calendar, doing with the
-    /// Events it already has what `existing` says, as one Journal Transaction.
+    /// Events it already has what `existing` says, as one Snapshot.
     pub fn run_import(
         &self,
         preview: &ImportPreview,
         existing: ExistingEvents,
     ) -> Result<ImportOutcome> {
-        let run = self.record(TransactionOrigin::Import, |journal_transaction| {
-            import::run(journal_transaction, preview, existing)
-        })?;
-        Ok(ImportOutcome {
-            journal_transaction: run.journal_transaction,
-            ..run.value
+        self.write_snapshot(SnapshotOrigin::Import, |snapshot_writer| {
+            import::run(snapshot_writer, preview, existing)
         })
-    }
-
-    /// Undoes `target` per Event (ADR 0009): every Event it picks gets its
-    /// previous Event Version back under the same identity, after the later
-    /// changes of that Event are undone. Events that can't be undone are
-    /// skipped and named in the outcome. A Dangerous Undo changes nothing
-    /// and says why, unless `approved` is that same danger, which the user
-    /// confirmed. Refused for one Event of a user action, and for a
-    /// Journal Transaction or Event undone already; a Calendar with nothing
-    /// to undo since then changes nothing. The undo is a Journal Transaction
-    /// itself, and undoing it redoes the change. A whole Journal Transaction
-    /// whose undo changed nothing is marked so, and leaves the Undo History.
-    pub fn undo(
-        &self,
-        target: UndoTarget,
-        approved: Option<&DangerousUndo>,
-    ) -> Result<Changed<UndoOutcome>> {
-        let undone = journal::undo(
-            &self.store(),
-            target,
-            approved,
-            self.clock.now().timestamp(),
-        )?;
-        Ok(self.signal(undone, TransactionOrigin::Undo))
     }
 
     /// Takes back the Snapshot `snapshot` with an Undo, a Snapshot of its
@@ -1097,9 +1041,9 @@ impl Core {
         snapshot: SnapshotId,
         uid: Option<&str>,
         answer: Option<UndoAnswer>,
-    ) -> Result<Changed<UndoReply>> {
-        self.record(TransactionOrigin::Undo, |journal_transaction| {
-            history::undo_snapshot(journal_transaction, snapshot, uid, answer)
+    ) -> Result<UndoReply> {
+        self.write_snapshot(SnapshotOrigin::Undo, |snapshot_writer| {
+            history::undo_snapshot(snapshot_writer, snapshot, uid, answer)
         })
     }
 
@@ -1108,92 +1052,47 @@ impl Core {
     /// [`Core::undo_snapshot`] does, passing over those of which nothing
     /// can be written or whose Undo would change nothing; none when there
     /// is none.
-    pub fn ctrl_z(&self) -> Result<Option<Changed<UndoReply>>> {
-        let undone = self.record(TransactionOrigin::Undo, history::ctrl_z)?;
-        Ok(undone.value.map(|value| Changed {
-            journal_transaction: undone.journal_transaction,
-            value,
-        }))
+    pub fn ctrl_z(&self) -> Result<Option<UndoReply>> {
+        self.write_snapshot(SnapshotOrigin::Undo, history::ctrl_z)
     }
 
     /// Redo (ADR 0020, "Redo"): takes back the newest Undo in effect that
     /// isn't a redo, as [`Core::undo_snapshot`] does; none when there is
     /// none, as after a change of the user's own since.
-    pub fn redo(&self) -> Result<Option<Changed<UndoReply>>> {
-        let redone = self.record(TransactionOrigin::Undo, history::redo)?;
-        Ok(redone.value.map(|value| Changed {
-            journal_transaction: redone.journal_transaction,
-            value,
-        }))
+    pub fn redo(&self) -> Result<Option<UndoReply>> {
+        self.write_snapshot(SnapshotOrigin::Undo, history::redo)
     }
 
-    /// The Change Journal list: every Journal Transaction, newest first.
-    pub fn change_journal(&self) -> Result<Vec<ListedJournalTransaction>> {
-        journal::change_journal(&self.store())
-    }
-
-    /// The Events the Journal Transaction `id` changed, in the order it
-    /// changed them, each with what its Undo undoes.
-    pub fn journal_transaction_events(
+    /// Runs `change` as one Snapshot of `origin` and sends "Occurrences
+    /// changed" for the Calendars it changed Events in.
+    fn write_snapshot<T>(
         &self,
-        id: JournalTransactionId,
-    ) -> Result<Vec<ListedJournalEventModification>> {
-        journal::journal_transaction_events(&self.store(), id)
+        origin: SnapshotOrigin,
+        change: impl FnOnce(&mut SnapshotWriter) -> Result<T>,
+    ) -> Result<T> {
+        let written =
+            history::write_snapshot(&self.store(), origin, self.clock.now().timestamp(), change)?;
+        Ok(self.signal(written, origin))
     }
 
-    /// The History of the Event `id`: the changes to it, a Recurring Event
-    /// with its Exceptions, newest first, each with what its Undo undoes.
-    pub fn event_history(
-        &self,
-        key: &CombinedEventKey,
-    ) -> Result<Vec<ListedJournalEventModification>> {
-        let store = self.store();
-        let id = Opened::load(&*store, key)?.id();
-        journal::event_history(&store, id)
-    }
-
-    /// What Ctrl+Z undoes and Ctrl+Shift+Z redoes next, from the Undo
-    /// History: the user's own changes, and the undos since their last
-    /// change.
-    pub fn undo_history(&self) -> Result<UndoHistory> {
-        Ok(journal::undo_history(&journal::change_journal(
-            &self.store(),
-        )?))
-    }
-
-    /// Runs `change` as one Journal Transaction of `origin` and sends
-    /// "Occurrences changed" for the Calendars it changed Events in.
-    fn record<T>(
-        &self,
-        origin: TransactionOrigin,
-        change: impl FnOnce(&mut JournalTransaction) -> Result<T>,
-    ) -> Result<Changed<T>> {
-        let recorded =
-            journal::record(&self.store(), origin, self.clock.now().timestamp(), change)?;
-        Ok(self.signal(recorded, origin))
-    }
-
-    /// Sends "Occurrences changed" for a recorded Journal Transaction's
-    /// Calendars, once the Store lock is released. A change of `origin`
+    /// Sends "Occurrences changed" for the Calendars of a Snapshot just
+    /// made, once the Store lock is released. A change of `origin`
     /// other than a sync can add Unsent Changes, so it also sends "Sync
     /// status changed" for those of its Calendars that are a server
     /// Account's, and their Accounts; a sync sends its own as it ends.
-    fn signal<T>(&self, recorded: journal::Recorded<T>, origin: TransactionOrigin) -> Changed<T> {
-        if !recorded.calendars.is_empty() {
+    fn signal<T>(&self, written: history::Written<T>, origin: SnapshotOrigin) -> T {
+        if !written.calendars.is_empty() {
             if !matches!(
                 origin,
-                TransactionOrigin::FirstSync | TransactionOrigin::IncomingSync
+                SnapshotOrigin::FirstSync | SnapshotOrigin::IncomingSync
             ) {
-                self.after_local_change(&recorded.calendars);
+                self.after_local_change(&written.calendars);
             }
             self.signals.send(Signal::OccurrencesChanged {
-                calendar_ids: recorded.calendars,
+                calendar_ids: written.calendars,
             });
         }
-        Changed {
-            journal_transaction: recorded.journal_transaction,
-            value: recorded.value,
-        }
+        written.value
     }
 
     /// Sends "Sync status changed" for those of `calendars` that are a
@@ -1215,15 +1114,9 @@ impl Core {
         }
     }
 
-    fn changed_event(&self, changed: Changed<EventId>) -> Result<Changed<Event>> {
-        let event = {
-            let store = self.store();
-            Opened::load_row(&*store, changed.value)?.to_event(&store, self.clock.time_zone())
-        };
-        event.map(|value| Changed {
-            journal_transaction: changed.journal_transaction,
-            value,
-        })
+    fn changed_event(&self, id: EventId) -> Result<Event> {
+        let store = self.store();
+        Opened::load_row(&*store, id)?.to_event(&store, self.clock.time_zone())
     }
 
     /// The Local Store, locked. Signals are sent only after the lock is
@@ -1264,6 +1157,6 @@ fn offered_by(remote: Option<&dyn Remote>) -> Result<Vec<AvailableCalendar>> {
 }
 
 /// The Transaction Origin of a user action of the kind `action`.
-fn user_action(action: UserAction) -> TransactionOrigin {
-    TransactionOrigin::UserAction { action }
+fn user_action(action: UserAction) -> SnapshotOrigin {
+    SnapshotOrigin::UserAction { action }
 }

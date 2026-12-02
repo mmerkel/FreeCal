@@ -130,8 +130,7 @@ fn events_whose_uid_the_calendar_has_count_as_existing() {
                 uid,
                 support::timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
             ))
-            .unwrap()
-            .value;
+            .unwrap();
         harness.arrange_local_store(&format!(
             "UPDATE event_version SET uid = '{uid}' WHERE {}",
             harness.event_row(&created.combined_event_key)
