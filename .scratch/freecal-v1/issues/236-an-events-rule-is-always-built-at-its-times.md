@@ -34,3 +34,4 @@ Started from commit 2c8fc00.
 - New terms: **Event Schedule** (new term), an Event's Event Times with, for a Recurring Event, its repeat rule built at them. Type `EventSchedule`, `core/src/event/schedule.rs`.
 - Switched-off tests: none turned off or on.
 - Conformance Breaches: none
+- 2026-12-02 (with the user): decisions 1 and 2 approved; the term Event Schedule approved and added to `GLOSSARY.md`'s Internals.

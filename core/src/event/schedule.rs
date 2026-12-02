@@ -3,8 +3,8 @@
 use super::{EventTimes, RepeatRule};
 use crate::Result;
 
-/// An Event Schedule (new term): an Event's Event Times and, for a Recurring
-/// Event, its repeat rule built at them. The fields are private and only
+/// An Event Schedule: an Event's Event Times and, for a Recurring Event, its
+/// repeat rule built at them. The fields are private and only
 /// this module builds a [`RepeatRule`], so no Event has a rule built at
 /// other times than its own.
 #[derive(Debug, Clone)]

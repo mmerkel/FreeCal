@@ -226,6 +226,10 @@ _Avoid_: When, display times
 The text of an Event's Event Times in their five Local Store columns (all-day, start, end, start zone, end zone), as the Local Store's reader reads them and the writers write them.
 _Avoid_: When Columns
 
+**Event Schedule**:
+An Event's Event Times with, for a Recurring Event, its repeat rule built at them. The two change only together, so a rule is never one built at other times than its Event's.
+_Avoid_: Schedule (on its own: the Sync Scheduler decides when FreeCal syncs)
+
 **Derived UTC instants**:
 An Event Version's start and end as UTC instants, computed from its wall times and Event Time Zones with the build's time zone rules. They are no part of what the Event Version holds, so no Snapshot records them, and opening the Local Store recomputes them in place.
 _Avoid_: UTC times (on their own), cached times
