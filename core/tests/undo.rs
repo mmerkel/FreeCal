@@ -16,6 +16,20 @@ use support::{
     undone, yoga_draft,
 };
 
+/// Home and Work, the Dentist moved from Home to Work; the move's
+/// Snapshot.
+fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId) {
+    let home = calendar(core, "Home");
+    let work = calendar(core, "Work");
+    let created = core.create_event(dentist(home.id)).unwrap();
+    core.edit_event(
+        &created.combined_event_key,
+        draft(work.id, "Dentist", created.shown_times),
+    )
+    .unwrap();
+    (home.id, work.id, newest(harness))
+}
+
 /// Each kind of user action, Ctrl+Z, then redo.
 mod each_kind_of_change {
     use super::*;
@@ -114,14 +128,7 @@ mod each_kind_of_change {
     fn a_move_between_calendars() {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
-        let home = calendar(&core, "Home");
-        let work = calendar(&core, "Work");
-        let created = core.create_event(dentist(home.id)).unwrap();
-        core.edit_event(
-            &created.combined_event_key,
-            draft(work.id, "Dentist", created.shown_times),
-        )
-        .unwrap();
+        let (home, work, _) = moved(&harness, &core);
 
         assert_eq!(
             ctrl_z(&core).origin,
@@ -129,12 +136,12 @@ mod each_kind_of_change {
                 action: UserAction::MovedBetweenCalendars
             }
         );
-        assert_eq!(titles(&core, home.id), ["Dentist"]);
-        assert!(titles(&core, work.id).is_empty());
+        assert_eq!(titles(&core, home), ["Dentist"]);
+        assert!(titles(&core, work).is_empty());
 
         redo(&core);
-        assert!(titles(&core, home.id).is_empty());
-        assert_eq!(titles(&core, work.id), ["Dentist"]);
+        assert!(titles(&core, home).is_empty());
+        assert_eq!(titles(&core, work), ["Dentist"]);
     }
 
     /// An import is taken back whole, every Event it added or updated.
@@ -189,16 +196,8 @@ mod each_kind_of_change {
 fn an_undo_signals_the_calendars_it_changes() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
-    let home = calendar(&core, "Home");
-    let work = calendar(&core, "Work");
-    let created = core.create_event(dentist(home.id)).unwrap();
-    core.edit_event(
-        &created.combined_event_key,
-        draft(work.id, "Dentist", created.shown_times),
-    )
-    .unwrap();
-    let moved = newest(&harness);
-    let both = vec![vec![home.id, work.id]];
+    let (home, work, moved) = moved(&harness, &core);
+    let both = vec![vec![home, work]];
     // The Calendars of each Signal, in any order.
     let received = || -> Vec<Vec<CalendarId>> {
         harness
@@ -378,11 +377,7 @@ mod an_incoming_sync_snapshot {
     #[test]
     fn can_be_taken_back() {
         let on_server = synced();
-        let sync = SnapshotId(
-            on_server
-                .harness
-                .read_local_store::<i64>("SELECT max(id) FROM snapshot")[0],
-        );
+        let sync = newest(&on_server.harness);
 
         let undone = undo(&on_server.core, sync);
 
@@ -399,11 +394,7 @@ mod an_incoming_sync_snapshot {
     #[test]
     fn leaves_out_its_zero_length_event_versions() {
         let on_server = synced();
-        let sync = SnapshotId(
-            on_server
-                .harness
-                .read_local_store::<i64>("SELECT max(id) FROM snapshot")[0],
-        );
+        let sync = newest(&on_server.harness);
         let columns = "calendar_id, uid, all_day, start_at, end_at, start_zone, end_zone, \
                        start_utc, end_utc, location, description, description_html, \
                        zone_pinned, rrule, exdates, recurrence_id";
@@ -701,20 +692,6 @@ mod asking_first {
 /// ADR 0020, "A move with one side that can't be written".
 mod a_move_with_one_side_unwritable {
     use super::*;
-
-    /// Home and Work, the Dentist moved from Home to Work; the move's
-    /// Snapshot.
-    fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId) {
-        let home = calendar(core, "Home");
-        let work = calendar(core, "Work");
-        let created = core.create_event(dentist(home.id)).unwrap();
-        core.edit_event(
-            &created.combined_event_key,
-            draft(work.id, "Dentist", created.shown_times),
-        )
-        .unwrap();
-        (home.id, work.id, newest(harness))
-    }
 
     #[test]
     fn into_a_read_only_calendar_is_restored_in_its_origin_only() {

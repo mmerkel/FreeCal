@@ -437,8 +437,13 @@ fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
 /// and is reported, but a wall time without a zone beside a start that had
 /// none either and was given one (ADR 0007).
 fn conform_recurrence_ids(read: &mut ReadFile) {
+    let mut recurring_events: HashMap<&str, &ImportedEvent> = HashMap::new();
+    for event in &read.events {
+        // The first of a UID, should a text hold several.
+        recurring_events.entry(&event.uid).or_insert(event);
+    }
     for exception in &mut read.exceptions {
-        let Some(recurring) = read.events.iter().find(|event| event.uid == exception.uid) else {
+        let Some(recurring) = recurring_events.get(exception.uid.as_str()) else {
             // Not a failure: without its Recurring Event, it is written as
             // it is held.
             continue;

@@ -298,7 +298,7 @@ fn a_sync_makes_one_snapshot_for_what_it_changes_and_none_for_nothing() {
     synced.sync();
 
     assert_eq!(count("SELECT COUNT(*) FROM snapshot"), before + 1);
-    let newest = count("SELECT max(id) FROM snapshot");
+    let newest = newest_snapshot(&synced.harness).0;
     assert_eq!(
         count(&format!(
             "SELECT COUNT(*) FROM event_version WHERE \"begin\" = {newest}"

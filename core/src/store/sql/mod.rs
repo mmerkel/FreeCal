@@ -30,8 +30,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Value, ValueRef};
-use rusqlite::{OptionalExtension, Row, ToSql, params, params_from_iter};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, Value, ValueRef};
+use rusqlite::{OptionalExtension, Row, params, params_from_iter};
 
 use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
 use crate::event::{
@@ -55,13 +55,6 @@ use crate::{
 impl FromSql for ExcludedDates {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
         read_text(value, ExcludedDates::read)
-    }
-}
-
-/// Excluded dates are stored as one text, sorted, each once.
-impl ToSql for ExcludedDates {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(ToSqlOutput::Owned(Value::Text(self.to_text())))
     }
 }
 
@@ -530,8 +523,8 @@ impl Store {
         Ok(uids)
     }
 
-    /// The Calendars and UIDs each Undo naming the Snapshot it takes back
-    /// changed, as [`Store::snapshot_uids`] reads them for one Snapshot.
+    /// The Calendars and UIDs each Undo changed, as
+    /// [`Store::snapshot_uids`] reads them for one Snapshot.
     pub(crate) fn undo_uids(&self) -> Result<HashMap<SnapshotId, HashSet<(CalendarId, String)>>> {
         let mut stmt = self.conn.prepare(
             "SELECT snapshot.id, calendar_id, uid, min(event_version.id) \
@@ -861,13 +854,8 @@ impl Store {
     }
 
     pub fn find_event(&self, id: EventId) -> Result<StoredEvent> {
-        self.conn
-            .query_row(
-                &format!("SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event WHERE id = ?1"),
-                [id.0],
-                |row| Ok(uid_event(row)?.stored()),
-            )
-            .optional()?
+        self.event_and_uid(id)?
+            .map(|(_, event)| event)
             .ok_or(CoreError::EventNotFound)
     }
 

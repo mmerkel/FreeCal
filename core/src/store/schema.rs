@@ -48,7 +48,9 @@ const MIGRATIONS: &[&str] = &[
     // Calendar and start: the partial index `event_version_current_start`
     // (ADR 0018, "Event Versions"). Dropping a Snapshot, removing a
     // Calendar and the Store Check find Event Versions by the Snapshot they
-    // begin or end in: the indexes on `begin` and `end`.
+    // begin or end in: the indexes on `begin` and `end`. An Undo reads every
+    // Event Version of a UID, ended ones too: the index `event_version_uid`.
+    // Deleting a Snapshot looks for an Undo naming it: the index on `undoes`.
     // `event` shows the current Event Versions as Event Rows.
     //
     // Each Provider has Mirror tables of its own (ADR 0015). A CalDAV
@@ -190,6 +192,7 @@ const MIGRATIONS: &[&str] = &[
         CHECK ((origin = 'undo') = (undoes IS NOT NULL)),
         CHECK (undo_over_later_change = 0 OR origin = 'undo')
     ) STRICT;
+    CREATE INDEX snapshot_undoes ON snapshot (undoes) WHERE undoes IS NOT NULL;
     CREATE TABLE event_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
@@ -219,6 +222,7 @@ const MIGRATIONS: &[&str] = &[
         ON event_version (calendar_id, uid, recurrence_id) WHERE \"end\" IS NULL;
     CREATE UNIQUE INDEX event_version_current_not_exception ON event_version (calendar_id, uid)
         WHERE \"end\" IS NULL AND recurrence_id IS NULL;
+    CREATE INDEX event_version_uid ON event_version (calendar_id, uid);
     CREATE INDEX event_version_current_start
         ON event_version (calendar_id, start_utc) WHERE \"end\" IS NULL;
     CREATE INDEX event_version_begin ON event_version (\"begin\")

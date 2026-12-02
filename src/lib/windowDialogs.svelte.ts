@@ -481,7 +481,7 @@ export class WindowDialogs {
     this.#toast = undefined;
   }
 
-  /** Ctrl+Z: does nothing until ticket 183 steps back through the Undo History. */
+  /** Ctrl+Z: does nothing until ticket 183. */
   async undo() {}
 
   /** Ctrl+Shift+Z: does nothing until ticket 183. */

@@ -127,26 +127,17 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         let mut statement = sql.prepare_cached(invariant.query)?;
         let found = statement.query_map([], |row| super::sql::computed::<String>(row, 0))?;
         for found in found {
-            violations.push(StoreCheckViolation {
-                invariant: invariant.name,
-                rule: invariant.rule,
-                found: found?,
-            });
+            violations.push(violation((invariant.name, invariant.rule), found?));
         }
     }
     for (id, fields) in super::sql::event_versions(sql)? {
-        let violation =
-            |(invariant, rule): (&'static str, &'static str), field: &str| StoreCheckViolation {
-                invariant,
-                rule,
-                found: format!("event_version {id}: {field}"),
-            };
+        let found = |field: &str| format!("event_version {id}: {field}");
         match fields {
-            Err(field) => violations.push(violation(EVENT_VERSION_READS, &field)),
+            Err(field) => violations.push(violation(EVENT_VERSION_READS, found(&field))),
             Ok(fields) => violations.extend(
                 with_controls(&fields)
                     .into_iter()
-                    .map(|field| violation(MANAGED_TEXT_WITHOUT_CONTROLS, field)),
+                    .map(|field| violation(MANAGED_TEXT_WITHOUT_CONTROLS, found(field))),
             ),
         }
     }
@@ -162,11 +153,10 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         .filter_map(|(column, differs)| differs.then_some(column))
         .collect();
         if !columns.is_empty() {
-            violations.push(StoreCheckViolation {
-                invariant: INSTANTS_ARE_SPANS.0,
-                rule: INSTANTS_ARE_SPANS.1,
-                found: format!("event_version {id}: {}", columns.join(", ")),
-            });
+            violations.push(violation(
+                INSTANTS_ARE_SPANS,
+                format!("event_version {id}: {}", columns.join(", ")),
+            ));
         }
     }
     for (uid, versions) in super::sql::current_event_versions_by_uid(sql)? {
@@ -176,14 +166,25 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         // Any instant does: the stamps it gives aren't read back.
         if let Some(difference) = read_back_differences(&uid, &events, DateTime::UNIX_EPOCH) {
             let ids: Vec<String> = versions.iter().map(|(id, _)| id.to_string()).collect();
-            violations.push(StoreCheckViolation {
-                invariant: EVENT_VERSIONS_READ_BACK.0,
-                rule: EVENT_VERSIONS_READ_BACK.1,
-                found: format!("event_version {}: {difference}", ids.join(", ")),
-            });
+            violations.push(violation(
+                EVENT_VERSIONS_READ_BACK,
+                format!("event_version {}: {difference}", ids.join(", ")),
+            ));
         }
     }
     Ok(violations)
+}
+
+/// A violation of `invariant`, its name and its rule, by `found`.
+fn violation(
+    (invariant, rule): (&'static str, &'static str),
+    found: String,
+) -> StoreCheckViolation {
+    StoreCheckViolation {
+        invariant,
+        rule,
+        found,
+    }
 }
 
 /// The managed text fields of `fields` holding a control character but a

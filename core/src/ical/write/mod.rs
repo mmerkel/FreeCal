@@ -44,7 +44,8 @@ use super::read::{
     PinningZones, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule, unquoted,
 };
 use super::{
-    CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, occurrence_order, tree_tzids,
+    CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, managed_text, occurrence_order,
+    tree_tzids,
 };
 use crate::EventTimes;
 use crate::Result;
@@ -661,7 +662,7 @@ impl Lines {
     /// A TEXT property, escaped; none if `value` is empty
     /// and there are no parameters to keep.
     fn escaped_text(&mut self, name: &str, parameters: &[Parameter], value: &str) {
-        let held = text_value(value);
+        let held = managed_text(value);
         if held.chars().count() != value.replace("\r\n", "\n").chars().count() {
             self.leave_out(LeftOut::ControlCharacter);
         }
@@ -818,17 +819,6 @@ fn without_controls(value: &str) -> String {
     value
         .chars()
         .filter(|c| !c.is_control() || *c == '\t')
-        .collect()
-}
-
-/// `text` as an iCalendar TEXT value can hold it: line breaks as `\n`,
-/// which [`escaped`] escapes, and without the other control characters,
-/// which RFC 5545 doesn't allow, so that no text can end its line.
-fn text_value(text: &str) -> String {
-    text.replace("\r\n", "\n")
-        .replace('\r', "\n")
-        .chars()
-        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect()
 }
 

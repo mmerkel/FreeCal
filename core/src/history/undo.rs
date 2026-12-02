@@ -13,6 +13,7 @@
 //! the caller answers ([`UndoAnswer`]). An Undo is written through a
 //! [`SnapshotWriter`], so that it is sent like any change.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -170,12 +171,11 @@ pub(crate) fn undo_snapshot(
     uid: Option<&str>,
     answer: Option<UndoAnswer>,
 ) -> Result<UndoReply> {
-    let snapshots = snapshot_writer.database_transaction().snapshots()?;
-    let target_snapshot = snapshots
-        .iter()
-        .find(|snapshot| snapshot.id == target)
+    let undos = Undos::read(snapshot_writer.database_transaction())?;
+    let target_snapshot = undos
+        .snapshots
+        .get(&target)
         .ok_or(CoreError::SnapshotNotFound(target))?;
-    let undos = Undos::read(snapshot_writer.database_transaction(), &snapshots)?;
     let mut events = undos.in_effect(snapshot_writer.database_transaction(), target)?;
     if let Some(uid) = uid {
         let changed = snapshot_writer
@@ -214,19 +214,15 @@ pub(crate) fn undo_snapshot(
 /// passing over those whose Undo could write nothing however the user
 /// answered ([`Plan::passes_over`]); none when there is none.
 pub(crate) fn ctrl_z(snapshot_writer: &mut SnapshotWriter) -> Result<Option<UndoReply>> {
-    let snapshots = snapshot_writer.database_transaction().snapshots()?;
-    let undos = Undos::read(snapshot_writer.database_transaction(), &snapshots)?;
-    let candidates = ctrl_z_candidates(&snapshots);
-    first_to_take_back(snapshot_writer, &undos, candidates)
+    let undos = Undos::read(snapshot_writer.database_transaction())?;
+    first_to_take_back(snapshot_writer, &undos, ctrl_z_candidates(&undos))
 }
 
 /// Takes back the Undo redo takes back next ([`redo_candidates`]), passing
 /// over those as Ctrl+Z does; none when there is none.
 pub(crate) fn redo(snapshot_writer: &mut SnapshotWriter) -> Result<Option<UndoReply>> {
-    let snapshots = snapshot_writer.database_transaction().snapshots()?;
-    let undos = Undos::read(snapshot_writer.database_transaction(), &snapshots)?;
-    let candidates = redo_candidates(&snapshots, &undos);
-    first_to_take_back(snapshot_writer, &undos, candidates)
+    let undos = Undos::read(snapshot_writer.database_transaction())?;
+    first_to_take_back(snapshot_writer, &undos, redo_candidates(&undos))
 }
 
 /// Takes back the first of `candidates` that is in effect and whose Undo
@@ -252,45 +248,44 @@ fn first_to_take_back(
     Ok(None)
 }
 
+/// What orders Snapshots by when each was made, those of one second by
+/// their place in the line.
+fn age(snapshot: &StoredSnapshot) -> (i64, SnapshotId) {
+    (snapshot.made_at, snapshot.id)
+}
+
 /// The Snapshots Ctrl+Z may take back (ADR 0020, "Ctrl+Z"), newest first
 /// by when each was made, across all Calendars: the user's own; Incoming
 /// Sync Snapshots and Undos are passed over.
-fn ctrl_z_candidates(snapshots: &[StoredSnapshot]) -> Vec<&StoredSnapshot> {
-    let mut candidates: Vec<_> = snapshots
-        .iter()
+fn ctrl_z_candidates(undos: &Undos) -> Vec<&StoredSnapshot> {
+    let mut candidates: Vec<_> = undos
+        .snapshots
+        .values()
         .filter(|snapshot| snapshot.origin.is_users_own())
         .collect();
-    candidates.sort_by_key(|snapshot| std::cmp::Reverse((snapshot.made_at, snapshot.id)));
+    candidates.sort_by_key(|snapshot| Reverse(age(snapshot)));
     candidates
 }
 
 /// The Undos redo may take back (ADR 0020, "Redo"), newest first: those
 /// in effect that aren't themselves an Undo of an Undo, as that is a redo,
 /// and that were made after the user's newest change of their own.
-fn redo_candidates<'a>(snapshots: &'a [StoredSnapshot], undos: &Undos) -> Vec<&'a StoredSnapshot> {
-    let newest = |snapshot: &StoredSnapshot| (snapshot.made_at, snapshot.id);
-    let origin = |id| {
-        snapshots
-            .iter()
-            .find(|snapshot| snapshot.id == id)
-            .map(|snapshot| snapshot.origin)
-    };
-    let users_newest = snapshots
-        .iter()
-        .filter(|snapshot| snapshot.origin.is_users_own())
-        .map(newest)
-        .max();
-    let mut candidates: Vec<_> = snapshots
-        .iter()
+fn redo_candidates(undos: &Undos) -> Vec<&StoredSnapshot> {
+    let users_newest = ctrl_z_candidates(undos)
+        .first()
+        .map(|snapshot| age(snapshot));
+    let mut candidates: Vec<_> = undos
+        .snapshots
+        .values()
         .filter(|snapshot| {
             snapshot.undoes.is_some_and(|undone| {
-                origin(undone) != Some(SnapshotOrigin::Undo)
+                undos.origin(undone) != Some(SnapshotOrigin::Undo)
                     && undos.in_effect_somewhere(snapshot.id)
-                    && users_newest.is_none_or(|users| newest(snapshot) > users)
+                    && users_newest.is_none_or(|users| age(snapshot) > users)
             })
         })
         .collect();
-    candidates.sort_by_key(|snapshot| std::cmp::Reverse(newest(snapshot)));
+    candidates.sort_by_key(|snapshot| Reverse(age(snapshot)));
     candidates
 }
 
@@ -309,31 +304,33 @@ fn is_taken_back(taken_back: &TakenBack, snapshot: SnapshotId, event: &EventOf) 
         .is_some_and(|events| events.contains(event))
 }
 
-/// The Undos on the line (new term): the Events each Undo changed and,
-/// from them, the Events of each Snapshot taken back.
+/// The Undos on the line (new term): every Snapshot in the line's order,
+/// the Events each Undo changed and, from them, the Events of each Snapshot
+/// taken back.
 struct Undos {
+    snapshots: BTreeMap<SnapshotId, StoredSnapshot>,
     undo_events: HashMap<SnapshotId, HashSet<EventOf>>,
     taken_back: TakenBack,
-    origins: HashMap<SnapshotId, StoredSnapshot>,
 }
 
 impl Undos {
-    fn read(store: &DatabaseTransaction, snapshots: &[StoredSnapshot]) -> Result<Self> {
-        Ok(Self::new(snapshots, store.undo_uids()?))
+    fn read(store: &DatabaseTransaction) -> Result<Self> {
+        Ok(Self::new(store.snapshots()?, store.undo_uids()?))
     }
 
     fn new(
-        snapshots: &[StoredSnapshot],
+        snapshots: Vec<StoredSnapshot>,
         undo_events: HashMap<SnapshotId, HashSet<EventOf>>,
     ) -> Self {
-        let taken_back = taken_back(snapshots, &undo_events);
+        let snapshots = snapshots
+            .into_iter()
+            .map(|snapshot| (snapshot.id, snapshot))
+            .collect();
+        let taken_back = taken_back(&snapshots, &undo_events);
         Self {
+            snapshots,
             undo_events,
             taken_back,
-            origins: snapshots
-                .iter()
-                .map(|snapshot| (snapshot.id, *snapshot))
-                .collect(),
         }
     }
 
@@ -371,13 +368,17 @@ impl Undos {
             {
                 return Some(current.id);
             }
-            snapshot = current.undoes.and_then(|undone| self.origins.get(&undone));
+            snapshot = current
+                .undoes
+                .and_then(|undone| self.snapshots.get(&undone));
         }
         None
     }
 
     fn origin(&self, snapshot: SnapshotId) -> Option<SnapshotOrigin> {
-        self.origins.get(&snapshot).map(|snapshot| snapshot.origin)
+        self.snapshots
+            .get(&snapshot)
+            .map(|snapshot| snapshot.origin)
     }
 }
 
@@ -388,11 +389,11 @@ impl Undos {
 /// `undo_takes_back_an_older_snapshot`), so going newest first, each is
 /// known before the Snapshot it takes back is reached.
 fn taken_back(
-    snapshots: &[StoredSnapshot],
+    snapshots: &BTreeMap<SnapshotId, StoredSnapshot>,
     undo_events: &HashMap<SnapshotId, HashSet<EventOf>>,
 ) -> TakenBack {
     let mut taken_back: TakenBack = HashMap::new();
-    for snapshot in snapshots.iter().rev() {
+    for snapshot in snapshots.values().rev() {
         let Some(undone) = snapshot.undoes else {
             continue;
         };
@@ -514,47 +515,45 @@ impl Plan {
             ),
             None => None,
         };
-        let mut plan = Self::put_together(&planned, move_sides.as_ref());
-        plan.over_later_change = over_later_change;
-        plan.writes = planned
+        let (left_out, others) = Self::put_together(&planned, move_sides.as_ref());
+        let mut writes: Vec<Write> = planned
             .into_values()
             .flat_map(|event| match event.plan {
                 EventPlan::Taken(writes) => writes,
                 EventPlan::LeftOut(_) => Vec::new(),
             })
             .collect();
-        plan.writes.sort_by_key(Write::order);
-        Ok(plan)
+        writes.sort_by_key(Write::order);
+        Ok(Self {
+            writes,
+            left_out,
+            others,
+            over_later_change,
+        })
     }
 
     /// The Events `planned` leaves out and how many it takes back, a
     /// move's sides `move_sides` put together, for a move: a side left out
     /// is reported as the other side taken back by itself (ADR 0020, "A
-    /// move with one side that can't be written"). The writes are left to
-    /// the caller.
+    /// move with one side that can't be written").
     fn put_together(
         planned: &BTreeMap<EventOf, PlannedEvent>,
         move_sides: Option<&BTreeSet<CalendarId>>,
-    ) -> Self {
-        let mut plan = Plan {
-            writes: Vec::new(),
-            left_out: Vec::new(),
-            others: 0,
-            over_later_change: false,
-        };
+    ) -> (Vec<LeftOut>, usize) {
+        let mut left_out = Vec::new();
+        let mut others = 0;
         let takes_something = |event: &PlannedEvent| matches!(&event.plan, EventPlan::Taken(writes) if !writes.is_empty());
         // A move's other side, removed with its Calendar.
         let other_side_removed = move_sides.is_some_and(|calendars| calendars.len() < 2);
         for ((calendar, uid), event) in planned {
             let key = CombinedEventKey::without_recurrence_id(*calendar, uid);
             match &event.plan {
+                // Nothing to count or report: it is as the Undo would make it.
+                EventPlan::Taken(writes) if writes.is_empty() => {}
                 EventPlan::Taken(_) => {
-                    if !takes_something(event) {
-                        continue;
-                    }
-                    plan.others += 1;
+                    others += 1;
                     if other_side_removed {
-                        plan.left_out.push(LeftOut {
+                        left_out.push(LeftOut {
                             key,
                             reason: LeftOutReason::MoveSide {
                                 other_side: Unwritable::Removed,
@@ -568,7 +567,7 @@ impl Plan {
                     let other = planned
                         .iter()
                         .find(|((other, _), event)| other != calendar && takes_something(event));
-                    plan.left_out.push(match other {
+                    left_out.push(match other {
                         Some(((other, other_uid), other_event)) => LeftOut {
                             key: CombinedEventKey::without_recurrence_id(*other, other_uid),
                             reason: LeftOutReason::MoveSide {
@@ -584,13 +583,13 @@ impl Plan {
                         },
                     });
                 }
-                EventPlan::LeftOut(reason) => plan.left_out.push(LeftOut {
+                EventPlan::LeftOut(reason) => left_out.push(LeftOut {
                     key,
                     reason: reason.clone(),
                 }),
             }
         }
-        plan
+        (left_out, others)
     }
 
     /// Whether Ctrl+Z and redo pass over its Snapshot: its Undo could
@@ -782,7 +781,7 @@ fn side(versions: Vec<UidEvent>) -> ComparedSide {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     use super::{
         EventOf, StoredSnapshot, Undos, ctrl_z_candidates, is_taken_back, redo_candidates,
@@ -798,7 +797,7 @@ mod tests {
 
     /// Snapshots made one a minute apart, each `(origin, undoes)`; each
     /// Undo changed the Event "a".
-    fn line(snapshots: &[(SnapshotOrigin, Option<i64>)]) -> (Vec<StoredSnapshot>, Undos) {
+    fn line(snapshots: &[(SnapshotOrigin, Option<i64>)]) -> Undos {
         let line: Vec<_> = snapshots
             .iter()
             .zip(1..)
@@ -814,8 +813,7 @@ mod tests {
             .filter(|snapshot| snapshot.undoes.is_some())
             .map(|snapshot| (snapshot.id, HashSet::from([event("a")])))
             .collect();
-        let undos = Undos::new(&line, undo_events);
-        (line, undos)
+        Undos::new(line, undo_events)
     }
 
     fn undo(of: i64) -> (SnapshotOrigin, Option<i64>) {
@@ -823,19 +821,15 @@ mod tests {
     }
 
     /// The first candidate whose Event "a" is in effect.
-    fn ctrl_z_target(line: &(Vec<StoredSnapshot>, Undos)) -> Option<SnapshotId> {
-        let (snapshots, undos) = line;
-        ctrl_z_candidates(snapshots)
+    fn ctrl_z_target(undos: &Undos) -> Option<SnapshotId> {
+        ctrl_z_candidates(undos)
             .into_iter()
             .find(|snapshot| !is_taken_back(&undos.taken_back, snapshot.id, &event("a")))
             .map(|snapshot| snapshot.id)
     }
 
-    fn redo_target(line: &(Vec<StoredSnapshot>, Undos)) -> Option<SnapshotId> {
-        let (snapshots, undos) = line;
-        redo_candidates(snapshots, undos)
-            .first()
-            .map(|snapshot| snapshot.id)
+    fn redo_target(undos: &Undos) -> Option<SnapshotId> {
+        redo_candidates(undos).first().map(|snapshot| snapshot.id)
     }
 
     #[test]
@@ -863,34 +857,17 @@ mod tests {
     /// By when each was made, not by its place in the line.
     #[test]
     fn ctrl_z_takes_the_newest_by_when_it_was_made() {
-        let (mut snapshots, undos) = line(&[(EDIT, None), (EDIT, None)]);
-        snapshots[1].made_at = 0;
+        let mut undos = line(&[(EDIT, None), (EDIT, None)]);
+        undos.snapshots.get_mut(&SnapshotId(2)).unwrap().made_at = 0;
 
-        assert_eq!(ctrl_z_target(&(snapshots, undos)), Some(SnapshotId(1)));
+        assert_eq!(ctrl_z_target(&undos), Some(SnapshotId(1)));
     }
 
     /// An Undo takes back only the Events it changed: the Snapshot stays
     /// in effect for the others.
     #[test]
     fn a_snapshot_is_taken_back_per_event() {
-        let snapshots = [
-            StoredSnapshot {
-                id: SnapshotId(1),
-                made_at: 60,
-                origin: EDIT,
-                undoes: None,
-            },
-            StoredSnapshot {
-                id: SnapshotId(2),
-                made_at: 120,
-                origin: SnapshotOrigin::Undo,
-                undoes: Some(SnapshotId(1)),
-            },
-        ];
-        let undos = Undos::new(
-            &snapshots,
-            HashMap::from([(SnapshotId(2), HashSet::from([event("a")]))]),
-        );
+        let undos = line(&[(EDIT, None), undo(1)]);
 
         assert_eq!(
             undos.taken_back[&SnapshotId(1)],

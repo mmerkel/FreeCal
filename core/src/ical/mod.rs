@@ -272,27 +272,22 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         // A kept `VTIMEZONE` gives the times' zones.
         field: Some(Field::KeptWith(ManagedField::Times)),
         set_by_writer: true,
-        once: false,
-        kept_whole: false,
         dropped: dropped(
             "time zone definitions: the writer writes those its times need; one whose \
              TZID FreeCal doesn't know is kept on each Event whose tree uses it",
         ),
+        ..ROW
     },
     managed("VEVENT.UID", ManagedField::Uid),
     managed("VEVENT.DTSTART", ManagedField::Times),
     managed("VEVENT.DTEND", ManagedField::Times),
     PropertyRule {
-        path: "VEVENT.DURATION",
-        component: false,
-        field: Some(Field::Read(ManagedField::Times)),
         set_by_writer: true,
-        once: true,
-        kept_whole: false,
         dropped: dropped(
             "read as the end, which the writer writes as DTEND; its parameters, \
              a second one, one FreeCal can't read and one beside a DTEND are left out",
         ),
+        ..managed("VEVENT.DURATION", ManagedField::Times)
     },
     // A rule FreeCal can't expand stays whole in the tree with its
     // excluded dates.
@@ -359,9 +354,10 @@ pub(crate) fn without_stray_controls(text: &str) -> String {
 }
 
 /// `text`, a title, Location or description, in the form the reader makes
-/// of one and an edit stores: without the control characters
-/// [`stray_control`] names, and with each line break a line feed, as a TEXT
-/// value holds it (RFC 5545, 3.3.11).
+/// of one, an edit stores and the writer writes: without the control
+/// characters [`stray_control`] names, and with each line break a line feed,
+/// as a TEXT value holds it (RFC 5545, 3.3.11), so that no text can end its
+/// content line.
 pub(crate) fn managed_text(text: &str) -> String {
     without_stray_controls(&text.replace("\r\n", "\n").replace('\r', "\n"))
 }
