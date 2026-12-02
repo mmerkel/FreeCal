@@ -49,7 +49,7 @@ use super::{
 };
 use crate::EventTimes;
 use crate::Result;
-use crate::event::{EventFields, normal_form};
+use crate::event::{EventFields, OccurrenceKey, occurrence_key};
 use crate::unimplemented::{
     Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
 };
@@ -90,7 +90,7 @@ fn in_writer_order<'e>(
     let recurring = start_of(&events);
     let occurrences: Vec<_> = events
         .iter()
-        .map(|(fields, _)| normal_form(fields, recurring.as_ref()))
+        .map(|(fields, _)| occurrence_key(fields, recurring.as_ref()))
         .collect();
     occurrences
         .windows(2)
@@ -265,7 +265,7 @@ pub(super) fn parts<'e>(
     events: impl Iterator<Item = (&'e str, &'e EventFields, &'e UnimplementedFields)>,
 ) -> Vec<Parts> {
     let events: Vec<_> = events.collect();
-    let mut parts: Vec<(Option<String>, Parts)> = events
+    let mut parts: Vec<(Option<OccurrenceKey>, Parts)> = events
         .iter()
         .map(|(uid, fields, tree)| {
             let id = fields.recurrence_id.as_ref();
@@ -468,11 +468,8 @@ fn vevent(
         managed.push("RRULE");
         let cancelled: Vec<Time> = fields
             .exdates
-            .starts()
-            .map(|start| match times {
-                EventTimes::AllDay { .. } => Time::Date(start.date()),
-                EventTimes::Timed { start_zone, .. } => Time::Wall(start, Some(start_zone)),
-            })
+            .iter()
+            .map(|id| id.original(&times))
             .collect();
         if !cancelled.is_empty() {
             out.times("EXDATE", &unknown("EXDATE"), &cancelled);

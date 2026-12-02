@@ -9,7 +9,7 @@ pub(crate) mod write;
 
 use chrono::NaiveDateTime;
 
-use crate::event::RecurrenceId;
+use crate::event::{OccurrenceKey, RecurrenceId};
 use crate::unimplemented::{Component, Entry, EntryValue, Parameter};
 
 /// A field FreeCal manages, as the reader reads it from a property (a
@@ -336,8 +336,8 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
 /// for: the Event that isn't an Exception first. The reader puts the
 /// calendar level on the first Event of this order, and the writer takes it
 /// from there.
-pub(crate) fn occurrence_order(recurrence_id: Option<&RecurrenceId>) -> Option<String> {
-    recurrence_id.map(|id| id.normal_form(None).into_string())
+pub(crate) fn occurrence_order(recurrence_id: Option<&RecurrenceId>) -> Option<OccurrenceKey> {
+    recurrence_id.map(|id| id.occurrence_key(None))
 }
 
 /// Whether `c` is a control character no content line holds, and no

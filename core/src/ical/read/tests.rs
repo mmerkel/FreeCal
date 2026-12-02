@@ -230,7 +230,7 @@ fn managed_values_are_not_repeated_in_the_tree() {
 
     assert!(event.unimplemented.is_empty(), "{:?}", names(&event));
     assert_eq!(event.title, "Title");
-    assert_eq!(event.exdates.ids().count(), 2);
+    assert_eq!(event.exdates.iter().count(), 2);
     assert!(read(&vevent("")).violations.is_empty());
 }
 
@@ -352,7 +352,7 @@ fn a_value_form_freecal_doesn_t_model_goes_into_the_tree_whole() {
     let unreadable_exdate = one(&vevent(
         "RRULE:FREQ=DAILY;COUNT=3\r\nEXDATE:20261006T070000Z\r\nEXDATE:tomorrow\r\n",
     ));
-    assert_eq!(unreadable_exdate.exdates.ids().count(), 1);
+    assert_eq!(unreadable_exdate.exdates.iter().count(), 1);
     assert_eq!(
         entries(&unreadable_exdate, "ical:EXDATE"),
         [&whole(Vec::new(), "tomorrow")]
@@ -554,7 +554,7 @@ fn holders(read: &ReadFile) -> Vec<Option<String>> {
         .inspect(|event| assert_eq!(entries(event, "ical:VCALENDAR"), [&calendar_level()]))
         .map(|event| {
             let id = event.recurrence_id.as_ref();
-            id.map(|id| id.normal_form(None).into_string())
+            id.map(|id| id.occurrence_key(None).into_string())
         })
         .collect()
 }

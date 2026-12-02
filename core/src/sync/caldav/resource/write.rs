@@ -18,7 +18,7 @@ use icalendar::parser::unfold;
 
 use crate::EventTimes;
 use crate::Result;
-use crate::event::{EventFields, RepeatRule, normal_form};
+use crate::event::{EventFields, RepeatRule, occurrence_key};
 use crate::ical::read::Time;
 use crate::ical::write::vtimezone_text;
 
@@ -235,7 +235,9 @@ impl Group {
         recurring: Option<&EventTimes>,
     ) -> bool {
         match self {
-            Group::RecurrenceId => normal_form(row, recurring) != normal_form(server, recurring),
+            Group::RecurrenceId => {
+                occurrence_key(row, recurring) != occurrence_key(server, recurring)
+            }
             Group::Times => row.times() != server.times(),
             Group::Rule => row.rule().map(RepeatRule::text) != server.rule().map(RepeatRule::text),
             Group::Cancelled => row.exdates != server.exdates,
@@ -293,17 +295,9 @@ impl Group {
             }
             Group::Cancelled => {
                 if row.rule().is_some() {
-                    let starts: Vec<_> = row.exdates.starts().collect();
-                    let excluded: Vec<Time> = match *row.times() {
-                        EventTimes::AllDay { .. } => starts
-                            .into_iter()
-                            .map(|start| Time::Date(start.date()))
-                            .collect(),
-                        EventTimes::Timed { start_zone, .. } => starts
-                            .into_iter()
-                            .map(|start| Time::Wall(start, Some(start_zone)))
-                            .collect(),
-                    };
+                    let excluded: Vec<Time> = (row.exdates.iter())
+                        .map(|id| id.original(row.times()))
+                        .collect();
                     out.times("EXDATE", &excluded);
                 }
             }

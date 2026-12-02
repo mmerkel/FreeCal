@@ -340,10 +340,10 @@ fn exception(wall: &str, title: &str) -> EventVersionContent {
 const TUESDAY: &str = "2026-10-13T09:00:00";
 const WEDNESDAY: &str = "2026-10-14T09:00:00";
 
-fn key(wall: &str) -> Option<NormalForm> {
+fn key(wall: &str) -> Option<OccurrenceKey> {
     let recurring = *recurring().fields.times();
     let id = exception(wall, "").fields.recurrence_id.unwrap();
-    Some(id.normal_form(Some(&recurring)))
+    Some(id.occurrence_key(Some(&recurring)))
 }
 
 fn series(exceptions: &[(&str, &str)]) -> UidVersions {
@@ -353,7 +353,7 @@ fn series(exceptions: &[(&str, &str)]) -> UidVersions {
     versions([recurring()].into_iter().chain(exceptions))
 }
 
-fn decided_all(outcome: UidOutcome) -> BTreeMap<Option<NormalForm>, OccurrenceOutcome> {
+fn decided_all(outcome: UidOutcome) -> BTreeMap<Option<OccurrenceKey>, OccurrenceOutcome> {
     match outcome {
         UidOutcome::Decided(decided) => decided,
         UidOutcome::Conflict => panic!("a Conflict"),

@@ -173,12 +173,6 @@ impl EventTimes {
         }
     }
 
-    /// The start as the Local Store writes it, the text of a recurrence ID
-    /// in the Normal Form.
-    pub fn start_text(&self) -> String {
-        self.columns().start
-    }
-
     /// The start, midnight for an all-day Event.
     pub fn first_start(&self) -> NaiveDateTime {
         match *self {

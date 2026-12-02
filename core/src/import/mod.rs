@@ -322,8 +322,8 @@ fn assemble(files: impl IntoIterator<Item = ReadFile>) -> Vec<ImportedEvent> {
     }
     let alone = latest(without_recurring.iter().map(|exception| {
         let obtained = exception.recurrence_id.as_ref();
-        let rid = obtained.map(|obtained| obtained.normal_form(None));
-        ((exception.uid.as_str(), rid), exception)
+        let key = obtained.map(|obtained| obtained.occurrence_key(None));
+        ((exception.uid.as_str(), key), exception)
     }));
     events.extend(alone.into_iter().map(|(_, exception)| exception.clone()));
     events

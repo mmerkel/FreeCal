@@ -731,6 +731,61 @@ fn an_all_day_recurring_event_splits_with_its_cancelled_days() {
     );
 }
 
+/// A Recurring Event whose start came without a zone and one whose start
+/// came in a zone both keep the Occurrences cancelled before a split and
+/// after it cancelled.
+#[test]
+fn a_split_keeps_the_cancelled_occurrences_of_both_sides_cancelled() {
+    for zone in ["", ";TZID=America/New_York"] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        import(
+            &core,
+            home.id,
+            &format!(
+                "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+                 DTSTART{zone}:20261005T100000\nDTEND{zone}:20261005T110000\n\
+                 RRULE:FREQ=DAILY;COUNT=6\nEND:VEVENT\n"
+            ),
+        );
+        for day in ["2026-10-06", "2026-10-09"] {
+            let cancelled = on(&core, day);
+            core.delete_occurrence(&cancelled.combined_event_key, rid(&cancelled))
+                .unwrap();
+        }
+        let fourth = on(&core, "2026-10-08");
+
+        core.edit_occurrence(
+            &fourth.combined_event_key,
+            rid(&fourth),
+            Scope::ThisAndFollowing,
+            false,
+            EventDraft {
+                title: "Yoga outside".into(),
+                ..draft_of(&core, &fourth)
+            },
+        )
+        .unwrap();
+
+        let days: Vec<_> = shown(&core)
+            .into_iter()
+            .map(|(title, shown_times)| match shown_times {
+                ShownTimes::Timed { start, .. } => (title, start.date().to_string()),
+                ShownTimes::AllDay { start, .. } => (title, start.to_string()),
+            })
+            .collect();
+        let expected = [
+            ("Yoga", "2026-10-05"),
+            ("Yoga", "2026-10-07"),
+            ("Yoga outside", "2026-10-08"),
+            ("Yoga outside", "2026-10-10"),
+        ]
+        .map(|(title, day)| (title.to_owned(), day.to_owned()));
+        assert_eq!(days, expected, "{zone:?}");
+    }
+}
+
 fn import(core: &Core, calendar_id: CalendarId, body: &str) {
     let file = ImportFile::new("events.ics", ics(body));
     let preview = core.preview_import(&file, calendar_id).unwrap();

@@ -34,8 +34,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::event::{
-    EventFields, EventSchedule, EventTimesText, ExcludedDates, NormalForm, RecurrenceId,
-    RepeatRule, normal_form,
+    EventFields, EventSchedule, EventTimesText, ExcludedDates, NormalForm, OccurrenceKey,
+    RecurrenceId, RepeatRule, occurrence_key,
 };
 use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
@@ -51,8 +51,8 @@ pub(crate) struct EventVersionContent {
 
 impl EventVersionContent {
     /// The canonical form: equal for two contents exactly when they are
-    /// the same version. The recurrence ID counts by its Normal Form, as
-    /// obtained, and the tree by its canonical form.
+    /// the same version. The recurrence ID counts as obtained,
+    /// and the tree by its canonical form.
     pub(crate) fn canonical(&self) -> String {
         let by_group = self.forms();
         let ByGroup {
@@ -97,10 +97,10 @@ impl EventVersionContent {
 
 /// The versions of one UID on one side, each under the Occurrence it is
 /// for: none for the Event that isn't an Exception (the Recurring Event, or
-/// a single Event), an Exception's recurrence ID in its Normal Form against
-/// that side's Recurring Event otherwise.
+/// a single Event), otherwise an Exception's Occurrence Key against that
+/// side's Recurring Event, if it has one.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct UidVersions(BTreeMap<Option<NormalForm>, ContentWithGroupForms>);
+pub(crate) struct UidVersions(BTreeMap<Option<OccurrenceKey>, ContentWithGroupForms>);
 
 /// An Event Version Content with the form of each of its Field Groups,
 /// made once when it joins its [`UidVersions`], so that every comparison of
@@ -134,7 +134,7 @@ impl UidVersions {
         Ok(Self(map))
     }
 
-    fn get(&self, key: &Option<NormalForm>) -> Option<&ContentWithGroupForms> {
+    fn get(&self, key: &Option<OccurrenceKey>) -> Option<&ContentWithGroupForms> {
         self.0.get(key)
     }
 }
@@ -144,7 +144,7 @@ impl UidVersions {
 /// outcome's keys with its own versions by it.
 pub(crate) fn occurrence_keys<'a>(
     fields: impl IntoIterator<Item = &'a EventFields> + Clone,
-) -> Vec<Option<NormalForm>> {
+) -> Vec<Option<OccurrenceKey>> {
     let recurring = fields
         .clone()
         .into_iter()
@@ -152,7 +152,7 @@ pub(crate) fn occurrence_keys<'a>(
         .map(|fields| *fields.times());
     fields
         .into_iter()
-        .map(|fields| normal_form(fields, recurring.as_ref()))
+        .map(|fields| occurrence_key(fields, recurring.as_ref()))
         .collect()
 }
 
@@ -179,7 +179,7 @@ pub(crate) enum OnConflict {
 pub(crate) enum UidOutcome {
     /// What each Occurrence any side has becomes, keyed as in
     /// [`UidVersions`].
-    Decided(BTreeMap<Option<NormalForm>, OccurrenceOutcome>),
+    Decided(BTreeMap<Option<OccurrenceKey>, OccurrenceOutcome>),
     /// Both sides changed the UID in ways that can't be combined.
     Conflict,
 }
@@ -209,14 +209,14 @@ pub(crate) fn compare_event(
     theirs: &UidVersions,
     on_conflict: OnConflict,
 ) -> UidOutcome {
-    let keys: BTreeSet<&Option<NormalForm>> = base
+    let keys: BTreeSet<&Option<OccurrenceKey>> = base
         .0
         .keys()
         .chain(ours.0.keys())
         .chain(theirs.0.keys())
         .collect();
     // A change one side made that the other didn't make too.
-    let changed_alone = |side: &UidVersions, other: &UidVersions, key: &Option<NormalForm>| {
+    let changed_alone = |side: &UidVersions, other: &UidVersions, key: &Option<OccurrenceKey>| {
         !same(base.get(key), side.get(key)) && !same(other.get(key), side.get(key))
     };
     let recurring_changed = |side, other| changed_alone(side, other, &None);
@@ -253,7 +253,7 @@ impl Side {
 
 /// A Conflict of the whole UID: reported, or the winner's versions of
 /// every Occurrence.
-fn conflict(keys: &BTreeSet<&Option<NormalForm>>, on_conflict: OnConflict) -> UidOutcome {
+fn conflict(keys: &BTreeSet<&Option<OccurrenceKey>>, on_conflict: OnConflict) -> UidOutcome {
     match on_conflict {
         OnConflict::Report => UidOutcome::Conflict,
         OnConflict::Win(side) => UidOutcome::Decided(
@@ -452,8 +452,8 @@ impl Times {
         } = schedule.times().columns();
         let recurrence_id = recurrence_id
             .as_ref()
-            .map(|id| id.normal_form(None).into_string());
-        let exdates: Vec<&str> = exdates.ids().collect();
+            .map(|id| id.occurrence_key(None).into_string());
+        let exdates: Vec<String> = exdates.iter().map(NormalForm::to_text).collect();
         json!([
             all_day,
             start,

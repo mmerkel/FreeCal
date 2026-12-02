@@ -4,14 +4,15 @@
 //! was obtained in. Whether two of them name the same Occurrence depends on
 //! the Recurring Event, so it is worked out when comparing, against the
 //! Recurring Event, through their Normal Forms, which exist only in memory.
-//! Without a Recurring Event, a recurrence ID counts as obtained (ticket 88).
+//! Without a Recurring Event there is no Normal Form, and a recurrence ID
+//! counts as obtained (ticket 88): the Occurrence Key compares either.
 //! A recurrence ID always names the original start of an Occurrence: text
 //! that doesn't read is refused where it comes in (ticket 215).
 
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use chrono_tz::Tz;
 
-use super::rule::start_of_id;
-use super::times::{instant, wall_text};
+use super::times::{WALL_TIME, instant, wall_text};
 use crate::EventTimes;
 use crate::ical::read::Time;
 
@@ -19,9 +20,8 @@ use crate::ical::read::Time;
 /// Normal Form, zoned when timed, for the Exceptions it makes, or read back from a stored field
 /// or from the window, untrusted. It is read once, when FreeCal obtains it
 /// (ticket 105), and always names the original start of an Occurrence
-/// (ticket 215). It has no `PartialEq`, so that no code compares recurrence
-/// IDs as text: they compare by their [`NormalForm`], which takes the
-/// Recurring Event, or its absence.
+/// (ticket 215). It has no `PartialEq`: recurrence IDs compare by their
+/// [`OccurrenceKey`], which takes the Recurring Event, or its absence.
 #[derive(Debug, Clone)]
 pub(crate) struct RecurrenceId {
     /// The text as obtained, which the Local Store writes.
@@ -73,26 +73,30 @@ impl RecurrenceId {
             (None, _)
             | (Some(EventTimes::AllDay { .. }), Time::Date(_))
             | (Some(EventTimes::Timed { .. }), Time::Wall(_, Some(_))) => self,
-            (Some(recurring), _) => self
-                .normal_form(Some(recurring))
-                .to_recurrence_id(Some(recurring)),
+            (Some(recurring), _) => self.normal_form(recurring).to_recurrence_id(recurring),
         }
     }
 
     /// The Normal Form of the Occurrence it names of a Recurring Event at
-    /// `recurring`. With no Recurring Event, the recurrence ID as obtained,
-    /// written as [`Self::of_original`] writes it.
-    pub fn normal_form(&self, recurring: Option<&EventTimes>) -> NormalForm {
+    /// `recurring`.
+    pub fn normal_form(&self, recurring: &EventTimes) -> NormalForm {
+        in_normal_form(&self.original, recurring)
+    }
+
+    /// What it compares by: its Normal Form against the Recurring Event at
+    /// `recurring`, or, with none, itself as obtained, written as
+    /// [`Self::of_original`] writes it.
+    pub fn occurrence_key(&self, recurring: Option<&EventTimes>) -> OccurrenceKey {
         match recurring {
-            Some(recurring) => in_normal_form(&self.original, recurring),
-            None => NormalForm::of(self.original.clone()),
+            Some(recurring) => self.normal_form(recurring).occurrence_key(),
+            None => OccurrenceKey(recurrence_id_text(&self.original)),
         }
     }
 }
 
 /// The text of a recurrence ID naming `original`, as
 /// [`RecurrenceId::of_original`] writes it.
-pub(super) fn recurrence_id_text(original: &Time) -> String {
+fn recurrence_id_text(original: &Time) -> String {
     match original {
         Time::Date(date) => date.to_string(),
         Time::Wall(wall, None) => wall_text(*wall),
@@ -102,71 +106,99 @@ pub(super) fn recurrence_id_text(original: &Time) -> String {
 
 /// A recurrence ID in the Normal Form (ADR 0012): the Occurrence's wall time
 /// in the Event Time Zone of its Recurring Event's start, or its date when
-/// that is all-day. It exists only in memory, computed against one
-/// Recurring Event, so two compare by Occurrence when they were computed
-/// against the same one. FreeCal writes the recurrence IDs of the
-/// Exceptions it makes in it, a timed one with the Event Time Zone
+/// that is all-day. It is computed against one Recurring Event, or read back
+/// from that Recurring Event's excluded dates ([`Self::read`]), so two
+/// compare by Occurrence when they are of the same one, by the original
+/// start they hold. FreeCal writes the recurrence IDs of the Exceptions it
+/// makes in it, a timed one with the Event Time Zone
 /// ([`NormalForm::to_recurrence_id`]), and the window gets an Occurrence's
 /// as its ID.
-/// Two are equal, and ordered, by their text alone; the original start it
-/// keeps is the one the text names.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct NormalForm {
-    text: String,
-    original: Time,
+    /// The original start, midnight for a date.
+    start: NaiveDateTime,
+    /// Whether it is a wall time rather than a date.
+    timed: bool,
 }
 
 impl NormalForm {
-    /// The Normal Form naming `original`, an original start that the Event
-    /// module computed in the Normal Form, such as one the repeat rule
-    /// gives.
-    pub(super) fn of(original: Time) -> Self {
-        Self {
-            text: recurrence_id_text(&original),
-            original,
+    /// The Normal Form of the Occurrence of a Recurring Event at `recurring`
+    /// that starts at `start`, a wall time in its Event Time Zone, of which
+    /// an all-day one takes the date.
+    pub(super) fn at(start: NaiveDateTime, recurring: &EventTimes) -> Self {
+        if recurring.is_all_day() {
+            Self::date(start.date())
+        } else {
+            Self { start, timed: true }
         }
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.text
+    fn date(date: NaiveDate) -> Self {
+        Self {
+            start: date.and_time(NaiveTime::MIN),
+            timed: false,
+        }
     }
 
-    /// The text, as the window gets it.
-    pub fn into_string(self) -> String {
-        self.text
+    /// The Normal Form [`Self::to_text`] wrote as `text`, untrusted; none
+    /// when it isn't one, such as a wall time with a zone.
+    pub(super) fn read(text: &str) -> Option<Self> {
+        // No failure: a text that is no wall time may be a date.
+        match NaiveDateTime::parse_from_str(text, WALL_TIME) {
+            Ok(start) => Some(Self { start, timed: true }),
+            Err(_) => text.parse().ok().map(Self::date),
+        }
     }
 
-    /// The recurrence ID to store for it, of an Exception of a Recurring
+    /// The original start it names, midnight for a date.
+    pub fn start(self) -> NaiveDateTime {
+        self.start
+    }
+
+    /// The text, as the window gets it and the excluded dates are stored.
+    pub fn to_text(self) -> String {
+        if self.timed {
+            wall_text(self.start)
+        } else {
+            self.start.date().to_string()
+        }
+    }
+
+    /// The original start in the form RFC 5545 asks for beside the start of
+    /// its Recurring Event at `recurring`: a date, or a wall time in the
+    /// Event Time Zone.
+    pub fn original(self, recurring: &EventTimes) -> Time {
+        match *recurring {
+            EventTimes::AllDay { .. } => Time::Date(self.start.date()),
+            EventTimes::Timed { start_zone, .. } => Time::Wall(self.start, Some(start_zone)),
+        }
+    }
+
+    /// The recurrence ID to store for it, of an Exception of its Recurring
     /// Event at `recurring`, as FreeCal writes those it makes: a timed one
     /// in the Event Time Zone ([`RecurrenceId::conforming_to`]).
-    pub fn to_recurrence_id(&self, recurring: Option<&EventTimes>) -> RecurrenceId {
-        let original = match (recurring, &self.original) {
-            (Some(&EventTimes::Timed { start_zone, .. }), &Time::Wall(wall, None)) => {
-                Time::Wall(wall, Some(start_zone))
-            }
-            (_, original) => original.clone(),
-        };
-        RecurrenceId::of_original(original)
+    pub fn to_recurrence_id(self, recurring: &EventTimes) -> RecurrenceId {
+        RecurrenceId::of_original(self.original(recurring))
+    }
+
+    /// What it compares by with recurrence IDs that may have no Normal Form.
+    pub fn occurrence_key(self) -> OccurrenceKey {
+        OccurrenceKey(self.to_text())
     }
 }
 
-impl PartialEq for NormalForm {
-    fn eq(&self, other: &Self) -> bool {
-        self.text == other.text
-    }
-}
+/// What the recurrence IDs of one UID compare by where their Recurring Event
+/// may be missing: the Normal Form against it, or, without one, the
+/// recurrence ID as obtained. Two are equal, and ordered, by their text
+/// alone, so that a date or a wall time with no zone is the same with the
+/// Recurring Event as without.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct OccurrenceKey(String);
 
-impl Eq for NormalForm {}
-
-impl PartialOrd for NormalForm {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for NormalForm {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.text.cmp(&other.text)
+impl OccurrenceKey {
+    /// The text, as the window gets it.
+    pub fn into_string(self) -> String {
+        self.0
     }
 }
 
@@ -175,22 +207,16 @@ impl Ord for NormalForm {
 /// the Event Time Zone; a date for a timed Event means the Occurrence on
 /// that date.
 pub(crate) fn in_normal_form(original: &Time, recurring: &EventTimes) -> NormalForm {
-    NormalForm::of(match (*recurring, original) {
-        (EventTimes::AllDay { .. }, Time::Date(date)) => Time::Date(*date),
-        (EventTimes::AllDay { .. }, Time::Wall(wall, _)) => Time::Date(wall.date()),
-        (EventTimes::Timed { start, .. }, Time::Date(date)) => {
-            Time::Wall(date.and_time(start.time()), None)
-        }
+    let start = match (*recurring, original) {
+        (_, Time::Date(date)) => date.and_time(recurring.first_start().time()),
         (EventTimes::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)))
             if zone != start_zone =>
         {
-            Time::Wall(
-                instant(wall, zone).with_timezone(&start_zone).naive_local(),
-                None,
-            )
+            instant(wall, zone).with_timezone(&start_zone).naive_local()
         }
-        (EventTimes::Timed { .. }, Time::Wall(wall, _)) => Time::Wall(*wall, None),
-    })
+        (_, Time::Wall(wall, _)) => *wall,
+    };
+    NormalForm::at(start, recurring)
 }
 
 /// The original start the recurrence ID `text`, as
@@ -200,8 +226,8 @@ fn original_of(text: &str) -> Option<Time> {
         Some((wall, zone)) => (wall, Some(zone.parse::<Tz>().ok()?)),
         None => (text, None),
     };
-    let start = start_of_id(wall)?;
-    match (wall.contains('T'), zone) {
+    let NormalForm { start, timed } = NormalForm::read(wall)?;
+    match (timed, zone) {
         (true, zone) => Some(Time::Wall(start, zone)),
         (false, None) => Some(Time::Date(start.date())),
         (false, Some(_)) => None,
@@ -210,12 +236,10 @@ fn original_of(text: &str) -> Option<Time> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{NaiveDate, NaiveDateTime};
     use chrono_tz::America::New_York;
     use chrono_tz::Europe::Berlin;
 
     use super::*;
-    use crate::event::times::WALL_TIME;
 
     fn wall(text: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(text, WALL_TIME).unwrap()
@@ -244,7 +268,7 @@ mod tests {
         /// Event at `recurring`, or, with none, the same original start as
         /// obtained, as the pairing of Exceptions compares them.
         fn same_occurrence(&self, other: &Self, recurring: Option<&EventTimes>) -> bool {
-            self.normal_form(recurring) == other.normal_form(recurring)
+            self.occurrence_key(recurring) == other.occurrence_key(recurring)
         }
     }
 
@@ -268,8 +292,8 @@ mod tests {
         }
         assert_eq!(
             id("2026-10-12T3:0:0[America/New_York]")
-                .normal_form(None)
-                .as_str(),
+                .occurrence_key(None)
+                .into_string(),
             "2026-10-12T03:00:00[America/New_York]"
         );
         for unreadable in [

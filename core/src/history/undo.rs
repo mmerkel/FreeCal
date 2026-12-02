@@ -24,7 +24,7 @@ use crate::comparison::{
     EventVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
     compare_event, occurrence_keys,
 };
-use crate::event::NormalForm;
+use crate::event::OccurrenceKey;
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, Uid, UidEvent,
     second_version_of_an_occurrence,
@@ -714,7 +714,7 @@ fn later_changes(
     base: &[UidEvent],
     ours: &[UidEvent],
 ) -> Result<Vec<LaterChange>> {
-    let keys_of = |versions: &[UidEvent]| -> BTreeMap<Option<NormalForm>, CombinedEventKey> {
+    let keys_of = |versions: &[UidEvent]| -> BTreeMap<Option<OccurrenceKey>, CombinedEventKey> {
         occurrence_keys(versions.iter().map(|version| &version.fields))
             .into_iter()
             .zip(versions)
@@ -747,7 +747,7 @@ fn later_changes(
 
 /// The Occurrences whose versions differ between `from` and `to`, two
 /// states of one UID, as the Event Comparison tells them apart.
-fn changed(from: &[UidEvent], to: &[UidEvent]) -> BTreeSet<Option<NormalForm>> {
+fn changed(from: &[UidEvent], to: &[UidEvent]) -> BTreeSet<Option<OccurrenceKey>> {
     let (from, _) = side(from.to_vec());
     let (to, _) = side(to.to_vec());
     match compare_event(&from, &to, &from, OnConflict::Report) {
@@ -762,7 +762,7 @@ fn changed(from: &[UidEvent], to: &[UidEvent]) -> BTreeSet<Option<NormalForm>> {
 
 /// One side of the comparison, with its Event Versions under the key of
 /// their Occurrence, for pairing the outcome with them.
-type ComparedSide = (UidVersions, BTreeMap<Option<NormalForm>, UidEvent>);
+type ComparedSide = (UidVersions, BTreeMap<Option<OccurrenceKey>, UidEvent>);
 
 /// One side of the comparison from the Event Versions `versions` of one
 /// UID, which were all current at one time. Two of them for one Occurrence

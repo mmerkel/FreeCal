@@ -31,7 +31,7 @@ fn stored(text: &str) -> (String, Vec<(EventFields, UnimplementedFields)>) {
         .map(|event| *event.times());
     let occurrences = events.iter().map(|event| {
         let id = event.recurrence_id.as_ref();
-        (id.map(|id| id.normal_form(recurring.as_ref())), event)
+        (id.map(|id| id.occurrence_key(recurring.as_ref())), event)
     });
     let kept = crate::event::latest(occurrences)
         .into_iter()

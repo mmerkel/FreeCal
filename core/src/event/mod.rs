@@ -34,7 +34,7 @@ use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
 pub(crate) use excluded_dates::ExcludedDates;
-pub(crate) use recurrence_id::{NormalForm, RecurrenceId, in_normal_form};
+pub(crate) use recurrence_id::{NormalForm, OccurrenceKey, RecurrenceId, in_normal_form};
 pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use schedule::EventSchedule;
@@ -97,7 +97,8 @@ pub struct Event {
     /// weekdays of a weekly rule. Those are kept while the frequency stays.
     pub custom_repeat: bool,
     /// For an Exception, the recurrence ID of the Occurrence of its Recurring
-    /// Event that it changed, in the Normal Form; none for every other Event.
+    /// Event that it changed, in the Normal Form, or as obtained without its
+    /// Recurring Event; none for every other Event.
     pub recurrence_id: Option<String>,
     /// Whether it has guests, attendees other than the user, which makes
     /// it read-only (spec: "Attendees"). For an Exception, whether its
@@ -134,10 +135,10 @@ impl UnsentChange {
         exception: Option<&Exception>,
         recurring: Option<&EventTimes>,
     ) -> Option<Self> {
-        let key = exception.map(|exception| &exception.rid);
+        let key = exception.map(|exception| &exception.key);
         let found = kept.iter().find(|kept| {
             let rid = kept.recurrence_id.as_ref();
-            rid.map(|rid| rid.normal_form(recurring)).as_ref() == key
+            rid.map(|rid| rid.occurrence_key(recurring)).as_ref() == key
         })?;
         Some(Self {
             since: found.since,
@@ -213,17 +214,17 @@ impl Source for Store {
 /// A stored Event: its ID and fields.
 type Stored = (EventId, EventFields);
 
-/// A stored Exception: its ID, the Normal Form of the recurrence ID of the
-/// Occurrence it changed, computed once against the Recurring Event it is
-/// loaded with (ADR 0012), and its fields, which hold the recurrence ID as
+/// A stored Exception: its ID, the Occurrence Key of the Occurrence it
+/// changed, computed once against the Recurring Event it is loaded with, if
+/// there is one (ADR 0012), and its fields, which hold the recurrence ID as
 /// obtained.
 struct Exception {
     id: EventId,
     /// Its recurrence ID as obtained, the one `fields` holds.
     obtained: RecurrenceId,
-    /// The Normal Form of `obtained` against the Recurring Event loaded
-    /// with it.
-    rid: NormalForm,
+    /// The Occurrence Key of `obtained` against the Recurring Event loaded
+    /// with it, if there is one.
+    key: OccurrenceKey,
     fields: EventFields,
 }
 
@@ -305,7 +306,7 @@ impl Loaded {
         loaded.exceptions = exceptions
             .into_iter()
             .map(|(id, obtained, fields)| Exception {
-                rid: obtained.normal_form(recurring.as_ref()),
+                key: obtained.occurrence_key(recurring.as_ref()),
                 id,
                 obtained,
                 fields,
@@ -314,11 +315,10 @@ impl Loaded {
         loaded
     }
 
-    /// The Normal Form of the recurrence ID `text`, as the window gives an
-    /// Occurrence's, against the Recurring Event; none when it isn't one.
-    fn rid_of(&self, text: &str) -> Option<NormalForm> {
-        let recurring = self.recurring_times();
-        RecurrenceId::read(text).map(|read| read.normal_form(recurring.as_ref()))
+    /// The Occurrence Key of the recurrence ID `named`, as the window gives
+    /// an Occurrence's, against the Recurring Event, if there is one.
+    fn occurrence_key(&self, named: &RecurrenceId) -> OccurrenceKey {
+        named.occurrence_key(self.recurring_times().as_ref())
     }
 
     /// Whether the Calendar has an Event with the UID, an Exception without
@@ -419,7 +419,7 @@ impl Loaded {
     /// (ADR 0012): an Event that isn't an Exception with the stored one, an
     /// Exception with the stored Exception for the same Occurrence, the
     /// first by ID of several. Of several incoming for one Occurrence, the
-    /// latest is kept ([`latest`]). Each Normal Form is computed once.
+    /// latest is kept ([`latest`]). Each Occurrence Key is computed once.
     fn pair<'a, 'b>(
         &'a self,
         incoming: impl IntoIterator<Item = &'b ImportedEvent>,
@@ -429,20 +429,20 @@ impl Loaded {
         let mut exceptions: Vec<_> = self
             .exceptions
             .iter()
-            .map(|stored| (stored.obtained.normal_form(recurring), stored))
+            .map(|stored| (stored.obtained.occurrence_key(recurring), stored))
             .collect();
         let incoming = incoming.into_iter().map(|incoming| {
             let rid = incoming.recurrence_id.as_ref();
-            (rid.map(|rid| rid.normal_form(recurring)), incoming)
+            (rid.map(|rid| rid.occurrence_key(recurring)), incoming)
         });
         let paired = latest(incoming)
             .into_iter()
             .map(|(occurrence, incoming)| {
                 let stored = match occurrence {
                     None => event.take().map(|(id, fields)| (*id, fields)),
-                    Some(rid) => exceptions
+                    Some(key) => exceptions
                         .iter()
-                        .position(|(stored, _)| *stored == rid)
+                        .position(|(stored, _)| *stored == key)
                         .map(|index| exceptions.remove(index).1)
                         .map(|stored| (stored.id, &stored.fields)),
                 };
@@ -545,24 +545,26 @@ impl Loaded {
     /// Event of its own ([`Loaded::of_its_own`]).
     fn slot_of(&self, exception: &Exception) -> Option<(&EventFields, EventTimes)> {
         let (_, recurring) = self.recurring()?;
-        rule::occurrence_at(recurring, exception.rid.as_str()).map(|slot| (recurring, slot))
+        let rid = exception.obtained.normal_form(recurring.times());
+        rule::occurrence_at(recurring, rid).map(|slot| (recurring, slot))
     }
 
-    /// The Exception that changed the Occurrence `rid`, in the Normal Form,
-    /// if there is one: of several, the first by ID.
-    fn exception_at(&self, rid: &NormalForm) -> Option<&Exception> {
+    /// The Exception that changed the Occurrence `key`, if there is one: of
+    /// several, the first by ID.
+    fn exception_at(&self, key: &OccurrenceKey) -> Option<&Exception> {
         self.exceptions
             .iter()
-            .find(|exception| exception.rid == *rid)
+            .find(|exception| exception.key == *key)
     }
 
-    /// Cancels the Occurrence `rid`, in the Normal Form, of the Recurring Event,
-    /// which it must have: the Occurrence becomes a cancelled Exception, and
-    /// an Exception that changed it is deleted.
-    fn cancel(&self, snapshot_writer: &mut SnapshotWriter, rid: &NormalForm) -> Result<()> {
+    /// Cancels the Occurrence `rid` of the Recurring Event, which it must
+    /// have: the Occurrence becomes a cancelled Exception, and an Exception
+    /// that changed it is deleted.
+    fn cancel(&self, snapshot_writer: &mut SnapshotWriter, rid: NormalForm) -> Result<()> {
         let (id, fields) = self.recurring_event();
+        let key = rid.occurrence_key();
         for exception in &self.exceptions {
-            if exception.rid == *rid {
+            if exception.key == key {
                 snapshot_writer.delete(exception.id)?;
             }
         }
@@ -648,15 +650,13 @@ impl Loaded {
 fn moved_with(event: &ImportedEvent, from: &EventTimes, to: &EventTimes) -> ImportedEvent {
     let moved = match &event.recurrence_id {
         Some(was) => {
-            let was = was.normal_form(Some(from));
-            rule::moved_original(was.as_str(), from, to)
+            let moved = rule::moved_original(was.normal_form(from), from, to);
+            Some(moved.to_recurrence_id(to))
         }
         None => None,
     };
     ImportedEvent {
-        recurrence_id: moved
-            .map(RecurrenceId::of_original)
-            .or(event.recurrence_id.clone()),
+        recurrence_id: moved,
         ..event.clone()
     }
 }
@@ -702,11 +702,11 @@ impl Opened {
                 None
             }
             Some(named) => {
-                let rid = named.normal_form(loaded.recurring_times().as_ref());
+                let key = loaded.occurrence_key(named);
                 let found = loaded
                     .exceptions
                     .iter()
-                    .position(|exception| exception.rid == rid);
+                    .position(|exception| exception.key == key);
                 Some(found.ok_or(CoreError::EventNotFound)?)
             }
         };
@@ -803,7 +803,7 @@ impl Opened {
             custom_repeat,
             recurrence_id: self
                 .exception()
-                .map(|exception| exception.rid.clone().into_string()),
+                .map(|exception| exception.key.clone().into_string()),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
         })
@@ -844,12 +844,12 @@ pub(crate) fn cancel_occurrence(
 ) -> Result<()> {
     let opened = Opened::load(snapshot_writer, key)?;
     let id = opened.id();
-    let cancelled = opened
-        .loaded
-        .rid_of(recurrence_id)
-        .ok_or(CoreError::OccurrenceNotFound)?;
-    match opened.loaded.recurring() {
-        Some(_) => opened.loaded.cancel(snapshot_writer, &cancelled),
+    let cancelled = RecurrenceId::read(recurrence_id).ok_or(CoreError::OccurrenceNotFound)?;
+    match opened.loaded.recurring_times() {
+        Some(recurring) => {
+            let rid = cancelled.normal_form(&recurring);
+            opened.loaded.cancel(snapshot_writer, rid)
+        }
         None => snapshot_writer.delete(id),
     }
 }
@@ -925,12 +925,12 @@ pub(crate) fn occurrences(
             if let Some(own) = own {
                 let recurring = with_uid.recurring_times();
                 unsent_since = UnsentChange::of_event_row(kept, Some(own), recurring.as_ref());
-                let first = with_uid.exception_at(&own.rid);
+                let first = with_uid.exception_at(&own.key);
                 if first.is_some_and(|first| first.id != own.id) {
                     continue;
                 }
                 if !with_uid.of_its_own(own) {
-                    recurrence_id = Some(own.rid.clone().into_string());
+                    recurrence_id = Some(own.key.clone().into_string());
                 }
             }
         } else {
@@ -943,7 +943,7 @@ pub(crate) fn occurrences(
                 let changed: Vec<NormalForm> = with_uid_of(&mut loaded, store, &event)?
                     .exceptions
                     .iter()
-                    .map(|exception| exception.rid.clone())
+                    .map(|exception| exception.obtained.normal_form(event.fields.times()))
                     .collect();
                 rule::occurrences_in(&event.fields, &changed, &range)
             }
@@ -970,7 +970,7 @@ pub(crate) fn occurrences(
                     occurrences.push((
                         start_utc,
                         event.id,
-                        occurrence(&times, Some(recurrence_id))?,
+                        occurrence(&times, Some(recurrence_id.to_text()))?,
                     ));
                 }
             }
@@ -1028,15 +1028,15 @@ pub(crate) fn propagate_to_event_rows(
     Ok(())
 }
 
-/// The Normal Form of the recurrence ID of an Exception with `fields`
-/// against a Recurring Event at `recurring`; none for an Event that isn't
-/// an Exception.
-pub(crate) fn normal_form(
+/// The Occurrence Key of an Exception with `fields` against the Recurring
+/// Event at `recurring`, if there is one; none for an Event that isn't an
+/// Exception.
+pub(crate) fn occurrence_key(
     fields: &EventFields,
     recurring: Option<&EventTimes>,
-) -> Option<NormalForm> {
+) -> Option<OccurrenceKey> {
     let obtained = fields.recurrence_id.as_ref();
-    obtained.map(|obtained| obtained.normal_form(recurring))
+    obtained.map(|obtained| obtained.occurrence_key(recurring))
 }
 
 /// Of `versions`, each with the Occurrence it is for, the latest for each

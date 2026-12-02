@@ -23,9 +23,8 @@ use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone};
 use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
-use super::times::{EventFields, EventTimes, StoredRange, WALL_TIME, date_seconds, instant};
+use super::times::{EventFields, EventTimes, StoredRange, date_seconds, instant};
 use super::{EventSchedule, ExcludedDates, NormalForm};
-use crate::ical::read::Time;
 use crate::{CoreError, Result};
 
 /// A repeat rule as the editor sets it.
@@ -221,25 +220,18 @@ pub(crate) fn span(fields: &EventFields) -> (i64, i64) {
 const MAX_COUNTED: usize = 50_000;
 
 /// The Occurrences of a Recurring Event in `range`, each with its
-/// recurrence ID, the text of its original start as the Local Store writes
-/// starts. Without those cancelled in its `exdates` and those in
+/// recurrence ID. Without those cancelled in its `exdates` and those in
 /// `exceptions`, the recurrence IDs of its changed Occurrences, which are
 /// Events of their own. None for an Event that doesn't repeat.
 pub(super) fn occurrences_in(
     fields: &EventFields,
     exceptions: &[NormalForm],
     range: &StoredRange,
-) -> Option<Vec<(String, EventTimes)>> {
+) -> Option<Vec<(NormalForm, EventTimes)>> {
     let starts = fields.rule()?.starts();
-    let skipped: Vec<NaiveDateTime> = (fields.exdates.starts())
-        .chain(
-            // No failure: an Exception's Normal Form is computed against
-            // this Recurring Event, so it reads as a start (ticket 225).
-            exceptions
-                .iter()
-                .map(NormalForm::as_str)
-                .filter_map(start_of_id),
-        )
+    let skipped: Vec<NaiveDateTime> = (fields.exdates.iter())
+        .chain(exceptions.iter().copied())
+        .map(NormalForm::start)
         .collect();
     let last_day = range.to_day_seconds + TimeDelta::days(2).num_seconds();
     let mut found = Vec::new();
@@ -254,7 +246,7 @@ pub(super) fn occurrences_in(
         }
         let times = occurrence(fields.times(), start);
         if range.overlaps(times.is_all_day(), times.instants()) {
-            found.push((times.start_text(), times));
+            found.push((NormalForm::at(start, &times), times));
         }
     }
     Some(found)
@@ -263,10 +255,10 @@ pub(super) fn occurrences_in(
 /// The time of the Occurrence of a Recurring Event with the recurrence ID
 /// `id`, as its rule gives it; none when the rule gives no such Occurrence
 /// or it is cancelled.
-pub(super) fn occurrence_at(fields: &EventFields, id: &str) -> Option<EventTimes> {
+pub(super) fn occurrence_at(fields: &EventFields, id: NormalForm) -> Option<EventTimes> {
     let starts = fields.rule()?.starts();
-    let wanted = start_of_id(id)?;
-    if fields.exdates.starts().any(|cancelled| cancelled == wanted) {
+    let wanted = id.start();
+    if (fields.exdates.iter()).any(|cancelled| cancelled.start() == wanted) {
         return None;
     }
     for start in starts.take(MAX_COUNTED) {
@@ -414,12 +406,10 @@ pub(super) fn shifted_or_moved(
     }
 }
 
-/// The original start the recurrence ID `id` of a Recurring Event names,
-/// moved by as much as its first Occurrence moved from `from` to `to`;
-/// none when `id` isn't one.
-pub(super) fn moved_original(id: &str, from: &EventTimes, to: &EventTimes) -> Option<Time> {
-    let start = start_of_id(id)? + (to.first_start() - from.first_start());
-    Some(original_at(start, to.is_all_day()))
+/// The recurrence ID `id` of a Recurring Event, its original start moved by
+/// as much as the first Occurrence moved from `from` to `to`.
+pub(super) fn moved_original(id: NormalForm, from: &EventTimes, to: &EventTimes) -> NormalForm {
+    NormalForm::at(id.start() + (to.first_start() - from.first_start()), to)
 }
 
 /// A Recurring Event's excluded dates `dates`, moved by as much as its
@@ -429,45 +419,31 @@ pub(super) fn moved_dates(
     from: &EventTimes,
     to: &EventTimes,
 ) -> ExcludedDates {
-    let by = to.first_start() - from.first_start();
-    let moved = |start| NormalForm::of(original_at(start + by, to.is_all_day()));
-    dates.starts().map(moved).collect()
+    (dates.iter())
+        .map(|id| moved_original(id, from, to))
+        .collect()
 }
 
-/// The original start of the first Occurrence of an Event at `times`, in
-/// the Normal Form.
-pub(super) fn first_original(times: &EventTimes) -> Time {
-    original_at(times.first_start(), times.is_all_day())
-}
-
-/// The original start in the Normal Form of an Occurrence starting at
-/// `start`: its date when it is all-day.
-fn original_at(start: NaiveDateTime, all_day: bool) -> Time {
-    if all_day {
-        Time::Date(start.date())
-    } else {
-        Time::Wall(start, None)
-    }
+/// The recurrence ID of the first Occurrence of an Event at `times`.
+pub(super) fn first_original(times: &EventTimes) -> NormalForm {
+    NormalForm::at(times.first_start(), times)
 }
 
 /// Whether the recurrence ID `id` names the same Occurrence as `split` or a
-/// later one. One that isn't a recurrence ID is never later.
-pub(super) fn is_from(id: &str, split: &str) -> bool {
-    match (start_of_id(id), start_of_id(split)) {
-        (Some(id), Some(split)) => id >= split,
-        _ => false,
-    }
+/// later one.
+pub(super) fn is_from(id: NormalForm, split: NormalForm) -> bool {
+    id.start() >= split.start()
 }
 
 /// A Recurring Event's rule for its Occurrences from the one with the
 /// recurrence ID `id` on: a `COUNT` less the Occurrences before it.
-pub(super) fn rule_from(fields: &EventFields, id: &str) -> Option<String> {
+pub(super) fn rule_from(fields: &EventFields, id: NormalForm) -> Option<String> {
     let built = fields.rule()?;
-    let (Some(start), Some(count)) = (start_of_id(id), built.rule.rrule.get_count()) else {
+    let Some(count) = built.rule.rrule.get_count() else {
         return Some(built.text.clone());
     };
     let without_count = built.rule.without(&["COUNT"]);
-    let before = starts_before(built, start).count();
+    let before = starts_before(built, id.start()).count();
     // `before` is at most MAX_COUNTED, which fits.
     let left = count.saturating_sub(u32::try_from(before).unwrap_or(u32::MAX));
     Some(format!("{without_count};COUNT={}", left.max(1)))
@@ -475,13 +451,16 @@ pub(super) fn rule_from(fields: &EventFields, id: &str) -> Option<String> {
 
 /// A Recurring Event's Event Schedule with its rule ended with the last
 /// Occurrence before the one with the recurrence ID `id`; none when it has
-/// no rule, `id` isn't one, or there is none before.
-pub(super) fn schedule_until(fields: &EventFields, id: &str) -> Result<Option<EventSchedule>> {
-    let (Some(built), Some(start)) = (fields.rule(), start_of_id(id)) else {
+/// no rule or there is none before.
+pub(super) fn schedule_until(
+    fields: &EventFields,
+    id: NormalForm,
+) -> Result<Option<EventSchedule>> {
+    let Some(built) = fields.rule() else {
         return Ok(None);
     };
     let without_count = built.rule.without(&["COUNT"]);
-    let Some(last) = starts_before(built, start).last() else {
+    let Some(last) = starts_before(built, id.start()).last() else {
         return Ok(None);
     };
     let until = until_value(last, fields.times());
@@ -497,14 +476,6 @@ fn starts_before(
     (rule.starts())
         .take(MAX_COUNTED)
         .take_while(move |earlier| *earlier < start)
-}
-
-/// The start a recurrence ID in the Normal Form names, midnight for a
-/// date.
-pub(super) fn start_of_id(id: &str) -> Option<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(id, WALL_TIME)
-        .ok()
-        .or_else(|| Some(id.parse::<NaiveDate>().ok()?.and_time(NaiveTime::MIN)))
 }
 
 /// The Occurrence of an Event at `times` that starts at `start`, a wall time
