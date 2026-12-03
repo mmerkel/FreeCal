@@ -33,3 +33,4 @@ Spec: "Undo". ADR 0012; ADR 0019; ADR 0020. Layout: "By phase", P3, 246.
 
 - 2026-12-02 (with the user): written `ready-for-agent`, run before 189, the comparison's next caller. The rule "Never two under one key" was added while writing it, after the discussion.
 - 2026-12-02 (with the user): the rule "Without a Recurring Event, a time with a zone counts by its instant" added, with its boxes. It amends ticket 88's decision that a lone recurrence ID counts as obtained. Strongest con, accepted: the ticket has two outcomes, as both change how the same keys are made. Two lone Exceptions stored in different zones could become one Occurrence through new time zone rules, a Local Store Malfunction; accepted as very rare, and the Normal Form has the same risk.
+- 2026-12-03 (with the user): the term Lent Recurring Event approved, code only: another side's Recurring Event, against which a side of the Event Comparison without one takes its Occurrence Keys.

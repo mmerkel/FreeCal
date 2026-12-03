@@ -56,6 +56,12 @@ _Avoid_: Local time, current time zone, home time zone
 The time zone an Event's times are given in, such as 9:00 in Europe/Berlin. Every Event with a time of day has one; all-day Events have none.
 _Avoid_: Original time zone, floating time (FreeCal has none)
 
+**Floating Event**:
+An Event whose times have no time zone. Planned (tickets 247 to 251): until then FreeCal gives one that arrives a Pinned Zone.
+
+**Calendar's Pinning Zone**:
+The zone a Calendar's setting gives its Floating Events. Planned (tickets 247 to 251).
+
 ## Storage
 
 **Local Store**:

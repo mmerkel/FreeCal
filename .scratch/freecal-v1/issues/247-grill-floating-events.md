@@ -4,7 +4,7 @@
 
 The direction, agreed with the user: an Event that arrives without a time zone (RFC 5545, 3.3.5, "floating") is kept so, instead of being pinned to a zone as ADR 0007 has it. It then takes place at its wall time in whatever the Display Time Zone is. A setting of each Calendar says whether its floating Events are pinned: no, or yes, to a chosen zone. It is meant for Calendars whose program leaves the zone out by mistake, so that a match in Berlin at 15:00 would show at 15:00 in New York too.
 
-New terms, for the user's OK: **Floating Event** (glossary), an Event whose times have no time zone; **Calendar's Pinning Zone** (glossary), the zone a Calendar's setting gives its Floating Events. "Pinned Zone" changes its meaning or goes.
+Terms: **Floating Event** (glossary), an Event whose times have no time zone; **Calendar's Pinning Zone** (glossary), the zone a Calendar's setting gives its Floating Events. "Pinned Zone" changes its meaning or goes.
 
 Questions for the grilling, each with a recommendation to start from:
 
@@ -34,3 +34,4 @@ Spec: US-50 to US-54; "Out of Scope". ADRs 0007, 0012.
 ## Comments
 
 - 2026-12-02 (with the user): written with 248 to 251, which are drafts until this grilling. The setting per Calendar is the user's proposal. Where it applies, and every recommendation above, is not decided yet. The whole is meant to be done before the first release, as there are no Local Stores to migrate until then (ticket 63).
+- 2026-12-03 (with the user): the terms Floating Event and Calendar's Pinning Zone approved, both glossary. `GLOSSARY.md` has them, marked as planned; the grilling settles the entries of Event Time Zone and Pinned Zone.

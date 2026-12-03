@@ -59,3 +59,4 @@ Started from commit b9b425f.
   - Follow-up: 252, an `EXDATE` or a recurrence ID in UTC misses an Occurrence in the hour skipped when the clocks go forward; 253, moving a monthly Recurring Event across the start of a month brings a cancelled Occurrence back; 254, stored Excluded Dates of another kind than the start cancel nothing. All three are older than this ticket; 252 and 253 were seen through the core interface.
   - New terms: none.
   - Conformance Breaches: none
+- 2026-12-03 (with the user): the terms the review listed from the later tickets approved; recorded in 246 and 247.
