@@ -60,3 +60,4 @@ Started from commit b9b425f.
   - New terms: none.
   - Conformance Breaches: none
 - 2026-12-03 (with the user): the terms the review listed from the later tickets approved; recorded in 246 and 247.
+- 2026-12-03 (with the user): the review's wording for "Recurrence ID as obtained" approved; `GLOSSARY.md` has it. No decision of this ticket is open.
