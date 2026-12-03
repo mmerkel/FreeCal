@@ -8,7 +8,7 @@ An Excluded Date and an Exception follow their Occurrence to where the moved rul
 
 Spec: "Untrusted content". ADR 0012. ADR 0021. Layout: "By phase", "Not scheduled", 253.
 
-**Blocked by:** none
+**Blocked by:** 257
 
 **Status:** needs-triage
 
@@ -23,3 +23,4 @@ Spec: "Untrusted content". ADR 0012. ADR 0021. Layout: "By phase", "Not schedule
 ## Comments
 
 - From the review of 237. Strongest con: by place, a rule that skips months (the 31st) pairs Occurrences of different months after a move to the 30th, so a cancelled 31 August can become a cancelled 30 June.
+- 2026-12-03 (with the user): runs after 257, which changes the types it moves. The decision to settle stays open.

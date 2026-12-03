@@ -10,15 +10,15 @@ The situations that use an ID after a write today:
 
 What to build:
 
-- The Snapshot Writer's `put` and `remove` name the Event Version they replace by its Combined Event Key and find the current one themselves (recurrence IDs compared by Normal Form, ADR 0012).
+- The Snapshot Writer's `put` and `remove` name the Event Version they replace by its Combined Event Key and find the current one themselves (recurrence IDs compared as text, ADR 0022).
 - An edit step gives back the resulting Combined Event Key, and the core reads the edited Event back by it.
 - `EventId` stays inside `store/` and `history/`: nothing in `event/`, `sync/` or `lib.rs` names one.
 
 Options weighed (2026-11-29): keys (chosen); IDs guarded by the compiler (a one-use ID, or IDs that die at any write); a run-time check of the ID's age; a handle the write updates in place. Keys alone leave no stale state of either kind, a copied ID or two handles to one row, and match ADR 0018. Strongest con: each write reads its UID's Event Versions first; S2 reads them once per write. If that read ever matters, the in-place handle is the fallback, with the same callers.
 
-Spec: "Calendar History". ADRs 0012, 0018 ("Event Versions"). Layout: "Interfaces designed twice", "The store of Event Versions"; "By phase", 222.
+Spec: "Calendar History". ADRs 0022, 0018 ("Event Versions"). Layout: "Interfaces designed twice", "The store of Event Versions"; "By phase", 222.
 
-**Blocked by:** 182
+**Blocked by:** 182, 257
 
 **Status:** ready-for-agent
 
@@ -32,3 +32,4 @@ Spec: "Calendar History". ADRs 0012, 0018 ("Event Versions"). Layout: "Interface
 ## Comments
 
 - 2026-11-29: From the review of 178, decided with the user. Runs after 182 so that 182 doesn't grow, and before 188 and 189, so that `server_mark` and the Incoming Sync's writer are written against keys from the start. It runs beside 184–187, which take longer, so the longest chain doesn't grow. Strongest con: 184–187 still name Events by row ID where they write, and 222 reworks those writes too.
+- 2026-12-03 (with the user): runs after 257. Since 256, recurrence IDs compare as text, so the current Event Version of a key is a lookup in the Local Store (ADR 0022).

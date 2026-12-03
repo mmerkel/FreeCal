@@ -23,3 +23,4 @@ Spec: as ticket 247 leaves it. ADRs 0007, 0012.
 ## Comments
 
 - 2026-12-02 (with the user): a draft; waits for the decisions of ticket 247.
+- 2026-12-03: ADR 0022 replaces the Normal Form: a floating Recurring Event's recurrence IDs and excluded dates are wall times without a zone, and `RecurrenceId::conforming_to` is the one step that gives the stored form (256, 257).

@@ -1,0 +1,33 @@
+# A recurrence ID has one stored form and is compared as text
+
+RFC 5545 (3.8.4.4) asks that a recurrence ID be a date beside an all-day start and a time without a zone beside a floating one, and only there. It doesn't ask for the start's time zone: `2026-10-12T10:00:00[Europe/Berlin]`, `2026-10-12T08:00:00[UTC]` and `2026-10-12T04:00:00[America/New_York]` name one Occurrence. ADR 0012 stored each as it came and compared them by Occurrence, in Rust, against the Recurring Event. Every comparison then needed a Recurring Event, sides of the Event Comparison without one needed another's, and the unique index on the current Event Versions let two spellings of one Occurrence pass.
+
+**One form.** FreeCal puts a recurrence ID into its one form when it comes in, from a file, a server or the window, and stores only that:
+
+- With the Event of its UID that isn't an Exception: a date beside an all-day start, otherwise the wall time in that start's time zone, with the zone. A time in another zone is converted by its instant, a date beside a timed start means the Occurrence on that date, and a time without a zone is taken in the start's zone.
+- Without that Event: a time with a zone in UTC; a date or a time without a zone as it came.
+
+**Compared as text.** Two recurrence IDs of one UID in a Calendar name the same Occurrence when their texts are equal, in SQL as in Rust. The unique index refuses a second current Exception of one Occurrence. A Recurring Event whose time zone changes gives its Exceptions new recurrence IDs, as one whose time changes does.
+
+**A UID is replaced as a whole when its Event that isn't an Exception arrives or goes.** A Server Object holds all of its UID (RFC 4791, 4.1), so an Incoming Sync replaces the whole UID already. An import that updates existing Events does the same: an imported Event that isn't an Exception replaces everything with its UID, Exceptions stored without it too, and the import's result says how many changed Occurrences were removed. An Exception imported alone adds or replaces its own Occurrence only. A change of a Recurring Event against one of its Exceptions is a Conflict of the whole UID (ADR 0019, ADR 0020), so no comparison mixes two states. So a stored recurrence ID isn't converted when a Recurring Event arrives. The one stored one that is converted belongs to a UID whose Event doesn't repeat and yet has Exceptions, against RFC 5545, when the user changes, moves or deletes that Event.
+
+**Excluded dates are part of the Event Schedule.** They are wall times, or dates for an all-day Event, without a zone: they lie in their Recurring Event's own row and can't exist without it, so the zone is always its start's. An Exception's recurrence ID names its zone because its row can exist alone, where no zone means a floating time. The repeat rule gets a recurrence ID's wall time only through a function that takes the Recurring Event's times, so no code uses one of another zone as if it were the start's.
+
+**What holds it.** The unique index holds one Exception per Occurrence. That each recurrence ID has the form its UID's Event asks for spans two rows, which no type and no `CHECK` can hold, and a trigger would need time zone rules and would refuse the steps within one Snapshot; the Store Check asks it (ADR 0018), in the tests and, in debug builds, after every Database Transaction that writes the Calendar History.
+
+## Considered Options
+
+- **Stored as obtained, compared by Occurrence** (ADR 0012): keeps the spelling, and a conversion made with outdated time zone rules corrects itself with new ones. But SQL can't compare, and comparing without a Recurring Event needed rules of its own (ticket 246). Its reasons against a stored form were the tables that had to change with the Event Rows (Unsent Changes, the Server Objects' Combined Event Keys, the Change Journal), which the redesign removes.
+- **Every recurrence ID in UTC**: can't express a date or a floating time, and new time zone rules move a 10:00 Occurrence away from its stored instant (ADR 0007).
+- **Exceptions without their Recurring Event in the zone they came in**, an incoming one taking the recurrence ID of a stored one at the same instant: follows ADR 0007 without exception, but every path that stores one needs that step, and no index can hold it.
+- **Excluded dates with their zone, as recurrence IDs**: one written form, but the zone is repeated in every entry and a wrong one could be stored.
+- **Stored Exceptions joined to an imported Recurring Event that lacks them** (ticket 88): keeps an Occurrence an older file doesn't have, but two stored ones can turn out to be one Occurrence, and an import then follows another rule than a sync.
+
+## Consequences
+
+- The spelling a file or a server used is lost, and FreeCal sends its own form back, which RFC 5545 allows. An Incoming Sync compares the server's recurrence IDs in the one form too, so a spelling alone is no change.
+- A conversion made with outdated time zone rules stays. The Occurrence then shows beside its Exception until the server or a file sends it again. It takes a recurrence ID in another zone and a rule change for that date.
+- Two Exceptions without their Recurring Event that name one Occurrence, one converted to UTC before a change of the time zone rules and one after, both show.
+- An import of an older file can remove a changed Occurrence the file doesn't have. It happens only where the user chose to update existing Events, the result says so, and an Undo brings it back.
+- A user's change to an Exception against the server's change of the Recurring Event's time zone is a Conflict.
+- ADR 0007's rule that UTC is never the truth has one exception: the recurrence ID of an Exception without its Recurring Event.

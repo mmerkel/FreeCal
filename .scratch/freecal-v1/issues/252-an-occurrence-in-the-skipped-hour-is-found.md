@@ -11,7 +11,7 @@ A recurrence ID or an excluded date in another zone gets the Normal Form of the 
 
 Spec: "Untrusted content". ADR 0007. ADR 0012. ADR 0021. Layout: "By phase", "Not scheduled", 252.
 
-**Blocked by:** none
+**Blocked by:** 257
 
 **Status:** needs-triage
 
@@ -26,3 +26,4 @@ Spec: "Untrusted content". ADR 0007. ADR 0012. ADR 0021. Layout: "By phase", "No
 ## Comments
 
 - From the review of 237. Strongest con: the Normal Form needs only the Recurring Event's times today; asking the rule makes every computation of one depend on the rule, for an Occurrence between 02:00 and 03:00 on one day a year.
+- 2026-12-03 (with the user): runs after 257. Since ADR 0022 the conversion runs only when a recurrence ID or an `EXDATE` comes in, where the repeat rule is at hand, so the strongest con above mostly goes. Where this ticket says Normal Form, read the stored form; the decisions to settle stay open.

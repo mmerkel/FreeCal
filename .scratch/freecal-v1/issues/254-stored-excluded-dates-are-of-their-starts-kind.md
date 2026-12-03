@@ -8,7 +8,7 @@ Spec: "Untrusted content". ADR 0012. ADR 0021 (case 1). Layout: "By phase", "Not
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** wontfix
 
 **Effort:** S
 
@@ -19,3 +19,4 @@ Spec: "Untrusted content". ADR 0012. ADR 0021 (case 1). Layout: "By phase", "Not
 ## Comments
 
 - From the review of 237. Strongest con: it guards against a state no code of FreeCal writes, by a change to a type that every edit, the reader and the comparison build.
+- 2026-12-03 (with the user): replaced by 257, which has its boxes.

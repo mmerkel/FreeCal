@@ -12,5 +12,5 @@ Every timed Event has a time zone. FreeCal has no floating times (a wall time wi
 
 ## Considered Options
 
-- **UTC instants as the truth, with the zone recorded beside them** (as built in ticket 03): range queries are trivial, but a change of time zone rules moves every future Event, recurrence has to convert back to wall time, and a time in the hour skipped when clocks go forward can't be kept as entered.
+- **UTC instants as the truth, with the zone recorded beside them** (as built in ticket 03; the recurrence ID of an Exception without its Recurring Event is the one exception, ADR 0022): range queries are trivial, but a change of time zone rules moves every future Event, recurrence has to convert back to wall time, and a time in the hour skipped when clocks go forward can't be kept as entered.
 - **Floating times as a third kind next to timed and all-day Events**: faithful to iCalendar, but their UTC instants change with the Display Time Zone, and users rarely expect them. Apple Calendar offers them only behind a setting. They can still be added later as an explicit time zone choice.
