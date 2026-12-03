@@ -85,6 +85,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 246, a side of the comparison without its Recurring Event is compared against another side's, and without any a time with a zone counts by its instant: from the discussion of 237's decision 2 (with the user, 2026-12-02). Run before 189, the comparison's next caller.
 - 252, an Occurrence in the skipped hour is found by a recurrence ID in another zone, 253, Excluded Dates and Exceptions move with their Occurrences, and 254, stored Excluded Dates are of their start's kind: from the review of 237. 252 and 253 are blocked by 257, which replaces 254.
 - 255, an imported Recurring Event replaces everything with its UID, 256, a recurrence ID has one stored form, compared as text, and 257, excluded dates are wall times in the Event Schedule: from the grilling on how recurrence IDs are stored and compared (with the user, 2026-12-03, ADR 0022). Run in this order before 222. 256 replaces 246.
+- 258, the scope question says how many changed events are removed: from the same discussion (with the user, 2026-12-03). Blocked by 257.
 
 ## Ticket plan
 
