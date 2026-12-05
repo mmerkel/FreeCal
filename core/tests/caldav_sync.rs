@@ -259,6 +259,49 @@ fn a_sync_deletes_an_event_deleted_on_the_server_with_its_exceptions() {
     assert_eq!(synced.titles(), ["Standup"]);
 }
 
+/// ADR 0022: beside its Recurring Event, a synced Exception's recurrence ID
+/// is stored in the Recurring Event's zone, whatever form the server gives.
+#[test]
+fn a_synced_exception_is_stored_in_its_recurring_events_zone() {
+    let exception = |title: &str, recurrence_id: &str, day: &str| {
+        format!(
+            "BEGIN:VEVENT\nUID:weekly\nSUMMARY:{title}\nRECURRENCE-ID{recurrence_id}\n\
+             DTSTART;TZID=Europe/Berlin:{day}T150000\nDTEND;TZID=Europe/Berlin:{day}T160000\n\
+             END:VEVENT\n"
+        )
+    };
+    let weekly = [
+        "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\n\
+         DTSTART;TZID=Europe/Berlin:20261005T090000\nDTEND;TZID=Europe/Berlin:20261005T100000\n\
+         RRULE:FREQ=WEEKLY;COUNT=4\nEND:VEVENT\n"
+            .to_owned(),
+        exception("UTC", ":20261005T070000Z", "20261005"),
+        exception(
+            "New York",
+            ";TZID=America/New_York:20261012T030000",
+            "20261012",
+        ),
+        exception("Floating", ":20261019T090000", "20261019"),
+        exception("Date", ";VALUE=DATE:20261026", "20261026"),
+    ]
+    .concat();
+
+    let synced = OnServer::with(&[("weekly", ics(&weekly))]);
+
+    for (title, day) in [
+        ("UTC", "05"),
+        ("New York", "12"),
+        ("Floating", "19"),
+        ("Date", "26"),
+    ] {
+        assert_eq!(
+            synced.event(title).recurrence_id,
+            Some(format!("2026-10-{day}T09:00:00[Europe/Berlin]")),
+            "{title}"
+        );
+    }
+}
+
 /// ADR 0022: the server's recurrence IDs are compared in their one form, so
 /// a spelling in another zone alone is no change, and a changed Occurrence
 /// spelled so replaces its Exception.

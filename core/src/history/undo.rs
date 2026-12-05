@@ -24,7 +24,7 @@ use crate::comparison::{
     EventVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
     compare_event,
 };
-use crate::event::RecurrenceId;
+use crate::event::{EventTimes, RecurrenceId};
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, Uid, UidEvent,
     second_version_of_an_occurrence,
@@ -668,9 +668,12 @@ fn compared(
     theirs: Vec<UidEvent>,
     on_conflict: OnConflict,
 ) -> Compared {
-    let (base, _) = side(base.to_vec());
-    let (ours, our_rows) = side(ours.to_vec());
-    let (theirs, their_versions) = side(theirs);
+    let start = start_of(ours)
+        .or_else(|| start_of(&theirs))
+        .or_else(|| start_of(base));
+    let (base, _) = side(base.to_vec(), start.as_ref());
+    let (ours, our_rows) = side(ours.to_vec(), start.as_ref());
+    let (theirs, their_versions) = side(theirs, start.as_ref());
     let (outcome, won) = match compare_event(&base, &ours, &theirs, OnConflict::Report) {
         UidOutcome::Decided(outcome) => (outcome, false),
         UidOutcome::Conflict => match compare_event(&base, &ours, &theirs, on_conflict) {
@@ -678,21 +681,49 @@ fn compared(
             UidOutcome::Conflict => return Compared::Conflict,
         },
     };
-    let mut writes = Vec::new();
-    for (key, outcome) in outcome {
-        let new = match outcome {
+    // What each Occurrence comes to hold, and whether that is a write.
+    let after: Vec<_> = outcome
+        .into_iter()
+        .map(|(key, outcome)| match outcome {
             OccurrenceOutcome::Unchanged | OccurrenceOutcome::Ours | OccurrenceOutcome::Agreed => {
-                continue;
+                let kept = our_rows.get(&key).map(|row| row.fields.clone());
+                (key, kept, false)
             }
-            OccurrenceOutcome::Theirs => their_versions
-                .get(&key)
-                .map(|version| version.fields.clone()),
-            OccurrenceOutcome::Combined(content) => Some(content.fields),
+            OccurrenceOutcome::Theirs => {
+                let theirs = their_versions
+                    .get(&key)
+                    .map(|version| version.fields.clone());
+                (key, theirs, true)
+            }
+            OccurrenceOutcome::Combined(content) => (key, Some(content.fields), true),
+        })
+        .collect();
+    // Each Exception left takes the form of the Event that isn't an
+    // Exception the Undo leaves, as `carry_exceptions` gives it (ADR 0022):
+    // one whose stored form differs is written too.
+    let left_start = after
+        .iter()
+        .find_map(|(key, fields, _)| key.is_none().then_some(fields.as_ref()).flatten())
+        .map(|fields| *fields.times());
+    let mut writes = Vec::new();
+    for (key, fields, written) in after {
+        let fields = fields.map(|mut fields| {
+            fields.recurrence_id =
+                (fields.recurrence_id.take()).map(|rid| rid.conforming_to(left_start.as_ref()));
+            fields
+        });
+        let current = our_rows.get(&key);
+        let reformed = match (current, &fields) {
+            (Some(current), Some(fields)) => current.fields.recurrence_id != fields.recurrence_id,
+            _ => false,
         };
+        if !written && !reformed {
+            continue;
+        }
         writes.push(Write {
             uid: uid.to_owned(),
-            current: our_rows.get(&key).map(|row| row.id),
-            new: new.map(|fields| StoredEvent {
+            current: current.map(|row| row.id),
+            new: fields.map(|fields| StoredEvent {
                 calendar_id: calendar,
                 fields,
             }),
@@ -714,14 +745,17 @@ fn later_changes(
     base: &[UidEvent],
     ours: &[UidEvent],
 ) -> Result<Vec<LaterChange>> {
-    let mut unfound = changed(base, ours);
+    // One start for every Snapshot's comparison, so that each names an
+    // Occurrence alike (ADR 0022).
+    let start = start_of(ours).or_else(|| start_of(base));
+    let mut unfound = changed(base, ours, start.as_ref());
     let mut later = Vec::new();
     for snapshot in store.uid_snapshots_after(calendar, uid, target)? {
         if unfound.is_empty() {
             break;
         }
         let (before, after) = store.uid_around_snapshot(calendar, uid, snapshot)?;
-        for occurrence in changed(&before, &after) {
+        for occurrence in changed(&before, &after, start.as_ref()) {
             if unfound.remove(&occurrence) {
                 later.push(LaterChange {
                     key: CombinedEventKey {
@@ -739,10 +773,15 @@ fn later_changes(
 }
 
 /// The Occurrences whose versions differ between `from` and `to`, two
-/// states of one UID, as the Event Comparison tells them apart.
-fn changed(from: &[UidEvent], to: &[UidEvent]) -> BTreeSet<Option<RecurrenceId>> {
-    let (from, _) = side(from.to_vec());
-    let (to, _) = side(to.to_vec());
+/// states of one UID, as the Event Comparison tells them apart, their
+/// recurrence IDs in the form `start` gives them ([`side`]).
+fn changed(
+    from: &[UidEvent],
+    to: &[UidEvent],
+    start: Option<&EventTimes>,
+) -> BTreeSet<Option<RecurrenceId>> {
+    let (from, _) = side(from.to_vec(), start);
+    let (to, _) = side(to.to_vec(), start);
     match compare_event(&from, &to, &from, OnConflict::Report) {
         UidOutcome::Decided(outcome) => outcome
             .into_iter()
@@ -753,24 +792,41 @@ fn changed(from: &[UidEvent], to: &[UidEvent]) -> BTreeSet<Option<RecurrenceId>>
     }
 }
 
-/// One side of the comparison, with its Event Versions under the key of
-/// their Occurrence, for pairing the outcome with them.
+/// One side of the comparison, with its Event Versions as stored under the
+/// key of their Occurrence, for pairing the outcome with them.
 type ComparedSide = (UidVersions, BTreeMap<Option<RecurrenceId>, UidEvent>);
 
+/// The start of the Event that isn't an Exception among `versions`, if
+/// there is one.
+fn start_of(versions: &[UidEvent]) -> Option<EventTimes> {
+    versions
+        .iter()
+        .find(|version| version.fields.recurrence_id.is_none())
+        .map(|version| *version.fields.times())
+}
+
 /// One side of the comparison from the Event Versions `versions` of one
-/// UID, which were all current at one time. Two of them for one Occurrence
-/// break the unique index on the current Event Versions (ADR 0022): a
+/// UID, which were all current at one time, their recurrence IDs in the
+/// form the start `start` gives them, so that the sides of a UID whose
+/// Event that isn't an Exception changed its zone or kind, or arrived or
+/// went, between them pair by Occurrence (ADR 0022). Two of them for one
+/// Occurrence break the unique index on the current Event Versions: a
 /// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
-fn side(versions: Vec<UidEvent>) -> ComparedSide {
+fn side(versions: Vec<UidEvent>, start: Option<&EventTimes>) -> ComparedSide {
+    let conformed = |version: &UidEvent| {
+        let mut fields = version.fields.clone();
+        fields.recurrence_id = (fields.recurrence_id.take()).map(|rid| rid.conforming_to(start));
+        fields
+    };
     let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
-        fields: version.fields.clone(),
+        fields: conformed(version),
         unimplemented: UnimplementedFields::default(),
     }))
     .unwrap_or_else(|second| second_version_of_an_occurrence(&versions[second]));
     let by_occurrence = versions
         .into_iter()
-        .map(|version| (version.fields.recurrence_id.clone(), version));
+        .map(|version| (conformed(&version).recurrence_id, version));
     (compared, by_occurrence.collect())
 }
 

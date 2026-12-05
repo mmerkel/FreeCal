@@ -614,8 +614,9 @@ mod a_recurring_event_replaces_its_uid {
             panic!("a Conflict: {asked:?}");
         };
         let snapshots: Vec<_> = later_changes.iter().map(|later| later.snapshot).collect();
-        // The Recurring Event, its Exception and the one stored alone.
-        assert_eq!(snapshots, [arrived; 3]);
+        // The Recurring Event and the Occurrence: the one stored alone and
+        // the Recurring Event's own Exception name it alike (ADR 0022).
+        assert_eq!(snapshots, [arrived; 2]);
         assert_eq!(titles_on_the_sixth(&core), ["Moved again"]);
     }
 

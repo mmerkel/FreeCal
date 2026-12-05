@@ -6,13 +6,13 @@
 mod support;
 
 use freecal_core::{
-    AsksFirst, CalendarId, CombinedEventKey, Core, CoreError, ExistingEvents, ImportFile,
-    LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Signal, SnapshotId, SnapshotOrigin,
-    StartedBy, UndoAnswer, Unwritable, UserAction,
+    AsksFirst, CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents,
+    ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, RepeatEnd, Scope, Signal,
+    SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, Unwritable, UserAction,
 };
 use support::{
-    Harness, OnServer, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
-    newest_snapshot as newest, on, redo, start_text, timed, titles, undo, undone,
+    Harness, OnServer, all_day, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
+    newest_snapshot as newest, on, redo, start_text, timed, titles, undo, undone, yoga, yoga_draft,
 };
 
 /// Home and Work, the Dentist moved from Home to Work; the move's
@@ -531,6 +531,61 @@ fn newest_undo_over_later_change(harness: &Harness) -> i64 {
 /// Group is left out, nothing written until answered.
 mod asking_first {
     use super::*;
+
+    /// ADR 0022: a change of the Recurring Event to all-day gives its
+    /// Exceptions their recurrence IDs in its new kind, dates; an Undo of an
+    /// earlier change to one of them finds that as a later change. (The
+    /// window keeps a timed Event's zone; a change of zone comes from a file
+    /// or a server.)
+    #[test]
+    fn of_a_change_to_an_exception_finds_its_recurring_events_later_change_of_kind() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+        let second = on(&core, "2026-10-12");
+        core.edit_occurrence(
+            &id,
+            second.recurrence_id.as_deref().unwrap(),
+            Scope::This,
+            false,
+            EventDraft {
+                title: "Yoga outside".into(),
+                shown_times: second.shown_times,
+                ..yoga_draft(home.id, RepeatEnd::Count { count: 3 })
+            },
+        )
+        .unwrap();
+        let renamed = newest(&harness);
+        core.edit_event(
+            &id,
+            EventDraft {
+                shown_times: all_day("2026-10-05", "2026-10-06"),
+                ..yoga_draft(home.id, RepeatEnd::Count { count: 3 })
+            },
+        )
+        .unwrap();
+        let all_day_now = newest(&harness);
+        let outside = on(&core, "2026-10-12");
+        assert_eq!(outside.title, "Yoga outside");
+        assert_eq!(outside.recurrence_id.as_deref(), Some("2026-10-12"));
+
+        let asked = asks(core.undo_snapshot(renamed, None, None).unwrap());
+
+        let [left_out] = asked.left_out.as_slice() else {
+            panic!("one Exception left out: {asked:?}");
+        };
+        let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
+            panic!("a Conflict: {asked:?}");
+        };
+        assert!(
+            later_changes
+                .iter()
+                .all(|later| later.snapshot == all_day_now),
+            "{asked:?}"
+        );
+        assert_eq!(on(&core, "2026-10-12").title, "Yoga outside");
+    }
 
     #[test]
     fn leaves_out_an_event_changed_later_then_takes_back_the_rest_then_all() {

@@ -716,6 +716,108 @@ fn an_import_update_replaces_the_changed_occurrences_and_the_undo_restores_them(
     );
 }
 
+/// `WEEKLY_FROM_A_FILE`'s Recurring Event with an Exception of each of its
+/// four Occurrences, their recurrence IDs in UTC, in New York's time, a time
+/// without a zone and a date: 09:00 in Berlin each.
+fn weekly_with_four_recurrence_id_forms() -> String {
+    let exception = |title: &str, recurrence_id: &str, day: &str| {
+        format!(
+            "BEGIN:VEVENT\nUID:team\nSUMMARY:{title}\nRECURRENCE-ID{recurrence_id}\n\
+             DTSTART;TZID=Europe/Berlin:{day}T150000\nDTEND;TZID=Europe/Berlin:{day}T160000\n\
+             END:VEVENT\n"
+        )
+    };
+    let recurring = WEEKLY_FROM_A_FILE
+        .split_inclusive("END:VEVENT\n")
+        .next()
+        .unwrap();
+    [
+        recurring.to_owned(),
+        exception("UTC", ":20261005T070000Z", "20261005"),
+        exception(
+            "New York",
+            ";TZID=America/New_York:20261012T030000",
+            "20261012",
+        ),
+        exception("Floating", ":20261026T090000", "20261026"),
+        exception("Date", ";VALUE=DATE:20261102", "20261102"),
+    ]
+    .concat()
+}
+
+/// ADR 0022: beside its Recurring Event, an Exception's recurrence ID is
+/// stored in the Recurring Event's zone, whatever form it came in.
+#[test]
+fn an_imported_exception_is_stored_in_its_recurring_events_zone() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+
+    import(
+        &core,
+        home.id,
+        &weekly_with_four_recurrence_id_forms(),
+        ExistingEvents::Update,
+    );
+
+    let stored: Vec<_> = occurrences(&core, "2026-10-01", "2026-11-30")
+        .into_iter()
+        .map(|occurrence| {
+            let event = core.event(&occurrence.combined_event_key).unwrap();
+            (event.title, event.recurrence_id.unwrap())
+        })
+        .collect();
+    assert_eq!(
+        stored,
+        [
+            ("UTC", "2026-10-05"),
+            ("New York", "2026-10-12"),
+            ("Floating", "2026-10-26"),
+            ("Date", "2026-11-02"),
+        ]
+        .map(|(title, day)| (title.to_owned(), format!("{day}T09:00:00[Europe/Berlin]")))
+    );
+}
+
+/// ADR 0022: an Exception naming no Occurrence of its Recurring Event's
+/// rule, a cancelled one or a Tuesday, takes the Recurring Event's form all
+/// the same.
+#[test]
+fn an_exception_naming_no_occurrence_is_stored_in_its_recurring_events_zone() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let exception = |recurrence_id: &str| {
+        format!(
+            "BEGIN:VEVENT\nUID:team\nSUMMARY:Nowhere\n\
+             RECURRENCE-ID;TZID=America/New_York:{recurrence_id}\n\
+             DTSTART;TZID=Europe/Berlin:20261020T150000\n\
+             DTEND;TZID=Europe/Berlin:20261020T160000\nEND:VEVENT\n"
+        )
+    };
+    // 19 October is cancelled, 20 October a Tuesday.
+    let file = [
+        WEEKLY_FROM_A_FILE.to_owned(),
+        exception("20261019T030000"),
+        exception("20261020T030000"),
+    ]
+    .concat();
+
+    import(&core, home.id, &file, ExistingEvents::Update);
+
+    assert_eq!(
+        harness.read_local_store::<String>(
+            "SELECT recurrence_id FROM event_version \
+             WHERE \"end\" IS NULL AND recurrence_id IS NOT NULL ORDER BY recurrence_id"
+        ),
+        [
+            "2026-10-19T09:00:00[Europe/Berlin]",
+            "2026-10-20T09:00:00[Europe/Berlin]",
+            "2026-10-26T09:00:00[Europe/Berlin]",
+        ]
+    );
+}
+
 #[test]
 fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written_differently() {
     let harness = Harness::new();
