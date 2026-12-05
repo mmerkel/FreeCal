@@ -453,6 +453,36 @@ mod tests {
         }
     }
 
+    /// Ticket 256 (ADR 0022): a recurrence ID has one stored form, so the
+    /// unique index refuses a second current Exception of one Occurrence,
+    /// and keeps an ended one and one of another Occurrence.
+    #[test]
+    fn a_second_current_exception_of_one_occurrence_is_refused() {
+        let conn = with_two_snapshots();
+        let exception = |recurrence_id: &str, end: &str| {
+            event_version(&[
+                ("all_day", "0"),
+                ("start_at", "'2026-10-05T09:00:00'"),
+                ("end_at", "'2026-10-05T10:00:00'"),
+                ("start_zone", "'Europe/Berlin'"),
+                ("end_zone", "'Europe/Berlin'"),
+                ("recurrence_id", recurrence_id),
+                ("\"end\"", end),
+            ])
+        };
+        let berlin = "'2026-10-05T09:00:00[Europe/Berlin]'";
+        conn.execute(&exception(berlin, "2"), []).unwrap();
+        conn.execute(&exception(berlin, "NULL"), []).unwrap();
+        conn.execute(
+            &exception("'2026-10-06T09:00:00[Europe/Berlin]'", "NULL"),
+            [],
+        )
+        .unwrap();
+
+        let refused = conn.execute(&exception(berlin, "NULL"), []).unwrap_err();
+        assert!(refused.to_string().contains("UNIQUE"), "{refused}");
+    }
+
     /// Ticket 179, ADR 0018 ("Who may write"): the triggers refuse every
     /// update of an Event Version but `end` from empty to a Snapshot,
     /// `begin` to empty and, on a current one, its derived UTC instants.

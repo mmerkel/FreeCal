@@ -20,8 +20,8 @@ use crate::ical::read::Time;
 /// zone in UTC, and a date or a time without a zone as it came. Its text
 /// follows from the original start it holds, so it is equal and ordered by
 /// that text, as SQL compares the stored one. The form isn't in the type:
-/// which one is right depends on another row, which the Store Check is to
-/// ask (ADR 0022; not yet written, see ticket 256).
+/// which one is right depends on another row, so the Store Check asks it
+/// (ADR 0022, `store/check.rs`).
 #[derive(Debug, Clone)]
 pub(crate) struct RecurrenceId {
     /// The original start of the Occurrence it names.

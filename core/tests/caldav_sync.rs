@@ -259,30 +259,41 @@ fn a_sync_deletes_an_event_deleted_on_the_server_with_its_exceptions() {
     assert_eq!(synced.titles(), ["Standup"]);
 }
 
+/// ADR 0022: the server's recurrence IDs are compared in their one form, so
+/// a spelling in another zone alone is no change, and a changed Occurrence
+/// spelled so replaces its Exception.
 #[test]
-#[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
-fn a_sync_replaces_a_changed_occurrence_whose_recurrence_id_is_written_differently() {
-    let weekly = |moved: &str| {
+fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_form() {
+    let weekly = |moved: &str, recurrence_id: &str| {
         ics(&format!(
             "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\nDTSTART:20261005T080000Z\n\
              DTEND:20261005T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
-             BEGIN:VEVENT\nUID:weekly\nSUMMARY:{moved}\nRECURRENCE-ID:20261012T080000Z\n\
+             BEGIN:VEVENT\nUID:weekly\nSUMMARY:{moved}\nRECURRENCE-ID{recurrence_id}\n\
              DTSTART:20261012T090000Z\nDTEND:20261012T100000Z\nEND:VEVENT\n"
         ))
     };
-    let synced = OnServer::with(&[("weekly", weekly("Moved"))]);
+    let synced = OnServer::writable_with(&[("weekly", weekly("Moved", ":20261012T080000Z"))]);
     let id = synced.event("Moved").combined_event_key;
-    // Another form of the same time, as a stored field may have it.
-    synced.harness.arrange_local_store(&format!(
-        "UPDATE event_version SET recurrence_id = '2026-10-12T8:0:0' WHERE {}",
-        synced.harness.event_row(&id)
-    ));
-    synced.put("weekly", weekly("Moved again"));
+    let count = |sql: &str| synced.harness.read_local_store::<i64>(sql)[0];
 
+    synced.put(
+        "weekly",
+        weekly("Moved", ";TZID=Europe/Berlin:20261012T100000"),
+    );
+
+    assert_eq!(synced.sync(), None, "no Snapshot");
+    assert_eq!(count("SELECT COUNT(*) FROM unsent_change"), 0);
+    assert_eq!(synced.event("Moved").combined_event_key, id);
+
+    synced.put(
+        "weekly",
+        weekly("Moved again", ";TZID=America/New_York:20261012T040000"),
+    );
     synced.sync();
 
     assert_eq!(synced.titles(), ["Weekly", "Moved again", "Weekly"]);
     assert_eq!(synced.event("Moved again").combined_event_key, id);
+    assert_eq!(count("SELECT COUNT(*) FROM unsent_change"), 0);
 }
 
 /// ADR 0018, "Snapshots": Propagating a changed Server Object is one
@@ -1466,7 +1477,6 @@ mod server_objects {
         }
 
         #[test]
-        #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
         fn shows_at_its_own_time_in_its_object() {
             let synced =
                 OnServer::with_files(&[("weekly-moved", ics(&moved_in_new_york("Moved")))]);
@@ -1477,19 +1487,19 @@ mod server_objects {
                 moved.shown_times,
                 support::timed("2026-10-12T11:00:00", "2026-10-12T12:00:00")
             );
-            // With no Recurring Event to take the zone from, it keeps its own.
+            // With no Recurring Event to take the zone from, it is in UTC
+            // (ADR 0022).
             assert_eq!(
                 moved.recurrence_id.as_deref(),
-                Some("2026-10-12T04:00:00[America/New_York]")
+                Some("2026-10-12T08:00:00[UTC]")
             );
             assert!(synced.href("Moved").ends_with("/weekly-moved.ics"));
         }
 
         /// ADR 0015: in one Incoming Sync, the object holding the Recurring
         /// Event keeps the UID and the other is ignored; once that goes, the
-        /// other takes over, its recurrence IDs as obtained.
+        /// other takes over, its recurrence IDs in UTC (ADR 0022).
         #[test]
-        #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
         fn is_ignored_beside_its_recurring_event_in_another_object_until_that_goes() {
             let synced = OnServer::with_files(&[
                 ("weekly-moved", ics(&moved_in_new_york("Moved"))),
@@ -1506,7 +1516,7 @@ mod server_objects {
             let moved = synced.event("Moved");
             assert_eq!(
                 moved.recurrence_id.as_deref(),
-                Some("2026-10-12T04:00:00[America/New_York]")
+                Some("2026-10-12T08:00:00[UTC]")
             );
             synced.write("weekly-moved", ics(&moved_in_new_york("Moved again")));
             synced.sync();
@@ -1516,10 +1526,10 @@ mod server_objects {
             );
         }
 
-        /// ADR 0012: with its Recurring Event, it changes the Occurrence it
-        /// names, in another zone or in the Recurring Event's.
+        /// ADR 0022: with its Recurring Event, it changes the Occurrence it
+        /// names, in another zone or in the Recurring Event's, and takes the
+        /// Recurring Event's form.
         #[test]
-        #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
         fn joins_its_recurring_event_when_its_object_comes_to_hold_it() {
             for again in [moved_in_new_york("Moved again"), moved("Moved again")] {
                 let synced = OnServer::with_files(&[("weekly", ics(&moved_in_new_york("Moved")))]);
@@ -1531,7 +1541,10 @@ mod server_objects {
                 assert_eq!(shown(&synced), weekly_with("Moved again"), "{again}");
                 let joined = synced.event("Moved again");
                 assert_eq!(synced.core.event(&id).unwrap(), joined);
-                assert_eq!(joined.recurrence_id.as_deref(), Some("2026-10-12T08:00:00"));
+                assert_eq!(
+                    joined.recurrence_id.as_deref(),
+                    Some("2026-10-12T08:00:00[UTC]")
+                );
             }
         }
 
@@ -1587,9 +1600,11 @@ mod server_objects {
         /// ADR 0012: changing its Recurring Event, imported with it, keeps
         /// it on its Occurrence, moving the Recurring Event too.
         #[test]
-        #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
         fn changing_its_recurring_event_keeps_it_on_its_occurrence() {
-            for (hours, recurrence_id) in [(0, "2026-10-12T08:00:00"), (1, "2026-10-12T09:00:00")] {
+            for (hours, recurrence_id) in [
+                (0, "2026-10-12T08:00:00[UTC]"),
+                (1, "2026-10-12T09:00:00[UTC]"),
+            ] {
                 let synced =
                     OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
                 import(

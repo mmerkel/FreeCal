@@ -6,14 +6,13 @@
 mod support;
 
 use freecal_core::{
-    AsksFirst, CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents,
-    ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, RepeatEnd, Scope, Signal,
-    SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, Unwritable, UserAction,
+    AsksFirst, CalendarId, CombinedEventKey, Core, CoreError, ExistingEvents, ImportFile,
+    LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Signal, SnapshotId, SnapshotOrigin,
+    StartedBy, UndoAnswer, Unwritable, UserAction,
 };
 use support::{
-    Harness, OnServer, asks, assert_malfunction, calendar, ctrl_z, date, dentist, draft, event,
-    ics, newest_snapshot as newest, on, panic_message, redo, start_text, timed, titles, undo,
-    undone, yoga_draft,
+    Harness, OnServer, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
+    newest_snapshot as newest, on, redo, start_text, timed, titles, undo, undone,
 };
 
 /// Home and Work, the Dentist moved from Home to Work; the move's
@@ -490,48 +489,6 @@ mod refused {
         ));
         assert_eq!(newest(&harness), deletion);
     }
-}
-
-/// Two current Event Versions of one Occurrence, their recurrence IDs in
-/// two zones, break an invariant of the Local Store: Ctrl+Z stops FreeCal
-/// as a Local Store Malfunction (ADR 0021, case 1), not refused as a
-/// change since.
-#[test]
-#[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
-fn two_versions_of_one_occurrence_stop_freecal() {
-    let harness = Harness::new();
-    let core = harness.open_without_starting_calendars();
-    let home = calendar(&core, "Home");
-    let yoga = yoga_draft(home.id, RepeatEnd::Count { count: 3 });
-    core.create_event(yoga.clone()).unwrap();
-    let second = on(&core, "2026-10-12");
-    core.edit_occurrence(
-        &second.combined_event_key,
-        second.recurrence_id.as_deref().unwrap(),
-        Scope::This,
-        false,
-        EventDraft {
-            title: "Yoga in the park".into(),
-            shown_times: second.shown_times,
-            ..yoga
-        },
-    )
-    .unwrap();
-    let columns = "\"begin\", calendar_id, uid, title, all_day, start_at, end_at, start_zone, \
-                   end_zone, start_utc, end_utc, location, description, description_html, \
-                   zone_pinned, rrule, exdates";
-    harness.break_local_store(
-        "event_versions_read_back",
-        &format!(
-            "INSERT INTO event_version ({columns}, recurrence_id) \
-             SELECT {columns}, '2026-10-12T12:00:00[America/New_York]' FROM event_version \
-             WHERE recurrence_id IS NOT NULL AND \"end\" IS NULL"
-        ),
-    );
-
-    let message = panic_message(|| core.ctrl_z());
-    assert_malfunction(&message, "recurrence_id");
-    assert!(message.contains("event_version"), "{message}");
 }
 
 /// Imports the Events "a" (5 October) and "b" (6 October) into `calendar`,

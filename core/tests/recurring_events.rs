@@ -864,7 +864,6 @@ mod exceptions_alone {
     }
 
     #[test]
-    #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
     fn shows_at_its_own_time_and_edits_as_a_single_event() {
         let harness = Harness::new();
         let core = harness.open();
@@ -882,10 +881,11 @@ mod exceptions_alone {
         );
         let id = &occurrences(&core, "2026-10-12", "2026-10-13")[0].combined_event_key;
         let invited = core.event(id).unwrap();
-        // With no Recurring Event to take the zone from, it keeps its own.
+        // With no Recurring Event to take the zone from, it is in UTC
+        // (ADR 0022).
         assert_eq!(
             invited.recurrence_id.as_deref(),
-            Some("2026-10-12T03:00:00[America/New_York]")
+            Some("2026-10-12T07:00:00[UTC]")
         );
         assert_eq!(invited.repeat, None);
         core.edit_event(id, draft(home.id, "Team (renamed)", shown_times))
@@ -898,10 +898,10 @@ mod exceptions_alone {
         assert!(shown(&core).is_empty());
     }
 
-    /// ADR 0012: the Occurrence's ID is in the Normal Form, and the commands
-    /// find the Exception by it, stored as obtained in New York's time.
+    /// ADR 0022: the Exception's recurrence ID, given in New York's time,
+    /// is stored in its Recurring Event's zone, and the commands find it by
+    /// the ID its Occurrence shows.
     #[test]
-    #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
     fn one_imported_after_it_moves_and_deletes_as_its_occurrence_by_the_id_it_shows() {
         let harness = Harness::new();
         let core = harness.open();
@@ -913,7 +913,7 @@ mod exceptions_alone {
         let rid = invited.recurrence_id.clone().unwrap();
         assert_eq!(
             (invited.title.as_str(), rid.as_str()),
-            ("Team (invited)", "2026-10-12T09:00:00")
+            ("Team (invited)", "2026-10-12T09:00:00[Europe/Berlin]")
         );
 
         let shown_times = timed("2026-10-12T15:00:00", "2026-10-12T16:00:00");
@@ -938,9 +938,54 @@ mod exceptions_alone {
         assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 3);
     }
 
+    /// ADR 0022: without their Recurring Event, a date and a time without a
+    /// zone stay as they came, and a time with a zone is in UTC, so the
+    /// three name three Occurrences.
+    #[test]
+    fn a_date_a_floating_time_and_a_zoned_time_are_three_occurrences() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let three = [
+            ("Date", ";VALUE=DATE:20261012"),
+            ("Floating", ":20261012T090000"),
+            ("Zoned", ";TZID=Europe/Berlin:20261012T090000"),
+        ]
+        .map(|(title, recurrence_id)| {
+            INVITATION
+                .replace("Team (invited)", title)
+                .replace(";TZID=America/New_York:20261012T030000", recurrence_id)
+        })
+        .concat();
+
+        import(&core, home.id, &three, ExistingEvents::Update);
+
+        let mut stored: Vec<_> = occurrences(&core, "2026-10-12", "2026-10-13")
+            .into_iter()
+            .map(|occurrence| {
+                let event = core.event(&occurrence.combined_event_key).unwrap();
+                (event.title, event.recurrence_id)
+            })
+            .collect();
+        stored.sort();
+        assert_eq!(
+            stored,
+            [
+                ("Date".to_owned(), Some("2026-10-12".to_owned())),
+                (
+                    "Floating".to_owned(),
+                    Some("2026-10-12T09:00:00".to_owned())
+                ),
+                (
+                    "Zoned".to_owned(),
+                    Some("2026-10-12T07:00:00[UTC]".to_owned())
+                ),
+            ]
+        );
+    }
+
     /// Ticket 87's rule: an Occurrence has one Exception.
     #[test]
-    #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
     fn the_recurring_events_own_exception_for_the_occurrence_replaces_it() {
         let harness = Harness::new();
         let core = harness.open();
@@ -951,9 +996,14 @@ mod exceptions_alone {
             &MOVED.replace("Team (moved)", "Team (invited)"),
             ExistingEvents::Update,
         );
-        let id = occurrences(&core, "2026-10-26", "2026-10-27")
-            .remove(0)
-            .combined_event_key;
+        let alone = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
+        assert_eq!(
+            core.event(&alone.combined_event_key)
+                .unwrap()
+                .recurrence_id
+                .as_deref(),
+            Some("2026-10-26T08:00:00[UTC]")
+        );
 
         import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
 
@@ -963,10 +1013,10 @@ mod exceptions_alone {
                 .iter()
                 .map(|occurrence| (
                     occurrence.title.as_str(),
-                    occurrence.combined_event_key.clone()
+                    occurrence.recurrence_id.as_deref()
                 ))
                 .collect::<Vec<_>>(),
-            [("Team (moved)", id)]
+            [("Team (moved)", Some("2026-10-26T09:00:00[Europe/Berlin]"))]
         );
         assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 4);
     }

@@ -404,7 +404,8 @@ mod pinned_zones {
 mod a_recurring_event_replaces_its_uid {
     use super::*;
 
-    use support::october_starts as starts;
+    use freecal_core::LeftOutReason;
+    use support::{asks, draft, newest_snapshot, october_starts as starts};
 
     /// Daily at 07:00 UTC, 09:00 in Berlin, from 5 to 7 October.
     const DAILY: &str = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\nDTSTART:20261005T070000Z\n\
@@ -475,17 +476,6 @@ mod a_recurring_event_replaces_its_uid {
         assert_eq!(starts(&core, "Daily").len(), 2);
     }
 
-    /// Two Exceptions stored alone, their recurrence IDs naming the same
-    /// Occurrence in two zones.
-    fn with_two_for_one_occurrence(core: &Core) -> Calendar {
-        let home = with_moved_alone(core);
-        let berlin = ";TZID=Europe/Berlin:20261006T090000";
-        update(core, &home, &moved("Moved in Berlin", berlin));
-        let titles = titles_on_the_sixth(core);
-        assert_eq!(titles.len(), 2, "two Exceptions stored for one Occurrence");
-        home
-    }
-
     /// The titles of the Occurrences on 6 October.
     fn titles_on_the_sixth(core: &Core) -> Vec<String> {
         (core
@@ -496,29 +486,34 @@ mod a_recurring_event_replaces_its_uid {
         .collect()
     }
 
+    /// An Exception stored alone, then one naming its instant in another
+    /// zone: both are in UTC (ADR 0022), so the second replaces the first.
     #[test]
-    #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
-    fn two_exceptions_stored_alone_for_one_occurrence_leave_the_files_alone() {
-        let harness = Harness::new();
-        let core = harness.open();
-        let home = with_two_for_one_occurrence(&core);
+    fn an_exception_naming_the_same_instant_in_another_zone_replaces_the_stored_one() {
+        for recurrence_id in [
+            ";TZID=Europe/Berlin:20261006T090000",
+            ";TZID=America/New_York:20261006T030000",
+            SIXTH,
+        ] {
+            let harness = Harness::new();
+            let core = harness.open();
+            let home = with_moved_alone(&core);
 
-        let file = format!("{DAILY}{}", moved("Moved again", SIXTH));
-        assert_eq!(update(&core, &home, &file), outcome(1, 0, 0));
+            let outcome_of = update(&core, &home, &moved("Moved again", recurrence_id));
 
-        assert_eq!(titles_on_the_sixth(&core), ["Moved again"]);
-    }
-
-    #[test]
-    #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
-    fn two_exceptions_stored_alone_for_one_occurrence_the_file_lacks_count_once() {
-        let harness = Harness::new();
-        let core = harness.open();
-        let home = with_two_for_one_occurrence(&core);
-
-        assert_eq!(update(&core, &home, DAILY), outcome(1, 0, 1));
-
-        assert_eq!(titles_on_the_sixth(&core), ["Daily"]);
+            assert_eq!(outcome_of, outcome(1, 0, 0), "{recurrence_id}");
+            assert_eq!(
+                titles_on_the_sixth(&core),
+                ["Moved again"],
+                "{recurrence_id}"
+            );
+            assert_eq!(
+                update(&core, &home, DAILY),
+                outcome(1, 0, 1),
+                "{recurrence_id}"
+            );
+            assert_eq!(titles_on_the_sixth(&core), ["Daily"], "{recurrence_id}");
+        }
     }
 
     #[test]
@@ -577,6 +572,68 @@ mod a_recurring_event_replaces_its_uid {
         core.ctrl_z().unwrap();
 
         assert_eq!(starts(&core, "Moved"), ["2026-10-06 12:00:00"]);
+        assert!(starts(&core, "Daily").is_empty());
+    }
+
+    /// `DAILY` with its times in Berlin.
+    fn daily_in_berlin() -> String {
+        DAILY.replace(
+            "DTSTART:20261005T070000Z\nDTEND:20261005T080000Z",
+            "DTSTART;TZID=Europe/Berlin:20261005T090000\nDTEND;TZID=Europe/Berlin:20261005T100000",
+        )
+    }
+
+    /// The Undo of a rename of an Exception stored alone, after its
+    /// Recurring Event arrived with its own Exception for that Occurrence,
+    /// in another form: the later import is found as a later change.
+    #[test]
+    fn an_undo_of_a_change_to_the_exception_stored_alone_asks_after_its_recurring_event_arrived() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_moved_alone(&core);
+        let alone = core
+            .occurrences(date("2026-10-06"), date("2026-10-07"))
+            .unwrap()
+            .remove(0);
+        core.edit_event(
+            &alone.combined_event_key,
+            draft(home.id, "Moved, renamed", alone.shown_times),
+        )
+        .unwrap();
+        let renamed = newest_snapshot(&harness);
+        let file = format!("{}{}", daily_in_berlin(), moved("Moved again", SIXTH));
+        update(&core, &home, &file);
+        let arrived = newest_snapshot(&harness);
+
+        let asked = asks(core.undo_snapshot(renamed, None, None).unwrap());
+
+        let [left_out] = asked.left_out.as_slice() else {
+            panic!("one Occurrence left out: {asked:?}");
+        };
+        let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
+            panic!("a Conflict: {asked:?}");
+        };
+        let snapshots: Vec<_> = later_changes.iter().map(|later| later.snapshot).collect();
+        // The Recurring Event, its Exception and the one stored alone.
+        assert_eq!(snapshots, [arrived; 3]);
+        assert_eq!(titles_on_the_sixth(&core), ["Moved again"]);
+    }
+
+    /// The Exception stored alone holds its recurrence ID in UTC, the
+    /// file's own one in Berlin, its Recurring Event's zone (ADR 0022): the
+    /// Undo takes back the one and brings back the other.
+    #[test]
+    fn an_undo_brings_back_the_exception_the_files_own_one_spelled_differently_replaced() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_moved_alone(&core);
+        let file = format!("{}{}", daily_in_berlin(), moved("Moved again", SIXTH));
+        assert_eq!(update(&core, &home, &file), outcome(1, 0, 0));
+        assert_eq!(titles_on_the_sixth(&core), ["Moved again"]);
+
+        core.ctrl_z().unwrap();
+
+        assert_eq!(titles_on_the_sixth(&core), ["Moved"]);
         assert!(starts(&core, "Daily").is_empty());
     }
 }

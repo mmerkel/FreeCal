@@ -183,16 +183,16 @@ fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written
 
 /// What the Store Check asks of the current Event Versions `events` of the
 /// UID `uid` of one Calendar, written at `now`: what the writer's read-back
-/// finds ([`first_difference`]), if anything. Two Event Versions of one
-/// Occurrence and a text that doesn't write are found too.
+/// finds ([`first_difference`]), if anything, and a text that doesn't
+/// write. They are current, so the unique index holds one per Occurrence
+/// (ADR 0022): two of one are a bug, and panic.
 pub(crate) fn read_back_differences(
     uid: &str,
     events: &[(&EventFields, &UnimplementedFields)],
     now: DateTime<Utc>,
 ) -> Option<String> {
-    let Some(events) = in_writer_order(events) else {
-        return Some("the writer was given two Event Versions of one Occurrence".to_owned());
-    };
+    let events =
+        in_writer_order(events).expect("the writer was given two Event Versions of one Occurrence");
     match write_without_read_back(uid, &events, now) {
         Ok(written) => first_difference(uid, &events, &written),
         // Its error may name a value, which the Store Check never shows.

@@ -371,10 +371,11 @@ pub(in crate::store) fn current_instants(
     Ok(versions)
 }
 
-/// The current Event Versions that read, by Calendar and UID in their
-/// order: each with its row ID and fields. One whose fields don't read is
-/// left out, as [`event_versions`] gives it to the Store Check; a Calendar
-/// or UID that doesn't read stops FreeCal ([`stored`]).
+/// The current Event Versions by Calendar and UID in their order: each
+/// with its row ID and fields. A UID one of whose versions has fields that
+/// don't read is left out whole, as [`event_versions`] gives that one to the
+/// Store Check and the others read alone in another form (ADR 0022); a
+/// Calendar or UID that doesn't read stops FreeCal ([`stored`]).
 pub(in crate::store) fn current_event_versions_by_uid(
     sql: &rusqlite::Connection,
 ) -> Result<Vec<(String, Vec<RowFields>)>> {
@@ -387,19 +388,25 @@ pub(in crate::store) fn current_event_versions_by_uid(
         let key = calendar_and_uid(row, 1, "event_version", id);
         Ok((key, id, read_event_fields(row, 3)))
     })?;
-    let mut by_uid: Vec<((CalendarId, String), Vec<RowFields>)> = Vec::new();
+    // Each UID with its versions, and whether all of them read.
+    let mut by_uid: Vec<((CalendarId, String), Vec<RowFields>, bool)> = Vec::new();
     for row in rows {
         let (key, id, fields) = row?;
-        // Not a failure: the Store Check reports it through `event_versions`.
-        let Ok(fields) = fields else { continue };
-        match by_uid.last_mut() {
-            Some((last, versions)) if *last == key => versions.push((id, fields)),
-            _ => by_uid.push((key, vec![(id, fields)])),
+        if by_uid.last().is_none_or(|(last, _, _)| *last != key) {
+            by_uid.push((key, Vec::new(), true));
+        }
+        let (_, versions, all_read) = by_uid.last_mut().expect("pushed above");
+        match fields {
+            Ok(fields) => versions.push((id, fields)),
+            // No failure here: the Store Check reports it through
+            // `event_versions`.
+            Err(_) => *all_read = false,
         }
     }
     Ok(by_uid
         .into_iter()
-        .map(|((_, uid), versions)| (uid, versions))
+        .filter(|(_, _, all_read)| *all_read)
+        .map(|((_, uid), versions, _)| (uid, versions))
         .collect())
 }
 

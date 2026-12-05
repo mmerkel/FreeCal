@@ -759,8 +759,8 @@ type ComparedSide = (UidVersions, BTreeMap<Option<RecurrenceId>, UidEvent>);
 
 /// One side of the comparison from the Event Versions `versions` of one
 /// UID, which were all current at one time. Two of them for one Occurrence
-/// break the Local Store's invariant that the Store Check checks: a Local
-/// Store Malfunction, and FreeCal stops. Event Versions don't hold the
+/// break the unique index on the current Event Versions (ADR 0022): a
+/// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
 fn side(versions: Vec<UidEvent>) -> ComparedSide {
     let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {

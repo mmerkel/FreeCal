@@ -108,6 +108,25 @@ const EVENT_VERSIONS_READ_BACK: (&str, &str) = (
      (CODING_STANDARDS.md, \"Conformance\").",
 );
 
+/// That each current Exception's recurrence ID is in its one form (ADR
+/// 0022): the form its UID's Event that isn't an Exception asks for, or,
+/// without one, a time with a zone in UTC. It spans two rows, which no
+/// `CHECK` can hold.
+const RECURRENCE_ID_FORM: (&str, &str) = (
+    "recurrence_id_form",
+    "A current Exception's recurrence ID is in the form its UID's Event that isn't an \
+     Exception asks for: a date beside an all-day start, otherwise the wall time in that \
+     start's zone; without that Event, a time with a zone is in UTC (ADR 0022).",
+);
+
+/// That a UID whose current Event that isn't an Exception doesn't repeat
+/// has no current Exceptions (ADR 0022, RFC 5545).
+const EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT: (&str, &str) = (
+    "exceptions_only_of_a_recurring_event",
+    "A UID whose Event that isn't an Exception doesn't repeat has no Exceptions \
+     (ADR 0022, RFC 5545).",
+);
+
 /// That a current Event Version's derived instants are the span of its
 /// fields under the build's time zone rules, which opening the Local Store
 /// recomputes them with (`history::recompute_instants`). One that isn't
@@ -160,6 +179,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         }
     }
     for (uid, versions) in super::sql::current_event_versions_by_uid(sql)? {
+        violations.extend(recurrence_id_violations(&versions));
         // Until ticket 186 stores the tree, every Event Version's is empty.
         let tree = UnimplementedFields::default();
         let events: Vec<_> = versions.iter().map(|(_, fields)| (fields, &tree)).collect();
@@ -173,6 +193,32 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         }
     }
     Ok(violations)
+}
+
+/// The violations of [`RECURRENCE_ID_FORM`] and
+/// [`EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT`] among `versions`, the current
+/// Event Versions of one UID, each with its row ID.
+fn recurrence_id_violations(versions: &[(i64, EventFields)]) -> Vec<StoreCheckViolation> {
+    let not_exception = versions
+        .iter()
+        .find(|(_, fields)| fields.recurrence_id.is_none())
+        .map(|(_, fields)| fields);
+    let start = not_exception.map(EventFields::times);
+    let repeats = not_exception.is_none_or(|fields| fields.rule().is_some());
+    versions
+        .iter()
+        .filter_map(|(id, fields)| {
+            let recurrence_id = fields.recurrence_id.as_ref()?;
+            let found = format!("event_version {id}");
+            if !repeats {
+                Some(violation(EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT, found))
+            } else if recurrence_id.clone().conforming_to(start) != *recurrence_id {
+                Some(violation(RECURRENCE_ID_FORM, found))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// A violation of `invariant`, its name and its rule, by `found`.
@@ -453,37 +499,60 @@ mod tests {
         );
     }
 
-    /// Two current Exceptions of one Occurrence, their recurrence IDs in
-    /// two zones, are reported, not a panic of the writer.
+    /// The findings of `invariant` in `sql`.
+    fn found_of(sql: &Connection, invariant: &str) -> Vec<String> {
+        broken(sql)
+            .into_iter()
+            .filter(|(name, _)| *name == invariant)
+            .map(|(_, found)| found)
+            .collect()
+    }
+
+    /// ADR 0022: beside its UID's Event that isn't an Exception, a
+    /// current Exception's recurrence ID is in that Event's zone and kind;
+    /// without it, a time with a zone is in UTC.
     #[test]
-    #[ignore = "until ticket 256: two forms of one Occurrence break the form the Store Check is to ask"]
-    fn two_event_versions_of_one_occurrence_are_reported() {
+    fn a_recurrence_id_not_in_its_one_form_is_reported() {
         let sql = keeping_every_invariant();
         insert_with(&sql, "daily", "rrule", "'FREQ=DAILY'");
+        for recurrence_id in [
+            "'2026-10-06T09:00:00[Europe/Berlin]'",
+            "'2026-10-07T03:00:00[America/New_York]'",
+            "'2026-10-08'",
+        ] {
+            insert_with(&sql, "daily", "recurrence_id", recurrence_id);
+        }
+        insert_with(&sql, "alone", "recurrence_id", "'2026-10-06T07:00:00[UTC]'");
+        insert_with(&sql, "floating", "recurrence_id", "'2026-10-06T09:00:00'");
         insert_with(
             &sql,
-            "daily",
+            "berlin",
             "recurrence_id",
-            "'2026-10-05T09:00:00[Europe/Berlin]'",
-        );
-        insert_with(
-            &sql,
-            "daily",
-            "recurrence_id",
-            "'2026-10-05T03:00:00[America/New_York]'",
+            "'2026-10-06T09:00:00[Europe/Berlin]'",
         );
 
-        let found: Vec<_> = broken(&sql)
-            .into_iter()
-            .filter(|(invariant, _)| *invariant == "event_versions_read_back")
-            .collect();
         assert_eq!(
-            found,
-            [(
-                "event_versions_read_back",
-                "event_version 3, 4, 5: the writer was given two Event Versions of one Occurrence"
-                    .to_owned()
-            )]
+            found_of(&sql, "recurrence_id_form"),
+            // By UID: "berlin", then "daily".
+            ["event_version 9", "event_version 5", "event_version 6"]
+        );
+    }
+
+    /// ADR 0022: a UID whose Event doesn't repeat has no Exceptions.
+    #[test]
+    fn an_exception_beside_an_event_that_does_not_repeat_is_reported() {
+        let sql = keeping_every_invariant();
+        insert_with(&sql, "once", "title", "'Once'");
+        insert_with(
+            &sql,
+            "once",
+            "recurrence_id",
+            "'2026-10-06T09:00:00[Europe/Berlin]'",
+        );
+
+        assert_eq!(
+            found_of(&sql, "exceptions_only_of_a_recurring_event"),
+            ["event_version 4"]
         );
     }
 
