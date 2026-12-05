@@ -452,12 +452,18 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
         let conforming = obtained
             .clone()
             .conforming_to(event.map(|event| event.times()));
+        #[derive(PartialEq)]
+        enum Kind {
+            Date,
+            Floating,
+            Zoned,
+        }
         let kind = |id: &RecurrenceId| match id.original() {
-            Time::Date(_) => 0,
-            Time::Wall(_, None) => 1,
-            Time::Wall(_, Some(_)) => 2,
+            Time::Date(_) => Kind::Date,
+            Time::Wall(_, None) => Kind::Floating,
+            Time::Wall(_, Some(_)) => Kind::Zoned,
         };
-        let was_floating = kind(&obtained) == 1;
+        let was_floating = kind(&obtained) == Kind::Floating;
         if let Some(event) = event
             && kind(&conforming) != kind(&obtained)
             && !(was_floating && event.zone_pinned)

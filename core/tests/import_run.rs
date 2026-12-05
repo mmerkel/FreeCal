@@ -443,6 +443,25 @@ mod a_recurring_event_replaces_its_uid {
         }
     }
 
+    /// Two Exceptions alone in one file for one Occurrence, spelled in two
+    /// zones: the higher SEQUENCE is kept, wherever it stands in the file.
+    #[test]
+    fn of_two_exceptions_alone_for_one_occurrence_the_higher_sequence_is_kept() {
+        let newer = moved("Newer", SIXTH).replace("END:VEVENT", "SEQUENCE:2\nEND:VEVENT");
+        let older = moved("Older", ";TZID=Europe/Berlin:20261006T090000")
+            .replace("END:VEVENT", "SEQUENCE:1\nEND:VEVENT");
+
+        for body in [format!("{newer}{older}"), format!("{older}{newer}")] {
+            let harness = Harness::new();
+            let core = harness.open();
+            let home = calendar(&core, "Home");
+            update(&core, &home, &body);
+
+            assert_eq!(starts(&core, "Newer"), ["2026-10-06 12:00:00"]);
+            assert!(starts(&core, "Older").is_empty());
+        }
+    }
+
     #[test]
     fn an_exception_stored_alone_that_the_file_lacks_is_removed_and_counted() {
         let harness = Harness::new();

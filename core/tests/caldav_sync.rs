@@ -745,6 +745,34 @@ mod undo {
         assert_eq!(snapshots, [went]);
     }
 
+    /// A later change to the Exception after its Recurring Event went
+    /// names it as it is stored, in UTC, so that the window can open it.
+    #[test]
+    fn of_a_change_to_an_exception_names_its_later_change_as_stored() {
+        let synced = OnServer::writable_with(&[("daily", daily_and_moved(true, "Moved"))]);
+        synced.put("daily", daily_and_moved(true, "Renamed"));
+        let renamed = synced.sync().unwrap();
+        synced.put("daily", daily_and_moved(false, "Renamed"));
+        synced.sync().unwrap();
+        synced.put("daily", daily_and_moved(false, "Again"));
+        let again = synced.sync().unwrap();
+
+        let asked = asks(synced.core.undo_snapshot(renamed, None, None).unwrap());
+
+        let later: Vec<_> = (asked.left_out.iter())
+            .filter_map(|left_out| match &left_out.reason {
+                LeftOutReason::Conflict { later_changes } => Some(later_changes),
+                _ => None,
+            })
+            .flatten()
+            .filter(|later| later.snapshot == again)
+            .collect();
+        let [later] = later.as_slice() else {
+            panic!("one later change by the last sync: {asked:?}");
+        };
+        assert_eq!(synced.core.event(&later.key).unwrap().title, "Again");
+    }
+
     #[test]
     fn of_one_event_of_a_sync_leaves_the_others() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);

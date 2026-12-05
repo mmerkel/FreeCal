@@ -24,7 +24,7 @@ use crate::comparison::{
     EventVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
     compare_event,
 };
-use crate::event::{EventTimes, RecurrenceId};
+use crate::event::{EventFields, EventTimes, RecurrenceId};
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, Uid, UidEvent,
     second_version_of_an_occurrence,
@@ -707,11 +707,7 @@ fn compared(
         .map(|fields| *fields.times());
     let mut writes = Vec::new();
     for (key, fields, written) in after {
-        let fields = fields.map(|mut fields| {
-            fields.recurrence_id =
-                (fields.recurrence_id.take()).map(|rid| rid.conforming_to(left_start.as_ref()));
-            fields
-        });
+        let fields = fields.map(|fields| conformed(fields, left_start.as_ref()));
         let current = our_rows.get(&key);
         let reformed = match (current, &fields) {
             (Some(current), Some(fields)) => current.fields.recurrence_id != fields.recurrence_id,
@@ -748,6 +744,10 @@ fn later_changes(
     // One start for every Snapshot's comparison, so that each names an
     // Occurrence alike (ADR 0022).
     let start = start_of(ours).or_else(|| start_of(base));
+    // A later change names its Occurrence as it is stored, current or as
+    // the Snapshot left it, not in the form compared.
+    let (_, mut stored) = side(base.to_vec(), start.as_ref());
+    stored.extend(side(ours.to_vec(), start.as_ref()).1);
     let mut unfound = changed(base, ours, start.as_ref());
     let mut later = Vec::new();
     for snapshot in store.uid_snapshots_after(calendar, uid, target)? {
@@ -758,11 +758,8 @@ fn later_changes(
         for occurrence in changed(&before, &after, start.as_ref()) {
             if unfound.remove(&occurrence) {
                 later.push(LaterChange {
-                    key: CombinedEventKey {
-                        calendar_id: calendar,
-                        uid: uid.to_owned(),
-                        recurrence_id: occurrence,
-                    },
+                    // An Occurrence changed since is in `base` or `ours`.
+                    key: CombinedEventKey::of(calendar, uid, &stored[&occurrence].fields),
                     snapshot,
                     origin: undos.origin(snapshot).expect("a Snapshot of the line"),
                 });
@@ -814,20 +811,23 @@ fn start_of(versions: &[UidEvent]) -> Option<EventTimes> {
 /// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
 fn side(versions: Vec<UidEvent>, start: Option<&EventTimes>) -> ComparedSide {
-    let conformed = |version: &UidEvent| {
-        let mut fields = version.fields.clone();
-        fields.recurrence_id = (fields.recurrence_id.take()).map(|rid| rid.conforming_to(start));
-        fields
-    };
     let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
-        fields: conformed(version),
+        fields: conformed(version.fields.clone(), start),
         unimplemented: UnimplementedFields::default(),
     }))
     .unwrap_or_else(|second| second_version_of_an_occurrence(&versions[second]));
-    let by_occurrence = versions
-        .into_iter()
-        .map(|version| (conformed(&version).recurrence_id, version));
+    let by_occurrence = versions.into_iter().map(|version| {
+        let rid = version.fields.recurrence_id.clone();
+        (rid.map(|rid| rid.conforming_to(start)), version)
+    });
     (compared, by_occurrence.collect())
+}
+
+/// `fields` with their recurrence ID in the form the start `start` gives
+/// it (ADR 0022).
+fn conformed(mut fields: EventFields, start: Option<&EventTimes>) -> EventFields {
+    fields.recurrence_id = (fields.recurrence_id.take()).map(|rid| rid.conforming_to(start));
+    fields
 }
 
 #[cfg(test)]

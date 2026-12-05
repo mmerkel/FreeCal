@@ -288,7 +288,7 @@ Names the Occurrence an Exception changes, by its original start: a date for an 
 _Avoid_: Recurrence ID as obtained, recurrence ID as given, raw recurrence ID, normalised recurrence ID
 
 **Normal Form**:
-Goes with ticket 257. An Occurrence's wall time in its Recurring Event's Event Time Zone, or its date when that is all-day; excluded dates are stored in it, and the window gets an Occurrence's as its ID.
+Goes with ticket 257. An Occurrence's wall time in its Recurring Event's Event Time Zone, or its date when that is all-day; excluded dates are stored in it.
 _Avoid_: Normalised recurrence ID, canonical form
 
 **Original start**:

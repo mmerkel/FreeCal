@@ -284,7 +284,7 @@ impl Loaded {
 
     /// The recurrence ID the window gives as `text` for one of these
     /// Events' Occurrences, in the one form beside their Event that isn't
-    /// an Exception (ADR 0022); none when it doesn't read.
+    /// an Exception (ADR 0022); `OccurrenceNotFound` when it doesn't read.
     fn named(&self, text: &str) -> Result<RecurrenceId> {
         let start = self.event.as_ref().map(|(_, fields)| *fields.times());
         RecurrenceId::from_window(text, start.as_ref()).ok_or(CoreError::OccurrenceNotFound)
@@ -1039,5 +1039,22 @@ fn fields_over(incoming: &ImportedEvent, recurrence_id: Option<RecurrenceId>) ->
     EventFields {
         recurrence_id,
         ..EventFields::from(incoming)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RecurrenceId, split_uid};
+
+    /// A split Event's UID must stay the same in every version of FreeCal,
+    /// or importing the file again makes a second Event: the namespace and
+    /// the name are pinned (UUID computed outside FreeCal).
+    #[test]
+    fn a_split_uid_is_pinned() {
+        let rid = RecurrenceId::read("2026-10-06T07:00:00[UTC]").unwrap();
+        assert_eq!(
+            split_uid("once", &rid),
+            "3bbeea68-45d1-588f-9d76-012320e3faad"
+        );
     }
 }
