@@ -10,7 +10,9 @@ Nothing is moved by arithmetic any more, as with Google Calendar:
 - The scope question says so, through `t`, in a line without a checkbox, e.g. "1 cancelled event comes back", counted by the core by the same step that drops them.
 - An Exception that stays keeps its own start and end (see 260).
 - The CalDAV sender pairs the Server Object's Exceptions with the changed ones by the same step (`moved_with`, `core/src/event/mod.rs`), if 187 and 189 have left it.
-- `moved_dates` goes, and `moved_normal_form` with it unless the step that finds the changed Occurrence afterwards (`now_at`) still needs it; the Exception being changed goes where the user put it, as today.
+- A change of an Exception's time isn't offered for "all events", only for "this event" and "this and following events", where the Exception becomes the new series' first Occurrence; the core refuses it too. Its title, location or description can still be changed for all events, as its original start stays. The question says why the choice is missing, through `t`, e.g. "A changed event moved on its own can't move all events" (a proposal).
+- After a change for all events, the window selects the Occurrence of the changed series that starts where the user put the changed one, otherwise the first, as today (`now_at`).
+- `moved_dates` and `moved_normal_form` go.
 
 Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 259.
 
@@ -28,8 +30,11 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
 - [ ] The question shows the line for cancelled Occurrences that come back, and none where none do
 - [ ] The numbers counted equal what the change then drops
 - [ ] The CalDAV sender pairs by the same step, if `moved_with` still exists
+- [ ] A change of an Exception's time for "all events" is refused by the core and not offered by the question; a change of its title for all events is offered and done; for "this and following events" the Exception is the first Occurrence of the new series, with its own values
 - [ ] An Undo brings back the Exceptions and Excluded Dates as they were
 
 ## Comments
 
 - 2026-12-05 (with the user): Google Calendar removes a series' Exceptions when its start time changes, and brings a cancelled Occurrence back when the series moves by 15 minutes (tested by the user); FreeCal follows, with 258's choice to keep Exceptions as single Events. Considered: moving by the first Occurrence's shift (today, 253's fault), and pairing an Occurrence before and after by its number in the series, which moves with a change of start but pairs the wrong ones after a change of rule and needs two rules. Strongest con, accepted: a small change of the series' time ends every Exception's link to the series, and brings every cancelled Occurrence back.
+- 2026-12-05 (with the user): an Exception whose time changes can't change all events. Considered: its new Occurrence looked up where the user put it, which in a monthly or yearly rule moved across the end of a month finds none and puts the event being changed into 258's question; today's shift of its recurrence ID, which deletes it there without a word; no "all events" for an Exception at all, which also forbids harmless title changes. Strongest con, accepted: dragging an Exception offers no "all events" while its neighbour does; "this and following events" splits the series instead, which is mostly what is meant.
+- 2026-12-05 (with the user): how the series moves for all events, by the changed Occurrence's shift with the rule's days moved along, stays as today: a monthly series from the 1st with an Occurrence moved to 31 May repeats on the 30th.
