@@ -13,7 +13,7 @@ Spec: "Undo"; "Untrusted content". ADR 0022; ADR 0018 ("Where the invariants are
 
 **Blocked by:** 255
 
-**Status:** done
+**Status:** ready-for-agent
 
 **Effort:** M
 
@@ -30,6 +30,7 @@ Spec: "Undo"; "Untrusted content". ADR 0022; ADR 0018 ("Where the invariants are
 - [x] A recurrence ID the server spells in another zone makes no Event Version and no Unsent Change on the next Incoming Sync
 - [x] The Store Check reports a current Exception whose recurrence ID is in another zone or of another kind than its UID's Event, and one alone with a zone other than UTC
 - [x] No `OccurrenceKey` in `core/`; `GLOSSARY.md` loses Occurrence Key and the "Until ticket 256" sentence; comments that cite ADR 0012 cite ADR 0022
+- [ ] The UID of a single Event split from an Event that doesn't repeat is a name-based UUID (v5, a fixed FreeCal namespace) of its UID and its recurrence ID in the one form, not readable text, so that it meets another UID no more than a random one does; importing the file again still finds it
 
 ## Comments
 
@@ -65,3 +66,4 @@ Spec: "Undo"; "Untrusted content". ADR 0022; ADR 0018 ("Where the invariants are
   - Still as before this ticket, for 259: an Undo across a move of the whole Recurring Event in time pairs its Exceptions by their old and new wall times.
   - New terms: none.
   - Conformance Breaches: none.
+- 2026-12-05 (with the user): decision 1 (an Exception imported alone beside a stored Event that doesn't repeat is split too) approved. Decision 3 (such an Ignored Resource is stored without its UID, as it is no takeover candidate) approved. Decision 2 changed: the readable derived UID (`<UID>-<recurrence ID>`) is replaced by a name-based UUID (v5) of the UID and the recurrence ID in its one form, the new box. Strongest con, accepted: the UID no longer shows the Event it was split from. Reason: a derived UID is looked up to update, so a clash would silently replace an unrelated Event, which the unique index can't refuse; a random UID's clash would be refused. Rejected: a lookup check before writing (can't tell a derived Event from a real one without a marker), a check within the file only (misses the Calendar), a stored "split from" marker (a new field for a rare case).
