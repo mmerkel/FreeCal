@@ -998,6 +998,21 @@ pub(crate) fn new_uid() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+/// The namespace of [`split_uid`], fixed so that the same Exception gets the
+/// same UID on every import.
+const SPLIT_UID_NAMESPACE: uuid::Uuid = uuid::uuid!("dc2b078d-19fe-4ed8-9f16-df22dfbaf21c");
+
+/// The UID of the single Event split from the Exception of `uid` at
+/// `recurrence_id`, whose UID's Event doesn't repeat: a name-based UUID (v5)
+/// of both, so that it meets another UID no more than a random one does
+/// ([`new_uid`]), and the same on every import, so that importing the file
+/// again finds it. The recurrence ID's text holds no space, so the name
+/// tells every pair apart.
+pub(crate) fn split_uid(uid: &str, recurrence_id: &RecurrenceId) -> String {
+    let name = format!("{} {uid}", recurrence_id.to_text());
+    uuid::Uuid::new_v5(&SPLIT_UID_NAMESPACE, name.as_bytes()).to_string()
+}
+
 /// An incoming version's fields, as the Local Store holds them.
 impl From<&ImportedEvent> for EventFields {
     fn from(incoming: &ImportedEvent) -> Self {

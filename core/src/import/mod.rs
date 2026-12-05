@@ -18,7 +18,7 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
 use crate::event::{
-    EventSchedule, ExcludedDates, Loaded, RecurrenceId, RepeatRule, latest, new_uid,
+    EventSchedule, ExcludedDates, Loaded, RecurrenceId, RepeatRule, latest, new_uid, split_uid,
 };
 use crate::history::SnapshotWriter;
 use crate::ical::read::{PinningZones, ReadFile, log_violations, read_events};
@@ -160,20 +160,20 @@ impl ImportedEvent {
         self.schedule.times()
     }
 
-    /// A Recurring Event's Repeat Rule, built at its times.
     /// This Exception as a single Event of its own, beside the Event of its
     /// UID that isn't an Exception at `beside`, which doesn't repeat, as such
     /// an Event has no Exceptions (RFC 5545, ADR 0022): without a recurrence
-    /// ID, under a UID made of its UID and its recurrence ID in the one form
-    /// beside `beside`, the same however the file spells the Occurrence.
+    /// ID, under the UID [`split_uid`] makes of its UID and its recurrence ID
+    /// in the one form beside `beside`, the same however the file spells the
+    /// Occurrence.
     pub(crate) fn single_beside(mut self, beside: &EventTimes) -> Self {
         if let Some(rid) = self.recurrence_id.take() {
-            let rid = rid.conforming_to(Some(beside)).to_text();
-            self.uid = format!("{}-{rid}", self.uid);
+            self.uid = split_uid(&self.uid, &rid.conforming_to(Some(beside)));
         }
         self
     }
 
+    /// A Recurring Event's Repeat Rule, built at its times.
     pub(crate) fn rule(&self) -> Option<&RepeatRule> {
         self.schedule.rule()
     }

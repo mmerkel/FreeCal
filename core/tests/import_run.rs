@@ -666,6 +666,22 @@ mod exceptions_of_an_event_that_does_not_repeat {
         )
     }
 
+    /// The UIDs of the single Events split from `ONCE`, in the order they
+    /// are stored, each checked to be a name-based UUID (v5) and to have no
+    /// recurrence ID.
+    fn split_uids(harness: &Harness) -> Vec<String> {
+        stored(harness)
+            .into_iter()
+            .filter(|row| row != "once -")
+            .map(|row| {
+                let uid = row.strip_suffix(" -").expect("a single Event").to_owned();
+                let uuid = uuid::Uuid::parse_str(&uid).expect("a UUID");
+                assert_eq!(uuid.get_version(), Some(uuid::Version::Sha1));
+                uid
+            })
+            .collect()
+    }
+
     fn update(core: &Core, home: &Calendar, body: &str) -> ImportOutcome {
         import(core, home.id, ics(body), ExistingEvents::Update)
     }
@@ -685,14 +701,10 @@ mod exceptions_of_an_event_that_does_not_repeat {
         let first = update(&core, &home, &file);
 
         assert_eq!((first.imported, first.updated), (3, 0));
-        assert_eq!(
-            stored(&harness),
-            [
-                "once -",
-                "once-2026-10-06T07:00:00[UTC] -",
-                "once-2026-10-07T07:00:00[UTC] -",
-            ]
-        );
+        assert!(stored(&harness).contains(&"once -".to_owned()));
+        let split = split_uids(&harness);
+        assert_eq!(split.len(), 2);
+        assert_ne!(split[0], split[1]);
         assert_eq!(starts(&core, "Once"), ["2026-10-05 09:00:00"]);
         assert_eq!(starts(&core, "First"), ["2026-10-06 12:00:00"]);
         assert_eq!(starts(&core, "Second"), ["2026-10-06 12:00:00"]);
@@ -700,11 +712,11 @@ mod exceptions_of_an_event_that_does_not_repeat {
         let again = update(&core, &home, &file);
 
         assert_eq!((again.imported, again.updated, again.removed), (0, 3, 0));
-        assert_eq!(stored(&harness).len(), 3);
+        assert_eq!(split_uids(&harness), split);
     }
 
     /// The same names the same Occurrence however the file spells it, so
-    /// the derived UID is the same too.
+    /// the UID it is split under is the same too.
     #[test]
     fn an_exception_spelled_in_another_zone_finds_its_single_event_again() {
         let harness = Harness::new();
@@ -728,7 +740,8 @@ mod exceptions_of_an_event_that_does_not_repeat {
     }
 
     /// An Exception in a file of its own, beside the stored Event that
-    /// doesn't repeat, is a single Event too.
+    /// doesn't repeat, is a single Event too, under the UID it gets beside
+    /// that Event in one file.
     #[test]
     fn an_exception_imported_alone_beside_the_stored_event_is_a_single_event() {
         let harness = Harness::new();
@@ -736,12 +749,22 @@ mod exceptions_of_an_event_that_does_not_repeat {
         let home = calendar(&core, "Home");
         update(&core, &home, ONCE);
 
-        update(&core, &home, &exception("First", ":20261006T070000Z"));
-
-        assert_eq!(
-            stored(&harness),
-            ["once -", "once-2026-10-06T07:00:00[UTC] -"]
+        update(
+            &core,
+            &home,
+            &exception("First", ";TZID=Europe/Berlin:20261006T090000"),
         );
+
+        let in_one_file = Harness::new();
+        let other = in_one_file.open();
+        let other_home = calendar(&other, "Home");
+        update(
+            &other,
+            &other_home,
+            &[ONCE, &exception("First", ":20261006T070000Z")].concat(),
+        );
+        assert_eq!(stored(&harness).len(), 2);
+        assert_eq!(split_uids(&harness), split_uids(&in_one_file));
         assert_eq!(starts(&core, "Once"), ["2026-10-05 09:00:00"]);
         assert_eq!(starts(&core, "First"), ["2026-10-06 12:00:00"]);
     }

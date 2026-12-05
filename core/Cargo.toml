@@ -26,7 +26,7 @@ sha2 = "0.10"
 thiserror = "2"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 url = "2"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
