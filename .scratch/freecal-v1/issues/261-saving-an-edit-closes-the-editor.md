@@ -1,0 +1,23 @@
+# 261: Saving an edit closes the editor, without opening the details again
+
+**What to build:** decided with the user on 2026-12-05. After the user saves an edit, the window opens the Event's details again, on the Occurrence the core says the edit led to (`save`, `src/lib/windowDialogs.svelte.ts`, from the `recurrenceId` that `editEvent` and `editOccurrence` return). They add nothing the grid doesn't show, and cost a click to close.
+
+- Saving an edit, of a whole Event or of an Occurrence in any scope, closes the editor; no details are open afterwards. The toast "Event changed" with its Undo stays.
+- Cancelling the editor still goes back to the details it was opened from.
+- If nothing else reads the Occurrence an edit returns, the core's edits stop returning it, and the step that finds it (`now_at`, `core/src/event/scope.rs`) goes with its lookup.
+
+Spec: US-132. Layout: "By phase", P2, 261.
+
+**Blocked by:** none
+
+**Status:** ready-for-agent
+
+**Effort:** S
+
+- [ ] Saving an edit of a single Event, and of an Occurrence for "this event", "this and following events" and "all events", leaves no dialog open (test through the window model, written first and failing)
+- [ ] Cancelling the editor opens the details again, as today
+- [ ] The toast with Undo shows after saving, as today
+
+## Comments
+
+- 2026-12-05 (with the user): the details close after an edit, always. Strongest con, accepted: a user who wants to check the result opens the Event again; the grid shows it in place.

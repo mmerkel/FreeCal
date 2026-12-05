@@ -11,12 +11,12 @@ Nothing is moved by arithmetic any more, as with Google Calendar:
 - An Exception that stays keeps its own start and end (see 260).
 - The CalDAV sender pairs the Server Object's Exceptions with the changed ones by the same step (`moved_with`, `core/src/event/mod.rs`), if 187 and 189 have left it.
 - A change of an Exception's time isn't offered for "all events", only for "this event" and "this and following events", where the Exception becomes the new series' first Occurrence; the core refuses it too. Its title, location or description can still be changed for all events, as its original start stays. The question says why the choice is missing, through `t`, e.g. "An event moved on its own can't move all events" (a proposal).
-- After a change for all events, the window selects the Occurrence of the changed series that starts where the user put the changed one, otherwise the first, as today (`now_at`).
+- After an edit no details open (261), so no step needs to find where the changed Occurrence went.
 - `moved_dates` and `moved_normal_form` go.
 
 Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 259.
 
-**Blocked by:** 258
+**Blocked by:** 258, 261
 
 **Status:** ready-for-agent
 
