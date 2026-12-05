@@ -24,3 +24,4 @@ Spec: US-42, US-43; "Recurrence". Layout: "By phase", P2, 262.
 ## Comments
 
 - 2026-12-05 (with the user): the series becomes what the user sees in the editor, so the edited Exception's own values aren't lost. Considered: no line, which spreads a value meant for one day to the whole series without a word; only the fields changed in the edit, as today, which loses the Exception's other values where 259 removes it. Strongest con, accepted: one more line in the question.
+- 2026-12-05 (with the user): "this and following events" takes the changed Occurrence as its model too, as written.
