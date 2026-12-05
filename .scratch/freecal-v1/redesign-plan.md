@@ -88,6 +88,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 258, the scope question asks whether changed events whose Occurrence goes are removed or kept: from the same discussion (with the user, 2026-12-03). Blocked by 257.
 - 259, a change of a Recurring Event's timing keeps Exceptions and Excluded Dates by their original start, and 260, "Also change …" names the fields it changes, is ticked at first, and carries no time: from the discussion of 252 and 253 (with the user, 2026-12-05). 259 replaces 253 (wontfix); 252 is triaged and runs after 257. Order: 258, 259, 260.
 - 261, saving an edit closes the editor without opening the details again: from the same discussion (with the user, 2026-12-05). Runs before 259, which then needs no step to find where the changed Occurrence went.
+- 262, "all events" makes the series what the changed Occurrence is: from the same discussion (with the user, 2026-12-05). Runs after 260.
 
 ## Ticket plan
 

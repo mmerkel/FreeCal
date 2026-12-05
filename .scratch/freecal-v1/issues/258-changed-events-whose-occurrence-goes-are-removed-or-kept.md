@@ -6,7 +6,7 @@
 - Exceptions without values of their own whose Occurrence goes are always deleted: kept, they would only be the Occurrence the user removed.
 - An Exception whose recurrence ID named no Occurrence of the rule before the change, as one left behind by another client that changed the rule, isn't counted and isn't asked about: it stays as it is, its recurrence ID in the Recurring Event's new zone and kind (ADR 0022). Today any change of all Occurrences deletes it. Deleting the Recurring Event still deletes it.
 - The checkbox "Also change the … events changed on their own" counts only those that stay, and is hidden where none do.
-- The numbers come from the core, for the change the user made, by the step that carries the Exceptions over, so that the two can't differ. The Exception being changed isn't counted, as today.
+- The numbers come from the core, for the change the user made, by the step that carries the Exceptions over, so that the two can't differ. The Exception being changed isn't counted, as today; where its Occurrence goes, it is removed either way (259).
 
 Spec: US-42, US-43, US-45; "Recurrence". ADR 0021. Layout: "By phase", P2, 258.
 
