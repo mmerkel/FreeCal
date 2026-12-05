@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
 use super::*;
-use crate::event::{EventId, EventSchedule, EventTimes, ExcludedDates, RecurrenceId, Source};
+use crate::event::{EventId, EventSchedule, EventTimes, RecurrenceId, Source};
 use crate::history;
 use crate::history::SnapshotOrigin;
 use crate::ical::server_texts::*;
@@ -321,7 +321,7 @@ fn an_exception_whose_recurring_event_moved_keeps_its_vevent() {
     let recurring = event(&mut rows);
     let moved = (recurring.fields.times()).moved_to("2026-10-12T10:00:00", "2026-10-12T10:30:00");
     recurring.fields.set_times(moved).unwrap();
-    recurring.fields.exdates = ExcludedDates::read("2026-10-14T10:00:00").unwrap();
+    recurring.fields = recurring.fields.clone().excluding("2026-10-14T10:00:00");
     let exception = rows
         .iter_mut()
         .find(|row| row.fields.recurrence_id.is_some())
@@ -349,7 +349,6 @@ fn an_exception_the_event_rows_add_gets_a_vevent_after_the_last() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows).clone();
     let mut fields = recurring.fields.clone();
-    fields.exdates = ExcludedDates::default();
     fields.recurrence_id = Some(RecurrenceId::read("2026-10-21T09:00:00").unwrap());
     let times = (fields.times()).moved_to("2026-10-21T11:00:00", "2026-10-21T11:30:00");
     fields.schedule = EventSchedule::once(times);
@@ -415,8 +414,9 @@ fn an_edited_description_goes_without_its_html() {
 #[ignore = "until ticket 187: the patcher keeps recurrence IDs as obtained, which ADR 0022 ends; 187 deletes it"]
 fn a_cancelled_occurrence_rewrites_the_excluded_dates() {
     let mut rows = rows_of(NEXTCLOUD);
-    event(&mut rows).fields.exdates =
-        ExcludedDates::read("2026-10-14T09:00:00,2026-10-26T09:00:00").unwrap();
+    let recurring = event(&mut rows);
+    recurring.fields =
+        (recurring.fields.clone()).excluding("2026-10-14T09:00:00,2026-10-26T09:00:00");
 
     let sent = send(rows.clone(), Some(NEXTCLOUD));
 
@@ -559,7 +559,13 @@ fn hostile_event_rows_send_valid_icalendar() {
             row.fields.location = text("location");
             row.fields.description = text("description");
         }
-        event(&mut rows).fields.exdates = ExcludedDates::read("2026-10-14T10:00:00").unwrap();
+        // An excluded date of its start's kind (ticket 257).
+        let recurring = event(&mut rows);
+        let excluded = match recurring.fields.times().is_all_day() {
+            true => "2026-10-14",
+            false => "2026-10-14T10:00:00",
+        };
+        recurring.fields = recurring.fields.clone().excluding(excluded);
 
         let sent = send(rows.clone(), server);
 

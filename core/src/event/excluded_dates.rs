@@ -1,57 +1,70 @@
-//! A Recurring Event's excluded dates (ticket 219): the recurrence IDs of
-//! its cancelled Occurrences, in the Normal Form until ticket 257 (ADR
-//! 0022), as a set. The
-//! Local Store keeps them as one text, sorted and each once; this module
+//! A Recurring Event's excluded dates (ticket 219): the original starts of
+//! its cancelled Occurrences, as a set. They are part of its Event Schedule
+//! ([`super::EventSchedule`]), which alone holds them, so their zone and
+//! kind are those of its times (ADR 0022, ticket 257). The Local Store
+//! keeps them as one text without a zone, sorted and each once; this module
 //! alone splits and joins that text.
 
 use std::collections::BTreeSet;
 
-use super::recurrence_id::NormalForm;
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 
-/// A Recurring Event's excluded dates: the recurrence IDs of its cancelled
-/// Occurrences in the Normal Form, each once. A stored text with one that
-/// doesn't read fails the read ([`Self::read`]).
+use super::times::{WALL_TIME, wall_text};
+
+/// A Recurring Event's excluded dates: the original starts of its cancelled
+/// Occurrences as the repeat rule's steps give them, wall times in the Event
+/// Time Zone of its start, or midnight for an all-day one, each once. Its
+/// Event Schedule keeps them of its start's kind.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct ExcludedDates(BTreeSet<NormalForm>);
+pub(super) struct ExcludedDates(BTreeSet<NaiveDateTime>);
 
 impl ExcludedDates {
-    /// The excluded dates in `text`, as the Local Store keeps them,
-    /// untrusted: recurrence IDs separated by commas, in any order, with
-    /// repeats, spaces and empty entries ignored. None when one doesn't read.
-    pub fn read(text: &str) -> Option<Self> {
+    /// The excluded dates in `text`, as the Local Store keeps them beside an
+    /// all-day start when `all_day`, untrusted: dates for an all-day start,
+    /// otherwise wall times without a zone, separated by commas, in any
+    /// order, with repeats, spaces and empty entries ignored. None when one
+    /// doesn't read as that kind, as a date beside a timed start, which
+    /// would read as midnight and cancel nothing.
+    pub(super) fn read(text: &str, all_day: bool) -> Option<Self> {
         text.split(',')
             .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(NormalForm::read)
+            .filter(|entry| !entry.is_empty())
+            .map(|entry| match all_day {
+                true => (entry.parse::<NaiveDate>().ok()).map(|date| date.and_time(NaiveTime::MIN)),
+                false => NaiveDateTime::parse_from_str(entry, WALL_TIME).ok(),
+            })
             .collect()
     }
 
-    /// The text the Local Store writes: sorted, each once, separated by
-    /// commas.
-    pub fn to_text(&self) -> String {
-        let ids: Vec<String> = self.iter().map(NormalForm::to_text).collect();
-        ids.join(",")
+    /// The text the Local Store writes, of an all-day start's kind when
+    /// `all_day`: sorted, each once, separated by commas.
+    pub(super) fn to_text(&self, all_day: bool) -> String {
+        let entries: Vec<String> = (self.iter())
+            .map(|start| match all_day {
+                true => start.date().to_string(),
+                false => wall_text(start),
+            })
+            .collect();
+        entries.join(",")
     }
 
-    /// The recurrence IDs, sorted.
-    pub fn iter(&self) -> impl Iterator<Item = NormalForm> + '_ {
+    /// The original starts, sorted.
+    pub(super) fn iter(&self) -> impl Iterator<Item = NaiveDateTime> + '_ {
         self.0.iter().copied()
     }
 
-    /// These with the Occurrence `id` added.
-    pub fn with(&self, id: NormalForm) -> Self {
-        self.iter().chain([id]).collect()
+    pub(super) fn contains(&self, start: NaiveDateTime) -> bool {
+        self.0.contains(&start)
     }
 
-    /// Those `keep` keeps.
-    pub fn filter(&self, keep: impl Fn(NormalForm) -> bool) -> Self {
-        self.iter().filter(|id| keep(*id)).collect()
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
-impl FromIterator<NormalForm> for ExcludedDates {
-    fn from_iter<T: IntoIterator<Item = NormalForm>>(ids: T) -> Self {
-        Self(ids.into_iter().collect())
+impl FromIterator<NaiveDateTime> for ExcludedDates {
+    fn from_iter<T: IntoIterator<Item = NaiveDateTime>>(starts: T) -> Self {
+        Self(starts.into_iter().collect())
     }
 }
 
@@ -61,23 +74,39 @@ mod tests {
 
     #[test]
     fn reads_back_as_written_sorted_and_each_once() {
-        let dates = ExcludedDates::read(
-            " 2026-10-19T09:00:00,2026-10-12T9:0:0,,2026-10-12T09:00:00,2026-10-12",
+        let times = ExcludedDates::read(
+            " 2026-10-19T09:00:00,2026-10-12T9:0:0,,2026-10-12T09:00:00",
+            false,
         )
         .unwrap();
+        let dates = ExcludedDates::read("2026-10-19, 2026-10-12,2026-10-12", true).unwrap();
 
-        let text = dates.to_text();
-        assert_eq!(text, "2026-10-12,2026-10-12T09:00:00,2026-10-19T09:00:00");
-        assert_eq!(ExcludedDates::read(&text), Some(dates));
+        let text = times.to_text(false);
+        assert_eq!(text, "2026-10-12T09:00:00,2026-10-19T09:00:00");
+        assert_eq!(ExcludedDates::read(&text, false), Some(times));
+        let text = dates.to_text(true);
+        assert_eq!(text, "2026-10-12,2026-10-19");
+        assert_eq!(ExcludedDates::read(&text, true), Some(dates));
     }
 
-    /// One that doesn't read fails them all, so that none is left out: an
-    /// Occurrence the user cancelled would come back.
+    /// One that doesn't read, or is of the other kind than its start, fails
+    /// them all, so that none is left out: an Occurrence the user cancelled
+    /// would come back (ADR 0022).
     #[test]
-    fn one_that_doesnt_read_fails_the_read() {
-        for id in ["yesterday", "2026-10-19T09:00:00[Europe/Berlin]"] {
-            let text = format!("2026-10-12T09:00:00,{id}");
-            assert_eq!(ExcludedDates::read(&text), None, "{id}");
+    fn one_that_doesnt_read_as_its_starts_kind_fails_the_read() {
+        for (entry, all_day) in [
+            ("yesterday", false),
+            ("2026-10-19T09:00:00[Europe/Berlin]", false),
+            ("2026-10-19", false),
+            ("2026-10-19T00:00:00", true),
+        ] {
+            let first = if all_day {
+                "2026-10-12"
+            } else {
+                "2026-10-12T09:00:00"
+            };
+            let text = format!("{first},{entry}");
+            assert_eq!(ExcludedDates::read(&text, all_day), None, "{entry}");
         }
     }
 }

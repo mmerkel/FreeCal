@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use std::collections::HashSet;
 
 use super::*;
-use crate::event::{EventSchedule, EventTimes, ExcludedDates, RecurrenceId};
+use crate::event::{EventSchedule, EventTimes, RecurrenceId};
 use crate::guests;
 use crate::ical::read::tests::{read, vevent};
 use crate::ical::server_texts::*;
@@ -141,7 +141,6 @@ fn fields() -> EventFields {
         description: "Bring a mat".to_owned(),
         description_html: false,
         zone_pinned: false,
-        exdates: ExcludedDates::default(),
         recurrence_id: None,
     }
 }
@@ -196,10 +195,7 @@ fn a_single_event_is_one_vevent_in_one_vcalendar() {
 
 #[test]
 fn a_recurring_event_comes_first_then_its_exceptions_by_occurrence() {
-    let recurring = EventFields {
-        exdates: ExcludedDates::read("2026-10-13T09:00:00").unwrap(),
-        ..fields().with_rule("FREQ=DAILY;COUNT=5")
-    };
+    let recurring = (fields().with_rule("FREQ=DAILY;COUNT=5")).excluding("2026-10-13T09:00:00");
     let later = exception("2026-10-15T09:00:00", "Later");
     let earlier = exception("2026-10-14T09:00:00", "Earlier");
     let tree = UnimplementedFields::default;
@@ -216,6 +212,44 @@ fn a_recurring_event_comes_first_then_its_exceptions_by_occurrence() {
     assert!(text.contains("RRULE:FREQ=DAILY;COUNT=5\r\n"));
     assert!(text.contains("EXDATE;TZID=Europe/Berlin:20261013T090000\r\n"));
     assert!(text.contains("RECURRENCE-ID;TZID=Europe/Berlin:20261014T090000\r\n"));
+}
+
+/// Ticket 257: an `EXDATE` read in UTC, in a third zone, as a date or
+/// without a zone is written back beside its start in the form RFC 5545
+/// asks for: a wall time in the start's zone, or a date beside an all-day
+/// start (ADR 0022).
+#[test]
+fn excluded_dates_are_written_in_the_form_of_their_start() {
+    let calendar = |lines: &str| {
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:a\r\n\
+             DTSTAMP:20261005T070000Z\r\n{lines}END:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    };
+    let timed = calendar(
+        "DTSTART;TZID=Europe/Berlin:20261005T090000\r\nRRULE:FREQ=DAILY;COUNT=6\r\n\
+         EXDATE:20261006T070000Z\r\nEXDATE;TZID=America/New_York:20261007T030000\r\n\
+         EXDATE;VALUE=DATE:20261008\r\nEXDATE:20261009T090000\r\n",
+    );
+    let all_day = calendar(
+        "DTSTART;VALUE=DATE:20261005\r\nRRULE:FREQ=DAILY;COUNT=4\r\n\
+         EXDATE:20261006T120000Z\r\nEXDATE;VALUE=DATE:20261007\r\n",
+    );
+
+    let exdates = |text: &str| -> Vec<String> {
+        let written = assert_stored_round_trip(text);
+        (content_lines(&written).into_iter())
+            .filter(|line| line.starts_with("EXDATE"))
+            .collect()
+    };
+    assert_eq!(
+        exdates(&timed),
+        [
+            "EXDATE;TZID=Europe/Berlin:20261006T090000,20261007T090000,20261008T090000,\
+             20261009T090000"
+        ]
+    );
+    assert_eq!(exdates(&all_day), ["EXDATE;VALUE=DATE:20261006,20261007"]);
 }
 
 #[test]

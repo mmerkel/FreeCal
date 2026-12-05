@@ -731,6 +731,54 @@ fn an_all_day_recurring_event_splits_with_its_cancelled_days() {
     );
 }
 
+/// Ticket 257: the recurrence ID the window gives an Occurrence names it
+/// for changing, moving and deleting it, of a timed and of an all-day
+/// Recurring Event alike (ADR 0022).
+#[test]
+fn an_occurrence_named_by_its_recurrence_id_from_the_window_changes_moves_and_deletes() {
+    for (title, first, moved_to) in [
+        (
+            "Timed",
+            timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
+            timed("2026-10-06T08:00:00", "2026-10-06T09:00:00"),
+        ),
+        (
+            "All day",
+            all_day("2026-10-05", "2026-10-06"),
+            all_day("2026-10-06", "2026-10-07"),
+        ),
+    ] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let id = core
+            .create_event(EventDraft {
+                repeat: Some(weekly(RepeatEnd::Count { count: 3 })),
+                ..draft(home.id, title, first)
+            })
+            .unwrap()
+            .combined_event_key;
+
+        let first = on(&core, "2026-10-05");
+        let renamed = EventDraft {
+            title: "Renamed".into(),
+            ..draft_of(&core, &first)
+        };
+        core.edit_occurrence(&id, rid(&first), Scope::This, false, renamed)
+            .unwrap();
+        let second = on(&core, "2026-10-12");
+        core.reschedule_occurrence(&id, rid(&second), Scope::This, false, moved_to)
+            .unwrap();
+        let third = on(&core, "2026-10-19");
+        core.delete_occurrence(&id, rid(&third)).unwrap();
+
+        let found: Vec<(String, ShownTimes)> = shown(&core);
+        assert_eq!(found.len(), 2, "{title}");
+        assert_eq!(found[0].0, "Renamed", "{title}");
+        assert_eq!(found[1], (title.to_owned(), moved_to), "{title}");
+    }
+}
+
 /// A Recurring Event whose start came without a zone and one whose start
 /// came in a zone both keep the Occurrences cancelled before a split and
 /// after it cancelled.

@@ -11,17 +11,24 @@ Spec: "Untrusted content". ADR 0022; ADR 0021 (case 1). Layout: "By phase", P2, 
 
 **Blocked by:** 256
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] A stored date beside a timed start, and a stored time beside an all-day start, stop FreeCal with a Malfunction line naming the Stored Row and the field (test written first and failing)
-- [ ] The Store Check reports such an Event Version, ended ones included
-- [ ] No code can make an Event whose excluded dates are of another kind than its start, or an Event that doesn't repeat with excluded dates
-- [ ] An `EXDATE` in UTC, in a third zone, as a date and without a zone cancels its Occurrence, and is written back beside its start in the form RFC 5545 asks for
-- [ ] An Occurrence the window names by its recurrence ID can be changed, moved and deleted, for a timed and an all-day Recurring Event
-- [ ] No `NormalForm` in `core/`; `GLOSSARY.md` loses Normal Form
+- [x] A stored date beside a timed start, and a stored time beside an all-day start, stop FreeCal with a Malfunction line naming the Stored Row and the field (test written first and failing)
+- [x] The Store Check reports such an Event Version, ended ones included
+- [x] No code can make an Event whose excluded dates are of another kind than its start, or an Event that doesn't repeat with excluded dates
+- [x] An `EXDATE` in UTC, in a third zone, as a date and without a zone cancels its Occurrence, and is written back beside its start in the form RFC 5545 asks for
+- [x] An Occurrence the window names by its recurrence ID can be changed, moved and deleted, for a timed and an all-day Recurring Event
+- [x] No `NormalForm` in `core/`; `GLOSSARY.md` loses Normal Form
 
 ## Comments
 
 - 2026-12-03 (with the user): replaces ticket 254 and ends the `NormalForm` type of 237. Excluded dates with their zone, as recurrence IDs, were weighed and rejected: the zone would be repeated in every entry. Strongest con, accepted: a wall time is a general type, so code inside the Event Schedule and the repeat rule could take an Occurrence's original start for another wall time.
+- 2026-12-05 (implement): Started from commit 239e0c2.
+- 2026-12-05 (implement): decisions, for review:
+  1. `EventSchedule::excluding` on an Event that doesn't repeat is held by a debug assertion, not the type: every caller cancels an Occurrence its rule gave. Strongest con: a release build would drop such starts without a word; a type for the repeating schedule would rule it out, at the cost of a second schedule type through `scope.rs` and `rule.rs`.
+  2. `EventSchedule::at` puts the excluded dates into the new times' form by `original_start`, as an incoming `EXDATE` is (ADR 0022); `all` and `following` (`event/scope.rs`) still replace them with the moved starts (`moved_start`) until 259. Strongest con: two rules for one move until 259.
+  3. The Event Comparison holds the excluded dates as their stored text, sorted, not a list. Strongest con: a difference shows as one changed text, not as the date added or removed.
+  Built: `ExcludedDates` read with its start's kind; `EventSchedule::read` makes a Local Store Malfunction of a date beside a timed start, a time beside an all-day one, or excluded dates without a rule, in the readers and the Store Check alike; `EXDATE` read only beside a rule, written as wall times in the start's zone or dates. Tests: `excluded_dates_not_of_their_starts_kind_stop_freecal` (`store/sql/mod.rs`, written first and failing), `excluded_dates_not_of_their_starts_kind_are_reported` (`store/check.rs`), `an_excluded_date_in_any_zone_or_kind_cancels_its_occurrence` (`tests/recurring_events.rs`), `excluded_dates_are_written_in_the_form_of_their_start` (`ical/write/tests.rs`), `an_occurrence_named_by_its_recurrence_id_from_the_window_changes_moves_and_deletes` (`tests/recurrence_scopes.rs`). No new terms. No switched-off tests turned off or on.
+  Conformance Breaches: none.

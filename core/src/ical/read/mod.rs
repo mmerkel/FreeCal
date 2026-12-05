@@ -45,7 +45,7 @@ use super::{
     stray_control, tree_tzids, without_stray_controls,
 };
 use crate::event::{
-    EventSchedule, EventTimes, RecurrenceId, in_normal_form, instant, new_uid, rule,
+    EventSchedule, EventTimes, RecurrenceId, instant, new_uid, original_start, rule,
 };
 use crate::import::ImportedEvent;
 use crate::logged::logged;
@@ -535,16 +535,19 @@ fn read_vevent(
         None => properties.read("RRULE", |property| read_schedule(property, &times)),
         Some(_) => None,
     };
-    let exdates = match repeating {
-        Some(_) => properties.read_all("EXDATE", |exdate| {
-            let excluded = excluded_times(exdate)?;
-            let ids = excluded
-                .into_iter()
-                .map(|time| in_normal_form(&zones.time(time), &times));
-            Some(ids.collect::<Vec<_>>())
-        }),
-        None => Vec::new(),
-    };
+    // Each `EXDATE` names the Occurrence its original start gives beside
+    // the start, in whatever zone or kind it comes (ADR 0022).
+    let repeating = repeating.map(|schedule| {
+        let excluded = properties.read_all("EXDATE", |exdate| {
+            let originals = excluded_times(exdate)?.into_iter();
+            Some(
+                originals
+                    .map(|time| original_start(&zones.time(time), &times))
+                    .collect::<Vec<_>>(),
+            )
+        });
+        schedule.excluding(excluded.into_iter().flatten())
+    });
     let text = |properties: &mut Properties, name| {
         properties
             .read(name, |text| Some(managed_text(&unescaped(text.value()))))
@@ -580,7 +583,6 @@ fn read_vevent(
         zone_pinned: read_times.zone_pinned,
         all_floating: read_times.all_floating,
         exists: false,
-        exdates: exdates.into_iter().flatten().collect(),
         sequence,
         exceptions: Vec::new(),
         recurrence_id,

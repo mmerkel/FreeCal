@@ -61,7 +61,7 @@ impl<'a> EventVersionColumns<'a> {
             description_html: fields.description_html,
             zone_pinned: fields.zone_pinned,
             rrule: fields.rule().map(RepeatRule::text),
-            exdates: fields.exdates.to_text(),
+            exdates: fields.schedule.excluded_text(),
             recurrence_id: fields.recurrence_id.as_ref().map(RecurrenceId::to_text),
         }
     }

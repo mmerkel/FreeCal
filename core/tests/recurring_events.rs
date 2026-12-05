@@ -623,6 +623,50 @@ fn an_import_carries_the_rule_the_cancelled_occurrences_and_the_changed_ones() {
     );
 }
 
+/// A daily meeting at 9:00 in Berlin whose cancelled Occurrences a file
+/// names in four forms: in UTC, in a third zone, as a date and without a
+/// zone; and a daily all-day Event whose are a time in UTC and a date.
+const EXCLUDED_IN_EVERY_FORM: &str = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\n\
+     DTSTART;TZID=Europe/Berlin:20261005T090000\nDTEND;TZID=Europe/Berlin:20261005T100000\n\
+     RRULE:FREQ=DAILY;COUNT=6\nEXDATE:20261006T070000Z\n\
+     EXDATE;TZID=America/New_York:20261007T030000\nEXDATE;VALUE=DATE:20261008\n\
+     EXDATE:20261009T090000\nEND:VEVENT\n\
+     BEGIN:VEVENT\nUID:days\nSUMMARY:Days\n\
+     DTSTART;VALUE=DATE:20261005\nDTEND;VALUE=DATE:20261006\nRRULE:FREQ=DAILY;COUNT=4\n\
+     EXDATE:20261006T120000Z\nEXDATE;VALUE=DATE:20261007\nEND:VEVENT\n";
+
+/// Ticket 257: each form of an `EXDATE` cancels the Occurrence it names,
+/// whatever its zone or kind, as an Event Schedule holds it in its start's
+/// (ADR 0022).
+#[test]
+fn an_excluded_date_in_any_zone_or_kind_cancels_its_occurrence() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+
+    import(
+        &core,
+        home.id,
+        EXCLUDED_IN_EVERY_FORM,
+        ExistingEvents::Update,
+    );
+
+    let found = occurrences(&core, "2026-10-01", "2026-10-31");
+    let shown: Vec<(&str, ShownTimes)> = found
+        .iter()
+        .map(|occurrence| (occurrence.title.as_str(), occurrence.shown_times))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Days", all_day("2026-10-05", "2026-10-06")),
+            ("Daily", timed("2026-10-05T09:00:00", "2026-10-05T10:00:00")),
+            ("Days", all_day("2026-10-08", "2026-10-09")),
+            ("Daily", timed("2026-10-10T09:00:00", "2026-10-10T10:00:00")),
+        ]
+    );
+}
+
 /// iCalendar allows several revisions of one Exception, told apart by
 /// `SEQUENCE`.
 #[test]

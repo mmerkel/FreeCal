@@ -236,7 +236,7 @@ _Avoid_: When Columns
 A Recurring Event's rule text with the rule built from it at its Event Times, which gives its Occurrences.
 
 **Event Schedule**:
-An Event's Event Times with, for a Recurring Event, its Repeat Rule built at them. The two change only together, so a rule is never one built at other times than its Event's.
+An Event's Event Times with, for a Recurring Event, its Repeat Rule built at them and its excluded dates, original starts of the kind of its start: dates for an all-day Event, otherwise wall times in its Event Time Zone (ADR 0022). They change only together, so a rule is never one built at other times than its Event's, and an Event that doesn't repeat has no excluded dates.
 _Avoid_: Schedule (on its own: the Sync Scheduler decides when FreeCal syncs)
 
 **Derived UTC instants**:
@@ -286,10 +286,6 @@ _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event 
 **Recurrence ID**:
 Names the Occurrence an Exception changes, by its original start: a date for an all-day Event, otherwise a time in the Event Time Zone of its Recurring Event. Without the Recurring Event, a time with a zone is in UTC, and a date or a floating time stays as it came. Two are the same Occurrence when their texts are equal (ADR 0022).
 _Avoid_: Recurrence ID as obtained, recurrence ID as given, raw recurrence ID, normalised recurrence ID
-
-**Normal Form**:
-Goes with ticket 257. An Occurrence's wall time in its Recurring Event's Event Time Zone, or its date when that is all-day; excluded dates are stored in it.
-_Avoid_: Normalised recurrence ID, canonical form
 
 **Original start**:
 The start an Occurrence has by its Recurring Event's Repeat Rule, before any change moves it; what its recurrence ID names.

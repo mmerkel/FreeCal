@@ -327,7 +327,7 @@ mod tests {
     use chrono_tz::Tz;
 
     use super::*;
-    use crate::event::{EventFields, EventSchedule, EventTimes, ExcludedDates};
+    use crate::event::{EventFields, EventSchedule, EventTimes};
     use crate::history::{SnapshotOrigin, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
@@ -394,7 +394,6 @@ mod tests {
                 description: String::new(),
                 description_html: false,
                 zone_pinned: false,
-                exdates: ExcludedDates::default(),
                 recurrence_id: None,
             },
         }

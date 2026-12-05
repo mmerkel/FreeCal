@@ -17,9 +17,7 @@ use std::path::Path;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use crate::event::{
-    EventSchedule, ExcludedDates, Loaded, RecurrenceId, RepeatRule, latest, new_uid, split_uid,
-};
+use crate::event::{EventSchedule, Loaded, RecurrenceId, RepeatRule, latest, new_uid, split_uid};
 use crate::history::SnapshotWriter;
 use crate::ical::read::{PinningZones, ReadFile, log_violations, read_events};
 use crate::unimplemented::UnimplementedFields;
@@ -125,7 +123,7 @@ pub struct ImportedEvent {
     pub uid: String,
     pub title: String,
     /// Its Event Times, and a Recurring Event's repeat rule, as FreeCal
-    /// stores it, built at them.
+    /// stores it, built at them with its excluded dates.
     pub(crate) schedule: EventSchedule,
     pub location: String,
     pub description: String,
@@ -139,9 +137,6 @@ pub struct ImportedEvent {
     pub all_floating: bool,
     /// Whether the Calendar already has an Event with this UID.
     pub exists: bool,
-    /// A Recurring Event's excluded dates, the recurrence IDs of its
-    /// cancelled Occurrences.
-    pub(crate) exdates: ExcludedDates,
     /// Its `SEQUENCE`, which tells revisions of one Event apart: of several
     /// for one Occurrence, the highest is the latest.
     pub sequence: i64,

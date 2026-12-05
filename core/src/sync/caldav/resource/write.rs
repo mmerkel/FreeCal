@@ -233,7 +233,7 @@ impl Group {
             Group::RecurrenceId => row.recurrence_id != server.recurrence_id,
             Group::Times => row.times() != server.times(),
             Group::Rule => row.rule().map(RepeatRule::text) != server.rule().map(RepeatRule::text),
-            Group::Cancelled => row.exdates != server.exdates,
+            Group::Cancelled => (row.schedule.excluded()).ne(server.schedule.excluded()),
             Group::Title => row.title != server.title,
             Group::Location => row.location != server.location,
             Group::Description => row.description != server.description,
@@ -287,10 +287,7 @@ impl Group {
             }
             Group::Cancelled => {
                 if row.rule().is_some() {
-                    let excluded: Vec<Time> = (row.exdates.iter())
-                        .map(|id| id.original(row.times()))
-                        .collect();
-                    out.times("EXDATE", &excluded);
+                    out.times("EXDATE", &row.schedule.excluded_originals());
                 }
             }
             Group::Title => out.text_property("SUMMARY", &row.title),

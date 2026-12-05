@@ -35,8 +35,7 @@ use rusqlite::{OptionalExtension, Row, params, params_from_iter};
 
 use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
 use crate::event::{
-    EventFields, EventSchedule, EventTimes, EventTimesText, ExcludedDates, RecurrenceId,
-    ServerObject, StoredRange,
+    EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
 };
 use crate::guests;
 use crate::history::{SnapshotId, SnapshotOrigin};
@@ -48,15 +47,6 @@ use crate::{
     Account, AccountId, Appearance, Calendar, CalendarId, Colour, CoreError, EventId, Provider,
     Result, ServerLogin, Settings, SidebarState, View,
 };
-
-/// A Recurring Event's stored excluded dates, untrusted: a text with one
-/// that doesn't read, or a value that isn't text, doesn't read, a Local
-/// Store Malfunction ([`event_fields`]).
-impl FromSql for ExcludedDates {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        read_text(value, ExcludedDates::read)
-    }
-}
 
 /// A stored recurrence ID, untrusted: one that doesn't read, or isn't text,
 /// doesn't read, a Local Store Malfunction ([`event_fields`]).
@@ -274,8 +264,8 @@ fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
 }
 
 /// Reads [`EVENT_FIELDS`] starting at column `first` of `row`, parsing its
-/// times once ([`EventTimes::read`]) and building its rule at them
-/// ([`EventSchedule`]); the first field that doesn't read, as its
+/// times once ([`EventTimes::read`]) and building its rule and excluded
+/// dates at them ([`EventSchedule::read`]); the first field that doesn't read, as its
 /// column's type or as FreeCal stores it, if one doesn't. The one reader
 /// of an Event Row's fields: the Local Store's readers stop FreeCal on
 /// that field ([`event_fields`]), the Store Check reports it
@@ -289,10 +279,9 @@ fn read_event_fields(row: &Row, first: usize) -> std::result::Result<EventFields
         end_zone: read_field(row, first + 5)?,
     };
     let times = EventTimes::read(&times_text).map_err(str::to_owned)?;
-    let schedule = match read_field(row, first + 10)? {
-        Some(rule) => EventSchedule::repeating(times, rule).map_err(|_| "rrule".to_owned())?,
-        None => EventSchedule::once(times),
-    };
+    let rule = read_field(row, first + 10)?;
+    let excluded: String = read_field(row, first + 11)?;
+    let schedule = EventSchedule::read(times, rule, &excluded).map_err(str::to_owned)?;
     Ok(EventFields {
         title: read_field(row, first)?,
         schedule,
@@ -300,7 +289,6 @@ fn read_event_fields(row: &Row, first: usize) -> std::result::Result<EventFields
         description: read_field(row, first + 7)?,
         description_html: read_field(row, first + 8)?,
         zone_pinned: read_field(row, first + 9)?,
-        exdates: read_field(row, first + 11)?,
         recurrence_id: read_field(row, first + 12)?,
     })
 }
@@ -1180,7 +1168,7 @@ mod tests {
     use crate::store::Store;
     use crate::store::schema::migrate;
     use crate::sync_status::SyncOutcome;
-    use crate::{AccountId, CalendarId, SnapshotId};
+    use crate::{AccountId, CalendarId, EventId, SnapshotId};
 
     /// The panic's message names the row and the field, and nothing of the
     /// value that didn't read.
@@ -1332,6 +1320,35 @@ mod tests {
         assert_eq!(stop, expected);
         let stop = stop_of(|| drop(current_event_versions_by_uid(d.store.connection())));
         assert_eq!(stop, expected);
+    }
+
+    /// Ticket 257: excluded dates are wall times of their start's kind
+    /// beside a repeat rule (ADR 0022). A stored date beside a timed start
+    /// would read as midnight and cancel nothing; it, a time beside an
+    /// all-day start and excluded dates without a rule stop FreeCal.
+    #[test]
+    fn excluded_dates_not_of_their_starts_kind_stop_freecal() {
+        let timed = "0, '2026-10-12T09:00:00', '2026-10-12T10:00:00', 'Europe/Berlin', \
+                     'Europe/Berlin'";
+        let all_day = "1, '2026-10-12', '2026-10-13', NULL, NULL";
+        for (times, rrule, exdates) in [
+            (timed, "'FREQ=DAILY'", "'2026-10-13'"),
+            (all_day, "'FREQ=DAILY'", "'2026-10-13T00:00:00'"),
+            (timed, "NULL", "'2026-10-13T09:00:00'"),
+        ] {
+            let d = damaged(&format!(
+                "INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
+                 INSERT INTO event_version (id, calendar_id, uid, title, all_day, start_at, \
+                     end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
+                     rrule, exdates, \"begin\") \
+                 SELECT 7, MAX(id), 'u', '', {times}, 0, 0, '', '', {rrule}, {exdates}, 1 \
+                 FROM calendar"
+            ));
+            let at = StoredRow::event(7, d.calendar.0);
+
+            let stop = stop_of(|| drop(d.store.find_event(EventId(7))));
+            assert_eq!(stop, malfunction_line(at, "exdates"), "{times} {exdates}");
+        }
     }
 
     /// The Server Object of a UID is a CalDAV Account's, which always has

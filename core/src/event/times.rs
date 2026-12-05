@@ -4,7 +4,7 @@ use chrono::{
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use super::{EventSchedule, ExcludedDates, RecurrenceId, RepeatRule};
+use super::{EventSchedule, RecurrenceId, RepeatRule};
 use crate::{CoreError, Result, StructuredText};
 
 /// An Event Row's ID. It changes with every edit (ADR 0018), so it stays
@@ -321,13 +321,24 @@ impl EventFields {
             ..self
         }
     }
+
+    /// These fields of a Recurring Event with the excluded dates `text`, as
+    /// the Local Store keeps them.
+    pub fn excluding(self, text: &str) -> Self {
+        let rule = self.rule().map(|rule| rule.text().to_owned());
+        Self {
+            schedule: EventSchedule::read(*self.times(), rule, text).unwrap(),
+            ..self
+        }
+    }
 }
 
 /// An Event's fields as the Local Store holds them.
 #[derive(Debug, Clone)]
 pub(crate) struct EventFields {
     pub title: String,
-    /// Its Event Times, and a Recurring Event's Repeat Rule built at them.
+    /// Its Event Times, and a Recurring Event's Repeat Rule built at them
+    /// with its excluded dates.
     pub schedule: EventSchedule,
     pub location: String,
     /// The description exactly as it was received or written.
@@ -338,9 +349,6 @@ pub(crate) struct EventFields {
     /// Whether the Event arrived with a floating time that was pinned to its
     /// Event Time Zone (ADR 0007).
     pub zone_pinned: bool,
-    /// A Recurring Event's excluded dates, the recurrence IDs of its
-    /// cancelled Occurrences.
-    pub exdates: ExcludedDates,
     /// For an Exception, the recurrence ID of the Occurrence it changed, in
     /// its one form (ADR 0022).
     pub recurrence_id: Option<RecurrenceId>,

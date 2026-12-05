@@ -20,7 +20,6 @@ fn fields() -> EventFields {
         description: "Bring a mat".to_owned(),
         description_html: false,
         zone_pinned: false,
-        exdates: ExcludedDates::default(),
         recurrence_id: None,
     }
 }
@@ -321,10 +320,7 @@ fn recurring() -> EventVersionContent {
 }
 
 fn excluding(exdate: &str) -> EventVersionContent {
-    content(EventFields {
-        exdates: ExcludedDates::read(exdate).unwrap(),
-        ..recurring().fields
-    })
+    content(recurring().fields.excluding(exdate))
 }
 
 /// An Exception of [`recurring`] for the Occurrence at `wall`, in Berlin.

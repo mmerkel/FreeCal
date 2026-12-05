@@ -33,9 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use crate::event::{
-    EventFields, EventSchedule, EventTimesText, ExcludedDates, NormalForm, RecurrenceId, RepeatRule,
-};
+use crate::event::{EventFields, EventSchedule, EventTimesText, RecurrenceId, RepeatRule};
 use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
 
@@ -412,7 +410,6 @@ struct Grouped {
 struct Times {
     schedule: EventSchedule,
     zone_pinned: bool,
-    exdates: ExcludedDates,
     recurrence_id: Option<RecurrenceId>,
 }
 
@@ -421,7 +418,6 @@ impl Times {
         let Self {
             schedule,
             zone_pinned,
-            exdates,
             recurrence_id,
         } = self;
         let EventTimesText {
@@ -432,7 +428,6 @@ impl Times {
             end_zone,
         } = schedule.times().columns();
         let recurrence_id = recurrence_id.as_ref().map(RecurrenceId::to_text);
-        let exdates: Vec<String> = exdates.iter().map(NormalForm::to_text).collect();
         json!([
             all_day,
             start,
@@ -441,7 +436,7 @@ impl Times {
             end_zone,
             zone_pinned,
             schedule.rule().map(RepeatRule::text),
-            exdates,
+            schedule.excluded_text(),
             recurrence_id
         ])
     }
@@ -466,14 +461,12 @@ fn grouped(fields: EventFields) -> Grouped {
         description,
         description_html,
         zone_pinned,
-        exdates,
         recurrence_id,
     } = fields;
     Grouped {
         times: Times {
             schedule,
             zone_pinned,
-            exdates,
             recurrence_id,
         },
         title,
@@ -492,7 +485,6 @@ fn ungrouped(grouped: Grouped) -> EventFields {
             Times {
                 schedule,
                 zone_pinned,
-                exdates,
                 recurrence_id,
             },
         title,
@@ -506,7 +498,6 @@ fn ungrouped(grouped: Grouped) -> EventFields {
         description: text,
         description_html: html,
         zone_pinned,
-        exdates,
         recurrence_id,
     }
 }

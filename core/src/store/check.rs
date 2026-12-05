@@ -294,6 +294,12 @@ mod tests {
     /// since Snapshot 1, with `column` set to the SQL literal `value`; its
     /// instants are those of its times without a rule.
     fn insert_with(sql: &Connection, uid: &str, column: &str, value: &str) {
+        insert_with_all(sql, uid, &[(column, value)]);
+    }
+
+    /// Inserts an Event Version as [`insert_with`] does, with each column
+    /// of `set` set to its SQL literal.
+    fn insert_with_all(sql: &Connection, uid: &str, set: &[(&str, &str)]) {
         let mut columns = vec![
             ("title", "'Dentist'".to_owned()),
             ("all_day", "0".to_owned()),
@@ -306,9 +312,11 @@ mod tests {
             ("location", "''".to_owned()),
             ("description", "''".to_owned()),
         ];
-        match columns.iter_mut().find(|(name, _)| *name == column) {
-            Some((_, held)) => *held = value.to_owned(),
-            None => columns.push((column, value.to_owned())),
+        for &(column, value) in set {
+            match columns.iter_mut().find(|(name, _)| *name == column) {
+                Some((_, held)) => *held = value.to_owned(),
+                None => columns.push((column, value.to_owned())),
+            }
         }
         let (names, values): (Vec<&str>, Vec<String>) = columns.into_iter().unzip();
         sql.execute(
@@ -422,6 +430,46 @@ mod tests {
                 (
                     "event_version_reads",
                     format!("event_version {}: {column}", at + 4),
+                )
+            })
+            .collect();
+        assert_eq!(broken(&sql), found);
+    }
+
+    /// Ticket 257: excluded dates of another kind than the start, or
+    /// without a rule, are reported as a field that doesn't read, in an
+    /// Event Version that has ended too (ADR 0022).
+    #[test]
+    fn excluded_dates_not_of_their_starts_kind_are_reported() {
+        let sql = keeping_every_invariant();
+        let daily = ("rrule", "'FREQ=DAILY;COUNT=1'");
+        let all_day = [
+            ("all_day", "1"),
+            ("start_at", "'2026-10-05'"),
+            ("end_at", "'2026-10-06'"),
+            ("start_zone", "NULL"),
+            ("end_zone", "NULL"),
+        ];
+        insert_with_all(&sql, "date", &[daily, ("exdates", "'2026-10-06'")]);
+        insert_with_all(
+            &sql,
+            "ended",
+            &[daily, ("exdates", "'2026-10-06'"), ("\"end\"", "2")],
+        );
+        let time_beside_a_date = [daily, ("exdates", "'2026-10-06T00:00:00'")];
+        insert_with_all(&sql, "time", &[&all_day[..], &time_beside_a_date].concat());
+        insert_with(&sql, "no rule", "exdates", "'2026-10-06T09:00:00'");
+        insert_with_all(
+            &sql,
+            "readable",
+            &[daily, ("exdates", "'2026-10-06T09:00:00'")],
+        );
+
+        let found: Vec<(&str, String)> = (3..=6)
+            .map(|id| {
+                (
+                    "event_version_reads",
+                    format!("event_version {id}: exdates"),
                 )
             })
             .collect();

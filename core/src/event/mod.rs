@@ -21,7 +21,7 @@ mod times;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
@@ -34,8 +34,7 @@ use crate::store::{
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
-pub(crate) use excluded_dates::ExcludedDates;
-pub(crate) use recurrence_id::{NormalForm, RecurrenceId, in_normal_form};
+pub(crate) use recurrence_id::{RecurrenceId, original_start};
 pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use schedule::EventSchedule;
@@ -495,8 +494,8 @@ impl Loaded {
     /// Event of its own ([`Loaded::of_its_own`]).
     fn slot_of(&self, exception: &Exception) -> Option<(&EventFields, EventTimes)> {
         let (_, recurring) = self.recurring()?;
-        let rid = exception.recurrence_id.normal_form(recurring.times());
-        rule::occurrence_at(recurring, rid).map(|slot| (recurring, slot))
+        let original = exception.recurrence_id.original_start(recurring.times());
+        rule::occurrence_at(recurring, original).map(|slot| (recurring, slot))
     }
 
     /// The Exception that changed the Occurrence `recurrence_id`, if there
@@ -507,12 +506,12 @@ impl Loaded {
             .find(|exception| exception.recurrence_id == *recurrence_id)
     }
 
-    /// Cancels the Occurrence `rid` of the Recurring Event, which it must
-    /// have: the Occurrence becomes a cancelled Exception, and an Exception
-    /// that changed it is deleted.
-    fn cancel(&self, snapshot_writer: &mut SnapshotWriter, rid: NormalForm) -> Result<()> {
+    /// Cancels the Occurrence with the original start `original` of the
+    /// Recurring Event, which it must have: the Occurrence becomes a
+    /// cancelled Exception, and an Exception that changed it is deleted.
+    fn cancel(&self, snapshot_writer: &mut SnapshotWriter, original: NaiveDateTime) -> Result<()> {
         let (id, fields) = self.recurring_event();
-        let cancelled = rid.to_recurrence_id(fields.times());
+        let cancelled = RecurrenceId::of_start(original, fields.times());
         for exception in &self.exceptions {
             if exception.recurrence_id == cancelled {
                 snapshot_writer.delete(exception.id)?;
@@ -524,7 +523,7 @@ impl Loaded {
                 &StoredEvent {
                     calendar_id: self.calendar_id,
                     fields: EventFields {
-                        exdates: fields.exdates.with(rid),
+                        schedule: fields.schedule.excluding([original]),
                         ..fields.clone()
                     },
                 },
@@ -602,8 +601,8 @@ impl Loaded {
 fn moved_with(event: &ImportedEvent, from: &EventTimes, to: &EventTimes) -> ImportedEvent {
     let moved = match &event.recurrence_id {
         Some(was) => {
-            let moved = rule::moved_normal_form(was.normal_form(from), from, to);
-            Some(moved.to_recurrence_id(to))
+            let moved = rule::moved_start(was.original_start(from), from, to);
+            Some(RecurrenceId::of_start(moved, to))
         }
         None => None,
     };
@@ -794,8 +793,8 @@ pub(crate) fn cancel_occurrence(
     let cancelled = opened.loaded.named(recurrence_id)?;
     match opened.loaded.recurring_times() {
         Some(recurring) => {
-            let rid = cancelled.normal_form(&recurring);
-            opened.loaded.cancel(snapshot_writer, rid)
+            let original = cancelled.original_start(&recurring);
+            opened.loaded.cancel(snapshot_writer, original)
         }
         None => snapshot_writer.delete(id),
     }
@@ -824,7 +823,6 @@ pub(crate) fn create_event(
             description_html: looks_like_html(&draft.description),
             description: draft.description,
             zone_pinned: false,
-            exdates: ExcludedDates::default(),
             recurrence_id: None,
         },
     };
@@ -836,8 +834,9 @@ pub(crate) fn create_event(
 /// Recurring Events are expanded here, in wall time in their Event Time
 /// Zone, and their Exceptions stand in for the Occurrences they changed:
 /// of several for one Occurrence, as another program may have written, the
-/// first by ID, paired by Occurrence. An Occurrence's recurrence ID is in the
-/// Normal Form; an Exception that is an Event of its own
+/// first by ID, paired by Occurrence. An Occurrence's recurrence ID is its
+/// original start in the form of its Recurring Event's start (ADR 0022);
+/// an Exception that is an Event of its own
 /// ([`Loaded::of_its_own`]) has none. Each says since when its Event has an
 /// Unsent Change, if it has one.
 pub(crate) fn occurrences(
@@ -882,10 +881,10 @@ pub(crate) fn occurrences(
         let expanded = match event.fields.rule() {
             None => None,
             Some(_) => {
-                let changed: Vec<NormalForm> = with_uid_of(&mut loaded, store, &event)?
+                let changed: Vec<NaiveDateTime> = with_uid_of(&mut loaded, store, &event)?
                     .exceptions
                     .iter()
-                    .map(|exception| exception.recurrence_id.normal_form(event.fields.times()))
+                    .map(|exception| exception.recurrence_id.original_start(event.fields.times()))
                     .collect();
                 rule::occurrences_in(&event.fields, &changed, &range)
             }
@@ -907,19 +906,15 @@ pub(crate) fn occurrences(
         };
         match expanded {
             Some(found) => {
-                for (recurrence_id, times) in found {
+                for (original, times) in found {
                     let start_utc = times.instants().0;
+                    // The window gets the recurrence ID in its one form
+                    // (ADR 0022).
+                    let recurrence_id = RecurrenceId::of_start(original, event.fields.times());
                     occurrences.push((
                         start_utc,
                         event.id,
-                        occurrence(
-                            &times,
-                            Some(
-                                recurrence_id
-                                    .to_recurrence_id(event.fields.times())
-                                    .to_text(),
-                            ),
-                        )?,
+                        occurrence(&times, Some(recurrence_id.to_text()))?,
                     ));
                 }
             }
@@ -1023,7 +1018,6 @@ impl From<&ImportedEvent> for EventFields {
             description: incoming.description.clone(),
             description_html: incoming.description_html,
             zone_pinned: incoming.zone_pinned,
-            exdates: incoming.exdates.clone(),
             recurrence_id: incoming.recurrence_id.clone(),
         }
     }

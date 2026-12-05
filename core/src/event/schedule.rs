@@ -1,32 +1,77 @@
-//! The Event Schedule: an Event's Event Times with its Repeat Rule.
+//! The Event Schedule: an Event's Event Times with its Repeat Rule and the
+//! excluded dates of its cancelled Occurrences.
 
+use chrono::NaiveDateTime;
+
+use super::excluded_dates::ExcludedDates;
+use super::recurrence_id::{original_at, original_start};
 use super::{EventTimes, RepeatRule};
 use crate::Result;
+use crate::ical::read::Time;
 
 /// An Event Schedule: an Event's Event Times and, for a Recurring Event, its
-/// Repeat Rule built at them. The fields are private and nothing here takes a
-/// built [`RepeatRule`], so no Event has a rule built at other times than its
-/// own.
+/// Repeat Rule built at them with its excluded dates, wall times of the kind
+/// and in the zone of its start (ADR 0022). The fields are private and
+/// nothing here takes a built [`RepeatRule`] or excluded dates without the
+/// times, so no Event has a rule built at other times than its own, excluded
+/// dates of another kind than its start, or excluded dates without a rule.
 #[derive(Debug, Clone)]
 pub(crate) struct EventSchedule {
     times: EventTimes,
-    rule: Option<RepeatRule>,
+    repeat: Option<Repeating>,
+}
+
+/// A Recurring Event's rule with its excluded dates.
+#[derive(Debug, Clone)]
+struct Repeating {
+    rule: RepeatRule,
+    excluded: ExcludedDates,
 }
 
 impl EventSchedule {
     /// The Event Schedule at `times` of an Event that doesn't repeat.
     pub(crate) fn once(times: EventTimes) -> Self {
-        Self { times, rule: None }
+        Self {
+            times,
+            repeat: None,
+        }
     }
 
-    /// The Event Schedule at `times` of a Recurring Event with the rule `text`:
-    /// [`CoreError::InvalidRepeat`] when it doesn't build there
-    /// ([`RepeatRule::build`]).
+    /// The Event Schedule at `times` of a Recurring Event with the rule `text`,
+    /// none of its Occurrences cancelled: [`CoreError::InvalidRepeat`] when
+    /// it doesn't build there ([`RepeatRule::build`]).
     ///
     /// [`CoreError::InvalidRepeat`]: crate::CoreError::InvalidRepeat
     pub(crate) fn repeating(times: EventTimes, text: String) -> Result<Self> {
-        let rule = Some(RepeatRule::build(text, &times)?);
-        Ok(Self { times, rule })
+        Self::excluding_at(times, text, ExcludedDates::default())
+    }
+
+    /// The Event Schedule at `times` of a Recurring Event with the rule
+    /// `text` and the excluded dates `excluded`, of the kind of `times`.
+    fn excluding_at(times: EventTimes, text: String, excluded: ExcludedDates) -> Result<Self> {
+        let rule = RepeatRule::build(text, &times)?;
+        Ok(Self {
+            times,
+            repeat: Some(Repeating { rule, excluded }),
+        })
+    }
+
+    /// The Event Schedule the Local Store holds as `times`, the rule `rule`
+    /// and the excluded dates `excluded`, untrusted; the column that doesn't
+    /// read if one doesn't: `rrule` when the rule doesn't build at the
+    /// times, `exdates` when an excluded date isn't of the start's kind
+    /// ([`ExcludedDates::read`]) or there are some without a rule.
+    pub(crate) fn read(
+        times: EventTimes,
+        rule: Option<String>,
+        excluded: &str,
+    ) -> std::result::Result<Self, &'static str> {
+        let excluded = ExcludedDates::read(excluded, times.is_all_day()).ok_or("exdates")?;
+        match rule {
+            Some(text) => Self::excluding_at(times, text, excluded).map_err(|_| "rrule"),
+            None if excluded.is_empty() => Ok(Self::once(times)),
+            None => Err("exdates"),
+        }
     }
 
     pub(crate) fn times(&self) -> &EventTimes {
@@ -34,17 +79,71 @@ impl EventSchedule {
     }
 
     pub(crate) fn rule(&self) -> Option<&RepeatRule> {
-        self.rule.as_ref()
+        self.repeat.as_ref().map(|repeat| &repeat.rule)
     }
 
-    /// This Event Schedule at `times`, its rule built again at them:
-    /// [`CoreError::InvalidRepeat`] when it doesn't build there.
+    /// The original starts of a Recurring Event's cancelled Occurrences, as
+    /// the repeat rule's steps give them, sorted; none for an Event that
+    /// doesn't repeat.
+    pub(crate) fn excluded(&self) -> impl Iterator<Item = NaiveDateTime> + '_ {
+        (self.repeat.iter()).flat_map(|repeat| repeat.excluded.iter())
+    }
+
+    /// The excluded dates in the form RFC 5545 asks for beside the start, as
+    /// `EXDATE` writes them: dates for an all-day Event, otherwise wall times
+    /// in its Event Time Zone.
+    pub(crate) fn excluded_originals(&self) -> Vec<Time> {
+        (self.excluded())
+            .map(|start| original_at(start, &self.times))
+            .collect()
+    }
+
+    /// Whether the Occurrence with the original start `start` is cancelled.
+    pub(crate) fn is_excluded(&self, start: NaiveDateTime) -> bool {
+        (self.repeat.as_ref()).is_some_and(|repeat| repeat.excluded.contains(start))
+    }
+
+    /// This Event Schedule with the Occurrences whose original starts are
+    /// `starts` cancelled too, each of the start's kind: an all-day Event's
+    /// at midnight of its date. An Event that doesn't repeat has no
+    /// Occurrence to cancel, so each caller gives one only `starts` its rule
+    /// gave, and a debug assertion checks it.
+    pub(crate) fn excluding(&self, starts: impl IntoIterator<Item = NaiveDateTime>) -> Self {
+        let mut schedule = self.clone();
+        let starts = starts
+            .into_iter()
+            .map(|start| original_start(&original_at(start, &self.times), &self.times));
+        match &mut schedule.repeat {
+            Some(repeat) => repeat.excluded = repeat.excluded.iter().chain(starts).collect(),
+            None => debug_assert!(
+                starts.count() == 0,
+                "excluded dates given to an Event that doesn't repeat"
+            ),
+        }
+        schedule
+    }
+
+    /// The excluded dates as the Local Store keeps them: dates for an
+    /// all-day Event, otherwise wall times without a zone.
+    pub(crate) fn excluded_text(&self) -> String {
+        (self.repeat.as_ref())
+            .map(|repeat| repeat.excluded.to_text(self.times.is_all_day()))
+            .unwrap_or_default()
+    }
+
+    /// This Event Schedule at `times`, its rule built again at them, and each
+    /// excluded date put into their form as an incoming one is
+    /// ([`original_start`]): [`CoreError::InvalidRepeat`] when the rule
+    /// doesn't build there.
     ///
     /// [`CoreError::InvalidRepeat`]: crate::CoreError::InvalidRepeat
     pub(crate) fn at(&self, times: EventTimes) -> Result<Self> {
-        match &self.rule {
-            Some(rule) => Self::repeating(times, rule.text().to_owned()),
-            None => Ok(Self::once(times)),
-        }
+        let Some(repeat) = &self.repeat else {
+            return Ok(Self::once(times));
+        };
+        let excluded = (repeat.excluded.iter())
+            .map(|start| original_start(&original_at(start, &self.times), &times))
+            .collect();
+        Self::excluding_at(times, repeat.rule.text().to_owned(), excluded)
     }
 }

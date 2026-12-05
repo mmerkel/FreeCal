@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::*;
-use crate::event::{ExcludedDates, RepeatRule};
+use crate::event::RepeatRule;
 use crate::ical::server_texts::SERVER_TEXTS;
 use crate::unimplemented::tests::{parameter, property};
 
@@ -230,7 +230,7 @@ fn managed_values_are_not_repeated_in_the_tree() {
 
     assert!(event.unimplemented.is_empty(), "{:?}", names(&event));
     assert_eq!(event.title, "Title");
-    assert_eq!(event.exdates.iter().count(), 2);
+    assert_eq!(event.schedule.excluded().count(), 2);
     assert!(read(&vevent("")).violations.is_empty());
 }
 
@@ -343,7 +343,7 @@ fn a_value_form_freecal_doesn_t_model_goes_into_the_tree_whole() {
         "RRULE:FREQ=FORTNIGHTLY\r\nEXDATE:20261006T070000Z\r\n",
     ));
     assert!(event.rule().is_none());
-    assert_eq!(event.exdates, ExcludedDates::default());
+    assert_eq!(event.schedule.excluded().count(), 0);
     assert_eq!(names(&event), ["ical:EXDATE", "ical:RRULE"]);
 
     let without_rule = one(&vevent("EXDATE:20261006T070000Z\r\n"));
@@ -352,7 +352,7 @@ fn a_value_form_freecal_doesn_t_model_goes_into_the_tree_whole() {
     let unreadable_exdate = one(&vevent(
         "RRULE:FREQ=DAILY;COUNT=3\r\nEXDATE:20261006T070000Z\r\nEXDATE:tomorrow\r\n",
     ));
-    assert_eq!(unreadable_exdate.exdates.iter().count(), 1);
+    assert_eq!(unreadable_exdate.schedule.excluded().count(), 1);
     assert_eq!(
         entries(&unreadable_exdate, "ical:EXDATE"),
         [&whole(Vec::new(), "tomorrow")]

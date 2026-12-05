@@ -282,7 +282,7 @@ pub(super) fn parts<'e>(
                 ("description", fields.description.clone()),
                 ("description's form", fields.description_html.to_string()),
                 ("rule", format!("{rule:?}")),
-                ("excluded dates", format!("{:?}", fields.exdates)),
+                ("excluded dates", fields.schedule.excluded_text()),
                 ("recurrence ID", format!("{id:?}")),
                 ("tree", tree.canonical()),
             ];
@@ -465,11 +465,7 @@ fn vevent(
     if let Some(rule) = fields.rule() {
         out.line("RRULE", &unknown("RRULE"), rule.text());
         managed.push("RRULE");
-        let cancelled: Vec<Time> = fields
-            .exdates
-            .iter()
-            .map(|id| id.original(&times))
-            .collect();
+        let cancelled = fields.schedule.excluded_originals();
         if !cancelled.is_empty() {
             out.times("EXDATE", &unknown("EXDATE"), &cancelled);
             managed.push("EXDATE");

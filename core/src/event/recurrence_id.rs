@@ -7,7 +7,7 @@
 
 use std::cmp::Ordering;
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDateTime, NaiveTime};
 use chrono_tz::Tz;
 
 use super::times::{WALL_TIME, instant, wall_text};
@@ -105,7 +105,7 @@ impl RecurrenceId {
     /// takes the form all the same.
     pub fn conforming_to(self, start: Option<&EventTimes>) -> Self {
         let original = match (start, self.original) {
-            (Some(start), original) => in_normal_form(&original, start).original(start),
+            (Some(start), original) => original_at(original_start(&original, start), start),
             (None, Time::Wall(wall, Some(zone))) => {
                 Time::Wall(instant(wall, zone).naive_utc(), Some(Tz::UTC))
             }
@@ -114,99 +114,41 @@ impl RecurrenceId {
         Self { original }
     }
 
-    /// The Occurrence it names of the Recurring Event at `recurring`, as the
-    /// repeat rule's steps take it: its wall time in the Recurring Event's
-    /// zone, one of another zone converted, or its date.
-    pub fn normal_form(&self, recurring: &EventTimes) -> NormalForm {
-        in_normal_form(&self.original, recurring)
-    }
-}
-
-/// A recurrence ID in the Normal Form, until ticket 257 ends it (ADR 0022):
-/// the Occurrence's wall time
-/// in the Event Time Zone of its Recurring Event's start, or its date when
-/// that is all-day. It is computed against one Recurring Event, or read back
-/// from that Recurring Event's excluded dates ([`Self::read`]), so two
-/// compare by Occurrence when they are of the same one, by the original
-/// start they hold. FreeCal writes the recurrence IDs of the Exceptions it
-/// makes in it, a timed one with the Event Time Zone
-/// ([`NormalForm::to_recurrence_id`]), which is their one form, and the
-/// window gets an Occurrence's ID so.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct NormalForm {
-    /// The original start, midnight for a date.
-    start: NaiveDateTime,
-    /// Whether it is a wall time rather than a date.
-    timed: bool,
-}
-
-impl NormalForm {
-    /// The Normal Form of the Occurrence of a Recurring Event at `recurring`
-    /// that starts at `start`, a wall time in its Event Time Zone, of which
-    /// an all-day one takes the date.
-    pub(super) fn at(start: NaiveDateTime, recurring: &EventTimes) -> Self {
-        if recurring.is_all_day() {
-            Self::date(start.date())
-        } else {
-            Self { start, timed: true }
-        }
-    }
-
-    fn date(date: NaiveDate) -> Self {
+    /// The recurrence ID FreeCal makes for the Occurrence of the Recurring
+    /// Event at `recurring` whose original start is `start`, as the repeat
+    /// rule's steps give it ([`original_start`]), in its one form.
+    pub fn of_start(start: NaiveDateTime, recurring: &EventTimes) -> Self {
         Self {
-            start: date.and_time(NaiveTime::MIN),
-            timed: false,
+            original: original_at(start, recurring),
         }
     }
 
-    /// The Normal Form [`Self::to_text`] wrote as `text`, untrusted; none
-    /// when it isn't one, such as a wall time with a zone.
-    pub(super) fn read(text: &str) -> Option<Self> {
-        match original_of(text)? {
-            Time::Date(date) => Some(Self::date(date)),
-            Time::Wall(start, None) => Some(Self { start, timed: true }),
-            Time::Wall(_, Some(_)) => None,
-        }
-    }
-
-    /// The original start it names, midnight for a date.
-    pub fn start(self) -> NaiveDateTime {
-        self.start
-    }
-
-    /// The text, as the window gets it and the excluded dates are stored.
-    pub fn to_text(self) -> String {
-        if self.timed {
-            wall_text(self.start)
-        } else {
-            self.start.date().to_string()
-        }
-    }
-
-    /// The original start in the form RFC 5545 asks for beside the start of
-    /// its Recurring Event at `recurring`: a date, or a wall time in the
-    /// Event Time Zone.
-    pub fn original(self, recurring: &EventTimes) -> Time {
-        match *recurring {
-            EventTimes::AllDay { .. } => Time::Date(self.start.date()),
-            EventTimes::Timed { start_zone, .. } => Time::Wall(self.start, Some(start_zone)),
-        }
-    }
-
-    /// The recurrence ID of the Exception FreeCal makes for it, of its
-    /// Recurring Event at `recurring`, in its one form.
-    pub fn to_recurrence_id(self, recurring: &EventTimes) -> RecurrenceId {
-        RecurrenceId {
-            original: self.original(recurring),
-        }
+    /// The original start of the Occurrence it names of the Recurring Event
+    /// at `recurring`, as the repeat rule's steps take it
+    /// ([`original_start`]).
+    pub fn original_start(&self, recurring: &EventTimes) -> NaiveDateTime {
+        original_start(&self.original, recurring)
     }
 }
 
-/// The Normal Form of the Occurrence of a Recurring Event at `recurring`
-/// that starts at `original`. A time without a zone is taken as given in
-/// the Event Time Zone; a date for a timed Event means the Occurrence on
-/// that date.
-pub(crate) fn in_normal_form(original: &Time, recurring: &EventTimes) -> NormalForm {
+/// The original start `start` of an Occurrence of the Recurring Event at
+/// `recurring`, as the repeat rule's steps give it, in the form RFC 5545
+/// asks for beside its start: a date, or a wall time in its Event Time
+/// Zone.
+pub(crate) fn original_at(start: NaiveDateTime, recurring: &EventTimes) -> Time {
+    match *recurring {
+        EventTimes::AllDay { .. } => Time::Date(start.date()),
+        EventTimes::Timed { start_zone, .. } => Time::Wall(start, Some(start_zone)),
+    }
+}
+
+/// The original start of the Occurrence of the Recurring Event at
+/// `recurring` that `original` names, as the repeat rule's steps take it:
+/// a wall time in its Event Time Zone, or midnight of its date when it is
+/// all-day (ADR 0022). A time in another zone is converted by its instant,
+/// a time without a zone taken in that zone, and a date beside a timed
+/// start means the Occurrence on that date.
+pub(crate) fn original_start(original: &Time, recurring: &EventTimes) -> NaiveDateTime {
     let start = match (*recurring, original) {
         (_, Time::Date(date)) => date.and_time(recurring.first_start().time()),
         (EventTimes::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)))
@@ -216,7 +158,11 @@ pub(crate) fn in_normal_form(original: &Time, recurring: &EventTimes) -> NormalF
         }
         (_, Time::Wall(wall, _)) => *wall,
     };
-    NormalForm::at(start, recurring)
+    if recurring.is_all_day() {
+        start.date().and_time(NaiveTime::MIN)
+    } else {
+        start
+    }
 }
 
 /// The original start the recurrence ID `text`, as
@@ -237,6 +183,7 @@ fn original_of(text: &str) -> Option<Time> {
 
 #[cfg(test)]
 mod tests {
+    use chrono::NaiveDate;
     use chrono_tz::Europe::Berlin;
 
     use super::*;
