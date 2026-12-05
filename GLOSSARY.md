@@ -284,15 +284,12 @@ A Calendar, a UID and a recurrence ID, equal when all three are: what an Unsent 
 _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Row's own ID)
 
 **Recurrence ID**:
-Names the Occurrence an Exception changes, by its original start: a date for an all-day Event, otherwise a time in the Event Time Zone of its Recurring Event. Without the Recurring Event, a time with a zone is in UTC, and a date or a floating time stays as it came. Two are the same Occurrence when their texts are equal (ADR 0022). Until ticket 256, it is stored as obtained, rewritten only where its kind differs from the start's, and compared through its Normal Form or its Occurrence Key.
+Names the Occurrence an Exception changes, by its original start: a date for an all-day Event, otherwise a time in the Event Time Zone of its Recurring Event. Without the Recurring Event, a time with a zone is in UTC, and a date or a floating time stays as it came. Two are the same Occurrence when their texts are equal (ADR 0022).
 _Avoid_: Recurrence ID as obtained, recurrence ID as given, raw recurrence ID, normalised recurrence ID
 
 **Normal Form**:
 Goes with ticket 257. An Occurrence's wall time in its Recurring Event's Event Time Zone, or its date when that is all-day; excluded dates are stored in it, and the window gets an Occurrence's as its ID.
 _Avoid_: Normalised recurrence ID, canonical form
-
-**Occurrence Key**:
-Goes with ticket 256. What the recurrence IDs of one UID are compared by: the Normal Form against their Recurring Event, or, without one, the recurrence ID as obtained.
 
 **Original start**:
 The start an Occurrence has by its Recurring Event's Repeat Rule, before any change moves it; what its recurrence ID names.

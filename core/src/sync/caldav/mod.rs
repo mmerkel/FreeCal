@@ -96,6 +96,9 @@ enum Holds {
     /// Events of several UIDs, in the order of its Events, which RFC 4791
     /// §4.1 forbids: an Ignored Resource.
     SeveralUids(Vec<String>),
+    /// The UID `uid` with an Event that doesn't repeat and Exceptions,
+    /// which RFC 5545 forbids: an Ignored Resource (ADR 0022).
+    ExceptionsOfASingleEvent(String),
     /// The Events of one UID, never none, Exceptions as Events of their
     /// own, not yet paired with their Recurring Events.
     OneUid {
@@ -112,7 +115,7 @@ impl Holds {
     fn keeps(&self, uid: &str) -> bool {
         match self {
             Holds::Unreadable => true,
-            Holds::NoEvents | Holds::SeveralUids(_) => false,
+            Holds::NoEvents | Holds::SeveralUids(_) | Holds::ExceptionsOfASingleEvent(_) => false,
             Holds::OneUid { uid: holds, .. } => holds == uid,
         }
     }
@@ -126,6 +129,8 @@ fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds 
         return Holds::Unreadable;
     };
     log_violations(&object.href, &read.violations);
+    let single = read.events.iter().any(|event| event.rule().is_none());
+    let has_exceptions = !read.exceptions.is_empty();
     let events: Vec<ImportedEvent> = read.events.into_iter().chain(read.exceptions).collect();
     let mut uids: Vec<String> = Vec::new();
     for event in &events {
@@ -134,6 +139,7 @@ fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds 
         }
     }
     match <[String; 1]>::try_from(uids) {
+        Ok([uid]) if single && has_exceptions => Holds::ExceptionsOfASingleEvent(uid),
         Ok([uid]) => Holds::OneUid { uid, events },
         Err(uids) if uids.is_empty() => Holds::NoEvents,
         Err(uids) => Holds::SeveralUids(uids),
@@ -166,6 +172,9 @@ const LOGGED_UIDS: usize = 5;
 enum Ignored<'a> {
     /// It holds several UIDs, these.
     SeveralUids(&'a [String]),
+    /// It holds the UID `uid` with an Event that doesn't repeat and
+    /// Exceptions.
+    ExceptionsOfASingleEvent { uid: &'a str },
     /// It holds the Ambiguous UID `uid`, which the CalDAV Server Object at
     /// `kept_by` keeps.
     UidKept { uid: &'a str, kept_by: &'a str },
@@ -196,6 +205,11 @@ fn ignored_line(calendar_id: CalendarId, href: &str, why: Ignored) -> String {
              which RFC 4791 §4.1 forbids",
             logged(uid),
             logged(kept_by)
+        ),
+        Ignored::ExceptionsOfASingleEvent { uid } => format!(
+            "its UID {} has an Event that doesn't repeat and Exceptions, \
+             which RFC 5545 forbids",
+            logged(uid)
         ),
     };
     format!(
@@ -283,8 +297,9 @@ fn deleted_by_sender(
 /// Sync fetched and doesn't mirror, as an Ignored Resource with its ETag,
 /// so that it isn't fetched again until it changes, and with the UID it
 /// holds that a Server Object keeps, so that it is fetched again when that
-/// one stops keeping it; none if it holds several. Writes to the Log that
-/// it is ignored, and `why`: RFC 4791 §4.1 forbids it. One fetched with an
+/// one stops keeping it; none if it holds several or breaks a rule of its
+/// own. Writes to the Log that it is ignored, and `why`: RFC 4791 §4.1 or
+/// RFC 5545 forbids it. One fetched with an
 /// unchanged ETag, as for a takeover that didn't happen, writes no Log
 /// line. The Mirror holds nothing at its address any more.
 fn ignore(
@@ -293,8 +308,10 @@ fn ignore(
     object: &ServerObject,
     why: Ignored,
 ) -> Result<()> {
+    // One that breaks a rule of its own isn't fetched again when another
+    // resource stops keeping its UID: it can't take over until it changes.
     let uid = match why {
-        Ignored::SeveralUids(_) => None,
+        Ignored::SeveralUids(_) | Ignored::ExceptionsOfASingleEvent { .. } => None,
         Ignored::UidKept { uid, .. } => Some(uid),
     };
     if snapshot_writer.database_transaction().ignore_resource(
@@ -450,6 +467,21 @@ mod tests {
 
         assert!(line.contains(&format!("\"/{}\"", "x".repeat(LOGGED_LENGTH - 1))));
         assert!(!line.contains(&long));
+    }
+
+    #[test]
+    fn the_log_line_of_a_caldav_resource_with_exceptions_of_a_single_event_escapes() {
+        let line = ignored_line(
+            CalendarId(7),
+            "/once\n.ics",
+            Ignored::ExceptionsOfASingleEvent { uid: "on\nce" },
+        );
+
+        assert_eq!(
+            line,
+            "Ignored the CalDAV resource \"/once\\n.ics\" of Calendar 7: its UID \"on\\nce\" \
+             has an Event that doesn't repeat and Exceptions, which RFC 5545 forbids"
+        );
     }
 
     #[test]

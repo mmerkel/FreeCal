@@ -148,7 +148,8 @@ pub struct ImportedEvent {
     /// A Recurring Event's Exceptions, which share its UID.
     pub exceptions: Vec<ImportedEvent>,
     /// For an Exception, the recurrence ID of the Occurrence it changed, as
-    /// obtained (ADR 0012); none for every other Event.
+    /// the file spells it until it is stored in its one form (ADR 0022);
+    /// none for every other Event.
     pub(crate) recurrence_id: Option<RecurrenceId>,
     #[allow(dead_code, reason = "until ticket 186 stores it")]
     pub(crate) unimplemented: UnimplementedFields,
@@ -160,6 +161,19 @@ impl ImportedEvent {
     }
 
     /// A Recurring Event's Repeat Rule, built at its times.
+    /// This Exception as a single Event of its own, beside the Event of its
+    /// UID that isn't an Exception at `beside`, which doesn't repeat, as such
+    /// an Event has no Exceptions (RFC 5545, ADR 0022): without a recurrence
+    /// ID, under a UID made of its UID and its recurrence ID in the one form
+    /// beside `beside`, the same however the file spells the Occurrence.
+    pub(crate) fn single_beside(mut self, beside: &EventTimes) -> Self {
+        if let Some(rid) = self.recurrence_id.take() {
+            let rid = rid.conforming_to(Some(beside)).to_text();
+            self.uid = format!("{}-{rid}", self.uid);
+        }
+        self
+    }
+
     pub(crate) fn rule(&self) -> Option<&RepeatRule> {
         self.schedule.rule()
     }
@@ -246,9 +260,15 @@ pub(crate) fn run(
             outcome.imported += 1;
         }
         let loaded = Loaded::of_uid(snapshot_writer, calendar_id, &uid)?;
-        match event.recurrence_id {
-            None => outcome.removed += loaded.take(snapshot_writer, event)?,
-            Some(_) => loaded.take_exception(snapshot_writer, event)?,
+        match (&event.recurrence_id, loaded.single_times()) {
+            (None, _) => outcome.removed += loaded.take(snapshot_writer, event)?,
+            (Some(_), None) => loaded.take_exception(snapshot_writer, event)?,
+            // An Exception beside a stored Event that doesn't repeat.
+            (Some(_), Some(beside)) => {
+                let single = event.clone().single_beside(&beside);
+                let loaded = Loaded::of_uid(snapshot_writer, calendar_id, &single.uid)?;
+                outcome.removed += loaded.take(snapshot_writer, &single)?;
+            }
         }
     }
     Ok(outcome)
@@ -297,10 +317,12 @@ pub(crate) fn preview(
 
 /// The Events of `.ics` files read together, in order and each UID once.
 /// An Exception joins its Recurring Event; several for one Occurrence all
-/// join, for [`Loaded`] to keep the latest. Those without it in the files
-/// follow, each an Event of its own (ticket 88), the latest of several for
-/// one Occurrence, their recurrence IDs counting as obtained. Recurrence IDs
-/// stay as obtained (ADR 0012).
+/// join, for [`Loaded`] to keep the latest. One beside an Event that
+/// doesn't repeat becomes a single Event of its own
+/// ([`ImportedEvent::single_beside`]). Those without the Event that isn't
+/// an Exception in the files follow, each an Event of its own (ticket 88),
+/// the latest of several for one Occurrence, their recurrence IDs counting
+/// as obtained, until [`Loaded`] gives them their one form (ADR 0022).
 fn assemble(files: impl IntoIterator<Item = ReadFile>) -> Vec<ImportedEvent> {
     let mut seen = HashMap::new();
     let mut events: Vec<ImportedEvent> = Vec::new();
@@ -316,12 +338,9 @@ fn assemble(files: impl IntoIterator<Item = ReadFile>) -> Vec<ImportedEvent> {
     }
     let mut without_recurring = Vec::new();
     for exception in exceptions {
-        let recurring = seen
-            .get(&exception.uid)
-            .map(|&index| &mut events[index])
-            .filter(|recurring| recurring.rule().is_some());
-        match recurring {
-            Some(recurring) => recurring.exceptions.push(exception),
+        match seen.get(&exception.uid).map(|&index| &mut events[index]) {
+            Some(recurring) if recurring.rule().is_some() => recurring.exceptions.push(exception),
+            Some(single) => without_recurring.push(exception.single_beside(single.times())),
             None => without_recurring.push(exception),
         }
     }

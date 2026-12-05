@@ -341,8 +341,8 @@ pub(crate) struct EventFields {
     /// A Recurring Event's excluded dates, the recurrence IDs of its
     /// cancelled Occurrences.
     pub exdates: ExcludedDates,
-    /// For an Exception, the recurrence ID of the Occurrence it changed, as
-    /// obtained (ADR 0012).
+    /// For an Exception, the recurrence ID of the Occurrence it changed, in
+    /// its one form (ADR 0022).
     pub recurrence_id: Option<RecurrenceId>,
 }
 

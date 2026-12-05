@@ -185,7 +185,8 @@ fn text_value(text: &str) -> String {
 pub(super) enum Group {
     /// The recurrence ID. An Event Row and the `VEVENT` it pairs with name
     /// the same Occurrence, but for an Exception whose Recurring Event's
-    /// time moved, which moved its Occurrence too (ADR 0012).
+    /// time moved, which moves its Occurrence too until ticket 259 (ADR
+    /// 0022 keeps its original start).
     RecurrenceId,
     Times,
     Rule,
@@ -241,10 +242,9 @@ impl Group {
 
     /// Writes this group's properties from `row`, an Event Row of the
     /// Recurring Event at `recurring`, if it has one. An Exception's
-    /// recurrence ID is written as obtained (ADR 0012); one in the Normal
-    /// Form, a wall time without a zone, is given in the Event Time Zone of
-    /// `recurring`, as it names the Occurrence there, and floats without
-    /// one. A rule FreeCal can't expand isn't written, nor its cancelled
+    /// recurrence ID is written in its one form (ADR 0022); a wall time
+    /// without a zone is given in the Event Time Zone of `recurring`, as it
+    /// names the Occurrence there, and floats without one. A rule FreeCal can't expand isn't written, nor its cancelled
     /// Occurrences, and the Log says so: the Event is sent as its first
     /// Occurrence rather than not at all.
     pub fn write(

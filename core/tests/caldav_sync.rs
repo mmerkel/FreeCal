@@ -613,6 +613,9 @@ mod privileges {
 mod undo {
     use super::*;
 
+    use freecal_core::LeftOutReason;
+    use support::asks;
+
     /// ADR 0015: the next write is conditional on what the server has now.
     #[test]
     fn restores_the_previous_event_version_and_leaves_the_object_as_the_server_has_it() {
@@ -694,6 +697,52 @@ mod undo {
         undo(&synced.core, sync);
 
         assert_eq!(synced.titles(), ["Standup"]);
+    }
+
+    /// A daily Event in Berlin with an Exception titled `title` for 6
+    /// October, its recurrence ID in Berlin; or, without `daily`, the
+    /// Exception alone, its recurrence ID naming the same instant in UTC.
+    fn daily_and_moved(daily: bool, title: &str) -> Vec<u8> {
+        let (daily, recurrence_id) = if daily {
+            (
+                "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\n\
+                 DTSTART;TZID=Europe/Berlin:20261005T090000\n\
+                 DTEND;TZID=Europe/Berlin:20261005T100000\n\
+                 RRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT\n",
+                ";TZID=Europe/Berlin:20261006T090000",
+            )
+        } else {
+            ("", ":20261006T070000Z")
+        };
+        ics(&format!(
+            "{daily}BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\n\
+             RECURRENCE-ID{recurrence_id}\nDTSTART:20261006T100000Z\n\
+             DTEND:20261006T110000Z\nEND:VEVENT\n"
+        ))
+    }
+
+    /// ADR 0022: once its Recurring Event went, the Exception's recurrence
+    /// ID is in UTC; the Undo of an earlier change to it names its
+    /// Occurrence alike on every side and finds that as a later change.
+    #[test]
+    fn of_a_change_to_an_exception_finds_its_recurring_event_going_later() {
+        let synced = OnServer::writable_with(&[("daily", daily_and_moved(true, "Moved"))]);
+        synced.put("daily", daily_and_moved(true, "Renamed"));
+        let renamed = synced.sync().unwrap();
+        synced.put("daily", daily_and_moved(false, "Renamed"));
+        let went = synced.sync().unwrap();
+        assert_eq!(synced.titles(), ["Renamed"]);
+
+        let asked = asks(synced.core.undo_snapshot(renamed, None, None).unwrap());
+
+        let [left_out] = asked.left_out.as_slice() else {
+            panic!("one Occurrence left out: {asked:?}");
+        };
+        let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
+            panic!("a Conflict: {asked:?}");
+        };
+        let snapshots: Vec<_> = later_changes.iter().map(|later| later.snapshot).collect();
+        assert_eq!(snapshots, [went]);
     }
 
     #[test]
@@ -1624,7 +1673,7 @@ mod server_objects {
                 .unwrap();
         }
 
-        /// ADR 0012: importing its Recurring Event with an Exception for its
+        /// ADR 0022: importing its Recurring Event with an Exception for its
         /// Occurrence, in another zone, pairs them by Occurrence.
         #[test]
         fn importing_its_recurring_event_with_it_pairs_it_by_occurrence() {
@@ -1640,8 +1689,9 @@ mod server_objects {
             assert_eq!(synced.event("Moved").combined_event_key, id);
         }
 
-        /// ADR 0012: changing its Recurring Event, imported with it, keeps
-        /// it on its Occurrence, moving the Recurring Event too.
+        /// Changing its Recurring Event, imported with it, keeps it on its
+        /// Occurrence, moving the Recurring Event too, until ticket 259
+        /// (ADR 0022 keeps its original start).
         #[test]
         fn changing_its_recurring_event_keeps_it_on_its_occurrence() {
             for (hours, recurrence_id) in [
@@ -1818,6 +1868,47 @@ mod ignored_resources {
             synced.put("two", two_uids("A again"));
             assert_eq!(sync(), (1, 1), "tokens: {tokens}");
             assert_eq!(synced.titles(), ["Standup"], "it leaves the Mirror");
+        }
+    }
+
+    /// "Once", which doesn't repeat, with an "Exception" titled `exception`,
+    /// or alone without one.
+    fn once(exception: Option<&str>) -> Vec<u8> {
+        let exception = exception.map_or(String::new(), |title| {
+            format!(
+                "BEGIN:VEVENT\nUID:once\nSUMMARY:{title}\n\
+                 RECURRENCE-ID:20261006T070000Z\nDTSTART:20261006T100000Z\n\
+                 DTEND:20261006T110000Z\nEND:VEVENT\n"
+            )
+        });
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:once\nSUMMARY:Once\nDTSTART:20261005T070000Z\n\
+             DTEND:20261005T080000Z\nEND:VEVENT\n{exception}"
+        ))
+    }
+
+    /// RFC 5545 gives Exceptions only to a Recurring Event (ADR 0022).
+    #[test]
+    fn an_event_that_does_not_repeat_with_an_exception_is_stored_and_sent_not_until_it_has_none() {
+        for tokens in [false, true] {
+            let (synced, proxy) = through_proxy();
+            let sync = || sync_and_count(&synced, &proxy, "once", tokens);
+            synced.put("once", once(Some("Moved")));
+
+            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
+            assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+            assert_eq!(synced.titles(), ["Standup"], "tokens: {tokens}");
+            assert_eq!(synced.unsent(synced.work), 0, "tokens: {tokens}");
+            assert_eq!(proxy.requests_holding("SUMMARY:Once"), 0, "nothing is sent");
+
+            synced.put("once", once(None));
+            assert_eq!(sync(), (1, 0), "tokens: {tokens}");
+            assert_eq!(synced.titles(), ["Standup", "Once"], "tokens: {tokens}");
+
+            synced.put("once", once(Some("Moved")));
+            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
+            assert_eq!(synced.titles(), ["Standup"], "it leaves the Mirror");
+            assert_eq!(synced.unsent(synced.work), 0, "tokens: {tokens}");
         }
     }
 

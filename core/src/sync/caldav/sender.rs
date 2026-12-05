@@ -1,7 +1,7 @@
 //! The CalDAV Sender: the Outgoing Sync of a CalDAV Calendar, which sends
 //! its Unsent Changes (ADR 0015). CalDAV sends one resource per
 //! UID (RFC 4791 §4.1), so Unsent Changes are merged per UID, whatever
-//! their recurrence IDs (ADR 0012). For each UID, the Sender compares its
+//! their recurrence IDs (ADR 0022). For each UID, the Sender compares its
 //! Event Rows with its CalDAV Server Object, found by Calendar and UID:
 //! Event Rows and a Server Object are an update, Event Rows alone a create,
 //! a Server Object alone a delete, and neither leaves nothing to send. Each

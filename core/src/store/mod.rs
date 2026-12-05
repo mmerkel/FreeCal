@@ -55,7 +55,7 @@ pub struct RangeEvent {
 }
 
 /// An Unsent Change as the Local Store keeps it, read untrusted: its
-/// recurrence ID as obtained, since when it waits in Unix seconds (none
+/// recurrence ID as stored, since when it waits in Unix seconds (none
 /// when that can't be read), and its Send Failure as kept, JSON not read
 /// yet.
 pub struct KeptUnsentChange {

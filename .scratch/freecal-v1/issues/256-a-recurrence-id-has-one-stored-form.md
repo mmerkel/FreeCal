@@ -13,7 +13,7 @@ Spec: "Undo"; "Untrusted content". ADR 0022; ADR 0018 ("Where the invariants are
 
 **Blocked by:** 255
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -22,14 +22,14 @@ Spec: "Undo"; "Untrusted content". ADR 0022; ADR 0018 ("Where the invariants are
 - [x] An Exception stored alone can be changed and deleted from the window; a date, a time without a zone and a time with a zone are three Occurrences
 - [x] The Local Store refuses a second current Exception of one Occurrence (test at the schema)
 - [x] Undoing the import of a Recurring Event brings back the Exception that was stored alone, also when the two spell its recurrence ID differently
-- [ ] The later changes of an Undo are found when the Recurring Event arrived or went between the Snapshots compared
+- [x] The later changes of an Undo are found when the Recurring Event arrived or went between the Snapshots compared
 - [x] A change of the Recurring Event's zone gives its Exceptions their new recurrence IDs; against a change of one of them on the other side it is a Conflict
-- [ ] An imported file with an Event that doesn't repeat and two Exceptions gives three single Events, the two without recurrence IDs; importing it again with "update existing" finds them
-- [ ] An Incoming Sync of such a resource stores nothing of it, writes a Log line once, sends nothing, and takes it in once the server's version has no such Exceptions
+- [x] An imported file with an Event that doesn't repeat and two Exceptions gives three single Events, the two without recurrence IDs; importing it again with "update existing" finds them
+- [x] An Incoming Sync of such a resource stores nothing of it, writes a Log line once, sends nothing, and takes it in once the server's version has no such Exceptions
 - [x] An Exception whose recurrence ID names no Occurrence of its Recurring Event's rule is stored in its zone
 - [x] A recurrence ID the server spells in another zone makes no Event Version and no Unsent Change on the next Incoming Sync
 - [x] The Store Check reports a current Exception whose recurrence ID is in another zone or of another kind than its UID's Event, and one alone with a zone other than UTC
-- [ ] No `OccurrenceKey` in `core/`; `GLOSSARY.md` loses Occurrence Key and the "Until ticket 256" sentence; comments that cite ADR 0012 cite ADR 0022
+- [x] No `OccurrenceKey` in `core/`; `GLOSSARY.md` loses Occurrence Key and the "Until ticket 256" sentence; comments that cite ADR 0012 cite ADR 0022
 
 ## Comments
 
@@ -53,5 +53,15 @@ Spec: "Undo"; "Untrusted content". ADR 0022; ADR 0018 ("Where the invariants are
   - Box 7: the window keeps a timed Event's zone on an edit, so its test changes the Recurring Event's kind, to all-day (`asking_first::of_a_change_to_an_exception_finds_its_recurring_events_later_change_of_kind`, `tests/undo.rs`); a change of zone comes only from a file or a server, where the Exceptions come along. "Conflict" is read as the Undo's (`LeftOutReason::Conflict`): the sync Conflicts aren't built.
   - The test of an Undo after the Recurring Event arrived now finds two later changes, not three: the Exception stored alone and the Recurring Event's own name one Occurrence.
   - Left: (1) box 6, a test of the Recurring Event that went (an Incoming Sync whose Server Object comes to hold only the Exception), which the Undo's one start now covers in code; (2) box 8, the import split of an Event that doesn't repeat with Exceptions; (3) box 9, the Ignored Resource for one from a server; (4) box 13: `GLOSSARY.md` (Occurrence Key, the "Until ticket 256" sentence) and the ADR 0012 citations (`grep -rn "ADR 0012" core/ src/`); (5) the ADR's choice among Occurrences at one instant, as noted in the first session; (6) an Undo across a move of the whole Recurring Event in time still pairs its Exceptions by their old and new wall times, unpaired (as before this ticket; `moved_with` does it for the server).
+  - New terms: none.
+  - Conformance Breaches: none.
+- 2026-12-05 (fourth session): boxes 6, 8, 9 and 13 done; the ticket is done.
+  - Decision, for review: an Exception from a file of its own, beside a *stored* Event that doesn't repeat, is made a single Event too, not only one beside such an Event in the same file (`run`, `core/src/import/mod.rs`). Whether the Calendar has the UID, so whether it is skipped, copied or updated, is decided on the file's UID; the single Event is then written under the derived UID. Strongest con: with "update existing" the outcome counts it as updated, though under its derived UID it may be new.
+  - Decision, for review: the derived UID is `<UID>-<recurrence ID in its one form beside the Event that doesn't repeat>`, e.g. `once-2026-10-06T07:00:00[UTC]` (`ImportedEvent::single_beside`), readable rather than a hash, and the same however the file spells the Occurrence. Strongest con: it could equal a real UID in the same Calendar, which would then be updated over; the Sender hashes such a UID into a resource name, so it is no problem on a server.
+  - Decision, for review: an Ignored Resource whose Event doesn't repeat but has Exceptions is stored without its UID (`ignore`, `core/src/sync/caldav/mod.rs`), as one holding several UIDs is, so that a takeover after the kept resource goes never fetches it again: it can't be mirrored until it changes, which its ETag shows. Strongest con: a reader of `caldav_ignored_resource` can't tell from the table which UID it held.
+  - Box 6: the Recurring Event going is tested through an Incoming Sync whose resource comes to hold only the Exception, its recurrence ID in UTC (`undo::of_a_change_to_an_exception_finds_its_recurring_event_going_later`, `core/tests/caldav_sync.rs`); an import can't make it go (ticket 255).
+  - Box 13: `GLOSSARY.md` loses Occurrence Key and the "Until ticket 256" sentence. Every comment citing ADR 0012 now says what the code does and cites ADR 0022; where the code still has ADR 0012's behaviour, it names the ticket that ends it: the Normal Form of the excluded dates (257) and the move of an Exception's recurrence ID with its Recurring Event's time (`moved_with`, the patcher; 259). Three comments saying a recurrence ID is kept "as obtained" are corrected too.
+  - Not built here, held by ticket 252: the ADR's choice among Occurrences at one instant (the skipped and the repeated hour). Conversion stays by instant only.
+  - Still as before this ticket, for 259: an Undo across a move of the whole Recurring Event in time pairs its Exceptions by their old and new wall times.
   - New terms: none.
   - Conformance Breaches: none.

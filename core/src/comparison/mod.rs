@@ -50,8 +50,8 @@ pub(crate) struct EventVersionContent {
 
 impl EventVersionContent {
     /// The canonical form: equal for two contents exactly when they are
-    /// the same version. The recurrence ID counts as obtained,
-    /// and the tree by its canonical form.
+    /// the same version. The recurrence ID counts by its text, in its one
+    /// form (ADR 0022), and the tree by its canonical form.
     pub(crate) fn canonical(&self) -> String {
         let by_group = self.forms();
         let ByGroup {

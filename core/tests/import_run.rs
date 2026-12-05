@@ -639,6 +639,114 @@ mod a_recurring_event_replaces_its_uid {
     }
 }
 
+/// An Event that doesn't repeat has no Exceptions (RFC 5545, ADR 0022): an
+/// import makes each a single Event of its own.
+mod exceptions_of_an_event_that_does_not_repeat {
+    use super::*;
+
+    use support::october_starts as starts;
+
+    const ONCE: &str = "BEGIN:VEVENT\nUID:once\nSUMMARY:Once\nDTSTART:20261005T070000Z\n\
+         DTEND:20261005T080000Z\nEND:VEVENT\n";
+
+    /// An "Exception" of `ONCE` titled `title`, naming the Occurrence
+    /// `recurrence_id`, at 12:00 in Berlin on 6 October.
+    fn exception(title: &str, recurrence_id: &str) -> String {
+        format!(
+            "BEGIN:VEVENT\nUID:once\nSUMMARY:{title}\nRECURRENCE-ID{recurrence_id}\n\
+             DTSTART:20261006T100000Z\nDTEND:20261006T110000Z\nEND:VEVENT\n"
+        )
+    }
+
+    /// The UIDs and recurrence IDs of the current Event Versions.
+    fn stored(harness: &Harness) -> Vec<String> {
+        harness.read_local_store::<String>(
+            "SELECT uid || ' ' || coalesce(recurrence_id, '-') FROM event_version \
+             WHERE \"end\" IS NULL ORDER BY uid",
+        )
+    }
+
+    fn update(core: &Core, home: &Calendar, body: &str) -> ImportOutcome {
+        import(core, home.id, ics(body), ExistingEvents::Update)
+    }
+
+    #[test]
+    fn a_file_with_one_and_two_exceptions_gives_three_single_events_found_again_on_update() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let file = [
+            ONCE,
+            &exception("First", ":20261006T070000Z"),
+            &exception("Second", ";TZID=Europe/Berlin:20261007T090000"),
+        ]
+        .concat();
+
+        let first = update(&core, &home, &file);
+
+        assert_eq!((first.imported, first.updated), (3, 0));
+        assert_eq!(
+            stored(&harness),
+            [
+                "once -",
+                "once-2026-10-06T07:00:00[UTC] -",
+                "once-2026-10-07T07:00:00[UTC] -",
+            ]
+        );
+        assert_eq!(starts(&core, "Once"), ["2026-10-05 09:00:00"]);
+        assert_eq!(starts(&core, "First"), ["2026-10-06 12:00:00"]);
+        assert_eq!(starts(&core, "Second"), ["2026-10-06 12:00:00"]);
+
+        let again = update(&core, &home, &file);
+
+        assert_eq!((again.imported, again.updated, again.removed), (0, 3, 0));
+        assert_eq!(stored(&harness).len(), 3);
+    }
+
+    /// The same names the same Occurrence however the file spells it, so
+    /// the derived UID is the same too.
+    #[test]
+    fn an_exception_spelled_in_another_zone_finds_its_single_event_again() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        update(
+            &core,
+            &home,
+            &[ONCE, &exception("First", ":20261006T070000Z")].concat(),
+        );
+
+        let file = [
+            ONCE,
+            &exception("Renamed", ";TZID=America/New_York:20261006T030000"),
+        ]
+        .concat();
+        update(&core, &home, &file);
+
+        assert!(starts(&core, "First").is_empty());
+        assert_eq!(starts(&core, "Renamed"), ["2026-10-06 12:00:00"]);
+    }
+
+    /// An Exception in a file of its own, beside the stored Event that
+    /// doesn't repeat, is a single Event too.
+    #[test]
+    fn an_exception_imported_alone_beside_the_stored_event_is_a_single_event() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        update(&core, &home, ONCE);
+
+        update(&core, &home, &exception("First", ":20261006T070000Z"));
+
+        assert_eq!(
+            stored(&harness),
+            ["once -", "once-2026-10-06T07:00:00[UTC] -"]
+        );
+        assert_eq!(starts(&core, "Once"), ["2026-10-05 09:00:00"]);
+        assert_eq!(starts(&core, "First"), ["2026-10-06 12:00:00"]);
+    }
+}
+
 /// A floating version is read in the zone its UID was pinned to (ADR 0007,
 /// rule 2), so its rule and recurrence IDs come out in that zone too.
 mod read_in_the_pinned_zone {
@@ -718,7 +826,7 @@ mod read_in_the_pinned_zone {
         assert_eq!(moved.pinned_zone.as_deref(), Some("America/New_York"));
     }
 
-    /// ADR 0012: an Exception imported without its Recurring Event, which
+    /// ADR 0022: an Exception imported without its Recurring Event, which
     /// the Calendar holds, takes the recurrence ID's form of its start, as
     /// the reader gives one beside its Recurring Event; the Store Check's
     /// read-back finds any other.

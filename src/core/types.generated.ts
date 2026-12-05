@@ -136,8 +136,8 @@ repeat: Repeat | null,
 customRepeat: boolean,
 /**
  * For an Exception, the recurrence ID of the Occurrence of its Recurring
- * Event that it changed, in the Normal Form, or as obtained without its
- * Recurring Event; none for every other Event.
+ * Event that it changed, in its one form (ADR 0022); none for every
+ * other Event.
  */
 recurrenceId: string | null,
 /**
@@ -249,10 +249,10 @@ export type Occurrence = {
  */
 combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
 /**
- * Which Occurrence of a Recurring Event this is: its original start in
- * the Normal Form (ADR 0012), as text that only the core reads. The
- * commands that take it find the Occurrence's Exception by comparing
- * by Occurrence. None for a single Event, and for an
+ * Which Occurrence of a Recurring Event this is: its recurrence ID in
+ * its one form (ADR 0022), as text that only the core reads. The
+ * commands that take it find the Occurrence's Exception by that text.
+ * None for a single Event, and for an
  * Exception that is an Event of its own: without its Recurring Event,
  * or changing none of its Occurrences.
  */

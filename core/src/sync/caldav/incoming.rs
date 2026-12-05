@@ -139,14 +139,15 @@ impl Candidate<'_> {
 /// mirrored, and propagated to the UID's Event Rows as
 /// [`event::propagate_to_event_rows`] writes them, and the others are
 /// Ignored Resources. A resource holding nothing FreeCal keeps isn't
-/// mirrored; one holding several UIDs, which RFC 4791 §4.1 forbids, is an
+/// mirrored; one holding several UIDs, which RFC 4791 §4.1 forbids, or an
+/// Event that doesn't repeat with Exceptions, which RFC 5545 forbids, is an
 /// Ignored Resource ([`ignore`]), and an Ignored Resource that now holds
 /// nothing, or is removed, is forgotten. One FreeCal can't read loses its
 /// ETag, so that it is fetched again ([`unreadable`]): a Server Object
 /// keeps its last readable version, UID and Event Rows, an Ignored Resource
-/// its UID, and a new one becomes an Ignored Resource. A Recurring Event
-/// that arrives joins the Calendar's Exceptions that had none without
-/// writing them, as they keep their recurrence IDs as obtained (ADR 0012).
+/// its UID, and a new one becomes an Ignored Resource. A Server Object
+/// holds its whole UID, so its Exceptions take the form of the Recurring
+/// Event it holds, or none without one (ADR 0022).
 fn mirror_and_propagate(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
@@ -188,6 +189,14 @@ fn mirror_and_propagate(
                     calendar_id,
                     object,
                     Ignored::SeveralUids(uids),
+                )?;
+            }
+            Holds::ExceptionsOfASingleEvent(uid) => {
+                ignore(
+                    snapshot_writer,
+                    calendar_id,
+                    object,
+                    Ignored::ExceptionsOfASingleEvent { uid },
                 )?;
             }
             Holds::OneUid { uid, events } => {

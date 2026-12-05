@@ -122,15 +122,16 @@ impl RecurrenceId {
     }
 }
 
-/// A recurrence ID in the Normal Form (ADR 0012): the Occurrence's wall time
+/// A recurrence ID in the Normal Form, until ticket 257 ends it (ADR 0022):
+/// the Occurrence's wall time
 /// in the Event Time Zone of its Recurring Event's start, or its date when
 /// that is all-day. It is computed against one Recurring Event, or read back
 /// from that Recurring Event's excluded dates ([`Self::read`]), so two
 /// compare by Occurrence when they are of the same one, by the original
 /// start they hold. FreeCal writes the recurrence IDs of the Exceptions it
 /// makes in it, a timed one with the Event Time Zone
-/// ([`NormalForm::to_recurrence_id`]), and the window gets an Occurrence's
-/// as its ID.
+/// ([`NormalForm::to_recurrence_id`]), which is their one form, and the
+/// window gets an Occurrence's ID so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct NormalForm {
     /// The original start, midnight for a date.

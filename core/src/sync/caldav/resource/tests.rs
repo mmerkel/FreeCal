@@ -293,7 +293,7 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
         .iter_mut()
         .find(|row| row.fields.recurrence_id.is_some())
         .unwrap();
-    // The same Occurrence, obtained in another form (ADR 0012).
+    // The same Occurrence, in another form than the server's (ADR 0022).
     exception.fields.recurrence_id = Some(RecurrenceId::read("2026-10-19T09:00:00").unwrap());
     exception.fields.title = "Standup (later)".to_owned();
 
@@ -312,7 +312,7 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
 }
 
 /// Moving a Recurring Event's time moves its Exceptions' recurrence IDs
-/// by as much (ADR 0012): each still pairs with its `VEVENT`, which keeps
+/// by as much, until ticket 259 (ADR 0022 keeps their original start): each still pairs with its `VEVENT`, which keeps
 /// what FreeCal doesn't show and gets the new recurrence ID.
 #[test]
 #[ignore = "until ticket 187: the patcher keeps recurrence IDs as obtained, which ADR 0022 ends; 187 deletes it"]

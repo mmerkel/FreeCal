@@ -308,8 +308,8 @@ impl Changing {
             fields: EventFields {
                 schedule: EventSchedule::once(times),
                 exdates: ExcludedDates::default(),
-                // FreeCal writes the recurrence IDs it makes in the normal
-                // form, zoned when timed (ADR 0012).
+                // A recurrence ID FreeCal makes is in its one form beside
+                // its Recurring Event, zoned when timed (ADR 0022).
                 recurrence_id: Some(rid.to_recurrence_id(recurring.times())),
                 ..recurring.clone()
             },

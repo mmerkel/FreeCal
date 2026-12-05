@@ -2,8 +2,9 @@
 //! value, [`Loaded`], with the other Events of its Calendar that share its
 //! UID: a Recurring Event comes with its rule and its Exceptions. The
 //! operations that need them all live here, so that only this module pairs
-//! Exceptions with their Occurrences, comparing recurrence IDs by Occurrence
-//! against the Recurring Event (ADR 0012).
+//! Exceptions with their Occurrences, putting recurrence IDs into their one
+//! form beside the Event that isn't an Exception and comparing their texts
+//! (ADR 0022).
 //! Every change the user makes to an Event goes through it: one that
 //! doesn't repeat is changed as one Occurrence alone would be (`scope.rs`).
 //!
@@ -97,8 +98,8 @@ pub struct Event {
     /// weekdays of a weekly rule. Those are kept while the frequency stays.
     pub custom_repeat: bool,
     /// For an Exception, the recurrence ID of the Occurrence of its Recurring
-    /// Event that it changed, in the Normal Form, or as obtained without its
-    /// Recurring Event; none for every other Event.
+    /// Event that it changed, in its one form (ADR 0022); none for every
+    /// other Event.
     pub recurrence_id: Option<String>,
     /// Whether it has guests, attendees other than the user, which makes
     /// it read-only (spec: "Attendees"). For an Exception, whether its
@@ -153,10 +154,10 @@ pub struct Occurrence {
     pub calendar_id: CalendarId,
     pub title: String,
     pub shown_times: ShownTimes,
-    /// Which Occurrence of a Recurring Event this is: its original start in
-    /// the Normal Form (ADR 0012), as text that only the core reads. The
-    /// commands that take it find the Occurrence's Exception by comparing
-    /// by Occurrence. None for a single Event, and for an
+    /// Which Occurrence of a Recurring Event this is: its recurrence ID in
+    /// its one form (ADR 0022), as text that only the core reads. The
+    /// commands that take it find the Occurrence's Exception by that text.
+    /// None for a single Event, and for an
     /// Exception that is an Event of its own: without its Recurring Event,
     /// or changing none of its Occurrences.
     pub recurrence_id: Option<String>,
@@ -312,6 +313,14 @@ impl Loaded {
         self.event
             .as_ref()
             .filter(|(_, fields)| fields.rule().is_some())
+    }
+
+    /// The time of the Event that isn't an Exception, none when it repeats
+    /// or the UID has none.
+    pub fn single_times(&self) -> Option<EventTimes> {
+        (self.event.as_ref())
+            .filter(|(_, fields)| fields.rule().is_none())
+            .map(|(_, fields)| *fields.times())
     }
 
     /// The Event that isn't an Exception, of Events known to have one: the
@@ -538,9 +547,10 @@ impl Loaded {
     }
 
     /// Pairs `server`, the Events of the UID's Server Object as read, with
-    /// these Event Rows by Occurrence ([`Loaded::pair`]), against the
-    /// Recurring Event the Event Rows hold, or else the one `server` holds
-    /// (ADR 0012), as the CalDAV resource to send is built from them. When
+    /// these Event Rows by Occurrence ([`Loaded::pair`]), their recurrence
+    /// IDs in the form the Recurring Event the Event Rows hold gives them,
+    /// or else the one `server` holds (ADR 0022), as the CalDAV resource to
+    /// send is built from them. When
     /// the Event Rows' Recurring Event moved from the time `server` holds,
     /// its Exceptions' Occurrences moved by as much, so `server`'s are
     /// paired where they moved to ([`moved_with`]) and their `VEVENT`s keep
@@ -586,8 +596,9 @@ impl Loaded {
 
 /// `event`, an Event of a Server Object whose Recurring Event is at `from`,
 /// with its recurrence ID moved as the Recurring Event moved to `to`, as
-/// moving a Recurring Event's time moves its Exceptions' (ADR 0012); as it
-/// is when it isn't an Exception.
+/// moving a Recurring Event's time moves its Exceptions' until ticket 259
+/// (ADR 0022 keeps their original start); as it is when it isn't an
+/// Exception.
 fn moved_with(event: &ImportedEvent, from: &EventTimes, to: &EventTimes) -> ImportedEvent {
     let moved = match &event.recurrence_id {
         Some(was) => {
@@ -631,8 +642,8 @@ pub(crate) struct Opened {
 impl Opened {
     /// The Event `key` names, as the window gives it: among the Events of its
     /// Calendar and UID, the one that isn't an Exception, or the Exception
-    /// for the Occurrence its recurrence ID names, compared by Occurrence
-    /// against their Recurring Event (ADR 0012), the first by ID of several.
+    /// whose recurrence ID is the one the key holds, which the window got
+    /// in its one form (ADR 0022).
     /// An Event deleted and created again under the key is the new one.
     pub fn load(source: &impl Source, key: &CombinedEventKey) -> Result<Self> {
         let events = source.events_with_uid(Uid::In(key.calendar_id, &key.uid))?;
@@ -939,9 +950,9 @@ fn with_uid_of<'a>(
 /// Server Object in the Calendar `calendar_id` holds now (at least one),
 /// the UID's Event Rows, and changes no other Event Row (ADR 0015). Each
 /// Event replaces the Event Row for the same Occurrence ([`Loaded::pair`]),
-/// against the Recurring Event the Server Object holds, or else the one the
-/// Event Rows hold (ADR 0012), taking its recurrence ID as the Server Object
-/// gives it, or is added; the UID's other Event Rows are deleted.
+/// its recurrence ID in the form the Event that isn't an Exception the
+/// Server Object holds gives it, or without one when it holds none (ADR
+/// 0022), or is added; the UID's other Event Rows are deleted.
 pub(crate) fn propagate_to_event_rows(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
@@ -1004,11 +1015,8 @@ impl From<&ImportedEvent> for EventFields {
 }
 
 /// An incoming version's fields as the new version of an Event, for the
-/// same Occurrence, with the recurrence ID `recurrence_id`: the form its
-/// Server Object holds (ADR 0012). An import passes the stored one, so that
-/// a file giving it in another form leaves no Unsent Change in a form the
-/// Server Object doesn't hold; Propagate ([`propagate_to_event_rows`])
-/// passes the Server Object's. Its floating times were pinned while read, to
+/// same Occurrence, with the recurrence ID `recurrence_id`, in its one form
+/// beside the Event that isn't an Exception after the write (ADR 0022). Its floating times were pinned while read, to
 /// the zone they keep ([`PinningZones`]).
 ///
 /// [`PinningZones`]: crate::ical::read::PinningZones

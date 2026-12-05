@@ -1,5 +1,6 @@
 //! A Recurring Event's excluded dates (ticket 219): the recurrence IDs of
-//! its cancelled Occurrences, in the Normal Form (ADR 0012), as a set. The
+//! its cancelled Occurrences, in the Normal Form until ticket 257 (ADR
+//! 0022), as a set. The
 //! Local Store keeps them as one text, sorted and each once; this module
 //! alone splits and joins that text.
 
