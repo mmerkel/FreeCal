@@ -29,4 +29,5 @@ Spec: US-42, US-43, US-45; "Recurrence". ADR 0021. Layout: "By phase", P2, 258.
 
 - 2026-12-03 (with the user): the user chooses, ticked removing them as Google does. Kept ones lose their link to the Recurring Event: a later change to it doesn't reach them. Strongest con, accepted: a change of the rule that drops some and keeps others shows two checkboxes in one question. Events with other attendees can't be changed (US-46), so no organiser's Event is split this way.
 - 2026-12-03: the wording and the checkbox ticked at first are proposals.
+- 2026-12-05 (with the user): since 259, a change of the start or time zone drops Occurrences too, so moves reach this question; 260 gives the checkbox the text "Remove the 3 events changed on their own that no longer fit the series" and makes "Also change …" ticked at first.
 - 2026-12-03 (with the user): Exceptions naming no Occurrence are left out of the question, so that a Calendar with many of them, from a server, doesn't make every change ask about them. Strongest con, accepted: they keep showing as Events of their own however the rule changes, and only deleting the Recurring Event removes them.

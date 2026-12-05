@@ -10,7 +10,7 @@ Spec: "Untrusted content". ADR 0012. ADR 0021. Layout: "By phase", "Not schedule
 
 **Blocked by:** 257
 
-**Status:** needs-triage
+**Status:** wontfix
 
 **Effort:** M
 
@@ -24,3 +24,4 @@ Spec: "Untrusted content". ADR 0012. ADR 0021. Layout: "By phase", "Not schedule
 
 - From the review of 237. Strongest con: by place, a rule that skips months (the 31st) pairs Occurrences of different months after a move to the 30th, so a cancelled 31 August can become a cancelled 30 June.
 - 2026-12-03 (with the user): runs after 257, which changes the types it moves. The decision to settle stays open.
+- 2026-12-05 (with the user): wontfix, replaced by 259: nothing is moved any more; a change of the series' timing keeps an Exception or Excluded Date only where its original start still is an Occurrence, as Google Calendar does, and 258's question covers the Exceptions that go.
