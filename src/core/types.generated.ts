@@ -202,7 +202,12 @@ export type ImportOutcome = {
 /**
  * How many Events it added, copies included.
  */
-imported: number, updated: number, skipped: number, };
+imported: number, updated: number, skipped: number,
+/**
+ * How many changed Occurrences it removed: those an updated Recurring
+ * Event's file has no Exception for (ticket 255).
+ */
+removed: number, };
 
 /**
  * An import preview as the window shows it: the counts, not the Events.

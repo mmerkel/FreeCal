@@ -269,6 +269,10 @@ export const en = {
   'import.failed': 'The import failed: {error}',
   'import.done':
     'Imported “\u2068{file}\u2069”: {imported} added, {updated} updated, {skipped} skipped.',
+  'import.removed.one':
+    '{count} event changed on its own was removed, as the file doesn’t have it.',
+  'import.removed.other':
+    '{count} events changed on their own were removed, as the file doesn’t have them.',
   'undo.done.created': 'Event created',
   'undo.done.edited': 'Event changed',
   'undo.done.rescheduled': 'Event moved',

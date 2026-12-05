@@ -1564,33 +1564,33 @@ mod server_objects {
                 .unwrap();
         }
 
-        /// ADR 0012: importing its Recurring Event pairs it by Occurrence,
-        /// with or without an Exception of its own for that Occurrence.
+        /// ADR 0012: importing its Recurring Event with an Exception for its
+        /// Occurrence, in another zone, pairs them by Occurrence.
         #[test]
-        fn importing_its_recurring_event_pairs_it_by_occurrence() {
-            for body in [
-                recurring("Weekly"),
-                format!("{}{}", recurring("Weekly"), moved("Moved")),
-            ] {
-                let synced =
-                    OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
-                let id = synced.event("Moved").combined_event_key;
+        fn importing_its_recurring_event_with_it_pairs_it_by_occurrence() {
+            let synced = OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
+            let id = synced.event("Moved").combined_event_key;
 
-                import(&synced, &body);
+            import(
+                &synced,
+                &format!("{}{}", recurring("Weekly"), moved("Moved")),
+            );
 
-                assert_eq!(shown(&synced), weekly_with("Moved"), "{body}");
-                assert_eq!(synced.event("Moved").combined_event_key, id);
-            }
+            assert_eq!(shown(&synced), weekly_with("Moved"));
+            assert_eq!(synced.event("Moved").combined_event_key, id);
         }
 
-        /// ADR 0012: changing its Recurring Event, imported beside it,
-        /// keeps it on its Occurrence, moving the Recurring Event too.
+        /// ADR 0012: changing its Recurring Event, imported with it, keeps
+        /// it on its Occurrence, moving the Recurring Event too.
         #[test]
         fn changing_its_recurring_event_keeps_it_on_its_occurrence() {
             for (hours, recurrence_id) in [(0, "2026-10-12T08:00:00"), (1, "2026-10-12T09:00:00")] {
                 let synced =
                     OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
-                import(&synced, &recurring("Weekly"));
+                import(
+                    &synced,
+                    &format!("{}{}", recurring("Weekly"), moved("Moved")),
+                );
                 let first = support::on(&synced.core, "2026-10-05");
                 let event = synced.core.event(&first.combined_event_key).unwrap();
                 let freecal_core::ShownTimes::Timed { start, end } = event.shown_times else {

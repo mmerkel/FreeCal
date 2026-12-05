@@ -454,8 +454,9 @@ export class WindowDialogs {
 
   /**
    * Imports the open import dialog's file into `calendarId`, saying
-   * "Working…" meanwhile; once done, the toast says what changed. A failure
-   * stays in the dialog.
+   * "Working…" meanwhile; once done, the toast says what changed, and how
+   * many events changed on their own it removed where there are any. A
+   * failure stays in the dialog.
    */
   async runImport(calendarId: CalendarId, existing: ExistingEvents) {
     if (this.#open?.kind !== 'importing') return;
@@ -465,13 +466,14 @@ export class WindowDialogs {
         this.#core.runImport(calendarId, existing),
       );
       this.close();
-      const message = t('import.done', {
+      const done = t('import.done', {
         file,
         imported: String(outcome.imported),
         updated: String(outcome.updated),
         skipped: String(outcome.skipped),
       });
-      this.#confirm(message);
+      const removed = outcome.removed > 0 ? [tCount('import.removed', outcome.removed)] : [];
+      this.#confirm([done, ...removed].join(' '));
     } catch (error) {
       this.#importFailure = t('import.failed', { error: errorText(error) });
     }

@@ -484,7 +484,7 @@ describe('the import flow', () => {
   // until ticket 183: an import offers Undo again, whereas one that changed nothing doesn't
   test.skip('an import that changed nothing offers no Undo', async () => {
     const { core, dialogs } = await importing();
-    core.answer('runImport', { imported: 0, updated: 0, skipped: 3 });
+    core.answer('runImport', { imported: 0, updated: 0, skipped: 3, removed: 0 });
 
     await dialogs.runImport(calendarId(2), 'skip');
 

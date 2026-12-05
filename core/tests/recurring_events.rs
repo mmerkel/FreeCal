@@ -4,7 +4,7 @@ use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents, Frequency,
-    ImportFile, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes, Signal,
+    ImportFile, ImportOutcome, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes, Signal,
 };
 use support::{Harness, all_day, calendar, date, draft, event, ics, timed};
 
@@ -53,10 +53,15 @@ fn starts(core: &Core, from: &str, to: &str) -> Vec<String> {
         .collect()
 }
 
-fn import(core: &Core, calendar_id: CalendarId, body: &str, existing: ExistingEvents) {
+fn import(
+    core: &Core,
+    calendar_id: CalendarId,
+    body: &str,
+    existing: ExistingEvents,
+) -> ImportOutcome {
     let file = ImportFile::new("events.ics", ics(body));
     let preview = core.preview_import(&file, calendar_id).unwrap();
-    core.run_import(&preview, existing).unwrap();
+    core.run_import(&preview, existing).unwrap()
 }
 
 #[test]
@@ -827,7 +832,8 @@ fn a_rule_that_repeats_every_second_from_long_ago_doesnt_stall_the_grid() {
 }
 
 /// Exceptions without their Recurring Event, such as an invitation to one
-/// Occurrence, are Events of their own until it arrives (ticket 88).
+/// Occurrence, are Events of their own (ticket 88) until it arrives, which
+/// replaces them but for those it has too (ticket 255).
 mod exceptions_alone {
     use super::*;
 
@@ -891,55 +897,21 @@ mod exceptions_alone {
         assert!(shown(&core).is_empty());
     }
 
-    #[test]
-    fn a_later_import_of_its_recurring_event_pairs_it_with_its_occurrence() {
-        let harness = Harness::new();
-        let core = harness.open();
-        let home = calendar(&core, "Home");
-        import(&core, home.id, INVITATION, ExistingEvents::Update);
-        let id = &occurrences(&core, "2026-10-12", "2026-10-13")[0].combined_event_key;
-
-        import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
-
-        let titles: Vec<_> = shown(&core)
-            .into_iter()
-            .map(|(title, _, of_recurring)| (title, of_recurring))
-            .collect();
-        assert_eq!(
-            titles,
-            [
-                ("Team".to_owned(), true),
-                ("Team (invited)".to_owned(), true),
-                ("Team (moved)".to_owned(), true),
-                ("Team".to_owned(), true),
-            ]
-        );
-        let invited = core.event(id).unwrap();
-        assert_eq!(
-            invited.recurrence_id.as_deref(),
-            Some("2026-10-12T09:00:00")
-        );
-        assert_eq!(
-            invited.repeat,
-            Some(repeat(Frequency::Weekly, 1, until("2026-11-02")))
-        );
-    }
-
     /// ADR 0012: the Occurrence's ID is in the Normal Form, and the commands
     /// find the Exception by it, stored as obtained in New York's time.
     #[test]
-    fn once_joined_it_moves_and_deletes_as_its_occurrence_by_the_id_it_shows() {
+    fn one_imported_after_it_moves_and_deletes_as_its_occurrence_by_the_id_it_shows() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home");
-        import(&core, home.id, INVITATION, ExistingEvents::Update);
-        let id = &occurrences(&core, "2026-10-12", "2026-10-13")[0].combined_event_key;
         import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
+        import(&core, home.id, INVITATION, ExistingEvents::Update);
         let invited = occurrences(&core, "2026-10-12", "2026-10-13").remove(0);
-        let rid = invited.recurrence_id.unwrap();
+        let id = &invited.combined_event_key;
+        let rid = invited.recurrence_id.clone().unwrap();
         assert_eq!(
-            (invited.combined_event_key, rid.as_str()),
-            (id.clone(), "2026-10-12T09:00:00")
+            (invited.title.as_str(), rid.as_str()),
+            ("Team (invited)", "2026-10-12T09:00:00")
         );
 
         let shown_times = timed("2026-10-12T15:00:00", "2026-10-12T16:00:00");
@@ -996,8 +968,10 @@ mod exceptions_alone {
         assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 4);
     }
 
+    /// One for a cancelled Occurrence changes none of its Occurrences, and
+    /// goes all the same.
     #[test]
-    fn one_that_matches_no_occurrence_stays_an_event_of_its_own() {
+    fn one_that_matches_no_occurrence_is_removed_too() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home");
@@ -1007,27 +981,15 @@ mod exceptions_alone {
             .replace("20261012T1", "20261019T1");
         import(&core, home.id, &cancelled, ExistingEvents::Update);
 
-        import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
+        let outcome = import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
 
-        let invited = (
-            "Team (invited)".to_owned(),
-            timed("2026-10-19T13:00:00", "2026-10-19T14:00:00"),
-            false,
-        );
-        assert_eq!(shown(&core)[2], invited);
-        let id = &occurrences(&core, "2026-10-19", "2026-10-20")[0].combined_event_key;
-        assert_eq!(core.event(id).unwrap().repeat, None);
-        // Another import of the Recurring Event leaves it.
-        import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
-        assert_eq!(shown(&core)[2], invited);
-        assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 5);
-        // Deleting it deletes it alone.
-        core.delete_event(id).unwrap();
+        assert_eq!(outcome.removed, 1);
+        assert!(occurrences(&core, "2026-10-19", "2026-10-20").is_empty());
         assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 4);
     }
 
     #[test]
-    fn an_all_day_one_keeps_its_date_and_joins_by_it() {
+    fn an_all_day_one_imported_after_it_keeps_its_date_and_joins_by_it() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home");
@@ -1036,14 +998,12 @@ mod exceptions_alone {
         let changed = "BEGIN:VEVENT\nUID:trip\nSUMMARY:Trip (changed)\n\
              RECURRENCE-ID;VALUE=DATE:20261006\nDTSTART;VALUE=DATE:20261006\n\
              DTEND;VALUE=DATE:20261007\nEND:VEVENT\n";
-        import(&core, home.id, changed, ExistingEvents::Update);
-        let id = &occurrences(&core, "2026-10-06", "2026-10-07")[0].combined_event_key;
-        assert_eq!(
-            core.event(id).unwrap().recurrence_id.as_deref(),
-            Some("2026-10-06")
-        );
-
         import(&core, home.id, daily, ExistingEvents::Update);
+
+        import(&core, home.id, changed, ExistingEvents::Update);
+
+        let changed = occurrences(&core, "2026-10-06", "2026-10-07").remove(0);
+        assert_eq!(changed.recurrence_id.as_deref(), Some("2026-10-06"));
 
         assert_eq!(
             shown(&core),

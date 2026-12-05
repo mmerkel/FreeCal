@@ -196,6 +196,9 @@ pub struct ImportOutcome {
     pub imported: usize,
     pub updated: usize,
     pub skipped: usize,
+    /// How many changed Occurrences it removed: those an updated Recurring
+    /// Event's file has no Exception for (ticket 255).
+    pub removed: usize,
 }
 
 /// Runs the import `preview` as the Snapshot `snapshot_writer`. Whether an Event exists is looked up again
@@ -212,6 +215,7 @@ pub(crate) fn run(
         imported: 0,
         updated: 0,
         skipped: 0,
+        removed: 0,
     };
     // Each UID's: whether the Calendar has it, and the UID its Events are
     // written under, none when they are skipped.
@@ -242,7 +246,7 @@ pub(crate) fn run(
         }
         let loaded = Loaded::of_uid(snapshot_writer, calendar_id, &uid)?;
         match event.recurrence_id {
-            None => loaded.take(snapshot_writer, event)?,
+            None => outcome.removed += loaded.take(snapshot_writer, event)?,
             Some(_) => loaded.take_exception(snapshot_writer, event)?,
         }
     }

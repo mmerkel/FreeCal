@@ -441,6 +441,7 @@ fn samples_file() -> (String, Vec<String>) {
             imported: 40,
             updated: 2,
             skipped: 0,
+            removed: 1,
         }]),
         samples(&[SnapshotId(7)]),
         samples(&[

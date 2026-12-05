@@ -400,6 +400,179 @@ mod pinned_zones {
 
 /// A floating version is read in the zone its UID was pinned to (ADR 0007,
 /// rule 2), so its rule and recurrence IDs come out in that zone too.
+/// Ticket 255: an imported Event that isn't an Exception replaces every
+/// Event with its UID; of the stored Exceptions only those the file has
+/// too stay, as the file's.
+mod a_recurring_event_replaces_its_uid {
+    use super::*;
+
+    use support::october_starts as starts;
+
+    /// Daily at 07:00 UTC, 09:00 in Berlin, from 5 to 7 October.
+    const DAILY: &str = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\nDTSTART:20261005T070000Z\n\
+         DTEND:20261005T080000Z\nRRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT\n";
+
+    /// An Exception of `DAILY` titled `title`, for the Occurrence of 6
+    /// October as `recurrence_id` names it, moved to 12:00 in Berlin.
+    fn moved(title: &str, recurrence_id: &str) -> String {
+        format!(
+            "BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\nRECURRENCE-ID{recurrence_id}\n\
+             DTSTART:20261006T100000Z\nDTEND:20261006T110000Z\nEND:VEVENT\n"
+        )
+    }
+
+    const SIXTH: &str = ":20261006T070000Z";
+
+    fn update(core: &Core, home: &Calendar, body: &str) -> ImportOutcome {
+        import(core, home.id, ics(body), ExistingEvents::Update)
+    }
+
+    /// A Calendar holding `Moved`, an Exception of `DAILY` stored alone.
+    fn with_moved_alone(core: &Core) -> Calendar {
+        let home = calendar(core, "Home");
+        update(core, &home, &moved("Moved", SIXTH));
+        assert_eq!(starts(core, "Moved"), ["2026-10-06 12:00:00"]);
+        home
+    }
+
+    fn outcome(updated: usize, skipped: usize, removed: usize) -> ImportOutcome {
+        ImportOutcome {
+            imported: 0,
+            updated,
+            skipped,
+            removed,
+        }
+    }
+
+    #[test]
+    fn an_exception_stored_alone_that_the_file_lacks_is_removed_and_counted() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_moved_alone(&core);
+
+        assert_eq!(update(&core, &home, DAILY), outcome(1, 0, 1));
+
+        assert!(starts(&core, "Moved").is_empty());
+        assert_eq!(
+            starts(&core, "Daily"),
+            [
+                "2026-10-05 09:00:00",
+                "2026-10-06 09:00:00",
+                "2026-10-07 09:00:00"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_files_own_exception_for_the_occurrence_shows_and_none_counts_as_removed() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_moved_alone(&core);
+
+        let file = format!("{DAILY}{}", moved("Moved again", SIXTH));
+        assert_eq!(update(&core, &home, &file), outcome(1, 0, 0));
+
+        assert!(starts(&core, "Moved").is_empty());
+        assert_eq!(starts(&core, "Moved again"), ["2026-10-06 12:00:00"]);
+        assert_eq!(starts(&core, "Daily").len(), 2);
+    }
+
+    /// Two Exceptions stored alone, their recurrence IDs naming the same
+    /// Occurrence in two zones.
+    fn with_two_for_one_occurrence(core: &Core) -> Calendar {
+        let home = with_moved_alone(core);
+        let berlin = ";TZID=Europe/Berlin:20261006T090000";
+        update(core, &home, &moved("Moved in Berlin", berlin));
+        let sixth = core
+            .occurrences(date("2026-10-06"), date("2026-10-07"))
+            .unwrap();
+        assert_eq!(sixth.len(), 2, "two Exceptions stored for one Occurrence");
+        home
+    }
+
+    #[test]
+    fn two_exceptions_stored_alone_for_one_occurrence_leave_the_files_alone() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_two_for_one_occurrence(&core);
+
+        let file = format!("{DAILY}{}", moved("Moved again", SIXTH));
+        assert_eq!(update(&core, &home, &file), outcome(1, 0, 0));
+
+        let sixth = core
+            .occurrences(date("2026-10-06"), date("2026-10-07"))
+            .unwrap();
+        let titles: Vec<_> = sixth
+            .iter()
+            .map(|occurrence| occurrence.title.as_str())
+            .collect();
+        assert_eq!(titles, ["Moved again"]);
+    }
+
+    #[test]
+    fn two_exceptions_stored_alone_for_one_occurrence_the_file_lacks_count_once() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_two_for_one_occurrence(&core);
+
+        assert_eq!(update(&core, &home, DAILY), outcome(1, 0, 1));
+
+        let sixth = core
+            .occurrences(date("2026-10-06"), date("2026-10-07"))
+            .unwrap();
+        let titles: Vec<_> = sixth
+            .iter()
+            .map(|occurrence| occurrence.title.as_str())
+            .collect();
+        assert_eq!(titles, ["Daily"]);
+    }
+
+    #[test]
+    fn skip_leaves_the_stored_exception_as_it_is() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_moved_alone(&core);
+
+        let skipped = import(&core, home.id, ics(DAILY), ExistingEvents::Skip);
+
+        assert_eq!(skipped, outcome(0, 1, 0));
+        assert_eq!(starts(&core, "Moved"), ["2026-10-06 12:00:00"]);
+        assert!(starts(&core, "Daily").is_empty());
+    }
+
+    #[test]
+    fn copy_leaves_the_stored_exception_as_it_is() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_moved_alone(&core);
+
+        let copied = import(&core, home.id, ics(DAILY), ExistingEvents::Copy);
+
+        assert_eq!(
+            copied,
+            ImportOutcome {
+                imported: 1,
+                ..outcome(0, 0, 0)
+            }
+        );
+        assert_eq!(starts(&core, "Moved"), ["2026-10-06 12:00:00"]);
+        assert_eq!(starts(&core, "Daily").len(), 3);
+    }
+
+    #[test]
+    fn an_undo_of_the_import_brings_the_removed_exception_back() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_moved_alone(&core);
+        update(&core, &home, DAILY);
+
+        core.ctrl_z().unwrap();
+
+        assert_eq!(starts(&core, "Moved"), ["2026-10-06 12:00:00"]);
+        assert!(starts(&core, "Daily").is_empty());
+    }
+}
+
 mod read_in_the_pinned_zone {
     use super::*;
 
@@ -489,23 +662,6 @@ mod read_in_the_pinned_zone {
         let home = pinned_in_new_york(&harness, &core, &daily("Daily", rule, ""));
 
         update(&core, &home, &late("RECURRENCE-ID:20261007T090000"));
-
-        assert_eq!(
-            starts(&core, "Daily"),
-            ["2026-10-05 15:00:00", "2026-10-06 15:00:00"]
-        );
-        assert_eq!(starts(&core, "Late"), ["2026-10-07 17:00:00"]);
-    }
-
-    /// An Exception the Calendar holds without its Recurring Event, which
-    /// a later import brings without it, joins it in that form too.
-    #[test]
-    fn a_stored_exception_takes_the_form_of_its_recurring_events_start_when_it_arrives() {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let home = pinned_in_new_york(&harness, &core, &late("RECURRENCE-ID:20261007T090000"));
-
-        update(&core, &home, &daily("Daily", "FREQ=DAILY;COUNT=3", ""));
 
         assert_eq!(
             starts(&core, "Daily"),

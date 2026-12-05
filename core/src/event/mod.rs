@@ -17,8 +17,8 @@ mod schedule;
 mod scope;
 mod times;
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
@@ -357,44 +357,38 @@ impl Loaded {
     }
 
     /// Makes `incoming`, a new version from a file with its Exceptions, the
-    /// Events with the UID, adding it if the Calendar has none. Exceptions
-    /// are paired by Occurrence, against `incoming`'s Recurring Event
-    /// ([`Loaded::pair`]): those `incoming` has replace them, keeping their
-    /// recurrence IDs as stored, or are added. The others are deleted, but
-    /// for Events of their own ([`Loaded::of_its_own`]), which stay and join
-    /// `incoming`, rewritten only when their recurrence IDs take the form of
-    /// its start (ADR 0012).
+    /// Events with the UID, adding it if the Calendar has none (ticket 255).
+    /// Exceptions are paired by Occurrence, against `incoming`'s Recurring
+    /// Event ([`Loaded::pair`]): those `incoming` has replace them, keeping
+    /// their recurrence IDs as stored, or are added. The others are deleted,
+    /// Events of their own ([`Loaded::of_its_own`]) too. Returns how many
+    /// changed Occurrences were removed: those `incoming` has no Exception
+    /// for, each once.
     pub fn take(
         &self,
         snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         let recurring = incoming.rule().map(|_| incoming.times());
         let pairing = self.pair(
             std::iter::once(incoming).chain(&incoming.exceptions),
             recurring,
         );
         self.write_paired(snapshot_writer, &pairing.paired, Kept::Stored)?;
-        let start = Some(*incoming.times());
+        // An Exception has a recurrence ID: `assemble` joins only those.
+        let kept: BTreeSet<_> = (incoming.exceptions.iter())
+            .filter_map(|exception| exception.recurrence_id.as_ref())
+            .map(|rid| rid.occurrence_key(recurring))
+            .collect();
+        let mut removed = BTreeSet::new();
         for stored in pairing.exceptions_left {
-            if !self.of_its_own(stored) {
-                snapshot_writer.delete(stored.id)?;
-                continue;
-            }
-            let conforming = stored.obtained.clone().conforming_to(start.as_ref());
-            if conforming.as_obtained() != stored.obtained.as_obtained() {
-                let fields = EventFields {
-                    recurrence_id: Some(conforming),
-                    ..stored.fields.clone()
-                };
-                let event = StoredEvent {
-                    calendar_id: self.calendar_id,
-                    fields,
-                };
-                snapshot_writer.replace(stored.id, &event)?;
+            snapshot_writer.delete(stored.id)?;
+            let occurrence = stored.obtained.occurrence_key(recurring);
+            if !kept.contains(&occurrence) {
+                removed.insert(occurrence);
             }
         }
-        Ok(())
+        Ok(removed.len())
     }
 
     /// Makes `incoming`, an Exception from a file without its Recurring
