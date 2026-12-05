@@ -18,7 +18,7 @@ use icalendar::parser::unfold;
 
 use crate::EventTimes;
 use crate::Result;
-use crate::event::{EventFields, RepeatRule, occurrence_key};
+use crate::event::{EventFields, RepeatRule};
 use crate::ical::read::Time;
 use crate::ical::write::vtimezone_text;
 
@@ -226,18 +226,10 @@ impl Group {
 
     /// Whether `row`'s field of this group differs from `server`'s, the
     /// fields FreeCal reads from the `VEVENT` it pairs with. Recurrence IDs
-    /// are compared by Occurrence, against the Recurring Event at
-    /// `recurring` (ADR 0012).
-    pub fn differs(
-        self,
-        row: &EventFields,
-        server: &EventFields,
-        recurring: Option<&EventTimes>,
-    ) -> bool {
+    /// are compared as text (ADR 0022).
+    pub fn differs(self, row: &EventFields, server: &EventFields) -> bool {
         match self {
-            Group::RecurrenceId => {
-                occurrence_key(row, recurring) != occurrence_key(server, recurring)
-            }
+            Group::RecurrenceId => row.recurrence_id != server.recurrence_id,
             Group::Times => row.times() != server.times(),
             Group::Rule => row.rule().map(RepeatRule::text) != server.rule().map(RepeatRule::text),
             Group::Cancelled => row.exdates != server.exdates,

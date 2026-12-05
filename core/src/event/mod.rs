@@ -34,7 +34,7 @@ use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
 pub(crate) use excluded_dates::ExcludedDates;
-pub(crate) use recurrence_id::{NormalForm, OccurrenceKey, RecurrenceId, in_normal_form};
+pub(crate) use recurrence_id::{NormalForm, RecurrenceId, in_normal_form};
 pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use schedule::EventSchedule;
@@ -125,21 +125,15 @@ pub struct UnsentChange {
 impl UnsentChange {
     /// The Unsent Change of the Event Row that is the Exception `exception`,
     /// or none, for one that isn't an Exception. It is found among `kept`,
-    /// the Unsent Changes
-    /// of its Calendar and UID, comparing by Occurrence against the
-    /// Recurring Event at `recurring` (ADR 0012). A `since` that can't be
+    /// the Unsent Changes of its Calendar and UID, by its recurrence ID
+    /// (ADR 0022). A `since` that can't be
     /// read counts as the Unix epoch, so that the change still shows, as
     /// one that waited long.
-    fn of_event_row(
-        kept: &[KeptUnsentChange],
-        exception: Option<&Exception>,
-        recurring: Option<&EventTimes>,
-    ) -> Option<Self> {
-        let key = exception.map(|exception| &exception.occurrence_key);
-        let found = kept.iter().find(|kept| {
-            let rid = kept.recurrence_id.as_ref();
-            rid.map(|rid| rid.occurrence_key(recurring)).as_ref() == key
-        })?;
+    fn of_event_row(kept: &[KeptUnsentChange], exception: Option<&Exception>) -> Option<Self> {
+        let key = exception.map(|exception| &exception.recurrence_id);
+        let found = kept
+            .iter()
+            .find(|kept| kept.recurrence_id.as_ref() == key)?;
         Some(Self {
             since: found.since,
             send_failure: found.send_failure.clone(),
@@ -214,17 +208,12 @@ impl Source for Store {
 /// A stored Event: its ID and fields.
 type Stored = (EventId, EventFields);
 
-/// A stored Exception: its ID, the Occurrence Key of the Occurrence it
-/// changed, computed once against the Recurring Event it is loaded with, if
-/// there is one (ADR 0012), and its fields, which hold the recurrence ID as
-/// obtained.
+/// A stored Exception: its ID, the recurrence ID of the Occurrence it
+/// changed, and its fields, which hold that recurrence ID too.
 struct Exception {
     id: EventId,
-    /// Its recurrence ID as obtained, the one `fields` holds.
-    obtained: RecurrenceId,
-    /// The Occurrence Key of `obtained` against the Recurring Event loaded
-    /// with it, if there is one.
-    occurrence_key: OccurrenceKey,
+    /// Its recurrence ID, the one `fields` holds.
+    recurrence_id: RecurrenceId,
     fields: EventFields,
 }
 
@@ -259,17 +248,6 @@ struct Pairing<'a, 'b> {
     exceptions_left: Vec<&'a Exception>,
 }
 
-/// Which recurrence ID an incoming Event written over a stored one keeps:
-/// the form its Server Object holds (ADR 0012). An import keeps the stored
-/// one, so that a file giving it in another form leaves no Unsent Change in
-/// a form the Server Object doesn't hold; Propagate takes the Server
-/// Object's, the incoming one.
-#[derive(Clone, Copy)]
-enum Kept {
-    Stored,
-    Incoming,
-}
-
 impl Loaded {
     /// The Events of a Calendar with the UID `uid`, as an Incoming Sync or an
     /// import finds them.
@@ -278,8 +256,7 @@ impl Loaded {
         Ok(Self::sorted(calendar_id, uid.to_owned(), events))
     }
 
-    /// `events`, those of a Calendar with one UID, sorted; Exceptions are
-    /// paired by Occurrence against their Recurring Event's time.
+    /// `events`, those of a Calendar with one UID, sorted.
     fn sorted(calendar_id: CalendarId, uid: String, events: Vec<UidEvent>) -> Self {
         let mut event = None;
         let mut exceptions = Vec::new();
@@ -289,36 +266,27 @@ impl Loaded {
                     debug_assert!(event.is_none(), "one Event that isn't an Exception");
                     event = Some((id, fields));
                 }
-                Some(obtained) => exceptions.push((id, obtained, fields)),
+                Some(recurrence_id) => exceptions.push(Exception {
+                    id,
+                    recurrence_id,
+                    fields,
+                }),
             }
         }
-        let mut loaded = Self {
+        Self {
             calendar_id,
             uid,
             event,
-            exceptions: Vec::new(),
-        };
-        let recurring = if exceptions.is_empty() {
-            None
-        } else {
-            loaded.recurring_times()
-        };
-        loaded.exceptions = exceptions
-            .into_iter()
-            .map(|(id, obtained, fields)| Exception {
-                occurrence_key: obtained.occurrence_key(recurring.as_ref()),
-                id,
-                obtained,
-                fields,
-            })
-            .collect();
-        loaded
+            exceptions,
+        }
     }
 
-    /// The Occurrence Key of the recurrence ID `named`, as the window gives
-    /// an Occurrence's, against the Recurring Event, if there is one.
-    fn occurrence_key(&self, named: &RecurrenceId) -> OccurrenceKey {
-        named.occurrence_key(self.recurring_times().as_ref())
+    /// The recurrence ID the window gives as `text` for one of these
+    /// Events' Occurrences, in the one form beside their Event that isn't
+    /// an Exception (ADR 0022); none when it doesn't read.
+    fn named(&self, text: &str) -> Result<RecurrenceId> {
+        let start = self.event.as_ref().map(|(_, fields)| *fields.times());
+        RecurrenceId::from_window(text, start.as_ref()).ok_or(CoreError::OccurrenceNotFound)
     }
 
     /// Whether the Calendar has an Event with the UID, an Exception without
@@ -358,9 +326,9 @@ impl Loaded {
 
     /// Makes `incoming`, a new version from a file with its Exceptions, the
     /// Events with the UID, adding it if the Calendar has none (ticket 255).
-    /// Exceptions are paired by Occurrence, against `incoming`'s Recurring
-    /// Event ([`Loaded::pair`]): those `incoming` has replace them, keeping
-    /// their recurrence IDs as stored, or are added. The others are deleted,
+    /// Exceptions are paired by Occurrence, in the form `incoming`'s start
+    /// gives them ([`Loaded::pair`]): those `incoming` has replace them or
+    /// are added. The others are deleted,
     /// Events of their own ([`Loaded::of_its_own`]) too. Returns how many
     /// Occurrences lost their stored Exceptions, cancelled ones included:
     /// those `incoming` has no Exception for, each once, whether `incoming`
@@ -370,21 +338,18 @@ impl Loaded {
         snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
     ) -> Result<usize> {
-        let recurring = incoming.rule().map(|_| incoming.times());
-        let pairing = self.pair(
-            std::iter::once(incoming).chain(&incoming.exceptions),
-            recurring,
-        );
-        self.write_paired(snapshot_writer, &pairing.paired, Kept::Stored)?;
+        let start = Some(incoming.times());
+        let pairing = self.pair(std::iter::once(incoming).chain(&incoming.exceptions), start);
+        self.write_paired(snapshot_writer, &pairing.paired, start)?;
         // An Exception has a recurrence ID: `assemble` joins only those.
         let kept: BTreeSet<_> = (incoming.exceptions.iter())
-            .filter_map(|exception| exception.recurrence_id.as_ref())
-            .map(|rid| rid.occurrence_key(recurring))
+            .filter_map(|exception| exception.recurrence_id.clone())
+            .map(|rid| rid.conforming_to(start))
             .collect();
         let mut removed = BTreeSet::new();
         for stored in pairing.exceptions_left {
             snapshot_writer.delete(stored.id)?;
-            let occurrence = stored.obtained.occurrence_key(recurring);
+            let occurrence = stored.recurrence_id.clone().conforming_to(start);
             if !kept.contains(&occurrence) {
                 removed.insert(occurrence);
             }
@@ -395,40 +360,41 @@ impl Loaded {
     /// Makes `incoming`, an Exception from a file without its Recurring
     /// Event, one of the Events with the UID: an Exception of their
     /// Recurring Event if they have one, otherwise an Event of its own
-    /// (ticket 88). It replaces the Exception for the same Occurrence
-    /// ([`Loaded::pair`]), keeping its recurrence ID as stored, or is added,
-    /// its recurrence ID in the form of the start of the Event that isn't
-    /// an Exception, if they have one ([`Loaded::write_paired`]); the others
-    /// stay.
+    /// (ticket 88). Its recurrence ID takes the form of the start of the
+    /// Event that isn't an Exception, if they have one (ADR 0022), and it
+    /// replaces the Exception for the same Occurrence ([`Loaded::pair`]) or
+    /// is added; the others stay.
     pub fn take_exception(
         &self,
         snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
     ) -> Result<()> {
-        let pairing = self.pair([incoming], self.recurring_times().as_ref());
-        self.write_paired(snapshot_writer, &pairing.paired, Kept::Stored)
+        let start = self.event.as_ref().map(|(_, fields)| *fields.times());
+        let pairing = self.pair([incoming], start.as_ref());
+        self.write_paired(snapshot_writer, &pairing.paired, start.as_ref())
     }
 
     /// Pairs `incoming`, new versions of Events with the UID, with the
-    /// stored ones by Occurrence, against the Recurring Event at `recurring`
-    /// (ADR 0012): an Event that isn't an Exception with the stored one, an
-    /// Exception with the stored Exception for the same Occurrence, the
-    /// first by ID of several. Of several incoming for one Occurrence, the
-    /// latest is kept ([`latest`]). Each Occurrence Key is computed once.
+    /// stored ones by Occurrence, their recurrence IDs in the form the
+    /// start of the Event that isn't an Exception at `start` gives them, or
+    /// without one when there is none (ADR 0022): an Event that isn't an
+    /// Exception with the stored one, an Exception with the stored Exception
+    /// for the same Occurrence. Of several incoming for one Occurrence, the
+    /// latest is kept ([`latest`]).
     fn pair<'a, 'b>(
         &'a self,
         incoming: impl IntoIterator<Item = &'b ImportedEvent>,
-        recurring: Option<&EventTimes>,
+        start: Option<&EventTimes>,
     ) -> Pairing<'a, 'b> {
         let mut event = self.event.as_ref();
         let mut exceptions: Vec<_> = self
             .exceptions
             .iter()
-            .map(|stored| (stored.obtained.occurrence_key(recurring), stored))
+            .map(|stored| (stored.recurrence_id.clone().conforming_to(start), stored))
             .collect();
         let incoming = incoming.into_iter().map(|incoming| {
-            let rid = incoming.recurrence_id.as_ref();
-            (rid.map(|rid| rid.occurrence_key(recurring)), incoming)
+            let rid = incoming.recurrence_id.clone();
+            (rid.map(|rid| rid.conforming_to(start)), incoming)
         });
         let paired = latest(incoming)
             .into_iter()
@@ -452,48 +418,28 @@ impl Loaded {
     }
 
     /// Writes each of `paired`'s incoming Events over the stored Event it
-    /// is paired with, keeping the recurrence ID `kept` (ADR 0012), or adds
-    /// it. ADR 0007's rules 2 and 3 apply. An Exception's recurrence ID
-    /// takes the form of the start of the Event that isn't an Exception
-    /// after the write ([`Loaded::start_after`], ADR 0012), as the reader
-    /// gives one beside it.
+    /// is paired with, or adds it. ADR 0007's rules 2 and 3 apply. An
+    /// Exception's recurrence ID takes the form of the start of the Event
+    /// that isn't an Exception after the write, `start` (ADR 0022).
     fn write_paired(
         &self,
         snapshot_writer: &mut SnapshotWriter,
         paired: &[Paired<'_, '_>],
-        kept: Kept,
+        start: Option<&EventTimes>,
     ) -> Result<()> {
-        let start = self.start_after(paired.iter().map(|(incoming, _)| *incoming));
         let event = |fields| StoredEvent {
             calendar_id: self.calendar_id,
             fields,
         };
         for (incoming, stored) in paired {
-            let rid = match (kept, stored) {
-                (Kept::Stored, Some((_, stored))) => stored.recurrence_id.clone(),
-                _ => incoming.recurrence_id.clone(),
-            };
-            let fields = fields_over(incoming, rid.map(|rid| rid.conforming_to(start.as_ref())));
+            let rid = incoming.recurrence_id.clone();
+            let fields = fields_over(incoming, rid.map(|rid| rid.conforming_to(start)));
             match stored {
                 Some((id, _)) => snapshot_writer.replace(*id, &event(fields)).map(drop)?,
                 None => _ = snapshot_writer.create(&self.uid, &event(fields))?,
             }
         }
         Ok(())
-    }
-
-    /// The start of the Event that isn't an Exception once `incoming` is
-    /// written: the incoming one's if `incoming` has one, otherwise the
-    /// stored one's; none when there is neither. The writer and the reader
-    /// take an Exception's recurrence ID in its form.
-    fn start_after<'b>(
-        &self,
-        mut incoming: impl Iterator<Item = &'b ImportedEvent>,
-    ) -> Option<EventTimes> {
-        incoming
-            .find(|incoming| incoming.recurrence_id.is_none())
-            .map(|incoming| *incoming.times())
-            .or_else(|| self.event.as_ref().map(|(_, fields)| *fields.times()))
     }
 
     /// The Recurring Event's time, none when the Event doesn't repeat or is
@@ -540,16 +486,16 @@ impl Loaded {
     /// Event of its own ([`Loaded::of_its_own`]).
     fn slot_of(&self, exception: &Exception) -> Option<(&EventFields, EventTimes)> {
         let (_, recurring) = self.recurring()?;
-        let rid = exception.obtained.normal_form(recurring.times());
+        let rid = exception.recurrence_id.normal_form(recurring.times());
         rule::occurrence_at(recurring, rid).map(|slot| (recurring, slot))
     }
 
-    /// The Exception that changed the Occurrence `occurrence_key`, if there
-    /// is one: of several, the first by ID.
-    fn exception_at(&self, occurrence_key: &OccurrenceKey) -> Option<&Exception> {
+    /// The Exception that changed the Occurrence `recurrence_id`, if there
+    /// is one.
+    fn exception_at(&self, recurrence_id: &RecurrenceId) -> Option<&Exception> {
         self.exceptions
             .iter()
-            .find(|exception| exception.occurrence_key == *occurrence_key)
+            .find(|exception| exception.recurrence_id == *recurrence_id)
     }
 
     /// Cancels the Occurrence `rid` of the Recurring Event, which it must
@@ -557,9 +503,9 @@ impl Loaded {
     /// that changed it is deleted.
     fn cancel(&self, snapshot_writer: &mut SnapshotWriter, rid: NormalForm) -> Result<()> {
         let (id, fields) = self.recurring_event();
-        let cancelled = rid.occurrence_key();
+        let cancelled = rid.to_recurrence_id(fields.times());
         for exception in &self.exceptions {
-            if exception.occurrence_key == cancelled {
+            if exception.recurrence_id == cancelled {
                 snapshot_writer.delete(exception.id)?;
             }
         }
@@ -697,11 +643,10 @@ impl Opened {
                 None
             }
             Some(named) => {
-                let named_key = loaded.occurrence_key(named);
                 let found = loaded
                     .exceptions
                     .iter()
-                    .position(|exception| exception.occurrence_key == named_key);
+                    .position(|exception| exception.recurrence_id == *named);
                 Some(found.ok_or(CoreError::EventNotFound)?)
             }
         };
@@ -798,7 +743,7 @@ impl Opened {
             custom_repeat,
             recurrence_id: self
                 .exception()
-                .map(|exception| exception.occurrence_key.clone().into_string()),
+                .map(|exception| exception.recurrence_id.to_text()),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
         })
@@ -808,11 +753,7 @@ impl Opened {
     /// ([`UnsentChange::of_event_row`]).
     pub fn unsent_change(&self, store: &Store) -> Result<Option<UnsentChange>> {
         let kept = store.unsent_changes_of(self.loaded.calendar_id, &self.loaded.uid)?;
-        Ok(UnsentChange::of_event_row(
-            &kept,
-            self.exception(),
-            self.loaded.recurring_times().as_ref(),
-        ))
+        Ok(UnsentChange::of_event_row(&kept, self.exception()))
     }
 
     /// Deletes the Event, and with a Recurring Event or one of its
@@ -839,7 +780,7 @@ pub(crate) fn cancel_occurrence(
 ) -> Result<()> {
     let opened = Opened::load(snapshot_writer, key)?;
     let id = opened.id();
-    let cancelled = RecurrenceId::read(recurrence_id).ok_or(CoreError::OccurrenceNotFound)?;
+    let cancelled = opened.loaded.named(recurrence_id)?;
     match opened.loaded.recurring_times() {
         Some(recurring) => {
             let rid = cancelled.normal_form(&recurring);
@@ -918,18 +859,13 @@ pub(crate) fn occurrences(
                 .iter()
                 .find(|exception| exception.id == event.id);
             if let Some(own) = own {
-                let recurring = with_uid.recurring_times();
-                unsent_since = UnsentChange::of_event_row(kept, Some(own), recurring.as_ref());
-                let first = with_uid.exception_at(&own.occurrence_key);
-                if first.is_some_and(|first| first.id != own.id) {
-                    continue;
-                }
+                unsent_since = UnsentChange::of_event_row(kept, Some(own));
                 if !with_uid.of_its_own(own) {
-                    recurrence_id = Some(own.occurrence_key.clone().into_string());
+                    recurrence_id = Some(own.recurrence_id.to_text());
                 }
             }
         } else {
-            unsent_since = UnsentChange::of_event_row(kept, None, None);
+            unsent_since = UnsentChange::of_event_row(kept, None);
         }
         let unsent_since = unsent_since.map(|unsent| unsent.since);
         let expanded = match event.fields.rule() {
@@ -938,7 +874,7 @@ pub(crate) fn occurrences(
                 let changed: Vec<NormalForm> = with_uid_of(&mut loaded, store, &event)?
                     .exceptions
                     .iter()
-                    .map(|exception| exception.obtained.normal_form(event.fields.times()))
+                    .map(|exception| exception.recurrence_id.normal_form(event.fields.times()))
                     .collect();
                 rule::occurrences_in(&event.fields, &changed, &range)
             }
@@ -965,7 +901,14 @@ pub(crate) fn occurrences(
                     occurrences.push((
                         start_utc,
                         event.id,
-                        occurrence(&times, Some(recurrence_id.to_text()))?,
+                        occurrence(
+                            &times,
+                            Some(
+                                recurrence_id
+                                    .to_recurrence_id(event.fields.times())
+                                    .to_text(),
+                            ),
+                        )?,
                     ));
                 }
             }
@@ -1006,32 +949,19 @@ pub(crate) fn propagate_to_event_rows(
     events: &[ImportedEvent],
 ) -> Result<()> {
     let loaded = Loaded::of_uid(snapshot_writer, calendar_id, uid)?;
-    let held = events
+    // A Server Object holds its whole UID (RFC 4791, 4.1): the Event that
+    // isn't an Exception it has, if any, gives the form.
+    let start = events
         .iter()
-        .find(|event| event.recurrence_id.is_none() && event.rule().is_some())
+        .find(|event| event.recurrence_id.is_none())
         .map(|event| *event.times());
-    let recurring = match held {
-        Some(held) => Some(held),
-        None => loaded.recurring_times(),
-    };
-    let pairing = loaded.pair(events, recurring.as_ref());
-    loaded.write_paired(snapshot_writer, &pairing.paired, Kept::Incoming)?;
+    let pairing = loaded.pair(events, start.as_ref());
+    loaded.write_paired(snapshot_writer, &pairing.paired, start.as_ref())?;
     let exceptions_left = pairing.exceptions_left.iter().map(|stored| stored.id);
     for id in pairing.event_left.into_iter().chain(exceptions_left) {
         snapshot_writer.delete(id)?;
     }
     Ok(())
-}
-
-/// The Occurrence Key of an Exception with `fields` against the Recurring
-/// Event at `recurring`, if there is one; none for an Event that isn't an
-/// Exception.
-pub(crate) fn occurrence_key(
-    fields: &EventFields,
-    recurring: Option<&EventTimes>,
-) -> Option<OccurrenceKey> {
-    let obtained = fields.recurrence_id.as_ref();
-    obtained.map(|obtained| obtained.occurrence_key(recurring))
 }
 
 /// Of `versions`, each with the Occurrence it is for, the latest for each

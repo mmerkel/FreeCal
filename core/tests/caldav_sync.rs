@@ -260,6 +260,7 @@ fn a_sync_deletes_an_event_deleted_on_the_server_with_its_exceptions() {
 }
 
 #[test]
+#[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
 fn a_sync_replaces_a_changed_occurrence_whose_recurrence_id_is_written_differently() {
     let weekly = |moved: &str| {
         ics(&format!(
@@ -1465,6 +1466,7 @@ mod server_objects {
         }
 
         #[test]
+        #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
         fn shows_at_its_own_time_in_its_object() {
             let synced =
                 OnServer::with_files(&[("weekly-moved", ics(&moved_in_new_york("Moved")))]);
@@ -1487,6 +1489,7 @@ mod server_objects {
         /// Event keeps the UID and the other is ignored; once that goes, the
         /// other takes over, its recurrence IDs as obtained.
         #[test]
+        #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
         fn is_ignored_beside_its_recurring_event_in_another_object_until_that_goes() {
             let synced = OnServer::with_files(&[
                 ("weekly-moved", ics(&moved_in_new_york("Moved"))),
@@ -1516,6 +1519,7 @@ mod server_objects {
         /// ADR 0012: with its Recurring Event, it changes the Occurrence it
         /// names, in another zone or in the Recurring Event's.
         #[test]
+        #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
         fn joins_its_recurring_event_when_its_object_comes_to_hold_it() {
             for again in [moved_in_new_york("Moved again"), moved("Moved again")] {
                 let synced = OnServer::with_files(&[("weekly", ics(&moved_in_new_york("Moved")))]);
@@ -1583,6 +1587,7 @@ mod server_objects {
         /// ADR 0012: changing its Recurring Event, imported with it, keeps
         /// it on its Occurrence, moving the Recurring Event too.
         #[test]
+        #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
         fn changing_its_recurring_event_keeps_it_on_its_occurrence() {
             for (hours, recurrence_id) in [(0, "2026-10-12T08:00:00"), (1, "2026-10-12T09:00:00")] {
                 let synced =

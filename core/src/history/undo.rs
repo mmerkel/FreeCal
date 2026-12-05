@@ -22,9 +22,9 @@ use super::SnapshotWriter;
 use super::{SnapshotId, SnapshotOrigin, UserAction};
 use crate::comparison::{
     EventVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
-    compare_event, occurrence_keys,
+    compare_event,
 };
-use crate::event::OccurrenceKey;
+use crate::event::RecurrenceId;
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, Uid, UidEvent,
     second_version_of_an_occurrence,
@@ -714,15 +714,6 @@ fn later_changes(
     base: &[UidEvent],
     ours: &[UidEvent],
 ) -> Result<Vec<LaterChange>> {
-    let keys_of = |versions: &[UidEvent]| -> BTreeMap<Option<OccurrenceKey>, CombinedEventKey> {
-        occurrence_keys(versions.iter().map(|version| &version.fields))
-            .into_iter()
-            .zip(versions)
-            .map(|(key, version)| (key, CombinedEventKey::of(calendar, uid, &version.fields)))
-            .collect()
-    };
-    let mut keys = keys_of(base);
-    keys.extend(keys_of(ours));
     let mut unfound = changed(base, ours);
     let mut later = Vec::new();
     for snapshot in store.uid_snapshots_after(calendar, uid, target)? {
@@ -733,9 +724,11 @@ fn later_changes(
         for occurrence in changed(&before, &after) {
             if unfound.remove(&occurrence) {
                 later.push(LaterChange {
-                    // An Occurrence changed since is in `base` or `ours`,
-                    // and a Snapshot that changed it is in the line.
-                    key: keys[&occurrence].clone(),
+                    key: CombinedEventKey {
+                        calendar_id: calendar,
+                        uid: uid.to_owned(),
+                        recurrence_id: occurrence,
+                    },
                     snapshot,
                     origin: undos.origin(snapshot).expect("a Snapshot of the line"),
                 });
@@ -747,7 +740,7 @@ fn later_changes(
 
 /// The Occurrences whose versions differ between `from` and `to`, two
 /// states of one UID, as the Event Comparison tells them apart.
-fn changed(from: &[UidEvent], to: &[UidEvent]) -> BTreeSet<Option<OccurrenceKey>> {
+fn changed(from: &[UidEvent], to: &[UidEvent]) -> BTreeSet<Option<RecurrenceId>> {
     let (from, _) = side(from.to_vec());
     let (to, _) = side(to.to_vec());
     match compare_event(&from, &to, &from, OnConflict::Report) {
@@ -762,7 +755,7 @@ fn changed(from: &[UidEvent], to: &[UidEvent]) -> BTreeSet<Option<OccurrenceKey>
 
 /// One side of the comparison, with its Event Versions under the key of
 /// their Occurrence, for pairing the outcome with them.
-type ComparedSide = (UidVersions, BTreeMap<Option<OccurrenceKey>, UidEvent>);
+type ComparedSide = (UidVersions, BTreeMap<Option<RecurrenceId>, UidEvent>);
 
 /// One side of the comparison from the Event Versions `versions` of one
 /// UID, which were all current at one time. Two of them for one Occurrence
@@ -770,13 +763,15 @@ type ComparedSide = (UidVersions, BTreeMap<Option<OccurrenceKey>, UidEvent>);
 /// Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
 fn side(versions: Vec<UidEvent>) -> ComparedSide {
-    let keys = occurrence_keys(versions.iter().map(|version| &version.fields));
     let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
         fields: version.fields.clone(),
         unimplemented: UnimplementedFields::default(),
     }))
     .unwrap_or_else(|second| second_version_of_an_occurrence(&versions[second]));
-    (compared, keys.into_iter().zip(versions).collect())
+    let by_occurrence = versions
+        .into_iter()
+        .map(|version| (version.fields.recurrence_id.clone(), version));
+    (compared, by_occurrence.collect())
 }
 
 #[cfg(test)]

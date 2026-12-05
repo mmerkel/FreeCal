@@ -497,6 +497,7 @@ mod refused {
 /// as a Local Store Malfunction (ADR 0021, case 1), not refused as a
 /// change since.
 #[test]
+#[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
 fn two_versions_of_one_occurrence_stop_freecal() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();

@@ -432,31 +432,35 @@ fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
         .collect()
 }
 
-/// Gives each Exception in `read` whose Recurring Event `read` holds its
-/// recurrence ID in the form RFC 5545 asks for beside that Recurring
-/// Event's start, as the writer writes it
-/// ([`RecurrenceId::conforming_to`]). One of another form breaks RFC 5545
-/// and is reported, but a wall time without a zone beside a start that had
-/// none either and was given one (ADR 0007).
+/// Gives each Exception in `read` its recurrence ID in its one form
+/// (ADR 0022, [`RecurrenceId::conforming_to`]): beside the start of its
+/// UID's Event that isn't an Exception, if `read` holds it, otherwise
+/// without it. One of another kind than that start's breaks RFC 5545 and is
+/// reported, but a wall time without a zone beside a start that had none
+/// either and was given one (ADR 0007); one in another zone doesn't.
 fn conform_recurrence_ids(read: &mut ReadFile) {
-    let mut recurring_events: HashMap<&str, &ImportedEvent> = HashMap::new();
+    let mut starts: HashMap<&str, &ImportedEvent> = HashMap::new();
     for event in &read.events {
         // The first of a UID, should a text hold several.
-        recurring_events.entry(&event.uid).or_insert(event);
+        starts.entry(&event.uid).or_insert(event);
     }
     for exception in &mut read.exceptions {
-        let Some(recurring) = recurring_events.get(exception.uid.as_str()) else {
-            // Not a failure: without its Recurring Event, it is written as
-            // it is held.
-            continue;
-        };
         let Some(obtained) = exception.recurrence_id.take() else {
             continue;
         };
-        let was_floating = matches!(obtained.original(), Time::Wall(_, None));
-        let conforming = obtained.clone().conforming_to(Some(recurring.times()));
-        if conforming.as_obtained() != obtained.as_obtained()
-            && !(was_floating && recurring.zone_pinned)
+        let event = starts.get(exception.uid.as_str());
+        let conforming = obtained
+            .clone()
+            .conforming_to(event.map(|event| event.times()));
+        let kind = |id: &RecurrenceId| match id.original() {
+            Time::Date(_) => 0,
+            Time::Wall(_, None) => 1,
+            Time::Wall(_, Some(_)) => 2,
+        };
+        let was_floating = kind(&obtained) == 1;
+        if let Some(event) = event
+            && kind(&conforming) != kind(&obtained)
+            && !(was_floating && event.zone_pinned)
         {
             read.violations
                 .push(RfcViolation::RecurrenceIdOfAnotherKind);
@@ -514,7 +518,7 @@ fn read_vevent(
     // (ticket 215).
     let recurrence_id = properties.read("RECURRENCE-ID", |property| {
         DatePerhapsTime::from_property(property)
-            .map(|original| RecurrenceId::of_original(zones.time(original)))
+            .map(|original| RecurrenceId::of_original(zones.time(original), None))
     });
     if recurrence_id.is_none() && properties.has("RECURRENCE-ID") {
         return None;

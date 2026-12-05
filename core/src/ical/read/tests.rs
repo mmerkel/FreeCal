@@ -552,10 +552,7 @@ fn holders(read: &ReadFile) -> Vec<Option<String>> {
     events
         .filter(|event| !entries(event, "ical:VCALENDAR").is_empty())
         .inspect(|event| assert_eq!(entries(event, "ical:VCALENDAR"), [&calendar_level()]))
-        .map(|event| {
-            let id = event.recurrence_id.as_ref();
-            id.map(|id| id.occurrence_key(None).into_string())
-        })
+        .map(|event| event.recurrence_id.as_ref().map(RecurrenceId::to_text))
         .collect()
 }
 
@@ -929,7 +926,7 @@ fn an_exceptions_recurrence_id_is_read_in_the_form_of_its_recurring_start() {
     let read_id = |text: String| {
         let read = read(&text);
         let id = read.exceptions[0].recurrence_id.clone().unwrap();
-        (id.as_obtained().to_owned(), read.violations)
+        (id.to_text(), read.violations)
     };
 
     let zoned = ";TZID=Europe/Berlin";
@@ -949,7 +946,7 @@ fn an_exceptions_recurrence_id_is_read_in_the_form_of_its_recurring_start() {
     );
     assert_eq!(
         read_id(resource(zoned, ";TZID=America/New_York:20261012T030000")),
-        ("2026-10-12T03:00:00[America/New_York]".to_owned(), vec![])
+        ("2026-10-12T09:00:00[Europe/Berlin]".to_owned(), vec![])
     );
     let (floating, violations) = read_id(resource("", ":20261012T090000"));
     assert!(floating.starts_with("2026-10-12T09:00:00["), "{floating}");

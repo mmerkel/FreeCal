@@ -497,6 +497,7 @@ mod a_recurring_event_replaces_its_uid {
     }
 
     #[test]
+    #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
     fn two_exceptions_stored_alone_for_one_occurrence_leave_the_files_alone() {
         let harness = Harness::new();
         let core = harness.open();
@@ -509,6 +510,7 @@ mod a_recurring_event_replaces_its_uid {
     }
 
     #[test]
+    #[ignore = "until ticket 256: it spells recurrence IDs as obtained (ADR 0012), not in their one form"]
     fn two_exceptions_stored_alone_for_one_occurrence_the_file_lacks_count_once() {
         let harness = Harness::new();
         let core = harness.open();

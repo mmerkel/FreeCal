@@ -74,13 +74,12 @@ pub enum Uid<'a> {
 }
 
 /// A Combined Event Key: a Calendar, a UID and a recurrence ID as the Event
-/// Row holds it (ADR 0015), what an Unsent Change is about and how the core
+/// Row holds it, in its one form (ADR 0015, ADR 0022), what an Unsent Change is about and how the core
 /// interface names an Event (ADR 0018: its row ID changes with every edit).
 /// The window gets it as one opaque string, branded in TypeScript, and only
 /// compares it whole; the core reads it back untrusted, its UID being server
-/// data, and finds its Event by comparing by Occurrence
-/// ([`crate::event::Opened::load`]).
-#[derive(Debug, Clone)]
+/// data, and finds its Event by its text ([`crate::event::Opened::load`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(
     test,
     derive(ts_rs::TS),
@@ -89,9 +88,8 @@ pub enum Uid<'a> {
 pub struct CombinedEventKey {
     pub(crate) calendar_id: CalendarId,
     pub(crate) uid: String,
-    /// As obtained (ADR 0012). Whether two keys name the same Occurrence is
-    /// for [`crate::event::Opened::load`] to find, by Occurrence; `==` only
-    /// tells whether two keys are the same string, as the window compares them.
+    /// In its one form (ADR 0022), so two keys name the same Event when
+    /// they are equal.
     pub(crate) recurrence_id: Option<RecurrenceId>,
 }
 
@@ -116,25 +114,14 @@ impl CombinedEventKey {
     }
 
     /// Its parts as the window's string holds them.
-    fn parts(&self) -> (i64, &str, Option<&str>) {
+    fn parts(&self) -> (i64, &str, Option<String>) {
         (
             self.calendar_id.0,
             &self.uid,
-            self.recurrence_id.as_ref().map(RecurrenceId::as_obtained),
+            self.recurrence_id.as_ref().map(RecurrenceId::to_text),
         )
     }
 }
-
-/// Keys are equal as the window compares them: whole, the recurrence ID as
-/// obtained. Whether two name the same Event is for
-/// [`crate::event::Opened::load`] to find, by Occurrence.
-impl PartialEq for CombinedEventKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.parts() == other.parts()
-    }
-}
-
-impl Eq for CombinedEventKey {}
 
 impl Serialize for CombinedEventKey {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
@@ -152,7 +139,7 @@ impl<'de> Deserialize<'de> for CombinedEventKey {
             serde_json::from_str(&text).map_err(serde::de::Error::custom)?;
         let recurrence_id = recurrence_id
             .map(|text| {
-                RecurrenceId::read(text)
+                RecurrenceId::read(&text)
                     .ok_or_else(|| serde::de::Error::custom("a recurrence ID that doesn't read"))
             })
             .transpose()?;
@@ -320,7 +307,7 @@ mod tests {
         let key = super::CombinedEventKey {
             calendar_id: crate::CalendarId(2),
             uid: "a\"],[1,\"b\u{0}\n<script>".to_owned(),
-            recurrence_id: Some(crate::event::RecurrenceId::read("2026-10-05T9:0:0").unwrap()),
+            recurrence_id: Some(crate::event::RecurrenceId::read("2026-10-05T09:00:00").unwrap()),
         };
 
         let text = serde_json::to_string(&key).unwrap();

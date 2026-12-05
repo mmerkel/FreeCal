@@ -62,7 +62,7 @@ impl FromSql for ExcludedDates {
 /// doesn't read, a Local Store Malfunction ([`event_fields`]).
 impl FromSql for RecurrenceId {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        read_text(value, |text| RecurrenceId::read(text))
+        read_text(value, RecurrenceId::read)
     }
 }
 

@@ -25,14 +25,9 @@ fn events_of(text: &str) -> Vec<ImportedEvent> {
 /// revision of each Occurrence (`event::latest`), each as fields and tree.
 fn stored(text: &str) -> (String, Vec<(EventFields, UnimplementedFields)>) {
     let events = events_of(text);
-    let recurring = events
+    let occurrences = events
         .iter()
-        .find(|event| event.recurrence_id.is_none())
-        .map(|event| *event.times());
-    let occurrences = events.iter().map(|event| {
-        let id = event.recurrence_id.as_ref();
-        (id.map(|id| id.occurrence_key(recurring.as_ref())), event)
-    });
+        .map(|event| (event.recurrence_id.clone(), event));
     let kept = crate::event::latest(occurrences)
         .into_iter()
         .map(|(_, event)| (EventFields::from(event), event.unimplemented.clone()))
@@ -153,12 +148,13 @@ fn fields() -> EventFields {
 
 fn exception(recurrence_id: &str, title: &str) -> EventFields {
     let wall = recurrence_id.parse().unwrap();
+    let start = *fields().times();
     EventFields {
         title: title.to_owned(),
-        recurrence_id: Some(RecurrenceId::of_original(Time::Wall(
-            wall,
-            Some(Tz::Europe__Berlin),
-        ))),
+        recurrence_id: Some(RecurrenceId::of_original(
+            Time::Wall(wall, Some(Tz::Europe__Berlin)),
+            Some(&start),
+        )),
         ..fields()
     }
 }
@@ -224,15 +220,15 @@ fn a_recurring_event_comes_first_then_its_exceptions_by_occurrence() {
 
 #[test]
 fn exceptions_without_their_recurring_event_are_written_alone() {
+    // Alone, a zoned recurrence ID is held in UTC (ADR 0022).
+    let alone = |id, title| {
+        let mut fields = exception(id, title);
+        fields.recurrence_id = fields.recurrence_id.map(|id| id.conforming_to(None));
+        (fields, UnimplementedFields::default())
+    };
     let events = [
-        (
-            exception("2026-10-15T09:00:00", "Later"),
-            UnimplementedFields::default(),
-        ),
-        (
-            exception("2026-10-14T09:00:00", "Earlier"),
-            UnimplementedFields::default(),
-        ),
+        alone("2026-10-15T09:00:00", "Later"),
+        alone("2026-10-14T09:00:00", "Earlier"),
     ];
 
     let text = assert_round_trip("a", &events);
@@ -407,7 +403,8 @@ fn the_vtimezones_are_those_the_times_need() {
             .map(|at| lines[at].as_str())
             .collect();
         let expected: &[&str] = match server {
-            NEXTCLOUD | RADICALE_NEXTCLOUD => &["TZID:Europe/Berlin", "TZID:America/New_York"],
+            // The recurrence ID in New York is read in Berlin (ADR 0022).
+            NEXTCLOUD | RADICALE_NEXTCLOUD => &["TZID:Europe/Berlin"],
             ICLOUD => &["TZID:America/New_York"],
             EXCHANGE => &["TZID:Europe/Berlin"],
             _ => &[],
@@ -922,7 +919,7 @@ fn shapes() -> Vec<(&'static str, Vec<EventFields>)> {
             let Time::Wall(wall, _) = id.original().clone() else {
                 unreachable!("the Exceptions are timed")
             };
-            RecurrenceId::of_original(Time::Wall(wall, Some(Tz::UTC)))
+            RecurrenceId::of_original(Time::Wall(wall, Some(Tz::UTC)), None)
         }),
         ..fields
     };

@@ -330,9 +330,10 @@ fn excluding(exdate: &str) -> EventVersionContent {
 /// An Exception of [`recurring`] for the Occurrence at `wall`, in Berlin.
 fn exception(wall: &str, title: &str) -> EventVersionContent {
     let original = Time::Wall(wall.parse().unwrap(), Some(Tz::Europe__Berlin));
+    let start = *recurring().fields.times();
     content(EventFields {
         title: title.to_owned(),
-        recurrence_id: Some(RecurrenceId::of_original(original)),
+        recurrence_id: Some(RecurrenceId::of_original(original, Some(&start))),
         ..fields()
     })
 }
@@ -340,10 +341,8 @@ fn exception(wall: &str, title: &str) -> EventVersionContent {
 const TUESDAY: &str = "2026-10-13T09:00:00";
 const WEDNESDAY: &str = "2026-10-14T09:00:00";
 
-fn key(wall: &str) -> Option<OccurrenceKey> {
-    let recurring = *recurring().fields.times();
-    let id = exception(wall, "").fields.recurrence_id.unwrap();
-    Some(id.occurrence_key(Some(&recurring)))
+fn key(wall: &str) -> Option<RecurrenceId> {
+    exception(wall, "").fields.recurrence_id
 }
 
 fn series(exceptions: &[(&str, &str)]) -> UidVersions {
@@ -353,7 +352,7 @@ fn series(exceptions: &[(&str, &str)]) -> UidVersions {
     versions([recurring()].into_iter().chain(exceptions))
 }
 
-fn decided_all(outcome: UidOutcome) -> BTreeMap<Option<OccurrenceKey>, OccurrenceOutcome> {
+fn decided_all(outcome: UidOutcome) -> BTreeMap<Option<RecurrenceId>, OccurrenceOutcome> {
     match outcome {
         UidOutcome::Decided(decided) => decided,
         UidOutcome::Conflict => panic!("a Conflict"),

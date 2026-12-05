@@ -227,7 +227,7 @@ fn rewrite(
     let read = EventFields::from(server);
     let groups = Group::ALL
         .into_iter()
-        .filter(|group| group.differs(row, &read, recurring))
+        .filter(|group| group.differs(row, &read))
         .map(Part::Group);
     let mut pending: Vec<Part> = groups.collect();
     if !pending.is_empty() {

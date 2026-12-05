@@ -46,7 +46,7 @@ pub(super) struct EventVersionColumns<'a> {
     zone_pinned: bool,
     rrule: Option<&'a str>,
     exdates: String,
-    recurrence_id: Option<&'a str>,
+    recurrence_id: Option<String>,
 }
 
 impl<'a> EventVersionColumns<'a> {
@@ -62,7 +62,7 @@ impl<'a> EventVersionColumns<'a> {
             zone_pinned: fields.zone_pinned,
             rrule: fields.rule().map(RepeatRule::text),
             exdates: fields.exdates.to_text(),
-            recurrence_id: fields.recurrence_id.as_ref().map(RecurrenceId::as_obtained),
+            recurrence_id: fields.recurrence_id.as_ref().map(RecurrenceId::to_text),
         }
     }
 }

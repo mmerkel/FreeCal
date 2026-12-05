@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::rule::{EndDate, RepeatRule};
 use super::{
     EventDraft, EventFields, EventSchedule, EventTimes, Exception, ExcludedDates, Loaded,
-    NormalForm, OccurrenceKey, Opened, RecurrenceId, Source, Stored, new_uid, rule,
+    NormalForm, Opened, RecurrenceId, Source, Stored, new_uid, rule,
 };
 use crate::history::SnapshotWriter;
 use crate::history::{SnapshotOrigin, UserAction};
@@ -61,17 +61,14 @@ pub(crate) fn exception_counts(
 ) -> Result<ExceptionCounts> {
     let opened = Opened::load(source, key)?;
     let loaded = &opened.loaded;
-    let named = RecurrenceId::read(recurrence_id).ok_or(CoreError::OccurrenceNotFound)?;
-    let named_key = loaded.occurrence_key(&named);
+    let named = loaded.named(recurrence_id)?;
     let changing = match opened.exception() {
         // As for a change, an Exception gives only its own Occurrence.
-        Some(own) if own.occurrence_key != named_key => {
+        Some(own) if own.recurrence_id != named => {
             return Err(CoreError::OccurrenceNotFound);
         }
         Some(own) => Some(own.id),
-        None => loaded
-            .exception_at(&named_key)
-            .map(|exception| exception.id),
+        None => loaded.exception_at(&named).map(|exception| exception.id),
     };
     let mut counts = ExceptionCounts {
         this_and_following: 0,
@@ -88,7 +85,7 @@ pub(crate) fn exception_counts(
             continue;
         }
         counts.all += 1;
-        if rule::is_from(exception.obtained.normal_form(&recurring), split) {
+        if rule::is_from(exception.recurrence_id.normal_form(&recurring), split) {
             counts.this_and_following += 1;
         }
     }
@@ -143,7 +140,7 @@ pub(crate) fn edit_occurrence(
     change: Edit,
 ) -> Result<Edited> {
     let opened = Opened::load(snapshot_writer, key)?;
-    let named = RecurrenceId::read(recurrence_id).ok_or(CoreError::OccurrenceNotFound)?;
+    let named = opened.loaded.named(recurrence_id)?;
     edit_opened(
         snapshot_writer,
         zone,
@@ -166,11 +163,10 @@ fn edit_opened(
     exceptions_too: bool,
     change: Edit,
 ) -> Result<Edited> {
-    let named_key = opened.loaded.occurrence_key(named);
     let exception = match opened.exception() {
-        Some(own) if own.occurrence_key != named_key => return Err(CoreError::OccurrenceNotFound),
+        Some(own) if own.recurrence_id != *named => return Err(CoreError::OccurrenceNotFound),
         Some(own) => Some(own),
-        None => opened.loaded.exception_at(&named_key),
+        None => opened.loaded.exception_at(named),
     }
     .map(|exception| (exception.id, exception.fields.clone()));
     let loaded = &opened.loaded;
@@ -243,7 +239,7 @@ pub(crate) fn edit_event(
             snapshot_writer,
             zone,
             &opened,
-            &own.obtained,
+            &own.recurrence_id,
             Scope::This,
             false,
             change,
@@ -445,7 +441,7 @@ impl Loaded {
         // two hold one recurrence ID at once: one moved by a whole period
         // takes the place of the next.
         let mut exceptions: Vec<(NormalForm, &Exception)> = (self.exceptions.iter())
-            .map(|exception| (exception.obtained.normal_form(was.times()), exception))
+            .map(|exception| (exception.recurrence_id.normal_form(was.times()), exception))
             .collect();
         exceptions.sort_by_key(|(rid, _)| *rid);
         if now.times().first_start() > first.first_start() {
@@ -484,18 +480,9 @@ impl Loaded {
                 }
                 exception
             };
-            // Its recurrence ID stays as obtained while it names the same
-            // Occurrence of `new` in the form RFC 5545 asks for beside it;
-            // one whose Occurrence moved is written in the Normal Form (ADR
-            // 0012).
-            let as_obtained = fields
-                .recurrence_id
-                .clone()
-                .filter(|obtained| obtained.normal_form(now.times()) == moved);
-            exception.recurrence_id = Some(match as_obtained {
-                Some(as_obtained) => as_obtained.conforming_to(Some(now.times())),
-                None => moved.to_recurrence_id(now.times()),
-            });
+            // Its recurrence ID in the form `new`'s start gives it, its zone
+            // or its kind (ADR 0022).
+            exception.recurrence_id = Some(moved.to_recurrence_id(now.times()));
             let written = self.write_exception(snapshot_writer, Some(*id), new, exception)?;
             if Some(*id) == changing {
                 kept = Some(written);
@@ -640,18 +627,21 @@ fn now_at(
 ) -> Result<Edited> {
     if let Some(kept) = kept {
         let event = snapshot_writer.database_transaction().find_event(kept)?;
-        let recurring = new.recurring_times();
-        let recurrence_id = super::occurrence_key(&event.fields, recurring.as_ref())
-            .map(OccurrenceKey::into_string);
+        let recurrence_id = event
+            .fields
+            .recurrence_id
+            .as_ref()
+            .map(RecurrenceId::to_text);
         return Ok(edited(kept, event, recurrence_id));
     }
     let (id, fields) = new.recurring_event();
     let slot = rule::occurrence_at(fields, rid);
     let recurrence_id = match &slot {
-        Some(_) => Some(rid.to_text()),
+        Some(_) => Some(rid.to_recurrence_id(fields.times()).to_text()),
         None => {
             let first = rule::first_normal_form(fields.times());
-            rule::occurrence_at(fields, first).map(|_| first.to_text())
+            rule::occurrence_at(fields, first)
+                .map(|_| first.to_recurrence_id(fields.times()).to_text())
         }
     };
     Ok(Edited {
@@ -820,7 +810,7 @@ fn alone(
                 calendar_id,
                 title: recurring.title.clone(),
                 times: *changing.fields.times(),
-                recurrence_id: Some(rid.to_text()),
+                recurrence_id: Some(rid.to_recurrence_id(recurring.times()).to_text()),
             })
         }
         (_, target) => {
@@ -837,7 +827,7 @@ fn alone(
             // Occurrences, is an Event of its own.
             let recurrence_id = recurring
                 .filter(|_| changing.slot.is_some())
-                .map(|(_, rid)| rid.to_text());
+                .map(|((_, recurring), rid)| rid.to_recurrence_id(recurring.times()).to_text());
             Ok(edited(id, event, recurrence_id))
         }
     }

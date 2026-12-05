@@ -33,7 +33,7 @@ impl DatabaseTransaction<'_> {
             params![
                 calendar_id.0,
                 uid,
-                recurrence_id.as_ref().map(RecurrenceId::as_obtained),
+                recurrence_id.as_ref().map(RecurrenceId::to_text),
                 since
             ],
         )?;
