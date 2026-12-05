@@ -196,8 +196,9 @@ pub struct ImportOutcome {
     pub imported: usize,
     pub updated: usize,
     pub skipped: usize,
-    /// How many changed Occurrences it removed: those an updated Recurring
-    /// Event's file has no Exception for (ticket 255).
+    /// How many Occurrences lost their stored Exceptions, cancelled ones
+    /// included: those an updated Event's file has no Exception for
+    /// (ticket 255).
     pub removed: usize,
 }
 

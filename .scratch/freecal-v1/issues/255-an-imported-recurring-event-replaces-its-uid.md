@@ -32,3 +32,14 @@ Spec: "Untrusted content". ADR 0022; ADR 0021. Layout: "By phase", P2, 255.
   - Tests of the old joining rewritten, not switched off: in `recurring_events.rs` (`exceptions_alone`), the Exception now arrives after its Recurring Event, and one for a cancelled Occurrence is removed. In `caldav_sync.rs` (`exceptions_alone`), the imported file carries the Exception too. In `import_run.rs`, the test of a stored Exception joining in its start's form is deleted with the feature. ADR 0012 still says a stored Exception's recurrence ID takes its start's form "when a Recurring Event arrives for an Exception the Calendar holds alone". ADR 0022 overrides it, and ticket 256 rewrites recurrence ID forms.
   - New terms: none. Switched-off tests: none switched off or on.
   - Conformance Breaches: none.
+- 2026-12-05: Review of 4d1f5ae..3aff9df.
+  - Fixed: the doc comment of the import tests read in the pinned zone (`read_in_the_pinned_zone`, `core/tests/import_run.rs`) had slid onto the new module `a_recurring_event_replaces_its_uid`; each module has its own again.
+  - Fixed: the doc of the count (`ImportOutcome::removed`, `core/src/import/mod.rs`, and `Loaded::take`, `core/src/event/mod.rs`) said "changed Occurrences" of an updated "Recurring Event"; it now says Occurrences that lost their stored Exceptions, cancelled ones included, whether the imported Event repeats or not, as the decision above has it.
+  - Fixed: no test imported an Event that doesn't repeat over a stored Exception, the half of "One rule" the code held untested; `an_event_that_does_not_repeat_removes_the_stored_exception_and_counts_it` does, with the count.
+  - Fixed: three tests repeated the walk to the titles on 6 October; one helper, `titles_on_the_sixth`.
+  - Declined: when the imported Event doesn't repeat, two stored Exceptions naming one Occurrence in two forms (UTC and Berlin) count as two, as their recurrence IDs are compared as obtained. Ticket 256 gives a recurrence ID one stored form, which ends the case. Strongest con: until 256, such a count is one too high.
+  - Declined: the rule that an imported Exception has a recurrence ID is held by a comment above `filter_map` (`Loaded::take`), level 4 of "Invariants", not by a type. Ticket 256 rewrites `RecurrenceId` and `OccurrenceKey`; a type for an imported Exception now would be rewritten with them. Strongest con: a new caller of `take` with an Exception lacking one would leave it uncounted, unseen.
+  - Declined: the test helper `update` repeats `read_in_the_pinned_zone::update` but for its return value; two modules, one line each. Strongest con: two helpers of one name to keep alike.
+  - Declined: the toast's singular form (`import.removed.one`) has no test; `tCount` picks the form for every count, and the plural is tested. Strongest con: a typo in the singular text goes unseen.
+  - New terms: none. Follow-ups: none.
+  - Conformance Breaches: none.

@@ -398,8 +398,6 @@ mod pinned_zones {
     }
 }
 
-/// A floating version is read in the zone its UID was pinned to (ADR 0007,
-/// rule 2), so its rule and recurrence IDs come out in that zone too.
 /// Ticket 255: an imported Event that isn't an Exception replaces every
 /// Event with its UID; of the stored Exceptions only those the file has
 /// too stay, as the file's.
@@ -483,11 +481,19 @@ mod a_recurring_event_replaces_its_uid {
         let home = with_moved_alone(core);
         let berlin = ";TZID=Europe/Berlin:20261006T090000";
         update(core, &home, &moved("Moved in Berlin", berlin));
-        let sixth = core
-            .occurrences(date("2026-10-06"), date("2026-10-07"))
-            .unwrap();
-        assert_eq!(sixth.len(), 2, "two Exceptions stored for one Occurrence");
+        let titles = titles_on_the_sixth(core);
+        assert_eq!(titles.len(), 2, "two Exceptions stored for one Occurrence");
         home
+    }
+
+    /// The titles of the Occurrences on 6 October.
+    fn titles_on_the_sixth(core: &Core) -> Vec<String> {
+        (core
+            .occurrences(date("2026-10-06"), date("2026-10-07"))
+            .unwrap())
+        .into_iter()
+        .map(|occurrence| occurrence.title)
+        .collect()
     }
 
     #[test]
@@ -499,14 +505,7 @@ mod a_recurring_event_replaces_its_uid {
         let file = format!("{DAILY}{}", moved("Moved again", SIXTH));
         assert_eq!(update(&core, &home, &file), outcome(1, 0, 0));
 
-        let sixth = core
-            .occurrences(date("2026-10-06"), date("2026-10-07"))
-            .unwrap();
-        let titles: Vec<_> = sixth
-            .iter()
-            .map(|occurrence| occurrence.title.as_str())
-            .collect();
-        assert_eq!(titles, ["Moved again"]);
+        assert_eq!(titles_on_the_sixth(&core), ["Moved again"]);
     }
 
     #[test]
@@ -517,14 +516,21 @@ mod a_recurring_event_replaces_its_uid {
 
         assert_eq!(update(&core, &home, DAILY), outcome(1, 0, 1));
 
-        let sixth = core
-            .occurrences(date("2026-10-06"), date("2026-10-07"))
-            .unwrap();
-        let titles: Vec<_> = sixth
-            .iter()
-            .map(|occurrence| occurrence.title.as_str())
-            .collect();
-        assert_eq!(titles, ["Daily"]);
+        assert_eq!(titles_on_the_sixth(&core), ["Daily"]);
+    }
+
+    #[test]
+    fn an_event_that_does_not_repeat_removes_the_stored_exception_and_counts_it() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = with_moved_alone(&core);
+        let once = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Once\nDTSTART:20261005T070000Z\n\
+             DTEND:20261005T080000Z\nEND:VEVENT\n";
+
+        assert_eq!(update(&core, &home, once), outcome(1, 0, 1));
+
+        assert!(starts(&core, "Moved").is_empty());
+        assert_eq!(starts(&core, "Once"), ["2026-10-05 09:00:00"]);
     }
 
     #[test]
@@ -573,6 +579,8 @@ mod a_recurring_event_replaces_its_uid {
     }
 }
 
+/// A floating version is read in the zone its UID was pinned to (ADR 0007,
+/// rule 2), so its rule and recurrence IDs come out in that zone too.
 mod read_in_the_pinned_zone {
     use super::*;
 

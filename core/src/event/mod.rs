@@ -362,8 +362,9 @@ impl Loaded {
     /// Event ([`Loaded::pair`]): those `incoming` has replace them, keeping
     /// their recurrence IDs as stored, or are added. The others are deleted,
     /// Events of their own ([`Loaded::of_its_own`]) too. Returns how many
-    /// changed Occurrences were removed: those `incoming` has no Exception
-    /// for, each once.
+    /// Occurrences lost their stored Exceptions, cancelled ones included:
+    /// those `incoming` has no Exception for, each once, whether `incoming`
+    /// repeats or not.
     pub fn take(
         &self,
         snapshot_writer: &mut SnapshotWriter,
