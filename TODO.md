@@ -2,10 +2,8 @@ Human adds items here. Remove when a ticket was created or otherwise the work is
 
 # Global
 - [ ] work on new branch
-  - [ ] grilling
-    - [ ] point 1 - undo
-    - [ ] point 2 - merge
-      - [ ] term join not needed any more, right?
+  - [ ] grilling on having maybe some sync-side state (a table) for events, to deal with single events and exceptions with same uid (now dealt with through Ignored events), and with recurring events with exceptions that are not occurrences (currently dealt with differently), this may allow to cut down on exceptions for the internal event history, and ensure more invariants. E.g. also have the server state for merge there, so we can get rid of zero-length event rows. And We can add the invariant that all exceptions correspond to a computed occurrence. Maybe we can somehow deal this way also with lone exceptions. Not sure, though.
+  - [ ] figure out when to best simplify soon
 - [ ] ideas:
   - [ ] in v 2.0
     - [ ] shared calendars - something can be done in the app? Or it has to be done per web?
