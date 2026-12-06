@@ -1,6 +1,6 @@
 # 259: A change of a Recurring Event's timing keeps Exceptions and Excluded Dates by their original start
 
-**What to build:** decided with the user on 2026-12-05, replacing 253. A change of a Recurring Event's start, time zone or repeat rule ("all events", "this and following events") moves each Exception's recurrence ID and each Excluded Date by as many days and hours as its first Occurrence moved (`moved_normal_form`, `moved_dates`, `core/src/event/rule.rs`; `all`, `following`, `carry_exceptions`, `core/src/event/scope.rs`). With a monthly or yearly rule the others move by another number of days, and a moved one names no Occurrence: a cancelled Occurrence comes back, an Exception is deleted without a word.
+**What to build:** decided with the user on 2026-12-05, replacing 253. A change of a Recurring Event's start, time zone or repeat rule ("all events", "this and following events") moves each Exception's recurrence ID and each Excluded Date by as many days and hours as its first Occurrence moved (`moved_start`, `core/src/event/rule.rs`, since 257; `all`, `following`, `carry_exceptions`, `core/src/event/scope.rs`). With a monthly or yearly rule the others move by another number of days, and a moved one names no Occurrence: a cancelled Occurrence comes back, an Exception is deleted without a word.
 
 Nothing is moved by arithmetic any more, as with Google Calendar:
 
@@ -13,7 +13,7 @@ Nothing is moved by arithmetic any more, as with Google Calendar:
 - A change of an Occurrence's date, by a drag or in the editor, is offered for "all events" only from the series' first Occurrence, for every rule, Exception or not; from any other only for "this event" and "this and following events", and the core refuses it too. A drag from 23:00 to 00:30 changes the date. A change of the time of day is offered for all events from any Occurrence. The question says why the choice is missing, through `t`, e.g. "Only the first event can move all events to another day" (a proposal).
 - The Exception being changed for all events is removed when its Occurrence goes, whether or not 258's checkbox is ticked, and isn't counted; its values have become the series' (262). Where its Occurrence stays, as for a change of its title, it stays an Exception, as today.
 - After an edit no details open (261), so no step needs to find where the changed Occurrence went.
-- `moved_dates` and `moved_normal_form` go.
+- `moved_start` goes, and with it the block that moves the excluded dates, written out in both `all` and `following` (`event/scope.rs`) since 257.
 
 Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 259.
 

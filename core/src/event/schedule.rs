@@ -4,7 +4,7 @@
 use chrono::NaiveDateTime;
 
 use super::excluded_dates::ExcludedDates;
-use super::recurrence_id::{original_at, original_start};
+use super::recurrence_id::{of_start_kind, original_at, original_start};
 use super::{EventTimes, RepeatRule};
 use crate::Result;
 use crate::ical::read::Time;
@@ -106,13 +106,12 @@ impl EventSchedule {
     /// This Event Schedule with the Occurrences whose original starts are
     /// `starts` cancelled too, each of the start's kind: an all-day Event's
     /// at midnight of its date. An Event that doesn't repeat has no
-    /// Occurrence to cancel, so each caller gives one only `starts` its rule
-    /// gave, and a debug assertion checks it.
+    /// Occurrence to cancel: the callers give `starts` only beside a rule
+    /// (an edit's from its Recurring Event's rule, an import's `EXDATE`s
+    /// only beside an `RRULE`), and a debug assertion checks it.
     pub(crate) fn excluding(&self, starts: impl IntoIterator<Item = NaiveDateTime>) -> Self {
         let mut schedule = self.clone();
-        let starts = starts
-            .into_iter()
-            .map(|start| original_start(&original_at(start, &self.times), &self.times));
+        let starts = (starts.into_iter()).map(|start| of_start_kind(start, &self.times));
         match &mut schedule.repeat {
             Some(repeat) => repeat.excluded = repeat.excluded.iter().chain(starts).collect(),
             None => debug_assert!(

@@ -324,7 +324,7 @@ impl EventFields {
 
     /// These fields of a Recurring Event with the excluded dates `text`, as
     /// the Local Store keeps them.
-    pub fn excluding(self, text: &str) -> Self {
+    pub fn with_excluded(self, text: &str) -> Self {
         let rule = self.rule().map(|rule| rule.text().to_owned());
         Self {
             schedule: EventSchedule::read(*self.times(), rule, text).unwrap(),

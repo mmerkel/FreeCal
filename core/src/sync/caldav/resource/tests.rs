@@ -321,7 +321,10 @@ fn an_exception_whose_recurring_event_moved_keeps_its_vevent() {
     let recurring = event(&mut rows);
     let moved = (recurring.fields.times()).moved_to("2026-10-12T10:00:00", "2026-10-12T10:30:00");
     recurring.fields.set_times(moved).unwrap();
-    recurring.fields = recurring.fields.clone().excluding("2026-10-14T10:00:00");
+    recurring.fields = recurring
+        .fields
+        .clone()
+        .with_excluded("2026-10-14T10:00:00");
     let exception = rows
         .iter_mut()
         .find(|row| row.fields.recurrence_id.is_some())
@@ -416,7 +419,7 @@ fn a_cancelled_occurrence_rewrites_the_excluded_dates() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows);
     recurring.fields =
-        (recurring.fields.clone()).excluding("2026-10-14T09:00:00,2026-10-26T09:00:00");
+        (recurring.fields.clone()).with_excluded("2026-10-14T09:00:00,2026-10-26T09:00:00");
 
     let sent = send(rows.clone(), Some(NEXTCLOUD));
 
@@ -565,7 +568,7 @@ fn hostile_event_rows_send_valid_icalendar() {
             true => "2026-10-14",
             false => "2026-10-14T10:00:00",
         };
-        recurring.fields = recurring.fields.clone().excluding(excluded);
+        recurring.fields = recurring.fields.clone().with_excluded(excluded);
 
         let sent = send(rows.clone(), server);
 

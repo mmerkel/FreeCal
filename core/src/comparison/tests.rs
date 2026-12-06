@@ -320,7 +320,7 @@ fn recurring() -> EventVersionContent {
 }
 
 fn excluding(exdate: &str) -> EventVersionContent {
-    content(recurring().fields.excluding(exdate))
+    content(recurring().fields.with_excluded(exdate))
 }
 
 /// An Exception of [`recurring`] for the Occurrence at `wall`, in Berlin.

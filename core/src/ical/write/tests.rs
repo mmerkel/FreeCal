@@ -195,7 +195,7 @@ fn a_single_event_is_one_vevent_in_one_vcalendar() {
 
 #[test]
 fn a_recurring_event_comes_first_then_its_exceptions_by_occurrence() {
-    let recurring = (fields().with_rule("FREQ=DAILY;COUNT=5")).excluding("2026-10-13T09:00:00");
+    let recurring = (fields().with_rule("FREQ=DAILY;COUNT=5")).with_excluded("2026-10-13T09:00:00");
     let later = exception("2026-10-15T09:00:00", "Later");
     let earlier = exception("2026-10-14T09:00:00", "Earlier");
     let tree = UnimplementedFields::default;
@@ -216,8 +216,8 @@ fn a_recurring_event_comes_first_then_its_exceptions_by_occurrence() {
 
 /// Ticket 257: an `EXDATE` read in UTC, in a third zone, as a date or
 /// without a zone is written back beside its start in the form RFC 5545
-/// asks for: a wall time in the start's zone, or a date beside an all-day
-/// start (ADR 0022).
+/// asks for: a wall time in the start's zone, in UTC beside a start in UTC,
+/// or a date beside an all-day start (ADR 0022).
 #[test]
 fn excluded_dates_are_written_in_the_form_of_their_start() {
     let calendar = |lines: &str| {
@@ -235,6 +235,10 @@ fn excluded_dates_are_written_in_the_form_of_their_start() {
         "DTSTART;VALUE=DATE:20261005\r\nRRULE:FREQ=DAILY;COUNT=4\r\n\
          EXDATE:20261006T120000Z\r\nEXDATE;VALUE=DATE:20261007\r\n",
     );
+    let utc = calendar(
+        "DTSTART:20261005T070000Z\r\nRRULE:FREQ=DAILY;COUNT=4\r\n\
+         EXDATE;TZID=Europe/Berlin:20261006T090000\r\nEXDATE;VALUE=DATE:20261007\r\n",
+    );
 
     let exdates = |text: &str| -> Vec<String> {
         let written = assert_stored_round_trip(text);
@@ -250,6 +254,7 @@ fn excluded_dates_are_written_in_the_form_of_their_start() {
         ]
     );
     assert_eq!(exdates(&all_day), ["EXDATE;VALUE=DATE:20261006,20261007"]);
+    assert_eq!(exdates(&utc), ["EXDATE:20261006T070000Z,20261007T070000Z"]);
 }
 
 #[test]

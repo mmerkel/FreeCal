@@ -28,6 +28,7 @@ use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
 use super::EventSchedule;
+use super::recurrence_id::of_start_kind;
 use super::times::{EventFields, EventTimes, StoredRange, date_seconds, instant};
 use crate::{CoreError, Result};
 
@@ -416,12 +417,7 @@ pub(super) fn moved_start(
     from: &EventTimes,
     to: &EventTimes,
 ) -> NaiveDateTime {
-    let moved = start + (to.first_start() - from.first_start());
-    if to.is_all_day() {
-        moved.date().and_time(NaiveTime::MIN)
-    } else {
-        moved
-    }
+    of_start_kind(start + (to.first_start() - from.first_start()), to)
 }
 
 /// Whether the original start `start` is that of the Occurrence starting

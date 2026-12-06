@@ -158,6 +158,13 @@ pub(crate) fn original_start(original: &Time, recurring: &EventTimes) -> NaiveDa
         }
         (_, Time::Wall(wall, _)) => *wall,
     };
+    of_start_kind(start, recurring)
+}
+
+/// The original start `start` of the kind of the start at `recurring`, as
+/// the repeat rule's steps take it: midnight of its date when that is
+/// all-day, otherwise as it is.
+pub(super) fn of_start_kind(start: NaiveDateTime, recurring: &EventTimes) -> NaiveDateTime {
     if recurring.is_all_day() {
         start.date().and_time(NaiveTime::MIN)
     } else {
