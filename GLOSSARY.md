@@ -45,7 +45,7 @@ One dated appearance of a Recurring Event.
 _Avoid_: Instance, repetition
 
 **Exception**:
-An Occurrence that was changed or cancelled on its own, differently from the rest of its Recurring Event.
+An Occurrence that was changed on its own, differently from the rest of its Recurring Event. A cancelled Occurrence is an Excluded Date instead.
 _Avoid_: Override, modified instance, detached occurrence
 
 **Display Time Zone**:
