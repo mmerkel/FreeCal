@@ -48,3 +48,4 @@ Spec: "Untrusted content". ADR 0022; ADR 0021 (case 1). Layout: "By phase", P2, 
   - Declined: no Malfunction test for an excluded dates value that isn't text; the one reader, `read_field` (`store/sql/mod.rs`), refuses one of the wrong type for every column, tested on other columns. Strongest con: nothing shows the excluded dates go through it but the code.
   - New terms: `of_start_kind`, `with_excluded`, and from the implementation `Repeating`, `excluding_at`, `excluded_originals`, `RecurrenceId::of_start`, `moved_start` (all code only); "Excluded Date", used in 259 and the layout plan before 257, is in no glossary entry (glossary).
   Conformance Breaches: 3 narrowed (stored excluded dates of the wrong kind or without a rule).
+- 2026-12-06 (with the user): **Excluded Date** approved, glossary (Internals, after Original start); the Event Schedule entry now refers to it.

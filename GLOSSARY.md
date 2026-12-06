@@ -236,7 +236,7 @@ _Avoid_: When Columns
 A Recurring Event's rule text with the rule built from it at its Event Times, which gives its Occurrences.
 
 **Event Schedule**:
-An Event's Event Times with, for a Recurring Event, its Repeat Rule built at them and its excluded dates, original starts of the kind of its start: dates for an all-day Event, otherwise wall times in its Event Time Zone (ADR 0022). They change only together, so a rule is never one built at other times than its Event's, and an Event that doesn't repeat has no excluded dates.
+An Event's Event Times with, for a Recurring Event, its Repeat Rule built at them and its Excluded Dates. They change only together, so a rule is never one built at other times than its Event's, and an Event that doesn't repeat has no Excluded Dates.
 _Avoid_: Schedule (on its own: the Sync Scheduler decides when FreeCal syncs)
 
 **Derived UTC instants**:
@@ -289,6 +289,10 @@ _Avoid_: Recurrence ID as obtained, recurrence ID as given, raw recurrence ID, n
 
 **Original start**:
 The start an Occurrence has by its Recurring Event's Repeat Rule, before any change moves it; what its recurrence ID names.
+
+**Excluded Date**:
+The original start of a cancelled Occurrence, held in its Recurring Event's Event Schedule: a date for an all-day Event, otherwise a wall time in its Event Time Zone (ADR 0022). iCalendar writes them as `EXDATE`.
+_Avoid_: EXDATE (outside iCalendar), exclusion, cancelled date, Normal Form
 
 **Corresponding Server Object**:
 The one Server Object of a Calendar that a UID's Event Versions belong to. On CalDAV, the one CalDAV Server Object holding that UID, as any other resource holding it is an Ignored Resource; on Google, the Google Server Object holding that UID and Occurrence.
