@@ -4,9 +4,8 @@
 
 - An Incoming Sync stores such a resource as the server has it: its Event that doesn't repeat, and each Exception, which has no Recurring Event and so is an Event of its own (GLOSSARY.md, "Recurring Event"), as an Exception whose Recurring Event is absent already is (`Loaded::recurring`, `core/src/event/mod.rs`). Its recurrence ID takes the form for an Exception without its Recurring Event (ADR 0022).
 - `Holds::ExceptionsOfASingleEvent` and `Ignored::ExceptionsOfASingleEvent` go, with their Log text and tests.
-- FreeCal never writes to the server to repair it. An Outgoing Sync of a change to any of its Events sends the resource with all of them, built from the Event Versions of the UID as every resource is after 187.
-- Deleting the Event that doesn't repeat writes the resource back with its Exceptions alone; deleting the last Event deletes the resource.
-- Making that Event repeat counts all its Exceptions with those whose Occurrence goes, so the user removes them or keeps them as single Events (258); no recurrence ID changes its form.
+- FreeCal never writes to the server only to repair it. Before any change by the user to an Event of that UID (an edit, a deletion, making it repeat, a change of one Exception), in the change's Snapshot, each Exception becomes a single Event with a new UID and no recurrence ID, in the same Calendar, with its fields as they are; then the change applies. No dialog asks: the window shows the same Events before and after. The Outgoing Sync then rewrites the original resource with the Event alone and creates one resource per split-off Event.
+- The sender refuses to build a resource with Exceptions beside an Event that doesn't repeat, so FreeCal never sends this form (ADR 0021: a failure, not a Log line).
 - Every path that loads the UID's Events works with this shape: `Loaded::recurring_event` (`core/src/event/mod.rs:329`) panics where the Event isn't there and must not be reached for an Exception of this shape; edits, deletion, Undo, the Server Event Merge and the Store Check are checked for it.
 - An import keeps splitting such a file into single Events with derived UIDs (`ImportedEvent::single_beside`, `core/src/import/mod.rs`), as decided before: a file is FreeCal's to store, a server's resource isn't.
 - No text in the details dialog says what these Events are (decided 2026-12-08).
@@ -20,12 +19,14 @@ Spec: "Recurrence"; "Untrusted content". ADR 0019, ADR 0021, ADR 0022. Layout: "
 **Effort:** M
 
 - [ ] An Incoming Sync of a resource with an Event that doesn't repeat and two Exceptions shows three Events, at their own times, and records no Ignored Resource (test through the core interface, written first and failing)
-- [ ] Changing the title of one of the Exceptions sends the resource with all three, and changes neither of the others
-- [ ] Deleting the Event that doesn't repeat sends the resource with the two Exceptions alone; deleting all three deletes the resource
-- [ ] Making the Event repeat asks about both Exceptions as ones whose Occurrence goes; kept, each is a single Event with a new UID
+- [ ] Renaming the Event that doesn't repeat makes both Exceptions single Events with new UIDs and their fields as they were, in the same Snapshot; the Outgoing Sync updates the original resource with the Event alone and creates two resources
+- [ ] The same for a change of one Exception, a deletion of the Event, and making the Event repeat, with no dialog
+- [ ] An Undo of that Snapshot brings back the three Events as they were, with the original UIDs
+- [ ] The sender refuses a resource with Exceptions beside an Event that doesn't repeat
 - [ ] Opening, editing, deleting and undoing each of the three never panics, and the Store Check passes after each
 - [ ] A fetch of the same resource again with the same content is no change
 
 ## Comments
 
-- 2026-12-08 (with the user): replaces the repair at read with a Pending Repair (Q33 of the grilling); the import keeps splitting (Q34). Strongest con, accepted: other clients may keep showing the resource otherwise, as FreeCal never repairs it. The rule for making the Event repeat is the agent's proposal from writing this ticket, following 258.
+- 2026-12-08 (with the user): replaces the repair at read with a Pending Repair (Q33 of the grilling); the import keeps splitting (Q34). Strongest con, accepted: other clients may keep showing the resource otherwise, as FreeCal never repairs it.
+- 2026-12-08 (with the user, Q41): any change to an Event of the UID splits the Exceptions off first, with no dialog, so FreeCal never sends this form; replaces the rules for deleting the Event and making it repeat. Strongest con, accepted: a rename in FreeCal visibly restructures the Event in other clients, and the split-off Events' history begins there. Events with other attendees can't be changed (US-46), so no new invitations follow.
