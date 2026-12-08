@@ -33,7 +33,7 @@ A single entry in a Calendar.
 _Avoid_: Appointment, entry, item
 
 **Recurring Event**:
-An Event with a Repeat Rule, taken as a whole: its rule, its Occurrences and its Exceptions. An Exception without its Recurring Event, gone or not yet arrived, or that changes none of its Occurrences, is an Event of its own.
+An Event with a Repeat Rule, taken as a whole: its rule, its Occurrences and its Exceptions. An Exception without a Recurring Event (gone, not yet arrived, or the UID's Event doesn't repeat), or whose Recurring Event has a rule FreeCal can't read, is an Event of its own. One that names none of its Recurring Event's Occurrences still belongs to it (ADR 0022).
 _Avoid_: Series, repeating event, recurrence
 
 **Location**:
@@ -266,10 +266,6 @@ _Avoid_: Cache, server copy
 **Ignored Resource**:
 A CalDAV resource the Sync Engine fetched but doesn't mirror, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It is not part of the Mirror and has no Event Rows. Until the code follows ADR 0019; then "mirror" reads "keep in the CalDAV table", and it has no Event Versions.
 _Avoid_: Skipped object, rejected resource
-
-**Pending Repair**:
-A Server Object whose content on the server still has a broken form that FreeCal's Event Versions hold repaired, such as an Exception beside an Event that doesn't repeat, kept as a single Event of its own; recorded by the Sync Engine until a write fixes it on the server. Decided 2026-12-06, before the ADR and the ticket that build it.
-_Avoid_: Pending fix, broken resource
 
 **Forget an Ignored Resource**:
 Remove an Ignored Resource from the Sync Engine's memory, as an Incoming Sync finds it gone from the server, mirrored now, or holding nothing FreeCal keeps.

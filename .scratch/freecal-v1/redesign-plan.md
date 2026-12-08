@@ -89,6 +89,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 259, a change of a Recurring Event's timing keeps Exceptions and Excluded Dates by their original start, and 260, "Also change …" names the fields it changes, is ticked at first, and carries no time: from the discussion of 252 and 253 (with the user, 2026-12-05). 259 replaces 253 (wontfix); 252 is triaged and runs after 257. Order: 258, 259, 260.
 - 261, saving an edit closes the editor without opening the details again: from the same discussion (with the user, 2026-12-05). Runs before 259, which then needs no step to find where the changed Occurrence went.
 - 262, "all events" makes the series what the changed Occurrence is: from the same discussion (with the user, 2026-12-05). Runs after 260.
+- 263, Exceptions beside an Event that doesn't repeat are stored as the server has them: from the grilling on broken server shapes (with the user, 2026-12-06 to 2026-12-08, ADR 0022). No repair at read and no Pending Repair; Exceptions naming no Occurrence belong to their Recurring Event until a change of timing (258 to 260 changed). Blocked by 258 and 187.
 
 ## Ticket plan
 
