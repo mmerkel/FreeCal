@@ -129,7 +129,7 @@ B1's tickets. Those added during implementation are listed under "Tickets added 
 | 190 | The core records and reports Conflicts | 133 as written, with old 21's whole-UID Conflict (a Conflict Event per single Event of the UID) and old 15's last box (overall status Conflict); the window's sync display follows the new Sync Status. | core + window | P3 | 189 | 133, last box of 15, part of 21 |
 | 191 | The user resolves a Conflict | 134 as written, the restore of a whole Recurring Event's UID included. | core | P3 | 190 | 134, part of 21 |
 | 192 | An Outgoing Sync sends what differs between the Current-Version Marks; `unsent_change` goes | 153 as written. | core | P3 | 189 | 153 |
-| 193 | One sync activity per Calendar; read-back; the server's form takes the sent one's place | 154 as written. | core | P3 | 192 | 154 |
+| 193 | One sync activity per Calendar; read-back; the server's form of a write is an Incoming Sync change | 154 as written, but the server's form is an Incoming Sync Snapshot, not put in the sent one's place (2026-12-08). | core | P3 | 192 | 154 |
 | 194 | A server Calendar is stored empty when added; its First Sync is a Full Fetch | 155 as written; the window drops the First Sync flag. | core + window | P3 | 193 | 155 |
 | 195 | Mark Reconciliation and the untrusted base | 171 as written. | core | P3 | 190, 194 | 171 |
 | 196 | Write Permissions and Guards go | 157 as written. | core | P3 | 193, 194 | 157 |

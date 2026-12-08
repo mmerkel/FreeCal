@@ -8,6 +8,8 @@ Handoff for a later session. Started 2026-12-06 on the branch `explore/unknown-f
   - comments on tickets 73 and 74 (`.scratch/freecal-v1/issues/`);
   - the glossary term **Pending Repair** (`GLOSSARY.md`, Internals).
 - Rounds Q1–Q19 are answered (below).
+- 2026-12-08: the user split the topics and took the ticket 193 part first. Q23–Q28 on it are answered (below).
+- 2026-12-08: the ticket 193 part is **written** (uncommitted): ADRs 0017 (reader drops `SCHEDULE-STATUS`), 0018 (line 24 exception gone), 0019 ("An Outgoing Sync", the old option, consequences); ticket 193 rewritten with a comment; comments on 189, 213, 74, 126; `redesign-plan.md` and `redesign-layout.md`. Q30 (agreed): Google's `created` and `updated` are dropped and leave ADR 0017's neutral-name candidates; written into ADR 0017 and ticket 210 (drop list, comment with the two Q15 checks on RRULE text and `sequence`). The other Q15 checks and Q16 belong to the repair part.
 - **Open:** Q20–Q22, which came out of the final pros/cons review. Ask the user for answers to them. Then confirm the shared understanding, and write only after the user agrees.
 
 ## The question we started from
@@ -87,6 +89,17 @@ Can `event_version` (the user's line of the Calendar History) hold more invarian
     - **Ticket 193:** new bullet, boxes and title, plus a comment. Also update `redesign-plan.md:132` and `redesign-layout.md:227`, and add 263 and 264 to `redesign-layout.md` "By phase".
     - **Notes** for tickets 210 and 126 and the CalDAV reader ticket; the **comment on ticket 74** for Q4.
     - Rebuild the tickets PDF afterwards (the `tickets-pdf` skill).
+
+## Ticket 193 part, 2026-12-08 (Q23–Q28, all agreed)
+
+23. **Undo after a normalising write.** Accepted. Since ADR 0020's 2026-11-28 change, Undo compares by field group: a server change in another group combines silently; one in the same group shows the dialog "changed on the server since". Add a test to 193: a server that only adds managed fields (DTSTAMP, `SCHEDULE-STATUS`) makes no Snapshot, and Undo works.
+24. **An edit during the Outgoing Sync** is compared three ways with the read-back (Base = the sent version): a Server Event Merge, or a Conflict in the same group. It replaces ADR 0019's "sent as the user made it" and 193's consequence test.
+25. **No origin of its own** for the server's form of FreeCal's write: a plain Incoming Sync Snapshot.
+26. **Google (213)** answers every write with the stored event, so the same rule applies; note on 213 (drop the replacement function). Con: `sequence` or RRULE text changed on each write would refuse Undo until the reader drops them (Q15 checks).
+27. **Same Database Transaction.** The server's form is written as an Incoming Sync Snapshot inside the Outgoing Sync's closing Database Transaction, after the marks move to the sent versions. A separate one would break ADR 0019's invariant: after a crash the stored ETag would match and the server's form would never be fetched until Mark Reconciliation.
+28. **189's plan and writer take the caller's Database Transaction** (the Incoming Sync's or the Outgoing Sync's close), not one of their own. A bullet in 193 and a comment on 189. Con: the "one whole Database Transaction" guarantee is kept by the two callers, covered by a test each.
+
+Facts: no extra requests in the new plan. The read-back exists in both plans; the next Incoming Sync finds the stored ETag equal and fetches nothing. Ticket 193 already sends others' changes found in the read-back through 189's plan and writer.
 
 ## Open: the final review and Q20–Q22
 

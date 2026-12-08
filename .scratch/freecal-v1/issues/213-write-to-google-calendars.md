@@ -4,7 +4,7 @@
 
 - **Google's writer** (`google/write.rs`) builds an event resource's JSON from an Event Version's managed fields and its Unimplemented Fields, the neutral entries and the `google:` ones: the counterpart of 210's reader, as 176's writer is of 175's. What it builds reads back as the Event Version it was built from.
 - **An Outgoing Sync** sends what differs between the Current-Version Marks (192), through 201's Mass-Change Guard. Every update and delete is conditional on the stored ETag; the closing Database Transaction records the outcome as for CalDAV, and a created resource gets its `google_server_object` row from the answer.
-- **The server's form:** Google answers a write with the resource as it stored it. If that differs from what was sent, 193's function of `history/` puts it in the sent Event Version's place. No read-back is needed.
+- **The server's form:** Google answers a write with the resource as it stored it. That answer takes 193's path: compared in the closing Database Transaction through 189's plan and writer, with the sent versions as `Base`, and an Incoming Sync Snapshot where it differs. No read-back is needed.
 - **Conflicts, Undo and the Mass-Change Guard** need no Google code; they are tested against the fake Google server all the same.
 - **The interface the two Providers' Sync Engines share** is designed here, now that both read and write; record it in `redesign-layout.md`.
 - **Writability:** 212's blanket read-only mark goes; a Calendar is marked when added only if Google doesn't let the user change it (200's rule), and removing the mark asks Google.
@@ -19,7 +19,11 @@ Spec: US-93; "Sync engine"; "Writability"; "Untrusted content". ADRs 0017, 0018 
 **Effort:** M
 
 - [ ] Conditional create, update and delete with ETags; what FreeCal doesn't show is written back from the Unimplemented Fields; writer and reader round-trip (unit tests)
-- [ ] Google's answer to a write takes the sent Event Version's place through 193's function when it differs
+- [ ] Google's answer to a write that differs from what was sent arrives as an Incoming Sync Snapshot through 193's path; one that differs only in what 210's reader drops makes none
 - [ ] A Google Calendar is marked read-only only when Google refuses changes; removing the mark asks Google
 - [ ] An Exception without its Recurring Event is handled as decided here
 - [ ] Tests through the core interface against the fake Google server, test-first: edits, a refused conditional write, Undo, a Conflict and its restore, a Server Event Merge, the Mass-Change Guard's pause, changes made offline sent later; the Store Check after each
+
+## Comments
+
+- 2026-12-08 (with the user, from ticket 193's change): Google's answer to a write is no longer put in the sent Event Version's place but compared as an Incoming Sync change (ADR 0019, "An Outgoing Sync"). If Google rewrites the `RRULE` text or raises `sequence` on every write (210's checks against a real calendar), each write of such an Event makes an Incoming Sync Snapshot and an Undo of it may ask first, until the reader or 126 takes care of it.
