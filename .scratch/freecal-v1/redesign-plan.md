@@ -39,6 +39,7 @@ Record the commit at the start of each phase here when implementation begins, fo
 - P2: started at `00c4529` (ticket 178).
 - P2, first `/simplify`: on `00c4529..3a4f052` (178 to 235). The next one starts at `3a4f052`.
 - P2, second `/simplify`: on `3a4f052..a91ecfd` (179 to 241). The next one starts at `a91ecfd`.
+- P2, third `/simplify`: on `2c8fc00..b7ee055` (236 to 257). The next one starts at `b7ee055`.
 
 ## Batches
 
