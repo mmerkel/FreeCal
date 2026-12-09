@@ -12,6 +12,7 @@ The rules a review checks a diff against. They are judgement calls; mechanical r
 ## Invariants
 
 - An invariant is held by the first of these that can hold it: (1) a type with private fields, or the Local Store's schema for what is stored; (2) a lint or a check in `.husky/pre-commit`; (3) a test or a debug assertion; (4) review. A ticket or decision that takes a later one says why each earlier one doesn't fit, and what it would cost.
+- A runtime check of the whole Local Store, as the Store Check, runs in debug builds only; a check of a value already being read or written runs in every build.
 
 ## Signals
 
@@ -46,6 +47,7 @@ No failure is silent (ADR 0021). A failure is a value or an action the input, th
 ## Conformance
 
 - The Local Store holds only values its readers read: every stored field reads back as the type FreeCal stores it as. The schema enforces what it can (`STRICT` tables, `CHECK`s); the Store Check (`core/src/store/check.rs`) checks the rest.
+- A stored text reads only in the form FreeCal writes it: its reader writes the value back and compares it with the text, as `RecurrenceId::read` does, so a second spelling of the same value is a Local Store Malfunction (ADR 0021; until ticket 266 for the other readers).
 - What FreeCal writes conforms to RFC 5545, and a CalDAV resource to RFC 4791 too. The writer leaves out what would break them and returns it (`LeftOut`).
 - The one exception is the content of properties and components FreeCal doesn't manage, which the Unimplemented Fields keep as received and the writer writes back unchanged. What the Unimplemented Fields keep of a managed property (its unknown parameters, a second copy, a value form FreeCal doesn't model) is no exception.
 - A change that lets the Local Store or a writer break these, on purpose or as the price of a trade-off, is a Conformance Breach: the ticket comment names it, and `.scratch/freecal-v1/conformance.md` lists it until a ticket ends it.
