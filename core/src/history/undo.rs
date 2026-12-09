@@ -817,7 +817,7 @@ fn side(versions: Vec<UidEvent>, start: Option<&EventTimes>) -> ComparedSide {
     }))
     .unwrap_or_else(|second| second_version_of_an_occurrence(&versions[second]));
     let by_occurrence = versions.into_iter().map(|version| {
-        let rid = version.fields.recurrence_id.clone();
+        let rid = version.fields.recurrence_id.as_ref();
         (rid.map(|rid| rid.conforming_to(start)), version)
     });
     (compared, by_occurrence.collect())
@@ -826,7 +826,7 @@ fn side(versions: Vec<UidEvent>, start: Option<&EventTimes>) -> ComparedSide {
 /// `fields` with their recurrence ID in the form the start `start` gives
 /// it (ADR 0022).
 fn conformed(mut fields: EventFields, start: Option<&EventTimes>) -> EventFields {
-    fields.recurrence_id = (fields.recurrence_id.take()).map(|rid| rid.conforming_to(start));
+    fields.recurrence_id = (fields.recurrence_id.as_ref()).map(|rid| rid.conforming_to(start));
     fields
 }
 

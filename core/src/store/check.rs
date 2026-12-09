@@ -209,14 +209,14 @@ fn recurrence_id_violations(versions: &[(i64, EventFields)]) -> Vec<StoreCheckVi
         .iter()
         .filter_map(|(id, fields)| {
             let recurrence_id = fields.recurrence_id.as_ref()?;
-            let found = format!("event_version {id}");
-            if !repeats {
-                Some(violation(EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT, found))
-            } else if recurrence_id.clone().conforming_to(start) != *recurrence_id {
-                Some(violation(RECURRENCE_ID_FORM, found))
+            let rule = if !repeats {
+                EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT
+            } else if recurrence_id.conforming_to(start) != *recurrence_id {
+                RECURRENCE_ID_FORM
             } else {
-                None
-            }
+                return None;
+            };
+            Some(violation(rule, format!("event_version {id}")))
         })
         .collect()
 }

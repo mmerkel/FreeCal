@@ -9,7 +9,6 @@ pub(crate) mod write;
 
 use chrono::NaiveDateTime;
 
-use crate::event::RecurrenceId;
 use crate::unimplemented::{Component, Entry, EntryValue, Parameter};
 
 /// A field FreeCal manages, as the reader reads it from a property (a
@@ -331,14 +330,6 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
     time_parameter("VEVENT.EXDATE;TZID"),
     time_parameter("VEVENT.EXDATE;VALUE"),
 ];
-
-/// The order of the single Events of one resource by the Occurrence each is
-/// for: the Event that isn't an Exception first. The reader puts the
-/// calendar level on the first Event of this order, and the writer takes it
-/// from there.
-pub(crate) fn occurrence_order(recurrence_id: Option<&RecurrenceId>) -> Option<RecurrenceId> {
-    recurrence_id.cloned()
-}
 
 /// Whether `c` is a control character no content line holds, and no
 /// managed text either: any but a tab and the line ends. The reader leaves

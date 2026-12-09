@@ -59,9 +59,7 @@ fn import(
     body: &str,
     existing: ExistingEvents,
 ) -> ImportOutcome {
-    let file = ImportFile::new("events.ics", ics(body));
-    let preview = core.preview_import(&file, calendar_id).unwrap();
-    core.run_import(&preview, existing).unwrap()
+    support::import(core, calendar_id, ics(body), existing)
 }
 
 #[test]

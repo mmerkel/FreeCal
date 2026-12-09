@@ -19,18 +19,22 @@ use crate::ical::read::Time;
 /// wall time in that start's zone, with the zone; without it, a time with a
 /// zone in UTC, and a date or a time without a zone as it came. Its text
 /// follows from the original start it holds, so it is equal and ordered by
-/// that text, as SQL compares the stored one. The form isn't in the type:
-/// which one is right depends on another row, so the Store Check asks it
-/// (ADR 0022, `store/check.rs`).
+/// that text, as SQL compares the stored one; none, the Event that isn't an
+/// Exception, comes first in an `Option`'s order. The form isn't in the
+/// type: which one is right depends on another row, so the Store Check asks
+/// it (ADR 0022, `store/check.rs`).
 #[derive(Debug, Clone)]
 pub(crate) struct RecurrenceId {
     /// The original start of the Occurrence it names.
     original: Time,
+    /// Its text, made once from `original` by [`Self::new`], as it is
+    /// compared often.
+    text: String,
 }
 
 impl PartialEq for RecurrenceId {
     fn eq(&self, other: &Self) -> bool {
-        self.to_text() == other.to_text()
+        self.text == other.text
     }
 }
 
@@ -44,20 +48,29 @@ impl PartialOrd for RecurrenceId {
 
 impl Ord for RecurrenceId {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.to_text().cmp(&other.to_text())
+        self.text.cmp(&other.text)
     }
 }
 
 impl RecurrenceId {
+    /// The recurrence ID naming `original`, as it is; the only maker, so
+    /// that its text always follows from `original`.
+    fn new(original: Time) -> Self {
+        let text = match &original {
+            Time::Date(date) => date.to_string(),
+            Time::Wall(wall, None) => wall_text(*wall),
+            Time::Wall(wall, Some(zone)) => format!("{}[{}]", wall_text(*wall), zone.name()),
+        };
+        Self { original, text }
+    }
+
     /// The recurrence ID a stored field holds as `text`, untrusted; none
     /// when it doesn't read or isn't written as [`Self::to_text`] writes
     /// it, as a Local Store Malfunction, so that equal ones are equal in
     /// SQL.
     pub fn read(text: &str) -> Option<Self> {
-        let read = Self {
-            original: original_of(text)?,
-        };
-        (read.to_text() == text).then_some(read)
+        let read = Self::new(original_of(text)?);
+        (read.text == text).then_some(read)
     }
 
     /// The recurrence ID the window gives as `text` for an Occurrence of
@@ -65,8 +78,7 @@ impl RecurrenceId {
     /// they have one, in its one form ([`Self::conforming_to`]); none when
     /// it doesn't read.
     pub fn from_window(text: &str, start: Option<&EventTimes>) -> Option<Self> {
-        let original = original_of(text)?;
-        Some(Self { original }.conforming_to(start))
+        original_of(text).map(|original| Self::of_original(original, start))
     }
 
     /// The recurrence ID naming `original`, the original start of an
@@ -74,18 +86,14 @@ impl RecurrenceId {
     /// Event that isn't an Exception at `start`, if there is one
     /// ([`Self::conforming_to`]).
     pub fn of_original(original: Time, start: Option<&EventTimes>) -> Self {
-        Self { original }.conforming_to(start)
+        Self::new(original).conforming_to(start)
     }
 
     /// The text the Local Store holds and the window gets:
     /// `2026-10-12`, `2026-10-12T03:00:00` or
     /// `2026-10-12T03:00:00[America/New_York]`.
     pub fn to_text(&self) -> String {
-        match &self.original {
-            Time::Date(date) => date.to_string(),
-            Time::Wall(wall, None) => wall_text(*wall),
-            Time::Wall(wall, Some(zone)) => format!("{}[{}]", wall_text(*wall), zone.name()),
-        }
+        self.text.clone()
     }
 
     /// The original start it names, as the iCalendar writer writes it.
@@ -103,24 +111,23 @@ impl RecurrenceId {
     /// zone stays. One already in the form stays as it is. An Exception
     /// whose recurrence ID names no Occurrence of its Recurring Event's rule
     /// takes the form all the same.
-    pub fn conforming_to(self, start: Option<&EventTimes>) -> Self {
-        let original = match (start, self.original) {
-            (Some(start), original) => original_at(original_start(&original, start), start),
-            (None, Time::Wall(wall, Some(zone))) => {
-                Time::Wall(instant(wall, zone).naive_utc(), Some(Tz::UTC))
+    pub fn conforming_to(&self, start: Option<&EventTimes>) -> Self {
+        match (start, &self.original) {
+            (Some(start), original) => {
+                Self::new(original_at(original_start(original, start), start))
             }
-            (None, original) => original,
-        };
-        Self { original }
+            (None, &Time::Wall(wall, Some(zone))) => {
+                Self::new(Time::Wall(instant(wall, zone).naive_utc(), Some(Tz::UTC)))
+            }
+            (None, _) => self.clone(),
+        }
     }
 
     /// The recurrence ID FreeCal makes for the Occurrence of the Recurring
     /// Event at `recurring` whose original start is `start`, as the repeat
     /// rule's steps give it ([`original_start`]), in its one form.
     pub fn of_start(start: NaiveDateTime, recurring: &EventTimes) -> Self {
-        Self {
-            original: original_at(start, recurring),
-        }
+        Self::new(original_at(start, recurring))
     }
 
     /// The original start of the Occurrence it names of the Recurring Event
@@ -220,9 +227,7 @@ mod tests {
     /// The recurrence ID `text`, as obtained from a file, a server or the
     /// window, which reads.
     fn obtained(text: &str) -> RecurrenceId {
-        RecurrenceId {
-            original: original_of(text).unwrap(),
-        }
+        RecurrenceId::new(original_of(text).unwrap())
     }
 
     /// A stored field is untrusted: only a zone FreeCal knows reads, only

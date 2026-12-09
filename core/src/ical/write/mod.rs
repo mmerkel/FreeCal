@@ -43,10 +43,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use super::read::{
     PinningZones, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule, unquoted,
 };
-use super::{
-    CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, managed_text, occurrence_order,
-    tree_tzids,
-};
+use super::{CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, managed_text, tree_tzids};
 use crate::EventTimes;
 use crate::Result;
 use crate::event::{EventFields, RecurrenceId};
@@ -68,8 +65,7 @@ pub(crate) fn write_resource(
     events: &[(&EventFields, &UnimplementedFields)],
     now: DateTime<Utc>,
 ) -> Result<Written> {
-    let events =
-        in_writer_order(events).expect("the writer was given two Event Versions of one Occurrence");
+    let events = in_writer_order(events);
     let written = write_without_read_back(uid, &events, now)?;
     // A release build returns what was left out, which the sender reports
     // as a bug (ticket 187, ADR 0021).
@@ -80,21 +76,22 @@ pub(crate) fn write_resource(
 }
 
 /// The Events `events` of [`write_resource`] in the writer's order of
-/// Occurrences; none when two are of one Occurrence, which a valid Local
-/// Store never holds.
+/// Occurrences, by recurrence ID: the Event that isn't an Exception first.
+/// The reader puts the calendar level on the first Event of this order, and
+/// the writer takes it from there. Two of one Occurrence, which the unique
+/// index keeps out of the Local Store, are a caller's bug, and panic.
 fn in_writer_order<'e>(
     events: &[(&'e EventFields, &'e UnimplementedFields)],
-) -> Option<Vec<(&'e EventFields, &'e UnimplementedFields)>> {
+) -> Vec<(&'e EventFields, &'e UnimplementedFields)> {
     let mut events = events.to_vec();
-    events.sort_by_cached_key(|(fields, _)| occurrence_order(fields.recurrence_id.as_ref()));
-    let occurrences: Vec<_> = events
-        .iter()
-        .map(|(fields, _)| &fields.recurrence_id)
-        .collect();
-    occurrences
-        .windows(2)
-        .all(|pair| pair[0] != pair[1])
-        .then_some(events)
+    events.sort_by(|(a, _), (b, _)| a.recurrence_id.cmp(&b.recurrence_id));
+    assert!(
+        events
+            .windows(2)
+            .all(|pair| pair[0].0.recurrence_id != pair[1].0.recurrence_id),
+        "the writer was given two Event Versions of one Occurrence"
+    );
+    events
 }
 
 /// The start of the Event that isn't an Exception of `events`, in the
@@ -191,8 +188,7 @@ pub(crate) fn read_back_differences(
     events: &[(&EventFields, &UnimplementedFields)],
     now: DateTime<Utc>,
 ) -> Option<String> {
-    let events =
-        in_writer_order(events).expect("the writer was given two Event Versions of one Occurrence");
+    let events = in_writer_order(events);
     match write_without_read_back(uid, &events, now) {
         Ok(written) => first_difference(uid, &events, &written),
         // Its error may name a value, which the Store Check never shows.
@@ -286,7 +282,7 @@ pub(super) fn parts<'e>(
                 ("recurrence ID", format!("{id:?}")),
                 ("tree", tree.canonical()),
             ];
-            (occurrence_order(id), parts)
+            (id.cloned(), parts)
         })
         .collect();
     // Stable, as the writer's order.
@@ -442,7 +438,7 @@ fn vevent(
         // In the form RFC 5545 asks for beside the Recurring Event's start,
         // which a valid Local Store already holds: the read-back finds
         // another.
-        let conforming = recurrence_id.clone().conforming_to(recurring);
+        let conforming = recurrence_id.conforming_to(recurring);
         let original = conforming.original().clone();
         out.times("RECURRENCE-ID", &unknown("RECURRENCE-ID"), &[original]);
         managed.push("RECURRENCE-ID");

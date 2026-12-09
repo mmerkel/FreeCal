@@ -142,9 +142,11 @@ pub struct ImportedEvent {
     pub sequence: i64,
     /// A Recurring Event's Exceptions, which share its UID.
     pub exceptions: Vec<ImportedEvent>,
-    /// For an Exception, the recurrence ID of the Occurrence it changed, as
-    /// the file spells it until it is stored in its one form (ADR 0022);
-    /// none for every other Event.
+    /// For an Exception, the recurrence ID of the Occurrence it changed, in
+    /// its one form beside the Event of its UID that isn't an Exception in
+    /// the same text, or without one when the text has none (ADR 0022); the
+    /// write puts it into the form of the start its UID has in the Local
+    /// Store after it (`Loaded::pair`). None for every other Event.
     pub(crate) recurrence_id: Option<RecurrenceId>,
     #[allow(dead_code, reason = "until ticket 186 stores it")]
     pub(crate) unimplemented: UnimplementedFields,

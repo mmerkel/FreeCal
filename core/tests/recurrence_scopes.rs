@@ -7,7 +7,7 @@ use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
-    Frequency, ImportFile, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes,
+    Frequency, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes,
 };
 use support::{Harness, all_day, calendar, date, draft, ics, on, timed, titles, weekly, yoga};
 
@@ -835,9 +835,7 @@ fn a_split_keeps_the_cancelled_occurrences_of_both_sides_cancelled() {
 }
 
 fn import(core: &Core, calendar_id: CalendarId, body: &str) {
-    let file = ImportFile::new("events.ics", ics(body));
-    let preview = core.preview_import(&file, calendar_id).unwrap();
-    core.run_import(&preview, ExistingEvents::Update).unwrap();
+    support::import(core, calendar_id, ics(body), ExistingEvents::Update);
 }
 
 #[test]

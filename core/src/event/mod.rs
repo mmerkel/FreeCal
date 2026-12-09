@@ -231,9 +231,13 @@ pub(crate) struct Loaded {
     exceptions: Vec<Exception>,
 }
 
-/// An incoming Event with the stored Event it is paired with, if any: its
-/// ID and fields.
-type Paired<'a, 'b> = (&'b ImportedEvent, Option<(EventId, &'a EventFields)>);
+/// An incoming Event, its recurrence ID in the form [`Loaded::pair`] gave
+/// it, with the stored Event it is paired with, if any: its ID and fields.
+type Paired<'a, 'b> = (
+    &'b ImportedEvent,
+    Option<RecurrenceId>,
+    Option<(EventId, &'a EventFields)>,
+);
 
 /// Incoming Events paired with the stored Events with their UID
 /// ([`Loaded::pair`]).
@@ -244,8 +248,9 @@ struct Pairing<'a, 'b> {
     /// The stored Event that isn't an Exception, when no incoming Event
     /// paired with it.
     event_left: Option<EventId>,
-    /// The stored Exceptions no incoming Event paired with.
-    exceptions_left: Vec<&'a Exception>,
+    /// The stored Exceptions no incoming Event paired with, each with its
+    /// recurrence ID in the form [`Loaded::pair`] gave it.
+    exceptions_left: Vec<(RecurrenceId, &'a Exception)>,
 }
 
 impl Loaded {
@@ -285,8 +290,14 @@ impl Loaded {
     /// Events' Occurrences, in the one form beside their Event that isn't
     /// an Exception (ADR 0022); `OccurrenceNotFound` when it doesn't read.
     fn named(&self, text: &str) -> Result<RecurrenceId> {
-        let start = self.event.as_ref().map(|(_, fields)| *fields.times());
-        RecurrenceId::from_window(text, start.as_ref()).ok_or(CoreError::OccurrenceNotFound)
+        RecurrenceId::from_window(text, self.start().as_ref()).ok_or(CoreError::OccurrenceNotFound)
+    }
+
+    /// The time of the Event that isn't an Exception, which gives the
+    /// recurrence IDs of its UID their form (ADR 0022); none when the UID
+    /// has none.
+    fn start(&self) -> Option<EventTimes> {
+        self.event.as_ref().map(|(_, fields)| *fields.times())
     }
 
     /// Whether the Calendar has an Event with the UID, an Exception without
@@ -317,9 +328,7 @@ impl Loaded {
     /// The time of the Event that isn't an Exception, none when it repeats
     /// or the UID has none.
     pub fn single_times(&self) -> Option<EventTimes> {
-        (self.event.as_ref())
-            .filter(|(_, fields)| fields.rule().is_none())
-            .map(|(_, fields)| *fields.times())
+        self.recurring().is_none().then(|| self.start()).flatten()
     }
 
     /// The Event that isn't an Exception, of Events known to have one: the
@@ -348,17 +357,14 @@ impl Loaded {
     ) -> Result<usize> {
         let start = Some(incoming.times());
         let pairing = self.pair(std::iter::once(incoming).chain(&incoming.exceptions), start);
-        self.write_paired(snapshot_writer, &pairing.paired, start)?;
-        // An Exception has a recurrence ID: `assemble` joins only those.
-        let kept: BTreeSet<_> = (incoming.exceptions.iter())
-            .filter_map(|exception| exception.recurrence_id.clone())
-            .map(|rid| rid.conforming_to(start))
+        self.write_paired(snapshot_writer, &pairing.paired)?;
+        let kept: BTreeSet<_> = (pairing.paired.iter())
+            .filter_map(|(_, occurrence, _)| occurrence.as_ref())
             .collect();
         let mut removed = BTreeSet::new();
-        for stored in pairing.exceptions_left {
+        for (occurrence, stored) in &pairing.exceptions_left {
             snapshot_writer.delete(stored.id)?;
-            let occurrence = stored.recurrence_id.clone().conforming_to(start);
-            if !kept.contains(&occurrence) {
+            if !kept.contains(occurrence) {
                 removed.insert(occurrence);
             }
         }
@@ -377,9 +383,8 @@ impl Loaded {
         snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
     ) -> Result<()> {
-        let start = self.event.as_ref().map(|(_, fields)| *fields.times());
-        let pairing = self.pair([incoming], start.as_ref());
-        self.write_paired(snapshot_writer, &pairing.paired, start.as_ref())
+        let pairing = self.pair([incoming], self.start().as_ref());
+        self.write_paired(snapshot_writer, &pairing.paired)
     }
 
     /// Pairs `incoming`, new versions of Events with the UID, with the
@@ -395,53 +400,51 @@ impl Loaded {
         start: Option<&EventTimes>,
     ) -> Pairing<'a, 'b> {
         let mut event = self.event.as_ref();
-        let mut exceptions: Vec<_> = self
-            .exceptions
-            .iter()
-            .map(|stored| (stored.recurrence_id.clone().conforming_to(start), stored))
+        // A list, not a map: two stored in the form of another start may
+        // take one form in `start`'s.
+        let mut exceptions: Vec<_> = (self.exceptions.iter())
+            .map(|stored| (stored.recurrence_id.conforming_to(start), stored))
             .collect();
         let incoming = incoming.into_iter().map(|incoming| {
-            let rid = incoming.recurrence_id.clone();
-            (rid.map(|rid| rid.conforming_to(start)), incoming)
+            let occurrence = (incoming.recurrence_id.as_ref()).map(|rid| rid.conforming_to(start));
+            (occurrence, incoming)
         });
         let paired = latest(incoming)
             .into_iter()
             .map(|(occurrence, incoming)| {
-                let stored = match occurrence {
+                let stored = match &occurrence {
                     None => event.take().map(|(id, fields)| (*id, fields)),
-                    Some(key) => exceptions
-                        .iter()
-                        .position(|(stored, _)| *stored == key)
+                    Some(key) => (exceptions.iter())
+                        .position(|(stored, _)| stored == key)
                         .map(|index| exceptions.remove(index).1)
                         .map(|stored| (stored.id, &stored.fields)),
                 };
-                (incoming, stored)
+                (incoming, occurrence, stored)
             })
             .collect();
         Pairing {
             paired,
             event_left: event.map(|(id, _)| *id),
-            exceptions_left: exceptions.into_iter().map(|(_, stored)| stored).collect(),
+            exceptions_left: exceptions,
         }
     }
 
     /// Writes each of `paired`'s incoming Events over the stored Event it
     /// is paired with, or adds it. ADR 0007's rules 2 and 3 apply. An
-    /// Exception's recurrence ID takes the form of the start of the Event
-    /// that isn't an Exception after the write, `start` (ADR 0022).
+    /// Exception's recurrence ID is the one [`Loaded::pair`] gave it, in the
+    /// form of the start of the Event that isn't an Exception after the
+    /// write (ADR 0022).
     fn write_paired(
         &self,
         snapshot_writer: &mut SnapshotWriter,
         paired: &[Paired<'_, '_>],
-        start: Option<&EventTimes>,
     ) -> Result<()> {
         let event = |fields| StoredEvent {
             calendar_id: self.calendar_id,
             fields,
         };
-        for (incoming, stored) in paired {
-            let rid = incoming.recurrence_id.clone();
-            let fields = fields_over(incoming, rid.map(|rid| rid.conforming_to(start)));
+        for (incoming, occurrence, stored) in paired {
+            let fields = fields_over(incoming, occurrence.clone());
             match stored {
                 Some((id, _)) => snapshot_writer.replace(*id, &event(fields)).map(drop)?,
                 None => _ = snapshot_writer.create(&self.uid, &event(fields))?,
@@ -573,7 +576,7 @@ impl Loaded {
         let server = moved.as_deref().unwrap_or(server);
         let pairing = self.pair(server, recurring.as_ref());
         let mut paired = vec![None; server.len()];
-        for (incoming, stored) in pairing.paired {
+        for (incoming, _, stored) in pairing.paired {
             let index = server
                 .iter()
                 .position(|event| std::ptr::eq(event, incoming));
@@ -584,7 +587,10 @@ impl Loaded {
         let event_left = pairing
             .event_left
             .and_then(|_| self.event.as_ref().map(|(_, fields)| fields));
-        let exceptions_left = pairing.exceptions_left.into_iter().map(|left| &left.fields);
+        let exceptions_left = pairing
+            .exceptions_left
+            .into_iter()
+            .map(|(_, left)| &left.fields);
         Ok(ServerPairing {
             paired,
             left: event_left.into_iter().chain(exceptions_left).collect(),
@@ -962,8 +968,8 @@ pub(crate) fn propagate_to_event_rows(
         .find(|event| event.recurrence_id.is_none())
         .map(|event| *event.times());
     let pairing = loaded.pair(events, start.as_ref());
-    loaded.write_paired(snapshot_writer, &pairing.paired, start.as_ref())?;
-    let exceptions_left = pairing.exceptions_left.iter().map(|stored| stored.id);
+    loaded.write_paired(snapshot_writer, &pairing.paired)?;
+    let exceptions_left = pairing.exceptions_left.iter().map(|(_, stored)| stored.id);
     for id in pairing.event_left.into_iter().chain(exceptions_left) {
         snapshot_writer.delete(id)?;
     }

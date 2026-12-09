@@ -38,7 +38,7 @@ fn stored(text: &str) -> (String, Vec<(EventFields, UnimplementedFields)>) {
 /// What the writer makes of `events` of the UID `uid`, without its
 /// read-back, which panics on anything left out.
 fn unchecked_write(uid: &str, events: &[(&EventFields, &UnimplementedFields)]) -> Written {
-    let events = in_writer_order(events).expect("one Event Version per Occurrence");
+    let events = in_writer_order(events);
     write_without_read_back(uid, &events, now()).unwrap()
 }
 
@@ -1053,7 +1053,7 @@ fn whatever_doesnt_read_back_is_reported() {
                     })
                     .collect();
                 let pairs: Vec<_> = events.iter().zip(&trees).collect();
-                let pairs = in_writer_order(&pairs).unwrap();
+                let pairs = in_writer_order(&pairs);
                 let written = write_without_read_back("a", &pairs, now()).unwrap();
                 if written.left_out.is_empty() {
                     read_back("a", &pairs, &written);

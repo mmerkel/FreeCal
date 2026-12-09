@@ -41,8 +41,8 @@ use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 
 use super::windows_zones::WINDOWS_ZONES;
 use super::{
-    ONCE_RULE, PROPERTIES, PropertyRule, UNREADABLE_RULE, is_name, managed_text, occurrence_order,
-    stray_control, tree_tzids, without_stray_controls,
+    ONCE_RULE, PROPERTIES, PropertyRule, UNREADABLE_RULE, is_name, managed_text, stray_control,
+    tree_tzids, without_stray_controls,
 };
 use crate::event::{
     EventSchedule, EventTimes, RecurrenceId, instant, new_uid, original_start, rule,
@@ -424,11 +424,12 @@ fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
     if !read.events.is_empty() {
         return read.events.iter_mut().collect();
     }
-    let occurrence = |exception: &ImportedEvent| occurrence_order(exception.recurrence_id.as_ref());
-    let earliest = read.exceptions.iter().map(occurrence).min();
+    let earliest = (read.exceptions.iter())
+        .map(|exception| exception.recurrence_id.clone())
+        .min();
     read.exceptions
         .iter_mut()
-        .filter(|exception| Some(occurrence(exception)) == earliest)
+        .filter(|exception| Some(&exception.recurrence_id) == earliest.as_ref())
         .collect()
 }
 
@@ -449,9 +450,7 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
             continue;
         };
         let event = starts.get(exception.uid.as_str());
-        let conforming = obtained
-            .clone()
-            .conforming_to(event.map(|event| event.times()));
+        let conforming = obtained.conforming_to(event.map(|event| event.times()));
         #[derive(PartialEq)]
         enum Kind {
             Date,

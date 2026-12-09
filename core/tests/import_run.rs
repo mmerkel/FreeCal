@@ -4,21 +4,17 @@ use freecal_core::{
     Calendar, CalendarId, CombinedEventKey, Core, CoreError, Event, ExistingEvents, ImportFile,
     ImportOutcome, ImportPreview, Signal, link_allowed,
 };
-use support::{Harness, calendar, date, event, ics, timed};
+use support::{Harness, calendar, date, event, ics, import, timed};
 
 fn preview(core: &Core, calendar_id: CalendarId, contents: Vec<u8>) -> ImportPreview {
     core.preview_import(&ImportFile::new("events.ics", contents), calendar_id)
         .unwrap()
 }
 
-fn import(
-    core: &Core,
-    calendar_id: CalendarId,
-    contents: Vec<u8>,
-    existing: ExistingEvents,
-) -> ImportOutcome {
-    core.run_import(&preview(core, calendar_id, contents), existing)
-        .unwrap()
+/// Imports `body`, a file's events, into `home`, updating the Events it
+/// has.
+fn update(core: &Core, home: &Calendar, body: &str) -> ImportOutcome {
+    import(core, home.id, ics(body), ExistingEvents::Update)
 }
 
 /// Every Event of the shown Calendars, with everything its details show.
@@ -422,10 +418,6 @@ mod a_recurring_event_replaces_its_uid {
 
     const SIXTH: &str = ":20261006T070000Z";
 
-    fn update(core: &Core, home: &Calendar, body: &str) -> ImportOutcome {
-        import(core, home.id, ics(body), ExistingEvents::Update)
-    }
-
     /// A Calendar holding `Moved`, an Exception of `DAILY` stored alone.
     fn with_moved_alone(core: &Core) -> Calendar {
         let home = calendar(core, "Home");
@@ -701,10 +693,6 @@ mod exceptions_of_an_event_that_does_not_repeat {
             .collect()
     }
 
-    fn update(core: &Core, home: &Calendar, body: &str) -> ImportOutcome {
-        import(core, home.id, ics(body), ExistingEvents::Update)
-    }
-
     #[test]
     fn a_file_with_one_and_two_exceptions_gives_three_single_events_found_again_on_update() {
         let harness = Harness::new();
@@ -804,10 +792,6 @@ mod read_in_the_pinned_zone {
         import(core, home.id, ics(body), ExistingEvents::Skip);
         harness.clock.set_time_zone("Europe/Berlin");
         home
-    }
-
-    fn update(core: &Core, home: &Calendar, body: &str) {
-        import(core, home.id, ics(body), ExistingEvents::Update);
     }
 
     #[test]

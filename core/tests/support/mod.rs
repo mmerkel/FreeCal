@@ -14,9 +14,9 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
-    Colour, CombinedEventKey, Core, CoreError, Event, EventDraft, Frequency, Keyring, KeyringError,
-    Occurrence, Repeat, RepeatEnd, ServerObject, ShownTimes, Signal, SignalSink, SnapshotId,
-    SyncStatus,
+    Colour, CombinedEventKey, Core, CoreError, Event, EventDraft, ExistingEvents, Frequency,
+    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, Repeat, RepeatEnd, ServerObject,
+    ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
 use tempfile::TempDir;
@@ -508,6 +508,18 @@ pub fn ics(body: &str) -> Vec<u8> {
         .replace("\r\n", "\n")
         .replace('\n', "\r\n")
         .into_bytes()
+}
+
+/// Imports `contents`, a file's, into the Calendar `calendar_id`: previews
+/// it, then runs it with `existing`.
+pub fn import(
+    core: &Core,
+    calendar_id: CalendarId,
+    contents: Vec<u8>,
+    existing: ExistingEvents,
+) -> ImportOutcome {
+    let preview = core.preview_import(&ImportFile::new("events.ics", contents), calendar_id);
+    core.run_import(&preview.unwrap(), existing).unwrap()
 }
 
 /// A `.zip` holding `entries`, each a file's name and contents.
