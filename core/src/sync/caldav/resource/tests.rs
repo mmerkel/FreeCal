@@ -9,7 +9,7 @@ use crate::history;
 use crate::history::SnapshotOrigin;
 use crate::ical::server_texts::*;
 use crate::import::{self, ExistingEvents, ImportFile};
-use crate::store::{Store, Uid, UidEvent};
+use crate::store::{Store, UidEvent};
 use crate::{CalendarId, guests};
 
 /// Event Rows given as they are, as the Sender loads them from the Local
@@ -17,7 +17,7 @@ use crate::{CalendarId, guests};
 struct Rows(Vec<UidEvent>);
 
 impl Source for Rows {
-    fn events_with_uid(&self, _: Uid) -> crate::Result<Vec<UidEvent>> {
+    fn events_with_uid(&self, _: CalendarId, _: &str) -> crate::Result<Vec<UidEvent>> {
         Ok(self.0.clone())
     }
 }
@@ -41,7 +41,7 @@ fn rows_of(text: &str) -> Vec<UidEvent> {
     })
     .unwrap();
     let uid = preview.events[0].uid.clone();
-    store.events_with_uid(Uid::In(calendar_id, &uid)).unwrap()
+    store.events_with_uid(calendar_id, &uid).unwrap()
 }
 
 fn loaded(rows: Vec<UidEvent>) -> Loaded {

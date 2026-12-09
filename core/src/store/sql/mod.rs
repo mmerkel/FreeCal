@@ -30,11 +30,11 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, Value, ValueRef};
-use rusqlite::{OptionalExtension, Row, params, params_from_iter};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
+use rusqlite::{OptionalExtension, Row, params};
 
 use super::{
-    CombinedEventKey, EventId, KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent,
+    CombinedEventKey, EventId, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent,
 };
 use crate::event::{
     EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
@@ -850,20 +850,15 @@ impl Store {
             .ok_or(CoreError::CalendarNotFound(id))
     }
 
-    /// Every Event of a Calendar with a UID, Exceptions too, in the order
-    /// they were added: those of `uid`, or those sharing an Event's.
-    pub fn events_with_uid(&self, uid: Uid) -> Result<Vec<UidEvent>> {
-        let (condition, key) = match uid {
-            Uid::In(calendar_id, uid) => (
-                "calendar_id = ?1 AND uid = ?2",
-                vec![Value::Integer(calendar_id.0), Value::Text(uid.to_owned())],
-            ),
-        };
+    /// Every Event of the Calendar `calendar_id` with the UID `uid`,
+    /// Exceptions too, in the order they were added.
+    pub fn events_with_uid(&self, calendar_id: CalendarId, uid: &str) -> Result<Vec<UidEvent>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event WHERE {condition} ORDER BY id"
+            "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event \
+             WHERE calendar_id = ?1 AND uid = ?2 ORDER BY id"
         ))?;
         let events = stmt
-            .query_map(params_from_iter(key), uid_event)?
+            .query_map(params![calendar_id.0, uid], uid_event)?
             .collect::<rusqlite::Result<_>>()?;
         Ok(events)
     }

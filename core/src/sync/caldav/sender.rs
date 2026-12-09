@@ -23,7 +23,7 @@ use super::{deleted_by_sender, mirror};
 use crate::event::{Loaded, ServerObject};
 use crate::logged::logged;
 use crate::remote::{Precondition, Remote, WriteOutcome};
-use crate::store::{CalendarToSync, CurrentVersions, DatabaseTransaction, Store, Uid};
+use crate::store::{CalendarToSync, CurrentVersions, DatabaseTransaction, Store};
 use crate::sync::{SendFailure, WRITE_PERMISSION};
 use crate::sync_status::about_account;
 use crate::{CalendarId, CoreError, Result};
@@ -276,7 +276,7 @@ struct SentEventRows {
 /// The Event Rows of the UID `uid` in the Calendar `calendar_id` as they
 /// are now, which the Sender is about to send.
 fn sending(store: &Store, calendar_id: CalendarId, uid: &str) -> Result<SentEventRows> {
-    let versions = CurrentVersions::of(&store.events_with_uid(Uid::In(calendar_id, uid))?);
+    let versions = CurrentVersions::of(&store.events_with_uid(calendar_id, uid)?);
     Ok(SentEventRows {
         calendar_id,
         uid: uid.to_owned(),

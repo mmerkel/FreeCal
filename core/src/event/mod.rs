@@ -28,9 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::history::SnapshotWriter;
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
-use crate::store::{
-    CombinedEventKey, KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent,
-};
+use crate::store::{CombinedEventKey, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent};
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
@@ -202,12 +200,12 @@ impl Occurrence {
 /// Where Events are loaded from: the Local Store for reads, a Snapshot
 /// Writer for changes.
 pub(crate) trait Source {
-    fn events_with_uid(&self, uid: Uid) -> Result<Vec<UidEvent>>;
+    fn events_with_uid(&self, calendar_id: CalendarId, uid: &str) -> Result<Vec<UidEvent>>;
 }
 
 impl Source for Store {
-    fn events_with_uid(&self, uid: Uid) -> Result<Vec<UidEvent>> {
-        Store::events_with_uid(self, uid)
+    fn events_with_uid(&self, calendar_id: CalendarId, uid: &str) -> Result<Vec<UidEvent>> {
+        Store::events_with_uid(self, calendar_id, uid)
     }
 }
 
@@ -259,7 +257,7 @@ impl Loaded {
     /// The Events of a Calendar with the UID `uid`, as an Incoming Sync or an
     /// import finds them.
     pub fn of_uid(source: &impl Source, calendar_id: CalendarId, uid: &str) -> Result<Self> {
-        let events = source.events_with_uid(Uid::In(calendar_id, uid))?;
+        let events = source.events_with_uid(calendar_id, uid)?;
         Ok(Self::sorted(calendar_id, uid.to_owned(), events))
     }
 
@@ -651,7 +649,7 @@ impl Opened {
     /// in its one form (ADR 0022).
     /// An Event deleted and created again under the key is the new one.
     pub fn load(source: &impl Source, key: &CombinedEventKey) -> Result<Self> {
-        let events = source.events_with_uid(Uid::In(key.calendar_id, &key.uid))?;
+        let events = source.events_with_uid(key.calendar_id, &key.uid)?;
         let loaded = Loaded::sorted(key.calendar_id, key.uid.clone(), events);
         let exception = match &key.recurrence_id {
             None => {

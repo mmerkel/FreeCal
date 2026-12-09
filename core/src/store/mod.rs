@@ -76,13 +76,6 @@ pub struct KeptUnsentChange {
     pub send_failure: Option<SendFailure>,
 }
 
-/// Which Events [`Store::events_with_uid`] gives.
-#[derive(Clone, Copy)]
-pub enum Uid<'a> {
-    /// Those of the Calendar with the UID.
-    In(CalendarId, &'a str),
-}
-
 /// A Combined Event Key: a Calendar, a UID and a recurrence ID as the Event
 /// Row holds it, in its one form (ADR 0015, ADR 0022), what an Unsent Change is about and how the core
 /// interface names an Event (ADR 0018: its row ID changes with every edit).

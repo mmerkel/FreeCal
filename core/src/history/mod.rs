@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::event::{Source, rule};
 use crate::logged::logged;
 use crate::store::EventId;
-use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, Uid, UidEvent};
+use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, UidEvent};
 use crate::{AccountId, CalendarId, CoreError, Result};
 
 /// The Calendar History's Write Permission (ADR 0015), which the Local
@@ -370,8 +370,8 @@ impl<'a> SnapshotWriter<'a> {
 }
 
 impl Source for SnapshotWriter<'_> {
-    fn events_with_uid(&self, uid: Uid) -> Result<Vec<UidEvent>> {
-        self.database_transaction.events_with_uid(uid)
+    fn events_with_uid(&self, calendar_id: CalendarId, uid: &str) -> Result<Vec<UidEvent>> {
+        self.database_transaction.events_with_uid(calendar_id, uid)
     }
 }
 
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(calendars, [calendar_id]);
         assert!(
             store
-                .events_with_uid(crate::store::Uid::In(calendar_id, "dentist"))
+                .events_with_uid(calendar_id, "dentist")
                 .unwrap()
                 .is_empty()
         );

@@ -26,7 +26,7 @@ use crate::comparison::{
 };
 use crate::event::{EventFields, EventTimes, RecurrenceId};
 use crate::store::{
-    CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, Uid, UidEvent,
+    CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, UidEvent,
     second_version_of_an_occurrence,
 };
 use crate::unimplemented::UnimplementedFields;
@@ -487,7 +487,7 @@ impl Plan {
             let plan = if store.read_only(*calendar)?.calendar_read_only() {
                 EventPlan::LeftOut(LeftOutReason::ReadOnly)
             } else {
-                let current = store.events_with_uid(Uid::In(*calendar, uid))?;
+                let current = store.events_with_uid(*calendar, uid)?;
                 match compared(*calendar, uid, &after, &current, before, on_conflict) {
                     Compared::Writes { writes, won } => {
                         over_later_change |= won;
