@@ -23,10 +23,10 @@ use super::{deleted_by_sender, mirror};
 use crate::event::{Loaded, ServerObject};
 use crate::logged::logged;
 use crate::remote::{Precondition, Remote, WriteOutcome};
-use crate::store::{CalendarToSync, DatabaseTransaction, Store, Uid};
+use crate::store::{CalendarToSync, CurrentVersions, DatabaseTransaction, Store, Uid};
 use crate::sync::{SendFailure, WRITE_PERMISSION};
 use crate::sync_status::about_account;
-use crate::{CalendarId, CoreError, EventId, Result};
+use crate::{CalendarId, CoreError, Result};
 
 /// Sends the Unsent Changes of the CalDAV Calendar `calendar` through its
 /// Account's server `remote`, UID by UID, in the order they were first
@@ -264,24 +264,19 @@ fn new_resource_name(uid: &str) -> String {
 }
 
 /// The Event Rows of one Calendar and UID as the Sender read them to send
-/// them, the Sent Event Rows, each by its Event Version's row ID, so that
-/// [`sent`] can tell whether they changed while it sent them: an Event
-/// Version never changes, so a change gives a new row. Goes with the Unsent
-/// Changes in ticket 192.
+/// them, the Sent Event Rows, by their current Event Versions, so that
+/// [`sent`] can tell whether they changed while it sent them. Goes with the
+/// Unsent Changes in ticket 192.
 struct SentEventRows {
     calendar_id: CalendarId,
     uid: String,
-    versions: Vec<EventId>,
+    versions: CurrentVersions,
 }
 
 /// The Event Rows of the UID `uid` in the Calendar `calendar_id` as they
 /// are now, which the Sender is about to send.
 fn sending(store: &Store, calendar_id: CalendarId, uid: &str) -> Result<SentEventRows> {
-    let versions = store
-        .events_with_uid(Uid::In(calendar_id, uid))?
-        .into_iter()
-        .map(|event_row| event_row.id)
-        .collect();
+    let versions = CurrentVersions::of(&store.events_with_uid(Uid::In(calendar_id, uid))?);
     Ok(SentEventRows {
         calendar_id,
         uid: uid.to_owned(),
@@ -331,7 +326,7 @@ mod tests {
     use crate::history::{SnapshotOrigin, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
-    use crate::store::StoredEvent;
+    use crate::store::{CombinedEventKey, StoredEvent};
     use crate::{AvailableCalendar, ErrorCode, Provider};
 
     #[test]
@@ -682,25 +677,19 @@ mod tests {
             )
             .unwrap();
         };
-        let mut id = None;
         write_snapshot(
             &store.lock().unwrap(),
             SnapshotOrigin::EDITED,
             0,
-            |snapshot_writer| {
-                id = Some(snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))?);
-                Ok(())
-            },
+            |snapshot_writer| snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist")),
         )
         .unwrap();
-        let id = id.unwrap();
+        let key = CombinedEventKey::without_recurrence_id(calendar_id, "dentist");
         let server = Answering {
             answer: done,
             meanwhile: RefCell::new(Some(Box::new(|| {
                 change(&|snapshot_writer| {
-                    snapshot_writer
-                        .replace(id, &dentist(calendar_id, "Dentist, moved"))
-                        .map(drop)
+                    snapshot_writer.replace(&key, &dentist(calendar_id, "Dentist, moved"))
                 });
             }))),
         };

@@ -394,6 +394,50 @@ fn editing_all_events_from_an_exception_changes_only_what_was_changed() {
     assert_eq!(core.event(&id).unwrap().title, "Yoga");
 }
 
+/// Ticket 222: "All events" writes the Recurring Event and each Exception
+/// in one Snapshot, naming each by its Combined Event Key, and gives back
+/// the edited Occurrence, an Exception, as it is now.
+#[test]
+fn all_events_from_an_exception_writes_every_event_in_one_snapshot() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_exceptions(&core, home.id);
+    let snapshots = || harness.read_local_store::<i64>("SELECT count(*) FROM snapshot")[0];
+    let before = snapshots();
+    let outside = on(&core, "2026-10-12");
+
+    let edited = core
+        .edit_occurrence(
+            &outside.combined_event_key,
+            rid(&outside),
+            Scope::All,
+            false,
+            EventDraft {
+                title: "Yoga outside, longer".into(),
+                shown_times: timed("2026-10-12T18:00:00", "2026-10-12T19:30:00"),
+                location: "Gym".into(),
+                ..draft_of(&core, &outside)
+            },
+        )
+        .unwrap();
+
+    assert_eq!(snapshots(), before + 1);
+    let ended: Vec<i64> = harness.read_local_store(
+        "SELECT count(*) FROM event_version WHERE \"end\" = (SELECT max(id) FROM snapshot)",
+    );
+    assert_eq!(ended, [3]);
+    assert_eq!(edited, on(&core, "2026-10-12"));
+    assert_eq!(edited.title, "Yoga outside, longer");
+    assert_eq!(
+        core.event(&edited.combined_event_key)
+            .unwrap()
+            .location
+            .text,
+        "Gym"
+    );
+}
+
 #[test]
 fn all_events_into_another_calendar_takes_the_exceptions_along() {
     let harness = Harness::new();

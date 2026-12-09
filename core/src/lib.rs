@@ -79,7 +79,6 @@ pub use sync_status::{
 pub use view::View;
 
 use calendar::calendar_name;
-use event::EventId;
 use event::{Edit, Opened};
 use history::SnapshotWriter;
 use ical::read::PinningZones;
@@ -837,9 +836,7 @@ impl Core {
     /// Exception too. None for an Event no object holds, such as one not on
     /// a server yet.
     pub fn original_server_data(&self, key: &CombinedEventKey) -> Result<Option<ServerObject>> {
-        let store = self.store();
-        let id = Opened::load(&*store, key)?.id();
-        store.server_object_of_event(id)
+        self.store().server_object_of_event(key)
     }
 
     /// Creates an Event in a writable Calendar, a Recurring Event when the
@@ -849,7 +846,7 @@ impl Core {
         let created = self.write_snapshot(user_action(UserAction::Created), |snapshot_writer| {
             event::create_event(snapshot_writer, zone, draft)
         })?;
-        self.changed_event(created)
+        self.event(&created)
     }
 
     /// Changes an Event, possibly moving it to another writable Calendar.
@@ -880,7 +877,7 @@ impl Core {
         let edited = self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
             event::edit_event(snapshot_writer, zone, key, edit)
         })?;
-        self.changed_event(edited.id)
+        self.event(&edited.combined_event_key)
     }
 
     /// Changes one Occurrence of a Recurring Event, given by the Event and
@@ -962,14 +959,13 @@ impl Core {
                     edit,
                 )
             })?;
-        let (combined_event_key, unsent_change) = {
+        let unsent_change = {
             let store = self.store();
-            let opened = Opened::load_row(&*store, occurrence.id)?;
-            (opened.combined_event_key(), opened.unsent_change(&store)?)
+            Opened::load(&*store, &occurrence.combined_event_key)?.unsent_change(&store)?
         };
         Ok(Occurrence {
-            combined_event_key,
-            calendar_id: occurrence.calendar_id,
+            calendar_id: occurrence.combined_event_key.calendar_id,
+            combined_event_key: occurrence.combined_event_key,
             title: occurrence.title,
             shown_times: occurrence.times.to_shown(zone),
             recurrence_id: occurrence.recurrence_id,
@@ -1117,11 +1113,6 @@ impl Core {
                 }
             });
         }
-    }
-
-    fn changed_event(&self, id: EventId) -> Result<Event> {
-        let store = self.store();
-        Opened::load_row(&*store, id)?.to_event(&store, self.clock.time_zone())
     }
 
     /// The Local Store, locked. Signals are sent only after the lock is

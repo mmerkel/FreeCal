@@ -18,13 +18,13 @@ use serde::{Deserialize, Serialize};
 use super::rule::{EndDate, RepeatRule};
 use super::{
     EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, Opened, RecurrenceId,
-    Source, Stored, new_uid, rule,
+    Source, new_uid, rule,
 };
 use crate::history::SnapshotWriter;
 use crate::history::{SnapshotOrigin, UserAction};
 use crate::ical::read::looks_like_html;
 use crate::store::{CombinedEventKey, StoredEvent};
-use crate::{CalendarId, CoreError, EventId, Repeat, Result, ShownTimes};
+use crate::{CalendarId, CoreError, Repeat, Result, ShownTimes};
 
 /// Which Occurrences of a Recurring Event a change to one of them changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,8 +68,10 @@ pub(crate) fn exception_counts(
         Some(own) if own.recurrence_id != named => {
             return Err(CoreError::OccurrenceNotFound);
         }
-        Some(own) => Some(own.id),
-        None => loaded.exception_at(&named).map(|exception| exception.id),
+        Some(own) => Some(&own.recurrence_id),
+        None => loaded
+            .exception_at(&named)
+            .map(|exception| &exception.recurrence_id),
     };
     let mut counts = ExceptionCounts {
         this_and_following: 0,
@@ -82,7 +84,7 @@ pub(crate) fn exception_counts(
     };
     let split = named.original_start(&recurring);
     for exception in &loaded.exceptions {
-        if Some(exception.id) == changing || !loaded.has_values_of_its_own(exception) {
+        if Some(&exception.recurrence_id) == changing || !loaded.has_values_of_its_own(exception) {
             continue;
         }
         counts.all += 1;
@@ -116,11 +118,10 @@ impl Edit {
     }
 }
 
-/// The Occurrence that the changed one is now: its Event, title, time and
-/// recurrence ID, none for a single Event.
+/// The Occurrence that the changed one is now: its Event's Combined Event
+/// Key, title, time and recurrence ID, none for a single Event.
 pub(crate) struct Edited {
-    pub id: EventId,
-    pub calendar_id: CalendarId,
+    pub combined_event_key: CombinedEventKey,
     pub title: String,
     pub times: EventTimes,
     pub recurrence_id: Option<String>,
@@ -169,30 +170,21 @@ fn edit_opened(
         Some(own) => Some(own),
         None => opened.loaded.exception_at(named),
     }
-    .map(|exception| (exception.id, exception.fields.clone()));
+    .map(|exception| exception.fields.clone());
     let loaded = &opened.loaded;
     let Some(recurring) = loaded.recurring() else {
         // An Exception whose Recurring Event is gone is an Event of its own.
-        let (id, fields) = exception.ok_or(CoreError::OccurrenceNotFound)?;
-        let changing = Changing {
-            stored: Some(id),
-            fields,
-            slot: None,
-        };
+        let fields = exception.ok_or(CoreError::OccurrenceNotFound)?;
+        let changing = Changing::stored(loaded, fields, None);
         return alone(snapshot_writer, zone, loaded, &changing, None, change);
     };
-    let (_, fields) = recurring;
-    let original = named.original_start(fields.times());
-    let slot = rule::occurrence_at(fields, original);
+    let original = named.original_start(recurring.times());
+    let slot = rule::occurrence_at(recurring, original);
     let changing = match exception {
-        Some((id, fields)) => Changing {
-            stored: Some(id),
-            fields,
-            slot,
-        },
+        Some(fields) => Changing::stored(loaded, fields, slot),
         None => {
             let times = slot.ok_or(CoreError::OccurrenceNotFound)?;
-            Changing::occurrence(fields, original, times, slot)
+            Changing::occurrence(recurring, original, times, slot)
         }
     };
     match scope {
@@ -234,7 +226,6 @@ pub(crate) fn edit_event(
     change: Edit,
 ) -> Result<Edited> {
     let opened = Opened::load(snapshot_writer, key)?;
-    let id = opened.id();
     if let Some(own) = opened.exception() {
         return edit_opened(
             snapshot_writer,
@@ -251,11 +242,7 @@ pub(crate) fn edit_event(
         // An Event that doesn't repeat is changed as its start's Occurrence
         // alone would be.
         None => {
-            let changing = Changing {
-                stored: Some(id),
-                fields: fields.clone(),
-                slot: None,
-            };
+            let changing = Changing::stored(&opened.loaded, fields.clone(), None);
             return alone(
                 snapshot_writer,
                 zone,
@@ -288,7 +275,9 @@ pub(crate) fn edit_event(
 /// Exception, or an Occurrence the rule gives, as the fields an Exception
 /// for it would start with.
 struct Changing {
-    stored: Option<EventId>,
+    /// The Combined Event Key of the stored Event, none for an Occurrence
+    /// the rule gives.
+    stored: Option<CombinedEventKey>,
     fields: EventFields,
     /// Its time as the rule gives it, where an Exception was before it was
     /// changed; none when the rule doesn't give it.
@@ -296,6 +285,15 @@ struct Changing {
 }
 
 impl Changing {
+    /// The stored Event of `loaded` with `fields`, at `slot`.
+    fn stored(loaded: &Loaded, fields: EventFields, slot: Option<EventTimes>) -> Self {
+        Self {
+            stored: Some(loaded.key_of(&fields)),
+            fields,
+            slot,
+        }
+    }
+
     /// The Occurrence with the original start `original` of the Recurring
     /// Event `recurring`, at `times`, as the fields an Exception for it would
     /// start with.
@@ -321,11 +319,11 @@ impl Changing {
 
 /// The Event that the changed Occurrences became, in the Calendar
 /// `calendar_id` under the UID `uid`, with no Exceptions yet.
-fn became(calendar_id: CalendarId, uid: String, id: EventId, fields: EventFields) -> Loaded {
+fn became(calendar_id: CalendarId, uid: String, fields: EventFields) -> Loaded {
     Loaded {
         calendar_id,
         uid,
-        event: Some((id, fields)),
+        event: Some(fields),
         exceptions: Vec::new(),
     }
 }
@@ -340,7 +338,7 @@ impl Loaded {
         zone: Tz,
         exceptions_too: bool,
     ) -> Result<Changes> {
-        let repeat = rule::repeat_of(&self.recurring_event().1).0;
+        let repeat = rule::repeat_of(self.recurring_event()).0;
         Changes::of(
             change,
             changing,
@@ -359,7 +357,7 @@ impl Loaded {
         first: &EventTimes,
         rule: Option<String>,
     ) -> Result<EventFields> {
-        let (_, was) = self.recurring_event();
+        let was = self.recurring_event();
         let mut new = was.clone();
         changes.follow(&mut new, was);
         let mut times = *first;
@@ -388,25 +386,29 @@ impl Loaded {
         Ok(new)
     }
 
-    /// Writes `event` over `id`, one of these Events, with their UID. Moved
+    /// Writes `event` over `key`, one of these Events, with their UID. Moved
     /// into a Calendar that already has an Event with the UID, it arrives
     /// under a new UID instead, as a new Event, so that it joins none of
     /// that Calendar's: a Calendar has one Event per UID (ticket 104).
-    /// Returns its ID and UID.
+    /// Returns its Combined Event Key.
     fn write_over(
         &self,
         snapshot_writer: &mut SnapshotWriter,
-        id: EventId,
+        key: &CombinedEventKey,
         event: &StoredEvent,
-    ) -> Result<(EventId, String)> {
+    ) -> Result<CombinedEventKey> {
         let arrives = event.calendar_id != self.calendar_id;
-        if !(arrives && Loaded::of_uid(snapshot_writer, event.calendar_id, &self.uid)?.exists()) {
-            let id = snapshot_writer.replace(id, event)?;
-            return Ok((id, self.uid.clone()));
-        }
-        let uid = new_uid();
-        snapshot_writer.delete(id)?;
-        Ok((snapshot_writer.create(&uid, event)?, uid))
+        let uid =
+            if arrives && Loaded::of_uid(snapshot_writer, event.calendar_id, &self.uid)?.exists() {
+                let uid = new_uid();
+                snapshot_writer.delete(key)?;
+                snapshot_writer.create(&uid, event)?;
+                uid
+            } else {
+                snapshot_writer.replace(key, event)?;
+                self.uid.clone()
+            };
+        Ok(CombinedEventKey::of(event.calendar_id, &uid, &event.fields))
     }
 
     /// Whether `exception`, one of these Exceptions, is an Occurrence of the
@@ -424,8 +426,8 @@ impl Loaded {
     /// takes them all. With `changes.exceptions_too`, each with values of
     /// its own takes them all, its time shifted by as much as the changed
     /// Occurrence's. One whose Occurrence `new` doesn't have is deleted.
-    /// Returns the new ID of
-    /// `changing`, if it is kept.
+    /// Returns `changing`, the key of the Exception that was changed, if
+    /// any, as it is now, if it is kept.
     fn carry_exceptions(
         &self,
         snapshot_writer: &mut SnapshotWriter,
@@ -433,10 +435,10 @@ impl Loaded {
         changes: &Changes,
         first: &EventTimes,
         new: &Loaded,
-        changing: Option<EventId>,
-    ) -> Result<Option<EventId>> {
-        let (_, was) = self.recurring_event();
-        let (_, now) = new.recurring_event();
+        changing: Option<&CombinedEventKey>,
+    ) -> Result<Option<Edited>> {
+        let was = self.recurring_event();
+        let now = new.recurring_event();
         let mut kept = None;
         // Rewritten from the side the Recurring Event moves to, so that no
         // two hold one recurrence ID at once: one moved by a whole period
@@ -453,21 +455,22 @@ impl Loaded {
         if now.times().first_start() > first.first_start() {
             exceptions.reverse();
         }
-        for (original, exception) in exceptions {
-            let Exception { id, fields, .. } = exception;
+        for (original, stored) in exceptions {
+            let fields = &stored.fields;
             if !carried(original) {
                 continue;
             }
             let moved = rule::moved_start(original, first, now.times());
             // The Exception's new place, none when it is gone.
             let Some(slot) = rule::occurrence_at(now, moved) else {
-                snapshot_writer.delete(*id)?;
+                snapshot_writer.delete(&self.key_of(fields))?;
                 continue;
             };
-            let mut exception = if Some(*id) == changing {
+            let is_changing = changing == Some(&self.key_of(fields));
+            let mut exception = if is_changing {
                 changes.applied(fields)?
             } else {
-                let at = self.slot_of(exception);
+                let at = self.slot_of(stored);
                 // Only those counted take it all (see [`ExceptionCounts`]).
                 let takes_all = changes.exceptions_too
                     && at
@@ -488,10 +491,13 @@ impl Loaded {
             };
             // Its recurrence ID in the form `new`'s start gives it, its zone
             // or its kind (ADR 0022).
-            exception.recurrence_id = Some(RecurrenceId::of_start(moved, now.times()));
-            let written = self.write_exception(snapshot_writer, Some(*id), new, exception)?;
-            if Some(*id) == changing {
-                kept = Some(written);
+            let recurrence_id = RecurrenceId::of_start(moved, now.times());
+            let text = recurrence_id.to_text();
+            exception.recurrence_id = Some(recurrence_id);
+            let now_is = is_changing.then(|| exception.clone());
+            let written = self.write_exception(snapshot_writer, stored, new, exception)?;
+            if let Some(fields) = now_is {
+                kept = Some(edited(written, fields, Some(text)));
             }
         }
         Ok(kept)
@@ -520,7 +526,7 @@ fn all(
     exceptions_too: bool,
     change: Edit,
 ) -> Result<Edited> {
-    let (id, recurring) = loaded.recurring_event();
+    let recurring = loaded.recurring_event();
     let changes = loaded.changes(change, changing, zone, exceptions_too)?;
     let was = recurring.times();
     let kept = recurring.rule().map(|rule| rule.text().to_owned());
@@ -531,25 +537,25 @@ fn all(
         fields.schedule = fields.schedule.excluding(moved);
     }
     let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
-    let (id, uid) = loaded.write_over(
+    let written = loaded.write_over(
         snapshot_writer,
-        *id,
+        &loaded.key_of(recurring),
         &StoredEvent {
             calendar_id,
             fields: fields.clone(),
         },
     )?;
     let moved = rule::moved_start(original, was, fields.times());
-    let new = became(calendar_id, uid, id, fields);
+    let new = became(calendar_id, written.uid, fields);
     let kept = loaded.carry_exceptions(
         snapshot_writer,
         |_| true,
         &changes,
         was,
         &new,
-        changing.stored,
+        changing.stored.as_ref(),
     )?;
-    now_at(snapshot_writer, &new, kept, moved)
+    Ok(kept.unwrap_or_else(|| now_at(&new, moved)))
 }
 
 /// Changes the Occurrence with the original start `original` and every
@@ -566,7 +572,7 @@ fn following(
     exceptions_too: bool,
     change: Edit,
 ) -> Result<Edited> {
-    let (id, recurring) = loaded.recurring_event();
+    let recurring = loaded.recurring_event();
     let slot = changing
         .slot
         .as_ref()
@@ -593,23 +599,20 @@ fn following(
         let moved = cancelled.map(|start| rule::moved_start(start, slot, fields.times()));
         fields.schedule = fields.schedule.excluding(moved);
     }
-    snapshot_writer
-        .replace(
-            *id,
-            &StoredEvent {
-                calendar_id: loaded.calendar_id,
-                fields: EventFields {
-                    schedule: ended.excluding(
-                        (recurring.schedule.excluded()).filter(|start| !carried(*start)),
-                    ),
-                    ..recurring.clone()
-                },
+    snapshot_writer.replace(
+        &loaded.key_of(recurring),
+        &StoredEvent {
+            calendar_id: loaded.calendar_id,
+            fields: EventFields {
+                schedule: ended
+                    .excluding((recurring.schedule.excluded()).filter(|start| !carried(*start))),
+                ..recurring.clone()
             },
-        )
-        .map(drop)?;
+        },
+    )?;
     let uid = new_uid();
     let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
-    let id = snapshot_writer.create(
+    snapshot_writer.create(
         &uid,
         &StoredEvent {
             calendar_id,
@@ -617,37 +620,23 @@ fn following(
         },
     )?;
     let moved = rule::moved_start(original, slot, fields.times());
-    let new = became(calendar_id, uid, id, fields);
+    let new = became(calendar_id, uid, fields);
     let kept = loaded.carry_exceptions(
         snapshot_writer,
         carried,
         &changes,
         slot,
         &new,
-        changing.stored,
+        changing.stored.as_ref(),
     )?;
-    now_at(snapshot_writer, &new, kept, moved)
+    Ok(kept.unwrap_or_else(|| now_at(&new, moved)))
 }
 
-/// The Occurrence that the changed one is now: the Exception `kept`, or the
-/// Occurrence of `new` with the original start `original`, or its first
-/// when it has no such Occurrence any more.
-fn now_at(
-    snapshot_writer: &SnapshotWriter,
-    new: &Loaded,
-    kept: Option<EventId>,
-    original: NaiveDateTime,
-) -> Result<Edited> {
-    if let Some(kept) = kept {
-        let event = snapshot_writer.database_transaction().find_event(kept)?;
-        let recurrence_id = event
-            .fields
-            .recurrence_id
-            .as_ref()
-            .map(RecurrenceId::to_text);
-        return Ok(edited(kept, event, recurrence_id));
-    }
-    let (id, fields) = new.recurring_event();
+/// The Occurrence that the changed one is now, when no Exception was
+/// changed: the Occurrence of `new` with the original start `original`, or
+/// its first when it has no such Occurrence any more.
+fn now_at(new: &Loaded, original: NaiveDateTime) -> Edited {
+    let fields = new.recurring_event();
     let slot = rule::occurrence_at(fields, original);
     let recurrence_id = match &slot {
         Some(_) => Some(RecurrenceId::of_start(original, fields.times()).to_text()),
@@ -657,13 +646,12 @@ fn now_at(
                 .map(|_| RecurrenceId::of_start(first, fields.times()).to_text())
         }
     };
-    Ok(Edited {
-        id: *id,
-        calendar_id: new.calendar_id,
+    Edited {
+        combined_event_key: new.key_of(fields),
         title: fields.title.clone(),
         times: slot.unwrap_or(*fields.times()),
         recurrence_id,
-    })
+    }
 }
 
 /// What the user changed: each field that differs from the Occurrence as it
@@ -788,11 +776,11 @@ fn alone(
     zone: Tz,
     loaded: &Loaded,
     changing: &Changing,
-    recurring: Option<(&Stored, NaiveDateTime)>,
+    recurring: Option<(&EventFields, NaiveDateTime)>,
     change: Edit,
 ) -> Result<Edited> {
     let calendar_id = loaded.calendar_id;
-    let repeat = recurring.and_then(|((_, fields), _)| rule::repeat_of(fields).0);
+    let repeat = recurring.and_then(|(fields, _)| rule::repeat_of(fields).0);
     let changes = Changes::of(change, changing, calendar_id, repeat, zone, false)?;
     let mut fields = changes.applied(&changing.fields)?;
     match changes.repeat {
@@ -813,15 +801,14 @@ fn alone(
                     ..fields
                 },
             };
-            let id = snapshot_writer.create(&new_uid(), &event)?;
-            Ok(edited(id, event, None))
+            let uid = new_uid();
+            snapshot_writer.create(&uid, &event)?;
+            let key = CombinedEventKey::of(target, &uid, &event.fields);
+            Ok(edited(key, event.fields, None))
         }
-        (Some(((id, recurring), original)), None)
-            if changes.is_empty() && changing.stored.is_none() =>
-        {
+        (Some((recurring, original)), None) if changes.is_empty() && changing.stored.is_none() => {
             Ok(Edited {
-                id: *id,
-                calendar_id,
+                combined_event_key: loaded.key_of(recurring),
                 title: recurring.title.clone(),
                 times: *changing.fields.times(),
                 recurrence_id: Some(RecurrenceId::of_start(original, recurring.times()).to_text()),
@@ -833,29 +820,33 @@ fn alone(
                 fields,
             };
             // Only a Recurring Event gives an Occurrence that isn't stored.
-            let id = match changing.stored {
-                Some(id) => loaded.write_over(snapshot_writer, id, &event)?.0,
-                None => snapshot_writer.create(&loaded.uid, &event)?,
+            let key = match &changing.stored {
+                Some(key) => loaded.write_over(snapshot_writer, key, &event)?,
+                None => {
+                    snapshot_writer.create(&loaded.uid, &event)?;
+                    loaded.key_of(&event.fields)
+                }
             };
             // One without its Recurring Event, or changing none of its
             // Occurrences, is an Event of its own.
             let recurrence_id =
                 recurring
                     .filter(|_| changing.slot.is_some())
-                    .map(|((_, recurring), original)| {
+                    .map(|(recurring, original)| {
                         RecurrenceId::of_start(original, recurring.times()).to_text()
                     });
-            Ok(edited(id, event, recurrence_id))
+            Ok(edited(key, event.fields, recurrence_id))
         }
     }
 }
 
-fn edited(id: EventId, event: StoredEvent, recurrence_id: Option<String>) -> Edited {
+/// The Occurrence that the changed one is now, of the Event `key` with
+/// `fields`.
+fn edited(key: CombinedEventKey, fields: EventFields, recurrence_id: Option<String>) -> Edited {
     Edited {
-        id,
-        calendar_id: event.calendar_id,
-        times: *event.fields.times(),
-        title: event.fields.title,
+        combined_event_key: key,
+        times: *fields.times(),
+        title: fields.title,
         recurrence_id,
     }
 }

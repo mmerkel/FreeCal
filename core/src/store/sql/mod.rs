@@ -33,7 +33,9 @@ use chrono_tz::Tz;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, Value, ValueRef};
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
 
-use super::{KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent};
+use super::{
+    CombinedEventKey, EventId, KeptUnsentChange, RangeEvent, Store, StoredEvent, Uid, UidEvent,
+};
 use crate::event::{
     EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
 };
@@ -44,8 +46,8 @@ use crate::remote::SyncPoint;
 use crate::sync::SendFailure;
 use crate::sync_status::{SyncOutcome, SyncRecord};
 use crate::{
-    Account, AccountId, Appearance, Calendar, CalendarId, Colour, CoreError, EventId, Provider,
-    Result, ServerLogin, Settings, SidebarState, View,
+    Account, AccountId, Appearance, Calendar, CalendarId, Colour, CoreError, Provider, Result,
+    ServerLogin, Settings, SidebarState, View,
 };
 
 /// A stored recurrence ID, untrusted: one that doesn't read, or isn't text,
@@ -815,14 +817,14 @@ impl Store {
         Ok(has.unwrap_or(false))
     }
 
-    /// The Server Object the Event `id` belongs to, as the server last gave
-    /// it: the Corresponding Server Object of its UID in its Calendar. None
-    /// for an Event no Server Object holds, such as one not on a server yet.
-    pub fn server_object_of_event(&self, id: EventId) -> Result<Option<ServerObject>> {
-        match self.event_and_uid(id)? {
-            Some((uid, event)) => self.server_object(event.calendar_id, &uid),
-            None => Err(CoreError::EventNotFound),
-        }
+    /// The Server Object the Event `key` belongs to, as the server last
+    /// gave it: the Corresponding Server Object of its UID in its Calendar.
+    /// None for an Event no Server Object holds, such as one not on a
+    /// server yet; `EventNotFound` when `key` names no current Event
+    /// Version.
+    pub fn server_object_of_event(&self, key: &CombinedEventKey) -> Result<Option<ServerObject>> {
+        self.current_version(key)?.ok_or(CoreError::EventNotFound)?;
+        self.server_object(key.calendar_id, &key.uid)
     }
 
     /// What decides whether the Calendar `id`'s Events may be edited, from
@@ -848,20 +850,10 @@ impl Store {
             .ok_or(CoreError::CalendarNotFound(id))
     }
 
-    pub fn find_event(&self, id: EventId) -> Result<StoredEvent> {
-        self.event_and_uid(id)?
-            .map(|(_, event)| event)
-            .ok_or(CoreError::EventNotFound)
-    }
-
     /// Every Event of a Calendar with a UID, Exceptions too, in the order
     /// they were added: those of `uid`, or those sharing an Event's.
     pub fn events_with_uid(&self, uid: Uid) -> Result<Vec<UidEvent>> {
         let (condition, key) = match uid {
-            Uid::Of(id) => (
-                "(calendar_id, uid) = (SELECT calendar_id, uid FROM event WHERE id = ?1)",
-                vec![Value::Integer(id.0)],
-            ),
             Uid::In(calendar_id, uid) => (
                 "calendar_id = ?1 AND uid = ?2",
                 vec![Value::Integer(calendar_id.0), Value::Text(uid.to_owned())],
@@ -922,10 +914,11 @@ impl Store {
     /// derived UTC instants alone, which for a Recurring Event span all its
     /// Occurrences, with whether they have guests. An Event of no length
     /// counts when it starts inside the range (see
-    /// [`StoredRange::overlaps`]).
+    /// [`StoredRange::overlaps`]). In the order their Event Versions were
+    /// written.
     pub fn shown_events_in(&self, range: &StoredRange) -> Result<Vec<RangeEvent>> {
         let mut stmt = self.conn.prepare(&shown_events_sql())?;
-        let events = stmt
+        let mut events = stmt
             .query_map(
                 params![
                     range.from_day_seconds,
@@ -936,18 +929,22 @@ impl Store {
                 |row| {
                     let event = event_row(row, 8)?;
                     let at = StoredRow::event(event.id.0, event.calendar_id.0);
-                    Ok(RangeEvent {
+                    let range_event = RangeEvent {
                         start_utc: stored(row, 3, at),
                         has_guests: has_guests(row, 4, event.calendar_id.0)?,
-                        id: event.id,
                         calendar_id: event.calendar_id,
                         uid: event.uid,
                         fields: event.fields,
-                    })
+                    };
+                    Ok((event.id, range_event))
                 },
             )?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(events)
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        // Sorted here, not by the query, which would then scan every Event
+        // Version for the order instead of using the index on the current
+        // ones' starts.
+        events.sort_by_key(|(id, _)| *id);
+        Ok(events.into_iter().map(|(_, event)| event).collect())
     }
 
     pub fn last_used_view(&self) -> Result<View> {
@@ -983,16 +980,29 @@ impl Store {
         )?)
     }
 
-    /// The Event `id` with its UID.
-    pub(crate) fn event_and_uid(&self, id: EventId) -> Result<Option<(String, StoredEvent)>> {
+    /// The current Event Version of the Event `key`, with its row ID; none
+    /// when the key names none. Its recurrence ID is compared as text, in
+    /// its one form (ADR 0022), which the partial unique index on the
+    /// current Event Versions keeps to one row.
+    pub(crate) fn current_version(
+        &self,
+        key: &CombinedEventKey,
+    ) -> Result<Option<(EventId, StoredEvent)>> {
         Ok(self
             .conn
             .query_row(
-                &format!("SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event WHERE id = ?1"),
-                [id.0],
+                &format!(
+                    "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event \
+                     WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3"
+                ),
+                params![
+                    key.calendar_id.0,
+                    key.uid,
+                    key.recurrence_id.as_ref().map(RecurrenceId::to_text)
+                ],
                 |row| {
                     let event = uid_event(row)?;
-                    Ok((event.uid.clone(), event.stored()))
+                    Ok((event.id, event.stored()))
                 },
             )
             .optional()?)
@@ -1165,10 +1175,11 @@ mod tests {
     use rusqlite::Connection;
 
     use super::{StoredRow, current_event_versions_by_uid, malfunction_line, shown_events_sql};
+    use crate::store::CombinedEventKey;
     use crate::store::Store;
     use crate::store::schema::migrate;
     use crate::sync_status::SyncOutcome;
-    use crate::{AccountId, CalendarId, EventId, SnapshotId};
+    use crate::{AccountId, CalendarId, SnapshotId};
 
     /// The panic's message names the row and the field, and nothing of the
     /// value that didn't read.
@@ -1346,7 +1357,8 @@ mod tests {
             ));
             let at = StoredRow::event(7, d.calendar.0);
 
-            let stop = stop_of(|| drop(d.store.find_event(EventId(7))));
+            let key = CombinedEventKey::without_recurrence_id(d.calendar, "u");
+            let stop = stop_of(|| drop(d.store.current_version(&key)));
             assert_eq!(stop, malfunction_line(at, "exdates"), "{times} {exdates}");
         }
     }

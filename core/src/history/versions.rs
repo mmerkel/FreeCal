@@ -6,8 +6,8 @@ use rusqlite::{Transaction, params};
 
 use super::{SnapshotId, SnapshotOrigin, UndoOf};
 use crate::event::{EventTimesText, RecurrenceId, RepeatRule, rule};
-use crate::store::StoredEvent;
-use crate::{CalendarId, CoreError, EventId, Result};
+use crate::store::{EventId, StoredEvent};
+use crate::{CalendarId, CoreError, Result};
 
 /// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,
 /// the Undo `undo` where there is one.
@@ -74,7 +74,7 @@ pub(super) fn insert(
     snapshot: SnapshotId,
     uid: &str,
     event: &StoredEvent,
-) -> Result<EventId> {
+) -> Result<()> {
     let (start_utc, end_utc) = rule::span(&event.fields);
     let EventVersionColumns {
         calendar_id,
@@ -115,7 +115,7 @@ pub(super) fn insert(
             snapshot.0,
         ],
     )?;
-    Ok(EventId(sql.last_insert_rowid()))
+    Ok(())
 }
 
 /// Ends the current Event Version `id` in `snapshot`. One that began in

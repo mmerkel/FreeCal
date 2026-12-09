@@ -20,16 +20,24 @@ Spec: "Calendar History". ADRs 0022, 0018 ("Event Versions"). Layout: "Interface
 
 **Blocked by:** 182, 257
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `SnapshotWriter::put`/`remove` take a Combined Event Key; no `EventId` outside `store/` and `history/` (checked by `grep`)
-- [ ] S1: an edit that moves an Event to another Calendar, one arriving under a new UID, "this and following" and an Exception moved to another Occurrence each give back the Event as it is now (tests through the core interface; most exist and pass unchanged)
-- [ ] S2: "All occurrences" with Exceptions writes all in one Snapshot and gives back the edited Occurrence (test through the core interface)
-- [ ] A write naming a key with no current Event Version fails with `EventNotFound` (test at the Snapshot Writer)
+- [x] `SnapshotWriter::put`/`remove` take a Combined Event Key; no `EventId` outside `store/` and `history/` (checked by `grep`)
+- [x] S1: an edit that moves an Event to another Calendar, one arriving under a new UID, "this and following" and an Exception moved to another Occurrence each give back the Event as it is now (tests through the core interface; most exist and pass unchanged)
+- [x] S2: "All occurrences" with Exceptions writes all in one Snapshot and gives back the edited Occurrence (test through the core interface)
+- [x] A write naming a key with no current Event Version fails with `EventNotFound` (test at the Snapshot Writer)
 
 ## Comments
 
 - 2026-11-29: From the review of 178, decided with the user. Runs after 182 so that 182 doesn't grow, and before 188 and 189, so that `server_mark` and the Incoming Sync's writer are written against keys from the start. It runs beside 184–187, which take longer, so the longest chain doesn't grow. Strongest con: 184–187 still name Events by row ID where they write, and 222 reworks those writes too.
 - 2026-12-03 (with the user): runs after 257. Since 256, recurrence IDs compare as text, so the current Event Version of a key is a lookup in the Local Store (ADR 0022).
+- 2026-12-09 (implementation): Started from commit bad3ffa.
+- 2026-12-09 (implementation): Done. The Snapshot Writer's `create(uid, event)`, `replace(key, event)` and `delete(key)` (`history/mod.rs`) find the current Event Version by its Combined Event Key (`DatabaseTransaction::current_version`, one indexed row) and give back nothing; scope edits give back an `Edited` holding the Combined Event Key, and `Core::edit_whole`/`edit_occurrence` read the Event back with `Core::event`. S1 is covered by the existing tests in `core/tests/recurrence_scopes.rs` and `events.rs`; S2 by `all_events_from_an_exception_writes_every_event_in_one_snapshot`; the `EventNotFound` box by `a_write_naming_a_key_without_a_current_event_version_fails` (`history/mod.rs`).
+  - Decision, for review: the writer's `create`/`replace` give back nothing and each caller builds the key with `CombinedEventKey::of` (`write_over` and `write_exception` give back the key they wrote). Strongest con: the key is built in several places rather than handed back by the one write that knows it.
+  - Decision, for review: `RangeEvent` loses its row ID; `shown_events_in` (`store/sql/mod.rs`) sorts by row ID in Rust, so Occurrences at the same time keep their order. An `ORDER BY` in the query made SQLite scan every Event Version instead of using the index on the current ones' starts (ticket 178's query-plan test caught it). Strongest con: the order rests on the order of a list, not on a field a reader can see.
+  - Decision, for review: `carry_exceptions` gives back the changed Exception as it is now (`Edited`), built from the fields it wrote, so `now_at` no longer reads the Local Store. Strongest con: the result is built from what was written rather than read back, so a write that changed the fields on the way (none does today) would not show.
+  - Decision, for review: `Uid::Of` went with `find_event`, leaving `Uid` (`store/mod.rs`) with one variant. Strongest con: a one-variant enum is an odd shape; left for the next `/simplify`.
+  - New term (code only): `CurrentVersions` (`store/mod.rs`), the row IDs of one UID's current Event Versions, which the Sender's Sent Event Rows compare in place of `Vec<EventId>` until 192.
+  - Conformance Breaches: none.

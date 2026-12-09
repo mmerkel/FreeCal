@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
 use super::*;
-use crate::event::{EventId, EventSchedule, EventTimes, RecurrenceId, Source};
+use crate::event::{EventSchedule, EventTimes, RecurrenceId, Source};
 use crate::history;
 use crate::history::SnapshotOrigin;
 use crate::ical::server_texts::*;
@@ -357,7 +357,6 @@ fn an_exception_the_event_rows_add_gets_a_vevent_after_the_last() {
     fields.schedule = EventSchedule::once(times);
     fields.title = "Standup, Wednesday".to_owned();
     rows.push(UidEvent {
-        id: EventId(99),
         fields,
         ..recurring
     });

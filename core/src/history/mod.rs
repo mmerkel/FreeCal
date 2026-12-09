@@ -19,8 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::event::{Source, rule};
 use crate::logged::logged;
+use crate::store::EventId;
 use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, Uid, UidEvent};
-use crate::{AccountId, CalendarId, CoreError, EventId, Result};
+use crate::{AccountId, CalendarId, CoreError, Result};
 
 /// The Calendar History's Write Permission (ADR 0015), which the Local
 /// Store asks for before it hands out the SQL of a Database Transaction.
@@ -245,45 +246,43 @@ impl<'a> SnapshotWriter<'a> {
         self.database_transaction.set_synced(calendar_id, token)
     }
 
-    /// Adds an Event with the UID `uid`. Gives its Event Version's row ID.
-    pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<EventId> {
+    /// Adds an Event with the UID `uid`.
+    pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<()> {
         self.event_writable(event.calendar_id, uid)?;
         let snapshot = self.snapshot()?;
-        let id = versions::insert(self.sql(), snapshot, uid, event)?;
-        self.changed(uid, None, Some(event))?;
-        Ok(id)
+        versions::insert(self.sql(), snapshot, uid, event)?;
+        self.changed(uid, None, Some(event))
     }
 
-    /// Changes the Event of the current Event Version `id`, possibly moving
-    /// it to another Calendar. Gives the row ID of its current Event Version
-    /// after the change, a new one unless the change changes nothing, which
-    /// writes nothing. A caller that has no further use for it writes
-    /// `.map(drop)`, so that every discarded ID reads alike.
-    #[must_use = "the Event Version `id` is no longer current after a change"]
-    pub(crate) fn replace(&mut self, id: EventId, event: &StoredEvent) -> Result<EventId> {
-        let (uid, previous) = self.previous(id)?;
-        self.event_writable(previous.calendar_id, &uid)?;
+    /// Changes the Event `key` names, its current Event Version, to
+    /// `event`, possibly moving it to another Calendar or giving it another
+    /// recurrence ID, and so another key, under the same UID. A change that
+    /// changes nothing writes nothing. `EventNotFound` when `key` names no
+    /// current Event Version.
+    pub(crate) fn replace(&mut self, key: &CombinedEventKey, event: &StoredEvent) -> Result<()> {
+        let (id, previous) = self.current(key)?;
+        self.event_writable(previous.calendar_id, &key.uid)?;
         if event.calendar_id != previous.calendar_id {
-            self.event_writable(event.calendar_id, &uid)?;
+            self.event_writable(event.calendar_id, &key.uid)?;
         }
         if versions::EventVersionColumns::of(&previous) == versions::EventVersionColumns::of(event)
         {
-            return Ok(id);
+            return Ok(());
         }
         let snapshot = self.snapshot()?;
         versions::end(self.sql(), id, snapshot)?;
-        let new = versions::insert(self.sql(), snapshot, &uid, event)?;
-        self.changed(&uid, Some(&previous), Some(event))?;
-        Ok(new)
+        versions::insert(self.sql(), snapshot, &key.uid, event)?;
+        self.changed(&key.uid, Some(&previous), Some(event))
     }
 
-    /// Deletes the Event of the current Event Version `id`.
-    pub(crate) fn delete(&mut self, id: EventId) -> Result<()> {
-        let (uid, previous) = self.previous(id)?;
-        self.event_writable(previous.calendar_id, &uid)?;
+    /// Deletes the Event `key` names; `EventNotFound` when it names no
+    /// current Event Version.
+    pub(crate) fn delete(&mut self, key: &CombinedEventKey) -> Result<()> {
+        let (id, previous) = self.current(key)?;
+        self.event_writable(previous.calendar_id, &key.uid)?;
         let snapshot = self.snapshot()?;
         versions::end(self.sql(), id, snapshot)?;
-        self.changed(&uid, Some(&previous), None)
+        self.changed(&key.uid, Some(&previous), None)
     }
 
     /// Refuses writes into a missing Calendar, and into a Read-only one for
@@ -311,9 +310,11 @@ impl<'a> SnapshotWriter<'a> {
             })
     }
 
-    fn previous(&self, id: EventId) -> Result<(String, StoredEvent)> {
+    /// The current Event Version of the Event `key`, read in this
+    /// Database Transaction, so after this Snapshot's earlier writes.
+    fn current(&self, key: &CombinedEventKey) -> Result<(EventId, StoredEvent)> {
         self.database_transaction
-            .event_and_uid(id)?
+            .current_version(key)?
             .ok_or(CoreError::EventNotFound)
     }
 
@@ -439,8 +440,105 @@ pub(crate) fn delete_account(store: &Store, id: AccountId) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{TIME_ZONE_RULES, WRITE_PERMISSION, instants_recomputed};
-    use crate::store::Store;
+    use super::{SnapshotOrigin, TIME_ZONE_RULES, WRITE_PERMISSION, instants_recomputed};
+    use super::{Written, write_snapshot};
+    use crate::event::{EventFields, EventSchedule, EventTimes, RecurrenceId};
+    use crate::store::{CombinedEventKey, Store, StoredEvent};
+    use crate::{CalendarId, CoreError};
+
+    fn dentist(calendar_id: CalendarId, title: &str) -> StoredEvent {
+        StoredEvent {
+            calendar_id,
+            fields: EventFields {
+                title: title.to_owned(),
+                schedule: EventSchedule::once(EventTimes::timed_in(
+                    "2026-10-05T09:00:00",
+                    "2026-10-05T10:00:00",
+                    "Europe/Berlin",
+                )),
+                location: String::new(),
+                description: String::new(),
+                description_html: false,
+                zone_pinned: false,
+                recurrence_id: None,
+            },
+        }
+    }
+
+    /// A Local Store with "Dentist" under the UID `dentist`, and its key.
+    fn with_dentist() -> (tempfile::TempDir, Store, CombinedEventKey) {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();
+        let calendar_id = store.writable_server_calendar();
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))
+        })
+        .unwrap();
+        let key = CombinedEventKey::without_recurrence_id(calendar_id, "dentist");
+        (directory, store, key)
+    }
+
+    /// Ticket 222: a key names whichever Event Version is current, so one
+    /// held across a write still names the Event in the next Snapshot.
+    #[test]
+    fn a_key_names_the_current_event_version_after_each_write() {
+        let (_directory, store, key) = with_dentist();
+        let calendar_id = key.calendar_id;
+        for title in ["Dentist, moved", "Dentist, moved again"] {
+            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.replace(&key, &dentist(calendar_id, title))
+            })
+            .unwrap();
+        }
+
+        let Written { calendars, .. } =
+            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.delete(&key)
+            })
+            .unwrap();
+
+        assert_eq!(calendars, [calendar_id]);
+        assert!(
+            store
+                .events_with_uid(crate::store::Uid::In(calendar_id, "dentist"))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    /// Ticket 222: a write naming a key with no current Event Version, an
+    /// Occurrence the UID has no Exception for or an Event deleted, fails
+    /// with `EventNotFound` and writes nothing.
+    #[test]
+    fn a_write_naming_a_key_without_a_current_event_version_fails() {
+        let (_directory, store, key) = with_dentist();
+        let calendar_id = key.calendar_id;
+        let exception = CombinedEventKey {
+            recurrence_id: RecurrenceId::read("2026-10-05T09:00:00[Europe/Berlin]"),
+            ..key.clone()
+        };
+        let other_uid = CombinedEventKey::without_recurrence_id(calendar_id, "other");
+        for missing in [&exception, &other_uid] {
+            let replaced = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.replace(missing, &dentist(calendar_id, "Dentist, moved"))
+            });
+            assert!(matches!(replaced, Err(CoreError::EventNotFound)));
+            let deleted = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.delete(missing)
+            });
+            assert!(matches!(deleted, Err(CoreError::EventNotFound)));
+        }
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.delete(&key)
+        })
+        .unwrap();
+
+        let deleted_again = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.delete(&key)
+        });
+
+        assert!(matches!(deleted_again, Err(CoreError::EventNotFound)));
+    }
 
     /// Ticket 179 (ADR 0018, "Where the invariants are recorded"): a debug
     /// build runs the Store Check when a Database Transaction that wrote the

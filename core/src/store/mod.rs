@@ -31,7 +31,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::event::{EventFields, RecurrenceId};
 use crate::history::HistoryWritePermission;
 use crate::sync::SendFailure;
-use crate::{CalendarId, EventId, Result};
+use crate::{CalendarId, Result};
 
 pub struct Store {
     conn: Connection,
@@ -43,9 +43,21 @@ pub struct StoredEvent {
     pub fields: EventFields,
 }
 
+/// An Event Version's row ID. It changes with every write (ADR 0018,
+/// "Event Versions"), so it stays inside the Local Store and the Calendar
+/// History: everything else names an Event by its [`CombinedEventKey`].
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
+pub(crate) struct EventId(pub i64);
+
+/// Which Event Versions of a Calendar's UID are current, by row ID, for
+/// telling whether they changed between two reads: an Event Version never
+/// changes, so a write gives other rows. Goes with the Unsent Changes in
+/// ticket 192.
+#[derive(PartialEq, Eq)]
+pub(crate) struct CurrentVersions(Vec<EventId>);
+
 /// An Event in a date range.
 pub struct RangeEvent {
-    pub id: EventId,
     pub calendar_id: CalendarId,
     pub uid: String,
     pub fields: EventFields,
@@ -67,8 +79,6 @@ pub struct KeptUnsentChange {
 /// Which Events [`Store::events_with_uid`] gives.
 #[derive(Clone, Copy)]
 pub enum Uid<'a> {
-    /// Those with the Calendar and UID of the Event.
-    Of(EventId),
     /// Those of the Calendar with the UID.
     In(CalendarId, &'a str),
 }
@@ -158,6 +168,13 @@ pub struct UidEvent {
     pub calendar_id: CalendarId,
     pub uid: String,
     pub fields: EventFields,
+}
+
+impl CurrentVersions {
+    /// Those of `events`, the current Event Versions of one UID.
+    pub(crate) fn of(events: &[UidEvent]) -> Self {
+        Self(events.iter().map(|event| event.id).collect())
+    }
 }
 
 impl UidEvent {

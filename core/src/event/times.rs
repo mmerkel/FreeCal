@@ -7,12 +7,6 @@ use serde::{Deserialize, Serialize};
 use super::{EventSchedule, RecurrenceId, RepeatRule};
 use crate::{CoreError, Result, StructuredText};
 
-/// An Event Row's ID. It changes with every edit (ADR 0018), so it stays
-/// inside the core: the core interface names an Event by its
-/// [`crate::CombinedEventKey`].
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
-pub(crate) struct EventId(pub i64);
-
 /// An Event's times as the window shows them ([`EventTimes`]): wall-clock
 /// times in the Display Time Zone, without zones. Ends are exclusive, so a
 /// one-day all-day Event ends the next day.

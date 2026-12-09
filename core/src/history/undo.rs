@@ -30,7 +30,7 @@ use crate::store::{
     second_version_of_an_occurrence,
 };
 use crate::unimplemented::UnimplementedFields;
-use crate::{CalendarId, CoreError, EventId, Result};
+use crate::{CalendarId, CoreError, Result};
 
 /// What an Undo took back: the Undo's own Snapshot, the Snapshot it took
 /// back and that Snapshot's origin, which its toast names.
@@ -412,11 +412,11 @@ fn taken_back(
     taken_back
 }
 
-/// One write of an Undo: the Event of the current Event Version `current`,
-/// none for one the Undo creates, becomes `new`, none for a deletion.
+/// One write of an Undo: the Event with the key `current`, none for one the
+/// Undo creates, becomes `new`, none for a deletion.
 struct Write {
     uid: String,
-    current: Option<EventId>,
+    current: Option<CombinedEventKey>,
     new: Option<StoredEvent>,
 }
 
@@ -424,7 +424,7 @@ impl Write {
     /// Deletions first, then replacements, then creations, so that no
     /// write meets a current Event Version that another write ends.
     fn order(&self) -> u8 {
-        match (self.current, &self.new) {
+        match (&self.current, &self.new) {
             (Some(_), None) => 0,
             (Some(_), Some(_)) => 1,
             (None, _) => 2,
@@ -630,9 +630,9 @@ fn write(
     });
     for write in plan.writes {
         match (write.current, write.new) {
-            (Some(current), Some(new)) => snapshot_writer.replace(current, &new).map(drop)?,
-            (Some(current), None) => snapshot_writer.delete(current)?,
-            (None, Some(new)) => snapshot_writer.create(&write.uid, &new).map(drop)?,
+            (Some(current), Some(new)) => snapshot_writer.replace(&current, &new)?,
+            (Some(current), None) => snapshot_writer.delete(&current)?,
+            (None, Some(new)) => snapshot_writer.create(&write.uid, &new)?,
             (None, None) => {}
         }
     }
@@ -718,7 +718,7 @@ fn compared(
         }
         writes.push(Write {
             uid: uid.to_owned(),
-            current: current.map(|row| row.id),
+            current: current.map(|row| CombinedEventKey::of(calendar, uid, &row.fields)),
             new: fields.map(|fields| StoredEvent {
                 calendar_id: calendar,
                 fields,
