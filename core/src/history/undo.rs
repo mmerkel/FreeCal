@@ -630,9 +630,9 @@ fn write(
     });
     for write in plan.writes {
         match (write.current, write.new) {
-            (Some(current), Some(new)) => snapshot_writer.replace(&current, &new)?,
+            (Some(current), Some(new)) => drop(snapshot_writer.replace(&current, &new)?),
             (Some(current), None) => snapshot_writer.delete(&current)?,
-            (None, Some(new)) => snapshot_writer.create(&write.uid, &new)?,
+            (None, Some(new)) => drop(snapshot_writer.create(&write.uid, &new)?),
             (None, None) => {}
         }
     }

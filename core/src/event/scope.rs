@@ -398,17 +398,11 @@ impl Loaded {
         event: &StoredEvent,
     ) -> Result<CombinedEventKey> {
         let arrives = event.calendar_id != self.calendar_id;
-        let uid =
-            if arrives && Loaded::of_uid(snapshot_writer, event.calendar_id, &self.uid)?.exists() {
-                let uid = new_uid();
-                snapshot_writer.delete(key)?;
-                snapshot_writer.create(&uid, event)?;
-                uid
-            } else {
-                snapshot_writer.replace(key, event)?;
-                self.uid.clone()
-            };
-        Ok(CombinedEventKey::of(event.calendar_id, &uid, &event.fields))
+        if !(arrives && Loaded::of_uid(snapshot_writer, event.calendar_id, &self.uid)?.exists()) {
+            return snapshot_writer.replace(key, event);
+        }
+        snapshot_writer.delete(key)?;
+        snapshot_writer.create(&new_uid(), event)
     }
 
     /// Whether `exception`, one of these Exceptions, is an Occurrence of the
@@ -801,9 +795,7 @@ fn alone(
                     ..fields
                 },
             };
-            let uid = new_uid();
-            snapshot_writer.create(&uid, &event)?;
-            let key = CombinedEventKey::of(target, &uid, &event.fields);
+            let key = snapshot_writer.create(&new_uid(), &event)?;
             Ok(edited(key, event.fields, None))
         }
         (Some((recurring, original)), None) if changes.is_empty() && changing.stored.is_none() => {
@@ -822,10 +814,7 @@ fn alone(
             // Only a Recurring Event gives an Occurrence that isn't stored.
             let key = match &changing.stored {
                 Some(key) => loaded.write_over(snapshot_writer, key, &event)?,
-                None => {
-                    snapshot_writer.create(&loaded.uid, &event)?;
-                    loaded.key_of(&event.fields)
-                }
+                None => snapshot_writer.create(&loaded.uid, &event)?,
             };
             // One without its Recurring Event, or changing none of its
             // Occurrences, is an Event of its own.

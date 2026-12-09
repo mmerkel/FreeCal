@@ -452,7 +452,7 @@ impl Loaded {
             match stored {
                 Some(stored) => snapshot_writer.replace(&self.key_of(stored), &event(fields))?,
                 None => snapshot_writer.create(&self.uid, &event(fields))?,
-            }
+            };
         }
         Ok(())
     }
@@ -473,19 +473,16 @@ impl Loaded {
         into: &Loaded,
         fields: EventFields,
     ) -> Result<CombinedEventKey> {
-        let written = into.key_of(&fields);
         let event = StoredEvent {
             calendar_id: into.calendar_id,
             fields,
         };
         let previous = self.key_of(&previous.fields);
         if into.uid == self.uid {
-            snapshot_writer.replace(&previous, &event)?;
-        } else {
-            snapshot_writer.delete(&previous)?;
-            snapshot_writer.create(&into.uid, &event)?;
+            return snapshot_writer.replace(&previous, &event);
         }
-        Ok(written)
+        snapshot_writer.delete(&previous)?;
+        snapshot_writer.create(&into.uid, &event)
     }
 
     /// Whether `exception`, one of these Exceptions, is an Event of its own:
@@ -525,16 +522,18 @@ impl Loaded {
                 snapshot_writer.delete(&self.key_of(&exception.fields))?;
             }
         }
-        snapshot_writer.replace(
-            &self.key_of(fields),
-            &StoredEvent {
-                calendar_id: self.calendar_id,
-                fields: EventFields {
-                    schedule: fields.schedule.excluding([original]),
-                    ..fields.clone()
+        snapshot_writer
+            .replace(
+                &self.key_of(fields),
+                &StoredEvent {
+                    calendar_id: self.calendar_id,
+                    fields: EventFields {
+                        schedule: fields.schedule.excluding([original]),
+                        ..fields.clone()
+                    },
                 },
-            },
-        )
+            )
+            .map(drop)
     }
 
     /// Deletes the Events with the UID, the Event and every Exception.
@@ -800,9 +799,7 @@ pub(crate) fn create_event(
             recurrence_id: None,
         },
     };
-    let uid = new_uid();
-    snapshot_writer.create(&uid, &event)?;
-    Ok(CombinedEventKey::of(event.calendar_id, &uid, &event.fields))
+    snapshot_writer.create(&new_uid(), &event)
 }
 
 /// The Occurrences of shown Calendars on the dates `from` up to `to`

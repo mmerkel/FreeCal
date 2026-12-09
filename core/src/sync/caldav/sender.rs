@@ -689,7 +689,9 @@ mod tests {
             answer: done,
             meanwhile: RefCell::new(Some(Box::new(|| {
                 change(&|snapshot_writer| {
-                    snapshot_writer.replace(&key, &dentist(calendar_id, "Dentist, moved"))
+                    snapshot_writer
+                        .replace(&key, &dentist(calendar_id, "Dentist, moved"))
+                        .map(drop)
                 });
             }))),
         };

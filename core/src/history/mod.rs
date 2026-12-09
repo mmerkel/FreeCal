@@ -247,19 +247,25 @@ impl<'a> SnapshotWriter<'a> {
     }
 
     /// Adds an Event with the UID `uid`.
-    pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<()> {
+    pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<CombinedEventKey> {
         self.event_writable(event.calendar_id, uid)?;
         let snapshot = self.snapshot()?;
         versions::insert(self.sql(), snapshot, uid, event)?;
-        self.changed(uid, None, Some(event))
+        self.changed(uid, None, Some(event))?;
+        Ok(CombinedEventKey::of(event.calendar_id, uid, &event.fields))
     }
 
     /// Changes the Event `key` names, its current Event Version, to
     /// `event`, possibly moving it to another Calendar or giving it another
     /// recurrence ID, and so another key, under the same UID. A change that
     /// changes nothing writes nothing. `EventNotFound` when `key` names no
-    /// current Event Version.
-    pub(crate) fn replace(&mut self, key: &CombinedEventKey, event: &StoredEvent) -> Result<()> {
+    /// current Event Version. Gives back the Event's key as it is now.
+    pub(crate) fn replace(
+        &mut self,
+        key: &CombinedEventKey,
+        event: &StoredEvent,
+    ) -> Result<CombinedEventKey> {
+        let written = CombinedEventKey::of(event.calendar_id, &key.uid, &event.fields);
         let (id, previous) = self.current(key)?;
         self.event_writable(previous.calendar_id, &key.uid)?;
         if event.calendar_id != previous.calendar_id {
@@ -267,12 +273,13 @@ impl<'a> SnapshotWriter<'a> {
         }
         if versions::EventVersionColumns::of(&previous) == versions::EventVersionColumns::of(event)
         {
-            return Ok(());
+            return Ok(written);
         }
         let snapshot = self.snapshot()?;
         versions::end(self.sql(), id, snapshot)?;
         versions::insert(self.sql(), snapshot, &key.uid, event)?;
-        self.changed(&key.uid, Some(&previous), Some(event))
+        self.changed(&key.uid, Some(&previous), Some(event))?;
+        Ok(written)
     }
 
     /// Deletes the Event `key` names; `EventNotFound` when it names no
@@ -504,6 +511,27 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// Ticket 222: a write gives back the Event's key as it is now, here
+    /// in the Calendar it moved to.
+    #[test]
+    fn a_write_gives_back_the_key_of_the_event_version_it_wrote() {
+        let (_directory, store, key) = with_dentist();
+        let other = store.writable_server_calendar();
+
+        let Written { value: moved, .. } =
+            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.replace(&key, &dentist(other, "Dentist"))
+            })
+            .unwrap();
+
+        assert_eq!(
+            moved,
+            CombinedEventKey::without_recurrence_id(other, "dentist")
+        );
+        assert!(store.current_version(&moved).unwrap().is_some());
+        assert!(store.current_version(&key).unwrap().is_none());
     }
 
     /// Ticket 222: a write naming a key with no current Event Version, an
