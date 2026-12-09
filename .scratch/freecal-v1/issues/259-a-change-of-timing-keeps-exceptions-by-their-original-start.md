@@ -15,6 +15,7 @@ Nothing is moved by arithmetic any more, as with Google Calendar:
 - The Exception being changed for all events is removed when its Occurrence goes, whether or not 258's checkbox is ticked, and isn't counted; its values have become the series' (262). Where its Occurrence stays, as for a change of its title, it stays an Exception, as today.
 - After an edit no details open (261), so no step needs to find where the changed Occurrence went.
 - `moved_start` goes, and with it the block that moves the excluded dates, written out in both `all` and `following` (`event/scope.rs`) since 257.
+- One step puts a UID's stored Exceptions into the form its new start gives them, after its Event that isn't an Exception is written (`Loaded::conform_exceptions`, `core/src/event/mod.rs`; ADR 0022). It rewrites each one whose stored form differs and decides once what happens when two take one form, as when a timed start becomes all-day. `carry_exceptions` is that step plus dropping the Exceptions whose Occurrence is gone. Undo (`left_start` and `conformed`, `core/src/history/undo.rs`) and the import (`Loaded::pair` and `write_paired`) call it in place of their own conforming. Added 2026-12-09 from the discussion of the third P2 `/simplify`.
 
 Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 259.
 
@@ -35,6 +36,8 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
 - [ ] A change of the date of an Occurrence other than the first, an Exception's too, isn't offered for "all events" and is refused by the core; a change of its time of day is offered and done; from the first Occurrence a change of date is offered
 - [ ] An Exception whose time changes for all events is removed, with the box of 258 ticked or not; the other Exceptions whose Occurrence goes are counted and removed or kept as chosen
 - [ ] An Undo brings back the Exceptions and Excluded Dates as they were
+- [ ] A change for all events, an Undo and an import that change the start's zone, or make it all-day, all conform the Exceptions through `Loaded::conform_exceptions`; none conforms on its own
+- [ ] Two Exceptions on one day at different times, when the start becomes all-day: the step's one rule applies, and the Store Check passes
 
 ## Comments
 
@@ -43,3 +46,4 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
 - 2026-12-05 (with the user): how the series moves for all events, by the changed Occurrence's shift with the rule's days moved along, stays as today: a monthly series from the 1st with an Occurrence moved to 31 May repeats on the 30th.
 - 2026-12-05 (with the user), replacing the two comments above: as in Google Calendar, which changes the day of a whole series only from its first Occurrence, and removes all Exceptions, the edited one too, when an Exception's time changes for all events. So the month-length case can't arise and the series moves for all events only by a time of day; the refusal for an Exception's time goes. The edited Exception is removed even where the user keeps the others, so it never shows twice beside the series' Occurrence. Strongest con, accepted: to move a weekly series from Mondays to Tuesdays the user opens its first Occurrence, maybe months back, or splits it with "this and following events".
 - 2026-12-08 (with the user, grilling on broken server shapes): an Exception naming no Occurrence is decided by the same rule as the others on a change of timing, and kept by any other change (Q35; ADR 0022).
+- 2026-12-09 (with the user, from the third P2 `/simplify`): the shared conform step added here, as `carry_exceptions` becomes it after this ticket. Strongest con, accepted: it is still a call each path that changes the start must make; 264's check at the Snapshot Writer catches one that doesn't.

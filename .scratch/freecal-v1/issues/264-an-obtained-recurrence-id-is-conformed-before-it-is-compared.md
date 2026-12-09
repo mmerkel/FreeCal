@@ -8,11 +8,11 @@
 - This check stays after the type comes in, because the type can't vouch for two things:
   - a row read from the Local Store, whose reader makes a `RecurrenceId` from text without knowing the start;
   - a recurrence ID conformed to a start its UID no longer has: after Undo (`left_start`, `core/src/history/undo.rs`), a change for all events (`carry_exceptions`, `core/src/event/scope.rs`, as 259 leaves it) or an import (`write_paired`). Only the Store Check and this check catch one that was missed.
-- Not in this ticket: one step that conforms a UID's Exceptions after its start changes, in place of the three above (found by the same `/simplify`, not decided).
+- Where those three paths conform the Exceptions, they do it through one step from 259 (`Loaded::conform_exceptions`). One that doesn't is caught when it's written: before the Snapshot Writer commits (`history/mod.rs`), it checks that each stored Exception of every UID it wrote is in the form of that UID's start, by the Store Check's own rule (`recurrence_id_violations`, `core/src/store/check.rs`), in release builds too. A violation is a Local Store Malfunction, and FreeCal stops before the commit. Strongest con, accepted: one read of each touched UID's current Event Versions per Snapshot.
 
 Spec: "Recurrence"; "Untrusted content". ADR 0021, ADR 0022. Layout: "By phase", P2, 264.
 
-**Blocked by:** 187, 252, 259, 263
+**Blocked by:** 187, 222, 252, 259, 263
 
 **Status:** ready-for-agent
 
@@ -20,6 +20,7 @@ Spec: "Recurrence"; "Untrusted content". ADR 0021, ADR 0022. Layout: "By phase",
 
 - [ ] An Event Version stored with a recurrence ID that isn't in its one form (written with an Unguarded Write) stops FreeCal when the writer builds its resource, and nothing is sent (test written first and failing)
 - [ ] Comparing an `ObtainedRecurrenceId`, or putting one into `EventFields`, doesn't compile (a `compile_fail` doctest)
+- [ ] A Snapshot that writes a start in another zone and leaves an Exception of its UID in the old form stops FreeCal before it commits, and the Local Store is as before (test through the Snapshot Writer, written first and failing)
 - [ ] The writer calls no `conforming_to`; an import, an Incoming Sync and Undo keep passing their tests unchanged
 
 ## Comments
