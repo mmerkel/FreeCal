@@ -270,6 +270,12 @@ input[type='radio'] {
   gap: var(--space-3);
 }
 
+/* Greyed out, its words are too. */
+.check:has(input:disabled) {
+  color: var(--foreground-muted);
+  cursor: default;
+}
+
 /* A group of checkboxes or radios under a small label, in a dialog's form. */
 .choices {
   display: grid;
