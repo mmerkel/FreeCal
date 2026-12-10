@@ -21,9 +21,11 @@ Spec: US-42, US-43; "Recurrence". Layout: "By phase", P2, 260.
 - [ ] Not ticked, it keeps its title too
 - [ ] The checkbox is ticked at first; its text, through `t`, names the changed fields among title, location and description; a change of the time alone shows none
 - [ ] 258's checkbox has the new text
+- [ ] A change that touches none of the title, location and description, such as one of the Calendar, the repeat rule or the time alone, counts no Exceptions for "Also change …" and doesn't show it (`exception_counts`, `event/scope.rs`)
 
 ## Comments
 
 - 2026-12-05 (with the user): considered: an Exception that stays takes its Occurrence's new start and end too, which Google does for the start but not the end. Rejected: an Exception that keeps its Occurrence after a change of timing keeps the time the user gave it. Texts considered: one fixed text naming all three fields, which reads as if a field the user didn't change were overwritten; one saying "except their times". Strongest con, accepted: more texts to translate, one per combination of fields; and with the checkbox ticked at first, a user who corrects the series' title overwrites an Exception's own title without reading the question, which an Undo brings back.
 - 2026-12-05 (with the user): no separate line for how many are removed: 258's checkbox says it, with the reason in its text.
 - 2026-12-08 (with the user, grilling on broken server shapes): 258's checkbox text changed to "… that don't fit the new series" (Q37); Exceptions naming no Occurrence count among those with values of their own (Q35).
+- 2026-12-10 (with the user, review of 258's decisions): "Also change …" shows today for a change of the Calendar or the repeat rule alone, though ticking it changes nothing: an Exception moves with its Recurring Event's Calendar, and has no rule of its own. It counts and shows only where the change touches a field an Exception takes from it when ticked; since this ticket keeps an Exception's own start and end, those are the title, location and description. Added here rather than to 258, as this ticket rewrites the step that knows the changed fields.
