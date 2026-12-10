@@ -1527,6 +1527,98 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
     );
 }
 
+/// A scope in which the change gives no Occurrence counts none, so that the
+/// question still opens for the other; saving in it fails as before.
+#[test]
+fn a_change_with_no_occurrence_in_one_scope_is_counted_for_the_other() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_three_exceptions(&core, home.id);
+    let third = on(&core, "2026-10-19");
+    let ended = |date| repeating(&core, &third, Some(weekly(until(date))));
+    let counted = |draft| core.exception_counts(&third.combined_event_key, rid(&third), draft);
+
+    // From 19 October none is before the 10th; from 5 October, that one.
+    assert_eq!(
+        counted(ended("2026-10-10")).unwrap(),
+        counts((0, 0), (0, 3))
+    );
+    // None in either scope is the error.
+    assert!(matches!(
+        counted(ended("2026-10-01")),
+        Err(CoreError::InvalidRepeat)
+    ));
+
+    let refused = core.edit_occurrence(
+        &third.combined_event_key,
+        rid(&third),
+        choice(Scope::ThisAndFollowing, false),
+        ended("2026-10-10"),
+    );
+    assert!(matches!(refused, Err(CoreError::InvalidRepeat)));
+    core.edit_occurrence(
+        &third.combined_event_key,
+        rid(&third),
+        choice(Scope::All, false),
+        ended("2026-10-10"),
+    )
+    .unwrap();
+    assert_eq!(starts_from_september(&core), ["2026-10-05 18:00:00"]);
+}
+
+#[test]
+fn a_new_repeat_rule_removes_or_keeps_the_exceptions_it_drops() {
+    for remove_dropped in [true, false] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        yoga_with_three_exceptions(&core, home.id);
+        let third = on(&core, "2026-10-19");
+        let fortnightly = Some(Repeat {
+            interval: 2,
+            ..weekly(RepeatEnd::Never)
+        });
+
+        core.edit_occurrence(
+            &third.combined_event_key,
+            rid(&third),
+            ScopeChoice {
+                remove_dropped,
+                ..choice(Scope::All, false)
+            },
+            repeating(&core, &third, fortnightly),
+        )
+        .unwrap();
+
+        // 12 and 26 October go, or stay as single Events; 2 November stays
+        // an Exception with its description.
+        let titled: Vec<(String, bool, String)> = described(&core)
+            .into_iter()
+            .map(|(title, _, recurrence_id, description)| {
+                (title, recurrence_id.is_some(), description)
+            })
+            .collect();
+        let row = |title: &str, of_the_series, description: &str| {
+            (title.to_owned(), of_the_series, description.to_owned())
+        };
+        let mut expected = vec![row("Yoga", true, "")];
+        if !remove_dropped {
+            expected.push(row("Yoga outside", false, ""));
+        }
+        expected.push(row("Yoga", true, ""));
+        if !remove_dropped {
+            expected.push(row("Yoga", false, ""));
+        }
+        expected.extend([
+            row("Yoga", true, "Bring a mat"),
+            row("Yoga", true, ""),
+            row("Yoga", true, ""),
+        ]);
+        assert_eq!(titled, expected, "{remove_dropped}");
+    }
+}
+
 /// The title, time, recurrence ID and description of each Event in October
 /// and November.
 fn described(core: &Core) -> Vec<(String, ShownTimes, Option<RecurrenceId>, String)> {
@@ -1786,6 +1878,15 @@ fn an_exception_naming_no_occurrence_stays_until_a_change_of_timing() {
             &[("Yoga on Tuesday", false)]
         };
         assert_eq!(kept, expected);
+
+        ctrl_z(&core);
+        let tuesday = occurrences(&core, "2026-10-13", "2026-10-14");
+        assert_eq!(tuesday.len(), 1);
+        assert_eq!(tuesday[0].title, "Yoga on Tuesday");
+        assert_eq!(
+            tuesday[0].recurrence_id,
+            Some(recurrence_id("2026-10-13T18:00:00[Europe/Berlin]"))
+        );
     }
 }
 
@@ -1799,7 +1900,7 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
     let key = &tuesday.combined_event_key;
     let exdates = "SELECT exdates FROM event WHERE recurrence_id IS NULL";
 
-    // An edit started on it asks no scope question and changes only it.
+    // An edit started on it shows no Scope Prompt and changes only it.
     let renamed = EventDraft {
         title: "Pilates".into(),
         ..draft_of(&core, &tuesday)

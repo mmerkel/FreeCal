@@ -1,4 +1,4 @@
-// The recurrence scope question: its choices, which one is preselected, and
+// The Scope Prompt as the Scope Dialog shows it: its choices, which one is preselected, and
 // the checkboxes for Exceptions with values of their own: whether those
 // whose Occurrence goes are removed, and whether those that stay change too.
 import { render, screen } from '@testing-library/svelte';
@@ -127,12 +127,12 @@ test('a change that drops Exceptions asks to remove them, ticked at first, count
 
   expect(removeDropped()).toBeChecked();
   expect(removeDropped()).toHaveAccessibleName(
-    "Remove the 1 event changed on its own that doesn't fit the new series",
+    'Remove the 1 event changed on its own that doesn’t fit the new series',
   );
   expect(exceptionsToo()).toBeDisabled();
   await user.click(radio('All events'));
   expect(removeDropped()).toHaveAccessibleName(
-    "Remove the 3 events changed on their own that don't fit the new series",
+    'Remove the 3 events changed on their own that don’t fit the new series',
   );
   expect(exceptionsToo()).toHaveAccessibleName('Also change the 1 event changed on its own');
   await user.click(removeDropped());

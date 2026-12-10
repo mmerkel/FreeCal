@@ -921,7 +921,7 @@ impl Core {
     /// in "all events", besides the Occurrence itself: those that stay and
     /// those whose Occurrence it drops, counted by the step that then
     /// carries them over. None when the edit can only be to the Occurrence
-    /// alone, with no scope question: an Exception that names no Occurrence
+    /// alone, with no Scope Prompt: an Exception that names no Occurrence
     /// of its rule (ADR 0022).
     pub fn exception_counts(
         &self,

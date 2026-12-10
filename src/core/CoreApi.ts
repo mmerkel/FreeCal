@@ -163,7 +163,7 @@ export interface CoreApi {
    * Occurrence, given as for `editOccurrence`, reaches in each scope besides
    * the Occurrence itself: those that stay and those whose Occurrence it
    * drops. `null` when the edit can only be to the Occurrence alone, with no
-   * scope question, as for an Exception that names no Occurrence of its rule.
+   * Scope Prompt, as for an Exception that names no Occurrence of its rule.
    */
   exceptionCounts(
     combinedEventKey: CombinedEventKey,

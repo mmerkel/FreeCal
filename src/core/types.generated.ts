@@ -338,7 +338,7 @@ export type RepeatEnd = { "kind": "never" } | { "kind": "until", date: string, }
 export type Scope = "this" | "thisAndFollowing" | "all";
 
 /**
- * What the user chose in the scope question: the scope, whether the
+ * What the user chose in the Scope Prompt: the scope, whether the
  * Exceptions with values of their own that stay take the change too, and
  * whether those whose Occurrence the change drops are removed, else kept as
  * single Events (see [`ExceptionCounts`]).

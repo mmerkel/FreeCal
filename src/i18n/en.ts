@@ -204,9 +204,9 @@ export const en = {
   'scope.exceptionsToo.one': 'Also change the {count} event changed on its own',
   'scope.exceptionsToo.other': 'Also change the {count} events changed on their own',
   'scope.removeDropped.one':
-    "Remove the {count} event changed on its own that doesn't fit the new series",
+    'Remove the {count} event changed on its own that doesn’t fit the new series',
   'scope.removeDropped.other':
-    "Remove the {count} events changed on their own that don't fit the new series",
+    'Remove the {count} events changed on their own that don’t fit the new series',
   'repeat.none': 'Doesn’t repeat',
   'repeat.daily': 'Daily',
   'repeat.weekly': 'Weekly',

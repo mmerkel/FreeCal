@@ -343,8 +343,8 @@ impl Loaded {
     /// Events with the UID, adding it if the Calendar has none (ticket 255).
     /// Exceptions are paired by Occurrence, in the form `incoming`'s start
     /// gives them ([`Loaded::pair`]): those `incoming` has replace them or
-    /// are added. The others are deleted,
-    /// Events of their own ([`Loaded::of_its_own`]) too. Returns how many
+    /// are added. The others are deleted, those that name no Occurrence
+    /// ([`Loaded::names_no_occurrence`]) too. Returns how many
     /// Occurrences lost their stored Exceptions, cancelled ones included:
     /// those `incoming` has no Exception for, each once, whether `incoming`
     /// repeats or not.
@@ -478,18 +478,20 @@ impl Loaded {
         snapshot_writer.create(&into.uid, &event)
     }
 
-    /// Whether `exception`, one of these Exceptions, is an Event of its own:
-    /// without their Recurring Event, or changing none of its Occurrences,
-    /// such as one for a cancelled Occurrence (ticket 88). A Recurring
-    /// Event whose rule doesn't read is its error: which Occurrence
-    /// the Exception changes can't be told.
-    fn of_its_own(&self, exception: &Exception) -> bool {
+    /// Whether `exception`, one of these Exceptions, names no Occurrence: it
+    /// is an Event of its own, without their Recurring Event, or it names
+    /// none of its Occurrences, such as one for a cancelled Occurrence
+    /// (ticket 88), and still belongs to it (ADR 0022). Either way a change
+    /// or a deletion reaches it alone. A Recurring Event whose rule doesn't
+    /// read is its error: which Occurrence the Exception changes can't be
+    /// told.
+    fn names_no_occurrence(&self, exception: &Exception) -> bool {
         self.slot_of(exception).is_none()
     }
 
     /// The Recurring Event, with the time its rule gives the Occurrence that
-    /// `exception`, one of these Exceptions, changed; none when it is an
-    /// Event of its own ([`Loaded::of_its_own`]).
+    /// `exception`, one of these Exceptions, changed; none when it names no
+    /// Occurrence ([`Loaded::names_no_occurrence`]).
     fn slot_of(&self, exception: &Exception) -> Option<(&EventFields, EventTimes)> {
         let recurring = self.recurring()?;
         let original = exception.recurrence_id.original_start(recurring.times());
@@ -683,11 +685,11 @@ impl Opened {
         self.exception.is_some()
     }
 
-    /// Whether it is an Exception that is an Event of its own
-    /// ([`Loaded::of_its_own`]).
-    fn is_of_its_own(&self) -> bool {
+    /// Whether it is an Exception that names no Occurrence
+    /// ([`Loaded::names_no_occurrence`]).
+    fn names_no_occurrence(&self) -> bool {
         match self.exception() {
-            Some(exception) => self.loaded.of_its_own(exception),
+            Some(exception) => self.loaded.names_no_occurrence(exception),
             None => false,
         }
     }
@@ -715,7 +717,7 @@ impl Opened {
     pub fn to_event(&self, store: &Store, zone: Tz) -> Result<Event> {
         let fields = self.fields();
         let repeats = match &self.loaded.event {
-            Some(recurring) if self.is_exception() && !self.is_of_its_own() => recurring,
+            Some(recurring) if self.is_exception() && !self.names_no_occurrence() => recurring,
             _ => fields,
         };
         let (repeat, custom_repeat) = rule::repeat_of(repeats);
@@ -746,10 +748,10 @@ impl Opened {
 
     /// Deletes the Event, and with a Recurring Event or one of its
     /// Exceptions, the whole Recurring Event with all its Exceptions. An
-    /// Exception that is an Event of its own goes alone.
+    /// Exception that names no Occurrence goes alone.
     pub fn delete(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
         match self.loaded.recurring() {
-            Some(_) if !self.is_of_its_own() => self.loaded.delete_all(snapshot_writer),
+            Some(_) if !self.names_no_occurrence() => self.loaded.delete_all(snapshot_writer),
             _ => snapshot_writer.delete(&self.combined_event_key()),
         }
     }
@@ -760,9 +762,9 @@ impl Opened {
 /// [`Opened::exception_named`] and [`RecurrenceId::original_start_named`]
 /// compare it, and leaves the rest of the Recurring Event in place: the
 /// Occurrence becomes a cancelled Exception, and an Exception that changed
-/// it is deleted. The only Occurrence of an Exception that is an Event of
-/// its own ([`Loaded::of_its_own`]) is the Exception, which goes with no
-/// Excluded Date, as no Occurrence comes back (ADR 0022).
+/// it is deleted. The only Occurrence of an Exception that names no
+/// Occurrence ([`Loaded::names_no_occurrence`]) is the Exception, which
+/// goes with no Excluded Date, as no Occurrence comes back (ADR 0022).
 pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     key: &CombinedEventKey,
@@ -771,7 +773,7 @@ pub(crate) fn cancel_occurrence(
     let opened = Opened::load(snapshot_writer, key)?;
     let exception = opened.exception_named(cancelled)?;
     if let Some(own) = exception
-        && opened.loaded.of_its_own(own)
+        && opened.loaded.names_no_occurrence(own)
     {
         return snapshot_writer.delete(&opened.loaded.key_of(&own.fields));
     }
@@ -780,7 +782,8 @@ pub(crate) fn cancel_occurrence(
             let original = cancelled.original_start_named(&recurring)?;
             opened.loaded.cancel(snapshot_writer, original)
         }
-        // An Exception whose Recurring Event is gone is an Event of its own.
+        // Without a Recurring Event, an Occurrence is only one an Exception
+        // names, handled above.
         None => Err(CoreError::OccurrenceNotFound),
     }
 }

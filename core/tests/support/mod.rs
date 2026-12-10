@@ -845,7 +845,7 @@ pub fn undo(core: &Core, snapshot: SnapshotId) -> Undone {
     undone(core.undo_snapshot(snapshot, None, None).unwrap())
 }
 
-/// The choice in the scope question of `scope`, with `exceptions_too`, and
+/// The choice in the Scope Prompt of `scope`, with `exceptions_too`, and
 /// the Exceptions whose Occurrence the change drops removed, as the
 /// question has it at first.
 pub fn choice(scope: Scope, exceptions_too: bool) -> ScopeChoice {

@@ -40,7 +40,7 @@ pub enum Scope {
     All,
 }
 
-/// What the user chose in the scope question: the scope, whether the
+/// What the user chose in the Scope Prompt: the scope, whether the
 /// Exceptions with values of their own that stay take the change too, and
 /// whether those whose Occurrence the change drops are removed, else kept as
 /// single Events (see [`ExceptionCounts`]).
@@ -92,7 +92,9 @@ pub struct ScopeExceptions {
 /// counted by the step that carries the Exceptions over. None when the
 /// change can only be to that Occurrence alone, with no question: an
 /// Exception that names no Occurrence of its rule, or whose Recurring Event
-/// is gone (ADR 0022).
+/// is gone (ADR 0022). A scope in which the change gives no Occurrence
+/// counts none, and the change is refused only where it gives none in
+/// either.
 pub(crate) fn exception_counts(
     source: &impl Source,
     zone: Tz,
@@ -105,10 +107,12 @@ pub(crate) fn exception_counts(
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {
         return Ok(None);
     };
-    let count = |following| -> Result<ScopeExceptions> {
-        let choice = ScopeChoice::ALONE;
-        let reshape =
-            loaded.reshape(&changing, original, following, change.clone(), zone, choice)?;
+    let count = |scope| -> Result<ScopeExceptions> {
+        let choice = ScopeChoice {
+            scope,
+            ..ScopeChoice::ALONE
+        };
+        let reshape = loaded.reshape(&changing, original, change.clone(), zone, choice)?;
         let mut counted = ScopeExceptions {
             stay: 0,
             dropped: 0,
@@ -125,9 +129,22 @@ pub(crate) fn exception_counts(
         }
         Ok(counted)
     };
+    let following = count(Scope::ThisAndFollowing);
+    let all = count(Scope::All);
+    // A change that gives no Occurrence in one scope, such as an end before
+    // the changed Occurrence, can still be made in the other: that one
+    // counts none, and saving in it is refused as the error.
+    let refused = following.is_err() && all.is_err();
+    let or_none = |counted| match counted {
+        Err(CoreError::InvalidRepeat) if !refused => Ok(ScopeExceptions {
+            stay: 0,
+            dropped: 0,
+        }),
+        counted => counted,
+    };
     Ok(Some(ExceptionCounts {
-        this_and_following: count(true)?,
-        all: count(false)?,
+        this_and_following: or_none(following)?,
+        all: or_none(all)?,
     }))
 }
 
@@ -201,31 +218,27 @@ fn edit_opened(
 ) -> Result<Edited> {
     let loaded = &opened.loaded;
     let (original, changing) = match Target::of(opened, named)? {
-        Target::OfItsOwn { changing, original } => {
+        Target::Alone { changing, original } => {
             let recurring = loaded.recurring().zip(original);
             return alone(snapshot_writer, zone, loaded, &changing, recurring, change);
         }
         Target::InSeries { original, changing } => (original, changing),
     };
-    let following = match choice.scope {
-        Scope::This => {
-            let recurring = Some((loaded.recurring_event(), original));
-            return alone(snapshot_writer, zone, loaded, &changing, recurring, change);
-        }
-        Scope::ThisAndFollowing => true,
-        Scope::All => false,
-    };
-    let reshape = loaded.reshape(&changing, original, following, change, zone, choice)?;
+    if choice.scope == Scope::This {
+        let recurring = Some((loaded.recurring_event(), original));
+        return alone(snapshot_writer, zone, loaded, &changing, recurring, change);
+    }
+    let reshape = loaded.reshape(&changing, original, change, zone, choice)?;
     in_scope(snapshot_writer, loaded, &changing, original, &reshape)
 }
 
 /// The Occurrence a change in a scope is to.
 enum Target {
-    /// An Exception that is an Event of its own: whose Recurring Event is
-    /// gone, or that names no Occurrence of its rule, with its original
-    /// start then. A change is to it alone, as no Occurrence gives a change
-    /// of its time a reference (ADR 0022).
-    OfItsOwn {
+    /// An Exception a change is to alone: one whose Recurring Event is gone,
+    /// an Event of its own, or one that names no Occurrence of its rule,
+    /// with its original start then, as no Occurrence gives a change of its
+    /// time a reference (ADR 0022).
+    Alone {
         changing: Changing,
         original: Option<NaiveDateTime>,
     },
@@ -246,7 +259,7 @@ impl Target {
         let loaded = &opened.loaded;
         let Some(recurring) = loaded.recurring() else {
             let fields = exception.ok_or(CoreError::OccurrenceNotFound)?;
-            return Ok(Self::OfItsOwn {
+            return Ok(Self::Alone {
                 changing: Changing::stored(loaded, fields, None),
                 original: None,
             });
@@ -255,7 +268,7 @@ impl Target {
         let slot = rule::occurrence_at(recurring, original);
         let changing = match (exception, slot) {
             (Some(fields), None) => {
-                return Ok(Self::OfItsOwn {
+                return Ok(Self::Alone {
                     changing: Changing::stored(loaded, fields, None),
                     original: Some(original),
                 });
@@ -303,7 +316,7 @@ pub(crate) fn edit_event(
         scope: Scope::All,
         ..ScopeChoice::ALONE
     };
-    let reshape = loaded.reshape(&changing, start, false, change, zone, choice)?;
+    let reshape = loaded.reshape(&changing, start, change, zone, choice)?;
     in_scope(snapshot_writer, loaded, &changing, start, &reshape)
 }
 
@@ -379,21 +392,20 @@ impl Loaded {
     }
 
     /// What `change` to the Occurrence `changing`, with the original start
-    /// `original`, makes of the Recurring Event: with `following`, the
-    /// Occurrences from it on become a Recurring Event of their own, else
-    /// all of them change. From the first Occurrence on, that is all of
+    /// `original`, makes of the Recurring Event in the scope `choice` names:
+    /// for "this and following events", the Occurrences from it on become a
+    /// Recurring Event of their own; for all events, all of them change. From the first Occurrence on, that is all of
     /// them. Their cancelled Occurrences move with them.
     fn reshape(
         &self,
         changing: &Changing,
         original: NaiveDateTime,
-        following: bool,
         change: Edit,
         zone: Tz,
         choice: ScopeChoice,
     ) -> Result<Reshape> {
         let recurring = self.recurring_event();
-        let split = if following {
+        let split = if choice.scope == Scope::ThisAndFollowing {
             let slot = changing
                 .slot
                 .as_ref()
@@ -410,27 +422,21 @@ impl Loaded {
                 recurring.rule().map(|rule| rule.text().to_owned()),
             ),
         };
-        let mut fields = self.changed(&changes, &first, rule)?;
-        let split = split.map(|(from, ended, _)| (from, ended));
-        let carries = |start| {
-            split
-                .as_ref()
-                .is_none_or(|(from, _)| rule::is_from(start, *from))
-        };
-        if fields.rule().is_some() {
-            let cancelled = recurring
-                .schedule
-                .excluded()
-                .filter(|start| carries(*start));
-            let moved = cancelled.map(|start| rule::moved_start(start, &first, fields.times()));
-            fields.schedule = fields.schedule.excluding(moved);
-        }
-        Ok(Reshape {
+        let fields = self.changed(&changes, &first, rule)?;
+        let mut reshape = Reshape {
             changes,
             first,
             fields,
-            split,
-        })
+            split: split.map(|(from, ended, _)| (from, ended)),
+        };
+        if reshape.fields.rule().is_some() {
+            let moved: Vec<_> = (recurring.schedule.excluded())
+                .filter(|start| reshape.carries(*start))
+                .map(|start| rule::moved_start(start, &first, reshape.fields.times()))
+                .collect();
+            reshape.fields.schedule = reshape.fields.schedule.excluding(moved);
+        }
+        Ok(reshape)
     }
 
     /// The Recurring Event that the Occurrences from `first`, the time of

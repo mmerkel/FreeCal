@@ -64,7 +64,7 @@ interface Toast {
 
 /**
  * What is open over the calendar grid, one at a time, and the steps between
- * them: an Event's details and editor, the recurrence scope question,
+ * them: an Event's details and editor, the Scope Prompt,
  * import from asking for the file to its outcome, notices, settings and About,
  * with the message at the bottom of the window and the modal "Working…".
  * It writes through the core and tells the Window Model which Event's
