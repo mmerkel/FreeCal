@@ -16,7 +16,7 @@ use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
     Colour, CombinedEventKey, Core, CoreError, Event, EventDraft, ExistingEvents, Frequency,
     ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, RecurrenceId, Repeat, RepeatEnd,
-    ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus,
+    Scope, ScopeChoice, ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
 use tempfile::TempDir;
@@ -843,4 +843,15 @@ pub fn redo(core: &Core) -> Undone {
 /// Takes back the Snapshot `snapshot`, which it does at once.
 pub fn undo(core: &Core, snapshot: SnapshotId) -> Undone {
     undone(core.undo_snapshot(snapshot, None, None).unwrap())
+}
+
+/// The choice in the scope question of `scope`, with `exceptions_too`, and
+/// the Exceptions whose Occurrence the change drops removed, as the
+/// question has it at first.
+pub fn choice(scope: Scope, exceptions_too: bool) -> ScopeChoice {
+    ScopeChoice {
+        scope,
+        exceptions_too,
+        remove_dropped: true,
+    }
 }

@@ -84,8 +84,7 @@ fn an_edit_of_every_occurrence_writes_all_its_event_versions_in_one_snapshot() {
     core.edit_occurrence(
         &key,
         second.recurrence_id.as_ref().unwrap(),
-        Scope::This,
-        false,
+        crate::support::choice(Scope::This, false),
         EventDraft {
             location: "Park".into(),
             shown_times: second.shown_times,
@@ -98,8 +97,7 @@ fn an_edit_of_every_occurrence_writes_all_its_event_versions_in_one_snapshot() {
     core.edit_occurrence(
         &key,
         second.recurrence_id.as_ref().unwrap(),
-        Scope::All,
-        true,
+        crate::support::choice(Scope::All, true),
         EventDraft {
             title: "Yoga, renamed".into(),
             ..yoga_draft(home.id)

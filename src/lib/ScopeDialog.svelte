@@ -1,34 +1,28 @@
 <!--
   Asks which Occurrences of a Recurring Event a change to one of them
-  changes: this event, this and following events, or all events, and whether
-  the Exceptions with values of their own in that scope take the change too.
+  changes: this event, this and following events, or all events, whether
+  the Exceptions with values of their own in that scope take the change too,
+  and whether those whose Occurrence the change drops are removed or kept as
+  single Events.
   It opens over the editor on Save, and over the grid when an Occurrence is
   dropped.
 -->
 <script module lang="ts">
-  import type { Scope } from '../core/types';
-
   /**
    * The change asked about: an edit, an edit of the repeat rule, which
    * can't be for "this event" alone, or a drag or a resize.
    */
   export type ScopeChange = 'edit' | 'editRepeat' | 'move';
-
-  /** What the user chose: the scope, and whether its Exceptions with values of their own change too. */
-  export interface ScopeChoice {
-    scope: Scope;
-    exceptionsToo: boolean;
-  }
 </script>
 
 <script lang="ts">
-  import type { ExceptionCounts } from '../core/types';
+  import type { ExceptionCounts, Scope, ScopeChoice } from '../core/types';
   import { t, tCount } from '../i18n';
   import Dialog, { enterSubmits } from './Dialog.svelte';
 
   interface Props {
     change: ScopeChange;
-    /** The Exceptions with values of their own each scope reaches. */
+    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped. */
     counts: ExceptionCounts;
     /** The user chose, or `null` to cancel. */
     onchoose: (choice: ScopeChoice | null) => void;
@@ -53,13 +47,19 @@
   const first: Scope = alone ? 'this' : 'thisAndFollowing';
   let scope = $state(first);
   let exceptionsToo = $state(false);
-  /** The count the checkbox names: the chosen scope's, for "this event" all of them. */
+  let removeDropped = $state(true);
+  /** The counts the checkboxes name: the chosen scope's, for "this event" those of all events. */
   const count = $derived(scope === 'thisAndFollowing' ? counts.thisAndFollowing : counts.all);
-  const reaches = $derived(scope !== 'this' && count > 0);
+  const reaches = $derived(scope !== 'this' && count.stay > 0);
+  const drops = $derived(scope !== 'this' && count.dropped > 0);
 
   function confirm(submitted: SubmitEvent) {
     submitted.preventDefault();
-    onchoose({ scope, exceptionsToo: reaches && exceptionsToo });
+    onchoose({
+      scope,
+      exceptionsToo: reaches && exceptionsToo,
+      removeDropped: !drops || removeDropped,
+    });
   }
 </script>
 
@@ -83,7 +83,18 @@
       {/each}
     </fieldset>
 
-    {#if counts.all > 0}
+    {#if counts.all.dropped > 0 || counts.thisAndFollowing.dropped > 0}
+      <label class="check">
+        <input
+          type="checkbox"
+          disabled={!drops}
+          bind:checked={removeDropped}
+          onkeydown={enterSubmits}
+        />
+        {tCount('scope.removeDropped', count.dropped)}
+      </label>
+    {/if}
+    {#if counts.all.stay > 0 || counts.thisAndFollowing.stay > 0}
       <label class="check">
         <input
           type="checkbox"
@@ -91,7 +102,7 @@
           bind:checked={exceptionsToo}
           onkeydown={enterSubmits}
         />
-        {tCount('scope.exceptionsToo', count)}
+        {tCount('scope.exceptionsToo', count.stay)}
       </label>
     {/if}
   </form>

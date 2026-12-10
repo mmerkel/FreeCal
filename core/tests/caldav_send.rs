@@ -184,8 +184,7 @@ impl OnServer {
             .edit_occurrence(
                 &occurrence.combined_event_key,
                 rid(&occurrence),
-                scope,
-                false,
+                crate::support::choice(scope, false),
                 EventDraft {
                     title: title.to_owned(),
                     repeat: event.repeat,
@@ -202,8 +201,7 @@ impl OnServer {
             .reschedule_occurrence(
                 &occurrence.combined_event_key,
                 rid(&occurrence),
-                scope,
-                false,
+                crate::support::choice(scope, false),
                 shown_times,
             )
             .unwrap()
@@ -899,8 +897,7 @@ mod recurrence {
             .edit_occurrence(
                 &first.combined_event_key,
                 rid(&first),
-                Scope::All,
-                false,
+                crate::support::choice(Scope::All, false),
                 EventDraft {
                     repeat: event.repeat,
                     ..draft(home, "Yoga", first.shown_times)

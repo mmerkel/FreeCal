@@ -122,18 +122,25 @@ test('the Event commands pass their arguments under the names the shell expects'
   await tauriCore.editOccurrence(
     combinedEventKey('event-7'),
     recurrenceId('2026-10-12T09:00:00'),
-    'all',
-    true,
+    { scope: 'all', exceptionsToo: true, removeDropped: false },
     draft,
   );
   await tauriCore.rescheduleOccurrence(
     combinedEventKey('event-7'),
     recurrenceId('2026-10-12T09:00:00'),
-    'this',
-    false,
+    { scope: 'this', exceptionsToo: false, removeDropped: true },
     draft.shownTimes,
   );
-  await tauriCore.exceptionCounts(combinedEventKey('event-7'), recurrenceId('2026-10-12T09:00:00'));
+  await tauriCore.exceptionCounts(
+    combinedEventKey('event-7'),
+    recurrenceId('2026-10-12T09:00:00'),
+    draft,
+  );
+  await tauriCore.rescheduleExceptionCounts(
+    combinedEventKey('event-7'),
+    recurrenceId('2026-10-12T09:00:00'),
+    draft.shownTimes,
+  );
   await tauriCore.deleteEvent(combinedEventKey('event-7'));
   await tauriCore.deleteOccurrence(
     combinedEventKey('event-7'),
@@ -155,8 +162,7 @@ test('the Event commands pass their arguments under the names the shell expects'
       {
         combinedEventKey: combinedEventKey('event-7'),
         recurrenceId: '2026-10-12T09:00:00',
-        scope: 'all',
-        exceptionsToo: true,
+        choice: { scope: 'all', exceptionsToo: true, removeDropped: false },
         draft,
       },
     ],
@@ -165,14 +171,25 @@ test('the Event commands pass their arguments under the names the shell expects'
       {
         combinedEventKey: combinedEventKey('event-7'),
         recurrenceId: '2026-10-12T09:00:00',
-        scope: 'this',
-        exceptionsToo: false,
+        choice: { scope: 'this', exceptionsToo: false, removeDropped: true },
         shownTimes: draft.shownTimes,
       },
     ],
     [
       'exception_counts',
-      { combinedEventKey: combinedEventKey('event-7'), recurrenceId: '2026-10-12T09:00:00' },
+      {
+        combinedEventKey: combinedEventKey('event-7'),
+        recurrenceId: '2026-10-12T09:00:00',
+        draft,
+      },
+    ],
+    [
+      'reschedule_exception_counts',
+      {
+        combinedEventKey: combinedEventKey('event-7'),
+        recurrenceId: '2026-10-12T09:00:00',
+        shownTimes: draft.shownTimes,
+      },
     ],
     ['delete_event', { combinedEventKey: combinedEventKey('event-7') }],
     [

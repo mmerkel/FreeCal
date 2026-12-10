@@ -1,19 +1,27 @@
 // The recurrence scope question: its choices, which one is preselected, and
-// the checkbox for Exceptions with values of their own.
+// the checkboxes for Exceptions with values of their own: whether those
+// whose Occurrence goes are removed, and whether those that stay change too.
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import type { ExceptionCounts } from '../core/types';
 import ScopeDialog, { type ScopeChange } from './ScopeDialog.svelte';
 
-function show(change: ScopeChange, counts: ExceptionCounts = { thisAndFollowing: 0, all: 0 }) {
+/** Counts of Exceptions that stay in each scope, none dropped. */
+const staying = (thisAndFollowing: number, all: number): ExceptionCounts => ({
+  thisAndFollowing: { stay: thisAndFollowing, dropped: 0 },
+  all: { stay: all, dropped: 0 },
+});
+
+function show(change: ScopeChange, counts: ExceptionCounts = staying(0, 0)) {
   const onchoose = vi.fn();
   render(ScopeDialog, { change, counts, onchoose });
   return onchoose;
 }
 
 const radio = (name: string) => screen.getByRole('radio', { name });
-const exceptionsToo = () => screen.getByRole('checkbox', { name: /changed on (its|their) own/ });
+const exceptionsToo = () => screen.getByRole('checkbox', { name: /^Also change/ });
+const removeDropped = () => screen.getByRole('checkbox', { name: /^Remove/ });
 
 test('the scopes come in order, with "This event" chosen and focused, so Enter confirms', async () => {
   const user = userEvent.setup();
@@ -29,7 +37,11 @@ test('the scopes come in order, with "This event" chosen and focused, so Enter c
   expect(screen.getByRole('button', { name: 'Change' })).toHaveClass('solid');
   await user.keyboard('{Enter}');
 
-  expect(onchoose).toHaveBeenCalledExactlyOnceWith({ scope: 'this', exceptionsToo: false });
+  expect(onchoose).toHaveBeenCalledExactlyOnceWith({
+    scope: 'this',
+    exceptionsToo: false,
+    removeDropped: true,
+  });
 });
 
 test('a changed repeat rule can’t be for this event alone', async () => {
@@ -44,6 +56,7 @@ test('a changed repeat rule can’t be for this event alone', async () => {
   expect(onchoose).toHaveBeenCalledExactlyOnceWith({
     scope: 'thisAndFollowing',
     exceptionsToo: false,
+    removeDropped: true,
   });
 });
 
@@ -57,7 +70,7 @@ test('a move confirms with "Move", and Cancel chooses nothing', async () => {
   expect(onchoose).toHaveBeenCalledExactlyOnceWith(null);
 });
 
-test('without Exceptions of their own in any scope there is no checkbox', () => {
+test('without Exceptions of their own in any scope there is no checkbox, as the question was before', () => {
   show('edit');
 
   expect(screen.queryByRole('checkbox')).toBeNull();
@@ -65,7 +78,7 @@ test('without Exceptions of their own in any scope there is no checkbox', () => 
 
 test('the checkbox counts the Exceptions in the chosen scope, unchecked, greyed out for this event', async () => {
   const user = userEvent.setup();
-  const onchoose = show('edit', { thisAndFollowing: 1, all: 3 });
+  const onchoose = show('edit', staying(1, 3));
 
   expect(exceptionsToo()).toBeDisabled();
   expect(exceptionsToo()).not.toBeChecked();
@@ -77,12 +90,16 @@ test('the checkbox counts the Exceptions in the chosen scope, unchecked, greyed 
   await user.click(exceptionsToo());
   await user.click(screen.getByRole('button', { name: 'Change' }));
 
-  expect(onchoose).toHaveBeenCalledExactlyOnceWith({ scope: 'all', exceptionsToo: true });
+  expect(onchoose).toHaveBeenCalledExactlyOnceWith({
+    scope: 'all',
+    exceptionsToo: true,
+    removeDropped: true,
+  });
 });
 
 test('greyed out, the checkbox keeps its value and is ignored', async () => {
   const user = userEvent.setup();
-  const onchoose = show('move', { thisAndFollowing: 0, all: 2 });
+  const onchoose = show('move', staying(0, 2));
 
   await user.click(radio('All events'));
   await user.click(exceptionsToo());
@@ -96,7 +113,43 @@ test('greyed out, the checkbox keeps its value and is ignored', async () => {
   await user.click(screen.getByRole('button', { name: 'Move' }));
 
   expect(onchoose.mock.calls).toEqual([
-    [{ scope: 'thisAndFollowing', exceptionsToo: false }],
-    [{ scope: 'this', exceptionsToo: false }],
+    [{ scope: 'thisAndFollowing', exceptionsToo: false, removeDropped: true }],
+    [{ scope: 'this', exceptionsToo: false, removeDropped: true }],
   ]);
+});
+
+test('a change that drops Exceptions asks to remove them, ticked at first, counting each scope’s', async () => {
+  const user = userEvent.setup();
+  const onchoose = show('editRepeat', {
+    thisAndFollowing: { stay: 0, dropped: 1 },
+    all: { stay: 1, dropped: 3 },
+  });
+
+  expect(removeDropped()).toBeChecked();
+  expect(removeDropped()).toHaveAccessibleName(
+    "Remove the 1 event changed on its own that doesn't fit the new series",
+  );
+  expect(exceptionsToo()).toBeDisabled();
+  await user.click(radio('All events'));
+  expect(removeDropped()).toHaveAccessibleName(
+    "Remove the 3 events changed on their own that don't fit the new series",
+  );
+  expect(exceptionsToo()).toHaveAccessibleName('Also change the 1 event changed on its own');
+  await user.click(removeDropped());
+  await user.click(screen.getByRole('button', { name: 'Change' }));
+
+  expect(onchoose).toHaveBeenCalledExactlyOnceWith({
+    scope: 'all',
+    exceptionsToo: false,
+    removeDropped: false,
+  });
+});
+
+test('where none stay, only the checkbox for those dropped shows', () => {
+  show('editRepeat', {
+    thisAndFollowing: { stay: 0, dropped: 2 },
+    all: { stay: 0, dropped: 2 },
+  });
+
+  expect(screen.getAllByRole('checkbox')).toEqual([removeDropped()]);
 });

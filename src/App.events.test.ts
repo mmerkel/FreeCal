@@ -831,8 +831,7 @@ test('editing an Occurrence starts from its date and asks which events to change
     [
       yoga.combinedEventKey,
       '2026-10-19T09:00:00',
-      'thisAndFollowing',
-      false,
+      { scope: 'thisAndFollowing', exceptionsToo: false, removeDropped: true },
       expect.objectContaining({ title: 'Pilates', shownTimes: yogaOccurrences[2].shownTimes }),
     ],
   ]);
@@ -864,7 +863,12 @@ test('dropping an Occurrence asks which events to move, and moves them through t
   await dropped;
 
   expect(core.callsOf('rescheduleOccurrence')).toEqual([
-    [yoga.combinedEventKey, '2026-10-12T09:00:00', 'this', false, moved],
+    [
+      yoga.combinedEventKey,
+      '2026-10-12T09:00:00',
+      { scope: 'this', exceptionsToo: false, removeDropped: true },
+      moved,
+    ],
   ]);
   expect(core.callsOf('rescheduleEvent')).toEqual([]);
 });

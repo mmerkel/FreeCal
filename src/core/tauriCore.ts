@@ -48,18 +48,14 @@ export const tauriCore: CoreApi = {
   editEvent: (combinedEventKey, draft) => invoke('edit_event', { combinedEventKey, draft }),
   rescheduleEvent: (combinedEventKey, shownTimes) =>
     invoke('reschedule_event', { combinedEventKey, shownTimes }),
-  editOccurrence: (combinedEventKey, recurrenceId, scope, exceptionsToo, draft) =>
-    invoke('edit_occurrence', { combinedEventKey, recurrenceId, scope, exceptionsToo, draft }),
-  rescheduleOccurrence: (combinedEventKey, recurrenceId, scope, exceptionsToo, shownTimes) =>
-    invoke('reschedule_occurrence', {
-      combinedEventKey,
-      recurrenceId,
-      scope,
-      exceptionsToo,
-      shownTimes,
-    }),
-  exceptionCounts: (combinedEventKey, recurrenceId) =>
-    invoke('exception_counts', { combinedEventKey, recurrenceId }),
+  editOccurrence: (combinedEventKey, recurrenceId, choice, draft) =>
+    invoke('edit_occurrence', { combinedEventKey, recurrenceId, choice, draft }),
+  rescheduleOccurrence: (combinedEventKey, recurrenceId, choice, shownTimes) =>
+    invoke('reschedule_occurrence', { combinedEventKey, recurrenceId, choice, shownTimes }),
+  exceptionCounts: (combinedEventKey, recurrenceId, draft) =>
+    invoke('exception_counts', { combinedEventKey, recurrenceId, draft }),
+  rescheduleExceptionCounts: (combinedEventKey, recurrenceId, shownTimes) =>
+    invoke('reschedule_exception_counts', { combinedEventKey, recurrenceId, shownTimes }),
   deleteEvent: (combinedEventKey) => invoke('delete_event', { combinedEventKey }),
   deleteOccurrence: (combinedEventKey, recurrenceId) =>
     invoke('delete_occurrence', { combinedEventKey, recurrenceId }),

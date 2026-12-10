@@ -15,7 +15,7 @@ import type {
   ImportSummary,
   Occurrence,
   RecurrenceId,
-  Scope,
+  ScopeChoice,
   Settings,
   SettingsUpdate,
   SidebarState,
@@ -138,37 +138,44 @@ export interface CoreApi {
   rescheduleEvent(combinedEventKey: CombinedEventKey, shownTimes: ShownTimes): Promise<Event>;
   /**
    * Changes one Occurrence of a Recurring Event, given by its Event's Combined Event Key and
-   * `recurrenceId`, in `scope`: alone, with every later one, or with all of
-   * them. What the user changed is what differs from the Occurrence as it
-   * was. Exceptions in the scope keep what they changed on their own, unless
-   * `exceptionsToo` asks for them to take the change as well. Resolves to the
-   * Occurrence as it is now.
+   * `recurrenceId`, in the scope `choice` names: alone, with every later one,
+   * or with all of them. What the user changed is what differs from the
+   * Occurrence as it was. Exceptions in the scope keep what they changed on
+   * their own, unless `choice` asks for them to take the change as well, and
+   * those whose Occurrence the change drops are removed or kept as single
+   * Events as it says. Resolves to the Occurrence as it is now.
    */
   editOccurrence(
     combinedEventKey: CombinedEventKey,
     recurrenceId: RecurrenceId,
-    scope: Scope,
-    exceptionsToo: boolean,
+    choice: ScopeChoice,
     draft: EventDraft,
   ): Promise<Occurrence>;
-  /** Moves one Occurrence of a Recurring Event to another time in `scope`, as a drag or a resize does. */
+  /** Moves one Occurrence of a Recurring Event to another time as `choice` says, as a drag or a resize does. */
   rescheduleOccurrence(
     combinedEventKey: CombinedEventKey,
     recurrenceId: RecurrenceId,
-    scope: Scope,
-    exceptionsToo: boolean,
+    choice: ScopeChoice,
     shownTimes: ShownTimes,
   ): Promise<Occurrence>;
   /**
-   * How many Exceptions with values of their own a change to one Occurrence,
-   * given as for `editOccurrence`, reaches in each scope besides the
-   * Occurrence itself: those whose title, location, description or time
-   * differs from what the Recurring Event gives them.
+   * The Exceptions with values of their own the edit `draft` of one
+   * Occurrence, given as for `editOccurrence`, reaches in each scope besides
+   * the Occurrence itself: those that stay and those whose Occurrence it
+   * drops. `null` when the edit can only be to the Occurrence alone, with no
+   * scope question, as for an Exception that names no Occurrence of its rule.
    */
   exceptionCounts(
     combinedEventKey: CombinedEventKey,
     recurrenceId: RecurrenceId,
-  ): Promise<ExceptionCounts>;
+    draft: EventDraft,
+  ): Promise<ExceptionCounts | null>;
+  /** The `exceptionCounts` of a move of one Occurrence, as `rescheduleOccurrence` would make it. */
+  rescheduleExceptionCounts(
+    combinedEventKey: CombinedEventKey,
+    recurrenceId: RecurrenceId,
+    shownTimes: ShownTimes,
+  ): Promise<ExceptionCounts | null>;
   /**
    * Deletes an Event; for a Recurring Event or one of its Exceptions, the
    * whole Recurring Event.

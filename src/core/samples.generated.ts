@@ -326,8 +326,27 @@ export const samples = {
   ],
   ExceptionCounts: [
     {
-      "thisAndFollowing": 1,
-      "all": 2
+      "thisAndFollowing": {
+        "stay": 1,
+        "dropped": 0
+      },
+      "all": {
+        "stay": 2,
+        "dropped": 1
+      }
+    }
+  ],
+  ScopeExceptions: [
+    {
+      "stay": 3,
+      "dropped": 2
+    }
+  ],
+  ScopeChoice: [
+    {
+      "scope": "all",
+      "exceptionsToo": true,
+      "removeDropped": false
     }
   ],
   StructuredText: [
@@ -1051,6 +1070,8 @@ type Samples = {
   RepeatEnd: Unbranded<T.RepeatEnd>[];
   Scope: Unbranded<T.Scope>[];
   ExceptionCounts: Unbranded<T.ExceptionCounts>[];
+  ScopeExceptions: Unbranded<T.ScopeExceptions>[];
+  ScopeChoice: Unbranded<T.ScopeChoice>[];
   StructuredText: Unbranded<T.StructuredText>[];
   Piece: Unbranded<T.Piece>[];
   Signal: Unbranded<T.Signal>[];

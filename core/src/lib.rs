@@ -54,7 +54,7 @@ pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
     Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, RecurrenceId, Repeat,
-    RepeatEnd, Scope, ServerObject, ShownTimes, UnsentChange,
+    RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, UnsentChange,
 };
 pub use history::{
     AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, SnapshotId, SnapshotOrigin,
@@ -883,83 +883,86 @@ impl Core {
     }
 
     /// Changes one Occurrence of a Recurring Event, given by the Event and
-    /// the recurrence ID its [`Occurrence`] has, in `scope`: alone, as an
-    /// Exception; with every later one, as a Recurring Event of their own;
-    /// or with all of them. What the user changed is what differs from the
-    /// Occurrence as it was. Exceptions in the scope keep what they changed
-    /// on their own, unless `exceptions_too` asks for them to take the
-    /// change as well (see [`Core::exception_counts`]). Returns the
+    /// the recurrence ID its [`Occurrence`] has, in the scope `choice` names:
+    /// alone, as an Exception; with every later one, as a Recurring Event of
+    /// their own; or with all of them. What the user changed is what differs
+    /// from the Occurrence as it was. Exceptions in the scope keep what they
+    /// changed on their own, unless `choice` asks for them to take the
+    /// change as well, and those whose Occurrence the change drops are
+    /// removed or kept as single Events as it says (see
+    /// [`Core::exception_counts`]). An Exception that names no Occurrence of
+    /// its rule is changed alone, whatever the scope (ADR 0022). Returns the
     /// Occurrence as it is now.
     pub fn edit_occurrence(
         &self,
         key: &CombinedEventKey,
         recurrence_id: &RecurrenceId,
-        scope: Scope,
-        exceptions_too: bool,
+        choice: ScopeChoice,
         draft: EventDraft,
     ) -> Result<Occurrence> {
-        self.edit_in_scope(
-            key,
-            recurrence_id,
-            scope,
-            exceptions_too,
-            Edit::Draft(draft),
-        )
+        self.edit_in_scope(key, recurrence_id, choice, Edit::Draft(draft))
     }
 
-    /// Moves one Occurrence of a Recurring Event to another time in `scope`,
+    /// Moves one Occurrence of a Recurring Event to another time in a scope,
     /// as a drag or a resize in the grid does (see [`Core::edit_occurrence`]).
     pub fn reschedule_occurrence(
         &self,
         key: &CombinedEventKey,
         recurrence_id: &RecurrenceId,
-        scope: Scope,
-        exceptions_too: bool,
+        choice: ScopeChoice,
         shown_times: ShownTimes,
     ) -> Result<Occurrence> {
-        self.edit_in_scope(
-            key,
-            recurrence_id,
-            scope,
-            exceptions_too,
-            Edit::Reschedule(shown_times),
-        )
+        self.edit_in_scope(key, recurrence_id, choice, Edit::Reschedule(shown_times))
     }
 
-    /// How many Exceptions with values of their own a change to one
+    /// The Exceptions with values of their own that the edit `draft` of one
     /// Occurrence of a Recurring Event, given as for
     /// [`Core::edit_occurrence`], reaches in "this and following events" and
-    /// in "all events", besides the Occurrence itself: those whose title,
-    /// location, description or time differs from what the Recurring Event
-    /// gives them.
+    /// in "all events", besides the Occurrence itself: those that stay and
+    /// those whose Occurrence it drops, counted by the step that then
+    /// carries them over. None when the edit can only be to the Occurrence
+    /// alone, with no scope question: an Exception that names no Occurrence
+    /// of its rule (ADR 0022).
     pub fn exception_counts(
         &self,
         key: &CombinedEventKey,
         recurrence_id: &RecurrenceId,
-    ) -> Result<ExceptionCounts> {
-        event::exception_counts(&*self.store(), key, recurrence_id)
+        draft: EventDraft,
+    ) -> Result<Option<ExceptionCounts>> {
+        let zone = self.clock.time_zone();
+        event::exception_counts(
+            &*self.store(),
+            zone,
+            key,
+            recurrence_id,
+            &Edit::Draft(draft),
+        )
+    }
+
+    /// The [`Core::exception_counts`] of a move of one Occurrence, as
+    /// [`Core::reschedule_occurrence`] would make it.
+    pub fn reschedule_exception_counts(
+        &self,
+        key: &CombinedEventKey,
+        recurrence_id: &RecurrenceId,
+        shown_times: ShownTimes,
+    ) -> Result<Option<ExceptionCounts>> {
+        let zone = self.clock.time_zone();
+        let edit = Edit::Reschedule(shown_times);
+        event::exception_counts(&*self.store(), zone, key, recurrence_id, &edit)
     }
 
     fn edit_in_scope(
         &self,
         key: &CombinedEventKey,
         recurrence_id: &RecurrenceId,
-        scope: Scope,
-        exceptions_too: bool,
+        choice: ScopeChoice,
         edit: Edit,
     ) -> Result<Occurrence> {
         let zone = self.clock.time_zone();
         let occurrence =
             self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
-                event::edit_occurrence(
-                    snapshot_writer,
-                    zone,
-                    key,
-                    recurrence_id,
-                    scope,
-                    exceptions_too,
-                    edit,
-                )
+                event::edit_occurrence(snapshot_writer, zone, key, recurrence_id, choice, edit)
             })?;
         let unsent_change = {
             let store = self.store();

@@ -1044,8 +1044,13 @@ mod exceptions_alone {
         );
 
         let shown_times = timed("2026-10-12T15:00:00", "2026-10-12T16:00:00");
-        core.reschedule_occurrence(id, &rid, Scope::This, false, shown_times)
-            .unwrap();
+        core.reschedule_occurrence(
+            id,
+            &rid,
+            crate::support::choice(Scope::This, false),
+            shown_times,
+        )
+        .unwrap();
 
         let moved = occurrences(&core, "2026-10-12", "2026-10-13");
         assert_eq!(

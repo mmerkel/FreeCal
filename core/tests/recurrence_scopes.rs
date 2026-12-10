@@ -7,10 +7,12 @@ use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
-    Frequency, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope, ShownTimes,
+    Frequency, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions,
+    ShownTimes,
 };
 use support::{
-    Harness, all_day, calendar, date, draft, ics, on, recurrence_id, timed, titles, weekly, yoga,
+    Harness, all_day, calendar, choice, ctrl_z, date, draft, ics, on, recurrence_id, timed, titles,
+    weekly, yoga,
 };
 
 fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
@@ -42,8 +44,7 @@ fn moving_this_event_changes_only_that_occurrence() {
         .reschedule_occurrence(
             &id,
             rid(&second),
-            Scope::This,
-            false,
+            choice(Scope::This, false),
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         )
         .unwrap();
@@ -109,8 +110,7 @@ fn an_edit_in_a_scope_stores_its_text_without_control_characters() {
             .edit_occurrence(
                 &id,
                 rid(&second),
-                scope,
-                false,
+                crate::support::choice(scope, false),
                 EventDraft {
                     title: "Yoga\u{7}\u{1b}[31m".into(),
                     location: "Caf\u{0}é".into(),
@@ -138,8 +138,7 @@ fn editing_this_event_again_changes_its_exception_and_keeps_the_rest() {
         .edit_occurrence(
             &id,
             rid(&second),
-            Scope::This,
-            false,
+            choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".into(),
                 location: "Park".into(),
@@ -152,8 +151,7 @@ fn editing_this_event_again_changes_its_exception_and_keeps_the_rest() {
         .edit_occurrence(
             &renamed.combined_event_key,
             rid(&renamed),
-            Scope::This,
-            false,
+            choice(Scope::This, false),
             EventDraft {
                 shown_times: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
                 ..draft_of(&core, &renamed)
@@ -201,8 +199,7 @@ fn this_event_in_another_calendar_leaves_the_recurring_event() {
         .edit_occurrence(
             &id,
             rid(&second),
-            Scope::This,
-            false,
+            choice(Scope::This, false),
             EventDraft {
                 calendar_id: work.id,
                 ..draft_of(&core, &second)
@@ -231,8 +228,7 @@ fn this_event_cant_change_the_repeat_rule() {
     let refused = core.edit_occurrence(
         &id,
         rid(&second),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         EventDraft {
             repeat: None,
             ..draft_of(&core, &second)
@@ -273,8 +269,7 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_is_refused() {
                     core.reschedule_occurrence(
                         &id,
                         &recurrence_id(text),
-                        scope,
-                        false,
+                        crate::support::choice(scope, false),
                         shown_times
                     ),
                     Err(CoreError::OccurrenceNotFound)
@@ -284,7 +279,7 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_is_refused() {
         }
     }
     assert!(matches!(
-        core.exception_counts(&id, &same_instant),
+        core.reschedule_exception_counts(&id, &same_instant, shown_times),
         Err(CoreError::OccurrenceNotFound)
     ));
     assert!(matches!(
@@ -316,14 +311,19 @@ fn an_exceptions_key_with_a_recurrence_id_other_than_its_own_is_refused() {
     ] {
         assert!(
             matches!(
-                core.exception_counts(key, &named),
+                core.exception_counts(key, &named, draft_of(&core, &second)),
                 Err(CoreError::OccurrenceNotFound)
             ),
             "{named:?}"
         );
         assert!(
             matches!(
-                core.edit_occurrence(key, &named, Scope::This, false, draft_of(&core, &second)),
+                core.edit_occurrence(
+                    key,
+                    &named,
+                    choice(Scope::This, false),
+                    draft_of(&core, &second)
+                ),
                 Err(CoreError::OccurrenceNotFound)
             ),
             "{named:?}"
@@ -333,8 +333,7 @@ fn an_exceptions_key_with_a_recurrence_id_other_than_its_own_is_refused() {
                 core.reschedule_occurrence(
                     key,
                     &named,
-                    Scope::This,
-                    false,
+                    choice(Scope::This, false),
                     timed("2026-10-12T20:00:00", "2026-10-12T21:00:00")
                 ),
                 Err(CoreError::OccurrenceNotFound)
@@ -360,8 +359,7 @@ fn yoga_with_exceptions(core: &Core, calendar_id: CalendarId) -> CombinedEventKe
     core.edit_occurrence(
         &id,
         rid(&second),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         EventDraft {
             title: "Yoga outside".into(),
             ..draft_of(core, &second)
@@ -372,8 +370,7 @@ fn yoga_with_exceptions(core: &Core, calendar_id: CalendarId) -> CombinedEventKe
     core.reschedule_occurrence(
         &id,
         rid(&third),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         timed("2026-10-19T20:00:00", "2026-10-19T21:00:00"),
     )
     .unwrap();
@@ -395,8 +392,7 @@ fn moving_all_events_moves_every_occurrence_by_as_much_and_keeps_the_exceptions(
         .reschedule_occurrence(
             &id,
             rid(&first),
-            Scope::All,
-            false,
+            choice(Scope::All, false),
             timed("2026-10-06T17:00:00", "2026-10-06T18:00:00"),
         )
         .unwrap();
@@ -438,8 +434,7 @@ fn editing_all_events_from_an_exception_changes_only_what_was_changed() {
         .edit_occurrence(
             &outside.combined_event_key,
             rid(&outside),
-            Scope::All,
-            false,
+            choice(Scope::All, false),
             EventDraft {
                 location: "Gym".into(),
                 // 30 minutes longer.
@@ -496,8 +491,7 @@ fn all_events_from_an_exception_writes_every_event_in_one_snapshot() {
         .edit_occurrence(
             &outside.combined_event_key,
             rid(&outside),
-            Scope::All,
-            false,
+            choice(Scope::All, false),
             EventDraft {
                 title: "Yoga outside, longer".into(),
                 shown_times: timed("2026-10-12T18:00:00", "2026-10-12T19:30:00"),
@@ -537,8 +531,7 @@ fn all_events_into_another_calendar_takes_the_exceptions_along() {
         .edit_occurrence(
             &third.combined_event_key,
             rid(&third),
-            Scope::All,
-            false,
+            choice(Scope::All, false),
             EventDraft {
                 calendar_id: work.id,
                 ..draft_of(&core, &third)
@@ -566,8 +559,7 @@ fn a_new_repeat_rule_for_all_events_keeps_the_exceptions_on_dates_it_still_has()
     core.edit_occurrence(
         &id,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         EventDraft {
             repeat: Some(Repeat {
                 interval: 2,
@@ -613,8 +605,7 @@ fn all_events_without_a_repeat_rule_is_the_first_event_alone() {
         .edit_occurrence(
             &third.combined_event_key,
             rid(&third),
-            Scope::All,
-            false,
+            choice(Scope::All, false),
             EventDraft {
                 repeat: None,
                 ..draft_of(&core, &third)
@@ -648,8 +639,7 @@ fn moving_this_and_following_events_splits_the_recurring_event() {
         .reschedule_occurrence(
             &second.combined_event_key,
             rid(&second),
-            Scope::ThisAndFollowing,
-            false,
+            choice(Scope::ThisAndFollowing, false),
             timed("2026-10-13T17:00:00", "2026-10-13T18:00:00"),
         )
         .unwrap();
@@ -704,8 +694,7 @@ fn editing_this_and_following_events_changes_only_those() {
     core.edit_occurrence(
         &third.combined_event_key,
         rid(&third),
-        Scope::ThisAndFollowing,
-        false,
+        choice(Scope::ThisAndFollowing, false),
         EventDraft {
             title: "Pilates".into(),
             calendar_id: work.id,
@@ -743,8 +732,7 @@ fn this_and_following_from_the_first_occurrence_changes_all_events() {
         .reschedule_occurrence(
             &id,
             rid(&first),
-            Scope::ThisAndFollowing,
-            false,
+            choice(Scope::ThisAndFollowing, false),
             timed("2026-10-05T17:00:00", "2026-10-05T18:00:00"),
         )
         .unwrap();
@@ -843,8 +831,7 @@ fn an_all_day_recurring_event_splits_with_its_cancelled_days() {
     core.reschedule_occurrence(
         &id,
         rid(&third),
-        Scope::ThisAndFollowing,
-        false,
+        choice(Scope::ThisAndFollowing, false),
         all_day("2026-10-09", "2026-10-10"),
     )
     .unwrap();
@@ -897,10 +884,10 @@ fn an_occurrence_named_by_its_recurrence_id_from_the_window_changes_moves_and_de
             title: "Renamed".into(),
             ..draft_of(&core, &first)
         };
-        core.edit_occurrence(&id, rid(&first), Scope::This, false, renamed)
+        core.edit_occurrence(&id, rid(&first), choice(Scope::This, false), renamed)
             .unwrap();
         let second = on(&core, "2026-10-12");
-        core.reschedule_occurrence(&id, rid(&second), Scope::This, false, moved_to)
+        core.reschedule_occurrence(&id, rid(&second), choice(Scope::This, false), moved_to)
             .unwrap();
         let third = on(&core, "2026-10-19");
         core.delete_occurrence(&id, rid(&third)).unwrap();
@@ -940,8 +927,7 @@ fn a_split_keeps_the_cancelled_occurrences_of_both_sides_cancelled() {
         core.edit_occurrence(
             &fourth.combined_event_key,
             rid(&fourth),
-            Scope::ThisAndFollowing,
-            false,
+            choice(Scope::ThisAndFollowing, false),
             EventDraft {
                 title: "Yoga outside".into(),
                 ..draft_of(&core, &fourth)
@@ -988,8 +974,7 @@ fn moving_all_events_to_another_weekday_moves_the_weekdays_of_the_rule() {
     core.edit_occurrence(
         &wednesday.combined_event_key,
         rid(&wednesday),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         EventDraft {
             title: "Yoga outside".into(),
             ..draft_of(&core, &wednesday)
@@ -1005,8 +990,7 @@ fn moving_all_events_to_another_weekday_moves_the_weekdays_of_the_rule() {
     core.reschedule_occurrence(
         &first.combined_event_key,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         timed("2026-10-06T18:00:00", "2026-10-06T19:00:00"),
     )
     .unwrap();
@@ -1055,8 +1039,7 @@ fn moving_all_events_a_day_later_moves_the_end_date_of_their_rule_too() {
     core.reschedule_occurrence(
         &id,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         timed("2026-10-06T18:00:00", "2026-10-06T19:00:00"),
     )
     .unwrap();
@@ -1086,8 +1069,7 @@ fn moving_all_events_a_week_earlier_adds_no_occurrence_before_their_end() {
     core.reschedule_occurrence(
         &id,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         timed("2026-09-28T18:00:00", "2026-09-28T19:00:00"),
     )
     .unwrap();
@@ -1122,8 +1104,7 @@ fn moving_all_events_later_in_the_day_keeps_the_last_occurrence_of_an_end_at_its
     core.reschedule_occurrence(
         &first.combined_event_key,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         timed("2026-10-05T20:00:00", "2026-10-05T21:00:00"),
     )
     .unwrap();
@@ -1159,8 +1140,7 @@ fn moving_all_day_events_moves_the_end_date_of_their_rule_by_as_many_days() {
     core.reschedule_occurrence(
         &id,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         all_day("2026-10-07", "2026-10-08"),
     )
     .unwrap();
@@ -1186,8 +1166,7 @@ fn moving_this_and_following_events_a_day_later_keeps_their_last_occurrence() {
     core.reschedule_occurrence(
         &second.combined_event_key,
         rid(&second),
-        Scope::ThisAndFollowing,
-        false,
+        choice(Scope::ThisAndFollowing, false),
         timed("2026-10-13T18:00:00", "2026-10-13T19:00:00"),
     )
     .unwrap();
@@ -1216,8 +1195,7 @@ fn an_edit_that_moves_all_events_keeps_the_end_date_the_editor_shows() {
     core.edit_occurrence(
         &id,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         EventDraft {
             shown_times: timed("2026-10-06T18:00:00", "2026-10-06T19:00:00"),
             ..draft_of(&core, &first)
@@ -1254,8 +1232,7 @@ fn an_edit_later_in_the_day_keeps_the_last_occurrence_of_an_end_at_its_start() {
     core.edit_occurrence(
         &first.combined_event_key,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         EventDraft {
             shown_times: timed("2026-10-05T20:00:00", "2026-10-05T21:00:00"),
             ..draft_of(&core, &first)
@@ -1292,8 +1269,7 @@ fn this_event_moved_in_the_editor_leaves_the_end_date_of_the_rule() {
     core.edit_occurrence(
         &id,
         rid(&second),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         EventDraft {
             shown_times: timed("2026-10-13T18:00:00", "2026-10-13T19:00:00"),
             ..draft_of(&core, &second)
@@ -1325,8 +1301,7 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
     core.reschedule_occurrence(
         &id,
         rid(&second),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         timed("2026-10-12T20:00:00", "2026-10-12T21:00:00"),
     )
     .unwrap();
@@ -1376,8 +1351,7 @@ fn all_events_at_a_time_set_from_a_moved_exception_are_at_that_time() {
         .reschedule_occurrence(
             &moved.combined_event_key,
             rid(&moved),
-            Scope::All,
-            false,
+            choice(Scope::All, false),
             timed("2026-10-19T19:00:00", "2026-10-19T20:00:00"),
         )
         .unwrap();
@@ -1402,6 +1376,16 @@ fn all_events_at_a_time_set_from_a_moved_exception_are_at_that_time() {
     assert_eq!(edited, on(&core, "2026-10-19"));
 }
 
+/// The counts `stay` and `dropped` for "this and following events", then
+/// for "all events".
+fn counts(following: (u32, u32), all: (u32, u32)) -> Option<ExceptionCounts> {
+    let scope = |(stay, dropped)| ScopeExceptions { stay, dropped };
+    Some(ExceptionCounts {
+        this_and_following: scope(following),
+        all: scope(all),
+    })
+}
+
 #[test]
 fn exception_counts_are_the_exceptions_with_values_of_their_own_in_each_scope() {
     let harness = Harness::new();
@@ -1414,28 +1398,24 @@ fn exception_counts_are_the_exceptions_with_values_of_their_own_in_each_scope() 
 
     // The renamed one and the moved one; the cancelled one has no values.
     assert_eq!(
-        core.exception_counts(&id, rid(&first)).unwrap(),
-        ExceptionCounts {
-            this_and_following: 2,
-            all: 2
-        }
+        core.exception_counts(&id, rid(&first), draft_of(&core, &first))
+            .unwrap(),
+        counts((2, 0), (2, 0))
     );
     // The Exception being changed takes the change anyway.
     assert_eq!(
-        core.exception_counts(&outside.combined_event_key, rid(&outside))
-            .unwrap(),
-        ExceptionCounts {
-            this_and_following: 1,
-            all: 1
-        }
+        core.exception_counts(
+            &outside.combined_event_key,
+            rid(&outside),
+            draft_of(&core, &outside)
+        )
+        .unwrap(),
+        counts((1, 0), (1, 0))
     );
     assert_eq!(
-        core.exception_counts(&moved.combined_event_key, rid(&moved))
+        core.reschedule_exception_counts(&moved.combined_event_key, rid(&moved), moved.shown_times)
             .unwrap(),
-        ExceptionCounts {
-            this_and_following: 0,
-            all: 1
-        }
+        counts((0, 0), (1, 0))
     );
 }
 
@@ -1462,13 +1442,361 @@ fn an_exception_with_the_values_of_its_recurring_event_isnt_counted() {
     let first = on(&core, "2026-10-05");
 
     assert_eq!(
-        core.exception_counts(&first.combined_event_key, rid(&first))
-            .unwrap(),
-        ExceptionCounts {
-            this_and_following: 1,
-            all: 1
-        }
+        core.exception_counts(
+            &first.combined_event_key,
+            rid(&first),
+            draft_of(&core, &first)
+        )
+        .unwrap(),
+        counts((1, 0), (1, 0))
     );
+}
+
+/// Yoga on six Mondays from 5 October: on 12 October renamed, on 26
+/// October at 20:00, on 2 November with a description, and on 9 November
+/// an Exception with the values of the Recurring Event.
+fn yoga_with_three_exceptions(core: &Core, calendar_id: CalendarId) {
+    import(
+        core,
+        calendar_id,
+        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+         DTSTART;TZID=Europe/Berlin:20261005T180000\nDTEND;TZID=Europe/Berlin:20261005T190000\n\
+         RRULE:FREQ=WEEKLY;COUNT=6\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga outside\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261012T180000\n\
+         DTSTART;TZID=Europe/Berlin:20261012T180000\nDTEND;TZID=Europe/Berlin:20261012T190000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nRECURRENCE-ID;TZID=Europe/Berlin:20261026T180000\n\
+         DTSTART;TZID=Europe/Berlin:20261026T200000\nDTEND;TZID=Europe/Berlin:20261026T210000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nDESCRIPTION:Bring a mat\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261102T180000\n\
+         DTSTART;TZID=Europe/Berlin:20261102T180000\nDTEND;TZID=Europe/Berlin:20261102T190000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nRECURRENCE-ID;TZID=Europe/Berlin:20261109T180000\n\
+         DTSTART;TZID=Europe/Berlin:20261109T180000\nDTEND;TZID=Europe/Berlin:20261109T190000\n\
+         END:VEVENT\n",
+    );
+}
+
+/// The draft of the Occurrence `occurrence` with the repeat rule `repeat`.
+fn repeating(core: &Core, occurrence: &Occurrence, repeat: Option<Repeat>) -> EventDraft {
+    EventDraft {
+        repeat,
+        ..draft_of(core, occurrence)
+    }
+}
+
+#[test]
+fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_scope() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_three_exceptions(&core, home.id);
+    let third = on(&core, "2026-10-19");
+    let counted = |repeat| {
+        core.exception_counts(
+            &third.combined_event_key,
+            rid(&third),
+            repeating(&core, &third, repeat),
+        )
+        .unwrap()
+    };
+
+    // Not repeating any more: all three go, from 19 October on two.
+    assert_eq!(counted(None), counts((0, 2), (0, 3)));
+    // Until 31 October: 2 November goes.
+    let until_october = Some(weekly(until("2026-10-31")));
+    assert_eq!(counted(until_october), counts((1, 1), (2, 1)));
+    // Every two weeks: from 5 October, 12 and 26 October go; from 19
+    // October, 26 October.
+    let fortnightly = Some(Repeat {
+        interval: 2,
+        ..weekly(RepeatEnd::Never)
+    });
+    assert_eq!(counted(fortnightly), counts((1, 1), (1, 2)));
+    // A change of the title drops none.
+    let renamed = EventDraft {
+        title: "Pilates".into(),
+        ..draft_of(&core, &third)
+    };
+    assert_eq!(
+        core.exception_counts(&third.combined_event_key, rid(&third), renamed)
+            .unwrap(),
+        counts((2, 0), (3, 0))
+    );
+}
+
+/// The title, time, recurrence ID and description of each Event in October
+/// and November.
+fn described(core: &Core) -> Vec<(String, ShownTimes, Option<RecurrenceId>, String)> {
+    occurrences(core, "2026-10-01", "2026-12-01")
+        .into_iter()
+        .map(|occurrence| {
+            let event = core.event(&occurrence.combined_event_key).unwrap();
+            (
+                occurrence.title,
+                occurrence.shown_times,
+                occurrence.recurrence_id,
+                event.description.text,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_exceptions_a_change_drops_are_removed_or_kept_as_single_events() {
+    for remove_dropped in [true, false] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        yoga_with_three_exceptions(&core, home.id);
+        let before = described(&core);
+        let third = on(&core, "2026-10-19");
+        let draft = repeating(&core, &third, None);
+        let counted = core
+            .exception_counts(&third.combined_event_key, rid(&third), draft.clone())
+            .unwrap()
+            .unwrap();
+
+        core.edit_occurrence(
+            &third.combined_event_key,
+            rid(&third),
+            ScopeChoice {
+                remove_dropped,
+                ..choice(Scope::All, false)
+            },
+            draft,
+        )
+        .unwrap();
+
+        let first = (
+            "Yoga".to_owned(),
+            timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
+            None,
+            String::new(),
+        );
+        let kept = [
+            (
+                "Yoga outside".to_owned(),
+                timed("2026-10-12T18:00:00", "2026-10-12T19:00:00"),
+                None,
+                String::new(),
+            ),
+            (
+                "Yoga".to_owned(),
+                timed("2026-10-26T20:00:00", "2026-10-26T21:00:00"),
+                None,
+                String::new(),
+            ),
+            (
+                "Yoga".to_owned(),
+                timed("2026-11-02T18:00:00", "2026-11-02T19:00:00"),
+                None,
+                "Bring a mat".to_owned(),
+            ),
+        ];
+        let mut expected = vec![first];
+        if !remove_dropped {
+            expected.extend(kept);
+        }
+        assert_eq!(described(&core), expected, "{remove_dropped}");
+        // As many as counted, none with the Recurring Event's UID.
+        let singles: Vec<String> =
+            harness.read_local_store("SELECT uid FROM event WHERE uid <> 'yoga'");
+        let dropped = if remove_dropped {
+            0
+        } else {
+            counted.all.dropped
+        };
+        assert_eq!(singles.len(), dropped as usize);
+        assert_eq!(
+            harness.read_local_store::<i64>("SELECT count(*) FROM event WHERE uid = 'yoga'"),
+            [1]
+        );
+
+        ctrl_z(&core);
+        assert_eq!(described(&core), before, "{remove_dropped}");
+    }
+}
+
+#[test]
+fn this_and_following_events_drop_only_the_exceptions_from_the_changed_occurrence_on() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_three_exceptions(&core, home.id);
+    let third = on(&core, "2026-10-19");
+
+    core.edit_occurrence(
+        &third.combined_event_key,
+        rid(&third),
+        ScopeChoice {
+            remove_dropped: false,
+            ..choice(Scope::ThisAndFollowing, false)
+        },
+        repeating(&core, &third, Some(weekly(until("2026-10-31")))),
+    )
+    .unwrap();
+
+    let titled: Vec<(String, bool)> = occurrences(&core, "2026-10-01", "2026-12-01")
+        .into_iter()
+        .map(|occurrence| (occurrence.title, occurrence.recurrence_id.is_some()))
+        .collect();
+    assert_eq!(
+        titled,
+        [
+            ("Yoga".into(), true),
+            ("Yoga outside".into(), true),
+            ("Yoga".into(), true),
+            ("Yoga".into(), true),
+            // 2 November, kept as a single Event; 9 November goes.
+            ("Yoga".into(), false),
+        ]
+    );
+}
+
+/// Yoga on three Mondays from 5 October, with an Exception for Tuesday 13
+/// October that names no Occurrence of its rule, as another client leaves
+/// one after changing the rule.
+fn yoga_with_a_tuesday(core: &Core, calendar_id: CalendarId) {
+    import(
+        core,
+        calendar_id,
+        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+         DTSTART;TZID=Europe/Berlin:20261005T180000\nDTEND;TZID=Europe/Berlin:20261005T190000\n\
+         RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga on Tuesday\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261013T180000\n\
+         DTSTART;TZID=Europe/Berlin:20261013T180000\nDTEND;TZID=Europe/Berlin:20261013T190000\n\
+         END:VEVENT\n",
+    );
+}
+
+#[test]
+fn an_exception_naming_no_occurrence_stays_until_a_change_of_timing() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_a_tuesday(&core, home.id);
+    let first = on(&core, "2026-10-05");
+    let tuesday = on(&core, "2026-10-13");
+    assert_eq!(
+        tuesday.recurrence_id,
+        Some(recurrence_id("2026-10-13T18:00:00[Europe/Berlin]"))
+    );
+    let renamed = EventDraft {
+        title: "Pilates".into(),
+        ..draft_of(&core, &first)
+    };
+    assert_eq!(
+        core.exception_counts(&first.combined_event_key, rid(&first), renamed.clone())
+            .unwrap(),
+        counts((1, 0), (1, 0))
+    );
+
+    // A new title keeps it, with its own title, or with "Also change …"
+    // gives it the new one.
+    let titles_on_tuesday = |exceptions_too| {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        yoga_with_a_tuesday(&core, home.id);
+        let first = on(&core, "2026-10-05");
+        core.edit_occurrence(
+            &first.combined_event_key,
+            rid(&first),
+            choice(Scope::All, exceptions_too),
+            EventDraft {
+                calendar_id: home.id,
+                ..renamed.clone()
+            },
+        )
+        .unwrap();
+        let tuesday = on(&core, "2026-10-13");
+        assert!(tuesday.recurrence_id.is_some());
+        tuesday.title
+    };
+    assert_eq!(titles_on_tuesday(false), "Yoga on Tuesday");
+    assert_eq!(titles_on_tuesday(true), "Pilates");
+
+    // A change of time counts it with those whose Occurrence goes.
+    let later = timed("2026-10-05T19:00:00", "2026-10-05T20:00:00");
+    assert_eq!(
+        core.reschedule_exception_counts(&first.combined_event_key, rid(&first), later)
+            .unwrap(),
+        counts((0, 1), (0, 1))
+    );
+    for remove_dropped in [true, false] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        yoga_with_a_tuesday(&core, home.id);
+        let first = on(&core, "2026-10-05");
+        core.reschedule_occurrence(
+            &first.combined_event_key,
+            rid(&first),
+            ScopeChoice {
+                remove_dropped,
+                ..choice(Scope::All, false)
+            },
+            later,
+        )
+        .unwrap();
+        let tuesday = occurrences(&core, "2026-10-13", "2026-10-14");
+        let kept: Vec<_> = (tuesday.iter())
+            .map(|occurrence| {
+                (
+                    occurrence.title.as_str(),
+                    occurrence.recurrence_id.is_some(),
+                )
+            })
+            .collect();
+        let expected: &[(&str, bool)] = if remove_dropped {
+            &[]
+        } else {
+            &[("Yoga on Tuesday", false)]
+        };
+        assert_eq!(kept, expected);
+    }
+}
+
+#[test]
+fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_a_tuesday(&core, home.id);
+    let tuesday = on(&core, "2026-10-13");
+    let key = &tuesday.combined_event_key;
+    let exdates = "SELECT exdates FROM event WHERE recurrence_id IS NULL";
+
+    // An edit started on it asks no scope question and changes only it.
+    let renamed = EventDraft {
+        title: "Pilates".into(),
+        ..draft_of(&core, &tuesday)
+    };
+    assert_eq!(
+        core.exception_counts(key, rid(&tuesday), renamed.clone())
+            .unwrap(),
+        None
+    );
+    let edited = core
+        .edit_occurrence(key, rid(&tuesday), choice(Scope::All, true), renamed)
+        .unwrap();
+    assert_eq!(
+        edited.recurrence_id.as_ref(),
+        tuesday.recurrence_id.as_ref()
+    );
+    assert_eq!(titles(&core, home.id), ["Yoga", "Yoga", "Pilates", "Yoga"]);
+
+    let tuesday = on(&core, "2026-10-13");
+    core.delete_occurrence(&tuesday.combined_event_key, rid(&tuesday))
+        .unwrap();
+    assert_eq!(titles(&core, home.id), ["Yoga", "Yoga", "Yoga"]);
+    assert_eq!(harness.read_local_store::<String>(exdates), [""]);
+    ctrl_z(&core);
+    assert_eq!(titles(&core, home.id), ["Yoga", "Yoga", "Pilates", "Yoga"]);
 }
 
 #[test]
@@ -1483,8 +1811,7 @@ fn exceptions_too_for_all_events_take_the_change_and_shift_by_as_much() {
     core.edit_occurrence(
         &id,
         rid(&first),
-        Scope::All,
-        true,
+        choice(Scope::All, true),
         EventDraft {
             title: "Pilates".into(),
             shown_times: timed("2026-10-05T19:00:00", "2026-10-05T20:30:00"),
@@ -1531,8 +1858,7 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
     core.edit_occurrence(
         &first.combined_event_key,
         rid(&first),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         EventDraft {
             location: "Park".into(),
             ..draft_of(&core, &first)
@@ -1545,8 +1871,7 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
     core.edit_occurrence(
         &outside.combined_event_key,
         rid(&outside),
-        Scope::ThisAndFollowing,
-        true,
+        choice(Scope::ThisAndFollowing, true),
         EventDraft {
             location: "Gym".into(),
             shown_times: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
@@ -1599,8 +1924,7 @@ fn exceptions_too_unchecked_leaves_their_own_values() {
     core.edit_occurrence(
         &outside.combined_event_key,
         rid(&outside),
-        Scope::ThisAndFollowing,
-        false,
+        choice(Scope::ThisAndFollowing, false),
         EventDraft {
             title: "Pilates".into(),
             shown_times: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
@@ -1649,8 +1973,7 @@ fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days
     core.edit_occurrence(
         &id,
         rid(&second),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         EventDraft {
             title: "Course outside".into(),
             ..draft_of(&core, &second)
@@ -1665,8 +1988,7 @@ fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days
     core.edit_occurrence(
         &id,
         rid(&first),
-        Scope::All,
-        false,
+        choice(Scope::All, false),
         EventDraft {
             shown_times: timed("2026-10-05T09:00:00", "2026-10-05T12:00:00"),
             ..draft_of(&core, &first)
@@ -1716,8 +2038,7 @@ fn exceptions_too_keep_their_length_where_the_shift_would_end_them_before_they_s
     core.reschedule_occurrence(
         &id,
         rid(&second),
-        Scope::This,
-        false,
+        choice(Scope::This, false),
         timed("2026-10-12T18:30:00", "2026-10-12T18:45:00"),
     )
     .unwrap();
@@ -1727,8 +2048,7 @@ fn exceptions_too_keep_their_length_where_the_shift_would_end_them_before_they_s
     core.reschedule_occurrence(
         &id,
         rid(&first),
-        Scope::All,
-        true,
+        choice(Scope::All, true),
         timed("2026-10-05T18:00:00", "2026-10-05T18:15:00"),
     )
     .unwrap();
@@ -1837,8 +2157,7 @@ fn a_recurring_event_moved_into_a_calendar_with_its_uid_takes_its_exceptions_to_
         .edit_occurrence(
             &first.combined_event_key,
             rid(&first),
-            Scope::All,
-            false,
+            choice(Scope::All, false),
             both.moved_to_work(&first),
         )
         .unwrap();
@@ -1903,8 +2222,7 @@ fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
         .reschedule_occurrence(
             &id,
             rid(&second),
-            Scope::This,
-            false,
+            choice(Scope::This, false),
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         )
         .unwrap();
@@ -1943,8 +2261,7 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_stops_freecal() {
         .reschedule_occurrence(
             &id,
             rid(&second),
-            Scope::This,
-            false,
+            choice(Scope::This, false),
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         )
         .unwrap();
@@ -1976,8 +2293,7 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
         .reschedule_occurrence(
             &id,
             rid(&second),
-            Scope::This,
-            false,
+            choice(Scope::This, false),
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         )
         .unwrap();

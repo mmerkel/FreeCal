@@ -1518,8 +1518,7 @@ mod server_objects {
             .reschedule_occurrence(
                 &second.combined_event_key,
                 second.recurrence_id.as_ref().unwrap(),
-                freecal_core::Scope::This,
-                false,
+                crate::support::choice(freecal_core::Scope::This, false),
                 support::timed("2026-10-12T12:00:00", "2026-10-12T13:00:00"),
             )
             .unwrap();
@@ -1755,8 +1754,7 @@ mod server_objects {
                     .edit_occurrence(
                         &first.combined_event_key,
                         first.recurrence_id.as_ref().unwrap(),
-                        freecal_core::Scope::All,
-                        false,
+                        crate::support::choice(freecal_core::Scope::All, false),
                         draft,
                     )
                     .unwrap();
@@ -1798,7 +1796,9 @@ mod server_objects {
             synced.sync();
 
             let shown = shown(&synced);
-            assert_eq!(shown[2], ("Odd".to_owned(), false));
+            // Still its Recurring Event's, with its recurrence ID (ADR
+            // 0022).
+            assert_eq!(shown[2], ("Odd".to_owned(), true));
             assert_eq!(shown.len(), 4);
         }
     }

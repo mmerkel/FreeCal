@@ -548,8 +548,7 @@ mod asking_first {
         core.edit_occurrence(
             &id,
             second.recurrence_id.as_ref().unwrap(),
-            Scope::This,
-            false,
+            crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".into(),
                 shown_times: second.shown_times,

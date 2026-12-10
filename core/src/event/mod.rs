@@ -40,7 +40,7 @@ pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use schedule::EventSchedule;
 pub(crate) use scope::{Edit, edit_event, edit_occurrence, exception_counts};
-pub use scope::{ExceptionCounts, Scope};
+pub use scope::{ExceptionCounts, Scope, ScopeChoice, ScopeExceptions};
 pub(crate) use times::{EventFields, EventTimesText, StoredRange, instant};
 pub use times::{EventTimes, ServerObject, ShownTimes};
 
@@ -760,8 +760,9 @@ impl Opened {
 /// [`Opened::exception_named`] and [`RecurrenceId::original_start_named`]
 /// compare it, and leaves the rest of the Recurring Event in place: the
 /// Occurrence becomes a cancelled Exception, and an Exception that changed
-/// it is deleted. The only Occurrence of an Exception whose Recurring Event
-/// is gone is the Exception, which goes.
+/// it is deleted. The only Occurrence of an Exception that is an Event of
+/// its own ([`Loaded::of_its_own`]) is the Exception, which goes with no
+/// Excluded Date, as no Occurrence comes back (ADR 0022).
 pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     key: &CombinedEventKey,
@@ -769,13 +770,17 @@ pub(crate) fn cancel_occurrence(
 ) -> Result<()> {
     let opened = Opened::load(snapshot_writer, key)?;
     let exception = opened.exception_named(cancelled)?;
+    if let Some(own) = exception
+        && opened.loaded.of_its_own(own)
+    {
+        return snapshot_writer.delete(&opened.loaded.key_of(&own.fields));
+    }
     match opened.loaded.recurring_times() {
         Some(recurring) => {
             let original = cancelled.original_start_named(&recurring)?;
             opened.loaded.cancel(snapshot_writer, original)
         }
         // An Exception whose Recurring Event is gone is an Event of its own.
-        None if exception.is_some() => snapshot_writer.delete(key),
         None => Err(CoreError::OccurrenceNotFound),
     }
 }
@@ -817,8 +822,9 @@ pub(crate) fn create_event(
 /// of several for one Occurrence, as another program may have written, the
 /// first by ID, paired by Occurrence. An Occurrence's recurrence ID is its
 /// original start in the form of its Recurring Event's start (ADR 0022);
-/// an Exception that is an Event of its own
-/// ([`Loaded::of_its_own`]) has none. Each says since when its Event has an
+/// an Exception whose Recurring Event is gone has none, and one that names
+/// no Occurrence of its rule has its own, as it is still its Recurring
+/// Event's (ADR 0022). Each says since when its Event has an
 /// Unsent Change, if it has one.
 pub(crate) fn occurrences(
     store: &Store,
@@ -851,7 +857,9 @@ pub(crate) fn occurrences(
             });
             if let Some(own) = own {
                 unsent_since = UnsentChange::of_event_row(kept, Some(own));
-                if !with_uid.of_its_own(own) {
+                // One naming no Occurrence of its rule is still its
+                // Recurring Event's (ADR 0022).
+                if with_uid.recurring().is_some() {
                     recurrence_id = Some(own.recurrence_id.clone());
                 }
             }

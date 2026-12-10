@@ -5,6 +5,7 @@ import type {
   EventDraft,
   CombinedEventKey,
   ExceptionCounts,
+  ScopeChoice,
   ExistingEvents,
   RecurrenceId,
   ShownTimes,
@@ -12,7 +13,7 @@ import type {
 import { errorText, t, tCount } from '../i18n';
 import { logFailure } from './logFailure';
 import { sameRepeat } from './repeat';
-import type { ScopeChange, ScopeChoice } from './ScopeDialog.svelte';
+import type { ScopeChange } from './ScopeDialog.svelte';
 import { unsentAtQuit, unsentCount, type UnsentAtQuit } from './unsent';
 import { canEdit, whyReadOnly, type SelectionKey, type WindowModel } from './windowModel.svelte';
 
@@ -284,16 +285,11 @@ export class WindowDialogs {
       return;
     }
     const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
-    const choice = await this.#askScope(change, combinedEventKey, recurrenceId);
-    if (choice === null) return;
-    const { scope, exceptionsToo } = choice;
-    const edited = await this.#core.editOccurrence(
-      combinedEventKey,
-      recurrenceId,
-      scope,
-      exceptionsToo,
-      draft,
+    const choice = await this.#askScope(change, () =>
+      this.#core.exceptionCounts(combinedEventKey, recurrenceId, draft),
     );
+    if (choice === null) return;
+    const edited = await this.#core.editOccurrence(combinedEventKey, recurrenceId, choice, draft);
     this.openDetails(edited.combinedEventKey, edited.recurrenceId);
     this.#confirm(t('undo.done.edited'));
   }
@@ -328,15 +324,15 @@ export class WindowDialogs {
         return { combinedEventKey: moved.combinedEventKey, recurrenceId: null };
       };
     } else {
-      const choice = await this.#askScope('move', combinedEventKey, recurrenceId);
+      const choice = await this.#askScope('move', () =>
+        this.#core.rescheduleExceptionCounts(combinedEventKey, recurrenceId, shownTimes),
+      );
       if (choice === null) throw new Error('The move was cancelled.');
-      const { scope, exceptionsToo } = choice;
       write = async () => {
         const moved = await this.#core.rescheduleOccurrence(
           combinedEventKey,
           recurrenceId,
-          scope,
-          exceptionsToo,
+          choice,
           shownTimes,
         );
         return { combinedEventKey: moved.combinedEventKey, recurrenceId: moved.recurrenceId };
@@ -604,21 +600,23 @@ export class WindowDialogs {
   }
 
   /**
-   * Asks which Occurrences of a Recurring Event a change to its Occurrence
-   * `recurrenceId` changes, and whether its Exceptions with values of their
-   * own change too. Resolves to `null` when the user cancels. A drop's
-   * prompt holds back a "Date changed" while it is open.
+   * Asks which Occurrences of a Recurring Event a change to one of them
+   * changes, what becomes of the Exceptions with values of their own, as
+   * `counted` counts them for the change. Without counts the change can only
+   * be to the Occurrence alone, and nothing is asked. Resolves to `null`
+   * when the user cancels. A drop's prompt holds back a "Date changed" while
+   * it is open.
    */
   async #askScope(
     change: ScopeChange,
-    combinedEventKey: CombinedEventKey,
-    recurrenceId: RecurrenceId,
+    counted: () => Promise<ExceptionCounts | null>,
   ): Promise<ScopeChoice | null> {
     // Open while the counts load too, so that a drop is held from the start.
     this.#scopePrompt = { change };
     const release = change === 'move' ? this.#model.hold() : undefined;
     try {
-      const counts = await this.#core.exceptionCounts(combinedEventKey, recurrenceId);
+      const counts = await counted();
+      if (counts === null) return { scope: 'this', exceptionsToo: false, removeDropped: true };
       return await new Promise((choose) => {
         this.#chooseScope = choose;
         this.#scopePrompt = { change, counts };

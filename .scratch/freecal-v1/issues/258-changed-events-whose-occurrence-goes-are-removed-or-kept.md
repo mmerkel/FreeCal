@@ -13,19 +13,19 @@ Spec: US-42, US-43, US-45; "Recurrence". ADR 0021. Layout: "By phase", P2, 258.
 
 **Blocked by:** 257
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] For an Event with three Exceptions with values of their own that stops repeating, the core counts three whose Occurrence goes and none that stay, for "all events"; for "this and following events", only those from the changed Occurrence on (test through the core interface, written first and failing)
-- [ ] The same for a new repeat rule and a new end that drop some of them
-- [ ] Removed: the counted Exceptions are gone. Kept: each shows as a single Event at its own time, with its title, location and description, and none has the UID of the Recurring Event
-- [ ] An Exception without values of their own whose Occurrence goes is deleted either way
-- [ ] The number counted equals the Exceptions the change then deletes or keeps
-- [ ] The question shows the checkbox for the chosen scope, through `t`, ticked at first; the other checkbox counts only those that stay; a change that drops none shows the question as it is today
-- [ ] An Exception naming no Occurrence is kept by a change of the title for all events, and counted in "Also change …"; a change of the time counts it with the ones whose Occurrence goes, and either removes it or keeps it as a single Event
-- [ ] Deleting an Exception naming no Occurrence alone adds no Excluded Date; an edit started on it asks no scope question and changes only it
-- [ ] An Undo of either brings the Exceptions back as they were
+- [x] For an Event with three Exceptions with values of their own that stops repeating, the core counts three whose Occurrence goes and none that stay, for "all events"; for "this and following events", only those from the changed Occurrence on (test through the core interface, written first and failing)
+- [x] The same for a new repeat rule and a new end that drop some of them
+- [x] Removed: the counted Exceptions are gone. Kept: each shows as a single Event at its own time, with its title, location and description, and none has the UID of the Recurring Event
+- [x] An Exception without values of their own whose Occurrence goes is deleted either way
+- [x] The number counted equals the Exceptions the change then deletes or keeps
+- [x] The question shows the checkbox for the chosen scope, through `t`, ticked at first; the other checkbox counts only those that stay; a change that drops none shows the question as it is today
+- [x] An Exception naming no Occurrence is kept by a change of the title for all events, and counted in "Also change …"; a change of the time counts it with the ones whose Occurrence goes, and either removes it or keeps it as a single Event
+- [x] Deleting an Exception naming no Occurrence alone adds no Excluded Date; an edit started on it asks no scope question and changes only it
+- [x] An Undo of either brings the Exceptions back as they were
 
 ## Comments
 
@@ -34,3 +34,13 @@ Spec: US-42, US-43, US-45; "Recurrence". ADR 0021. Layout: "By phase", P2, 258.
 - 2026-12-05 (with the user): since 259, a change of the start or time zone drops Occurrences too, so moves reach this question; 260 gives the checkbox the text "Remove the 3 events changed on their own that no longer fit the series" and makes "Also change …" ticked at first.
 - 2026-12-03 (with the user): Exceptions naming no Occurrence are left out of the question, so that a Calendar with many of them, from a server, doesn't make every change ask about them. Strongest con, accepted: they keep showing as Events of their own however the rule changes, and only deleting the Recurring Event removes them.
 - 2026-12-08 (with the user, grilling on broken server shapes): reverses the comment above. An Exception naming no Occurrence belongs to its Recurring Event until a change of timing, and is then counted in this question; FreeCal makes none itself, as a merge never combines a Recurring Event with its Exceptions (ADR 0019). No repair on the server. Q35 to Q37 of that grilling; ADR 0022.
+- 2026-12-10 (implementation): Started from commit 79b15043fd51467ffb13a7ddc470353fa79a2321.
+  - Decision, for review: the counts take the change. `exception_counts` takes the draft and a new `reschedule_exception_counts` the shown times of a move, as `edit_occurrence` and `reschedule_occurrence` do. Strongest con: two interface functions where one was, and the window asks the core once more per question, after the draft is known.
+  - Decision, for review: the scope choice is one interface type, `ScopeChoice` (`scope`, `exceptions_too`, `remove_dropped`), in place of separate arguments. Strongest con: every test call site changed.
+  - Decision, for review: the counts are `None` where the change can only be to the Occurrence alone (an edit started on an Exception naming no Occurrence); the window then saves it as "This event" without asking, and the core changes such an Exception alone whatever scope it is given. Strongest con: the window must know that `None` means "This event".
+  - Decision, for review: "hidden where none do" is read per question, as the checkbox was before: each checkbox shows where any scope counts some, greyed out for a scope that counts none. Strongest con: in a question where only one scope has Exceptions that stay, "Also change …" shows greyed out for the other, not hidden.
+  - Decision, for review: a change of timing is a change of the start's wall time, time zone or all-day kind, or of the repeat rule; a change of the end alone isn't.
+  - Decision, for review: a kept single Event stays in the Exception's Calendar even when the change moves the series to another.
+  - The test of the sync for an Exception naming no Occurrence (`one_that_matches_no_occurrence_stays_after_its_recurring_event_arrives`, `core/tests/caldav_sync.rs`) now expects it to carry its recurrence ID, as the grid gives it one.
+  - New terms (code only): **Reshape**, what the Occurrences in a scope become; **Fate**, what a change makes of an Exception (`Stays`, `Dropped`, `Goes`); **Target**, whether an edit is to an Exception naming no Occurrence or to an Occurrence of the series; **ScopeExceptions**, a scope's counts of Exceptions that stay and that are dropped.
+  - Conformance Breaches: none.

@@ -62,6 +62,12 @@ const draftOf = (dialogs: WindowDialogs): EventDraft => {
   return open.draft;
 };
 
+/** Counts of 4 Exceptions that stay from the Occurrence on, and 5 for all events. */
+const fourAndFive = {
+  thisAndFollowing: { stay: 4, dropped: 0 },
+  all: { stay: 5, dropped: 0 },
+};
+
 describe('the Scope Prompt of an edit', () => {
   test('asks once the Exceptions are counted, and saves for the scope chosen', async () => {
     const { core, dialogs } = await editingOccurrence();
@@ -75,20 +81,27 @@ describe('the Scope Prompt of an edit', () => {
     expect(dialogs.scopePrompt).toEqual({ change: 'edit' });
     expect(dialogs.isOpen).toBe(true);
 
-    counts.resolve({ thisAndFollowing: 4, all: 5 });
+    counts.resolve(fourAndFive);
     await settled();
 
     expect(dialogs.scopePrompt).toEqual({
       change: 'edit',
-      counts: { thisAndFollowing: 4, all: 5 },
+      counts: fourAndFive,
     });
 
-    dialogs.chooseScope({ scope: 'thisAndFollowing', exceptionsToo: true });
+    dialogs.chooseScope({ scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true });
     await saved;
 
-    expect(core.callsOf('exceptionCounts')).toEqual([[sampleEvent.combinedEventKey, recurrenceId]]);
+    expect(core.callsOf('exceptionCounts')).toEqual([
+      [sampleEvent.combinedEventKey, recurrenceId, draft],
+    ]);
     expect(core.callsOf('editOccurrence')).toEqual([
-      [sampleEvent.combinedEventKey, recurrenceId, 'thisAndFollowing', true, draft],
+      [
+        sampleEvent.combinedEventKey,
+        recurrenceId,
+        { scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true },
+        draft,
+      ],
     ]);
     expect(dialogs.scopePrompt).toBeUndefined();
     expect(dialogs.open).toEqual({ kind: 'details' });
@@ -108,6 +121,26 @@ describe('the Scope Prompt of an edit', () => {
     expect(core.callsOf('editOccurrence')).toEqual([]);
     expect(dialogs.scopePrompt).toBeUndefined();
     expect(dialogs.open).toEqual(editor);
+  });
+
+  test('an edit the core counts nothing for, of an Exception naming no Occurrence, asks nothing and changes it alone', async () => {
+    const { core, dialogs } = await editingOccurrence();
+    const draft = { ...draftOf(dialogs), title: 'Changed' };
+    core.answer('exceptionCounts', null);
+    core.answer('editOccurrence', recurring);
+
+    await dialogs.save(draft);
+
+    expect(dialogs.scopePrompt).toBeUndefined();
+    expect(core.callsOf('editOccurrence')).toEqual([
+      [
+        sampleEvent.combinedEventKey,
+        recurrenceId,
+        { scope: 'this', exceptionsToo: false, removeDropped: true },
+        draft,
+      ],
+    ]);
+    expect(dialogs.open?.kind).toBe('details');
   });
 
   test('an edit of a single Event asks nothing', async () => {
@@ -151,7 +184,7 @@ describe('the Scope Prompt of an edit', () => {
 
     const moved = dialogs.reschedule(recurring.combinedEventKey, recurrenceId, shownTimes);
     await settled();
-    dialogs.chooseScope({ scope: 'all', exceptionsToo: false });
+    dialogs.chooseScope({ scope: 'all', exceptionsToo: false, removeDropped: true });
     await moved;
     await settled();
     const selected = [dialogs.selectedEventKey, dialogs.selectedRecurrenceId];
@@ -176,21 +209,27 @@ describe('the Scope Prompt of an edit', () => {
 
     const moved = dialogs.reschedule(recurring.combinedEventKey, recurrenceId, shownTimes);
     await settled();
-    dialogs.chooseScope({ scope: 'all', exceptionsToo: false });
+    dialogs.chooseScope({ scope: 'all', exceptionsToo: false, removeDropped: true });
     await moved;
     const selected = [dialogs.selectedEventKey, dialogs.selectedRecurrenceId];
     const saved = dialogs.save(draft);
     await settled();
-    dialogs.chooseScope({ scope: 'this', exceptionsToo: false });
+    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
     await saved;
 
     expect(selected).toEqual([rewritten.combinedEventKey, rewritten.recurrenceId]);
     expect(core.callsOf('exceptionCounts').at(-1)).toEqual([
       rewritten.combinedEventKey,
       rewritten.recurrenceId,
+      draft,
     ]);
     expect(core.callsOf('editOccurrence')).toEqual([
-      [rewritten.combinedEventKey, rewritten.recurrenceId, 'this', false, draft],
+      [
+        rewritten.combinedEventKey,
+        rewritten.recurrenceId,
+        { scope: 'this', exceptionsToo: false, removeDropped: true },
+        draft,
+      ],
     ]);
   });
 
@@ -204,7 +243,7 @@ describe('the Scope Prompt of an edit', () => {
 
     const saved = dialogs.save(draftOf(dialogs));
     await settled();
-    dialogs.chooseScope({ scope: 'all', exceptionsToo: false });
+    dialogs.chooseScope({ scope: 'all', exceptionsToo: false, removeDropped: true });
     await saved;
     await settled();
     const selected = [dialogs.selectedEventKey, dialogs.selectedRecurrenceId];
@@ -212,7 +251,7 @@ describe('the Scope Prompt of an edit', () => {
     const draft = draftOf(dialogs);
     const savedAgain = dialogs.save(draft);
     await settled();
-    dialogs.chooseScope({ scope: 'this', exceptionsToo: false });
+    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
     await savedAgain;
 
     expect(selected).toEqual([rewritten.combinedEventKey, rewritten.recurrenceId]);
@@ -220,8 +259,7 @@ describe('the Scope Prompt of an edit', () => {
     expect(core.callsOf('editOccurrence').at(-1)).toEqual([
       rewritten.combinedEventKey,
       rewritten.recurrenceId,
-      'this',
-      false,
+      { scope: 'this', exceptionsToo: false, removeDropped: true },
       draft,
     ]);
   });
@@ -238,7 +276,7 @@ describe('the Scope Prompt of an edit', () => {
       shownTimes,
     );
     await settled();
-    dialogs.chooseScope({ scope: 'this', exceptionsToo: false });
+    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
     await moved;
 
     expect([dialogs.selectedEventKey, dialogs.selectedRecurrenceId]).toEqual([
@@ -258,11 +296,16 @@ describe('the Scope Prompt of a changed repeat', () => {
 
     expect(dialogs.scopePrompt?.change).toBe('editRepeat');
 
-    dialogs.chooseScope({ scope: 'all', exceptionsToo: false });
+    dialogs.chooseScope({ scope: 'all', exceptionsToo: false, removeDropped: true });
     await saved;
 
     expect(core.callsOf('editOccurrence')).toEqual([
-      [sampleEvent.combinedEventKey, recurrenceId, 'all', false, draft],
+      [
+        sampleEvent.combinedEventKey,
+        recurrenceId,
+        { scope: 'all', exceptionsToo: false, removeDropped: true },
+        draft,
+      ],
     ]);
   });
 
@@ -292,11 +335,16 @@ describe('the Scope Prompt of a drop', () => {
     expect(dialogs.scopePrompt?.change).toBe('move');
     expect(dialogs.dropHeld).toBe(true);
 
-    dialogs.chooseScope({ scope: 'this', exceptionsToo: false });
+    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
     await moved;
 
     expect(core.callsOf('rescheduleOccurrence')).toEqual([
-      [combinedEventKey('event-3'), recurrenceId, 'this', false, shownTimes],
+      [
+        combinedEventKey('event-3'),
+        recurrenceId,
+        { scope: 'this', exceptionsToo: false, removeDropped: true },
+        shownTimes,
+      ],
     ]);
     expect(dialogs.dropHeld).toBe(false);
   });
@@ -315,7 +363,7 @@ describe('the Scope Prompt of a drop', () => {
 
   test('holds a "Date changed" from the start until it is answered', async () => {
     const { core, model, dialogs } = await started();
-    const counts = core.pending('exceptionCounts');
+    const counts = core.pending('rescheduleExceptionCounts');
 
     const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes);
     dateChanged(core, '2026-10-06');
@@ -335,7 +383,7 @@ describe('the Scope Prompt of a drop', () => {
 
     await dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes);
 
-    expect(core.callsOf('exceptionCounts')).toEqual([]);
+    expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
     expect(core.callsOf('rescheduleEvent')).toEqual([[combinedEventKey('event-3'), shownTimes]]);
   });
 

@@ -21,7 +21,7 @@ use chrono::NaiveDate;
 use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
     CombinedEventKey, Core, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents,
-    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, RecurrenceId, Scope,
+    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, RecurrenceId, ScopeChoice,
     Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SyncStatuses,
     SyncTrigger, SystemClock, View, link_allowed,
 };
@@ -402,18 +402,11 @@ fn edit_occurrence(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
     recurrence_id: RecurrenceId,
-    scope: Scope,
-    exceptions_too: bool,
+    choice: ScopeChoice,
     draft: EventDraft,
 ) -> CommandResult<Occurrence> {
-    core.edit_occurrence(
-        &combined_event_key,
-        &recurrence_id,
-        scope,
-        exceptions_too,
-        draft,
-    )
-    .map_err(ErrorCode::from)
+    core.edit_occurrence(&combined_event_key, &recurrence_id, choice, draft)
+        .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
@@ -421,18 +414,11 @@ fn reschedule_occurrence(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
     recurrence_id: RecurrenceId,
-    scope: Scope,
-    exceptions_too: bool,
+    choice: ScopeChoice,
     shown_times: ShownTimes,
 ) -> CommandResult<Occurrence> {
-    core.reschedule_occurrence(
-        &combined_event_key,
-        &recurrence_id,
-        scope,
-        exceptions_too,
-        shown_times,
-    )
-    .map_err(ErrorCode::from)
+    core.reschedule_occurrence(&combined_event_key, &recurrence_id, choice, shown_times)
+        .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
@@ -440,8 +426,20 @@ fn exception_counts(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
     recurrence_id: RecurrenceId,
-) -> CommandResult<ExceptionCounts> {
-    core.exception_counts(&combined_event_key, &recurrence_id)
+    draft: EventDraft,
+) -> CommandResult<Option<ExceptionCounts>> {
+    core.exception_counts(&combined_event_key, &recurrence_id, draft)
+        .map_err(ErrorCode::from)
+}
+
+#[tauri::command]
+fn reschedule_exception_counts(
+    core: State<Core>,
+    combined_event_key: CombinedEventKey,
+    recurrence_id: RecurrenceId,
+    shown_times: ShownTimes,
+) -> CommandResult<Option<ExceptionCounts>> {
+    core.reschedule_exception_counts(&combined_event_key, &recurrence_id, shown_times)
         .map_err(ErrorCode::from)
 }
 
@@ -1069,6 +1067,7 @@ fn main() {
             edit_occurrence,
             reschedule_occurrence,
             exception_counts,
+            reschedule_exception_counts,
             delete_event,
             delete_occurrence,
             pick_import_file,

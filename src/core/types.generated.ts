@@ -168,13 +168,10 @@ description: string,
 repeat: Repeat | null, };
 
 /**
- * How many Exceptions with values of their own a change to an Occurrence
- * in each scope reaches, besides the one changed: those whose title,
- * location, description or time differs from what their Recurring Event
- * gives them. They keep those values unless the user asks for them to take
- * the change too.
+ * The Exceptions with values of their own that a change to an Occurrence
+ * reaches in each scope, besides the one changed (see [`ScopeExceptions`]).
  */
-export type ExceptionCounts = { thisAndFollowing: number, all: number, };
+export type ExceptionCounts = { thisAndFollowing: ScopeExceptions, all: ScopeExceptions, };
 
 /**
  * What an import does with the Events its Calendar already has (same UID),
@@ -339,6 +336,25 @@ export type RepeatEnd = { "kind": "never" } | { "kind": "until", date: string, }
  * Which Occurrences of a Recurring Event a change to one of them changes.
  */
 export type Scope = "this" | "thisAndFollowing" | "all";
+
+/**
+ * What the user chose in the scope question: the scope, whether the
+ * Exceptions with values of their own that stay take the change too, and
+ * whether those whose Occurrence the change drops are removed, else kept as
+ * single Events (see [`ExceptionCounts`]).
+ */
+export type ScopeChoice = { scope: Scope, exceptionsToo: boolean, removeDropped: boolean, };
+
+/**
+ * The Exceptions with values of their own a change in one scope reaches:
+ * those whose title, location, description or time differs from what their
+ * Recurring Event gives them, and those that name no Occurrence of its
+ * rule (ADR 0022). Those that `stay` keep their values unless the user
+ * asks for them to take the change too; those whose Occurrence the change
+ * drops, or that name none when it changes the timing, are `dropped`, and
+ * the user removes them or keeps them as single Events.
+ */
+export type ScopeExceptions = { stay: number, dropped: number, };
 
 /**
  * Why the Sender's last try to send the Unsent Changes of a UID didn't

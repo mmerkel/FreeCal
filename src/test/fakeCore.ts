@@ -126,6 +126,7 @@ export class FakeCore {
     editOccurrence: () => first(samples.Occurrence),
     rescheduleOccurrence: () => first(samples.Occurrence),
     exceptionCounts: () => first(samples.ExceptionCounts),
+    rescheduleExceptionCounts: () => first(samples.ExceptionCounts),
     deleteEvent: () => undefined,
     deleteOccurrence: () => undefined,
     pickImportFile: () => null,

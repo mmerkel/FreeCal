@@ -19,8 +19,7 @@ describe('a call nobody scripted', () => {
       await core.editOccurrence(
         combinedEventKey('event-3'),
         recurrenceId('r'),
-        'this',
-        false,
+        { scope: 'this', exceptionsToo: false, removeDropped: true },
         draft,
       ),
     ).toEqual(samples.Occurrence[0]);

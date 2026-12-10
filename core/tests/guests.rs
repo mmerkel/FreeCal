@@ -138,8 +138,7 @@ fn guests_of_one_exception_make_its_whole_recurring_event_read_only() {
     refused_for_guests(core.reschedule_occurrence(
         &first.combined_event_key,
         recurrence_id,
-        Scope::This,
-        false,
+        crate::support::choice(Scope::This, false),
         shown_times,
     ));
     refused_for_guests(core.delete_occurrence(&first.combined_event_key, recurrence_id));

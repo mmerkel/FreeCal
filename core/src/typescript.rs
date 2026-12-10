@@ -19,8 +19,8 @@ use crate::{
     Account, AccountId, AddedAccount, Appearance, AvailableCalendar, Calendar, CalendarId, Colour,
     CombinedEventKey, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents, Frequency,
     ImportOutcome, ImportSummary, Occurrence, Piece, PinnedZone, Provider, Repeat, RepeatEnd,
-    Scope, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
-    StructuredText, UnsentChange, View,
+    Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate,
+    ShownTimes, SidebarState, Signal, StructuredText, UnsentChange, View,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -79,6 +79,8 @@ fn types() -> (String, Vec<String>) {
     types.visit::<EventDraft>();
     types.visit::<Scope>();
     types.visit::<ExceptionCounts>();
+    types.visit::<ScopeExceptions>();
+    types.visit::<ScopeChoice>();
     types.visit::<Signal>();
     types.visit::<View>();
     types.visit::<SidebarState>();
@@ -354,8 +356,23 @@ fn samples_file() -> (String, Vec<String>) {
         ]),
         samples(&[Scope::This, Scope::ThisAndFollowing, Scope::All]),
         samples(&[ExceptionCounts {
-            this_and_following: 1,
-            all: 2,
+            this_and_following: ScopeExceptions {
+                stay: 1,
+                dropped: 0,
+            },
+            all: ScopeExceptions {
+                stay: 2,
+                dropped: 1,
+            },
+        }]),
+        samples(&[ScopeExceptions {
+            stay: 3,
+            dropped: 2,
+        }]),
+        samples(&[ScopeChoice {
+            scope: Scope::All,
+            exceptions_too: true,
+            remove_dropped: false,
         }]),
         samples(&[description]),
         samples(&[text, link]),
