@@ -485,8 +485,10 @@ impl Loaded {
     /// stored after that Event was written: rewrites each whose stored
     /// recurrence ID differs. One whose form an earlier one took
     /// ([`Loaded::conformed_exceptions`]) stops FreeCal as a Local Store
-    /// Malfunction: two Exceptions would name one Occurrence, and nothing
-    /// that plans its writes leaves that (ticket 267).
+    /// Malfunction: two Exceptions would name one Occurrence, which no
+    /// Undo's writes leave, as the Event Comparison makes an Exception taken
+    /// back beside a later change of the Recurring Event a Conflict of the
+    /// UID (`compare_event`).
     pub(crate) fn conform_exceptions(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
         let conformed = Self::conformed_exceptions(&self.exceptions, self.start().as_ref());
         let event = |fields| StoredEvent {
@@ -1067,8 +1069,8 @@ mod tests {
 
     /// Ticket 267: a weekly series at 18:00 with Exceptions at 18:00 and
     /// 20:00 on 12 October, made all-day as an Undo's writes could: both
-    /// take the date 12 October. Nothing that plans its writes leaves this,
-    /// so conforming them stops FreeCal and keeps neither as a single Event.
+    /// take the date 12 October. No Undo's writes leave this (see
+    /// `conform_exceptions`), so conforming them stops FreeCal and keeps neither as a single Event.
     #[test]
     #[should_panic(expected = "Local Store Malfunction: the field recurrence_id of event_version")]
     fn conforming_two_exceptions_into_one_form_stops_freecal() {

@@ -35,3 +35,13 @@ Spec: "Undo". ADR 0020, ADR 0021, ADR 0022. Layout: "By phase", P2, 267.
 - Switched-off tests: none turned off or on. New terms: none. Departures: in the layout plan's 267 line.
 - Conformance Breaches: none.
 - 2026-12-10 (with the user): both decisions approved: no check of its own in `compared`, and box 3 without a test.
+- 2026-12-10 (/code-review-redesign): Review of 3beb931..b8b5eb3.
+  - Fixed: the new step that stops FreeCal at an Exception's row (`SnapshotWriter::second_version_of_an_occurrence`, `core/src/history/mod.rs`) had been put between the doc comment of the read of a current Event Version (`SnapshotWriter::current`) and that function, so it took that doc's first lines and `current` had none. The doc is back on `current`.
+  - Fixed: the doc of `Loaded::conform_exceptions` (`core/src/event/mod.rs`) and of its unit test said "nothing that plans its writes leaves that (ticket 267)"; they now name what holds it, the Event Comparison's Conflict of the UID for an Exception taken back beside a later change of the Recurring Event (`compare_event`), as the comment in Undo's `write` does.
+  - Declined: the Event Version ID and Calendar now travel as a pair into `second_version_of_an_occurrence` (`store/sql/mod.rs`) instead of a `UidEvent`. The Snapshot Writer's caller has no `UidEvent`, and the pair names exactly the row. Strongest con: two callers build the same pair.
+  - Declined: `SnapshotWriter::second_version_of_an_occurrence` only finds the row and stops FreeCal, so it adds little. It is kept because an `EventId` stays inside the Local Store and the Calendar History. Strongest con: an extra method on the Snapshot Writer for a single caller.
+  - Declined: the unit test builds its `EventFields` by hand. The similar helpers (`comparison/tests.rs`, `ical/write/tests.rs`) are private to their modules. Strongest con: a third copy of a field list that grows with `EventFields`.
+  - Declined: the unit test checks "keeps none as a single Event" only through the panic rolling the Snapshot back. With the panic, no write can stay. Strongest con: a later change that commits before conforming wouldn't be caught by this test.
+  - Checked: the Event Comparison makes every Undo that could leave two Exceptions in one form a Conflict of the whole UID, and Undo's `write` (Redo included) is the only caller of `conform_exceptions`. Import and the pairing of a split use only `conformed_exceptions`. This agrees with the approved decision "no check of its own in `compared`".
+  - Decisions for review: none new. Follow-ups: none. New terms: none.
+  - Conformance Breaches: none.

@@ -322,8 +322,6 @@ impl<'a> SnapshotWriter<'a> {
             })
     }
 
-    /// The current Event Version of the Event `key`, read in this
-    /// Database Transaction, so after this Snapshot's earlier writes.
     /// Stops FreeCal as a Local Store Malfunction at the recurrence ID of
     /// the current Event Version `key` names: a second one for its
     /// Occurrence among its UID's, in the form of their start (ADR 0022).
@@ -335,6 +333,8 @@ impl<'a> SnapshotWriter<'a> {
         second_version_of_an_occurrence(id, event.calendar_id)
     }
 
+    /// The current Event Version of the Event `key`, read in this
+    /// Database Transaction, so after this Snapshot's earlier writes.
     fn current(&self, key: &CombinedEventKey) -> Result<(EventId, StoredEvent)> {
         self.database_transaction
             .current_version(key)?
