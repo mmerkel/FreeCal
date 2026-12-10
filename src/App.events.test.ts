@@ -334,7 +334,7 @@ test('a click on the editor’s backdrop doesn’t close it', async () => {
   expect(editor).toBeInTheDocument();
 });
 
-test('editing an Event changes it and returns to its details', async () => {
+test('editing an Event changes it, closes the editor and says so', async () => {
   const user = userEvent.setup();
   const lunch = event({ calendarId: home.id, title: 'Lunch', shownTimes: monday });
   const longLunch = { ...lunch, title: 'Long lunch' };
@@ -349,10 +349,10 @@ test('editing an Event changes it and returns to its details', async () => {
   const title = within(editor).getByRole('textbox', { name: 'Title' });
   await user.clear(title);
   await user.type(title, 'Long lunch{Enter}');
-  core.answer('event', longLunch);
   occurrencesChanged(core, [home], [longLunch]);
 
-  expect(await screen.findByRole('dialog', { name: 'Long lunch' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('status')).toHaveTextContent('Event changed');
   expect(core.callsOf('editEvent')).toEqual([
     [lunch.combinedEventKey, expect.objectContaining({ title: 'Long lunch', shownTimes: monday })],
   ]);
@@ -596,7 +596,7 @@ test('the hostile Event goes through the grid, its details and the editor as tex
   expect(screen.getByRole('textbox', { name: 'Location' })).toHaveValue(hostile.location);
   await user.click(screen.getByRole('button', { name: 'Save' }));
   // Untouched, the fields go back to the core as they came.
-  await screen.findByRole('dialog', { name: 'Hostile' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(core.callsOf('editEvent')).toEqual([
     [
       hostileHtml.combinedEventKey,
@@ -608,7 +608,6 @@ test('the hostile Event goes through the grid, its details and the editor as tex
     ],
   ]);
 
-  await user.click(screen.getByRole('button', { name: 'Close' }));
   await openOccurrence(user, core, hostileTitle, hostile.title.replace(/\r\n/g, ' '));
   expect(document.querySelector('img, script, b, i')).toBeNull();
 });
@@ -805,7 +804,7 @@ test('a new Event can repeat', async () => {
   );
 });
 
-test('editing an Occurrence starts from its date and asks which events to change on Save', async () => {
+test('editing an Occurrence starts from its date, asks which events to change on Save, and closes the editor', async () => {
   const user = userEvent.setup();
   const { core, details } = await openYoga(user, 2);
   const pilates = { ...yogaOccurrences[2], title: 'Pilates' };
@@ -824,7 +823,6 @@ test('editing an Occurrence starts from its date and asks which events to change
     'Change only this event, this and following events, or all events?',
   );
   await user.click(within(prompt).getByRole('radio', { name: 'This and following events' }));
-  core.answer('event', { ...yoga, title: 'Pilates' });
   await user.click(within(prompt).getByRole('button', { name: 'Change' }));
 
   expect(core.callsOf('editOccurrence')).toEqual([
@@ -836,9 +834,13 @@ test('editing an Occurrence starts from its date and asks which events to change
     ],
   ]);
   occurrencesChanged(core, [home], [...yogaOccurrences.slice(0, 2), pilates]);
-  expect(await screen.findByRole('dialog', { name: 'Pilates' })).toHaveTextContent(
-    'Monday, October 19, 2026',
-  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('status')).toHaveTextContent('Event changed');
+  expect(
+    await within(screen.getByRole('list', { name: 'Grid' })).findByRole('button', {
+      name: 'Pilates',
+    }),
+  ).toBeInTheDocument();
 });
 
 test('dropping an Occurrence asks which events to move, and moves them through the core', async () => {

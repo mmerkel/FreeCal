@@ -262,10 +262,11 @@ export class WindowDialogs {
   }
 
   /**
-   * Saves the open editor's draft. An edit returns to the details of the
-   * Occurrence it changed; for an Occurrence of a Recurring Event it asks
-   * which Occurrences the change is for first, and cancelling that leaves
-   * the editor open. Rejects when the core does, for the editor to say why.
+   * Saves the open editor's draft and closes the editor, without opening
+   * the details again: the grid shows the change. For an Occurrence of a
+   * Recurring Event it asks which Occurrences the change is for first, and
+   * cancelling that leaves the editor open. Rejects when the core does, for
+   * the editor to say why.
    */
   async save(draft: EventDraft) {
     const editor = this.#open;
@@ -279,18 +280,16 @@ export class WindowDialogs {
     if (editor?.kind !== 'editing' || !selectionKey) return;
     const { combinedEventKey, recurrenceId } = selectionKey;
     if (recurrenceId === null) {
-      const edited = await this.#core.editEvent(combinedEventKey, draft);
-      this.openDetails(edited.combinedEventKey, edited.recurrenceId);
-      this.#confirm(t('undo.done.edited'));
-      return;
+      await this.#core.editEvent(combinedEventKey, draft);
+    } else {
+      const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
+      const choice = await this.#askScope(change, () =>
+        this.#core.exceptionCounts(combinedEventKey, recurrenceId, draft),
+      );
+      if (choice === null) return;
+      await this.#core.editOccurrence(combinedEventKey, recurrenceId, choice, draft);
     }
-    const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
-    const choice = await this.#askScope(change, () =>
-      this.#core.exceptionCounts(combinedEventKey, recurrenceId, draft),
-    );
-    if (choice === null) return;
-    const edited = await this.#core.editOccurrence(combinedEventKey, recurrenceId, choice, draft);
-    this.openDetails(edited.combinedEventKey, edited.recurrenceId);
+    this.close();
     this.#confirm(t('undo.done.edited'));
   }
 

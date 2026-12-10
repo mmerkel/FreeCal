@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { samples } from '../core/samples.generated';
 import type { Calendar, Event, EventDraft, Occurrence, Repeat, Signal } from '../core/types';
 import hostile from '../../fixtures/hostile-event.json';
+import { t } from '../i18n';
 import { dateChanged } from '../test/answers';
 import { calendarId, combinedEventKey, recurrenceId as recurrenceIdOf } from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
@@ -104,9 +105,7 @@ describe('the Scope Prompt of an edit', () => {
       ],
     ]);
     expect(dialogs.scopePrompt).toBeUndefined();
-    expect(dialogs.open).toEqual({ kind: 'details' });
-    expect(dialogs.selectedEventKey).toBe(recurring.combinedEventKey);
-    expect(dialogs.selectedRecurrenceId).toBe(recurrenceId);
+    expect(dialogs.isOpen).toBe(false);
   });
 
   test('Cancel leaves the editor open and saves nothing', async () => {
@@ -140,7 +139,7 @@ describe('the Scope Prompt of an edit', () => {
         draft,
       ],
     ]);
-    expect(dialogs.open?.kind).toBe('details');
+    expect(dialogs.isOpen).toBe(false);
   });
 
   test('an edit of a single Event asks nothing', async () => {
@@ -154,25 +153,53 @@ describe('the Scope Prompt of an edit', () => {
 
     expect(core.callsOf('exceptionCounts')).toEqual([]);
     expect(core.callsOf('editEvent')).toEqual([[sampleEvent.combinedEventKey, draft]]);
-    expect(dialogs.open?.kind).toBe('details');
   });
 
-  test('after an edit the details follow the key the core answers, as a move to another Calendar gives', async () => {
+  test('saving an edit of a single Event closes the editor, opens no details and says so with Undo', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(combinedEventKey('in-home'));
+    dialogs.openDetails(sampleEvent.combinedEventKey);
     await settled();
     dialogs.startEditing();
-    const moved = combinedEventKey('in-work');
-    core.answer('editEvent', { ...sampleEvent, combinedEventKey: moved });
-    core.answer('event', { ...sampleEvent, combinedEventKey: moved });
     core.calls.splice(0);
 
     await dialogs.save(draftOf(dialogs));
     await settled();
 
-    expect(dialogs.open?.kind).toBe('details');
-    expect(dialogs.selectedEventKey).toBe(moved);
-    expect(core.callsOf('event')).toContainEqual([moved]);
+    expect(dialogs.isOpen).toBe(false);
+    expect(core.callsOf('event')).toEqual([]);
+    expect(dialogs.toast).toEqual({ message: t('undo.done.edited'), stays: false });
+  });
+
+  test.each(['this', 'thisAndFollowing', 'all'] as const)(
+    'saving an edit of an Occurrence for scope %s closes the editor, opens no details and says so with Undo',
+    async (scope) => {
+      const { core, dialogs } = await editingOccurrence();
+      core.answer('exceptionCounts', fourAndFive);
+      core.answer('editOccurrence', rewritten);
+
+      const saved = dialogs.save({ ...draftOf(dialogs), title: 'Changed' });
+      await settled();
+      dialogs.chooseScope({ scope, exceptionsToo: false, removeDropped: true });
+      await saved;
+      await settled();
+
+      expect(core.callsOf('editOccurrence')).toHaveLength(1);
+      expect(dialogs.isOpen).toBe(false);
+      expect(core.callsOf('event')).toEqual([]);
+      expect(dialogs.toast).toEqual({ message: t('undo.done.edited'), stays: false });
+    },
+  );
+
+  test('cancelling the editor opens the details it was opened from again', async () => {
+    const { core, dialogs } = await editingOccurrence();
+
+    dialogs.cancelEditing();
+    await settled();
+
+    expect(dialogs.open).toEqual({ kind: 'details' });
+    expect(dialogs.selectedEventKey).toBe(sampleEvent.combinedEventKey);
+    expect(dialogs.selectedRecurrenceId).toBe(recurrenceId);
+    expect(core.callsOf('event')).toEqual([[sampleEvent.combinedEventKey]]);
   });
 
   test('after a drag rewrites the open Exception’s recurrence ID in another form, the details and the grid hold its new key', async () => {
@@ -230,37 +257,6 @@ describe('the Scope Prompt of an edit', () => {
         { scope: 'this', exceptionsToo: false, removeDropped: true },
         draft,
       ],
-    ]);
-  });
-
-  test('after an edit rewrites the open Exception’s recurrence ID in another form, the details, the editor and the grid hold its new key', async () => {
-    const { core, dialogs } = await started();
-    core.answer('event', exception);
-    dialogs.openDetails(recurring.combinedEventKey, recurrenceId);
-    await settled();
-    dialogs.startEditing();
-    core.answer('editOccurrence', rewritten);
-
-    const saved = dialogs.save(draftOf(dialogs));
-    await settled();
-    dialogs.chooseScope({ scope: 'all', exceptionsToo: false, removeDropped: true });
-    await saved;
-    await settled();
-    const selected = [dialogs.selectedEventKey, dialogs.selectedRecurrenceId];
-    dialogs.startEditing();
-    const draft = draftOf(dialogs);
-    const savedAgain = dialogs.save(draft);
-    await settled();
-    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
-    await savedAgain;
-
-    expect(selected).toEqual([rewritten.combinedEventKey, rewritten.recurrenceId]);
-    expect(core.callsOf('event').at(-1)).toEqual([rewritten.combinedEventKey]);
-    expect(core.callsOf('editOccurrence').at(-1)).toEqual([
-      rewritten.combinedEventKey,
-      rewritten.recurrenceId,
-      { scope: 'this', exceptionsToo: false, removeDropped: true },
-      draft,
     ]);
   });
 

@@ -172,12 +172,11 @@ impl Edit {
     }
 }
 
-/// The Occurrence that the changed one is now: its Event's Combined Event
-/// Key, title, time and recurrence ID, none for a single Event.
+/// Where the Occurrence that the changed one is now is: its Event's
+/// Combined Event Key and its recurrence ID, none for a single Event. The
+/// caller reads the Occurrence back by them (`Opened::to_occurrence`).
 pub(crate) struct Edited {
     pub combined_event_key: CombinedEventKey,
-    pub title: String,
-    pub times: EventTimes,
     pub recurrence_id: Option<RecurrenceId>,
 }
 
@@ -617,10 +616,12 @@ impl Loaded {
             // or its kind (ADR 0022).
             let recurrence_id = RecurrenceId::of_start(moved, now.times());
             exception.recurrence_id = Some(recurrence_id.clone());
-            let now_is = is_changing.then(|| exception.clone());
             let written = self.write_exception(snapshot_writer, stored, new, exception)?;
-            if let Some(fields) = now_is {
-                kept = Some(edited(written, fields, Some(recurrence_id)));
+            if is_changing {
+                kept = Some(Edited {
+                    combined_event_key: written,
+                    recurrence_id: Some(recurrence_id),
+                });
             }
         }
         Ok(kept)
@@ -721,19 +722,13 @@ fn in_scope(
 /// its first when it has no such Occurrence any more.
 fn now_at(new: &Loaded, original: NaiveDateTime) -> Edited {
     let fields = new.recurring_event();
-    let slot = rule::occurrence_at(fields, original);
-    let recurrence_id = match &slot {
-        Some(_) => Some(RecurrenceId::of_start(original, fields.times())),
-        None => {
-            let first = fields.times().first_start();
-            rule::occurrence_at(fields, first)
-                .map(|_| RecurrenceId::of_start(first, fields.times()))
-        }
-    };
+    let first = fields.times().first_start();
+    let recurrence_id = [original, first]
+        .into_iter()
+        .find(|start| rule::occurrence_at(fields, *start).is_some())
+        .map(|start| RecurrenceId::of_start(start, fields.times()));
     Edited {
         combined_event_key: new.key_of(fields),
-        title: fields.title.clone(),
-        times: slot.unwrap_or(*fields.times()),
         recurrence_id,
     }
 }
@@ -914,13 +909,14 @@ fn alone(
                 },
             };
             let key = snapshot_writer.create(&new_uid(), &event)?;
-            Ok(edited(key, event.fields, None))
+            Ok(Edited {
+                combined_event_key: key,
+                recurrence_id: None,
+            })
         }
         (Some((recurring, original)), None) if changes.is_empty() && changing.stored.is_none() => {
             Ok(Edited {
                 combined_event_key: loaded.key_of(recurring),
-                title: recurring.title.clone(),
-                times: *changing.fields.times(),
                 recurrence_id: Some(RecurrenceId::of_start(original, recurring.times())),
             })
         }
@@ -943,22 +939,10 @@ fn alone(
                     Some(RecurrenceId::of_start(original, recurring.times()))
                 }
             };
-            Ok(edited(key, event.fields, recurrence_id))
+            Ok(Edited {
+                combined_event_key: key,
+                recurrence_id,
+            })
         }
-    }
-}
-
-/// The Occurrence that the changed one is now, of the Event `key` with
-/// `fields`.
-fn edited(
-    key: CombinedEventKey,
-    fields: EventFields,
-    recurrence_id: Option<RecurrenceId>,
-) -> Edited {
-    Edited {
-        combined_event_key: key,
-        times: *fields.times(),
-        title: fields.title,
-        recurrence_id,
     }
 }

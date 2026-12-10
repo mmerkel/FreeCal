@@ -739,6 +739,37 @@ impl Opened {
         })
     }
 
+    /// The Occurrence with the recurrence ID `recurrence_id` as the grid
+    /// shows it, in the Display Time Zone `zone`: of a Recurring Event, the
+    /// one its rule gives with that original start (`OccurrenceNotFound`
+    /// when it gives none); of a single Event or an Exception, the Event
+    /// itself. Its guests and Unsent Change are as `store` keeps them, as
+    /// [`Opened::to_event`] reads them.
+    pub fn to_occurrence(
+        &self,
+        store: &Store,
+        zone: Tz,
+        recurrence_id: Option<RecurrenceId>,
+    ) -> Result<Occurrence> {
+        let fields = self.fields();
+        let times = match &recurrence_id {
+            Some(named) if fields.rule().is_some() => {
+                let original = named.original_start_named(fields.times())?;
+                rule::occurrence_at(fields, original).ok_or(CoreError::OccurrenceNotFound)?
+            }
+            _ => *fields.times(),
+        };
+        Ok(Occurrence {
+            combined_event_key: self.combined_event_key(),
+            calendar_id: self.loaded.calendar_id,
+            title: fields.title.clone(),
+            shown_times: times.to_shown(zone),
+            recurrence_id,
+            has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
+            unsent_since: self.unsent_change(store)?.map(|unsent| unsent.since),
+        })
+    }
+
     /// The opened Event's Unsent Change, as `store` keeps it
     /// ([`UnsentChange::of_event_row`]).
     pub fn unsent_change(&self, store: &Store) -> Result<Option<UnsentChange>> {

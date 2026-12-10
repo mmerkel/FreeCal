@@ -892,7 +892,8 @@ impl Core {
     /// removed or kept as single Events as it says (see
     /// [`Core::exception_counts`]). An Exception that names no Occurrence of
     /// its rule is changed alone, whatever the scope (ADR 0022). Returns the
-    /// Occurrence as it is now.
+    /// Occurrence the changed one is now, read back from the Local Store, for
+    /// open details to follow a move.
     pub fn edit_occurrence(
         &self,
         key: &CombinedEventKey,
@@ -960,24 +961,15 @@ impl Core {
         edit: Edit,
     ) -> Result<Occurrence> {
         let zone = self.clock.time_zone();
-        let occurrence =
-            self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
-                event::edit_occurrence(snapshot_writer, zone, key, recurrence_id, choice, edit)
-            })?;
-        let unsent_change = {
-            let store = self.store();
-            Opened::load(&*store, &occurrence.combined_event_key)?.unsent_change(&store)?
-        };
-        Ok(Occurrence {
-            calendar_id: occurrence.combined_event_key.calendar_id,
-            combined_event_key: occurrence.combined_event_key,
-            title: occurrence.title,
-            shown_times: occurrence.times.to_shown(zone),
-            recurrence_id: occurrence.recurrence_id,
-            // A user's change writes no Event with guests.
-            has_guests: false,
-            unsent_since: unsent_change.map(|unsent| unsent.since),
-        })
+        let edited = self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
+            event::edit_occurrence(snapshot_writer, zone, key, recurrence_id, choice, edit)
+        })?;
+        let store = self.store();
+        Opened::load(&*store, &edited.combined_event_key)?.to_occurrence(
+            &store,
+            zone,
+            edited.recurrence_id,
+        )
     }
 
     /// Deletes an Event from a writable Calendar. For a Recurring Event or
