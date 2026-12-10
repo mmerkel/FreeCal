@@ -1620,6 +1620,34 @@ fn the_exceptions_a_change_drops_are_removed_or_kept_as_single_events() {
     }
 }
 
+/// Those kept were among the events the user moved, so they go too.
+#[test]
+fn the_exceptions_a_change_drops_are_kept_in_the_calendar_it_moves_the_series_to() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let work = calendar(&core, "Work");
+    yoga_with_three_exceptions(&core, home.id);
+    let third = on(&core, "2026-10-19");
+
+    core.edit_occurrence(
+        &third.combined_event_key,
+        rid(&third),
+        ScopeChoice {
+            remove_dropped: false,
+            ..choice(Scope::All, false)
+        },
+        EventDraft {
+            calendar_id: work.id,
+            ..repeating(&core, &third, None)
+        },
+    )
+    .unwrap();
+
+    assert_eq!(titles(&core, home.id), Vec::<String>::new());
+    assert_eq!(titles(&core, work.id), ["Yoga", "Yoga outside", "Yoga"]);
+}
+
 #[test]
 fn this_and_following_events_drop_only_the_exceptions_from_the_changed_occurrence_on() {
     let harness = Harness::new();

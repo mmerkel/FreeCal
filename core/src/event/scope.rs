@@ -571,8 +571,10 @@ impl Loaded {
                 Fate::Stays { moved, slot } => (moved, slot),
                 Fate::Dropped if !is_changing && !changes.remove_dropped => {
                     snapshot_writer.delete(&key)?;
+                    // In the Calendar the change moves the series to, as
+                    // it was among the events the user changed.
                     let single = StoredEvent {
-                        calendar_id: self.calendar_id,
+                        calendar_id: changes.calendar_id.unwrap_or(self.calendar_id),
                         fields: EventFields {
                             recurrence_id: None,
                             ..fields.clone()
