@@ -252,8 +252,10 @@ struct Pairing<'a, 'b> {
     /// paired with it.
     event_left: Option<&'a EventFields>,
     /// The stored Exceptions no incoming Event paired with, each with its
-    /// recurrence ID in the form [`Loaded::pair`] gave it.
-    exceptions_left: Vec<(RecurrenceId, &'a Exception)>,
+    /// recurrence ID in the form [`Loaded::pair`] gave it, none for one
+    /// whose form an earlier one took ([`Loaded::conformed_exceptions`]):
+    /// it names that one's Occurrence.
+    exceptions_left: Vec<(Option<RecurrenceId>, &'a Exception)>,
 }
 
 impl Loaded {
@@ -362,7 +364,11 @@ impl Loaded {
         let mut removed = BTreeSet::new();
         for (occurrence, stored) in &pairing.exceptions_left {
             snapshot_writer.delete(&self.key_of(&stored.fields))?;
-            if !kept.contains(occurrence) {
+            // One without names the Occurrence of an earlier one, left too
+            // or kept.
+            if let Some(occurrence) = occurrence
+                && !kept.contains(occurrence)
+            {
                 removed.insert(occurrence);
             }
         }
@@ -398,10 +404,10 @@ impl Loaded {
         start: Option<&EventTimes>,
     ) -> Pairing<'a, 'b> {
         let mut event = self.event.as_ref();
-        // A list, not a map: two stored in the form of another start may
-        // take one form in `start`'s.
-        let mut exceptions: Vec<_> = (self.exceptions.iter())
-            .map(|stored| (stored.recurrence_id.conforming_to(start), stored))
+        // A list, not a map: those whose form an earlier one took have
+        // none.
+        let mut exceptions: Vec<_> = (self.conformed_exceptions(start).into_iter())
+            .map(|(stored, form)| (form, stored))
             .collect();
         let incoming = incoming.into_iter().map(|incoming| {
             let occurrence = (incoming.recurrence_id.as_ref()).map(|rid| rid.conforming_to(start));
@@ -413,7 +419,7 @@ impl Loaded {
                 let stored = match &occurrence {
                     None => event.take(),
                     Some(key) => (exceptions.iter())
-                        .position(|(stored, _)| stored == key)
+                        .position(|(stored, _)| stored.as_ref() == Some(key))
                         .map(|index| &exceptions.remove(index).1.fields),
                 };
                 (incoming, occurrence, stored)
@@ -446,6 +452,64 @@ impl Loaded {
                 Some(stored) => snapshot_writer.replace(&self.key_of(stored), &event(fields))?,
                 None => snapshot_writer.create(&self.uid, &event(fields))?,
             };
+        }
+        Ok(())
+    }
+
+    /// Each of these Exceptions, in the order of their recurrence IDs, with
+    /// its recurrence ID in the form the start `start` of the Event that
+    /// isn't an Exception gives it (ADR 0022); none for one whose form an
+    /// earlier one took, as two on one day take one date when a timed start
+    /// becomes all-day: the Occurrence it names is the earlier one's.
+    fn conformed_exceptions(
+        &self,
+        start: Option<&EventTimes>,
+    ) -> Vec<(&Exception, Option<RecurrenceId>)> {
+        let mut exceptions: Vec<&Exception> = self.exceptions.iter().collect();
+        exceptions.sort_by(|a, b| a.recurrence_id.cmp(&b.recurrence_id));
+        let mut taken = BTreeSet::new();
+        (exceptions.into_iter())
+            .map(|exception| {
+                let conformed = exception.recurrence_id.conforming_to(start);
+                let free = taken.insert(conformed.clone());
+                (exception, free.then_some(conformed))
+            })
+            .collect()
+    }
+
+    /// Puts these Events' Exceptions into the form the start of their Event
+    /// that isn't an Exception gives them (ADR 0022), these Events being as
+    /// stored after that Event was written: rewrites each whose stored
+    /// recurrence ID differs. One whose form an earlier one took
+    /// ([`Loaded::conformed_exceptions`]) is kept as a single Event with a
+    /// new UID, as the user may keep one whose Occurrence a change drops,
+    /// so that none is lost.
+    pub(crate) fn conform_exceptions(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
+        let conformed = self.conformed_exceptions(self.start().as_ref());
+        let event = |fields| StoredEvent {
+            calendar_id: self.calendar_id,
+            fields,
+        };
+        // Those that lose their form first, so that none is current with
+        // the form another is rewritten to.
+        for (exception, _) in conformed.iter().filter(|(_, form)| form.is_none()) {
+            snapshot_writer.delete(&self.key_of(&exception.fields))?;
+            let single = EventFields {
+                recurrence_id: None,
+                ..exception.fields.clone()
+            };
+            snapshot_writer.create(&new_uid(), &event(single))?;
+        }
+        for (exception, form) in conformed {
+            let Some(form) = form.filter(|form| *form != exception.recurrence_id) else {
+                // In its form already, or kept as a single Event above.
+                continue;
+            };
+            let fields = EventFields {
+                recurrence_id: Some(form),
+                ..exception.fields.clone()
+            };
+            snapshot_writer.replace(&self.key_of(&exception.fields), &event(fields))?;
         }
         Ok(())
     }

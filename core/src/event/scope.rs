@@ -563,27 +563,6 @@ impl Loaded {
             .collect()
     }
 
-    /// Each of these Exceptions, in the order of their recurrence IDs, with
-    /// its recurrence ID in the form the start `start` of the Event that
-    /// isn't an Exception gives it (ADR 0022); none for one whose form an
-    /// earlier one took, as two on one day take one date when a timed start
-    /// becomes all-day: the Occurrence it names is the earlier one's.
-    fn conformed_exceptions(
-        &self,
-        start: Option<&EventTimes>,
-    ) -> Vec<(&Exception, Option<RecurrenceId>)> {
-        let mut exceptions: Vec<&Exception> = self.exceptions.iter().collect();
-        exceptions.sort_by(|a, b| a.recurrence_id.cmp(&b.recurrence_id));
-        let mut taken = std::collections::BTreeSet::new();
-        (exceptions.into_iter())
-            .map(|exception| {
-                let conformed = exception.recurrence_id.conforming_to(start);
-                let free = taken.insert(conformed.clone());
-                (exception, free.then_some(conformed))
-            })
-            .collect()
-    }
-
     /// Writes these Exceptions as the Exceptions of `new`, the Recurring
     /// Event that this one became as `reshape` says, each as its
     /// [`Fate`] says. Each that stays keeps what it changed on its own and

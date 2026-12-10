@@ -21,23 +21,23 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
 
 **Blocked by:** 258, 261
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
 - [x] `FREQ=MONTHLY;COUNT=4` from 1 May 2026 with 1 June cancelled, "all events" moved to 30 April: the core counts one cancelled Occurrence that comes back, and no Occurrence on 31 May or 30 May is cancelled (test through the core interface, written first and failing)
-- [ ] The same with an Exception on 1 June with its own title: it is counted for 258's question, and removed or kept as the user chose; it is never moved to another Occurrence
+- [x] The same with an Exception on 1 June with its own title: it is counted for 258's question, and removed or kept as the user chose; it is never moved to another Occurrence
 - [x] A weekly Event moved by 15 minutes: every Exception with values of its own is counted, every Excluded Date comes back; for "this and following events" only those from the changed Occurrence on
 - [x] A daily Event whose first Occurrence moves by a day keeps the Exceptions and Excluded Dates on days it still has
-- [ ] A change of the Recurring Event's time zone keeps those whose instant the series still has
+- [x] A change of the Recurring Event's time zone keeps those whose instant the series still has
 - [x] The question shows the line for cancelled Occurrences that come back, and none where none do
 - [x] The numbers counted equal what the change then drops
 - [x] The CalDAV sender pairs by the same step, if `moved_with` still exists
 - [x] A change of the date of an Occurrence other than the first, an Exception's too, isn't offered for "all events" and is refused by the core; a change of its time of day is offered and done; from the first Occurrence a change of date is offered
 - [x] An Exception whose time changes for all events is removed, with the box of 258 ticked or not; the other Exceptions whose Occurrence goes are counted and removed or kept as chosen
 - [x] An Undo brings back the Exceptions and Excluded Dates as they were
-- [ ] A change for all events, an Undo and an import that change the start's zone, or make it all-day, all conform the Exceptions through `Loaded::conform_exceptions`; none conforms on its own
-- [ ] Two Exceptions on one day at different times, when the start becomes all-day: the step's one rule applies, and the Store Check passes
+- [x] A change for all events, an Undo and an import that change the start's zone, or make it all-day, all conform the Exceptions through `Loaded::conform_exceptions`; none conforms on its own
+- [x] Two Exceptions on one day at different times, when the start becomes all-day: the step's one rule applies, and the Store Check passes
 
 ## Comments
 
@@ -56,4 +56,12 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
 - 2026-12-10 (implementation, part 1): built. Each Exception and Excluded Date keeps its original start, in the form of the changed start (`RecurrenceId::conforming_to`), and stays where the changed rule gives it (`Loaded::fates`, `Loaded::reshape`, `event/scope.rs`); `moved_start` (`event/rule.rs`) and `moved_with` (`event/mod.rs`) are gone, so the CalDAV sender pairs by `Loaded::pair` alone. The scope question counts the cancelled Occurrences that come back (`ScopeExceptions::cancelled_back`) and shows the line, and `ExceptionCounts::all` is none where the change moves an Occurrence other than the first to another day, which the core refuses (`CoreError::DayOnlyFromFirst`) and the question explains. Tests that asserted the old shift are rewritten to the new rule; `exceptions_keep_their_own_vevents_through_a_move_by_a_whole_period` (`caldav_send.rs`) and the switched-off `an_exception_whose_recurring_event_moved_keeps_its_vevent` (`resource/tests.rs`) are deleted with the feature.
   New terms (code only): **`cancelled_back`**, the cancelled Occurrences whose Excluded Dates a change drops, so they show again; **`DayOnlyFromFirst`**, the refusal of a change of day for all events from an Occurrence other than the first; **`conformed_exceptions`**, a UID's Exceptions with their recurrence IDs in a start's form, none where an earlier one took it.
   **Left** (next session, `/implement-redesign 259`): box 2 (a monthly series with a renamed Exception on 1 June: a test); box 5 (a change of the time zone: a test, and a way to make one, as `ShownTimes` carries no zone: through the import, or a draft's zone if 260 or the editor has one); box 12, making `conformed_exceptions` the writing step `Loaded::conform_exceptions` the ticket names, in `event/mod.rs`, and calling it from Undo (`left_start` and `conformed`, `history/undo.rs`) and the import (`Loaded::pair`, `write_paired`) in place of their own conforming; box 13 (two Exceptions on one day made all-day: a test that the rule of decision 1 applies and the Store Check passes).
+  Conformance Breaches: none.
+- 2026-12-10 (implementation, part 2): Started from commit 16582b6. **Decisions, for review:**
+  1. Box 5 is tested through the import and its Undo (`a_new_time_zone_keeps_the_exceptions_whose_instant_the_series_still_has`), as no edit changes a Recurring Event's time zone: `EventDraft` carries none. Strongest con: the scope edits' path for a new zone (`Loaded::fates`) is checked by no test until an edit can change the zone.
+  2. The conform step is two functions, not one: `Loaded::conformed_exceptions` (`event/mod.rs`) gives each stored Exception its form, none where one sorting earlier took it (decision 1 of part 1, now in one place); the scope edits and the import's pairing (`Loaded::pair`) go through it, as each writes its Exceptions with changes of its own. `Loaded::conform_exceptions` writes that form, and Undo calls it once per UID after its writes (`history::undo::write`), in place of `left_start` and the rewrites of unchanged Exceptions. Strongest con: "none conforms on its own" holds for what is stored; Undo's comparison (`side`) and the pairing of incoming Events still conform, to compare.
+  3. In `conform_exceptions`, an Exception whose form an earlier one took is kept as a single Event with a new UID, as 258's "keep" does, so that nothing is lost. No test reaches it: the Undo that would (a deletion taken back after the series became all-day) is a Conflict, and winning it brings back the timed start. Strongest con: an untested branch; and if reached, an Undo turns an Exception into a single Event without asking.
+  4. Undo compares a UID's states in the form of a timed start where any of them has one (`compared_start`, `history/undo.rs`), not always the current one's: compared in an all-day form, two Exceptions on one day collided and stopped FreeCal as a Local Store Malfunction (found by box 13's Undo). Strongest con: in an hour a clock change repeats, two instants still share a wall time, as before.
+  Built: boxes 2, 5, 12 and 13, each by a test in `core/tests/recurrence_scopes.rs`; `conformed_exceptions` moved from `event/scope.rs` to `event/mod.rs`; `Loaded::pair`'s leftovers without a form name an earlier one's Occurrence and aren't counted again.
+  New terms (code only): **`compared_start`**, the start whose form Undo compares a UID's states in.
   Conformance Breaches: none.

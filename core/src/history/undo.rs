@@ -24,7 +24,7 @@ use crate::comparison::{
     EventVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
     compare_event,
 };
-use crate::event::{EventFields, EventTimes, RecurrenceId};
+use crate::event::{EventFields, EventTimes, Loaded, RecurrenceId};
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, UidEvent,
     second_version_of_an_occurrence,
@@ -415,6 +415,7 @@ fn taken_back(
 /// One write of an Undo: the Event with the key `current`, none for one the
 /// Undo creates, becomes `new`, none for a deletion.
 struct Write {
+    calendar: CalendarId,
     uid: String,
     current: Option<CombinedEventKey>,
     new: Option<StoredEvent>,
@@ -628,13 +629,20 @@ fn write(
         undoes: target.id,
         over_later_change: plan.over_later_change,
     });
+    let mut written = BTreeSet::new();
     for write in plan.writes {
+        written.insert((write.calendar, write.uid.clone()));
         match (write.current, write.new) {
             (Some(current), Some(new)) => drop(snapshot_writer.replace(&current, &new)?),
             (Some(current), None) => snapshot_writer.delete(&current)?,
             (None, Some(new)) => drop(snapshot_writer.create(&write.uid, &new)?),
             (None, None) => {}
         }
+    }
+    // Each Exception left takes the form of the Event that isn't an
+    // Exception the Undo leaves (ADR 0022).
+    for (calendar, uid) in written {
+        Loaded::of_uid(snapshot_writer, calendar, &uid)?.conform_exceptions(snapshot_writer)?;
     }
     let undo = snapshot_writer
         .made()
@@ -668,9 +676,7 @@ fn compared(
     theirs: Vec<UidEvent>,
     on_conflict: OnConflict,
 ) -> Compared {
-    let start = start_of(ours)
-        .or_else(|| start_of(&theirs))
-        .or_else(|| start_of(base));
+    let start = compared_start([ours, &theirs, base]);
     let (base, _) = side(base.to_vec(), start.as_ref());
     let (ours, our_rows) = side(ours.to_vec(), start.as_ref());
     let (theirs, their_versions) = side(theirs, start.as_ref());
@@ -698,25 +704,16 @@ fn compared(
             OccurrenceOutcome::Combined(content) => (key, Some(content.fields), true),
         })
         .collect();
-    // Each Exception left takes the form of the Event that isn't an
-    // Exception the Undo leaves, as `carry_exceptions` gives it (ADR 0022):
-    // one whose stored form differs is written too.
-    let left_start = after
-        .iter()
-        .find_map(|(key, fields, _)| key.is_none().then_some(fields.as_ref()).flatten())
-        .map(|fields| *fields.times());
+    // Each Exception written takes the form of the Event that isn't an
+    // Exception the Undo leaves after the writes (`write`).
     let mut writes = Vec::new();
     for (key, fields, written) in after {
-        let fields = fields.map(|fields| conformed(fields, left_start.as_ref()));
-        let current = our_rows.get(&key);
-        let reformed = match (current, &fields) {
-            (Some(current), Some(fields)) => current.fields.recurrence_id != fields.recurrence_id,
-            _ => false,
-        };
-        if !written && !reformed {
+        if !written {
             continue;
         }
+        let current = our_rows.get(&key);
         writes.push(Write {
+            calendar,
             uid: uid.to_owned(),
             current: current.map(|row| CombinedEventKey::of(calendar, uid, &row.fields)),
             new: fields.map(|fields| StoredEvent {
@@ -743,7 +740,7 @@ fn later_changes(
 ) -> Result<Vec<LaterChange>> {
     // One start for every Snapshot's comparison, so that each names an
     // Occurrence alike (ADR 0022).
-    let start = start_of(ours).or_else(|| start_of(base));
+    let start = compared_start([ours, base]);
     // A later change names its Occurrence as it is stored, current or as
     // the Snapshot left it, not in the form compared.
     let (_, mut stored) = side(base.to_vec(), start.as_ref());
@@ -793,13 +790,24 @@ fn changed(
 /// key of their Occurrence, for pairing the outcome with them.
 type ComparedSide = (UidVersions, BTreeMap<Option<RecurrenceId>, UidEvent>);
 
-/// The start of the Event that isn't an Exception among `versions`, if
-/// there is one.
-fn start_of(versions: &[UidEvent]) -> Option<EventTimes> {
-    versions
-        .iter()
-        .find(|version| version.fields.recurrence_id.is_none())
-        .map(|version| *version.fields.times())
+/// The start whose form the recurrence IDs of `sides`, states of one UID,
+/// are compared in: the first timed start of their Events that aren't
+/// Exceptions, else the first, none when none has one. A timed start's
+/// form gives each instant its own wall time, but in an hour a clock
+/// change repeats; an all-day start's gives two on one day one date, so it is taken only where every side's
+/// start is all-day, whose Exceptions are each stored one to a day.
+fn compared_start<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventTimes> {
+    let starts = sides.into_iter().flatten().filter_map(|version| {
+        (version.fields.recurrence_id.is_none()).then_some(*version.fields.times())
+    });
+    let mut first = None;
+    for start in starts {
+        if !start.is_all_day() {
+            return Some(start);
+        }
+        first.get_or_insert(start);
+    }
+    first
 }
 
 /// One side of the comparison from the Event Versions `versions` of one

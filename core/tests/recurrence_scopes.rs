@@ -2648,3 +2648,191 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
     );
     assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
 }
+
+/// `monthly_with_june_cancelled`, with an Exception of its own on 1 June
+/// in place of the cancelled Occurrence.
+fn monthly_with_june_renamed(core: &Core, calendar_id: CalendarId) {
+    import(
+        core,
+        calendar_id,
+        "BEGIN:VEVENT\nUID:rent\nSUMMARY:Rent\n\
+         DTSTART;TZID=Europe/Berlin:20260501T100000\nDTEND;TZID=Europe/Berlin:20260501T110000\n\
+         RRULE:FREQ=MONTHLY;COUNT=4\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:rent\nSUMMARY:Rent, raised\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20260601T100000\n\
+         DTSTART;TZID=Europe/Berlin:20260601T100000\nDTEND;TZID=Europe/Berlin:20260601T110000\n\
+         END:VEVENT\n",
+    );
+}
+
+/// The title and start of each Occurrence from April to September 2026.
+fn titled_starts_from_april(core: &Core) -> Vec<(String, String)> {
+    let titles = occurrences(core, "2026-04-01", "2026-09-01")
+        .into_iter()
+        .map(|occurrence| occurrence.title);
+    titles.zip(starts_from_april(core)).collect()
+}
+
+#[test]
+fn an_exception_the_changed_monthly_rule_doesnt_have_is_counted_and_never_moved() {
+    for remove_dropped in [true, false] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        monthly_with_june_renamed(&core, home.id);
+        let first = on(&core, "2026-05-01");
+        let april = timed("2026-04-30T10:00:00", "2026-04-30T11:00:00");
+
+        let counted = core
+            .reschedule_exception_counts(&first.combined_event_key, rid(&first), april)
+            .unwrap()
+            .unwrap();
+        let dropped = ScopeExceptions {
+            stay: 0,
+            dropped: 1,
+            cancelled_back: 0,
+        };
+        assert_eq!(counted.all, Some(dropped), "{remove_dropped}");
+        core.reschedule_occurrence(
+            &first.combined_event_key,
+            rid(&first),
+            ScopeChoice {
+                remove_dropped,
+                ..choice(Scope::All, false)
+            },
+            april,
+        )
+        .unwrap();
+
+        // No Occurrence of the series on 30 or 31 May takes its title.
+        let mut expected = [
+            "2026-04-30 10:00:00",
+            "2026-05-30 10:00:00",
+            "2026-06-30 10:00:00",
+            "2026-07-30 10:00:00",
+        ]
+        .map(|start| ("Rent".to_owned(), start.to_owned()))
+        .to_vec();
+        if !remove_dropped {
+            let single = ("Rent, raised".to_owned(), "2026-06-01 10:00:00".to_owned());
+            expected.insert(2, single);
+        }
+        assert_eq!(
+            titled_starts_from_april(&core),
+            expected,
+            "{remove_dropped}"
+        );
+    }
+}
+
+/// Weekly on Mondays at 18:00 from 5 October 2026, three times, with an
+/// Exception of its own on 12 October and one at 20:00 that day, which
+/// names no Occurrence.
+fn yoga_twice_on_one_day(core: &Core, calendar_id: CalendarId) {
+    import(
+        core,
+        calendar_id,
+        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+         DTSTART;TZID=Europe/Berlin:20261005T180000\nDTEND;TZID=Europe/Berlin:20261005T190000\n\
+         RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga outside\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261012T180000\n\
+         DTSTART;TZID=Europe/Berlin:20261012T180000\nDTEND;TZID=Europe/Berlin:20261012T190000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga late\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261012T200000\n\
+         DTSTART;TZID=Europe/Berlin:20261012T200000\nDTEND;TZID=Europe/Berlin:20261012T210000\n\
+         END:VEVENT\n",
+    );
+}
+
+/// Both take the date 12 October: the one whose recurrence ID sorts first
+/// keeps it, the other is dropped as one whose Occurrence goes.
+#[test]
+fn two_exceptions_on_one_day_made_all_day_leave_the_day_to_the_first() {
+    for remove_dropped in [true, false] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        yoga_twice_on_one_day(&core, home.id);
+        let before = described(&core);
+        let first = on(&core, "2026-10-05");
+        let draft = EventDraft {
+            shown_times: all_day("2026-10-05", "2026-10-06"),
+            ..draft_of(&core, &first)
+        };
+
+        let counted = core
+            .exception_counts(&first.combined_event_key, rid(&first), draft.clone())
+            .unwrap()
+            .unwrap();
+        let all = ScopeExceptions {
+            stay: 1,
+            dropped: 1,
+            cancelled_back: 0,
+        };
+        assert_eq!(counted.all, Some(all), "{remove_dropped}");
+        core.edit_occurrence(
+            &first.combined_event_key,
+            rid(&first),
+            ScopeChoice {
+                remove_dropped,
+                ..choice(Scope::All, false)
+            },
+            draft,
+        )
+        .unwrap();
+
+        let mut expected = vec![
+            ("Yoga".to_owned(), Some(recurrence_id("2026-10-05"))),
+            ("Yoga outside".to_owned(), Some(recurrence_id("2026-10-12"))),
+            ("Yoga".to_owned(), Some(recurrence_id("2026-10-19"))),
+        ];
+        if !remove_dropped {
+            expected.insert(2, ("Yoga late".to_owned(), None));
+        }
+        let titled: Vec<_> = (described(&core).into_iter())
+            .map(|(title, _, recurrence_id, _)| (title, recurrence_id))
+            .collect();
+        assert_eq!(titled, expected, "{remove_dropped}");
+
+        // The Store Check runs as the harness drops.
+        ctrl_z(&core);
+        assert_eq!(described(&core), before, "{remove_dropped}");
+    }
+}
+
+/// No edit changes a Recurring Event's time zone (an `EventDraft` carries
+/// none), so the import does: its Exception pairs with the stored one by
+/// its instant, and an Undo puts both back in the first zone's form.
+#[test]
+fn a_new_time_zone_keeps_the_exceptions_whose_instant_the_series_still_has() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_a_tuesday(&core, home.id);
+    let before = described(&core);
+    let in_utc = support::import(
+        &core,
+        home.id,
+        ics("BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+             DTSTART:20261005T160000Z\nDTEND:20261005T170000Z\n\
+             RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga on Tuesday\n\
+             RECURRENCE-ID:20261013T160000Z\n\
+             DTSTART:20261013T160000Z\nDTEND:20261013T170000Z\n\
+             END:VEVENT\n"),
+        ExistingEvents::Update,
+    );
+
+    assert_eq!(in_utc.removed, 0);
+    let tuesday = on(&core, "2026-10-13");
+    assert_eq!(tuesday.title, "Yoga on Tuesday");
+    assert_eq!(
+        tuesday.recurrence_id,
+        Some(recurrence_id("2026-10-13T16:00:00[UTC]"))
+    );
+    // The Store Check, as the harness drops, finds each in its one form.
+    ctrl_z(&core);
+    assert_eq!(described(&core), before);
+}
