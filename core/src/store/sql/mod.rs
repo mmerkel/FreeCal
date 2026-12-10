@@ -35,6 +35,7 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{
     CombinedEventKey, EventId, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent,
+    WriteOrder,
 };
 use crate::event::{
     EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
@@ -913,7 +914,7 @@ impl Store {
     /// written.
     pub fn shown_events_in(&self, range: &StoredRange) -> Result<Vec<RangeEvent>> {
         let mut stmt = self.conn.prepare(&shown_events_sql())?;
-        let mut events = stmt
+        let events = stmt
             .query_map(
                 params![
                     range.from_day_seconds,
@@ -924,22 +925,18 @@ impl Store {
                 |row| {
                     let event = event_row(row, 8)?;
                     let at = StoredRow::event(event.id.0, event.calendar_id.0);
-                    let range_event = RangeEvent {
+                    Ok(RangeEvent {
+                        write_order: WriteOrder(event.id),
                         start_utc: stored(row, 3, at),
                         has_guests: has_guests(row, 4, event.calendar_id.0)?,
                         calendar_id: event.calendar_id,
                         uid: event.uid,
                         fields: event.fields,
-                    };
-                    Ok((event.id, range_event))
+                    })
                 },
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        // Sorted here, not by the query, which would then scan every Event
-        // Version for the order instead of using the index on the current
-        // ones' starts.
-        events.sort_by_key(|(id, _)| *id);
-        Ok(events.into_iter().map(|(_, event)| event).collect())
+        Ok(events)
     }
 
     pub fn last_used_view(&self) -> Result<View> {

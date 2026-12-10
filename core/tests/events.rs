@@ -90,6 +90,35 @@ fn occurrences_are_the_events_overlapping_the_range_in_start_order() {
     );
 }
 
+/// Occurrences at the same time come in the order their Event Versions were
+/// written, so an edited one comes after the others.
+#[test]
+fn occurrences_at_the_same_time_come_in_the_order_they_were_written() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let at_nine = || timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
+    let created: Vec<_> = ["Standup", "Dentist", "Call"]
+        .into_iter()
+        .map(|title| core.create_event(draft(home.id, title, at_nine())).unwrap())
+        .collect();
+    assert_eq!(
+        titles(&core, "2026-10-05", "2026-10-06"),
+        ["Standup", "Dentist", "Call"]
+    );
+
+    core.edit_event(
+        &created[0].combined_event_key,
+        draft(home.id, "Standup, later", at_nine()),
+    )
+    .unwrap();
+
+    assert_eq!(
+        titles(&core, "2026-10-05", "2026-10-06"),
+        ["Dentist", "Call", "Standup, later"]
+    );
+}
+
 #[test]
 fn hidden_calendars_have_no_occurrences() {
     let harness = Harness::new();

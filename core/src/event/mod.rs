@@ -28,7 +28,9 @@ use serde::{Deserialize, Serialize};
 use crate::history::SnapshotWriter;
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
-use crate::store::{CombinedEventKey, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent};
+use crate::store::{
+    CombinedEventKey, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent, WriteOrder,
+};
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
@@ -173,9 +175,8 @@ impl Occurrence {
     /// Orders Occurrences, each given with its derived UTC start, by the
     /// date they start on in the Display Time Zone and then by when they
     /// happen, which differs from their wall time in the repeated hour, then
-    /// by the order their Event Versions were written, given with each as
-    /// its place in [`Store::shown_events_in`]'s answer.
-    fn ordered(mut occurrences: Vec<(i64, usize, Occurrence)>) -> Vec<Occurrence> {
+    /// by the order their Event Versions were written.
+    fn ordered(mut occurrences: Vec<(i64, WriteOrder, Occurrence)>) -> Vec<Occurrence> {
         occurrences.sort_by(|(a_utc, a_written, a), (b_utc, b_written, b)| {
             (
                 a.shown_times.start_date(),
@@ -822,7 +823,8 @@ pub(crate) fn occurrences(
     // The Unsent Changes of each UID, read once, only for the UIDs shown,
     // so that one that doesn't read fails only the ranges that show it.
     let mut unsent = HashMap::new();
-    for (written, event) in store.shown_events_in(&range)?.into_iter().enumerate() {
+    for event in store.shown_events_in(&range)? {
+        let written = event.write_order;
         let mut recurrence_id = None;
         let kept = match unsent.entry((event.calendar_id, event.uid.clone())) {
             Entry::Occupied(entry) => entry.into_mut(),

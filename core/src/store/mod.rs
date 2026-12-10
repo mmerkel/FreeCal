@@ -57,8 +57,15 @@ pub(crate) struct EventId(pub i64);
 #[derive(PartialEq, Eq)]
 pub(crate) struct CurrentVersions(Vec<EventId>);
 
+/// When an Event Version was written, beside others: a later write comes
+/// after. It only compares, so it can't name an Event (see [`EventId`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WriteOrder(EventId);
+
 /// An Event in a date range.
 pub struct RangeEvent {
+    /// Orders Occurrences that start at the same time.
+    pub write_order: WriteOrder,
     pub calendar_id: CalendarId,
     pub uid: String,
     pub fields: EventFields,
