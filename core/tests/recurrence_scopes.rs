@@ -2947,3 +2947,48 @@ fn a_drag_across_midnight_moves_only_this_and_following_events() {
     let times: Vec<_> = shown(&core).into_iter().map(|(_, times)| times).collect();
     assert_eq!(times, expected);
 }
+
+/// Only a cancelled Occurrence that shows again is counted as coming back:
+/// not an excluded date that named no Occurrence, which the user never saw
+/// as a cancelled event, nor one a new repeat rule doesn't give, where
+/// nothing shows.
+#[test]
+fn only_cancelled_occurrences_that_show_again_are_counted_as_coming_back() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    // 12 October cancelled; Tuesday 13 October names no Occurrence.
+    import(
+        &core,
+        home.id,
+        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+         DTSTART;TZID=Europe/Berlin:20261005T180000\nDTEND;TZID=Europe/Berlin:20261005T190000\n\
+         RRULE:FREQ=WEEKLY;COUNT=3\n\
+         EXDATE;TZID=Europe/Berlin:20261012T180000,20261013T180000\nEND:VEVENT\n",
+    );
+    let first = on(&core, "2026-10-05");
+    let key = &first.combined_event_key;
+    let back = |cancelled_back| ScopeExceptions {
+        cancelled_back,
+        ..ScopeExceptions::default()
+    };
+
+    let later = timed("2026-10-05T18:15:00", "2026-10-05T19:15:00");
+    let counted = core
+        .reschedule_exception_counts(key, rid(&first), later)
+        .unwrap()
+        .unwrap();
+    assert_eq!(counted.all, Some(back(1)));
+    let every_other_week = EventDraft {
+        repeat: Some(Repeat {
+            interval: 2,
+            ..weekly(RepeatEnd::Count { count: 3 })
+        }),
+        ..draft_of(&core, &first)
+    };
+    let counted = core
+        .exception_counts(key, rid(&first), every_other_week)
+        .unwrap()
+        .unwrap();
+    assert_eq!(counted.all, Some(back(0)));
+}

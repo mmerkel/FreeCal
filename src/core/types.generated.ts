@@ -360,7 +360,8 @@ export type ScopeChoice = { scope: Scope, exceptionsToo: boolean, removeDropped:
  * drops, or that name none when it changes the timing, are `dropped`, and
  * the user removes them or keeps them as single Events. The cancelled
  * Occurrences whose original start the changed rule doesn't give come
- * back: their excluded dates are dropped (`cancelled_back`).
+ * back, their excluded dates dropped; `cancelled_back` counts those the
+ * user sees again (`Loaded::reshape`).
  */
 export type ScopeExceptions = { stay: number, dropped: number, cancelledBack: number, };
 

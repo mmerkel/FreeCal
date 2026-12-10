@@ -83,7 +83,8 @@ pub struct ExceptionCounts {
 /// drops, or that name none when it changes the timing, are `dropped`, and
 /// the user removes them or keeps them as single Events. The cancelled
 /// Occurrences whose original start the changed rule doesn't give come
-/// back: their excluded dates are dropped (`cancelled_back`).
+/// back, their excluded dates dropped; `cancelled_back` counts those the
+/// user sees again (`Loaded::reshape`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -398,6 +399,11 @@ impl Loaded {
     /// its original start, in the form of the changed start (ADR 0022), and
     /// stays cancelled where the changed rule gives it; on a change of
     /// timing, one it doesn't give comes back, its excluded date dropped.
+    /// Counted as coming back (`cancelled_back`) is only one the user saw
+    /// cancelled and sees again: one the rule gave, where the changed rule
+    /// repeats as often as before. An excluded date that named no
+    /// Occurrence, or one a new frequency or interval leaves out, is
+    /// dropped without a count, as nothing shows again.
     fn reshape(
         &self,
         changing: &Changing,
@@ -442,16 +448,26 @@ impl Loaded {
             // The changed schedule has none cancelled yet, so the rule alone
             // says whether it gives each.
             let now = &reshape.fields;
-            let (kept, back): (Vec<_>, Vec<_>) = (recurring.schedule.excluded())
+            let (kept, dropped): (Vec<_>, Vec<_>) = (recurring.schedule.excluded())
                 .filter(|start| reshape.carries(*start))
                 .map(|start| {
-                    RecurrenceId::of_start(start, recurring.times()).original_start(now.times())
+                    let id = RecurrenceId::of_start(start, recurring.times());
+                    (start, id.original_start(now.times()))
                 })
-                .partition(|original| !timing || rule::occurrence_at(now, *original).is_some());
+                .partition(|(_, original)| {
+                    !timing || rule::occurrence_at(now, *original).is_some()
+                });
+            let pattern = |repeat: Option<Repeat>| repeat.map(|r| (r.frequency, r.interval));
+            let as_often = (reshape.changes.repeat)
+                .is_none_or(|repeat| pattern(repeat) == pattern(rule::repeat_of(recurring).0));
+            let back = (dropped.iter())
+                .filter(|(start, _)| as_often && rule::gives(recurring, *start))
+                .count();
             // A count past u32::MAX would only say "many" on the scope
             // question, and no Local Store holds that many excluded dates.
-            reshape.cancelled_back = u32::try_from(back.len()).unwrap_or(u32::MAX);
-            reshape.fields.schedule = reshape.fields.schedule.excluding(kept);
+            reshape.cancelled_back = u32::try_from(back).unwrap_or(u32::MAX);
+            reshape.fields.schedule =
+                (reshape.fields.schedule).excluding(kept.into_iter().map(|(_, original)| original));
         }
         Ok(reshape)
     }
@@ -642,8 +658,8 @@ struct Reshape {
     /// changed from, with the schedule of the Recurring Event ended before
     /// it; none for all events.
     split: Option<(NaiveDateTime, EventSchedule)>,
-    /// How many cancelled Occurrences come back, their excluded dates
-    /// dropped as the changed rule doesn't give them.
+    /// How many cancelled Occurrences the user sees again, their excluded
+    /// dates dropped as the changed rule doesn't give them.
     cancelled_back: u32,
 }
 

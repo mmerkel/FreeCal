@@ -259,19 +259,20 @@ pub(super) fn occurrences_in(
 /// `wanted`, as its rule gives it; none when the rule gives no such
 /// Occurrence or it is cancelled.
 pub(super) fn occurrence_at(fields: &EventFields, wanted: NaiveDateTime) -> Option<EventTimes> {
-    let starts = fields.rule()?.starts();
-    if fields.schedule.is_excluded(wanted) {
-        return None;
-    }
-    for start in starts.take(MAX_COUNTED) {
-        if start == wanted {
-            return Some(occurrence(fields.times(), start));
-        }
-        if start > wanted {
-            break;
-        }
-    }
-    None
+    (!fields.schedule.is_excluded(wanted) && gives(fields, wanted))
+        .then(|| occurrence(fields.times(), wanted))
+}
+
+/// Whether the rule of a Recurring Event gives an Occurrence with the
+/// original start `wanted`, cancelled or not; false for an Event that
+/// doesn't repeat.
+pub(super) fn gives(fields: &EventFields, wanted: NaiveDateTime) -> bool {
+    let Some(rule) = fields.rule() else {
+        return false;
+    };
+    (rule.starts().take(MAX_COUNTED))
+        .take_while(|start| *start <= wanted)
+        .any(|start| start == wanted)
 }
 
 /// The Event Schedule at `to` of an Event with the rule `text` whose first
