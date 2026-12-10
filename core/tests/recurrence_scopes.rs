@@ -7,12 +7,12 @@ use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
-    Frequency, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions,
-    ShownTimes,
+    Frequency, LeftOutReason, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
+    ScopeExceptions, ShownTimes, UndoAnswer,
 };
 use support::{
-    Harness, all_day, calendar, choice, ctrl_z, date, draft, ics, on, recurrence_id, timed, titles,
-    weekly, yoga,
+    Harness, all_day, asks, calendar, choice, ctrl_z, date, draft, ics, newest_snapshot, on,
+    recurrence_id, timed, titles, undone, weekly, yoga,
 };
 
 fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
@@ -2812,6 +2812,65 @@ fn two_exceptions_on_one_day_made_all_day_leave_the_day_to_the_first() {
         ctrl_z(&core);
         assert_eq!(described(&core), before, "{remove_dropped}");
     }
+}
+
+/// The Exception at 20:00 deleted, then the series made all-day: taking
+/// back the deletion alone would bring it back onto 12 October, which the
+/// one at 18:00 holds, so the Undo asks first, naming the change to
+/// all-day (ticket 267).
+#[test]
+fn an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_twice_on_one_day(&core, home.id);
+    let before = described(&core);
+    let late = (occurrences(&core, "2026-10-12", "2026-10-13").into_iter())
+        .find(|occurrence| occurrence.title == "Yoga late")
+        .unwrap();
+    core.delete_occurrence(&late.combined_event_key, rid(&late))
+        .unwrap();
+    let deleted = newest_snapshot(&harness);
+    let first = on(&core, "2026-10-05");
+    let draft = EventDraft {
+        shown_times: all_day("2026-10-05", "2026-10-06"),
+        ..draft_of(&core, &first)
+    };
+    core.edit_occurrence(
+        &first.combined_event_key,
+        rid(&first),
+        choice(Scope::All, false),
+        draft,
+    )
+    .unwrap();
+    let made_all_day = newest_snapshot(&harness);
+    let all_day_now = described(&core);
+
+    let asked = asks(core.undo_snapshot(deleted, None, None).unwrap());
+    let [left_out] = asked.left_out.as_slice() else {
+        panic!("the series left out: {asked:?}");
+    };
+    let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
+        panic!("a Conflict: {asked:?}");
+    };
+    assert!(
+        (later_changes.iter()).any(|later| later.snapshot == made_all_day),
+        "{asked:?}"
+    );
+    assert_eq!(described(&core), all_day_now);
+
+    assert!(matches!(
+        core.undo_snapshot(deleted, None, Some(UndoAnswer::TheOthers)),
+        Err(CoreError::UndoChangesNothing(id)) if id == deleted
+    ));
+    assert_eq!(described(&core), all_day_now);
+
+    // The Store Check runs as the harness drops.
+    undone(
+        core.undo_snapshot(deleted, None, Some(UndoAnswer::AllOverTheLaterChanges))
+            .unwrap(),
+    );
+    assert_eq!(described(&core), before);
 }
 
 /// No edit changes a Recurring Event's time zone (an `EventDraft` carries

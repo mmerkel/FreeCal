@@ -640,7 +640,9 @@ fn write(
         }
     }
     // Each Exception left takes the form of the Event that isn't an
-    // Exception the Undo leaves (ADR 0022).
+    // Exception the Undo leaves (ADR 0022). The Event Comparison leaves no
+    // two in one form: an Exception taken back beside a later change of
+    // the Recurring Event is a Conflict of the UID (`compare_event`).
     for (calendar, uid) in written {
         Loaded::of_uid(snapshot_writer, calendar, &uid)?.conform_exceptions(snapshot_writer)?;
     }
@@ -823,7 +825,9 @@ fn side(versions: Vec<UidEvent>, start: Option<&EventTimes>) -> ComparedSide {
         fields: conformed(version.fields.clone(), start),
         unimplemented: UnimplementedFields::default(),
     }))
-    .unwrap_or_else(|second| second_version_of_an_occurrence(&versions[second]));
+    .unwrap_or_else(|second| {
+        second_version_of_an_occurrence(versions[second].id, versions[second].calendar_id)
+    });
     let by_occurrence = versions.into_iter().map(|version| {
         let rid = version.fields.recurrence_id.as_ref();
         (rid.map(|rid| rid.conforming_to(start)), version)

@@ -413,11 +413,12 @@ pub(crate) fn malfunction(at: StoredRow, field: &str) -> ! {
     panic!("{}", malfunction_line(at, field))
 }
 
-/// The Event Version `version`, a second one for its Occurrence among the
-/// Event Versions of its UID current at one time: a Local Store
-/// Malfunction at its recurrence ID.
-pub(crate) fn second_version_of_an_occurrence(version: &UidEvent) -> ! {
-    let at = StoredRow::in_calendar("event_version", version.id.0, version.calendar_id.0);
+/// The Event Version `id` in the Calendar `calendar_id`, a second one for
+/// its Occurrence among the Event Versions of its UID current at one time,
+/// their recurrence IDs in one start's form: a Local Store Malfunction at
+/// its recurrence ID.
+pub(crate) fn second_version_of_an_occurrence(id: EventId, calendar_id: CalendarId) -> ! {
+    let at = StoredRow::in_calendar("event_version", id.0, calendar_id.0);
     malfunction(at, "recurrence_id")
 }
 

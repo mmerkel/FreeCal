@@ -16,13 +16,21 @@ Spec: "Undo". ADR 0020, ADR 0021, ADR 0022. Layout: "By phase", P2, 267.
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] An Undo of the deletion of an Exception, after a change made its series all-day and left another Exception on that day, is reported as a Conflict, its later changes naming the Snapshot that made it all-day (test through the core interface where a sequence reaches it, else of `compared` with the Calendar History set up directly; written first and failing)
-- [ ] Answered "the others", the Recurring Event stays as it is now; answered "all over the later changes", it is as it was before the deletion, its timed start and both Exceptions included, and the Store Check passes
-- [ ] An Undo after a later change of timing that leaves every Exception its own Occurrence combines as before, without a Conflict
-- [ ] `Loaded::conform_exceptions` stops FreeCal as a Local Store Malfunction where two Exceptions take one form, and keeps none as a single Event
+- [x] An Undo of the deletion of an Exception, after a change made its series all-day and left another Exception on that day, is reported as a Conflict, its later changes naming the Snapshot that made it all-day (test through the core interface where a sequence reaches it, else of `compared` with the Calendar History set up directly; written first and failing)
+- [x] Answered "the others", the Recurring Event stays as it is now; answered "all over the later changes", it is as it was before the deletion, its timed start and both Exceptions included, and the Store Check passes
+- [x] An Undo after a later change of timing that leaves every Exception its own Occurrence combines as before, without a Conflict
+- [x] `Loaded::conform_exceptions` stops FreeCal as a Local Store Malfunction where two Exceptions take one form, and keeps none as a single Event
 
 ## Comments
+
+- 2026-12-10 (/implement-redesign): Started from commit 3beb931.
+- 2026-12-10 (/implement-redesign), decision, for review: **no check of its own in `compared`.** The Event Comparison already makes every such Undo a Conflict of the whole UID, by two rules of ADR 0020's "Where both changed" (`compare_event`, `core/src/comparison/mod.rs`): an Exception the Undo takes back beside a later change of the Recurring Event is a Conflict of the UID; and a change of the Recurring Event's times against another group of it can't be combined. So no Undo's writes leave two Exceptions on one Occurrence where each side was stored in its own form: the start the writes leave is ours' or theirs' (or theirs' times combined with ours' other groups), and the Exceptions beside it are that side's. "All over the later changes" takes the whole UID back to how it was, every Exception included, more than the ticket's "the Event that isn't an Exception included", which no rule needs. A check in `compared` would be code no state reaches, so neither it nor a win that takes back only the colliding Exceptions was built. Strongest con: the guarantee rests on those two rules; a later ticket that loosens either (combining times with title, or a Recurring Event with an Exception) lets an Undo reach `conform_exceptions`'s Local Store Malfunction, stopping FreeCal instead of asking. The comment where Undo conforms its Exceptions (`write`, `history/undo.rs`) names the rule it relies on.
+- 2026-12-10 (/implement-redesign), decision, for review: **box 3 has no test.** No Undo of a change to a Recurring Event or its Exceptions combines with a later change of its timing: tried with a location changed for the series (the Exception with a location of its own) and then all-day, the Recurring Event's times against its location are a Conflict. As nothing new reports a Conflict, every Undo combines or conflicts exactly as before; the box is ticked on that. Strongest con: "narrow" is held by having no check, not by a test.
+- Box 1's test (`an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict`, `core/tests/recurrence_scopes.rs`) passed when first written, for the reason above; it covers boxes 1 and 2 through the core interface ("the others" changes nothing, so it fails with `UndoChangesNothing` and the Event stays all-day; "all over the later changes" brings back the timed series with both Exceptions, and the Store Check passes as the harness drops). Box 4's test is a unit test (`conforming_two_exceptions_into_one_form_stops_freecal`, `core/src/event/mod.rs`) with the Local Store set up directly, as no sequence reaches it.
+- Built: the step that conforms a UID's Exceptions after Undo's writes (`Loaded::conform_exceptions`, `core/src/event/mod.rs`) stops FreeCal as a Local Store Malfunction at the recurrence ID of an Exception whose form an earlier one took, through `SnapshotWriter::second_version_of_an_occurrence` (`core/src/history/mod.rs`), which finds the Event Version's row by the Exception's Combined Event Key (an `EventId` stays inside the Local Store and the Calendar History). It keeps none as a single Event.
+- Switched-off tests: none turned off or on. New terms: none. Departures: in the layout plan's 267 line.
+- Conformance Breaches: none.

@@ -484,30 +484,23 @@ impl Loaded {
     /// that isn't an Exception gives them (ADR 0022), these Events being as
     /// stored after that Event was written: rewrites each whose stored
     /// recurrence ID differs. One whose form an earlier one took
-    /// ([`Loaded::conformed_exceptions`]) is kept as a single Event with a
-    /// new UID, as the user may keep one whose Occurrence a change drops,
-    /// so that none is lost.
+    /// ([`Loaded::conformed_exceptions`]) stops FreeCal as a Local Store
+    /// Malfunction: two Exceptions would name one Occurrence, and nothing
+    /// that plans its writes leaves that (ticket 267).
     pub(crate) fn conform_exceptions(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
         let conformed = Self::conformed_exceptions(&self.exceptions, self.start().as_ref());
         let event = |fields| StoredEvent {
             calendar_id: self.calendar_id,
             fields,
         };
-        // Those that lose their form first, so that none is current with
-        // the form another is rewritten to.
-        for (exception, _) in conformed.iter().filter(|(_, form)| form.is_none()) {
-            snapshot_writer.delete(&self.key_of(&exception.fields))?;
-            let single = EventFields {
-                recurrence_id: None,
-                ..exception.fields.clone()
-            };
-            snapshot_writer.create(&new_uid(), &event(single))?;
-        }
         for (exception, form) in conformed {
-            let Some(form) = form.filter(|form| *form != exception.recurrence_id) else {
-                // In its form already, or kept as a single Event above.
-                continue;
+            let Some(form) = form else {
+                let key = self.key_of(&exception.fields);
+                match snapshot_writer.second_version_of_an_occurrence(&key)? {}
             };
+            if form == exception.recurrence_id {
+                continue;
+            }
             let fields = EventFields {
                 recurrence_id: Some(form),
                 ..exception.fields.clone()
@@ -1068,7 +1061,73 @@ fn fields_over(incoming: &ImportedEvent, recurrence_id: Option<RecurrenceId>) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{RecurrenceId, split_uid};
+    use super::{EventFields, EventSchedule, EventTimes, Loaded, RecurrenceId, split_uid};
+    use crate::history::{SnapshotOrigin, write_snapshot};
+    use crate::store::{Store, StoredEvent};
+
+    /// Ticket 267: a weekly series at 18:00 with Exceptions at 18:00 and
+    /// 20:00 on 12 October, made all-day as an Undo's writes could: both
+    /// take the date 12 October. Nothing that plans its writes leaves this,
+    /// so conforming them stops FreeCal and keeps neither as a single Event.
+    #[test]
+    #[should_panic(expected = "Local Store Malfunction: the field recurrence_id of event_version")]
+    fn conforming_two_exceptions_into_one_form_stops_freecal() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();
+        let calendar_id = store.writable_server_calendar();
+        let event = |schedule, recurrence_id: Option<&str>| StoredEvent {
+            calendar_id,
+            fields: EventFields {
+                title: "Yoga".to_owned(),
+                schedule,
+                location: String::new(),
+                description: String::new(),
+                description_html: false,
+                zone_pinned: false,
+                recurrence_id: recurrence_id.map(|text| RecurrenceId::read(text).unwrap()),
+            },
+        };
+        let series = |times| {
+            let schedule = EventSchedule::repeating(times, "FREQ=WEEKLY;COUNT=3".to_owned());
+            event(schedule.unwrap(), None)
+        };
+        let exception = |at: &str| {
+            let times = EventTimes::timed_in(
+                &format!("2026-10-12T{at}:00"),
+                "2026-10-12T21:00:00",
+                "Europe/Berlin",
+            );
+            event(
+                EventSchedule::once(times),
+                Some(&format!("2026-10-12T{at}:00[Europe/Berlin]")),
+            )
+        };
+        let timed = EventTimes::timed_in(
+            "2026-10-05T18:00:00",
+            "2026-10-05T19:00:00",
+            "Europe/Berlin",
+        );
+        let key = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            let key = snapshot_writer.create("yoga", &series(timed))?;
+            snapshot_writer.create("yoga", &exception("18:00"))?;
+            snapshot_writer.create("yoga", &exception("20:00"))?;
+            Ok(key)
+        })
+        .unwrap()
+        .value;
+
+        let all_day = EventTimes::all_day("2026-10-05", "2026-10-06");
+        drop(write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            |snapshot_writer| {
+                snapshot_writer.replace(&key, &series(all_day))?;
+                Loaded::of_uid(snapshot_writer, calendar_id, "yoga")?
+                    .conform_exceptions(snapshot_writer)
+            },
+        ));
+    }
 
     /// A split Event's UID must stay the same in every version of FreeCal,
     /// or importing the file again makes a second Event: the namespace and

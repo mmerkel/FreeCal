@@ -15,12 +15,17 @@ pub use undo::{
 };
 pub(crate) use undo::{UndoOf, ctrl_z, redo, undo_snapshot};
 
+use std::convert::Infallible;
+
 use serde::{Deserialize, Serialize};
 
 use crate::event::{Source, rule};
 use crate::logged::logged;
 use crate::store::EventId;
-use crate::store::{CombinedEventKey, DatabaseTransaction, Store, StoredEvent, UidEvent};
+use crate::store::{
+    CombinedEventKey, DatabaseTransaction, Store, StoredEvent, UidEvent,
+    second_version_of_an_occurrence,
+};
 use crate::{AccountId, CalendarId, CoreError, Result};
 
 /// The Calendar History's Write Permission (ADR 0015), which the Local
@@ -319,6 +324,17 @@ impl<'a> SnapshotWriter<'a> {
 
     /// The current Event Version of the Event `key`, read in this
     /// Database Transaction, so after this Snapshot's earlier writes.
+    /// Stops FreeCal as a Local Store Malfunction at the recurrence ID of
+    /// the current Event Version `key` names: a second one for its
+    /// Occurrence among its UID's, in the form of their start (ADR 0022).
+    pub(crate) fn second_version_of_an_occurrence(
+        &self,
+        key: &CombinedEventKey,
+    ) -> Result<Infallible> {
+        let (id, event) = self.current(key)?;
+        second_version_of_an_occurrence(id, event.calendar_id)
+    }
+
     fn current(&self, key: &CombinedEventKey) -> Result<(EventId, StoredEvent)> {
         self.database_transaction
             .current_version(key)?
