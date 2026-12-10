@@ -20,6 +20,7 @@
     Calendar,
     CombinedEventKey,
     Occurrence,
+    RecurrenceId,
     View,
     ShownTimes,
   } from '../core/types';
@@ -54,13 +55,13 @@
      * Which Occurrence of the open Event is open, if it is one of a Recurring
      * Event; without it, all its Occurrences are marked.
      */
-    selectedRecurrenceId?: string | null;
+    selectedRecurrenceId?: RecurrenceId | null;
     /** The view now shows these dates. */
     onrangechange?: (range: VisibleRange) => void;
     /** The user clicked an empty slot or dragged across a range. */
     onselectslot?: (shownTimes: ShownTimes) => void;
     /** The user clicked an Occurrence: its Event and its `recurrenceId`. */
-    onopenevent?: (key: CombinedEventKey, recurrenceId: string | null) => void;
+    onopenevent?: (key: CombinedEventKey, recurrenceId: RecurrenceId | null) => void;
     /** The user clicked a day number or a day's heading. */
     onopenday?: (date: Temporal.PlainDate) => void;
     /**
@@ -70,7 +71,7 @@
      */
     onreschedule?: (
       key: CombinedEventKey,
-      recurrenceId: string | null,
+      recurrenceId: RecurrenceId | null,
       shownTimes: ShownTimes,
     ) => Promise<void>;
     /**
@@ -78,7 +79,7 @@
      * doesn't offer to move: its Event and its `recurrenceId`. It is
      * reported once per press, and the press doesn't open it.
      */
-    onrefusedrag?: (key: CombinedEventKey, recurrenceId: string | null) => void;
+    onrefusedrag?: (key: CombinedEventKey, recurrenceId: RecurrenceId | null) => void;
     /**
      * The user started (`true`) or ended (`false`) pressing on the grid, as
      * for a drag, a resize or a drag-to-create. Meanwhile the grid holds back

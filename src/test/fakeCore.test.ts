@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { samples } from '../core/samples.generated';
 import { tauriCore } from '../core/tauriCore';
 import type { Calendar, Event, EventDraft, Signal } from '../core/types';
-import { accountId, calendarId, combinedEventKey } from './ids';
+import { accountId, calendarId, combinedEventKey, recurrenceId } from './ids';
 import { failure, FakeCore, first, settled } from './fakeCore';
 
 const draft = first<EventDraft>(samples.EventDraft);
@@ -16,7 +16,13 @@ describe('a call nobody scripted', () => {
     expect(await core.settings()).toEqual(samples.Settings[0]);
     expect(await core.createEvent(draft)).toEqual(samples.Event[0]);
     expect(
-      await core.editOccurrence(combinedEventKey('event-3'), 'r', 'this', false, draft),
+      await core.editOccurrence(
+        combinedEventKey('event-3'),
+        recurrenceId('r'),
+        'this',
+        false,
+        draft,
+      ),
     ).toEqual(samples.Occurrence[0]);
   });
 

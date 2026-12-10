@@ -125,12 +125,8 @@ impl CombinedEventKey {
     }
 
     /// Its parts as the window's string holds them.
-    fn parts(&self) -> (i64, &str, Option<String>) {
-        (
-            self.calendar_id.0,
-            &self.uid,
-            self.recurrence_id.as_ref().map(RecurrenceId::to_text),
-        )
+    fn parts(&self) -> (i64, &str, &Option<RecurrenceId>) {
+        (self.calendar_id.0, &self.uid, &self.recurrence_id)
     }
 }
 
@@ -142,18 +138,13 @@ impl Serialize for CombinedEventKey {
 }
 
 /// The window's key, untrusted: one whose recurrence ID doesn't read is
-/// refused, as a malformed key is (ticket 215).
+/// refused, as a malformed key is (ticket 215), by [`RecurrenceId`]'s own
+/// reading.
 impl<'de> Deserialize<'de> for CombinedEventKey {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        let (calendar_id, uid, recurrence_id): (i64, String, Option<String>) =
+        let (calendar_id, uid, recurrence_id): (i64, String, Option<RecurrenceId>) =
             serde_json::from_str(&text).map_err(serde::de::Error::custom)?;
-        let recurrence_id = recurrence_id
-            .map(|text| {
-                RecurrenceId::read(&text)
-                    .ok_or_else(|| serde::de::Error::custom("a recurrence ID that doesn't read"))
-            })
-            .transpose()?;
         Ok(Self {
             calendar_id: CalendarId(calendar_id),
             uid,
@@ -335,11 +326,23 @@ mod tests {
         assert!(serde_json::from_str::<super::CombinedEventKey>("\"[2,\\\"a\\\"]\"").is_err());
     }
 
-    /// The window's recurrence ID is untrusted: a key with one that doesn't
-    /// read is refused, as a malformed key is (ticket 215).
+    /// The window's recurrence ID is untrusted: one that doesn't read, or
+    /// isn't in the text FreeCal writes, is refused when deserialized, alone
+    /// as an Occurrence's (ticket 221) and in a key, as a malformed key is
+    /// (ticket 215).
     #[test]
-    fn a_combined_event_key_whose_recurrence_id_does_not_read_is_refused() {
-        for recurrence_id in ["not a time", "2026-10-05T09:00:00[Nowhere/Else]"] {
+    fn a_recurrence_id_that_does_not_read_is_refused_alone_and_in_a_key() {
+        for recurrence_id in [
+            "not a time",
+            "2026-10-05T09:00:00[Nowhere/Else]",
+            "2026-10-05T09:00:00Z",
+            "<script>",
+        ] {
+            let alone = serde_json::to_string(recurrence_id).unwrap();
+            assert!(
+                serde_json::from_str::<crate::RecurrenceId>(&alone).is_err(),
+                "{recurrence_id}"
+            );
             let text = serde_json::to_string(&(2, "a", recurrence_id)).unwrap();
             let key = serde_json::to_string(&text).unwrap();
             assert!(
@@ -347,6 +350,12 @@ mod tests {
                 "{recurrence_id}"
             );
         }
+        let read: crate::RecurrenceId =
+            serde_json::from_str("\"2026-10-05T09:00:00[Europe/Berlin]\"").unwrap();
+        assert_eq!(
+            serde_json::to_string(&read).unwrap(),
+            "\"2026-10-05T09:00:00[Europe/Berlin]\""
+        );
     }
 
     use std::fs;

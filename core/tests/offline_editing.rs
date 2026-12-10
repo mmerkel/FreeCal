@@ -153,7 +153,7 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
         .core
         .edit_occurrence(
             &second.combined_event_key,
-            second.recurrence_id.as_deref().unwrap(),
+            second.recurrence_id.as_ref().unwrap(),
             Scope::This,
             false,
             EventDraft {

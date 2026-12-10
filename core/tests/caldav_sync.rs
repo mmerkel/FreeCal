@@ -3,7 +3,8 @@ mod support;
 use freecal_core::{CalendarId, ErrorCode, Signal, SnapshotId, StartedBy, SyncStatus};
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, date, event, ics, newest_snapshot, put_events, undo, undone, write_files,
+    Harness, OnServer, date, event, ics, newest_snapshot, put_events, recurrence_id, undo, undone,
+    write_files,
 };
 
 impl OnServer {
@@ -296,7 +297,9 @@ fn a_synced_exception_is_stored_in_its_recurring_events_zone() {
     ] {
         assert_eq!(
             synced.event(title).recurrence_id,
-            Some(format!("2026-10-{day}T09:00:00[Europe/Berlin]")),
+            Some(recurrence_id(&format!(
+                "2026-10-{day}T09:00:00[Europe/Berlin]"
+            ))),
             "{title}"
         );
     }
@@ -1514,7 +1517,7 @@ mod server_objects {
             .core
             .reschedule_occurrence(
                 &second.combined_event_key,
-                second.recurrence_id.as_deref().unwrap(),
+                second.recurrence_id.as_ref().unwrap(),
                 freecal_core::Scope::This,
                 false,
                 support::timed("2026-10-12T12:00:00", "2026-10-12T13:00:00"),
@@ -1610,8 +1613,8 @@ mod server_objects {
             // With no Recurring Event to take the zone from, it is in UTC
             // (ADR 0022).
             assert_eq!(
-                moved.recurrence_id.as_deref(),
-                Some("2026-10-12T08:00:00[UTC]")
+                moved.recurrence_id.as_ref(),
+                Some(&recurrence_id("2026-10-12T08:00:00[UTC]"))
             );
             assert!(synced.href("Moved").ends_with("/weekly-moved.ics"));
         }
@@ -1635,8 +1638,8 @@ mod server_objects {
             // As if it had come alone, so that its next version pairs with it.
             let moved = synced.event("Moved");
             assert_eq!(
-                moved.recurrence_id.as_deref(),
-                Some("2026-10-12T08:00:00[UTC]")
+                moved.recurrence_id.as_ref(),
+                Some(&recurrence_id("2026-10-12T08:00:00[UTC]"))
             );
             synced.write("weekly-moved", ics(&moved_in_new_york("Moved again")));
             synced.sync();
@@ -1662,8 +1665,8 @@ mod server_objects {
                 let joined = synced.event("Moved again");
                 assert_eq!(synced.core.event(&id).unwrap(), joined);
                 assert_eq!(
-                    joined.recurrence_id.as_deref(),
-                    Some("2026-10-12T08:00:00[UTC]")
+                    joined.recurrence_id.as_ref(),
+                    Some(&recurrence_id("2026-10-12T08:00:00[UTC]"))
                 );
             }
         }
@@ -1751,7 +1754,7 @@ mod server_objects {
                     .core
                     .edit_occurrence(
                         &first.combined_event_key,
-                        first.recurrence_id.as_deref().unwrap(),
+                        first.recurrence_id.as_ref().unwrap(),
                         freecal_core::Scope::All,
                         false,
                         draft,
@@ -1764,7 +1767,10 @@ mod server_objects {
                     "{hours} hours"
                 );
                 let moved = synced.event("Moved");
-                assert_eq!(moved.recurrence_id.as_deref(), Some(recurrence_id));
+                assert_eq!(
+                    moved.recurrence_id.as_ref(),
+                    Some(&support::recurrence_id(recurrence_id))
+                );
             }
         }
 

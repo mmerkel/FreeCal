@@ -53,8 +53,8 @@ pub use calendar::{AvailableCalendar, Calendar, CalendarId, Colour};
 pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
-    Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, Repeat, RepeatEnd,
-    Scope, ServerObject, ShownTimes, UnsentChange,
+    Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, RecurrenceId, Repeat,
+    RepeatEnd, Scope, ServerObject, ShownTimes, UnsentChange,
 };
 pub use history::{
     AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, SnapshotId, SnapshotOrigin,
@@ -893,7 +893,7 @@ impl Core {
     pub fn edit_occurrence(
         &self,
         key: &CombinedEventKey,
-        recurrence_id: &str,
+        recurrence_id: &RecurrenceId,
         scope: Scope,
         exceptions_too: bool,
         draft: EventDraft,
@@ -912,7 +912,7 @@ impl Core {
     pub fn reschedule_occurrence(
         &self,
         key: &CombinedEventKey,
-        recurrence_id: &str,
+        recurrence_id: &RecurrenceId,
         scope: Scope,
         exceptions_too: bool,
         shown_times: ShownTimes,
@@ -935,7 +935,7 @@ impl Core {
     pub fn exception_counts(
         &self,
         key: &CombinedEventKey,
-        recurrence_id: &str,
+        recurrence_id: &RecurrenceId,
     ) -> Result<ExceptionCounts> {
         event::exception_counts(&*self.store(), key, recurrence_id)
     }
@@ -943,7 +943,7 @@ impl Core {
     fn edit_in_scope(
         &self,
         key: &CombinedEventKey,
-        recurrence_id: &str,
+        recurrence_id: &RecurrenceId,
         scope: Scope,
         exceptions_too: bool,
         edit: Edit,
@@ -991,7 +991,11 @@ impl Core {
     /// Recurring Event in place: the Occurrence becomes a cancelled
     /// Exception, and an Exception that changed it is deleted. The only
     /// Occurrence of a single Event is the Event.
-    pub fn delete_occurrence(&self, key: &CombinedEventKey, recurrence_id: &str) -> Result<()> {
+    pub fn delete_occurrence(
+        &self,
+        key: &CombinedEventKey,
+        recurrence_id: &RecurrenceId,
+    ) -> Result<()> {
         self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
             event::cancel_occurrence(snapshot_writer, key, recurrence_id)
         })

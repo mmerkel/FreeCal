@@ -7,9 +7,11 @@ use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
-    Frequency, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes,
+    Frequency, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope, ShownTimes,
 };
-use support::{Harness, all_day, calendar, date, draft, ics, on, timed, titles, weekly, yoga};
+use support::{
+    Harness, all_day, calendar, date, draft, ics, on, recurrence_id, timed, titles, weekly, yoga,
+};
 
 fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
     core.occurrences(from.parse().unwrap(), to.parse().unwrap())
@@ -24,8 +26,8 @@ fn shown(core: &Core) -> Vec<(String, ShownTimes)> {
         .collect()
 }
 
-fn rid(occurrence: &Occurrence) -> &str {
-    occurrence.recurrence_id.as_deref().unwrap()
+fn rid(occurrence: &Occurrence) -> &RecurrenceId {
+    occurrence.recurrence_id.as_ref().unwrap()
 }
 
 #[test]
@@ -209,7 +211,7 @@ fn this_event_in_another_calendar_leaves_the_recurring_event() {
         .unwrap();
 
     assert_eq!(
-        (moved.calendar_id, moved.recurrence_id.as_deref()),
+        (moved.calendar_id, moved.recurrence_id.as_ref()),
         (work.id, None)
     );
     assert_eq!(on(&core, "2026-10-12"), moved);
@@ -241,30 +243,55 @@ fn this_event_cant_change_the_repeat_rule() {
     assert_eq!(shown(&core).len(), 3);
 }
 
-/// The window's recurrence ID is untrusted: one that doesn't read, such as
-/// one in a zone FreeCal doesn't know, answers as an unknown Occurrence
-/// does (ticket 215).
+/// The window's recurrence ID is compared as it is (ticket 221): one in
+/// another form than the Occurrence's, another zone for the same instant or
+/// a time without a zone, names no Occurrence, as one the Recurring Event
+/// doesn't have doesn't. One that doesn't read is refused before, when it is
+/// deserialized (`store/mod.rs`'s tests).
 #[test]
-fn a_recurrence_id_the_recurring_event_doesnt_have_is_refused() {
+fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_is_refused() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
     let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
     let shown_times = timed("2026-10-13T18:00:00", "2026-10-13T19:00:00");
+    assert_eq!(
+        rid(&on(&core, "2026-10-12")),
+        &recurrence_id("2026-10-12T18:00:00[Europe/Berlin]")
+    );
+    let same_instant = recurrence_id("2026-10-12T16:00:00[UTC]");
 
     for scope in [Scope::This, Scope::ThisAndFollowing, Scope::All] {
-        for recurrence_id in [
-            "2026-10-13T18:00:00",
-            "2026-10-26T18:00:00",
-            "<b>",
-            "2026-10-12T18:00:00[Nowhere/Else]",
+        for text in [
+            "2026-10-12T16:00:00[UTC]",
+            "2026-10-12T18:00:00",
+            "2026-10-13T18:00:00[Europe/Berlin]",
+            "2026-10-26T18:00:00[Europe/Berlin]",
         ] {
-            assert!(matches!(
-                core.reschedule_occurrence(&id, recurrence_id, scope, false, shown_times),
-                Err(CoreError::OccurrenceNotFound)
-            ));
+            assert!(
+                matches!(
+                    core.reschedule_occurrence(
+                        &id,
+                        &recurrence_id(text),
+                        scope,
+                        false,
+                        shown_times
+                    ),
+                    Err(CoreError::OccurrenceNotFound)
+                ),
+                "{text}"
+            );
         }
     }
+    assert!(matches!(
+        core.exception_counts(&id, &same_instant),
+        Err(CoreError::OccurrenceNotFound)
+    ));
+    assert!(matches!(
+        core.delete_occurrence(&id, &same_instant),
+        Err(CoreError::OccurrenceNotFound)
+    ));
+    assert_eq!(shown(&core).len(), 3);
 }
 
 /// Yoga as [`yoga`] with four Occurrences, the second renamed, the third
@@ -750,7 +777,8 @@ fn an_all_day_recurring_event_splits_with_its_cancelled_days() {
         })
         .unwrap()
         .combined_event_key;
-    core.delete_occurrence(&id, "2026-10-08").unwrap();
+    core.delete_occurrence(&id, &recurrence_id("2026-10-08"))
+        .unwrap();
     let third = on(&core, "2026-10-07");
 
     // From the third day on, two days later.
@@ -1571,7 +1599,8 @@ fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days
         },
     )
     .unwrap();
-    core.delete_occurrence(&id, "2026-10-07").unwrap();
+    core.delete_occurrence(&id, &recurrence_id("2026-10-07"))
+        .unwrap();
     let first = on(&core, "2026-10-05");
 
     // It gains the Event Time Zone: the Display Time Zone.
@@ -1603,17 +1632,17 @@ fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days
             (
                 "Course".into(),
                 timed("2026-10-05T09:00:00", "2026-10-05T12:00:00"),
-                Some("2026-10-05T09:00:00[Europe/Berlin]".into())
+                Some(recurrence_id("2026-10-05T09:00:00[Europe/Berlin]"))
             ),
             (
                 "Course outside".into(),
                 timed("2026-10-06T09:00:00", "2026-10-06T12:00:00"),
-                Some("2026-10-06T09:00:00[Europe/Berlin]".into())
+                Some(recurrence_id("2026-10-06T09:00:00[Europe/Berlin]"))
             ),
             (
                 "Course".into(),
                 timed("2026-10-08T09:00:00", "2026-10-08T12:00:00"),
-                Some("2026-10-08T09:00:00[Europe/Berlin]".into())
+                Some(recurrence_id("2026-10-08T09:00:00[Europe/Berlin]"))
             ),
         ]
     );

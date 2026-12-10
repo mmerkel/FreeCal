@@ -241,7 +241,7 @@
       failure={dialogs.failure}
       onedit={() => dialogs.startEditing()}
       ondelete={() => dialogs.remove()}
-      ondeleteoccurrence={dialogs.open.recurrenceId === null
+      ondeleteoccurrence={dialogs.selectedRecurrenceId === undefined
         ? undefined
         : () => dialogs.removeOccurrence()}
       onclose={() => dialogs.close()}

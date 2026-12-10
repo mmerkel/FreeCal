@@ -18,6 +18,7 @@ import {
   occurrencesChanged,
 } from './test/answers';
 import { failure, type FakeCore } from './test/fakeCore';
+import { recurrenceId } from './test/ids';
 import { stubGrid } from './test/stubGrid';
 import { showApp } from './test/showApp';
 
@@ -714,7 +715,7 @@ const yoga = event({
 const yogaOccurrences = ['2026-10-05', '2026-10-12', '2026-10-19'].map((date) =>
   occurrence(yoga, {
     shownTimes: { kind: 'timed', start: `${date}T09:00:00`, end: `${date}T10:30:00` },
-    recurrenceId: `${date}T09:00:00`,
+    recurrenceId: recurrenceId(`${date}T09:00:00`),
   }),
 );
 
@@ -852,7 +853,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
 
   const dropped = stubGrid.props!.onreschedule!(
     yoga.combinedEventKey,
-    '2026-10-12T09:00:00',
+    recurrenceId('2026-10-12T09:00:00'),
     moved,
   );
   const prompt = await screen.findByRole('dialog', { name: 'Change a recurring event' });
@@ -874,7 +875,7 @@ test('an Exception edits without a repeat, and Delete still asks', async () => {
     calendarId: home.id,
     title: 'Moved',
     shownTimes: monday,
-    recurrenceId: '2026-10-05T08:00:00',
+    recurrenceId: recurrenceId('2026-10-05T08:00:00'),
   });
   const core = firstLaunch({ calendars: [home], events: [exception] });
   await showApp(core);

@@ -139,7 +139,7 @@ customRepeat: boolean,
  * Event that it changed, in its one form (ADR 0022); none for every
  * other Event.
  */
-recurrenceId: string | null,
+recurrenceId: RecurrenceId | null,
 /**
  * Whether it has guests, attendees other than the user, which makes
  * it read-only (spec: "Attendees"). For an Exception, whether its
@@ -250,13 +250,13 @@ export type Occurrence = {
 combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
 /**
  * Which Occurrence of a Recurring Event this is: its recurrence ID in
- * its one form (ADR 0022), as text that only the core reads. The
- * commands that take it find the Occurrence's Exception by that text.
+ * its one form (ADR 0022), which the window only compares whole. The
+ * commands that take it compare it with the stored ones as it is.
  * None for a single Event, and for an
  * Exception that is an Event of its own: without its Recurring Event,
  * or changing none of its Occurrences.
  */
-recurrenceId: string | null,
+recurrenceId: RecurrenceId | null,
 /**
  * Whether its Event has guests, which makes it read-only (spec:
  * "Attendees"), as [`Event::has_guests`] says.
@@ -301,6 +301,24 @@ export type PinnedZone = { zone: string, events: number, };
  * A kind of calendar service FreeCal can talk to.
  */
 export type Provider = "local" | "caldav";
+
+/**
+ * A recurrence ID in its one form (ADR 0022): with the Event of its UID
+ * that isn't an Exception, a date beside an all-day start, otherwise the
+ * wall time in that start's zone, with the zone; without it, a time with a
+ * zone in UTC, and a date or a time without a zone as it came. Its text
+ * follows from the original start it holds, so it is equal and ordered by
+ * that text, as SQL compares the stored one; none, the Event that isn't an
+ * Exception, comes first in an `Option`'s order. The form isn't in the
+ * type: which one is right depends on another row, so the Store Check asks
+ * it (ADR 0022, `store/check.rs`).
+ *
+ * The window gets it as its text, branded in TypeScript, and only compares
+ * it whole; the core reads it back untrusted, as the Local Store's
+ * ([`Self::read`]), and refuses one that doesn't read when it is
+ * deserialized, as it refuses such a [`crate::CombinedEventKey`].
+ */
+export type RecurrenceId = string & { readonly __brand: "RecurrenceId" };
 
 /**
  * A repeat rule as the editor sets it.

@@ -89,6 +89,11 @@ export const samples = {
     "[2,\"dentist@example.org\",null]",
     "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]"
   ],
+  RecurrenceId: [
+    "2026-10-19T09:30:00[Europe/Berlin]",
+    "2026-10-19T09:30:00",
+    "2026-10-19"
+  ],
   ShownTimes: [
     {
       "kind": "allDay",
@@ -219,7 +224,7 @@ export const samples = {
         }
       },
       "customRepeat": true,
-      "recurrenceId": "2026-10-19T09:30:00",
+      "recurrenceId": "2026-10-19T09:30:00[Europe/Berlin]",
       "hasGuests": true,
       "unsentChange": {
         "since": "2026-10-05T07:45:00Z",
@@ -252,7 +257,7 @@ export const samples = {
         "start": "2026-10-05T09:30:00",
         "end": "2026-10-05T10:00:00"
       },
-      "recurrenceId": "2026-10-05T09:30:00",
+      "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]",
       "hasGuests": true,
       "unsentSince": "2026-10-05T07:45:00Z"
     }
@@ -1034,6 +1039,7 @@ type Samples = {
   Colour: Unbranded<T.Colour>[];
   Calendar: Unbranded<T.Calendar>[];
   CombinedEventKey: Unbranded<T.CombinedEventKey>[];
+  RecurrenceId: Unbranded<T.RecurrenceId>[];
   ShownTimes: Unbranded<T.ShownTimes>[];
   EventDraft: Unbranded<T.EventDraft>[];
   Event: Unbranded<T.Event>[];

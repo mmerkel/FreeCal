@@ -9,6 +9,7 @@ use std::cmp::Ordering;
 
 use chrono::{NaiveDateTime, NaiveTime};
 use chrono_tz::Tz;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::times::{WALL_TIME, instant, wall_text};
 use crate::EventTimes;
@@ -23,8 +24,18 @@ use crate::ical::read::Time;
 /// Exception, comes first in an `Option`'s order. The form isn't in the
 /// type: which one is right depends on another row, so the Store Check asks
 /// it (ADR 0022, `store/check.rs`).
+///
+/// The window gets it as its text, branded in TypeScript, and only compares
+/// it whole; the core reads it back untrusted, as the Local Store's
+/// ([`Self::read`]), and refuses one that doesn't read when it is
+/// deserialized, as it refuses such a [`crate::CombinedEventKey`].
 #[derive(Debug, Clone)]
-pub(crate) struct RecurrenceId {
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(type = "string & { readonly __brand: \"RecurrenceId\" }")
+)]
+pub struct RecurrenceId {
     /// The original start of the Occurrence it names.
     original: Time,
     /// Its text, made once from `original` by [`Self::new`], as it is
@@ -52,6 +63,23 @@ impl Ord for RecurrenceId {
     }
 }
 
+impl Serialize for RecurrenceId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.text)
+    }
+}
+
+/// The window's recurrence ID, untrusted: read as the Local Store's is, so
+/// one that doesn't read, or isn't in the text FreeCal writes, is refused
+/// (ticket 221).
+impl<'de> Deserialize<'de> for RecurrenceId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::read(&text)
+            .ok_or_else(|| serde::de::Error::custom("a recurrence ID that doesn't read"))
+    }
+}
+
 impl RecurrenceId {
     /// The recurrence ID naming `original`, as it is; the only maker, so
     /// that its text always follows from `original`.
@@ -68,36 +96,28 @@ impl RecurrenceId {
     /// when it doesn't read or isn't written as [`Self::to_text`] writes
     /// it, as a Local Store Malfunction, so that equal ones are equal in
     /// SQL.
-    pub fn read(text: &str) -> Option<Self> {
+    pub(crate) fn read(text: &str) -> Option<Self> {
         let read = Self::new(original_of(text)?);
         (read.text == text).then_some(read)
-    }
-
-    /// The recurrence ID the window gives as `text` for an Occurrence of
-    /// the Events whose Event that isn't an Exception is at `start`, if
-    /// they have one, in its one form ([`Self::conforming_to`]); none when
-    /// it doesn't read.
-    pub fn from_window(text: &str, start: Option<&EventTimes>) -> Option<Self> {
-        original_of(text).map(|original| Self::of_original(original, start))
     }
 
     /// The recurrence ID naming `original`, the original start of an
     /// Occurrence as a file or a server gives it, in its one form beside the
     /// Event that isn't an Exception at `start`, if there is one
     /// ([`Self::conforming_to`]).
-    pub fn of_original(original: Time, start: Option<&EventTimes>) -> Self {
+    pub(crate) fn of_original(original: Time, start: Option<&EventTimes>) -> Self {
         Self::new(original).conforming_to(start)
     }
 
     /// The text the Local Store holds and the window gets:
     /// `2026-10-12`, `2026-10-12T03:00:00` or
     /// `2026-10-12T03:00:00[America/New_York]`.
-    pub fn to_text(&self) -> String {
+    pub(crate) fn to_text(&self) -> String {
         self.text.clone()
     }
 
     /// The original start it names, as the iCalendar writer writes it.
-    pub fn original(&self) -> &Time {
+    pub(crate) fn original(&self) -> &Time {
         &self.original
     }
 
@@ -111,7 +131,7 @@ impl RecurrenceId {
     /// zone stays. One already in the form stays as it is. An Exception
     /// whose recurrence ID names no Occurrence of its Recurring Event's rule
     /// takes the form all the same.
-    pub fn conforming_to(&self, start: Option<&EventTimes>) -> Self {
+    pub(crate) fn conforming_to(&self, start: Option<&EventTimes>) -> Self {
         match (start, &self.original) {
             (Some(start), original) => {
                 Self::new(original_at(original_start(original, start), start))
@@ -126,15 +146,26 @@ impl RecurrenceId {
     /// The recurrence ID FreeCal makes for the Occurrence of the Recurring
     /// Event at `recurring` whose original start is `start`, as the repeat
     /// rule's steps give it ([`original_start`]), in its one form.
-    pub fn of_start(start: NaiveDateTime, recurring: &EventTimes) -> Self {
+    pub(crate) fn of_start(start: NaiveDateTime, recurring: &EventTimes) -> Self {
         Self::new(original_at(start, recurring))
     }
 
     /// The original start of the Occurrence it names of the Recurring Event
     /// at `recurring`, as the repeat rule's steps take it
     /// ([`original_start`]).
-    pub fn original_start(&self, recurring: &EventTimes) -> NaiveDateTime {
+    pub(crate) fn original_start(&self, recurring: &EventTimes) -> NaiveDateTime {
         original_start(&self.original, recurring)
+    }
+
+    /// The original start of the Occurrence it names of the Recurring Event
+    /// at `recurring`, as [`Self::original_start`], when it is the
+    /// recurrence ID FreeCal gives that Occurrence ([`Self::of_start`]);
+    /// none for one in another form, such as another zone for the same
+    /// instant, so that the window's recurrence ID is compared as it is, as
+    /// a key's is (ticket 221).
+    pub(crate) fn original_start_as_given(&self, recurring: &EventTimes) -> Option<NaiveDateTime> {
+        let start = self.original_start(recurring);
+        (Self::of_start(start, recurring) == *self).then_some(start)
     }
 }
 
@@ -291,11 +322,6 @@ mod tests {
             let id = RecurrenceId::of_original(obtained(text).original, Some(&start));
             assert_eq!(id.to_text(), expected, "{text}");
         }
-        let from_window = RecurrenceId::from_window("2026-10-12T09:00:00", Some(&timed()));
-        assert_eq!(
-            from_window.unwrap().to_text(),
-            "2026-10-12T09:00:00[Europe/Berlin]"
-        );
     }
 
     /// Without it, a time with a zone is in UTC, so two names of one

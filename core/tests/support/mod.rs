@@ -15,8 +15,8 @@ use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
     Colour, CombinedEventKey, Core, CoreError, Event, EventDraft, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, Repeat, RepeatEnd, ServerObject,
-    ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus,
+    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, RecurrenceId, Repeat, RepeatEnd,
+    ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
 use tempfile::TempDir;
@@ -373,6 +373,24 @@ pub fn calendar(core: &Core, name: &str) -> Calendar {
 }
 
 // Events and their times, written as text.
+
+/// The recurrence ID `text` names, read as the core reads the window's;
+/// panics when it is refused.
+pub fn recurrence_id(text: &str) -> RecurrenceId {
+    serde_json::from_value(serde_json::Value::from(text)).expect("a recurrence ID that reads")
+}
+
+/// The text the window gets for `recurrence_id`, if there is one, for
+/// assertions on the stored form.
+pub fn rid_text(recurrence_id: Option<&RecurrenceId>) -> Option<String> {
+    recurrence_id.map(|id| {
+        serde_json::to_value(id)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned()
+    })
+}
 
 pub fn date(text: &str) -> NaiveDate {
     text.parse().unwrap()

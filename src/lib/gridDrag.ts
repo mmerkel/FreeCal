@@ -2,7 +2,7 @@
  * What FullCalendar reports when the user drops or resizes an Occurrence, as
  * the Occurrence and the `ShownTimes` to reschedule it to.
  */
-import type { CombinedEventKey, Occurrence, ShownTimes } from '../core/types';
+import type { CombinedEventKey, Occurrence, RecurrenceId, ShownTimes } from '../core/types';
 import { shownTimesAfterDrag, type Shift } from './shownTimes';
 
 /** The parts of FullCalendar's `EventApi` that a drop or resize needs. */
@@ -18,7 +18,7 @@ export interface GridEvent {
 export interface Reschedule {
   combinedEventKey: CombinedEventKey;
   /** Which Occurrence of a Recurring Event it is; `null` for a single Event. */
-  recurrenceId: string | null;
+  recurrenceId: RecurrenceId | null;
   shownTimes: ShownTimes;
 }
 
@@ -38,9 +38,9 @@ export function combinedEventKeyOf(event: Pick<GridEvent, 'extendedProps'>): Com
 }
 
 /** Which Occurrence of a Recurring Event this is; the grid gives it in `extendedProps`. */
-export function recurrenceIdOf(event: Pick<GridEvent, 'extendedProps'>): string | null {
+export function recurrenceIdOf(event: Pick<GridEvent, 'extendedProps'>): RecurrenceId | null {
   const id = event.extendedProps.recurrenceId;
-  return typeof id === 'string' ? id : null;
+  return typeof id === 'string' ? (id as RecurrenceId) : null;
 }
 
 export function rescheduleOfDrop(dropped: {

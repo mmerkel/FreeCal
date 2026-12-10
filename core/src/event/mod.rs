@@ -34,7 +34,8 @@ use crate::store::{
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
-pub(crate) use recurrence_id::{RecurrenceId, original_start};
+pub use recurrence_id::RecurrenceId;
+pub(crate) use recurrence_id::original_start;
 pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use schedule::EventSchedule;
@@ -98,7 +99,7 @@ pub struct Event {
     /// For an Exception, the recurrence ID of the Occurrence of its Recurring
     /// Event that it changed, in its one form (ADR 0022); none for every
     /// other Event.
-    pub recurrence_id: Option<String>,
+    pub recurrence_id: Option<RecurrenceId>,
     /// Whether it has guests, attendees other than the user, which makes
     /// it read-only (spec: "Attendees"). For an Exception, whether its
     /// Recurring Event has, as they are one Event on the server.
@@ -153,12 +154,12 @@ pub struct Occurrence {
     pub title: String,
     pub shown_times: ShownTimes,
     /// Which Occurrence of a Recurring Event this is: its recurrence ID in
-    /// its one form (ADR 0022), as text that only the core reads. The
-    /// commands that take it find the Occurrence's Exception by that text.
+    /// its one form (ADR 0022), which the window only compares whole. The
+    /// commands that take it compare it with the stored ones as it is.
     /// None for a single Event, and for an
     /// Exception that is an Event of its own: without its Recurring Event,
     /// or changing none of its Occurrences.
-    pub recurrence_id: Option<String>,
+    pub recurrence_id: Option<RecurrenceId>,
     /// Whether its Event has guests, which makes it read-only (spec:
     /// "Attendees"), as [`Event::has_guests`] says.
     pub has_guests: bool,
@@ -284,13 +285,6 @@ impl Loaded {
             event,
             exceptions,
         }
-    }
-
-    /// The recurrence ID the window gives as `text` for one of these
-    /// Events' Occurrences, in the one form beside their Event that isn't
-    /// an Exception (ADR 0022); `OccurrenceNotFound` when it doesn't read.
-    fn named(&self, text: &str) -> Result<RecurrenceId> {
-        RecurrenceId::from_window(text, self.start().as_ref()).ok_or(CoreError::OccurrenceNotFound)
     }
 
     /// The time of the Event that isn't an Exception, which gives the
@@ -724,7 +718,7 @@ impl Opened {
             custom_repeat,
             recurrence_id: self
                 .exception()
-                .map(|exception| exception.recurrence_id.to_text()),
+                .map(|exception| exception.recurrence_id.clone()),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
         })
@@ -748,8 +742,9 @@ impl Opened {
     }
 }
 
-/// Cancels the Occurrence of the Event `id` with the recurrence ID
-/// `recurrence_id`, as its [`Occurrence`] has them, and leaves the rest of
+/// Cancels the Occurrence of the Event `key` with the recurrence ID
+/// `cancelled`, as its [`Occurrence`] has them and compared as
+/// [`scope::exception_counts`] compares it, and leaves the rest of
 /// the Recurring Event in place: the Occurrence becomes a cancelled
 /// Exception, and an Exception that changed it is deleted. The only
 /// Occurrence of a single Event, or of an Exception whose Recurring Event is
@@ -757,13 +752,13 @@ impl Opened {
 pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     key: &CombinedEventKey,
-    recurrence_id: &str,
+    cancelled: &RecurrenceId,
 ) -> Result<()> {
     let opened = Opened::load(snapshot_writer, key)?;
-    let cancelled = opened.loaded.named(recurrence_id)?;
     match opened.loaded.recurring_times() {
         Some(recurring) => {
-            let original = cancelled.original_start(&recurring);
+            let original = (cancelled.original_start_as_given(&recurring))
+                .ok_or(CoreError::OccurrenceNotFound)?;
             opened.loaded.cancel(snapshot_writer, original)
         }
         None => snapshot_writer.delete(key),
@@ -842,7 +837,7 @@ pub(crate) fn occurrences(
             if let Some(own) = own {
                 unsent_since = UnsentChange::of_event_row(kept, Some(own));
                 if !with_uid.of_its_own(own) {
-                    recurrence_id = Some(own.recurrence_id.to_text());
+                    recurrence_id = Some(own.recurrence_id.clone());
                 }
             }
         } else {
@@ -885,7 +880,7 @@ pub(crate) fn occurrences(
                     occurrences.push((
                         start_utc,
                         written,
-                        occurrence(&times, Some(recurrence_id.to_text()))?,
+                        occurrence(&times, Some(recurrence_id))?,
                     ));
                 }
             }

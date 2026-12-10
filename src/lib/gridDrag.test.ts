@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { ShownTimes } from '../core/types';
 import type { Shift } from './shownTimes';
 import { event, occurrence } from '../test/answers';
-import { calendarId, combinedEventKey } from '../test/ids';
+import { calendarId, combinedEventKey, recurrenceId as recurrenceIdOf } from '../test/ids';
 import { gridId, rescheduleOfDrop, rescheduleOfResize, type GridEvent } from './gridDrag';
 
 const key = combinedEventKey('event-7');
@@ -29,7 +29,7 @@ test('FullCalendar’s string ID tells every Occurrence apart, whatever its key 
     gridId({
       ...occurrence(event({ calendarId: calendarId(1), title: 'Yoga', shownTimes: monday })),
       combinedEventKey: combinedEventKey(key),
-      recurrenceId,
+      recurrenceId: recurrenceId === null ? null : recurrenceIdOf(recurrenceId),
     });
   const ids = [of('a', null), of('a', 'b'), of('a', 'c'), of('a/b', null), of('a', '/b')];
 

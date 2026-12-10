@@ -12,7 +12,8 @@ use freecal_core::{
 };
 use support::{
     Harness, OnServer, all_day, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
-    newest_snapshot as newest, on, redo, start_text, timed, titles, undo, undone, yoga, yoga_draft,
+    newest_snapshot as newest, on, recurrence_id, redo, start_text, timed, titles, undo, undone,
+    yoga, yoga_draft,
 };
 
 /// Home and Work, the Dentist moved from Home to Work; the move's
@@ -546,7 +547,7 @@ mod asking_first {
         let second = on(&core, "2026-10-12");
         core.edit_occurrence(
             &id,
-            second.recurrence_id.as_deref().unwrap(),
+            second.recurrence_id.as_ref().unwrap(),
             Scope::This,
             false,
             EventDraft {
@@ -568,7 +569,7 @@ mod asking_first {
         let all_day_now = newest(&harness);
         let outside = on(&core, "2026-10-12");
         assert_eq!(outside.title, "Yoga outside");
-        assert_eq!(outside.recurrence_id.as_deref(), Some("2026-10-12"));
+        assert_eq!(outside.recurrence_id, Some(recurrence_id("2026-10-12")));
 
         let asked = asks(core.undo_snapshot(renamed, None, None).unwrap());
 

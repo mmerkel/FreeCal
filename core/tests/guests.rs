@@ -133,7 +133,7 @@ fn guests_of_one_exception_make_its_whole_recurring_event_read_only() {
     assert!(occurrences.iter().all(|occurrence| occurrence.has_guests));
     // An Occurrence without guests of its own is still part of it.
     let first = on(core, "2026-10-05");
-    let recurrence_id = first.recurrence_id.as_deref().unwrap();
+    let recurrence_id = first.recurrence_id.as_ref().unwrap();
     let shown_times = timed("2026-10-05T10:00:00", "2026-10-05T11:00:00");
     refused_for_guests(core.reschedule_occurrence(
         &first.combined_event_key,

@@ -14,6 +14,7 @@ import type {
   ImportOutcome,
   ImportSummary,
   Occurrence,
+  RecurrenceId,
   Scope,
   Settings,
   SettingsUpdate,
@@ -145,7 +146,7 @@ export interface CoreApi {
    */
   editOccurrence(
     combinedEventKey: CombinedEventKey,
-    recurrenceId: string,
+    recurrenceId: RecurrenceId,
     scope: Scope,
     exceptionsToo: boolean,
     draft: EventDraft,
@@ -153,7 +154,7 @@ export interface CoreApi {
   /** Moves one Occurrence of a Recurring Event to another time in `scope`, as a drag or a resize does. */
   rescheduleOccurrence(
     combinedEventKey: CombinedEventKey,
-    recurrenceId: string,
+    recurrenceId: RecurrenceId,
     scope: Scope,
     exceptionsToo: boolean,
     shownTimes: ShownTimes,
@@ -166,7 +167,7 @@ export interface CoreApi {
    */
   exceptionCounts(
     combinedEventKey: CombinedEventKey,
-    recurrenceId: string,
+    recurrenceId: RecurrenceId,
   ): Promise<ExceptionCounts>;
   /**
    * Deletes an Event; for a Recurring Event or one of its Exceptions, the
@@ -177,7 +178,7 @@ export interface CoreApi {
    * Deletes one Occurrence of a Recurring Event, given by its Event's Combined Event Key and
    * `recurrenceId`, and leaves the rest of the Recurring Event in place.
    */
-  deleteOccurrence(combinedEventKey: CombinedEventKey, recurrenceId: string): Promise<void>;
+  deleteOccurrence(combinedEventKey: CombinedEventKey, recurrenceId: RecurrenceId): Promise<void>;
   /**
    * Asks the user for an `.ics` or `.zip` file to import through the system's
    * file dialog, with the dialog's `title` and the name of its file `filter`,

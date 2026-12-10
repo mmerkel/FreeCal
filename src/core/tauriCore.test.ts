@@ -1,7 +1,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, test } from 'vitest';
-import { accountId, calendarId, combinedEventKey } from '../test/ids';
+import { accountId, calendarId, combinedEventKey, recurrenceId } from '../test/ids';
 import { tauriCore } from './tauriCore';
 
 afterEach(() => clearMocks());
@@ -121,21 +121,24 @@ test('the Event commands pass their arguments under the names the shell expects'
   await tauriCore.rescheduleEvent(combinedEventKey('event-7'), draft.shownTimes);
   await tauriCore.editOccurrence(
     combinedEventKey('event-7'),
-    '2026-10-12T09:00:00',
+    recurrenceId('2026-10-12T09:00:00'),
     'all',
     true,
     draft,
   );
   await tauriCore.rescheduleOccurrence(
     combinedEventKey('event-7'),
-    '2026-10-12T09:00:00',
+    recurrenceId('2026-10-12T09:00:00'),
     'this',
     false,
     draft.shownTimes,
   );
-  await tauriCore.exceptionCounts(combinedEventKey('event-7'), '2026-10-12T09:00:00');
+  await tauriCore.exceptionCounts(combinedEventKey('event-7'), recurrenceId('2026-10-12T09:00:00'));
   await tauriCore.deleteEvent(combinedEventKey('event-7'));
-  await tauriCore.deleteOccurrence(combinedEventKey('event-7'), '2026-10-12T09:00:00');
+  await tauriCore.deleteOccurrence(
+    combinedEventKey('event-7'),
+    recurrenceId('2026-10-12T09:00:00'),
+  );
   await tauriCore.openLink('https://example.com');
 
   expect(invoked).toEqual([

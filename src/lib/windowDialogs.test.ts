@@ -3,7 +3,7 @@ import { samples } from '../core/samples.generated';
 import type { Calendar, Event, EventDraft, Occurrence, Repeat, Signal } from '../core/types';
 import hostile from '../../fixtures/hostile-event.json';
 import { dateChanged } from '../test/answers';
-import { calendarId, combinedEventKey } from '../test/ids';
+import { calendarId, combinedEventKey, recurrenceId as recurrenceIdOf } from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
 import { WindowDialogs } from './windowDialogs.svelte';
 import { WindowModel } from './windowModel.svelte';
@@ -14,6 +14,16 @@ const recurring = branded<Occurrence>(
   samples.Occurrence.find((occurrence) => occurrence.recurrenceId !== null)!,
 );
 const recurrenceId = recurring.recurrenceId!;
+/** The Exception that `recurring` is an Occurrence of. */
+const exception = branded<Event>(
+  samples.Event.find((event) => event.combinedEventKey === recurring.combinedEventKey)!,
+);
+/** `recurring` after a change put its recurrence ID into another form, as a date. */
+const rewritten: Occurrence = {
+  ...recurring,
+  combinedEventKey: combinedEventKey('["2","dentist@example.org","2026-10-05"]'),
+  recurrenceId: recurrenceIdOf('2026-10-05'),
+};
 const weekly = first<Repeat>(samples.Repeat);
 const shownTimes = branded<Event['shownTimes']>(samples.ShownTimes[1]);
 const file = '/home/user/a.ics';
@@ -38,7 +48,7 @@ async function editingOccurrence(repeat: Repeat | null = weekly) {
   const opened = started();
   const { core, dialogs } = await opened;
   core.answer('event', { ...sampleEvent, repeat });
-  dialogs.openDetails(combinedEventKey('event-3'), recurrenceId);
+  dialogs.openDetails(sampleEvent.combinedEventKey, recurrenceId);
   await settled();
   dialogs.startEditing();
   core.calls.splice(0);
@@ -81,8 +91,9 @@ describe('the Scope Prompt of an edit', () => {
       [sampleEvent.combinedEventKey, recurrenceId, 'thisAndFollowing', true, draft],
     ]);
     expect(dialogs.scopePrompt).toBeUndefined();
-    expect(dialogs.open).toEqual({ kind: 'details', recurrenceId });
+    expect(dialogs.open).toEqual({ kind: 'details' });
     expect(dialogs.selectedEventKey).toBe(recurring.combinedEventKey);
+    expect(dialogs.selectedRecurrenceId).toBe(recurrenceId);
   });
 
   test('Cancel leaves the editor open and saves nothing', async () => {
@@ -101,7 +112,7 @@ describe('the Scope Prompt of an edit', () => {
 
   test('an edit of a single Event asks nothing', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(combinedEventKey('event-3'));
+    dialogs.openDetails(sampleEvent.combinedEventKey);
     await settled();
     dialogs.startEditing();
     const draft = draftOf(dialogs);
@@ -131,22 +142,75 @@ describe('the Scope Prompt of an edit', () => {
     expect(core.callsOf('event')).toContainEqual([moved]);
   });
 
-  test('the open details follow the key a read answers, as when a sync rewrites a recurrence ID', async () => {
+  test('after a drag rewrites the open Exception’s recurrence ID in another form, the details and the grid hold its new key', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(combinedEventKey('event-3'));
+    core.answer('event', exception);
+    dialogs.openDetails(recurring.combinedEventKey, recurrenceId);
     await settled();
-    const rewritten = combinedEventKey('event-3-rewritten');
-    core.answer('event', { ...sampleEvent, combinedEventKey: rewritten });
-    core.calls.splice(0);
+    core.answer('rescheduleOccurrence', rewritten);
 
-    core.emit({ kind: 'occurrencesChanged', calendarIds: [sampleEvent.calendarId] });
+    const moved = dialogs.reschedule(recurring.combinedEventKey, recurrenceId, shownTimes);
     await settled();
-    const selected = dialogs.selectedEventKey;
-    core.answer('deleteEvent', undefined);
-    await dialogs.remove();
+    dialogs.chooseScope({ scope: 'all', exceptionsToo: false });
+    await moved;
+    await settled();
+    core.answer('deleteOccurrence', undefined);
+    await dialogs.removeOccurrence();
 
-    expect(selected).toBe(rewritten);
-    expect(core.callsOf('deleteEvent')).toEqual([[rewritten]]);
+    expect(core.callsOf('event').at(-1)).toEqual([rewritten.combinedEventKey]);
+    expect(core.callsOf('deleteOccurrence')).toEqual([
+      [rewritten.combinedEventKey, rewritten.recurrenceId],
+    ]);
+  });
+
+  test('after a drag rewrites the recurrence ID of the Exception being edited, the editor and the grid hold its new key', async () => {
+    const { core, dialogs } = await started();
+    core.answer('event', exception);
+    dialogs.openDetails(recurring.combinedEventKey, recurrenceId);
+    await settled();
+    dialogs.startEditing();
+    const draft = draftOf(dialogs);
+    core.answer('rescheduleOccurrence', rewritten);
+
+    const moved = dialogs.reschedule(recurring.combinedEventKey, recurrenceId, shownTimes);
+    await settled();
+    dialogs.chooseScope({ scope: 'all', exceptionsToo: false });
+    await moved;
+    const selected = [dialogs.selectedEventKey, dialogs.selectedRecurrenceId];
+    const saved = dialogs.save(draft);
+    await settled();
+    dialogs.chooseScope({ scope: 'this', exceptionsToo: false });
+    await saved;
+
+    expect(selected).toEqual([rewritten.combinedEventKey, rewritten.recurrenceId]);
+    expect(core.callsOf('exceptionCounts').at(-1)).toEqual([
+      rewritten.combinedEventKey,
+      rewritten.recurrenceId,
+    ]);
+    expect(core.callsOf('editOccurrence')).toEqual([
+      [rewritten.combinedEventKey, rewritten.recurrenceId, 'this', false, draft],
+    ]);
+  });
+
+  test('a drag of another Occurrence leaves the open key as it is', async () => {
+    const { core, dialogs } = await started();
+    dialogs.openDetails(sampleEvent.combinedEventKey, recurrenceId);
+    await settled();
+    core.answer('rescheduleOccurrence', rewritten);
+
+    const moved = dialogs.reschedule(
+      sampleEvent.combinedEventKey,
+      recurrenceIdOf('2026-10-12T09:30:00[Europe/Berlin]'),
+      shownTimes,
+    );
+    await settled();
+    dialogs.chooseScope({ scope: 'this', exceptionsToo: false });
+    await moved;
+
+    expect([dialogs.selectedEventKey, dialogs.selectedRecurrenceId]).toEqual([
+      sampleEvent.combinedEventKey,
+      recurrenceId,
+    ]);
   });
 });
 

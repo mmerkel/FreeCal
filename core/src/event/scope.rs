@@ -54,23 +54,25 @@ pub struct ExceptionCounts {
 }
 
 /// The [`ExceptionCounts`] of the Occurrence of the Event `key` with the
-/// recurrence ID `recurrence_id`, as its [`crate::Occurrence`] has them.
+/// recurrence ID `named`, as its [`crate::Occurrence`] has them: compared
+/// with the stored ones as it is, so one in another form than the stored
+/// one names no Occurrence (`OccurrenceNotFound`), as a stale key names no
+/// Event.
 pub(crate) fn exception_counts(
     source: &impl Source,
     key: &CombinedEventKey,
-    recurrence_id: &str,
+    named: &RecurrenceId,
 ) -> Result<ExceptionCounts> {
     let opened = Opened::load(source, key)?;
     let loaded = &opened.loaded;
-    let named = loaded.named(recurrence_id)?;
     let changing = match opened.exception() {
         // As for a change, an Exception gives only its own Occurrence.
-        Some(own) if own.recurrence_id != named => {
+        Some(own) if own.recurrence_id != *named => {
             return Err(CoreError::OccurrenceNotFound);
         }
         Some(own) => Some(&own.recurrence_id),
         None => loaded
-            .exception_at(&named)
+            .exception_at(named)
             .map(|exception| &exception.recurrence_id),
     };
     let mut counts = ExceptionCounts {
@@ -82,7 +84,7 @@ pub(crate) fn exception_counts(
         // of their own, and a change to one reaches no other.
         return Ok(counts);
     };
-    let split = named.original_start(&recurring);
+    let split = (named.original_start_as_given(&recurring)).ok_or(CoreError::OccurrenceNotFound)?;
     for exception in &loaded.exceptions {
         if Some(&exception.recurrence_id) == changing || !loaded.has_values_of_its_own(exception) {
             continue;
@@ -124,11 +126,12 @@ pub(crate) struct Edited {
     pub combined_event_key: CombinedEventKey,
     pub title: String,
     pub times: EventTimes,
-    pub recurrence_id: Option<String>,
+    pub recurrence_id: Option<RecurrenceId>,
 }
 
 /// Changes the Occurrence of the Event `key` with the recurrence ID
-/// `recurrence_id`, as its [`crate::Occurrence`] has them, in `scope`, and
+/// `recurrence_id`, as its [`crate::Occurrence`] has them and compared as
+/// [`exception_counts`] compares it, in `scope`, and
 /// with `exceptions_too` the Exceptions with values of their own in it too
 /// (see [`ExceptionCounts`]). Times in `change` are in the Display Time Zone
 /// `zone`.
@@ -136,18 +139,17 @@ pub(crate) fn edit_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     key: &CombinedEventKey,
-    recurrence_id: &str,
+    recurrence_id: &RecurrenceId,
     scope: Scope,
     exceptions_too: bool,
     change: Edit,
 ) -> Result<Edited> {
     let opened = Opened::load(snapshot_writer, key)?;
-    let named = opened.loaded.named(recurrence_id)?;
     edit_opened(
         snapshot_writer,
         zone,
         &opened,
-        &named,
+        recurrence_id,
         scope,
         exceptions_too,
         change,
@@ -178,7 +180,8 @@ fn edit_opened(
         let changing = Changing::stored(loaded, fields, None);
         return alone(snapshot_writer, zone, loaded, &changing, None, change);
     };
-    let original = named.original_start(recurring.times());
+    let original =
+        (named.original_start_as_given(recurring.times())).ok_or(CoreError::OccurrenceNotFound)?;
     let slot = rule::occurrence_at(recurring, original);
     let changing = match exception {
         Some(fields) => Changing::stored(loaded, fields, slot),
@@ -487,12 +490,11 @@ impl Loaded {
             // Its recurrence ID in the form `new`'s start gives it, its zone
             // or its kind (ADR 0022).
             let recurrence_id = RecurrenceId::of_start(moved, now.times());
-            let text = recurrence_id.to_text();
-            exception.recurrence_id = Some(recurrence_id);
+            exception.recurrence_id = Some(recurrence_id.clone());
             let now_is = is_changing.then(|| exception.clone());
             let written = self.write_exception(snapshot_writer, stored, new, exception)?;
             if let Some(fields) = now_is {
-                kept = Some(edited(written, fields, Some(text)));
+                kept = Some(edited(written, fields, Some(recurrence_id)));
             }
         }
         Ok(kept)
@@ -632,11 +634,11 @@ fn now_at(new: &Loaded, original: NaiveDateTime) -> Edited {
     let fields = new.recurring_event();
     let slot = rule::occurrence_at(fields, original);
     let recurrence_id = match &slot {
-        Some(_) => Some(RecurrenceId::of_start(original, fields.times()).to_text()),
+        Some(_) => Some(RecurrenceId::of_start(original, fields.times())),
         None => {
             let first = fields.times().first_start();
             rule::occurrence_at(fields, first)
-                .map(|_| RecurrenceId::of_start(first, fields.times()).to_text())
+                .map(|_| RecurrenceId::of_start(first, fields.times()))
         }
     };
     Edited {
@@ -802,7 +804,7 @@ fn alone(
                 combined_event_key: loaded.key_of(recurring),
                 title: recurring.title.clone(),
                 times: *changing.fields.times(),
-                recurrence_id: Some(RecurrenceId::of_start(original, recurring.times()).to_text()),
+                recurrence_id: Some(RecurrenceId::of_start(original, recurring.times())),
             })
         }
         (_, target) => {
@@ -817,12 +819,9 @@ fn alone(
             };
             // One without its Recurring Event, or changing none of its
             // Occurrences, is an Event of its own.
-            let recurrence_id =
-                recurring
-                    .filter(|_| changing.slot.is_some())
-                    .map(|(recurring, original)| {
-                        RecurrenceId::of_start(original, recurring.times()).to_text()
-                    });
+            let recurrence_id = recurring
+                .filter(|_| changing.slot.is_some())
+                .map(|(recurring, original)| RecurrenceId::of_start(original, recurring.times()));
             Ok(edited(key, event.fields, recurrence_id))
         }
     }
@@ -830,7 +829,11 @@ fn alone(
 
 /// The Occurrence that the changed one is now, of the Event `key` with
 /// `fields`.
-fn edited(key: CombinedEventKey, fields: EventFields, recurrence_id: Option<String>) -> Edited {
+fn edited(
+    key: CombinedEventKey,
+    fields: EventFields,
+    recurrence_id: Option<RecurrenceId>,
+) -> Edited {
     Edited {
         combined_event_key: key,
         times: *fields.times(),

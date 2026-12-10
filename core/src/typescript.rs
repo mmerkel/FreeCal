@@ -200,7 +200,7 @@ fn samples_file() -> (String, Vec<String>) {
     };
     let exception = Event {
         combined_event_key: exception_key.clone(),
-        recurrence_id: Some("2026-10-19T09:30:00".to_owned()),
+        recurrence_id: exception_key.recurrence_id.clone(),
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
         ..event.clone()
@@ -293,6 +293,11 @@ fn samples_file() -> (String, Vec<String>) {
         samples(std::slice::from_ref(&calendar.colour)),
         samples(&[calendar]),
         samples(&[key.clone(), exception_key.clone()]),
+        samples(&[
+            RecurrenceId::read("2026-10-19T09:30:00[Europe/Berlin]").unwrap(),
+            RecurrenceId::read("2026-10-19T09:30:00").unwrap(),
+            RecurrenceId::read("2026-10-19").unwrap(),
+        ]),
         samples(&[all_day, timed]),
         samples(&[EventDraft {
             calendar_id: CalendarId(2),
@@ -318,7 +323,9 @@ fn samples_file() -> (String, Vec<String>) {
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
                 shown_times: timed,
-                recurrence_id: Some("2026-10-05T09:30:00".to_owned()),
+                recurrence_id: Some(
+                    RecurrenceId::read("2026-10-05T09:30:00[Europe/Berlin]").unwrap(),
+                ),
                 has_guests: true,
                 unsent_since: Some(unsent_since),
             },

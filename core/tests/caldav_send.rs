@@ -7,8 +7,8 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, CombinedEventKey, Core, ErrorCode, EventDraft, Occurrence, RepeatEnd, Scope,
-    ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
+    CalendarId, CombinedEventKey, Core, ErrorCode, EventDraft, Occurrence, RecurrenceId, RepeatEnd,
+    Scope, ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
@@ -780,10 +780,10 @@ fn shows(core: &Core, calendar_id: CalendarId) -> Vec<(String, ShownTimes)> {
         .collect()
 }
 
-fn rid(occurrence: &Occurrence) -> &str {
+fn rid(occurrence: &Occurrence) -> &RecurrenceId {
     occurrence
         .recurrence_id
-        .as_deref()
+        .as_ref()
         .expect("an Occurrence of a Recurring Event")
 }
 

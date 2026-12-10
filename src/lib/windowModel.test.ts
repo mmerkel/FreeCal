@@ -164,7 +164,10 @@ describe('an older read never overwrites a newer one', () => {
     const { core, model } = await started();
     const older = core.pending('event');
     const newer = core.pending('event');
-    model.openDetails(combinedEventKey('event-3'), () => {});
+    model.openDetails(
+      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
+      () => {},
+    );
     core.emit(signal('occurrencesChanged'));
 
     newer.resolve({ ...sampleEvent, title: 'Newer' });
@@ -219,7 +222,10 @@ describe('Signals', () => {
   ] as const)('$kind re-reads $reads', async ({ kind, reads }) => {
     const { core, model } = await started();
     model.showRange(range);
-    model.openDetails(combinedEventKey('event-3'), () => {});
+    model.openDetails(
+      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
+      () => {},
+    );
     await settled();
     core.calls.splice(0);
 
@@ -231,7 +237,10 @@ describe('Signals', () => {
 
   test('the Event of closed details is not read again', async () => {
     const { core, model } = await started();
-    model.openDetails(combinedEventKey('event-3'), () => {});
+    model.openDetails(
+      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
+      () => {},
+    );
     model.closeDetails();
     await settled();
     core.calls.splice(0);
@@ -246,7 +255,10 @@ describe('Signals', () => {
   test('an Event that cannot be read any more says its details are gone', async () => {
     const { core, model } = await started();
     const ongone = vi.fn();
-    model.openDetails(combinedEventKey('event-3'), ongone);
+    model.openDetails(
+      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
+      ongone,
+    );
     await settled();
 
     core.answer('event', failure({ code: 'eventNotFound' }));
@@ -259,7 +271,10 @@ describe('Signals', () => {
   test('an Event that fails to be read for another reason stays open, and the failure shows', async () => {
     const { core, model } = await started();
     const ongone = vi.fn();
-    model.openDetails(combinedEventKey('event-3'), ongone);
+    model.openDetails(
+      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
+      ongone,
+    );
     await settled();
 
     core.answer('event', failure({ code: 'localStoreFailed' }));

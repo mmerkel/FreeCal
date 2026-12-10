@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import hostile from '../../fixtures/hostile-event.json';
 import type { Calendar, Occurrence } from '../core/types';
-import { accountId, calendarId, combinedEventKey } from '../test/ids';
+import { accountId, calendarId, combinedEventKey, recurrenceId } from '../test/ids';
 import CalendarGrid from './CalendarGrid.svelte';
 import { setClockHours } from './clock.svelte';
 import { OUTLINE_DELAY_MS } from './unsent';
@@ -46,7 +46,7 @@ const recurring = ['05', '06'].map((day) =>
     combinedEventKey: combinedEventKey('event-7'),
     title: `Yoga ${day}`,
     shownTimes: { kind: 'timed', start: `2026-10-${day}T09:00:00`, end: `2026-10-${day}T10:00:00` },
-    recurrenceId: `2026-10-${day}T09:00:00`,
+    recurrenceId: recurrenceId(`2026-10-${day}T09:00:00`),
   }),
 );
 
@@ -315,7 +315,7 @@ test('marks only the open Occurrence of a Recurring Event', async () => {
     occurrences: recurring,
     calendars: [home],
     selectedEventKey: combinedEventKey('event-7'),
-    selectedRecurrenceId: '2026-10-06T09:00:00',
+    selectedRecurrenceId: recurrenceId('2026-10-06T09:00:00'),
   });
 
   await waitFor(() => expect(chip('Yoga 06')).toHaveClass('selected-event'));

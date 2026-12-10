@@ -21,9 +21,9 @@ use chrono::NaiveDate;
 use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
     CombinedEventKey, Core, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents,
-    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, Scope, Settings,
-    SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SyncStatuses, SyncTrigger,
-    SystemClock, View, link_allowed,
+    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, RecurrenceId, Scope,
+    Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SyncStatuses,
+    SyncTrigger, SystemClock, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -401,7 +401,7 @@ fn reschedule_event(
 fn edit_occurrence(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
-    recurrence_id: String,
+    recurrence_id: RecurrenceId,
     scope: Scope,
     exceptions_too: bool,
     draft: EventDraft,
@@ -420,7 +420,7 @@ fn edit_occurrence(
 fn reschedule_occurrence(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
-    recurrence_id: String,
+    recurrence_id: RecurrenceId,
     scope: Scope,
     exceptions_too: bool,
     shown_times: ShownTimes,
@@ -439,7 +439,7 @@ fn reschedule_occurrence(
 fn exception_counts(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
-    recurrence_id: String,
+    recurrence_id: RecurrenceId,
 ) -> CommandResult<ExceptionCounts> {
     core.exception_counts(&combined_event_key, &recurrence_id)
         .map_err(ErrorCode::from)
@@ -455,7 +455,7 @@ fn delete_event(core: State<Core>, combined_event_key: CombinedEventKey) -> Comm
 fn delete_occurrence(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
-    recurrence_id: String,
+    recurrence_id: RecurrenceId,
 ) -> CommandResult<()> {
     core.delete_occurrence(&combined_event_key, &recurrence_id)
         .map_err(ErrorCode::from)
