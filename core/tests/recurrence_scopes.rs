@@ -294,6 +294,64 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_is_refused() {
     assert_eq!(shown(&core).len(), 3);
 }
 
+/// An Exception's key names its own Occurrence only, by its recurrence ID
+/// as it is (ticket 221's review): another Occurrence's recurrence ID, or
+/// its own in another zone for the same instant, names no Occurrence, for
+/// every Occurrence function.
+#[test]
+fn an_exceptions_key_with_a_recurrence_id_other_than_its_own_is_refused() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_exceptions(&core, home.id);
+    let first = on(&core, "2026-10-05");
+    let second = on(&core, "2026-10-12");
+    assert_ne!(second.combined_event_key, first.combined_event_key);
+    let before = shown(&core);
+    let key = &second.combined_event_key;
+
+    for named in [
+        rid(&first).clone(),
+        recurrence_id("2026-10-12T16:00:00[UTC]"),
+    ] {
+        assert!(
+            matches!(
+                core.exception_counts(key, &named),
+                Err(CoreError::OccurrenceNotFound)
+            ),
+            "{named:?}"
+        );
+        assert!(
+            matches!(
+                core.edit_occurrence(key, &named, Scope::This, false, draft_of(&core, &second)),
+                Err(CoreError::OccurrenceNotFound)
+            ),
+            "{named:?}"
+        );
+        assert!(
+            matches!(
+                core.reschedule_occurrence(
+                    key,
+                    &named,
+                    Scope::This,
+                    false,
+                    timed("2026-10-12T20:00:00", "2026-10-12T21:00:00")
+                ),
+                Err(CoreError::OccurrenceNotFound)
+            ),
+            "{named:?}"
+        );
+        assert!(
+            matches!(
+                core.delete_occurrence(key, &named),
+                Err(CoreError::OccurrenceNotFound)
+            ),
+            "{named:?}"
+        );
+    }
+    assert_eq!(shown(&core), before);
+}
+
 /// Yoga as [`yoga`] with four Occurrences, the second renamed, the third
 /// moved to 20:00 and the fourth cancelled.
 fn yoga_with_exceptions(core: &Core, calendar_id: CalendarId) -> CombinedEventKey {

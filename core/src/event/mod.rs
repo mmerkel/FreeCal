@@ -154,8 +154,9 @@ pub struct Occurrence {
     pub title: String,
     pub shown_times: ShownTimes,
     /// Which Occurrence of a Recurring Event this is: its recurrence ID in
-    /// its one form (ADR 0022), which the window only compares whole. The
-    /// commands that take it compare it with the stored ones as it is.
+    /// its one form (ADR 0022), which the window gets as branded text and
+    /// hands back. The commands that take it compare it with the stored ones
+    /// as it is.
     /// None for a single Event, and for an
     /// Exception that is an Event of its own: without its Recurring Event,
     /// or changing none of its Occurrences.
@@ -666,6 +667,18 @@ impl Opened {
         self.exception.map(|index| &self.loaded.exceptions[index])
     }
 
+    /// The Exception that changed the Occurrence with the recurrence ID
+    /// `named`, compared as it is, none when no Exception did. An opened
+    /// Exception names its own Occurrence only: another recurrence ID names
+    /// no Occurrence (`OccurrenceNotFound`), as a stale key names no Event.
+    fn exception_named(&self, named: &RecurrenceId) -> Result<Option<&Exception>> {
+        match self.exception() {
+            Some(own) if own.recurrence_id != *named => Err(CoreError::OccurrenceNotFound),
+            Some(own) => Ok(Some(own)),
+            None => Ok(self.loaded.exception_at(named)),
+        }
+    }
+
     fn is_exception(&self) -> bool {
         self.exception.is_some()
     }
@@ -744,24 +757,26 @@ impl Opened {
 
 /// Cancels the Occurrence of the Event `key` with the recurrence ID
 /// `cancelled`, as its [`Occurrence`] has them and compared as
-/// [`scope::exception_counts`] compares it, and leaves the rest of
-/// the Recurring Event in place: the Occurrence becomes a cancelled
-/// Exception, and an Exception that changed it is deleted. The only
-/// Occurrence of a single Event, or of an Exception whose Recurring Event is
-/// gone, is the Event.
+/// [`Opened::exception_named`] and [`RecurrenceId::original_start_named`]
+/// compare it, and leaves the rest of the Recurring Event in place: the
+/// Occurrence becomes a cancelled Exception, and an Exception that changed
+/// it is deleted. The only Occurrence of an Exception whose Recurring Event
+/// is gone is the Exception, which goes.
 pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     key: &CombinedEventKey,
     cancelled: &RecurrenceId,
 ) -> Result<()> {
     let opened = Opened::load(snapshot_writer, key)?;
+    let exception = opened.exception_named(cancelled)?;
     match opened.loaded.recurring_times() {
         Some(recurring) => {
-            let original = (cancelled.original_start_as_given(&recurring))
-                .ok_or(CoreError::OccurrenceNotFound)?;
+            let original = cancelled.original_start_named(&recurring)?;
             opened.loaded.cancel(snapshot_writer, original)
         }
-        None => snapshot_writer.delete(key),
+        // An Exception whose Recurring Event is gone is an Event of its own.
+        None if exception.is_some() => snapshot_writer.delete(key),
+        None => Err(CoreError::OccurrenceNotFound),
     }
 }
 

@@ -12,8 +12,8 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::times::{WALL_TIME, instant, wall_text};
-use crate::EventTimes;
 use crate::ical::read::Time;
+use crate::{CoreError, EventTimes, Result};
 
 /// A recurrence ID in its one form (ADR 0022): with the Event of its UID
 /// that isn't an Exception, a date beside an all-day start, otherwise the
@@ -25,8 +25,8 @@ use crate::ical::read::Time;
 /// type: which one is right depends on another row, so the Store Check asks
 /// it (ADR 0022, `store/check.rs`).
 ///
-/// The window gets it as its text, branded in TypeScript, and only compares
-/// it whole; the core reads it back untrusted, as the Local Store's
+/// The window gets it as its text, branded in TypeScript so that the window
+/// can't make one; the core reads it back untrusted, as the Local Store's
 /// ([`Self::read`]), and refuses one that doesn't read when it is
 /// deserialized, as it refuses such a [`crate::CombinedEventKey`].
 #[derive(Debug, Clone)]
@@ -160,12 +160,16 @@ impl RecurrenceId {
     /// The original start of the Occurrence it names of the Recurring Event
     /// at `recurring`, as [`Self::original_start`], when it is the
     /// recurrence ID FreeCal gives that Occurrence ([`Self::of_start`]);
-    /// none for one in another form, such as another zone for the same
-    /// instant, so that the window's recurrence ID is compared as it is, as
-    /// a key's is (ticket 221).
-    pub(crate) fn original_start_as_given(&self, recurring: &EventTimes) -> Option<NaiveDateTime> {
+    /// `OccurrenceNotFound` for one in another form, such as another zone
+    /// for the same instant, so that the window's recurrence ID is compared
+    /// as it is, as a key's is (ticket 221).
+    pub(crate) fn original_start_named(&self, recurring: &EventTimes) -> Result<NaiveDateTime> {
         let start = self.original_start(recurring);
-        (Self::of_start(start, recurring) == *self).then_some(start)
+        if Self::of_start(start, recurring) == *self {
+            Ok(start)
+        } else {
+            Err(CoreError::OccurrenceNotFound)
+        }
     }
 }
 

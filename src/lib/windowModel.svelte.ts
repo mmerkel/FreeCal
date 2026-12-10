@@ -59,7 +59,8 @@ interface Directory {
  * What the details or the editor are open on, which the grid marks
  * (Selection Key): an Event's Combined Event Key and, for an
  * Occurrence of a Recurring Event, its recurrence ID. The Window Model holds
- * the window's only copy, which the details, the editor and the grid read.
+ * it, and the details, the editor and the grid read it from there
+ * (`WindowModel::selectionKey`); `WindowDialogs` keeps no copy.
  */
 export interface SelectionKey {
   combinedEventKey: CombinedEventKey;
@@ -300,6 +301,7 @@ export class WindowModel {
     this.#selectionKey = selectionKey;
     this.#details = { ongone };
     this.#opened = undefined;
+    // No failure: it reports its own (`#readOpenedEvent`).
     void this.#readOpenedEvent();
   }
 
@@ -315,19 +317,21 @@ export class WindowModel {
   }
 
   /**
-   * The core answered a change to `changed` with `now`: a change of its
-   * recurrence ID's form (ADR 0022) changes its key. When it is the
-   * Selection Key, the Selection Key becomes `now`, which the details, the editor
-   * and the grid then read, and open details read their Event again.
+   * Re-keys the Selection Key: the core answered a change to `from` with
+   * `to`, as a change of its recurrence ID's form (ADR 0022) changes its key.
+   * When `from` is the Selection Key, the Selection Key becomes `to`, which
+   * the details, the editor and the grid then read, and open details read
+   * their Event again.
    */
-  changed(changed: SelectionKey, now: SelectionKey) {
+  rekey(from: SelectionKey, to: SelectionKey) {
     const selectionKey = this.#selectionKey;
     if (
-      selectionKey?.combinedEventKey !== changed.combinedEventKey ||
-      selectionKey.recurrenceId !== changed.recurrenceId
+      selectionKey?.combinedEventKey !== from.combinedEventKey ||
+      selectionKey.recurrenceId !== from.recurrenceId
     )
       return;
-    this.#selectionKey = now;
+    this.#selectionKey = to;
+    // No failure: it reports its own (`#readOpenedEvent`).
     void this.#readOpenedEvent();
   }
 
@@ -372,12 +376,14 @@ export class WindowModel {
         this.#readDirectory().catch(this.#reportRead);
         this.#readSyncStatuses().catch(this.#reportRead);
         this.#readOccurrences().catch(this.#reportRead);
+        // No failure: it reports its own (`#readOpenedEvent`).
         void this.#readOpenedEvent();
         break;
       case 'occurrencesChanged':
         // The open details and the grid show the new state; an open editor
         // keeps its draft.
         this.#readOccurrences().catch(this.#reportRead);
+        // No failure: it reports its own (`#readOpenedEvent`).
         void this.#readOpenedEvent();
         break;
       case 'dateChanged':
@@ -433,8 +439,9 @@ export class WindowModel {
 
   /**
    * Reads the Event whose details are open again: says it is gone once the
-   * core no longer finds it, else shows a failed read as the grid's are.
-   * An answer for a Selection Key that has changed since is dropped.
+   * core no longer finds it, else shows a failed read as the grid's are, so
+   * it never rejects. An answer for a Selection Key that has changed since
+   * is dropped.
    */
   async #readOpenedEvent() {
     const details = this.#details;

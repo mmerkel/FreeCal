@@ -34,6 +34,11 @@ type Open =
   | { kind: 'settings' }
   | { kind: 'about' };
 
+/** Whether `open` is open on the Window Model's Selection Key: the details or the editor. */
+function isOnSelection(open: Open | undefined) {
+  return open?.kind === 'details' || open?.kind === 'editing';
+}
+
 /**
  * The open question which Occurrences of a Recurring Event a change
  * changes, over the editor or, for a drop, the grid (Scope Prompt, new
@@ -160,10 +165,7 @@ export class WindowDialogs {
   }
   /** What the details or the editor are open on, the Window Model's Selection Key. */
   get #selectionKey() {
-    const open = this.#open;
-    return open?.kind === 'details' || open?.kind === 'editing'
-      ? this.#model.selectionKey
-      : undefined;
+    return isOnSelection(this.#open) ? this.#model.selectionKey : undefined;
   }
   /** The Event whose details or editor are open, which the grid marks. */
   get selectedEventKey() {
@@ -342,7 +344,7 @@ export class WindowDialogs {
     }
     try {
       // The details or the editor open on it go on with its new key.
-      this.#model.changed({ combinedEventKey, recurrenceId }, await write());
+      this.#model.rekey({ combinedEventKey, recurrenceId }, await write());
       this.#rescheduleFailure = undefined;
       this.#confirm(t('undo.done.rescheduled'));
     } catch (error) {
@@ -586,7 +588,7 @@ export class WindowDialogs {
     // The Window Model reads the Event of the open details only while they
     // are open, and keeps the Selection Key while the details or the editor are.
     if (this.#open?.kind === 'details') this.#model.closeDetails();
-    if (next?.kind !== 'details' && next?.kind !== 'editing') this.#model.select(undefined);
+    if (!isOnSelection(next)) this.#model.select(undefined);
     this.#open = next;
   }
 

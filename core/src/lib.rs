@@ -990,7 +990,9 @@ impl Core {
     /// the recurrence ID its [`Occurrence`] has, and leaves the rest of the
     /// Recurring Event in place: the Occurrence becomes a cancelled
     /// Exception, and an Exception that changed it is deleted. The only
-    /// Occurrence of a single Event is the Event.
+    /// Occurrence of an Exception whose Recurring Event is gone is the
+    /// Exception, which goes; a single Event has no Occurrence to name
+    /// (`OccurrenceNotFound`).
     pub fn delete_occurrence(
         &self,
         key: &CombinedEventKey,

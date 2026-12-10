@@ -65,16 +65,9 @@ pub(crate) fn exception_counts(
 ) -> Result<ExceptionCounts> {
     let opened = Opened::load(source, key)?;
     let loaded = &opened.loaded;
-    let changing = match opened.exception() {
-        // As for a change, an Exception gives only its own Occurrence.
-        Some(own) if own.recurrence_id != *named => {
-            return Err(CoreError::OccurrenceNotFound);
-        }
-        Some(own) => Some(&own.recurrence_id),
-        None => loaded
-            .exception_at(named)
-            .map(|exception| &exception.recurrence_id),
-    };
+    let changing = opened
+        .exception_named(named)?
+        .map(|exception| &exception.recurrence_id);
     let mut counts = ExceptionCounts {
         this_and_following: 0,
         all: 0,
@@ -84,7 +77,7 @@ pub(crate) fn exception_counts(
         // of their own, and a change to one reaches no other.
         return Ok(counts);
     };
-    let split = (named.original_start_as_given(&recurring)).ok_or(CoreError::OccurrenceNotFound)?;
+    let split = named.original_start_named(&recurring)?;
     for exception in &loaded.exceptions {
         if Some(&exception.recurrence_id) == changing || !loaded.has_values_of_its_own(exception) {
             continue;
@@ -167,12 +160,9 @@ fn edit_opened(
     exceptions_too: bool,
     change: Edit,
 ) -> Result<Edited> {
-    let exception = match opened.exception() {
-        Some(own) if own.recurrence_id != *named => return Err(CoreError::OccurrenceNotFound),
-        Some(own) => Some(own),
-        None => opened.loaded.exception_at(named),
-    }
-    .map(|exception| exception.fields.clone());
+    let exception = opened
+        .exception_named(named)?
+        .map(|exception| exception.fields.clone());
     let loaded = &opened.loaded;
     let Some(recurring) = loaded.recurring() else {
         // An Exception whose Recurring Event is gone is an Event of its own.
@@ -180,8 +170,7 @@ fn edit_opened(
         let changing = Changing::stored(loaded, fields, None);
         return alone(snapshot_writer, zone, loaded, &changing, None, change);
     };
-    let original =
-        (named.original_start_as_given(recurring.times())).ok_or(CoreError::OccurrenceNotFound)?;
+    let original = named.original_start_named(recurring.times())?;
     let slot = rule::occurrence_at(recurring, original);
     let changing = match exception {
         Some(fields) => Changing::stored(loaded, fields, slot),

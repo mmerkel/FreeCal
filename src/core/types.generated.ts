@@ -250,8 +250,9 @@ export type Occurrence = {
 combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
 /**
  * Which Occurrence of a Recurring Event this is: its recurrence ID in
- * its one form (ADR 0022), which the window only compares whole. The
- * commands that take it compare it with the stored ones as it is.
+ * its one form (ADR 0022), which the window gets as branded text and
+ * hands back. The commands that take it compare it with the stored ones
+ * as it is.
  * None for a single Event, and for an
  * Exception that is an Event of its own: without its Recurring Event,
  * or changing none of its Occurrences.
@@ -313,8 +314,8 @@ export type Provider = "local" | "caldav";
  * type: which one is right depends on another row, so the Store Check asks
  * it (ADR 0022, `store/check.rs`).
  *
- * The window gets it as its text, branded in TypeScript, and only compares
- * it whole; the core reads it back untrusted, as the Local Store's
+ * The window gets it as its text, branded in TypeScript so that the window
+ * can't make one; the core reads it back untrusted, as the Local Store's
  * ([`Self::read`]), and refuses one that doesn't read when it is
  * deserialized, as it refuses such a [`crate::CombinedEventKey`].
  */

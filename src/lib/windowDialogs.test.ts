@@ -154,9 +154,11 @@ describe('the Scope Prompt of an edit', () => {
     dialogs.chooseScope({ scope: 'all', exceptionsToo: false });
     await moved;
     await settled();
+    const selected = [dialogs.selectedEventKey, dialogs.selectedRecurrenceId];
     core.answer('deleteOccurrence', undefined);
     await dialogs.removeOccurrence();
 
+    expect(selected).toEqual([rewritten.combinedEventKey, rewritten.recurrenceId]);
     expect(core.callsOf('event').at(-1)).toEqual([rewritten.combinedEventKey]);
     expect(core.callsOf('deleteOccurrence')).toEqual([
       [rewritten.combinedEventKey, rewritten.recurrenceId],
@@ -189,6 +191,38 @@ describe('the Scope Prompt of an edit', () => {
     ]);
     expect(core.callsOf('editOccurrence')).toEqual([
       [rewritten.combinedEventKey, rewritten.recurrenceId, 'this', false, draft],
+    ]);
+  });
+
+  test('after an edit rewrites the open Exception’s recurrence ID in another form, the details, the editor and the grid hold its new key', async () => {
+    const { core, dialogs } = await started();
+    core.answer('event', exception);
+    dialogs.openDetails(recurring.combinedEventKey, recurrenceId);
+    await settled();
+    dialogs.startEditing();
+    core.answer('editOccurrence', rewritten);
+
+    const saved = dialogs.save(draftOf(dialogs));
+    await settled();
+    dialogs.chooseScope({ scope: 'all', exceptionsToo: false });
+    await saved;
+    await settled();
+    const selected = [dialogs.selectedEventKey, dialogs.selectedRecurrenceId];
+    dialogs.startEditing();
+    const draft = draftOf(dialogs);
+    const savedAgain = dialogs.save(draft);
+    await settled();
+    dialogs.chooseScope({ scope: 'this', exceptionsToo: false });
+    await savedAgain;
+
+    expect(selected).toEqual([rewritten.combinedEventKey, rewritten.recurrenceId]);
+    expect(core.callsOf('event').at(-1)).toEqual([rewritten.combinedEventKey]);
+    expect(core.callsOf('editOccurrence').at(-1)).toEqual([
+      rewritten.combinedEventKey,
+      rewritten.recurrenceId,
+      'this',
+      false,
+      draft,
     ]);
   });
 
