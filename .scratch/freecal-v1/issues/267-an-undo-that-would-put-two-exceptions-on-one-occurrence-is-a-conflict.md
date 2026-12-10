@@ -34,3 +34,4 @@ Spec: "Undo". ADR 0020, ADR 0021, ADR 0022. Layout: "By phase", P2, 267.
 - Built: the step that conforms a UID's Exceptions after Undo's writes (`Loaded::conform_exceptions`, `core/src/event/mod.rs`) stops FreeCal as a Local Store Malfunction at the recurrence ID of an Exception whose form an earlier one took, through `SnapshotWriter::second_version_of_an_occurrence` (`core/src/history/mod.rs`), which finds the Event Version's row by the Exception's Combined Event Key (an `EventId` stays inside the Local Store and the Calendar History). It keeps none as a single Event.
 - Switched-off tests: none turned off or on. New terms: none. Departures: in the layout plan's 267 line.
 - Conformance Breaches: none.
+- 2026-12-10 (with the user): both decisions approved: no check of its own in `compared`, and box 3 without a test.
