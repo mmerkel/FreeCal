@@ -25,17 +25,19 @@ fn an_edit_ends_the_event_version_and_adds_one_behind_the_same_key() {
     let created = core.create_event(dentist(home.id)).unwrap();
     let before = current_row(&harness, &created.combined_event_key);
 
-    let edited = core
-        .edit_event(
-            &created.combined_event_key,
-            EventDraft {
-                title: "Dentist, again".into(),
-                ..dentist(home.id)
-            },
-        )
-        .unwrap();
+    core.edit_event(
+        &created.combined_event_key,
+        EventDraft {
+            title: "Dentist, again".into(),
+            ..dentist(home.id)
+        },
+    )
+    .unwrap();
 
-    assert_eq!(edited.combined_event_key, created.combined_event_key);
+    assert_eq!(
+        core.event(&created.combined_event_key).unwrap().title,
+        "Dentist, again"
+    );
     let after = current_row(&harness, &created.combined_event_key);
     assert_ne!(after, before);
     let [created_in, edited_in] = snapshots(&harness)[..] else {

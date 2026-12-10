@@ -202,21 +202,16 @@ mod original_server_data {
         let id = standup(&core);
         let pulled = core.original_server_data(&id).unwrap();
 
-        let moved = core
-            .edit_event(
-                &id,
-                draft(
-                    home,
-                    "standup",
-                    timed("2026-10-05T09:00:00", "2026-10-05T09:30:00"),
-                ),
-            )
-            .unwrap();
-        assert_eq!(
-            core.original_server_data(&moved.combined_event_key)
-                .unwrap(),
-            None
-        );
+        core.edit_event(
+            &id,
+            draft(
+                home,
+                "standup",
+                timed("2026-10-05T09:00:00", "2026-10-05T09:30:00"),
+            ),
+        )
+        .unwrap();
+        assert_eq!(core.original_server_data(&standup(&core)).unwrap(), None);
         ctrl_z(&core);
 
         assert!(pulled.is_some());

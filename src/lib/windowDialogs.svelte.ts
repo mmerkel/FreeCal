@@ -15,7 +15,7 @@ import { logFailure } from './logFailure';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
 import { unsentAtQuit, unsentCount, type UnsentAtQuit } from './unsent';
-import { canEdit, whyReadOnly, type SelectionKey, type WindowModel } from './windowModel.svelte';
+import { canEdit, whyReadOnly, type WindowModel } from './windowModel.svelte';
 
 /**
  * What is open over the grid, if anything. `details` and `editing` are
@@ -308,38 +308,30 @@ export class WindowDialogs {
 
   /**
    * A drag or resize in the grid; for an Occurrence of a Recurring Event it
-   * asks which Occurrences move first. Rejects when the user cancels or the
-   * core fails, and the grid puts the Occurrence back.
+   * asks which Occurrences move first. Rejects when a dialog is open, as
+   * when a shortcut opened one during the drag, when the user cancels or
+   * when the core fails, and the grid puts the Occurrence back.
    */
   async reschedule(
     combinedEventKey: CombinedEventKey,
     recurrenceId: RecurrenceId | null,
     shownTimes: ShownTimes,
   ) {
-    let write: () => Promise<SelectionKey>;
+    // Every dialog is modal, so only a drag under way when one opened drops here.
+    if (this.isOpen) throw new Error('A dialog opened during the move.');
+    let write: () => Promise<void>;
     if (recurrenceId === null) {
-      write = async () => {
-        const moved = await this.#core.rescheduleEvent(combinedEventKey, shownTimes);
-        return { combinedEventKey: moved.combinedEventKey, recurrenceId: null };
-      };
+      write = () => this.#core.rescheduleEvent(combinedEventKey, shownTimes);
     } else {
       const choice = await this.#askScope('move', () =>
         this.#core.rescheduleExceptionCounts(combinedEventKey, recurrenceId, shownTimes),
       );
       if (choice === null) throw new Error('The move was cancelled.');
-      write = async () => {
-        const moved = await this.#core.rescheduleOccurrence(
-          combinedEventKey,
-          recurrenceId,
-          choice,
-          shownTimes,
-        );
-        return { combinedEventKey: moved.combinedEventKey, recurrenceId: moved.recurrenceId };
-      };
+      write = () =>
+        this.#core.rescheduleOccurrence(combinedEventKey, recurrenceId, choice, shownTimes);
     }
     try {
-      // The details or the editor open on it go on with its new key.
-      this.#model.rekey({ combinedEventKey, recurrenceId }, await write());
+      await write();
       this.#rescheduleFailure = undefined;
       this.#confirm(t('undo.done.rescheduled'));
     } catch (error) {

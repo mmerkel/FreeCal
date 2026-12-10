@@ -149,7 +149,7 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
     on_server.harness.clock.set("2026-10-03T12:10:00+02:00");
 
     let second = on(&on_server.core, "2026-10-12");
-    let changed = on_server
+    on_server
         .core
         .edit_occurrence(
             &second.combined_event_key,
@@ -168,7 +168,6 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
         .unwrap();
 
     let since = Some(at("2026-10-03T10:10:00Z"));
-    assert_eq!(changed.unsent_since, since);
     assert_eq!(on(&on_server.core, "2026-10-12").unsent_since, since);
     assert_eq!(on(&on_server.core, "2026-10-05").unsent_since, None);
     assert_eq!(on(&on_server.core, "2026-10-19").unsent_since, None);

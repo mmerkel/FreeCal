@@ -130,12 +130,12 @@ export interface CoreApi {
    * repeat rule left as the Event's `repeat` keeps its stored rule. A
    * Recurring Event changes as a whole, an Exception alone.
    */
-  editEvent(combinedEventKey: CombinedEventKey, draft: EventDraft): Promise<Event>;
+  editEvent(combinedEventKey: CombinedEventKey, draft: EventDraft): Promise<void>;
   /**
    * Moves an Event to another time, as a drag or a resize in the grid does,
    * and leaves everything else as it is.
    */
-  rescheduleEvent(combinedEventKey: CombinedEventKey, shownTimes: ShownTimes): Promise<Event>;
+  rescheduleEvent(combinedEventKey: CombinedEventKey, shownTimes: ShownTimes): Promise<void>;
   /**
    * Changes one Occurrence of a Recurring Event, given by its Event's Combined Event Key and
    * `recurrenceId`, in the scope `choice` names: alone, with every later one,
@@ -143,21 +143,21 @@ export interface CoreApi {
    * Occurrence as it was. Exceptions in the scope keep what they changed on
    * their own, unless `choice` asks for them to take the change as well, and
    * those whose Occurrence the change drops are removed or kept as single
-   * Events as it says. Resolves to the Occurrence as it is now.
+   * Events as it says.
    */
   editOccurrence(
     combinedEventKey: CombinedEventKey,
     recurrenceId: RecurrenceId,
     choice: ScopeChoice,
     draft: EventDraft,
-  ): Promise<Occurrence>;
+  ): Promise<void>;
   /** Moves one Occurrence of a Recurring Event to another time as `choice` says, as a drag or a resize does. */
   rescheduleOccurrence(
     combinedEventKey: CombinedEventKey,
     recurrenceId: RecurrenceId,
     choice: ScopeChoice,
     shownTimes: ShownTimes,
-  ): Promise<Occurrence>;
+  ): Promise<void>;
   /**
    * The Exceptions with values of their own the edit `draft` of one
    * Occurrence, given as for `editOccurrence`, reaches in each scope besides

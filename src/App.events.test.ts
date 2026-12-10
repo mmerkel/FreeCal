@@ -342,7 +342,6 @@ test('editing an Event changes it, closes the editor and says so', async () => {
   await showApp(core);
   const grid = screen.getByRole('list', { name: 'Grid' });
   const details = await openOccurrence(user, core, lunch);
-  core.answer('editEvent', longLunch);
 
   await user.click(within(details).getByRole('button', { name: 'Edit' }));
   const editor = screen.getByRole('dialog', { name: 'Edit event' });
@@ -808,7 +807,6 @@ test('editing an Occurrence starts from its date, asks which events to change on
   const user = userEvent.setup();
   const { core, details } = await openYoga(user, 2);
   const pilates = { ...yogaOccurrences[2], title: 'Pilates' };
-  core.answer('editOccurrence', pilates);
 
   await user.click(within(details).getByRole('button', { name: 'Edit' }));
   const editor = screen.getByRole('dialog', { name: 'Edit event' });

@@ -317,25 +317,6 @@ export class WindowModel {
   }
 
   /**
-   * Re-keys the Selection Key: the core answered a change to `from` with
-   * `to`, as a change of its recurrence ID's form (ADR 0022) changes its key.
-   * When `from` is the Selection Key, the Selection Key becomes `to`, which
-   * the details, the editor and the grid then read, and open details read
-   * their Event again.
-   */
-  rekey(from: SelectionKey, to: SelectionKey) {
-    const selectionKey = this.#selectionKey;
-    if (
-      selectionKey?.combinedEventKey !== from.combinedEventKey ||
-      selectionKey.recurrenceId !== from.recurrenceId
-    )
-      return;
-    this.#selectionKey = to;
-    // No failure: it reports its own (`#readOpenedEvent`).
-    void this.#readOpenedEvent();
-  }
-
-  /**
    * Holds back a "Date changed", so that the view doesn't move under the
    * user, as during a press on the grid. Returns the release; once the last
    * holder has released, the view follows a "Date changed" that came

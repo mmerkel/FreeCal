@@ -314,19 +314,21 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
     assert!(!created.custom_repeat);
     assert_eq!(created.recurrence_id, None);
 
-    let edited = core
-        .edit_event(
-            &created.combined_event_key,
-            recurring(
-                home.id,
-                "Yin yoga",
-                timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
-                rule,
-            ),
-        )
-        .unwrap();
+    core.edit_event(
+        &created.combined_event_key,
+        recurring(
+            home.id,
+            "Yin yoga",
+            timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
+            rule,
+        ),
+    )
+    .unwrap();
 
-    assert_eq!(edited.repeat, Some(rule));
+    assert_eq!(
+        core.event(&created.combined_event_key).unwrap().repeat,
+        Some(rule)
+    );
     assert_eq!(starts(&core, "2026-10-01", "2026-10-31").len(), 2);
 }
 

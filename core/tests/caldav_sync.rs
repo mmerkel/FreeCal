@@ -1513,7 +1513,7 @@ mod server_objects {
         let synced = OnServer::writable_with(&[("weekly", weekly("Weekly"))]);
         let second = support::on(&synced.core, "2026-10-12");
 
-        let moved = synced
+        synced
             .core
             .reschedule_occurrence(
                 &second.combined_event_key,
@@ -1523,6 +1523,7 @@ mod server_objects {
             )
             .unwrap();
 
+        let moved = support::on(&synced.core, "2026-10-12");
         assert_ne!(
             moved.combined_event_key, second.combined_event_key,
             "an Exception"

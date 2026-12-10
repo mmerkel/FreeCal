@@ -177,7 +177,7 @@ impl OnServer {
     }
 
     /// Renames the Occurrence on `date` to `title`, in `scope`.
-    fn rename(&self, date: &str, scope: Scope, title: &str) -> Occurrence {
+    fn rename(&self, date: &str, scope: Scope, title: &str) {
         let occurrence = self.on(date);
         let event = self.core.event(&occurrence.combined_event_key).unwrap();
         self.core
@@ -191,11 +191,11 @@ impl OnServer {
                     ..draft(event.calendar_id, "", occurrence.shown_times)
                 },
             )
-            .unwrap()
+            .unwrap();
     }
 
     /// Moves the Occurrence on `date` to `shown_times`, in `scope`.
-    fn reschedule(&self, date: &str, scope: Scope, shown_times: ShownTimes) -> Occurrence {
+    fn reschedule(&self, date: &str, scope: Scope, shown_times: ShownTimes) {
         let occurrence = self.on(date);
         self.core
             .reschedule_occurrence(
@@ -204,7 +204,7 @@ impl OnServer {
                 crate::support::choice(scope, false),
                 shown_times,
             )
-            .unwrap()
+            .unwrap();
     }
 
     /// Takes back the Snapshot `snapshot`, and returns the Undo's.
@@ -976,7 +976,8 @@ mod recurrence {
     fn an_unsent_change_with_an_unreadable_recurrence_id_stops_freecal_but_sends() {
         let unreadable = "UPDATE unsent_change SET recurrence_id = 'not a time'";
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
-        let late = on_server.rename("2026-10-19", Scope::This, "Yoga late");
+        on_server.rename("2026-10-19", Scope::This, "Yoga late");
+        let late = on_server.on("2026-10-19");
         on_server.harness.arrange_local_store(unreadable);
 
         assert_malfunction(

@@ -382,7 +382,7 @@ fn edit_event(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
     draft: EventDraft,
-) -> CommandResult<Event> {
+) -> CommandResult<()> {
     core.edit_event(&combined_event_key, draft)
         .map_err(ErrorCode::from)
 }
@@ -392,7 +392,7 @@ fn reschedule_event(
     core: State<Core>,
     combined_event_key: CombinedEventKey,
     shown_times: ShownTimes,
-) -> CommandResult<Event> {
+) -> CommandResult<()> {
     core.reschedule_event(&combined_event_key, shown_times)
         .map_err(ErrorCode::from)
 }
@@ -404,7 +404,7 @@ fn edit_occurrence(
     recurrence_id: RecurrenceId,
     choice: ScopeChoice,
     draft: EventDraft,
-) -> CommandResult<Occurrence> {
+) -> CommandResult<()> {
     core.edit_occurrence(&combined_event_key, &recurrence_id, choice, draft)
         .map_err(ErrorCode::from)
 }
@@ -416,7 +416,7 @@ fn reschedule_occurrence(
     recurrence_id: RecurrenceId,
     choice: ScopeChoice,
     shown_times: ShownTimes,
-) -> CommandResult<Occurrence> {
+) -> CommandResult<()> {
     core.reschedule_occurrence(&combined_event_key, &recurrence_id, choice, shown_times)
         .map_err(ErrorCode::from)
 }

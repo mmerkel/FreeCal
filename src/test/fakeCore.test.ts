@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { samples } from '../core/samples.generated';
 import { tauriCore } from '../core/tauriCore';
 import type { Calendar, Event, EventDraft, Signal } from '../core/types';
-import { accountId, calendarId, combinedEventKey, recurrenceId } from './ids';
+import { accountId, calendarId, combinedEventKey } from './ids';
 import { failure, FakeCore, first, settled } from './fakeCore';
 
 const draft = first<EventDraft>(samples.EventDraft);
@@ -15,14 +15,6 @@ describe('a call nobody scripted', () => {
     expect(await core.event(combinedEventKey('event-3'))).toEqual(samples.Event[0]);
     expect(await core.settings()).toEqual(samples.Settings[0]);
     expect(await core.createEvent(draft)).toEqual(samples.Event[0]);
-    expect(
-      await core.editOccurrence(
-        combinedEventKey('event-3'),
-        recurrenceId('r'),
-        { scope: 'this', exceptionsToo: false, removeDropped: true },
-        draft,
-      ),
-    ).toEqual(samples.Occurrence[0]);
   });
 
   test('answers with nothing where the answer can be nothing', async () => {

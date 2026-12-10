@@ -858,7 +858,7 @@ impl Core {
     /// unchanged repeat rule its stored rule. A Recurring Event changes with
     /// all its Occurrences, from its first date, and an Exception alone (see
     /// [`Core::edit_occurrence`]).
-    pub fn edit_event(&self, key: &CombinedEventKey, draft: EventDraft) -> Result<Event> {
+    pub fn edit_event(&self, key: &CombinedEventKey, draft: EventDraft) -> Result<()> {
         self.edit_whole(key, Edit::Draft(draft))
     }
 
@@ -866,20 +866,15 @@ impl Core {
     /// does, and leaves everything else as stored. `shown_times` is in the Display
     /// Time Zone; a timed Event keeps its Event Time Zones. A Recurring Event
     /// moves with all its Occurrences, and an Exception alone.
-    pub fn reschedule_event(
-        &self,
-        key: &CombinedEventKey,
-        shown_times: ShownTimes,
-    ) -> Result<Event> {
+    pub fn reschedule_event(&self, key: &CombinedEventKey, shown_times: ShownTimes) -> Result<()> {
         self.edit_whole(key, Edit::Reschedule(shown_times))
     }
 
-    fn edit_whole(&self, key: &CombinedEventKey, edit: Edit) -> Result<Event> {
+    fn edit_whole(&self, key: &CombinedEventKey, edit: Edit) -> Result<()> {
         let zone = self.clock.time_zone();
-        let edited = self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
+        self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
             event::edit_event(snapshot_writer, zone, key, edit)
-        })?;
-        self.event(&edited.combined_event_key)
+        })
     }
 
     /// Changes one Occurrence of a Recurring Event, given by the Event and
@@ -891,16 +886,14 @@ impl Core {
     /// change as well, and those whose Occurrence the change drops are
     /// removed or kept as single Events as it says (see
     /// [`Core::exception_counts`]). An Exception that names no Occurrence of
-    /// its rule is changed alone, whatever the scope (ADR 0022). Returns the
-    /// Occurrence the changed one is now, read back from the Local Store, for
-    /// open details to follow a move.
+    /// its rule is changed alone, whatever the scope (ADR 0022).
     pub fn edit_occurrence(
         &self,
         key: &CombinedEventKey,
         recurrence_id: &RecurrenceId,
         choice: ScopeChoice,
         draft: EventDraft,
-    ) -> Result<Occurrence> {
+    ) -> Result<()> {
         self.edit_in_scope(key, recurrence_id, choice, Edit::Draft(draft))
     }
 
@@ -912,7 +905,7 @@ impl Core {
         recurrence_id: &RecurrenceId,
         choice: ScopeChoice,
         shown_times: ShownTimes,
-    ) -> Result<Occurrence> {
+    ) -> Result<()> {
         self.edit_in_scope(key, recurrence_id, choice, Edit::Reschedule(shown_times))
     }
 
@@ -959,17 +952,11 @@ impl Core {
         recurrence_id: &RecurrenceId,
         choice: ScopeChoice,
         edit: Edit,
-    ) -> Result<Occurrence> {
+    ) -> Result<()> {
         let zone = self.clock.time_zone();
-        let edited = self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
+        self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
             event::edit_occurrence(snapshot_writer, zone, key, recurrence_id, choice, edit)
-        })?;
-        let store = self.store();
-        Opened::load(&*store, &edited.combined_event_key)?.to_occurrence(
-            &store,
-            zone,
-            edited.recurrence_id,
-        )
+        })
     }
 
     /// Deletes an Event from a writable Calendar. For a Recurring Event or
