@@ -317,12 +317,12 @@ impl Changing {
     }
 }
 
-/// The Event that the changed Occurrences became, in the Calendar
-/// `calendar_id` under the UID `uid`, with no Exceptions yet.
-fn became(calendar_id: CalendarId, uid: String, fields: EventFields) -> Loaded {
+/// The Event that the changed Occurrences became, with `fields`, written
+/// as `written`, the key its write gave back; no Exceptions yet.
+fn became(written: CombinedEventKey, fields: EventFields) -> Loaded {
     Loaded {
-        calendar_id,
-        uid,
+        calendar_id: written.calendar_id,
+        uid: written.uid,
         event: Some(fields),
         exceptions: Vec::new(),
     }
@@ -420,8 +420,8 @@ impl Loaded {
     /// takes them all. With `changes.exceptions_too`, each with values of
     /// its own takes them all, its time shifted by as much as the changed
     /// Occurrence's. One whose Occurrence `new` doesn't have is deleted.
-    /// Returns `changing`, the key of the Exception that was changed, if
-    /// any, as it is now, if it is kept.
+    /// Returns the Occurrence the Exception `changing` names is now, if one
+    /// was changed and is kept.
     fn carry_exceptions(
         &self,
         snapshot_writer: &mut SnapshotWriter,
@@ -456,11 +456,12 @@ impl Loaded {
             }
             let moved = rule::moved_start(original, first, now.times());
             // The Exception's new place, none when it is gone.
+            let key = self.key_of(fields);
             let Some(slot) = rule::occurrence_at(now, moved) else {
-                snapshot_writer.delete(&self.key_of(fields))?;
+                snapshot_writer.delete(&key)?;
                 continue;
             };
-            let is_changing = changing == Some(&self.key_of(fields));
+            let is_changing = changing == Some(&key);
             let mut exception = if is_changing {
                 changes.applied(fields)?
             } else {
@@ -540,7 +541,7 @@ fn all(
         },
     )?;
     let moved = rule::moved_start(original, was, fields.times());
-    let new = became(calendar_id, written.uid, fields);
+    let new = became(written, fields);
     let kept = loaded.carry_exceptions(
         snapshot_writer,
         |_| true,
@@ -604,17 +605,15 @@ fn following(
             },
         },
     )?;
-    let uid = new_uid();
-    let calendar_id = changes.calendar_id.unwrap_or(loaded.calendar_id);
-    snapshot_writer.create(
-        &uid,
+    let written = snapshot_writer.create(
+        &new_uid(),
         &StoredEvent {
-            calendar_id,
+            calendar_id: changes.calendar_id.unwrap_or(loaded.calendar_id),
             fields: fields.clone(),
         },
     )?;
     let moved = rule::moved_start(original, slot, fields.times());
-    let new = became(calendar_id, uid, fields);
+    let new = became(written, fields);
     let kept = loaded.carry_exceptions(
         snapshot_writer,
         carried,

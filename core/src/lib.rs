@@ -16,6 +16,7 @@ mod comparison;
 mod error;
 mod event;
 mod guests;
+#[expect(clippy::disallowed_types, reason = "names Event Versions by row ID")]
 mod history;
 mod ical;
 mod import;
@@ -28,6 +29,7 @@ mod remote;
 mod settings;
 mod sidebar;
 mod signal;
+#[expect(clippy::disallowed_types, reason = "names Event Versions by row ID")]
 mod store;
 mod structured_text;
 mod sync;

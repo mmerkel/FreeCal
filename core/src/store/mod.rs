@@ -45,7 +45,8 @@ pub struct StoredEvent {
 
 /// An Event Version's row ID. It changes with every write (ADR 0018,
 /// "Event Versions"), so it stays inside the Local Store and the Calendar
-/// History: everything else names an Event by its [`CombinedEventKey`].
+/// History: everything else names an Event by its [`CombinedEventKey`], as
+/// Clippy's `disallowed-types` holds (`core/clippy.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
 pub(crate) struct EventId(pub i64);
 

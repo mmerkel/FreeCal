@@ -299,8 +299,7 @@ impl Loaded {
         self.event.as_ref().map(|fields| *fields.times())
     }
 
-    /// The Combined Event Key of the one of these Events, or of those it
-    /// becomes, with `fields`.
+    /// The Combined Event Key of the one of these Events with `fields`.
     fn key_of(&self, fields: &EventFields) -> CombinedEventKey {
         CombinedEventKey::of(self.calendar_id, &self.uid, fields)
     }

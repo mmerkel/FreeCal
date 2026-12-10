@@ -477,11 +477,11 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();
         let calendar_id = store.writable_server_calendar();
-        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+        let key = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
             snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))
         })
-        .unwrap();
-        let key = CombinedEventKey::without_recurrence_id(calendar_id, "dentist");
+        .unwrap()
+        .value;
         (directory, store, key)
     }
 

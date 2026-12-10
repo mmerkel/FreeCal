@@ -448,18 +448,21 @@ fn all_events_into_another_calendar_takes_the_exceptions_along() {
     let before = shown(&core);
     let third = on(&core, "2026-10-19");
 
-    core.edit_occurrence(
-        &third.combined_event_key,
-        rid(&third),
-        Scope::All,
-        false,
-        EventDraft {
-            calendar_id: work.id,
-            ..draft_of(&core, &third)
-        },
-    )
-    .unwrap();
+    let edited = core
+        .edit_occurrence(
+            &third.combined_event_key,
+            rid(&third),
+            Scope::All,
+            false,
+            EventDraft {
+                calendar_id: work.id,
+                ..draft_of(&core, &third)
+            },
+        )
+        .unwrap();
 
+    assert_eq!(edited, on(&core, "2026-10-19"));
+    assert_eq!(edited.calendar_id, work.id);
     assert_eq!(shown(&core), before);
     for occurrence in occurrences(&core, "2026-10-01", "2026-12-01") {
         assert_eq!(occurrence.calendar_id, work.id);
@@ -1742,7 +1745,8 @@ fn a_recurring_event_moved_into_a_calendar_with_its_uid_takes_its_exceptions_to_
     );
     let first = both.first_at_home("2026-10-05", "2026-10-06");
 
-    both.core
+    let edited = both
+        .core
         .edit_occurrence(
             &first.combined_event_key,
             rid(&first),
@@ -1752,6 +1756,13 @@ fn a_recurring_event_moved_into_a_calendar_with_its_uid_takes_its_exceptions_to_
         )
         .unwrap();
 
+    let now = occurrences(&both.core, "2026-10-05", "2026-10-06");
+    assert!(now.contains(&edited));
+    assert_eq!(
+        (edited.calendar_id, edited.title.as_str()),
+        (both.work, "Yoga")
+    );
+    assert_ne!(edited.combined_event_key, first.combined_event_key);
     assert_eq!(titles(&both.core, both.home), Vec::<String>::new());
     assert_eq!(
         titles(&both.core, both.work),
