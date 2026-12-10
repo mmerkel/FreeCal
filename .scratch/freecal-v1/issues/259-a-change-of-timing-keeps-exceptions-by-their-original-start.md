@@ -66,4 +66,5 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
   New terms (code only): **`compared_start`**, the start whose form Undo compares a UID's states in.
   Conformance Breaches: none.
 - 2026-12-10 (with the user): decisions 1 (box 5 tested through the import) and 2 (the conform step as two functions) of part 2 approved.
-- 2026-12-10 (with the user): decision 3 of part 2 rejected: an Undo that would put two Exceptions on one Occurrence keeps none as a single Event, as the Event wouldn't be as it was; it is a Conflict instead, in ticket 267. Considered: refusing the whole Undo, and leaving the Event out with a new reason. Decision 4 not yet reviewed.
+- 2026-12-10 (with the user): decision 3 of part 2 rejected: an Undo that would put two Exceptions on one Occurrence keeps none as a single Event, as the Event wouldn't be as it was; it is a Conflict instead, in ticket 267. Considered: refusing the whole Undo, and leaving the Event out with a new reason.
+- 2026-12-10 (with the user): decision 4 of part 2 (Undo compares in a timed start's form, `compared_start`) approved.
