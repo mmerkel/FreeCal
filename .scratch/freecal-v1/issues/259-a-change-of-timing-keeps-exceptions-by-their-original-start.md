@@ -25,17 +25,17 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
 
 **Effort:** M
 
-- [ ] `FREQ=MONTHLY;COUNT=4` from 1 May 2026 with 1 June cancelled, "all events" moved to 30 April: the core counts one cancelled Occurrence that comes back, and no Occurrence on 31 May or 30 May is cancelled (test through the core interface, written first and failing)
+- [x] `FREQ=MONTHLY;COUNT=4` from 1 May 2026 with 1 June cancelled, "all events" moved to 30 April: the core counts one cancelled Occurrence that comes back, and no Occurrence on 31 May or 30 May is cancelled (test through the core interface, written first and failing)
 - [ ] The same with an Exception on 1 June with its own title: it is counted for 258's question, and removed or kept as the user chose; it is never moved to another Occurrence
-- [ ] A weekly Event moved by 15 minutes: every Exception with values of its own is counted, every Excluded Date comes back; for "this and following events" only those from the changed Occurrence on
-- [ ] A daily Event whose first Occurrence moves by a day keeps the Exceptions and Excluded Dates on days it still has
+- [x] A weekly Event moved by 15 minutes: every Exception with values of its own is counted, every Excluded Date comes back; for "this and following events" only those from the changed Occurrence on
+- [x] A daily Event whose first Occurrence moves by a day keeps the Exceptions and Excluded Dates on days it still has
 - [ ] A change of the Recurring Event's time zone keeps those whose instant the series still has
-- [ ] The question shows the line for cancelled Occurrences that come back, and none where none do
-- [ ] The numbers counted equal what the change then drops
-- [ ] The CalDAV sender pairs by the same step, if `moved_with` still exists
-- [ ] A change of the date of an Occurrence other than the first, an Exception's too, isn't offered for "all events" and is refused by the core; a change of its time of day is offered and done; from the first Occurrence a change of date is offered
-- [ ] An Exception whose time changes for all events is removed, with the box of 258 ticked or not; the other Exceptions whose Occurrence goes are counted and removed or kept as chosen
-- [ ] An Undo brings back the Exceptions and Excluded Dates as they were
+- [x] The question shows the line for cancelled Occurrences that come back, and none where none do
+- [x] The numbers counted equal what the change then drops
+- [x] The CalDAV sender pairs by the same step, if `moved_with` still exists
+- [x] A change of the date of an Occurrence other than the first, an Exception's too, isn't offered for "all events" and is refused by the core; a change of its time of day is offered and done; from the first Occurrence a change of date is offered
+- [x] An Exception whose time changes for all events is removed, with the box of 258 ticked or not; the other Exceptions whose Occurrence goes are counted and removed or kept as chosen
+- [x] An Undo brings back the Exceptions and Excluded Dates as they were
 - [ ] A change for all events, an Undo and an import that change the start's zone, or make it all-day, all conform the Exceptions through `Loaded::conform_exceptions`; none conforms on its own
 - [ ] Two Exceptions on one day at different times, when the start becomes all-day: the step's one rule applies, and the Store Check passes
 
@@ -48,3 +48,12 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
 - 2026-12-08 (with the user, grilling on broken server shapes): an Exception naming no Occurrence is decided by the same rule as the others on a change of timing, and kept by any other change (Q35; ADR 0022).
 - 2026-12-09 (with the user, from the third P2 `/simplify`): the shared conform step added here, as `carry_exceptions` becomes it after this ticket. Strongest con, accepted: it is still a call each path that changes the start must make; 264's check at the Snapshot Writer catches one that doesn't.
 - ~~2026-12-10 (from 261): the bullet "After an edit no details open (261), so no step needs to find where the changed Occurrence went" holds for the editor only. A drag still reads where the moved Occurrence went: open details or an open editor follow it (`WindowModel::rekey`), from the Occurrence `reschedule_occurrence` returns, so `now_at` (`core/src/event/scope.rs`) stays and 259 keeps it working for the Occurrences it moves.~~ Struck by 261 (2026-12-10): the user reversed it; a drop while a dialog is open is refused and the edits return nothing, so no step needs to find where the changed Occurrence went.
+- 2026-12-10 (implementation): Started from commit fe7893e.
+- 2026-12-10 (implementation, part 1; stopped at the context budget). **Decisions, for review:**
+  1. When two Exceptions take one recurrence ID in the changed form (a timed start made all-day), the one whose recurrence ID sorts first keeps it; each other is treated as an Exception whose Occurrence goes: counted for 258's question and removed or kept as a single Event, else deleted (`Loaded::conformed_exceptions`, `event/scope.rs`). Strongest con: an Exception with values of its own can leave the series though its day is still in it.
+  2. "Another day" is judged by the start's date in the Event's own time zone, as the rule's days move by it (`rule::schedule_moved`), not in the Display Time Zone. Strongest con: a drag across midnight in the Display Time Zone that stays on one day in the Event's zone is still offered for "all events".
+  3. On a change of timing, an Excluded Date the changed rule doesn't give is dropped and counted as a cancelled Occurrence that comes back, one that named no Occurrence before too; any other change keeps every Excluded Date. Strongest con: the count can name a cancelled Occurrence the user never saw.
+- 2026-12-10 (implementation, part 1): built. Each Exception and Excluded Date keeps its original start, in the form of the changed start (`RecurrenceId::conforming_to`), and stays where the changed rule gives it (`Loaded::fates`, `Loaded::reshape`, `event/scope.rs`); `moved_start` (`event/rule.rs`) and `moved_with` (`event/mod.rs`) are gone, so the CalDAV sender pairs by `Loaded::pair` alone. The scope question counts the cancelled Occurrences that come back (`ScopeExceptions::cancelled_back`) and shows the line, and `ExceptionCounts::all` is none where the change moves an Occurrence other than the first to another day, which the core refuses (`CoreError::DayOnlyFromFirst`) and the question explains. Tests that asserted the old shift are rewritten to the new rule; `exceptions_keep_their_own_vevents_through_a_move_by_a_whole_period` (`caldav_send.rs`) and the switched-off `an_exception_whose_recurring_event_moved_keeps_its_vevent` (`resource/tests.rs`) are deleted with the feature.
+  New terms (code only): **`cancelled_back`**, the cancelled Occurrences whose Excluded Dates a change drops, so they show again; **`DayOnlyFromFirst`**, the refusal of a change of day for all events from an Occurrence other than the first; **`conformed_exceptions`**, a UID's Exceptions with their recurrence IDs in a start's form, none where an earlier one took it.
+  **Left** (next session, `/implement-redesign 259`): box 2 (a monthly series with a renamed Exception on 1 June: a test); box 5 (a change of the time zone: a test, and a way to make one, as `ShownTimes` carries no zone: through the import, or a draft's zone if 260 or the editor has one); box 12, making `conformed_exceptions` the writing step `Loaded::conform_exceptions` the ticket names, in `event/mod.rs`, and calling it from Undo (`left_start` and `conformed`, `history/undo.rs`) and the import (`Loaded::pair`, `write_paired`) in place of their own conforming; box 13 (two Exceptions on one day made all-day: a test that the rule of decision 1 applies and the Store Check passes).
+  Conformance Breaches: none.

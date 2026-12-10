@@ -3,7 +3,9 @@
   changes: this event, this and following events, or all events, whether
   the Exceptions with values of their own in that scope take the change too,
   and whether those whose Occurrence the change drops are removed or kept as
-  single Events.
+  single Events. It says how many cancelled Occurrences come back, and why
+  "all events" is missing when the change moves another Occurrence than
+  the first to another day.
   It opens over the editor on Save, and over the grid when an Occurrence is
   dropped.
 -->
@@ -22,7 +24,7 @@
 
   interface Props {
     change: ScopeChange;
-    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped. */
+    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped, and the cancelled Occurrences that come back; `all` is `null` where "all events" isn't offered. */
     counts: ExceptionCounts;
     /** The user chose, or `null` to cancel. */
     onchoose: (choice: ScopeChoice | null) => void;
@@ -48,8 +50,16 @@
   let scope = $state(first);
   let exceptionsToo = $state(false);
   let removeDropped = $state(true);
-  /** The counts the checkboxes name: the chosen scope's, for "this event" those of all events. */
-  const count = $derived(scope === 'thisAndFollowing' ? counts.thisAndFollowing : counts.all);
+  // svelte-ignore state_referenced_locally
+  const allOffered = counts.all !== null;
+  /** The counts the checkboxes name: the chosen scope's, for "this event" those of all events if offered. */
+  const count = $derived(
+    scope === 'thisAndFollowing'
+      ? counts.thisAndFollowing
+      : (counts.all ?? counts.thisAndFollowing),
+  );
+  const dropped = $derived(Math.max(counts.all?.dropped ?? 0, counts.thisAndFollowing.dropped));
+  const staying = $derived(Math.max(counts.all?.stay ?? 0, counts.thisAndFollowing.stay));
   const reaches = $derived(scope !== 'this' && count.stay > 0);
   const drops = $derived(scope !== 'this' && count.dropped > 0);
 
@@ -73,7 +83,8 @@
             type="radio"
             name="{id}-scope"
             value={choice.value}
-            disabled={choice.value === 'this' && !alone}
+            disabled={(choice.value === 'this' && !alone) ||
+              (choice.value === 'all' && !allOffered)}
             data-initial-focus={choice.value === first ? '' : undefined}
             bind:group={scope}
             onkeydown={enterSubmits}
@@ -82,8 +93,14 @@
         </label>
       {/each}
     </fieldset>
+    {#if !allOffered}
+      <p class="note">{t('scope.dayOnlyFromFirst')}</p>
+    {/if}
+    {#if scope !== 'this' && count.cancelledBack > 0}
+      <p class="note">{tCount('scope.cancelledBack', count.cancelledBack)}</p>
+    {/if}
 
-    {#if counts.all.dropped > 0 || counts.thisAndFollowing.dropped > 0}
+    {#if dropped > 0}
       <label class="check">
         <input
           type="checkbox"
@@ -94,7 +111,7 @@
         {tCount('scope.removeDropped', count.dropped)}
       </label>
     {/if}
-    {#if counts.all.stay > 0 || counts.thisAndFollowing.stay > 0}
+    {#if staying > 0}
       <label class="check">
         <input
           type="checkbox"

@@ -550,28 +550,17 @@ impl Loaded {
     /// these Event Rows by Occurrence ([`Loaded::pair`]), their recurrence
     /// IDs in the form the Recurring Event the Event Rows hold gives them,
     /// or else the one `server` holds (ADR 0022), as the CalDAV resource to
-    /// send is built from them. When
-    /// the Event Rows' Recurring Event moved from the time `server` holds,
-    /// its Exceptions' Occurrences moved by as much, so `server`'s are
-    /// paired where they moved to ([`moved_with`]) and their `VEVENT`s keep
-    /// what FreeCal doesn't show. With no Server Object, `server` is empty
-    /// and every Event Row is left.
+    /// send is built from them. An Exception keeps its original start when
+    /// its Recurring Event's timing changes (ticket 259), so `server`'s
+    /// pair by it in that form, as a change in a scope conforms the Event
+    /// Rows', and their `VEVENT`s keep what FreeCal doesn't show. With no
+    /// Server Object, `server` is empty and every Event Row is left.
     pub fn pair_with_server<'a>(&'a self, server: &[ImportedEvent]) -> Result<ServerPairing<'a>> {
         let held = server
             .iter()
             .find(|event| event.recurrence_id.is_none() && event.rule().is_some())
             .map(|event| *event.times());
         let recurring = self.recurring_times().or(held);
-        let moved: Option<Vec<ImportedEvent>> = match (&held, self.recurring()) {
-            (Some(from), Some(to)) if Some(*from) != recurring => Some(
-                server
-                    .iter()
-                    .map(|event| moved_with(event, from, to.times()))
-                    .collect(),
-            ),
-            _ => None,
-        };
-        let server = moved.as_deref().unwrap_or(server);
         let pairing = self.pair(server, recurring.as_ref());
         let mut paired = vec![None; server.len()];
         for (incoming, _, stored) in pairing.paired {
@@ -592,25 +581,6 @@ impl Loaded {
             left: event_left.into_iter().chain(exceptions_left).collect(),
             recurring,
         })
-    }
-}
-
-/// `event`, an Event of a Server Object whose Recurring Event is at `from`,
-/// with its recurrence ID moved as the Recurring Event moved to `to`, as
-/// moving a Recurring Event's time moves its Exceptions' until ticket 259
-/// (ADR 0022 keeps their original start); as it is when it isn't an
-/// Exception.
-fn moved_with(event: &ImportedEvent, from: &EventTimes, to: &EventTimes) -> ImportedEvent {
-    let moved = match &event.recurrence_id {
-        Some(was) => {
-            let moved = rule::moved_start(was.original_start(from), from, to);
-            Some(RecurrenceId::of_start(moved, to))
-        }
-        None => None,
-    };
-    ImportedEvent {
-        recurrence_id: moved,
-        ..event.clone()
     }
 }
 

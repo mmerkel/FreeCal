@@ -207,6 +207,9 @@ export const en = {
     'Remove the {count} event changed on its own that doesn’t fit the new series',
   'scope.removeDropped.other':
     'Remove the {count} events changed on their own that don’t fit the new series',
+  'scope.cancelledBack.one': '{count} cancelled event comes back',
+  'scope.cancelledBack.other': '{count} cancelled events come back',
+  'scope.dayOnlyFromFirst': 'Only the first event can move all events to another day',
   'repeat.none': 'Doesn’t repeat',
   'repeat.daily': 'Daily',
   'repeat.weekly': 'Weekly',
@@ -318,6 +321,7 @@ export const en = {
   'error.invalidRepeat':
     'a repeat needs an interval and a number of times of at least 1, and can’t end before the event starts',
   'error.occurrenceNotFound': 'the event no longer has that date',
+  'error.dayOnlyFromFirst': 'only the first event can move all events to another day',
   'error.unreadableServerObject': 'an event as the server last sent it can’t be read',
   'error.emptyCalendarName': 'a calendar needs a name',
   'error.invalidColour': 'that isn’t a colour FreeCal can use',

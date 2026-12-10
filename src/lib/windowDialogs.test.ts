@@ -55,8 +55,8 @@ const draftOf = (dialogs: WindowDialogs): EventDraft => {
 
 /** Counts of 4 Exceptions that stay from the Occurrence on, and 5 for all events. */
 const fourAndFive = {
-  thisAndFollowing: { stay: 4, dropped: 0 },
-  all: { stay: 5, dropped: 0 },
+  thisAndFollowing: { stay: 4, dropped: 0, cancelledBack: 0 },
+  all: { stay: 5, dropped: 0, cancelledBack: 0 },
 };
 
 describe('the Scope Prompt of an edit', () => {

@@ -377,45 +377,197 @@ fn yoga_with_exceptions(core: &Core, calendar_id: CalendarId) -> CombinedEventKe
     id
 }
 
+/// A move of the time leaves no Exception its Occurrence, and brings each
+/// cancelled one back (ticket 259); an Undo brings them all back.
 #[test]
-fn moving_all_events_moves_every_occurrence_by_as_much_and_keeps_the_exceptions() {
+fn moving_all_events_to_another_time_ends_every_exception_and_brings_cancelled_ones_back() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
     let id = yoga_with_exceptions(&core, home.id);
     let first = on(&core, "2026-10-05");
+    let before = described(&core);
+    let later = timed("2026-10-06T17:00:00", "2026-10-06T18:00:00");
 
+    // The renamed and the moved one are counted; the cancelled one comes
+    // back.
+    let counted = core
+        .reschedule_exception_counts(&id, rid(&first), later)
+        .unwrap()
+        .unwrap();
+    let all = ScopeExceptions {
+        stay: 0,
+        dropped: 2,
+        cancelled_back: 1,
+    };
+    assert_eq!(counted.all, Some(all));
     // A day later and an hour earlier.
+    core.reschedule_occurrence(&id, rid(&first), choice(Scope::All, false), later)
+        .unwrap();
+
+    let tuesdays = ["06", "13", "20", "27"].map(|day| {
+        (
+            "Yoga".to_owned(),
+            timed(
+                &format!("2026-10-{day}T17:00:00"),
+                &format!("2026-10-{day}T18:00:00"),
+            ),
+        )
+    });
+    assert_eq!(shown(&core), tuesdays);
+
+    core.ctrl_z().unwrap().unwrap();
+    assert_eq!(described(&core), before);
+}
+
+/// Monday 18:00 moved by 15 minutes: every Exception with values of its own
+/// is counted and every cancelled Occurrence comes back; from the third,
+/// only those from it on.
+#[test]
+fn moving_a_weekly_event_by_15_minutes_counts_every_exception_and_cancelled_occurrence() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let id = yoga_with_exceptions(&core, home.id);
+    let first = on(&core, "2026-10-05");
+    let second = on(&core, "2026-10-12");
+    let fifteen = |day: &str| {
+        timed(
+            &format!("2026-10-{day}T18:15:00"),
+            &format!("2026-10-{day}T19:15:00"),
+        )
+    };
+    let scope = |dropped, cancelled_back| ScopeExceptions {
+        stay: 0,
+        dropped,
+        cancelled_back,
+    };
+
+    let from_first = core
+        .reschedule_exception_counts(&id, rid(&first), fifteen("05"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(from_first.all, Some(scope(2, 1)));
+    // From the renamed one, which isn't counted, as it is the one changed.
+    let from_second = core
+        .reschedule_exception_counts(&second.combined_event_key, rid(&second), fifteen("12"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(from_second.this_and_following, scope(1, 1));
+    assert_eq!(from_second.all, Some(scope(1, 1)));
+
     core.reschedule_occurrence(
-        &id,
+        &second.combined_event_key,
+        rid(&second),
+        choice(Scope::ThisAndFollowing, false),
+        fifteen("12"),
+    )
+    .unwrap();
+    let expected = [
+        ("Yoga", timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")),
+        // The one changed is removed as its Occurrence goes; its title
+        // reaches the series in ticket 262.
+        ("Yoga", fifteen("12")),
+        ("Yoga", fifteen("19")),
+        ("Yoga", fifteen("26")),
+    ]
+    .map(|(title, times)| (title.to_owned(), times));
+    assert_eq!(shown(&core), expected);
+}
+
+/// A daily Event moved a day later keeps its Exceptions and cancelled
+/// Occurrences on the days it still has; the one on its old first day goes.
+#[test]
+fn a_daily_event_moved_by_a_day_keeps_the_exceptions_on_days_it_still_has() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    import(
+        &core,
+        home.id,
+        "BEGIN:VEVENT\nUID:walk\nSUMMARY:Walk\n\
+         DTSTART;TZID=Europe/Berlin:20261005T080000\nDTEND;TZID=Europe/Berlin:20261005T090000\n\
+         RRULE:FREQ=DAILY;UNTIL=20261009T080000Z\nEXDATE;TZID=Europe/Berlin:20261007T080000\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:walk\nSUMMARY:Walk in the park\nRECURRENCE-ID;TZID=Europe/Berlin:20261008T080000\n\
+         DTSTART;TZID=Europe/Berlin:20261008T080000\nDTEND;TZID=Europe/Berlin:20261008T090000\nEND:VEVENT\n",
+    );
+    let first = on(&core, "2026-10-05");
+
+    core.reschedule_occurrence(
+        &first.combined_event_key,
         rid(&first),
         choice(Scope::All, false),
-        timed("2026-10-06T17:00:00", "2026-10-06T18:00:00"),
+        timed("2026-10-06T08:00:00", "2026-10-06T09:00:00"),
     )
     .unwrap();
 
-    assert_eq!(
-        shown(&core),
-        [
-            (
-                "Yoga".into(),
-                timed("2026-10-06T17:00:00", "2026-10-06T18:00:00")
-            ),
-            (
-                "Yoga outside".into(),
-                timed("2026-10-13T17:00:00", "2026-10-13T18:00:00")
-            ),
-            // Moved on its own, so it stays where it was moved to.
-            (
-                "Yoga".into(),
-                timed("2026-10-19T20:00:00", "2026-10-19T21:00:00")
-            ),
-        ]
-    );
+    // The 7th stays cancelled, the 8th stays renamed, the rule now ends on
+    // the 10th.
+    let days: Vec<_> = occurrences(&core, "2026-10-01", "2026-10-31")
+        .into_iter()
+        .map(|occurrence| match occurrence.shown_times {
+            ShownTimes::Timed { start, .. } => (occurrence.title, start.date().to_string()),
+            ShownTimes::AllDay { start, .. } => (occurrence.title, start.to_string()),
+        })
+        .collect();
+    let expected = [
+        ("Walk", "2026-10-06"),
+        ("Walk in the park", "2026-10-08"),
+        ("Walk", "2026-10-09"),
+        ("Walk", "2026-10-10"),
+    ]
+    .map(|(title, day)| (title.to_owned(), day.to_owned()));
+    assert_eq!(days, expected);
+}
 
-    core.ctrl_z().unwrap().unwrap();
-    assert_eq!(shown(&core)[0].1, first.shown_times);
-    assert_eq!(shown(&core).len(), 3);
+/// A change of date for all events is offered and made only from the first
+/// Occurrence, an Exception's too; a change of the time of day from any.
+#[test]
+fn all_events_move_to_another_day_only_from_the_first_occurrence() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let id = yoga_with_exceptions(&core, home.id);
+    let outside = on(&core, "2026-10-12");
+    let key = &outside.combined_event_key;
+    let next_day = timed("2026-10-13T18:00:00", "2026-10-13T19:00:00");
+    let earlier = timed("2026-10-12T17:00:00", "2026-10-12T18:00:00");
+
+    let counted = core
+        .reschedule_exception_counts(key, rid(&outside), next_day)
+        .unwrap()
+        .unwrap();
+    assert_eq!(counted.all, None);
+    let refused =
+        core.reschedule_occurrence(key, rid(&outside), choice(Scope::All, false), next_day);
+    assert!(matches!(refused, Err(CoreError::DayOnlyFromFirst)));
+    let first = on(&core, "2026-10-05");
+    let from_first = timed("2026-10-06T18:00:00", "2026-10-06T19:00:00");
+    let counted = core
+        .reschedule_exception_counts(&id, rid(&first), from_first)
+        .unwrap()
+        .unwrap();
+    assert!(counted.all.is_some());
+
+    // The time of day from the renamed Exception: it is removed, whether
+    // the others are kept or not, and shows once, as the series' own.
+    let kept = ScopeChoice {
+        remove_dropped: false,
+        ..choice(Scope::All, false)
+    };
+    core.reschedule_occurrence(key, rid(&outside), kept, earlier)
+        .unwrap();
+    let titles = shown(&core);
+    let expected = [
+        ("Yoga", timed("2026-10-05T17:00:00", "2026-10-05T18:00:00")),
+        ("Yoga", timed("2026-10-12T17:00:00", "2026-10-12T18:00:00")),
+        ("Yoga", timed("2026-10-19T17:00:00", "2026-10-19T18:00:00")),
+        // The moved one, kept as a single Event.
+        ("Yoga", timed("2026-10-19T20:00:00", "2026-10-19T21:00:00")),
+        ("Yoga", timed("2026-10-26T17:00:00", "2026-10-26T18:00:00")),
+    ]
+    .map(|(title, times)| (title.to_owned(), times));
+    assert_eq!(titles, expected);
 }
 
 #[test]
@@ -643,13 +795,17 @@ fn moving_this_and_following_events_splits_the_recurring_event() {
                 timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")
             ),
             (
-                "Yoga outside".into(),
+                "Yoga".into(),
                 timed("2026-10-13T17:00:00", "2026-10-13T18:00:00")
             ),
             (
                 "Yoga".into(),
-                timed("2026-10-19T20:00:00", "2026-10-19T21:00:00")
+                timed("2026-10-20T17:00:00", "2026-10-20T18:00:00")
             ),
+            (
+                "Yoga".into(),
+                timed("2026-10-27T17:00:00", "2026-10-27T18:00:00")
+            )
         ]
     );
     let first = core.event(&id).unwrap();
@@ -796,7 +952,7 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
 }
 
 #[test]
-fn an_all_day_recurring_event_splits_with_its_cancelled_days() {
+fn an_all_day_recurring_event_split_two_days_later_brings_its_cancelled_day_back() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -834,6 +990,7 @@ fn an_all_day_recurring_event_splits_with_its_cancelled_days() {
             all_day("2026-10-05", "2026-10-06"),
             all_day("2026-10-06", "2026-10-07"),
             all_day("2026-10-09", "2026-10-10"),
+            all_day("2026-10-10", "2026-10-11"),
             all_day("2026-10-11", "2026-10-12"),
         ]
     );
@@ -992,13 +1149,8 @@ fn moving_all_events_to_another_weekday_moves_the_weekdays_of_the_rule() {
         .collect();
     assert_eq!(
         days,
-        [
-            ("Yoga".into(), "2026-10-06".into()),
-            ("Yoga".into(), "2026-10-08".into()),
-            ("Yoga".into(), "2026-10-13".into()),
-            ("Yoga outside".into(), "2026-10-15".into()),
-            ("Yoga".into(), "2026-10-22".into()),
-        ]
+        ["06", "08", "13", "15", "20", "22"]
+            .map(|day| ("Yoga".to_owned(), format!("2026-10-{day}")))
     );
 }
 
@@ -1351,25 +1503,94 @@ fn all_events_at_a_time_set_from_a_moved_exception_are_at_that_time() {
                 timed("2026-10-05T19:00:00", "2026-10-05T20:00:00")
             ),
             (
-                "Yoga outside".into(),
+                "Yoga".into(),
                 timed("2026-10-12T19:00:00", "2026-10-12T20:00:00")
             ),
             (
                 "Yoga".into(),
                 timed("2026-10-19T19:00:00", "2026-10-19T20:00:00")
             ),
+            (
+                "Yoga".into(),
+                timed("2026-10-26T19:00:00", "2026-10-26T20:00:00")
+            )
         ]
     );
 }
 
 /// The counts `stay` and `dropped` for "this and following events", then
-/// for "all events".
+/// for "all events", with no cancelled Occurrence coming back.
 fn counts(following: (u32, u32), all: (u32, u32)) -> Option<ExceptionCounts> {
-    let scope = |(stay, dropped)| ScopeExceptions { stay, dropped };
+    let scope = |(stay, dropped)| ScopeExceptions {
+        stay,
+        dropped,
+        cancelled_back: 0,
+    };
     Some(ExceptionCounts {
         this_and_following: scope(following),
-        all: scope(all),
+        all: Some(scope(all)),
     })
+}
+
+/// Monthly from 1 May 2026 at 10:00, four times, 1 June cancelled.
+fn monthly_with_june_cancelled(core: &Core, calendar_id: CalendarId) {
+    import(
+        core,
+        calendar_id,
+        "BEGIN:VEVENT\nUID:rent\nSUMMARY:Rent\n\
+         DTSTART;TZID=Europe/Berlin:20260501T100000\nDTEND;TZID=Europe/Berlin:20260501T110000\n\
+         RRULE:FREQ=MONTHLY;COUNT=4\nEXDATE;TZID=Europe/Berlin:20260601T100000\nEND:VEVENT\n",
+    );
+}
+
+/// The start of each Occurrence from April to September 2026.
+fn starts_from_april(core: &Core) -> Vec<String> {
+    occurrences(core, "2026-04-01", "2026-09-01")
+        .into_iter()
+        .map(|occurrence| match occurrence.shown_times {
+            ShownTimes::Timed { start, .. } => start.to_string(),
+            ShownTimes::AllDay { start, .. } => start.to_string(),
+        })
+        .collect()
+}
+
+#[test]
+fn a_cancelled_occurrence_the_changed_rule_doesnt_have_comes_back_and_is_counted() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    monthly_with_june_cancelled(&core, home.id);
+    let first = on(&core, "2026-05-01");
+    let april = timed("2026-04-30T10:00:00", "2026-04-30T11:00:00");
+
+    let counted = core
+        .reschedule_exception_counts(&first.combined_event_key, rid(&first), april)
+        .unwrap()
+        .unwrap();
+    let back = ScopeExceptions {
+        stay: 0,
+        dropped: 0,
+        cancelled_back: 1,
+    };
+    assert_eq!(counted.all, Some(back));
+    core.reschedule_occurrence(
+        &first.combined_event_key,
+        rid(&first),
+        choice(Scope::All, false),
+        april,
+    )
+    .unwrap();
+
+    // 1 June isn't moved to 30 or 31 May: no Occurrence is cancelled.
+    assert_eq!(
+        starts_from_april(&core),
+        [
+            "2026-04-30 10:00:00",
+            "2026-05-30 10:00:00",
+            "2026-06-30 10:00:00",
+            "2026-07-30 10:00:00",
+        ]
+    );
 }
 
 #[test]
@@ -1685,7 +1906,7 @@ fn the_exceptions_a_change_drops_are_removed_or_kept_as_single_events() {
         let dropped = if remove_dropped {
             0
         } else {
-            counted.all.dropped
+            counted.all.unwrap().dropped
         };
         assert_eq!(singles.len(), dropped as usize);
         assert_eq!(
@@ -1918,14 +2139,15 @@ fn exceptions_too_for_all_events_take_the_change_and_shift_by_as_much() {
     let id = yoga_with_exceptions(&core, home.id);
     let first = on(&core, "2026-10-05");
 
-    // Renamed, an hour later, and 30 minutes longer.
+    // Renamed and 30 minutes longer, at the same start, which ends no
+    // Exception (ticket 259).
     core.edit_occurrence(
         &id,
         rid(&first),
         choice(Scope::All, true),
         EventDraft {
             title: "Pilates".into(),
-            shown_times: timed("2026-10-05T19:00:00", "2026-10-05T20:30:00"),
+            shown_times: timed("2026-10-05T18:00:00", "2026-10-05T19:30:00"),
             ..draft_of(&core, &first)
         },
     )
@@ -1936,15 +2158,15 @@ fn exceptions_too_for_all_events_take_the_change_and_shift_by_as_much() {
         [
             (
                 "Pilates".into(),
-                timed("2026-10-05T19:00:00", "2026-10-05T20:30:00")
+                timed("2026-10-05T18:00:00", "2026-10-05T19:30:00")
             ),
             (
                 "Pilates".into(),
-                timed("2026-10-12T19:00:00", "2026-10-12T20:30:00")
+                timed("2026-10-12T18:00:00", "2026-10-12T19:30:00")
             ),
             (
                 "Pilates".into(),
-                timed("2026-10-19T21:00:00", "2026-10-19T22:30:00")
+                timed("2026-10-19T20:00:00", "2026-10-19T21:30:00")
             ),
         ]
     );
@@ -1978,14 +2200,14 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
     .unwrap();
     let outside = on(&core, "2026-10-12");
 
-    // From the renamed one on: another location, an hour earlier.
+    // From the renamed one on: another location, 30 minutes longer.
     core.edit_occurrence(
         &outside.combined_event_key,
         rid(&outside),
         choice(Scope::ThisAndFollowing, true),
         EventDraft {
             location: "Gym".into(),
-            shown_times: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
+            shown_times: timed("2026-10-12T18:00:00", "2026-10-12T19:30:00"),
             ..draft_of(&core, &outside)
         },
     )
@@ -2012,12 +2234,12 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
             ),
             (
                 "Yoga outside".into(),
-                timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
+                timed("2026-10-12T18:00:00", "2026-10-12T19:30:00"),
                 "Gym".into()
             ),
             (
                 "Yoga".into(),
-                timed("2026-10-19T19:00:00", "2026-10-19T20:00:00"),
+                timed("2026-10-19T20:00:00", "2026-10-19T21:30:00"),
                 "Gym".into()
             ),
         ]
@@ -2038,7 +2260,7 @@ fn exceptions_too_unchecked_leaves_their_own_values() {
         choice(Scope::ThisAndFollowing, false),
         EventDraft {
             title: "Pilates".into(),
-            shown_times: timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
+            shown_times: timed("2026-10-12T18:00:00", "2026-10-12T19:30:00"),
             ..draft_of(&core, &outside)
         },
     )
@@ -2053,7 +2275,7 @@ fn exceptions_too_unchecked_leaves_their_own_values() {
             ),
             (
                 "Pilates".into(),
-                timed("2026-10-12T17:00:00", "2026-10-12T18:00:00")
+                timed("2026-10-12T18:00:00", "2026-10-12T19:30:00")
             ),
             // The title it shared follows; the time it was moved to stays.
             (

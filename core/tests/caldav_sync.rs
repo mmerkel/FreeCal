@@ -1721,14 +1721,12 @@ mod server_objects {
         }
 
         /// Changing its Recurring Event, imported with it, keeps it on its
-        /// Occurrence, moving the Recurring Event too, until ticket 259
-        /// (ADR 0022 keeps its original start).
+        /// Occurrence, in the form of the Recurring Event's start; a move
+        /// of the time ends it, as its original start names no Occurrence
+        /// any more (ticket 259, ADR 0022).
         #[test]
         fn changing_its_recurring_event_keeps_it_on_its_occurrence() {
-            for (hours, recurrence_id) in [
-                (0, "2026-10-12T08:00:00[UTC]"),
-                (1, "2026-10-12T09:00:00[UTC]"),
-            ] {
+            for (hours, recurrence_id) in [(0, Some("2026-10-12T08:00:00[UTC]")), (1, None)] {
                 let synced =
                     OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
                 import(
@@ -1760,6 +1758,10 @@ mod server_objects {
                     )
                     .unwrap();
 
+                let Some(recurrence_id) = recurrence_id else {
+                    assert_eq!(synced.titles(), ["Renamed"; 3], "{hours} hours");
+                    continue;
+                };
                 assert_eq!(
                     synced.titles(),
                     ["Renamed", "Moved", "Renamed"],

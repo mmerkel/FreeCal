@@ -872,11 +872,8 @@ mod recurrence {
         on_server.rename("2026-10-12", Scope::This, "Yoga outside");
         on_server.sync();
 
-        on_server.reschedule(
-            "2026-10-19",
-            Scope::All,
-            timed("2026-10-20T07:00:00", "2026-10-20T08:00:00"),
-        );
+        // A change of title keeps the Exception (ticket 259).
+        on_server.rename("2026-10-19", Scope::All, "Pilates");
         on_server.sync();
 
         assert_eq!(on_server.names(&on_server.url).len(), 1);
@@ -1011,10 +1008,12 @@ mod recurrence {
 
         on_server.rename("2026-10-12", Scope::This, "Yoga in the park");
         on_server.rename("2026-10-19", Scope::This, "Yoga late");
+        // An hour longer: the Exceptions keep their Occurrences (ticket
+        // 259), paired with their VEVENTs by their original start.
         on_server.reschedule(
             "2026-10-05",
             Scope::All,
-            timed("2026-10-05T19:00:00", "2026-10-05T20:00:00"),
+            timed("2026-10-05T18:00:00", "2026-10-05T20:00:00"),
         );
         let moved = on_server.newest();
         on_server.sync();
@@ -1030,12 +1029,12 @@ mod recurrence {
         for kept in kept {
             assert!(text.contains(kept), "{kept} in {text}");
         }
-        assert!(text.contains("RECURRENCE-ID:20261012T170000Z"), "{text}");
+        assert!(text.contains("RECURRENCE-ID:20261012T160000Z"), "{text}");
+        assert!(text.contains("DTEND:20261005T180000Z"), "{text}");
         assert_eq!(on_server.names(&on_server.url), ["yoga"]);
         on_server.assert_read_back(on_server.work, &on_server.url);
 
-        // Undone, the Occurrences move back, and so do the Exceptions'
-        // recurrence IDs.
+        // Undone, the Occurrences are an hour long again.
         on_server.undo(moved);
         on_server.sync();
         let text = on_server.on_server("yoga");
@@ -1064,44 +1063,6 @@ mod recurrence {
         }
         assert!(!text.contains("Yoga late"), "{text}");
         assert!(text.contains("EXDATE"), "{text}");
-        on_server.assert_read_back(on_server.work, &on_server.url);
-    }
-    /// A move by a whole week: each Exception's moved recurrence ID is the
-    /// one the next Exception had on the server, and each keeps its own
-    /// `VEVENT` all the same.
-    #[test]
-    fn exceptions_keep_their_own_vevents_through_a_move_by_a_whole_period() {
-        let yoga = ics(
-            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nDTSTART:20261005T160000Z\n\
-             DTEND:20261005T170000Z\nRRULE:FREQ=WEEKLY;COUNT=4\nEND:VEVENT\n\
-             BEGIN:VEVENT\nUID:yoga\nRECURRENCE-ID:20261012T160000Z\nSUMMARY:Yoga outside\n\
-             DTSTART:20261012T160000Z\nDTEND:20261012T170000Z\nX-CUSTOM:second\nEND:VEVENT\n\
-             BEGIN:VEVENT\nUID:yoga\nRECURRENCE-ID:20261019T160000Z\nSUMMARY:Yoga late\n\
-             DTSTART:20261019T160000Z\nDTEND:20261019T170000Z\nX-CUSTOM:third\nEND:VEVENT\n",
-        );
-        let on_server = OnServer::writable_with(&[("yoga", yoga)]);
-
-        on_server.reschedule(
-            "2026-10-05",
-            Scope::All,
-            timed("2026-10-12T18:00:00", "2026-10-12T19:00:00"),
-        );
-        on_server.sync();
-
-        let text = on_server.on_server("yoga");
-        let vevent_holding = |line: &str| {
-            text.split("BEGIN:VEVENT")
-                .find(|vevent| vevent.contains(line))
-                .unwrap_or_else(|| panic!("{line} in {text}"))
-                .to_owned()
-        };
-        let second = vevent_holding("X-CUSTOM:second");
-        assert!(second.contains("RECURRENCE-ID:20261019T160000Z"), "{text}");
-        assert!(second.contains("SUMMARY:Yoga outside"), "{text}");
-        let third = vevent_holding("X-CUSTOM:third");
-        assert!(third.contains("RECURRENCE-ID:20261026T160000Z"), "{text}");
-        assert!(third.contains("SUMMARY:Yoga late"), "{text}");
-        assert_eq!(text.matches("BEGIN:VEVENT").count(), 3, "{text}");
         on_server.assert_read_back(on_server.work, &on_server.url);
     }
 }

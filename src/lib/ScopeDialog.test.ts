@@ -9,8 +9,8 @@ import ScopeDialog, { type ScopeChange } from './ScopeDialog.svelte';
 
 /** Counts of Exceptions that stay in each scope, none dropped. */
 const staying = (thisAndFollowing: number, all: number): ExceptionCounts => ({
-  thisAndFollowing: { stay: thisAndFollowing, dropped: 0 },
-  all: { stay: all, dropped: 0 },
+  thisAndFollowing: { stay: thisAndFollowing, dropped: 0, cancelledBack: 0 },
+  all: { stay: all, dropped: 0, cancelledBack: 0 },
 });
 
 function show(change: ScopeChange, counts: ExceptionCounts = staying(0, 0)) {
@@ -121,8 +121,8 @@ test('greyed out, the checkbox keeps its value and is ignored', async () => {
 test('a change that drops Exceptions asks to remove them, ticked at first, counting each scope’s', async () => {
   const user = userEvent.setup();
   const onchoose = show('editRepeat', {
-    thisAndFollowing: { stay: 0, dropped: 1 },
-    all: { stay: 1, dropped: 3 },
+    thisAndFollowing: { stay: 0, dropped: 1, cancelledBack: 0 },
+    all: { stay: 1, dropped: 3, cancelledBack: 0 },
   });
 
   expect(removeDropped()).toBeChecked();
@@ -147,9 +147,48 @@ test('a change that drops Exceptions asks to remove them, ticked at first, count
 
 test('where none stay, only the checkbox for those dropped shows', () => {
   show('editRepeat', {
-    thisAndFollowing: { stay: 0, dropped: 2 },
-    all: { stay: 0, dropped: 2 },
+    thisAndFollowing: { stay: 0, dropped: 2, cancelledBack: 0 },
+    all: { stay: 0, dropped: 2, cancelledBack: 0 },
   });
 
   expect(screen.getAllByRole('checkbox')).toEqual([removeDropped()]);
+});
+
+test('the cancelled events that come back are named for the chosen scope only', async () => {
+  const user = userEvent.setup();
+  show('move', {
+    thisAndFollowing: { stay: 0, dropped: 0, cancelledBack: 1 },
+    all: { stay: 0, dropped: 0, cancelledBack: 2 },
+  });
+
+  expect(screen.queryByText(/come.? back/)).toBeNull();
+  await user.click(radio('This and following events'));
+  expect(screen.getByText('1 cancelled event comes back')).toBeVisible();
+  await user.click(radio('All events'));
+  expect(screen.getByText('2 cancelled events come back')).toBeVisible();
+});
+
+test('no line names cancelled events where none come back', async () => {
+  const user = userEvent.setup();
+  show('move', staying(1, 1));
+
+  await user.click(radio('All events'));
+  expect(screen.queryByText(/come.? back/)).toBeNull();
+});
+
+test('"All events" isn’t offered where the change moves another than the first to another day, and says why', () => {
+  show('move', {
+    thisAndFollowing: { stay: 0, dropped: 0, cancelledBack: 0 },
+    all: null,
+  });
+
+  expect(radio('All events')).toBeDisabled();
+  expect(screen.getByText('Only the first event can move all events to another day')).toBeVisible();
+});
+
+test('"All events" is offered with no line about it where the core counts it', () => {
+  show('move');
+
+  expect(radio('All events')).toBeEnabled();
+  expect(screen.queryByText(/Only the first event/)).toBeNull();
 });

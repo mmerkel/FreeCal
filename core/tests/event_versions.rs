@@ -102,6 +102,7 @@ fn an_edit_of_every_occurrence_writes_all_its_event_versions_in_one_snapshot() {
         crate::support::choice(Scope::All, true),
         EventDraft {
             title: "Yoga, renamed".into(),
+            shown_times: second.shown_times,
             ..yoga_draft(home.id)
         },
     )

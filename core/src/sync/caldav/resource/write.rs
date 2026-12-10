@@ -184,9 +184,9 @@ fn text_value(text: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Group {
     /// The recurrence ID. An Event Row and the `VEVENT` it pairs with name
-    /// the same Occurrence, but for an Exception whose Recurring Event's
-    /// time moved, which moves its Occurrence too until ticket 259 (ADR
-    /// 0022 keeps its original start).
+    /// the same original start, the Event Row's in the form of its
+    /// Recurring Event's start, which differs from the `VEVENT`'s where that
+    /// start's zone or kind changed (ADR 0022, ticket 259).
     RecurrenceId,
     Times,
     Rule,

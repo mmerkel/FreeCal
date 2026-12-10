@@ -31,6 +31,10 @@ pub enum CoreError {
     InvalidRepeat,
     #[error("the Event has no such Occurrence")]
     OccurrenceNotFound,
+    /// A change of all events that moves them to another day, from an
+    /// Occurrence other than the first (ticket 259).
+    #[error("only the first Occurrence can move all events to another day")]
+    DayOnlyFromFirst,
     /// The stored text of a Server Object, which was readable when it was
     /// mirrored (ADR 0015), can't be read as iCalendar any more.
     #[error("the Local Store has a Server Object FreeCal can't read")]
@@ -131,6 +135,7 @@ impl CoreError {
             CoreError::EndBeforeStart => ErrorCode::EndBeforeStart,
             CoreError::InvalidRepeat => ErrorCode::InvalidRepeat,
             CoreError::OccurrenceNotFound => ErrorCode::OccurrenceNotFound,
+            CoreError::DayOnlyFromFirst => ErrorCode::DayOnlyFromFirst,
             CoreError::UnreadableServerObject => ErrorCode::UnreadableServerObject,
             CoreError::EmptyCalendarName => ErrorCode::EmptyCalendarName,
             CoreError::InvalidColour(_) => ErrorCode::InvalidColour,
@@ -195,6 +200,7 @@ pub enum ErrorCode {
     EndBeforeStart,
     InvalidRepeat,
     OccurrenceNotFound,
+    DayOnlyFromFirst,
     UnreadableServerObject,
     EmptyCalendarName,
     InvalidColour,
@@ -327,6 +333,7 @@ impl ErrorCode {
             ErrorCode::EndBeforeStart,
             ErrorCode::InvalidRepeat,
             ErrorCode::OccurrenceNotFound,
+            ErrorCode::DayOnlyFromFirst,
             ErrorCode::UnreadableServerObject,
             ErrorCode::EmptyCalendarName,
             ErrorCode::InvalidColour,

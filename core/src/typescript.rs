@@ -355,19 +355,32 @@ fn samples_file() -> (String, Vec<String>) {
             RepeatEnd::Count { count: 10 },
         ]),
         samples(&[Scope::This, Scope::ThisAndFollowing, Scope::All]),
-        samples(&[ExceptionCounts {
-            this_and_following: ScopeExceptions {
-                stay: 1,
-                dropped: 0,
+        samples(&[
+            ExceptionCounts {
+                this_and_following: ScopeExceptions {
+                    stay: 1,
+                    dropped: 0,
+                    cancelled_back: 0,
+                },
+                all: Some(ScopeExceptions {
+                    stay: 2,
+                    dropped: 1,
+                    cancelled_back: 1,
+                }),
             },
-            all: ScopeExceptions {
-                stay: 2,
-                dropped: 1,
+            ExceptionCounts {
+                this_and_following: ScopeExceptions {
+                    stay: 0,
+                    dropped: 1,
+                    cancelled_back: 2,
+                },
+                all: None,
             },
-        }]),
+        ]),
         samples(&[ScopeExceptions {
             stay: 3,
             dropped: 2,
+            cancelled_back: 1,
         }]),
         samples(&[ScopeChoice {
             scope: Scope::All,

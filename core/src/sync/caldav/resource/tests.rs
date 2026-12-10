@@ -311,41 +311,6 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
     assert_reads_back(&sent, rows);
 }
 
-/// Moving a Recurring Event's time moves its Exceptions' recurrence IDs
-/// by as much, until ticket 259 (ADR 0022 keeps their original start): each still pairs with its `VEVENT`, which keeps
-/// what FreeCal doesn't show and gets the new recurrence ID.
-#[test]
-#[ignore = "until ticket 187: the patcher keeps recurrence IDs as obtained, which ADR 0022 ends; 187 deletes it"]
-fn an_exception_whose_recurring_event_moved_keeps_its_vevent() {
-    let mut rows = rows_of(NEXTCLOUD);
-    let recurring = event(&mut rows);
-    let moved = (recurring.fields.times()).moved_to("2026-10-12T10:00:00", "2026-10-12T10:30:00");
-    recurring.fields.set_times(moved).unwrap();
-    recurring.fields = recurring
-        .fields
-        .clone()
-        .with_excluded("2026-10-14T10:00:00");
-    let exception = rows
-        .iter_mut()
-        .find(|row| row.fields.recurrence_id.is_some())
-        .unwrap();
-    exception.fields.recurrence_id = Some(RecurrenceId::read("2026-10-19T10:00:00").unwrap());
-
-    let sent = send(rows.clone(), Some(NEXTCLOUD));
-
-    assert_eq!(sent.matches("BEGIN:VEVENT").count(), 2);
-    assert!(
-        sent.contains("X-NEXTCLOUD-BC-FIELD-TYPE:link\r\n"),
-        "{sent}"
-    );
-    assert!(
-        sent.contains("RECURRENCE-ID;TZID=Europe/Berlin:20261019T100000\r\n"),
-        "{sent}"
-    );
-    assert!(!sent.contains("America/New_York:20261019T030000"), "{sent}");
-    assert_reads_back(&sent, rows);
-}
-
 #[test]
 #[ignore = "until ticket 187: the patcher keeps recurrence IDs as obtained, which ADR 0022 ends; 187 deletes it"]
 fn an_exception_the_event_rows_add_gets_a_vevent_after_the_last() {

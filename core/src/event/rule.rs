@@ -28,7 +28,6 @@ use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
 use super::EventSchedule;
-use super::recurrence_id::of_start_kind;
 use super::times::{EventFields, EventTimes, StoredRange, date_seconds, instant};
 use crate::{CoreError, Result};
 
@@ -407,17 +406,6 @@ pub(super) fn shifted_or_moved(
         )),
         shifted => shifted,
     }
-}
-
-/// The original start `start` of an Occurrence of a Recurring Event, moved
-/// by as much as the first Occurrence moved from `from` to `to`, of the
-/// kind of `to`, until ticket 259 keeps it.
-pub(super) fn moved_start(
-    start: NaiveDateTime,
-    from: &EventTimes,
-    to: &EventTimes,
-) -> NaiveDateTime {
-    of_start_kind(start + (to.first_start() - from.first_start()), to)
 }
 
 /// Whether the original start `start` is that of the Occurrence starting

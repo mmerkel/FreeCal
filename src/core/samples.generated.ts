@@ -328,18 +328,29 @@ export const samples = {
     {
       "thisAndFollowing": {
         "stay": 1,
-        "dropped": 0
+        "dropped": 0,
+        "cancelledBack": 0
       },
       "all": {
         "stay": 2,
-        "dropped": 1
+        "dropped": 1,
+        "cancelledBack": 1
       }
+    },
+    {
+      "thisAndFollowing": {
+        "stay": 0,
+        "dropped": 1,
+        "cancelledBack": 2
+      },
+      "all": null
     }
   ],
   ScopeExceptions: [
     {
       "stay": 3,
-      "dropped": 2
+      "dropped": 2,
+      "cancelledBack": 1
     }
   ],
   ScopeChoice: [
@@ -946,6 +957,9 @@ export const samples = {
     },
     {
       "code": "occurrenceNotFound"
+    },
+    {
+      "code": "dayOnlyFromFirst"
     },
     {
       "code": "unreadableServerObject"
