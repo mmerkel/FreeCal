@@ -65,3 +65,4 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
   Built: boxes 2, 5, 12 and 13, each by a test in `core/tests/recurrence_scopes.rs`; `conformed_exceptions` moved from `event/scope.rs` to `event/mod.rs`; `Loaded::pair`'s leftovers without a form name an earlier one's Occurrence and aren't counted again.
   New terms (code only): **`compared_start`**, the start whose form Undo compares a UID's states in.
   Conformance Breaches: none.
+- 2026-12-10 (with the user): decisions 1 (box 5 tested through the import) and 2 (the conform step as two functions) of part 2 approved.
