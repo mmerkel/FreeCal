@@ -115,12 +115,15 @@ export class WindowDialogs {
     return this.#open;
   }
   /**
-   * Whether anything is open over the grid, the Scope Prompt and the quit
-   * dialog too.
+   * Whether anything is open over the grid, the Scope Prompt, "Working…"
+   * and the quit dialog too.
    */
   get isOpen() {
     return (
-      this.#open !== undefined || this.#scopePrompt !== undefined || this.#quitting !== undefined
+      this.#open !== undefined ||
+      this.#scopePrompt !== undefined ||
+      this.#working !== undefined ||
+      this.#quitting !== undefined
     );
   }
   get scopePrompt() {

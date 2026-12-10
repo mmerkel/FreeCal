@@ -457,25 +457,26 @@ impl Loaded {
     }
 
     /// Writes `fields` as an Exception of `into`, these Events or those they
-    /// became, in place of `previous`, one of these Exceptions. Returns its
-    /// Combined Event Key.
+    /// became, in place of `previous`, one of these Exceptions.
     fn write_exception(
         &self,
         snapshot_writer: &mut SnapshotWriter,
         previous: &Exception,
         into: &Loaded,
         fields: EventFields,
-    ) -> Result<CombinedEventKey> {
+    ) -> Result<()> {
         let event = StoredEvent {
             calendar_id: into.calendar_id,
             fields,
         };
         let previous = self.key_of(&previous.fields);
         if into.uid == self.uid {
-            return snapshot_writer.replace(&previous, &event);
+            snapshot_writer.replace(&previous, &event)?;
+        } else {
+            snapshot_writer.delete(&previous)?;
+            snapshot_writer.create(&into.uid, &event)?;
         }
-        snapshot_writer.delete(&previous)?;
-        snapshot_writer.create(&into.uid, &event)
+        Ok(())
     }
 
     /// Whether `exception`, one of these Exceptions, names no Occurrence: it

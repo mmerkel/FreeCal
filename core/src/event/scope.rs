@@ -664,7 +664,8 @@ fn differs(fields: &EventFields, recurring: &EventFields, slot: &EventTimes) -> 
 /// Changes the Occurrences of `loaded` as `reshape` says, the changed one
 /// being `changing`: every Occurrence, the whole Recurring Event, or with a
 /// split the Occurrences from it on, which become a Recurring Event of their
-/// own while the Recurring Event ends before them. Its cancelled Occurrences and Exceptions move with them.
+/// own while the Recurring Event ends before them. Its cancelled Occurrences
+/// and Exceptions move with them.
 fn in_scope(
     snapshot_writer: &mut SnapshotWriter,
     loaded: &Loaded,

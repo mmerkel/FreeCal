@@ -143,7 +143,7 @@ describe('the Scope Prompt of an edit', () => {
     expect(core.callsOf('editEvent')).toEqual([[sampleEvent.combinedEventKey, draft]]);
   });
 
-  test('saving an edit of a single Event closes the editor, opens no details and says so with Undo', async () => {
+  test('saving an edit of a single Event closes the editor, opens no details and says so', async () => {
     const { core, dialogs } = await started();
     dialogs.openDetails(sampleEvent.combinedEventKey);
     await settled();
@@ -159,7 +159,7 @@ describe('the Scope Prompt of an edit', () => {
   });
 
   test.each(['this', 'thisAndFollowing', 'all'] as const)(
-    'saving an edit of an Occurrence for scope %s closes the editor, opens no details and says so with Undo',
+    'saving an edit of an Occurrence for scope %s closes the editor, opens no details and says so',
     async (scope) => {
       const { core, dialogs } = await editingOccurrence();
       core.answer('exceptionCounts', fourAndFive);
@@ -416,6 +416,31 @@ describe('one dialog at a time', () => {
     expect(dialogs.scopePrompt?.change).toBe('move');
     dialogs.chooseScope(null);
     await expect(earlier).rejects.toThrow();
+  });
+
+  test('a drop while Quit sends under "Working…" is refused', async () => {
+    const { core, dialogs } = await started();
+    core.answer('syncStatuses', {
+      overall: { state: { kind: 'synced' }, lastSync: null },
+      accounts: [],
+      calendars: [
+        {
+          calendarId: calendarId(1),
+          report: { status: { kind: 'synced' }, lastSync: null, unsentChanges: 1 },
+          firstSyncUnfinished: false,
+        },
+      ],
+    });
+    core.pending('sendBeforeQuit');
+    void dialogs.quit();
+    await settled();
+    expect(dialogs.working).toBeDefined();
+
+    await expect(
+      dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes),
+    ).rejects.toThrow();
+
+    expect(core.callsOf('rescheduleEvent')).toEqual([]);
   });
 
   test('details close once their Event is gone', async () => {

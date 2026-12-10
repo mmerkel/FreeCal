@@ -45,3 +45,13 @@ Spec: US-132. Layout: "By phase", P2, 261.
   - Core tests that read a returned value now read it back through `Core::occurrences` (`support::on`) or `Core::event`: `recurrence_scopes.rs` and `events.rs` mostly, and one or two each in `event_versions.rs`, `recurring_events.rs`, `offline_editing.rs`, `caldav_send.rs` (its `rename` and `reschedule` helpers return nothing), `caldav_sync.rs` and `caldav_first_sync.rs`. Asserts that only compared the returned value with the one read back are gone.
   - New terms: none.
   - Conformance Breaches: none.
+- 2026-12-10: Review of 1dd4a5f..74f872d.
+  - Fixed: a drop while Quit sends under "Working…" was let through, as the Window Dialogs' "is anything open" (`WindowDialogs.isOpen`, `src/lib/windowDialogs.svelte.ts`) didn't count "Working…"; it does now, so the drop is refused, the shortcuts stay off and an import file picked meanwhile is let go. Test first: "a drop while Quit sends under "Working…" is refused" (`src/lib/windowDialogs.test.ts`).
+  - Fixed: the grid's comment that the owner shows why it refused a drag (`CalendarGrid.svelte`) now names the refusal that says nothing.
+  - Fixed: two test names promised a toast "with Undo"; toasts have no Undo until 183, so they say "says so".
+  - Fixed: writing an Exception (`Loaded::write_exception`, `core/src/event/mod.rs`) returned a Combined Event Key no caller reads; it returns nothing.
+  - Fixed: the doc comment of `in_scope` (`core/src/event/scope.rs`) is wrapped again.
+  - Fixed: the layout plan's 221 line still said a drag's answer re-keys the Selection Key (`WindowModel::rekey`); it now says nothing re-keys it, with a `(changed in ticket 261: …)` note.
+  - Declined: the Sidebar's own dialogs (adding an Account, managing Calendars) don't count toward refusing a drop. No shortcut opens them during a drag, and `WindowDialogs` doesn't hold them. Strongest con: the rule reads "any dialog", and a later shortcut that opens one would reopen the gap.
+  - New terms: none.
+  - Conformance Breaches: none.
