@@ -83,3 +83,4 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. ADR 0021. Layout: "By phase", P2, 25
   - New terms: none beyond those of parts 1 and 2 (code only, for approval: `cancelled_back`, `DayOnlyFromFirst`, `conformed_exceptions`, `compared_start`). The i18n keys `scope.cancelledBack`, `scope.dayOnlyFromFirst` and `error.dayOnlyFromFirst` and the locals `allOffered`, `another_day` and `first_occurrence` follow them.
   - Follow-ups: none.
   Conformance Breaches: none.
+- 2026-12-10 (with the user): decisions 1 (the earlier recurrence ID keeps a shared form) and 2 ("another day" in the Event's own zone) of part 1, and the review's decision (the first Occurrence is the Recurring Event's start), approved. Decision 3 of part 1 is approved in part; the user finds counting Excluded Dates with the Exceptions confusing, and the part to change is being settled.
