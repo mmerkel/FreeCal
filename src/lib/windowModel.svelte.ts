@@ -57,16 +57,16 @@ interface Directory {
 
 /**
  * What the details or the editor are open on, which the grid marks
- * (Selection, new term): an Event's Combined Event Key and, for an
+ * (Selection Key): an Event's Combined Event Key and, for an
  * Occurrence of a Recurring Event, its recurrence ID. The Window Model holds
  * the window's only copy, which the details, the editor and the grid read.
  */
-export interface Selection {
+export interface SelectionKey {
   combinedEventKey: CombinedEventKey;
   recurrenceId: RecurrenceId | null;
 }
 
-/** The details of the Selection are open, as the window told the model (Open Details, new term). */
+/** The details of the Selection Key are open, as the window told the model (Open Details). */
 interface OpenDetails {
   /** Runs when the Event can't be read any more, as when it was deleted. */
   ongone: () => void;
@@ -100,7 +100,7 @@ export class WindowModel {
   #readFailure = $state<string>();
   #range: VisibleRange | undefined;
   #occurrences = $state<Occurrence[]>([]);
-  #selection = $state<Selection>();
+  #selectionKey = $state<SelectionKey>();
   #details = $state<OpenDetails>();
   #opened = $state<Event>();
 
@@ -173,8 +173,8 @@ export class WindowModel {
     return this.#opened;
   }
   /** What the details or the editor are open on, as the core answered it last. */
-  get selection() {
-    return this.#selection;
+  get selectionKey() {
+    return this.#selectionKey;
   }
 
   /**
@@ -293,41 +293,41 @@ export class WindowModel {
   }
 
   /**
-   * The details of `selection` are open: reads its Event now and again on
+   * The details of `selectionKey` are open: reads its Event now and again on
    * each change. `ongone` runs when it can't be read any more.
    */
-  openDetails(selection: Selection, ongone: () => void) {
-    this.#selection = selection;
+  openDetails(selectionKey: SelectionKey, ongone: () => void) {
+    this.#selectionKey = selectionKey;
     this.#details = { ongone };
     this.#opened = undefined;
     void this.#readOpenedEvent();
   }
 
-  /** The details are closed; the Selection stays until `select` changes it, as for the editor. */
+  /** The details are closed; the Selection Key stays until `select` changes it, as for the editor. */
   closeDetails() {
     this.#details = undefined;
     this.#opened = undefined;
   }
 
   /** What the details or the editor are open on now, none when neither is. */
-  select(selection: Selection | undefined) {
-    this.#selection = selection;
+  select(selectionKey: SelectionKey | undefined) {
+    this.#selectionKey = selectionKey;
   }
 
   /**
    * The core answered a change to `changed` with `now`: a change of its
    * recurrence ID's form (ADR 0022) changes its key. When it is the
-   * Selection, the Selection becomes `now`, which the details, the editor
+   * Selection Key, the Selection Key becomes `now`, which the details, the editor
    * and the grid then read, and open details read their Event again.
    */
-  changed(changed: Selection, now: Selection) {
-    const selection = this.#selection;
+  changed(changed: SelectionKey, now: SelectionKey) {
+    const selectionKey = this.#selectionKey;
     if (
-      selection?.combinedEventKey !== changed.combinedEventKey ||
-      selection.recurrenceId !== changed.recurrenceId
+      selectionKey?.combinedEventKey !== changed.combinedEventKey ||
+      selectionKey.recurrenceId !== changed.recurrenceId
     )
       return;
-    this.#selection = now;
+    this.#selectionKey = now;
     void this.#readOpenedEvent();
   }
 
@@ -434,16 +434,16 @@ export class WindowModel {
   /**
    * Reads the Event whose details are open again: says it is gone once the
    * core no longer finds it, else shows a failed read as the grid's are.
-   * An answer for a Selection that has changed since is dropped.
+   * An answer for a Selection Key that has changed since is dropped.
    */
   async #readOpenedEvent() {
     const details = this.#details;
-    const selection = this.#selection;
-    if (!details || !selection) return;
-    const current = () => this.#details === details && this.#selection === selection;
+    const selectionKey = this.#selectionKey;
+    if (!details || !selectionKey) return;
+    const current = () => this.#details === details && this.#selectionKey === selectionKey;
     try {
       await this.#eventRead.run(
-        () => this.#core.event(selection.combinedEventKey),
+        () => this.#core.event(selectionKey.combinedEventKey),
         (event) => {
           if (current()) this.#opened = event;
         },

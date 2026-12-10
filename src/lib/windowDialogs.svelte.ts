@@ -14,11 +14,11 @@ import { logFailure } from './logFailure';
 import { sameRepeat } from './repeat';
 import type { ScopeChange, ScopeChoice } from './ScopeDialog.svelte';
 import { unsentAtQuit, unsentCount, type UnsentAtQuit } from './unsent';
-import { canEdit, whyReadOnly, type Selection, type WindowModel } from './windowModel.svelte';
+import { canEdit, whyReadOnly, type SelectionKey, type WindowModel } from './windowModel.svelte';
 
 /**
  * What is open over the grid, if anything. `details` and `editing` are
- * open on the Window Model's Selection, which the grid marks.
+ * open on the Window Model's Selection Key, which the grid marks.
  */
 type Open =
   | { kind: 'details' }
@@ -158,25 +158,27 @@ export class WindowDialogs {
   get writableCalendars() {
     return this.#writableCalendars;
   }
-  /** What the details or the editor are open on, the Window Model's Selection. */
-  get #selection() {
+  /** What the details or the editor are open on, the Window Model's Selection Key. */
+  get #selectionKey() {
     const open = this.#open;
-    return open?.kind === 'details' || open?.kind === 'editing' ? this.#model.selection : undefined;
+    return open?.kind === 'details' || open?.kind === 'editing'
+      ? this.#model.selectionKey
+      : undefined;
   }
   /** The Event whose details or editor are open, which the grid marks. */
   get selectedEventKey() {
-    return this.#selection?.combinedEventKey;
+    return this.#selectionKey?.combinedEventKey;
   }
   /** The Occurrence of a Recurring Event whose details or editor are open, none for a whole Event. */
   get selectedRecurrenceId() {
-    return this.#selection?.recurrenceId ?? undefined;
+    return this.#selectionKey?.recurrenceId ?? undefined;
   }
   /** The Occurrence of a Recurring Event whose details are open, as the grid shows it. */
   get openedOccurrence() {
-    const selection = this.#selection;
-    if (this.#open?.kind !== 'details' || !selection || selection.recurrenceId === null)
+    const selectionKey = this.#selectionKey;
+    if (this.#open?.kind !== 'details' || !selectionKey || selectionKey.recurrenceId === null)
       return undefined;
-    return this.#occurrence(selection.combinedEventKey, selection.recurrenceId);
+    return this.#occurrence(selectionKey.combinedEventKey, selectionKey.recurrenceId);
   }
   /** The Occurrence in view of the Event with key `combinedEventKey` with `recurrenceId`. */
   #occurrence(combinedEventKey: CombinedEventKey, recurrenceId: RecurrenceId | null) {
@@ -270,9 +272,9 @@ export class WindowDialogs {
       this.#confirm(t('undo.done.created'));
       return;
     }
-    const selection = this.#selection;
-    if (editor?.kind !== 'editing' || !selection) return;
-    const { combinedEventKey, recurrenceId } = selection;
+    const selectionKey = this.#selectionKey;
+    if (editor?.kind !== 'editing' || !selectionKey) return;
+    const { combinedEventKey, recurrenceId } = selectionKey;
     if (recurrenceId === null) {
       const edited = await this.#core.editEvent(combinedEventKey, draft);
       this.openDetails(edited.combinedEventKey, edited.recurrenceId);
@@ -296,9 +298,9 @@ export class WindowDialogs {
 
   /** Leaves the editor: back to the details of an existing Event, else closed. */
   cancelEditing() {
-    const selection = this.#selection;
-    if (this.#open?.kind === 'editing' && selection)
-      this.openDetails(selection.combinedEventKey, selection.recurrenceId);
+    const selectionKey = this.#selectionKey;
+    if (this.#open?.kind === 'editing' && selectionKey)
+      this.openDetails(selectionKey.combinedEventKey, selectionKey.recurrenceId);
     else this.close();
   }
 
@@ -317,7 +319,7 @@ export class WindowDialogs {
     recurrenceId: RecurrenceId | null,
     shownTimes: ShownTimes,
   ) {
-    let write: () => Promise<Selection>;
+    let write: () => Promise<SelectionKey>;
     if (recurrenceId === null) {
       write = async () => {
         const moved = await this.#core.rescheduleEvent(combinedEventKey, shownTimes);
@@ -373,17 +375,18 @@ export class WindowDialogs {
 
   /** Deletes the Event whose details are open, all its Occurrences. */
   async remove() {
-    const selection = this.#selection;
-    if (this.#open?.kind !== 'details' || !selection) return;
-    const { combinedEventKey } = selection;
+    const selectionKey = this.#selectionKey;
+    if (this.#open?.kind !== 'details' || !selectionKey) return;
+    const { combinedEventKey } = selectionKey;
     await this.#deleting(() => this.#core.deleteEvent(combinedEventKey));
   }
 
   /** Deletes the Occurrence of a Recurring Event whose details are open. */
   async removeOccurrence() {
-    const selection = this.#selection;
-    if (this.#open?.kind !== 'details' || !selection || selection.recurrenceId === null) return;
-    const { combinedEventKey, recurrenceId } = selection;
+    const selectionKey = this.#selectionKey;
+    if (this.#open?.kind !== 'details' || !selectionKey || selectionKey.recurrenceId === null)
+      return;
+    const { combinedEventKey, recurrenceId } = selectionKey;
     await this.#deleting(() => this.#core.deleteOccurrence(combinedEventKey, recurrenceId));
   }
 
@@ -581,7 +584,7 @@ export class WindowDialogs {
   /** Opens `next` over the grid in place of what was open, or nothing. */
   #show(next: Open | undefined) {
     // The Window Model reads the Event of the open details only while they
-    // are open, and keeps the Selection while the details or the editor are.
+    // are open, and keeps the Selection Key while the details or the editor are.
     if (this.#open?.kind === 'details') this.#model.closeDetails();
     if (next?.kind !== 'details' && next?.kind !== 'editing') this.#model.select(undefined);
     this.#open = next;
