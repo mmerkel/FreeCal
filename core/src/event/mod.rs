@@ -406,9 +406,10 @@ impl Loaded {
         let mut event = self.event.as_ref();
         // A list, not a map: those whose form an earlier one took have
         // none.
-        let mut exceptions: Vec<_> = (self.conformed_exceptions(start).into_iter())
-            .map(|(stored, form)| (form, stored))
-            .collect();
+        let mut exceptions: Vec<_> = (Self::conformed_exceptions(&self.exceptions, start)
+            .into_iter())
+        .map(|(stored, form)| (form, stored))
+        .collect();
         let incoming = incoming.into_iter().map(|incoming| {
             let occurrence = (incoming.recurrence_id.as_ref()).map(|rid| rid.conforming_to(start));
             (occurrence, incoming)
@@ -456,16 +457,18 @@ impl Loaded {
         Ok(())
     }
 
-    /// Each of these Exceptions, in the order of their recurrence IDs, with
-    /// its recurrence ID in the form the start `start` of the Event that
-    /// isn't an Exception gives it (ADR 0022); none for one whose form an
-    /// earlier one took, as two on one day take one date when a timed start
-    /// becomes all-day: the Occurrence it names is the earlier one's.
-    fn conformed_exceptions(
-        &self,
+    /// Each of `exceptions`, some of these Events' Exceptions, in the order
+    /// of their recurrence IDs, with its recurrence ID in the form the start
+    /// `start` of the Event that isn't an Exception gives it (ADR 0022);
+    /// none for one whose form an earlier one took, as two on one day take
+    /// one date when a timed start becomes all-day: the Occurrence it names
+    /// is the earlier one's. Only `exceptions` compete for a form, so a
+    /// split passes those its new Recurring Event carries.
+    fn conformed_exceptions<'a>(
+        exceptions: impl IntoIterator<Item = &'a Exception>,
         start: Option<&EventTimes>,
-    ) -> Vec<(&Exception, Option<RecurrenceId>)> {
-        let mut exceptions: Vec<&Exception> = self.exceptions.iter().collect();
+    ) -> Vec<(&'a Exception, Option<RecurrenceId>)> {
+        let mut exceptions: Vec<&Exception> = exceptions.into_iter().collect();
         exceptions.sort_by(|a, b| a.recurrence_id.cmp(&b.recurrence_id));
         let mut taken = BTreeSet::new();
         (exceptions.into_iter())
@@ -485,7 +488,7 @@ impl Loaded {
     /// new UID, as the user may keep one whose Occurrence a change drops,
     /// so that none is lost.
     pub(crate) fn conform_exceptions(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
-        let conformed = self.conformed_exceptions(self.start().as_ref());
+        let conformed = Self::conformed_exceptions(&self.exceptions, self.start().as_ref());
         let event = |fields| StoredEvent {
             calendar_id: self.calendar_id,
             fields,

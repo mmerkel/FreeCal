@@ -50,9 +50,8 @@
   let scope = $state(first);
   let exceptionsToo = $state(false);
   let removeDropped = $state(true);
-  // svelte-ignore state_referenced_locally
-  const allOffered = counts.all !== null;
-  /** The counts the checkboxes name: the chosen scope's, for "this event" those of all events if offered. */
+  const allOffered = $derived(counts.all !== null);
+  /** The counts the checkboxes name: the chosen scope's; for "this event" those of all events, or of this and following events where "all events" isn't offered. */
   const count = $derived(
     scope === 'thisAndFollowing'
       ? counts.thisAndFollowing

@@ -1725,7 +1725,7 @@ mod server_objects {
         /// of the time ends it, as its original start names no Occurrence
         /// any more (ticket 259, ADR 0022).
         #[test]
-        fn changing_its_recurring_event_keeps_it_on_its_occurrence() {
+        fn changing_its_recurring_event_keeps_it_on_its_occurrence_until_the_time_moves() {
             for (hours, recurrence_id) in [(0, Some("2026-10-12T08:00:00[UTC]")), (1, None)] {
                 let synced =
                     OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);

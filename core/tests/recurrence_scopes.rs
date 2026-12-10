@@ -541,6 +541,18 @@ fn all_events_move_to_another_day_only_from_the_first_occurrence() {
     let refused =
         core.reschedule_occurrence(key, rid(&outside), choice(Scope::All, false), next_day);
     assert!(matches!(refused, Err(CoreError::DayOnlyFromFirst)));
+    let in_the_editor = EventDraft {
+        shown_times: next_day,
+        ..draft_of(&core, &outside)
+    };
+    let refused =
+        core.edit_occurrence(key, rid(&outside), choice(Scope::All, false), in_the_editor);
+    assert!(matches!(refused, Err(CoreError::DayOnlyFromFirst)));
+    let counted = core
+        .reschedule_exception_counts(key, rid(&outside), earlier)
+        .unwrap()
+        .unwrap();
+    assert!(counted.all.is_some());
     let first = on(&core, "2026-10-05");
     let from_first = timed("2026-10-06T18:00:00", "2026-10-06T19:00:00");
     let counted = core
@@ -2835,4 +2847,103 @@ fn a_new_time_zone_keeps_the_exceptions_whose_instant_the_series_still_has() {
     // The Store Check, as the harness drops, finds each in its one form.
     ctrl_z(&core);
     assert_eq!(described(&core), before);
+}
+
+/// Made all-day for this and following events from 12 October at 18:00:
+/// only the Exceptions the new series carries compete for its dates, so the
+/// one at 20:00 keeps 12 October though one at 08:00, left in the first
+/// series, would take it in the new series' form.
+#[test]
+fn an_exception_left_before_the_split_takes_no_date_of_the_new_series() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    // Both name no Occurrence (ADR 0022).
+    import(
+        &core,
+        home.id,
+        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+         DTSTART;TZID=Europe/Berlin:20261005T180000\nDTEND;TZID=Europe/Berlin:20261005T190000\n\
+         RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga early\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261012T080000\n\
+         DTSTART;TZID=Europe/Berlin:20261012T080000\nDTEND;TZID=Europe/Berlin:20261012T090000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga late\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261012T200000\n\
+         DTSTART;TZID=Europe/Berlin:20261012T200000\nDTEND;TZID=Europe/Berlin:20261012T210000\n\
+         END:VEVENT\n",
+    );
+    let second = (occurrences(&core, "2026-10-12", "2026-10-13").into_iter())
+        .find(|occurrence| occurrence.title == "Yoga")
+        .unwrap();
+    let draft = EventDraft {
+        shown_times: all_day("2026-10-12", "2026-10-13"),
+        ..draft_of(&core, &second)
+    };
+
+    let counted = core
+        .exception_counts(&second.combined_event_key, rid(&second), draft.clone())
+        .unwrap()
+        .unwrap();
+    core.edit_occurrence(
+        &second.combined_event_key,
+        rid(&second),
+        choice(Scope::ThisAndFollowing, false),
+        draft,
+    )
+    .unwrap();
+
+    let following = ScopeExceptions {
+        stay: 1,
+        dropped: 0,
+        cancelled_back: 0,
+    };
+    assert_eq!(counted.this_and_following, following);
+    let titles: Vec<_> = (occurrences(&core, "2026-10-12", "2026-10-13").into_iter())
+        .map(|occurrence| occurrence.title)
+        .collect();
+    // The new series' Occurrence on 12 October is "Yoga late".
+    assert_eq!(titles, ["Yoga early", "Yoga late"]);
+}
+
+/// A drag from 23:00 to 00:30 changes the date: from an Occurrence other
+/// than the first, "all events" isn't offered, and "this and following
+/// events" moves them.
+#[test]
+fn a_drag_across_midnight_moves_only_this_and_following_events() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    import(
+        &core,
+        home.id,
+        "BEGIN:VEVENT\nUID:night\nSUMMARY:Night shift\n\
+         DTSTART;TZID=Europe/Berlin:20261005T230000\nDTEND;TZID=Europe/Berlin:20261005T235000\n\
+         RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n",
+    );
+    let second = on(&core, "2026-10-12");
+    let key = &second.combined_event_key;
+    let after_midnight = timed("2026-10-13T00:30:00", "2026-10-13T01:20:00");
+
+    let counted = core
+        .reschedule_exception_counts(key, rid(&second), after_midnight)
+        .unwrap()
+        .unwrap();
+    assert_eq!(counted.all, None);
+    core.reschedule_occurrence(
+        key,
+        rid(&second),
+        choice(Scope::ThisAndFollowing, false),
+        after_midnight,
+    )
+    .unwrap();
+
+    let expected = [
+        timed("2026-10-05T23:00:00", "2026-10-05T23:50:00"),
+        after_midnight,
+        timed("2026-10-20T00:30:00", "2026-10-20T01:20:00"),
+    ];
+    let times: Vec<_> = shown(&core).into_iter().map(|(_, times)| times).collect();
+    assert_eq!(times, expected);
 }
