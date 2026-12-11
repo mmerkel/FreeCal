@@ -1012,7 +1012,7 @@ fn of_two_occurrences_at_one_instant_a_recurrence_id_names_the_one_at_its_wall_t
 /// March 2026 names a rule's Occurrence at 03:30, and is converted as ADR
 /// 0022 says where the rule gives none at that instant.
 #[test]
-fn a_recurrence_id_at_an_instant_the_rule_gives_at_no_skipped_hour_is_converted() {
+fn a_recurrence_id_after_the_skipped_hour_names_its_own_wall_time() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");

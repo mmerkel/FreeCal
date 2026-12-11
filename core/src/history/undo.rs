@@ -678,10 +678,10 @@ fn compared(
     theirs: Vec<UidEvent>,
     on_conflict: OnConflict,
 ) -> Compared {
-    let start = compared_start([ours, &theirs, base]);
-    let (base, _) = side(base.to_vec(), start.as_ref());
-    let (ours, our_rows) = side(ours.to_vec(), start.as_ref());
-    let (theirs, their_versions) = side(theirs, start.as_ref());
+    let schedule = compared_schedule([ours, &theirs, base]);
+    let (base, _) = side(base.to_vec(), schedule.as_ref());
+    let (ours, our_rows) = side(ours.to_vec(), schedule.as_ref());
+    let (theirs, their_versions) = side(theirs, schedule.as_ref());
     let (outcome, won) = match compare_event(&base, &ours, &theirs, OnConflict::Report) {
         UidOutcome::Decided(outcome) => (outcome, false),
         UidOutcome::Conflict => match compare_event(&base, &ours, &theirs, on_conflict) {
@@ -740,21 +740,21 @@ fn later_changes(
     base: &[UidEvent],
     ours: &[UidEvent],
 ) -> Result<Vec<LaterChange>> {
-    // One start for every Snapshot's comparison, so that each names an
+    // One Event Schedule for every Snapshot's comparison, so that each names an
     // Occurrence alike (ADR 0022).
-    let start = compared_start([ours, base]);
+    let schedule = compared_schedule([ours, base]);
     // A later change names its Occurrence as it is stored, current or as
     // the Snapshot left it, not in the form compared.
-    let (_, mut stored) = side(base.to_vec(), start.as_ref());
-    stored.extend(side(ours.to_vec(), start.as_ref()).1);
-    let mut unfound = changed(base, ours, start.as_ref());
+    let (_, mut stored) = side(base.to_vec(), schedule.as_ref());
+    stored.extend(side(ours.to_vec(), schedule.as_ref()).1);
+    let mut unfound = changed(base, ours, schedule.as_ref());
     let mut later = Vec::new();
     for snapshot in store.uid_snapshots_after(calendar, uid, target)? {
         if unfound.is_empty() {
             break;
         }
         let (before, after) = store.uid_around_snapshot(calendar, uid, snapshot)?;
-        for occurrence in changed(&before, &after, start.as_ref()) {
+        for occurrence in changed(&before, &after, schedule.as_ref()) {
             if unfound.remove(&occurrence) {
                 later.push(LaterChange {
                     // An Occurrence changed since is in `base` or `ours`.
@@ -770,14 +770,14 @@ fn later_changes(
 
 /// The Occurrences whose versions differ between `from` and `to`, two
 /// states of one UID, as the Event Comparison tells them apart, their
-/// recurrence IDs in the form `start` gives them ([`side`]).
+/// recurrence IDs in the form `schedule` gives them ([`side`]).
 fn changed(
     from: &[UidEvent],
     to: &[UidEvent],
-    start: Option<&EventSchedule>,
+    schedule: Option<&EventSchedule>,
 ) -> BTreeSet<Option<RecurrenceId>> {
-    let (from, _) = side(from.to_vec(), start);
-    let (to, _) = side(to.to_vec(), start);
+    let (from, _) = side(from.to_vec(), schedule);
+    let (to, _) = side(to.to_vec(), schedule);
     match compare_event(&from, &to, &from, OnConflict::Report) {
         UidOutcome::Decided(outcome) => outcome
             .into_iter()
@@ -793,36 +793,37 @@ fn changed(
 type ComparedSide = (UidVersions, BTreeMap<Option<RecurrenceId>, UidEvent>);
 
 /// The Event Schedule whose start gives the recurrence IDs of `sides`,
-/// states of one UID, the form they are compared in: the first timed start of their Events that aren't
-/// Exceptions, else the first, none when none has one. A timed start's
+/// states of one UID, the form they are compared in: the first with a
+/// timed start of their Events that aren't Exceptions, else the first,
+/// none when none has one. A timed start's
 /// form gives each instant its own wall time, but in an hour a clock
 /// change repeats; an all-day start's gives two on one day one date, so it is taken only where every side's
 /// start is all-day, whose Exceptions are each stored one to a day.
-fn compared_start<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSchedule> {
-    let starts = sides.into_iter().flatten().filter_map(|version| {
+fn compared_schedule<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSchedule> {
+    let schedules = sides.into_iter().flatten().filter_map(|version| {
         (version.fields.recurrence_id.is_none()).then_some(&version.fields.schedule)
     });
     let mut first = None;
-    for start in starts {
-        if !start.times().is_all_day() {
-            return Some(start.clone());
+    for schedule in schedules {
+        if !schedule.times().is_all_day() {
+            return Some(schedule.clone());
         }
-        first.get_or_insert(start);
+        first.get_or_insert(schedule);
     }
     first.cloned()
 }
 
 /// One side of the comparison from the Event Versions `versions` of one
 /// UID, which were all current at one time, their recurrence IDs in the
-/// form the start `start` gives them, so that the sides of a UID whose
+/// form the Event Schedule `schedule` gives them, so that the sides of a UID whose
 /// Event that isn't an Exception changed its zone or kind, or arrived or
 /// went, between them pair by Occurrence (ADR 0022). Two of them for one
 /// Occurrence break the unique index on the current Event Versions: a
 /// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
-fn side(versions: Vec<UidEvent>, start: Option<&EventSchedule>) -> ComparedSide {
+fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSide {
     let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
-        fields: conformed(version.fields.clone(), start),
+        fields: conformed(version.fields.clone(), schedule),
         unimplemented: UnimplementedFields::default(),
     }))
     .unwrap_or_else(|second| {
@@ -830,15 +831,15 @@ fn side(versions: Vec<UidEvent>, start: Option<&EventSchedule>) -> ComparedSide 
     });
     let by_occurrence = versions.into_iter().map(|version| {
         let rid = version.fields.recurrence_id.as_ref();
-        (rid.map(|rid| rid.conforming_to(start)), version)
+        (rid.map(|rid| rid.conforming_to(schedule)), version)
     });
     (compared, by_occurrence.collect())
 }
 
-/// `fields` with their recurrence ID in the form the start `start` gives
-/// it (ADR 0022).
-fn conformed(mut fields: EventFields, start: Option<&EventSchedule>) -> EventFields {
-    fields.recurrence_id = (fields.recurrence_id.as_ref()).map(|rid| rid.conforming_to(start));
+/// `fields` with their recurrence ID in the form the Event Schedule
+/// `schedule` gives it (ADR 0022).
+fn conformed(mut fields: EventFields, schedule: Option<&EventSchedule>) -> EventFields {
+    fields.recurrence_id = (fields.recurrence_id.as_ref()).map(|rid| rid.conforming_to(schedule));
     fields
 }
 

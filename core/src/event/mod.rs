@@ -292,7 +292,7 @@ impl Loaded {
     /// The Event Schedule of the Event that isn't an Exception, which gives
     /// the recurrence IDs of its UID their form (ADR 0022); none when the
     /// UID has none.
-    fn start(&self) -> Option<&EventSchedule> {
+    fn schedule(&self) -> Option<&EventSchedule> {
         self.event.as_ref().map(|fields| &fields.schedule)
     }
 
@@ -327,7 +327,12 @@ impl Loaded {
     /// The time of the Event that isn't an Exception, none when it repeats
     /// or the UID has none.
     pub fn single_times(&self) -> Option<EventTimes> {
-        (self.recurring().is_none().then(|| self.start()).flatten()).map(|start| *start.times())
+        (self
+            .recurring()
+            .is_none()
+            .then(|| self.schedule())
+            .flatten())
+        .map(|schedule| *schedule.times())
     }
 
     /// The Event that isn't an Exception, of Events known to have one: the
@@ -386,31 +391,32 @@ impl Loaded {
         snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
     ) -> Result<()> {
-        let pairing = self.pair([incoming], self.start());
+        let pairing = self.pair([incoming], self.schedule());
         self.write_paired(snapshot_writer, &pairing.paired)
     }
 
     /// Pairs `incoming`, new versions of Events with the UID, with the
     /// stored ones by Occurrence, their recurrence IDs in the form the
-    /// start of the Event that isn't an Exception at `start` gives them, or
-    /// without one when there is none (ADR 0022): an Event that isn't an
+    /// Event Schedule `schedule` of the Event that isn't an Exception gives
+    /// them, or without one when there is none (ADR 0022): an Event that isn't an
     /// Exception with the stored one, an Exception with the stored Exception
     /// for the same Occurrence. Of several incoming for one Occurrence, the
     /// latest is kept ([`latest`]).
     fn pair<'a, 'b>(
         &'a self,
         incoming: impl IntoIterator<Item = &'b ImportedEvent>,
-        start: Option<&EventSchedule>,
+        schedule: Option<&EventSchedule>,
     ) -> Pairing<'a, 'b> {
         let mut event = self.event.as_ref();
         // A list, not a map: those whose form an earlier one took have
         // none.
-        let mut exceptions: Vec<_> = (Self::conformed_exceptions(&self.exceptions, start)
+        let mut exceptions: Vec<_> = (Self::conformed_exceptions(&self.exceptions, schedule)
             .into_iter())
         .map(|(stored, form)| (form, stored))
         .collect();
         let incoming = incoming.into_iter().map(|incoming| {
-            let occurrence = (incoming.recurrence_id.as_ref()).map(|rid| rid.conforming_to(start));
+            let occurrence =
+                (incoming.recurrence_id.as_ref()).map(|rid| rid.conforming_to(schedule));
             (occurrence, incoming)
         });
         let paired = latest(incoming)
@@ -457,22 +463,23 @@ impl Loaded {
     }
 
     /// Each of `exceptions`, some of these Events' Exceptions, in the order
-    /// of their recurrence IDs, with its recurrence ID in the form the start
-    /// `start` of the Event that isn't an Exception gives it (ADR 0022);
+    /// of their recurrence IDs, with its recurrence ID in the form the Event
+    /// Schedule `schedule` of the Event that isn't an Exception gives it
+    /// (ADR 0022);
     /// none for one whose form an earlier one took, as two on one day take
     /// one date when a timed start becomes all-day: the Occurrence it names
     /// is the earlier one's. Only `exceptions` compete for a form, so a
     /// split passes those its new Recurring Event carries.
     fn conformed_exceptions<'a>(
         exceptions: impl IntoIterator<Item = &'a Exception>,
-        start: Option<&EventSchedule>,
+        schedule: Option<&EventSchedule>,
     ) -> Vec<(&'a Exception, Option<RecurrenceId>)> {
         let mut exceptions: Vec<&Exception> = exceptions.into_iter().collect();
         exceptions.sort_by(|a, b| a.recurrence_id.cmp(&b.recurrence_id));
         let mut taken = BTreeSet::new();
         (exceptions.into_iter())
             .map(|exception| {
-                let conformed = exception.recurrence_id.conforming_to(start);
+                let conformed = exception.recurrence_id.conforming_to(schedule);
                 let free = taken.insert(conformed.clone());
                 (exception, free.then_some(conformed))
             })
@@ -489,7 +496,7 @@ impl Loaded {
     /// back beside a later change of the Recurring Event a Conflict of the
     /// UID (`compare_event`).
     pub(crate) fn conform_exceptions(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
-        let conformed = Self::conformed_exceptions(&self.exceptions, self.start());
+        let conformed = Self::conformed_exceptions(&self.exceptions, self.schedule());
         let event = |fields| StoredEvent {
             calendar_id: self.calendar_id,
             fields,
@@ -640,7 +647,7 @@ impl Loaded {
         Ok(ServerPairing {
             paired,
             left: event_left.into_iter().chain(exceptions_left).collect(),
-            recurring: recurring.map(|start| *start.times()),
+            recurring: recurring.map(|schedule| *schedule.times()),
         })
     }
 }

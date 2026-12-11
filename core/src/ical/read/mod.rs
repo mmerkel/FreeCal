@@ -534,16 +534,13 @@ fn read_vevent(
     };
     // Each `EXDATE` names the Occurrence its original start gives beside
     // the start, in whatever zone or kind it comes (ADR 0022).
+    // The rule is walked once for them all (`EventSchedule::original_starts`).
     let repeating = repeating.map(|schedule| {
-        let excluded = properties.read_all("EXDATE", |exdate| {
-            let originals = excluded_times(exdate)?.into_iter();
-            Some(
-                originals
-                    .map(|time| schedule.original_start(&zones.time(time)))
-                    .collect::<Vec<_>>(),
-            )
-        });
-        schedule.excluding(excluded.into_iter().flatten())
+        let originals: Vec<Time> = (properties.read_all("EXDATE", excluded_times).into_iter())
+            .flatten()
+            .map(|time| zones.time(time))
+            .collect();
+        schedule.excluding(schedule.original_starts(&originals))
     });
     let text = |properties: &mut Properties, name| {
         properties

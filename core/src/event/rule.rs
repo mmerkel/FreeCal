@@ -21,9 +21,12 @@
 //! against the Recurring Event's times
 //! ([`super::RecurrenceId::original_start`], ADR 0022).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone, Utc};
+use chrono::{
+    DateTime, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeDelta, TimeZone, Utc,
+};
 use chrono_tz::Tz;
 use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
@@ -220,8 +223,8 @@ pub(crate) fn span(fields: &EventFields) -> (i64, i64) {
 }
 
 /// The most Occurrences [`span`] counts to find the last one, and
-/// [`occurrences_in`] walks to find those in a range; a rule with more
-/// counts as never ending.
+/// [`occurrences_in`], [`gives`] and [`skipped_starts_at`] walk; a rule
+/// with more counts as never ending.
 const MAX_COUNTED: usize = 50_000;
 
 /// The Occurrences of a Recurring Event in `range`, each with its original
@@ -271,29 +274,55 @@ pub(super) fn gives(fields: &EventFields, wanted: NaiveDateTime) -> bool {
     let Some(rule) = fields.rule() else {
         return false;
     };
-    (rule.starts().take(MAX_COUNTED))
-        .take_while(|start| *start <= wanted)
-        .any(|start| start == wanted)
+    starts_to(rule, wanted).any(|start| start == wanted)
 }
 
-/// The original start of the Occurrence of `rule`, built at a start in
-/// `zone`, that starts at the instant `wanted`, cancelled or not; none where
-/// none of the first `MAX_COUNTED` does (ticket 252). Two start at one
-/// instant where the rule gives a wall time the clocks skip, which starts as
-/// the one a skipped hour later ([`instant`]): of those, the later, whose
-/// own wall time is `wanted`'s.
-pub(super) fn start_at_instant(
+/// The original starts of `rule`, cancelled or not, up to `last`, of the
+/// first `MAX_COUNTED`: in order, so the walk ends at `last`.
+fn starts_to(rule: &RepeatRule, last: NaiveDateTime) -> impl Iterator<Item = NaiveDateTime> {
+    (rule.starts().take(MAX_COUNTED)).take_while(move |start| *start <= last)
+}
+
+/// Of the instants `wanted`, each at which an Occurrence of `rule`, built at
+/// a start in `zone`, starts whose wall time the clocks skip, while none
+/// whose own wall time is the instant's does, with that Occurrence's
+/// original start, cancelled or not, of the first `MAX_COUNTED` (ticket
+/// 252). A skipped wall time starts as the one a skipped hour later
+/// ([`instant`]); at any other instant the Occurrence that starts there is
+/// the one at its own wall time, if any, so the rule is walked, once for
+/// all of `wanted`, only when one of them is the instant of a skipped wall
+/// time.
+pub(super) fn skipped_starts_at(
     rule: &RepeatRule,
-    wanted: DateTime<Utc>,
     zone: Tz,
-) -> Option<NaiveDateTime> {
-    let wall = wanted.with_timezone(&zone).naive_local();
-    // A skipped wall time starts as a later one, never an earlier, so none
-    // after `wall` starts at `wanted`.
-    (rule.starts().take(MAX_COUNTED))
-        .take_while(|start| *start <= wall)
-        .filter(|start| instant(*start, zone) == wanted)
-        .last()
+    wanted: impl IntoIterator<Item = DateTime<Utc>>,
+) -> BTreeMap<DateTime<Utc>, NaiveDateTime> {
+    // Each instant's skipped wall time, if it has one: its own wall time
+    // in the offset before the gap, as `instant` takes it.
+    let skipped: BTreeMap<NaiveDateTime, DateTime<Utc>> = (wanted.into_iter())
+        .filter_map(|at| {
+            let before = zone.offset_from_utc_datetime(&(at.naive_utc() - TimeDelta::days(1)));
+            let wall = at.naive_utc() + TimeDelta::seconds(before.fix().local_minus_utc().into());
+            (matches!(zone.from_local_datetime(&wall), LocalResult::None)
+                && instant(wall, zone) == at)
+                .then_some((wall, at))
+        })
+        .collect();
+    let own = |at: &DateTime<Utc>| at.with_timezone(&zone).naive_local();
+    // The wall times asked about: each skipped one and its instant's own.
+    let asked: BTreeSet<NaiveDateTime> = (skipped.keys().copied())
+        .chain(skipped.values().map(own))
+        .collect();
+    let Some(&last) = asked.last() else {
+        return BTreeMap::new();
+    };
+    let given: BTreeSet<NaiveDateTime> = starts_to(rule, last)
+        .filter(|start| asked.contains(start))
+        .collect();
+    (skipped.into_iter())
+        .filter(|(wall, at)| given.contains(wall) && !given.contains(&own(at)))
+        .map(|(wall, at)| (at, wall))
+        .collect()
 }
 
 /// The Event Schedule at `to` of an Event with the rule `text` whose first

@@ -15,6 +15,7 @@ use chrono::NaiveDateTime;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
+use super::recurrence_id::original_at;
 use super::rule::{EndDate, RepeatRule};
 use super::{
     EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, Opened, RecurrenceId,
@@ -518,13 +519,17 @@ impl Loaded {
             // The changed schedule has none cancelled yet, so the rule alone
             // says whether it gives each.
             let now = &reshape.fields;
-            let (kept, dropped): (Vec<_>, Vec<_>) = (recurring.schedule.excluded())
+            // Each carried one names the Occurrence of the changed rule as
+            // an incoming one does (`EventSchedule::original_starts`).
+            let carried: Vec<_> = (recurring.schedule.excluded())
                 .filter(|start| reshape.carries(*start))
-                .map(|start| {
-                    let id = RecurrenceId::of_start(start, recurring.times());
-                    (start, id.original_start(now.times()))
-                })
-                .partition(|(_, original)| {
+                .collect();
+            let originals: Vec<_> = (carried.iter())
+                .map(|start| original_at(*start, recurring.times()))
+                .collect();
+            let moved = now.schedule.original_starts(&originals);
+            let (kept, dropped): (Vec<_>, Vec<_>) =
+                (carried.into_iter().zip(moved)).partition(|(_, original)| {
                     !timing || rule::occurrence_at(now, *original).is_some()
                 });
             let pattern = |repeat: Option<Repeat>| repeat.map(|r| (r.frequency, r.interval));

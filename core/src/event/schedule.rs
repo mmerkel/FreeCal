@@ -1,7 +1,9 @@
 //! The Event Schedule: an Event's Event Times with its Repeat Rule and the
 //! excluded dates of its cancelled Occurrences.
 
-use chrono::NaiveDateTime;
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, NaiveDateTime, Utc};
 
 use super::excluded_dates::ExcludedDates;
 use super::recurrence_id::{of_start_kind, original_at, original_start};
@@ -100,20 +102,68 @@ impl EventSchedule {
     }
 
     /// The original start of the Occurrence that `original`, the original
-    /// start of one as a file or a server gives it, names (ADR 0022): for a
+    /// start of one as a file or a server gives it, names (ADR 0022), as
+    /// [`Self::original_starts`] gives it.
+    pub(crate) fn original_start(&self, original: &Time) -> NaiveDateTime {
+        let skipped = self.skipped_starts([original]);
+        self.original_start_beside(original, &skipped)
+    }
+
+    /// The original starts of the Occurrences that `originals`, original
+    /// starts as a file or a server gives them, name (ADR 0022): for a
     /// Recurring Event's timed start and a wall time in another zone, the
     /// Occurrence its rule gives that starts at the same instant
-    /// ([`rule::start_at_instant`], ticket 252); otherwise, or where none
-    /// does, as [`original_start`] converts it.
-    pub(crate) fn original_start(&self, original: &Time) -> NaiveDateTime {
-        if let (EventTimes::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)), Some(rule)) =
-            (self.times, original, self.rule())
-            && zone != start_zone
-            && let Some(start) = rule::start_at_instant(rule, instant(wall, zone), start_zone)
-        {
-            return start;
+    /// ([`rule::skipped_starts_at`], ticket 252); otherwise, or where none
+    /// does, as [`original_start`] converts it. The rule is walked once for
+    /// all of them.
+    pub(crate) fn original_starts(&self, originals: &[Time]) -> Vec<NaiveDateTime> {
+        let skipped = self.skipped_starts(originals);
+        (originals.iter())
+            .map(|original| self.original_start_beside(original, &skipped))
+            .collect()
+    }
+
+    /// The original start `original` names, `skipped` holding the skipped
+    /// wall times its instant names ([`Self::skipped_starts`]).
+    fn original_start_beside(
+        &self,
+        original: &Time,
+        skipped: &BTreeMap<DateTime<Utc>, NaiveDateTime>,
+    ) -> NaiveDateTime {
+        (self.instant_in_another_zone(original))
+            .and_then(|at| skipped.get(&at).copied())
+            .unwrap_or_else(|| original_start(original, &self.times))
+    }
+
+    /// Of the instants of `originals` in another zone, those at which this
+    /// Recurring Event has an Occurrence at a skipped wall time, with its
+    /// original start ([`rule::skipped_starts_at`]).
+    fn skipped_starts<'a>(
+        &self,
+        originals: impl IntoIterator<Item = &'a Time>,
+    ) -> BTreeMap<DateTime<Utc>, NaiveDateTime> {
+        match (self.times, self.rule()) {
+            (EventTimes::Timed { start_zone, .. }, Some(rule)) => rule::skipped_starts_at(
+                rule,
+                start_zone,
+                (originals.into_iter())
+                    .filter_map(|original| self.instant_in_another_zone(original)),
+            ),
+            _ => BTreeMap::new(),
         }
-        original_start(original, &self.times)
+    }
+
+    /// The instant of `original` when it is a wall time in another zone
+    /// than this timed start's.
+    fn instant_in_another_zone(&self, original: &Time) -> Option<DateTime<Utc>> {
+        match (self.times, original) {
+            (EventTimes::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)))
+                if zone != start_zone =>
+            {
+                Some(instant(wall, zone))
+            }
+            _ => None,
+        }
     }
 
     /// Whether the Occurrence with the original start `start` is cancelled.
@@ -150,7 +200,7 @@ impl EventSchedule {
 
     /// This Event Schedule at `times`, its rule built again at them, and each
     /// excluded date put into their form as an incoming one is
-    /// ([`Self::original_start`]): [`CoreError::InvalidRepeat`] when the
+    /// ([`Self::original_starts`]): [`CoreError::InvalidRepeat`] when the
     /// rule doesn't build there.
     ///
     /// [`CoreError::InvalidRepeat`]: crate::CoreError::InvalidRepeat
@@ -159,8 +209,59 @@ impl EventSchedule {
             return Ok(Self::once(times));
         };
         let moved = Self::repeating(times, repeat.rule.text().to_owned())?;
-        let excluded = (repeat.excluded.iter())
-            .map(|start| moved.original_start(&original_at(start, &self.times)));
+        let excluded = moved.original_starts(&self.excluded_originals());
         Ok(moved.excluding(excluded))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono_tz::Tz;
+
+    use super::*;
+
+    /// A daily Event from `start`, a wall time on 28 March 2026, in `zone`.
+    fn daily(start: &str, zone: Tz) -> EventSchedule {
+        let start = start.parse().unwrap();
+        let times = EventTimes::Timed {
+            start,
+            start_zone: zone,
+            end: start,
+            end_zone: zone,
+        };
+        EventSchedule::repeating(times, "FREQ=DAILY;COUNT=3".to_owned()).unwrap()
+    }
+
+    fn wall(text: &str, zone: Tz) -> Time {
+        Time::Wall(text.parse().unwrap(), Some(zone))
+    }
+
+    /// Ticket 252: of the original starts at the instant of the Occurrence
+    /// in the skipped hour, the one in another zone names it, and one in
+    /// the start's zone stays its own wall time, though they come together.
+    #[test]
+    fn only_a_time_in_another_zone_names_the_occurrence_in_the_skipped_hour() {
+        let schedule = daily("2026-03-28T02:30:00", Tz::Europe__Berlin);
+
+        let starts = schedule.original_starts(&[
+            wall("2026-03-29T01:30:00", Tz::UTC),
+            wall("2026-03-29T03:30:00", Tz::Europe__Berlin),
+        ]);
+
+        let expected = ["2026-03-29T02:30:00", "2026-03-29T03:30:00"];
+        assert_eq!(starts, expected.map(|text| text.parse().unwrap()));
+    }
+
+    /// Ticket 252: a Recurring Event moved into a zone whose skipped hour
+    /// one of its excluded dates falls in keeps that Occurrence cancelled.
+    #[test]
+    fn an_excluded_date_moved_into_the_skipped_hour_stays_excluded() {
+        let in_utc = daily("2026-03-28T01:30:00", Tz::UTC)
+            .excluding(["2026-03-29T01:30:00".parse().unwrap()]);
+
+        let moved = in_utc.at(*daily("2026-03-28T02:30:00", Tz::Europe__Berlin).times());
+
+        let excluded: Vec<_> = moved.unwrap().excluded().collect();
+        assert_eq!(excluded, ["2026-03-29T02:30:00".parse().unwrap()]);
     }
 }

@@ -96,7 +96,9 @@ fn in_writer_order<'e>(
 
 /// The Event Schedule of the Event that isn't an Exception of `events`, in
 /// the writer's order; none when they are all Exceptions.
-fn start_of<'a>(events: &[(&'a EventFields, &UnimplementedFields)]) -> Option<&'a EventSchedule> {
+fn schedule_of<'a>(
+    events: &[(&'a EventFields, &UnimplementedFields)],
+) -> Option<&'a EventSchedule> {
     match events.first() {
         Some((fields, _)) if fields.recurrence_id.is_none() => Some(&fields.schedule),
         _ => None,
@@ -110,7 +112,7 @@ fn write_without_read_back(
     events: &[(&EventFields, &UnimplementedFields)],
     now: DateTime<Utc>,
 ) -> Result<Written> {
-    let recurring = start_of(events);
+    let recurring = schedule_of(events);
     let mut vevents = Lines::default();
     for (fields, tree) in events {
         vevent(uid, fields, tree, recurring, now, &mut vevents)?;
@@ -410,7 +412,8 @@ fn calendar_level(tree: &UnimplementedFields) -> (Vec<Property>, Vec<Component>)
 }
 
 /// Writes the `VEVENT` of `fields` and `tree`, a single Event of the UID
-/// `uid` and of the Recurring Event at `recurring`, if it has one.
+/// `uid` and of the Recurring Event with the Event Schedule `recurring`,
+/// if it has one.
 fn vevent(
     uid: &str,
     fields: &EventFields,
