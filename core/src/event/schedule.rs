@@ -115,6 +115,24 @@ impl EventSchedule {
             .collect()
     }
 
+    /// Each of `starts`, original starts beside this schedule's start, with
+    /// the original start of `to` that names the same Occurrence, as an
+    /// incoming one is named ([`Self::original_starts`]): `to`'s rule is
+    /// walked once for all of them.
+    pub(crate) fn original_starts_in(
+        &self,
+        starts: Vec<NaiveDateTime>,
+        to: &Self,
+    ) -> Vec<(NaiveDateTime, NaiveDateTime)> {
+        let originals: Vec<Time> = (starts.iter())
+            .map(|start| original_at(*start, &self.times))
+            .collect();
+        starts
+            .into_iter()
+            .zip(to.original_starts(&originals))
+            .collect()
+    }
+
     /// The original start `original` names, `skipped` holding the skipped
     /// wall times its instant names ([`Self::skipped_starts`]).
     pub(super) fn original_start_beside(
@@ -192,7 +210,7 @@ impl EventSchedule {
 
     /// This Event Schedule at `times`, its rule built again at them, and each
     /// excluded date put into their form as an incoming one is
-    /// ([`Self::original_starts`]): [`CoreError::InvalidRepeat`] when the
+    /// ([`Self::original_starts_in`]): [`CoreError::InvalidRepeat`] when the
     /// rule doesn't build there.
     ///
     /// [`CoreError::InvalidRepeat`]: crate::CoreError::InvalidRepeat
@@ -201,8 +219,8 @@ impl EventSchedule {
             return Ok(Self::once(times));
         };
         let moved = Self::repeating(times, repeat.rule.text().to_owned())?;
-        let excluded = moved.original_starts(&self.excluded_originals());
-        Ok(moved.excluding(excluded))
+        let excluded = self.original_starts_in(self.excluded().collect(), &moved);
+        Ok(moved.excluding(excluded.into_iter().map(|(_, start)| start)))
     }
 }
 

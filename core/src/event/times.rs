@@ -457,15 +457,18 @@ fn convert(local: NaiveDateTime, from: Tz, to: Tz) -> NaiveDateTime {
 pub(crate) fn instant(local: NaiveDateTime, zone: Tz) -> DateTime<Utc> {
     match zone.from_local_datetime(&local) {
         LocalResult::Single(time) | LocalResult::Ambiguous(time, _) => time.with_timezone(&Utc),
-        LocalResult::None => {
-            // A day earlier is safely before the gap: no zone changes its
-            // offset twice within a day.
-            let before = zone
-                .offset_from_utc_datetime(&(local - TimeDelta::days(1)))
-                .fix();
-            (local - TimeDelta::seconds(before.local_minus_utc().into())).and_utc()
-        }
+        LocalResult::None => (local - offset_before_gap(local, zone)).and_utc(),
     }
+}
+
+/// The offset of `zone` before a gap when clocks go forward at `around`, a
+/// wall time or an instant: its offset a day earlier, which is safely
+/// before the gap, as no zone changes its offset twice within a day.
+pub(crate) fn offset_before_gap(around: NaiveDateTime, zone: Tz) -> TimeDelta {
+    let before = zone
+        .offset_from_utc_datetime(&(around - TimeDelta::days(1)))
+        .fix();
+    TimeDelta::seconds(before.local_minus_utc().into())
 }
 
 #[cfg(test)]

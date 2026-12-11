@@ -171,6 +171,10 @@ export class WindowDialogs {
   get #selectionKey() {
     return isOnSelection(this.#open) ? this.#model.selectionKey : undefined;
   }
+  /** What the details are open on, none when they aren't open. */
+  get #detailsKey() {
+    return this.#open?.kind === 'details' ? this.#selectionKey : undefined;
+  }
   /** The Event whose details or editor are open, which the grid marks. */
   get selectedEventKey() {
     return this.#selectionKey?.combinedEventKey;
@@ -181,10 +185,9 @@ export class WindowDialogs {
   }
   /** The Occurrence of a Recurring Event whose details are open, as the grid shows it. */
   get openedOccurrence() {
-    const selectionKey = this.#selectionKey;
-    if (this.#open?.kind !== 'details' || !selectionKey || selectionKey.recurrenceId === null)
-      return undefined;
-    return this.#occurrence(selectionKey.combinedEventKey, selectionKey.recurrenceId);
+    const detailsKey = this.#detailsKey;
+    if (!detailsKey || detailsKey.recurrenceId === null) return undefined;
+    return this.#occurrence(detailsKey.combinedEventKey, detailsKey.recurrenceId);
   }
   /** The Occurrence in view of the Event with key `combinedEventKey` with `recurrenceId`. */
   #occurrence(combinedEventKey: CombinedEventKey, recurrenceId: RecurrenceId | null) {
@@ -367,18 +370,17 @@ export class WindowDialogs {
 
   /** Deletes the Event whose details are open, all its Occurrences. */
   async remove() {
-    const selectionKey = this.#selectionKey;
-    if (this.#open?.kind !== 'details' || !selectionKey) return;
-    const { combinedEventKey } = selectionKey;
+    const detailsKey = this.#detailsKey;
+    if (!detailsKey) return;
+    const { combinedEventKey } = detailsKey;
     await this.#deleting(() => this.#core.deleteEvent(combinedEventKey));
   }
 
   /** Deletes the Occurrence of a Recurring Event whose details are open. */
   async removeOccurrence() {
-    const selectionKey = this.#selectionKey;
-    if (this.#open?.kind !== 'details' || !selectionKey || selectionKey.recurrenceId === null)
-      return;
-    const { combinedEventKey, recurrenceId } = selectionKey;
+    const detailsKey = this.#detailsKey;
+    if (!detailsKey || detailsKey.recurrenceId === null) return;
+    const { combinedEventKey, recurrenceId } = detailsKey;
     await this.#deleting(() => this.#core.deleteOccurrence(combinedEventKey, recurrenceId));
   }
 

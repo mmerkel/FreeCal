@@ -85,7 +85,7 @@ fn an_edit_of_every_occurrence_writes_all_its_event_versions_in_one_snapshot() {
     let second = on(&core, "2026-10-12");
     core.edit_occurrence(
         &key,
-        second.recurrence_id.as_ref().unwrap(),
+        support::rid(&second),
         crate::support::choice(Scope::This, false),
         EventDraft {
             location: "Park".into(),
@@ -98,7 +98,7 @@ fn an_edit_of_every_occurrence_writes_all_its_event_versions_in_one_snapshot() {
 
     core.edit_occurrence(
         &key,
-        second.recurrence_id.as_ref().unwrap(),
+        support::rid(&second),
         crate::support::choice(Scope::All, true),
         EventDraft {
             title: "Yoga, renamed".into(),

@@ -12,7 +12,7 @@ use freecal_core::{
 };
 use support::{
     Harness, all_day, asks, calendar, choice, ctrl_z, date, draft, ics, newest_snapshot, on,
-    recurrence_id, timed, titles, undone, weekly, yoga,
+    recurrence_id, rid, timed, titles, undone, weekly, yoga,
 };
 
 fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
@@ -26,10 +26,6 @@ fn shown(core: &Core) -> Vec<(String, ShownTimes)> {
         .into_iter()
         .map(|occurrence| (occurrence.title, occurrence.shown_times))
         .collect()
-}
-
-fn rid(occurrence: &Occurrence) -> &RecurrenceId {
-    occurrence.recurrence_id.as_ref().unwrap()
 }
 
 #[test]
@@ -1770,10 +1766,7 @@ fn monthly_with_june_cancelled(core: &Core, calendar_id: CalendarId) {
 fn starts_from_april(core: &Core) -> Vec<String> {
     occurrences(core, "2026-04-01", "2026-09-01")
         .into_iter()
-        .map(|occurrence| match occurrence.shown_times {
-            ShownTimes::Timed { start, .. } => start.to_string(),
-            ShownTimes::AllDay { start, .. } => start.to_string(),
-        })
+        .map(|occurrence| support::start_text(&occurrence.shown_times))
         .collect()
 }
 
@@ -2969,10 +2962,15 @@ fn monthly_with_june_renamed(core: &Core, calendar_id: CalendarId) {
 
 /// The title and start of each Occurrence from April to September 2026.
 fn titled_starts_from_april(core: &Core) -> Vec<(String, String)> {
-    let titles = occurrences(core, "2026-04-01", "2026-09-01")
+    occurrences(core, "2026-04-01", "2026-09-01")
         .into_iter()
-        .map(|occurrence| occurrence.title);
-    titles.zip(starts_from_april(core)).collect()
+        .map(|occurrence| {
+            (
+                occurrence.title,
+                support::start_text(&occurrence.shown_times),
+            )
+        })
+        .collect()
 }
 
 #[test]

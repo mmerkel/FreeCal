@@ -1566,7 +1566,7 @@ mod server_objects {
             .core
             .reschedule_occurrence(
                 &second.combined_event_key,
-                second.recurrence_id.as_ref().unwrap(),
+                support::rid(&second),
                 crate::support::choice(freecal_core::Scope::This, false),
                 support::timed("2026-10-12T12:00:00", "2026-10-12T13:00:00"),
             )
@@ -1801,7 +1801,7 @@ mod server_objects {
                     .core
                     .edit_occurrence(
                         &first.combined_event_key,
-                        first.recurrence_id.as_ref().unwrap(),
+                        support::rid(&first),
                         crate::support::choice(freecal_core::Scope::All, false),
                         draft,
                     )

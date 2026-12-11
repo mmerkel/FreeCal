@@ -153,7 +153,7 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
         .core
         .edit_occurrence(
             &second.combined_event_key,
-            second.recurrence_id.as_ref().unwrap(),
+            support::rid(&second),
             crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".to_owned(),

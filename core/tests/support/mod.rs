@@ -380,6 +380,11 @@ pub fn recurrence_id(text: &str) -> RecurrenceId {
     serde_json::from_value(serde_json::Value::from(text)).expect("a recurrence ID that reads")
 }
 
+/// The recurrence ID of `occurrence`, an Occurrence of a Recurring Event.
+pub fn rid(occurrence: &Occurrence) -> &RecurrenceId {
+    (occurrence.recurrence_id.as_ref()).expect("an Occurrence of a Recurring Event")
+}
+
 /// The text the window gets for `recurrence_id`, if there is one, for
 /// assertions on the stored form.
 pub fn rid_text(recurrence_id: Option<&RecurrenceId>) -> Option<String> {

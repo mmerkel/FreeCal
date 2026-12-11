@@ -467,10 +467,9 @@ impl Loaded {
     /// Each of `exceptions`, some of these Events' Exceptions, in the order
     /// of their recurrence IDs, with its recurrence ID in the form the Event
     /// Schedule `schedule` of the Event that isn't an Exception gives it
-    /// (ADR 0022);
-    /// none for one whose form an earlier one took, as two on one day take
-    /// one date when a timed start becomes all-day: the Occurrence it names
-    /// is the earlier one's. Only `exceptions` compete for a form, so a
+    /// (ADR 0022); none for one whose form an earlier one took, as two on
+    /// one day take one date when a timed start becomes all-day: the
+    /// Occurrence it names is the earlier one's. Only `exceptions` compete for a form, so a
     /// split passes those its new Recurring Event carries.
     fn conformed_exceptions<'a>(
         exceptions: impl IntoIterator<Item = &'a Exception>,
@@ -564,10 +563,10 @@ impl Loaded {
         self.slot_of(exception).is_none()
     }
 
-    /// The Recurring Event, with the time its rule gives the Occurrence that
+    /// The time the rule of the Recurring Event gives the Occurrence that
     /// `exception`, one of these Exceptions, changed; none when it names no
     /// Occurrence ([`Loaded::names_no_occurrence`]).
-    fn slot_of(&self, exception: &Exception) -> Option<(&EventFields, EventTimes)> {
+    fn slot_of(&self, exception: &Exception) -> Option<EventTimes> {
         self.slot_among(exception, &self.slots_of([exception]))
     }
 
@@ -594,10 +593,10 @@ impl Loaded {
         &self,
         exception: &Exception,
         slots: &BTreeMap<NaiveDateTime, EventTimes>,
-    ) -> Option<(&EventFields, EventTimes)> {
+    ) -> Option<EventTimes> {
         let recurring = self.recurring()?;
         let original = exception.recurrence_id.original_start(recurring.times());
-        slots.get(&original).map(|slot| (recurring, *slot))
+        slots.get(&original).copied()
     }
 
     /// The Exception that changed the Occurrence `recurrence_id`, if there
@@ -718,8 +717,7 @@ impl Opened {
     /// in its one form (ADR 0022).
     /// An Event deleted and created again under the key is the new one.
     pub fn load(source: &impl Source, key: &CombinedEventKey) -> Result<Self> {
-        let events = source.events_with_uid(key.calendar_id, &key.uid)?;
-        let loaded = Loaded::sorted(key.calendar_id, key.uid.clone(), events);
+        let loaded = Loaded::of_uid(source, key.calendar_id, &key.uid)?;
         let exception = match &key.recurrence_id {
             None => {
                 loaded.event.as_ref().ok_or(CoreError::EventNotFound)?;
@@ -927,9 +925,8 @@ pub(crate) fn occurrences(
         let mut unsent_since = None;
         if event.fields.recurrence_id.is_some() {
             let with_uid = with_uid_of(&mut loaded, store, &event)?;
-            let own = (with_uid.exceptions.iter()).find(|exception| {
-                Some(&exception.recurrence_id) == event.fields.recurrence_id.as_ref()
-            });
+            let own = (event.fields.recurrence_id.as_ref())
+                .and_then(|recurrence_id| with_uid.exception_at(recurrence_id));
             if let Some(own) = own {
                 unsent_since = UnsentChange::of_event_row(kept, Some(own));
                 // One naming no Occurrence of its rule is still its
@@ -1089,8 +1086,9 @@ impl From<&ImportedEvent> for EventFields {
 
 /// An incoming version's fields as the new version of an Event, for the
 /// same Occurrence, with the recurrence ID `recurrence_id`, in its one form
-/// beside the Event that isn't an Exception after the write (ADR 0022). Its floating times were pinned while read, to
-/// the zone they keep ([`PinningZones`]).
+/// beside the Event that isn't an Exception after the write (ADR 0022). Its
+/// floating times were pinned while read, to the zone they keep
+/// ([`PinningZones`]).
 ///
 /// [`PinningZones`]: crate::ical::read::PinningZones
 fn fields_over(incoming: &ImportedEvent, recurrence_id: Option<RecurrenceId>) -> EventFields {

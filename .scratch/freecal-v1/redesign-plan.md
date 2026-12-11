@@ -40,6 +40,7 @@ Record the commit at the start of each phase here when implementation begins, fo
 - P2, first `/simplify`: on `00c4529..3a4f052` (178 to 235). The next one starts at `3a4f052`.
 - P2, second `/simplify`: on `3a4f052..a91ecfd` (179 to 241). The next one starts at `a91ecfd`.
 - P2, third `/simplify`: on `2c8fc00..b7ee055` (236 to 257). The next one starts at `b7ee055`.
+- P2, fourth `/simplify`: on `b06860d..74cc0c3` (222, 221, 258 to 262, 267, 252, 268). The end-of-phase one starts at `74cc0c3`.
 
 ## Batches
 
@@ -93,6 +94,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 262, "all events" makes the series what the changed Occurrence is: from the same discussion (with the user, 2026-12-05). Runs after 260.
 - 263, Exceptions beside an Event that doesn't repeat are stored as the server has them: from the grilling on broken server shapes (with the user, 2026-12-06 to 2026-12-08, ADR 0022). No repair at read and no Pending Repair; Exceptions naming no Occurrence belong to their Recurring Event until a change of timing (258 to 260 changed). Blocked by 258 and 187.
 - 268, a Recurring Event's rule is walked once per step, not once per Exception or Excluded Date: from the review of 252. Blocked by none; approved by the user on 2026-12-11, runs after 252.
+- 269, a scope edit walks each rule once, for every question it asks: from the fourth P2 `/simplify`. Blocked by none.
 
 ## Ticket plan
 

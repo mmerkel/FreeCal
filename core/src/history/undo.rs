@@ -745,9 +745,10 @@ fn later_changes(
     let schedule = compared_schedule([ours, base]);
     // A later change names its Occurrence as it is stored, current or as
     // the Snapshot left it, not in the form compared.
-    let (_, mut stored) = side(base.to_vec(), schedule.as_ref());
-    stored.extend(side(ours.to_vec(), schedule.as_ref()).1);
-    let mut unfound = changed(base, ours, schedule.as_ref());
+    let (base, mut stored) = side(base.to_vec(), schedule.as_ref());
+    let (ours, current) = side(ours.to_vec(), schedule.as_ref());
+    stored.extend(current);
+    let mut unfound = changed_between(&base, &ours);
     let mut later = Vec::new();
     for snapshot in store.uid_snapshots_after(calendar, uid, target)? {
         if unfound.is_empty() {
@@ -778,7 +779,12 @@ fn changed(
 ) -> BTreeSet<Option<RecurrenceId>> {
     let (from, _) = side(from.to_vec(), schedule);
     let (to, _) = side(to.to_vec(), schedule);
-    match compare_event(&from, &to, &from, OnConflict::Report) {
+    changed_between(&from, &to)
+}
+
+/// [`changed`] between two sides already in the form compared.
+fn changed_between(from: &UidVersions, to: &UidVersions) -> BTreeSet<Option<RecurrenceId>> {
+    match compare_event(from, to, from, OnConflict::Report) {
         UidOutcome::Decided(outcome) => outcome
             .into_iter()
             .filter(|(_, outcome)| matches!(outcome, OccurrenceOutcome::Ours))
@@ -795,9 +801,9 @@ type ComparedSide = (UidVersions, BTreeMap<Option<RecurrenceId>, UidEvent>);
 /// The Event Schedule whose start gives the recurrence IDs of `sides`,
 /// states of one UID, the form they are compared in: the first with a
 /// timed start of their Events that aren't Exceptions, else the first,
-/// none when none has one. A timed start's
-/// form gives each instant its own wall time, but in an hour a clock
-/// change repeats; an all-day start's gives two on one day one date, so it is taken only where every side's
+/// none when none has one. A timed start's form gives each instant its own
+/// wall time, but in an hour a clock change repeats; an all-day start's
+/// gives two on one day one date, so it is taken only where every side's
 /// start is all-day, whose Exceptions are each stored one to a day.
 fn compared_schedule<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSchedule> {
     let schedules = sides.into_iter().flatten().filter_map(|version| {

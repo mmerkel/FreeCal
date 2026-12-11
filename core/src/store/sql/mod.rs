@@ -981,13 +981,14 @@ impl Store {
         &self,
         key: &CombinedEventKey,
     ) -> Result<Option<(EventId, StoredEvent)>> {
+        // Prepared once, as each write of the Snapshot Writer reads it.
         Ok(self
             .conn
+            .prepare_cached(&format!(
+                "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event \
+                 WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3"
+            ))?
             .query_row(
-                &format!(
-                    "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event \
-                     WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3"
-                ),
                 params![
                     key.calendar_id.0,
                     key.uid,

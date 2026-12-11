@@ -17,7 +17,6 @@ use chrono::NaiveDateTime;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use super::recurrence_id::original_at;
 use super::rule::{EndDate, RepeatRule};
 use super::{
     EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, Opened, RecurrenceId,
@@ -153,9 +152,13 @@ pub(crate) fn exception_counts(
     };
     // What the change touches is the same in every scope, as [`Changes`]
     // holds no scope.
-    let taken = (loaded.changes(change.clone(), &changing, zone, ScopeChoice::ALONE)?).taken();
-    let edited = changing.edited(change.clone(), loaded, zone)?.taken();
+    let recurring = loaded.recurring_event();
+    let taken = (loaded.changes(change.clone(), &changing, recurring, zone)?).taken();
+    let edited = (loaded.changes(change.clone(), &changing, &changing.fields, zone)?).taken();
     let own_values = taken.without(edited);
+    // Asked once for both scopes, as the slots don't change with the scope
+    // (ticket 268).
+    let slots = loaded.slots_of(&loaded.exceptions);
     let count = |scope| -> Result<ScopeExceptions> {
         let choice = ScopeChoice {
             scope,
@@ -166,7 +169,6 @@ pub(crate) fn exception_counts(
             cancelled_back: reshape.cancelled_back,
             ..ScopeExceptions::default()
         };
-        let slots = loaded.slots_of(&loaded.exceptions);
         for (exception, fate) in loaded.fates(&reshape, &slots) {
             if changing.stored == Some(loaded.key_of(&exception.fields)) {
                 continue;
@@ -175,7 +177,7 @@ pub(crate) fn exception_counts(
                 Fate::Stays { .. }
                     if reshape
                         .changes
-                        .differ_when_ticked(&exception.fields, loaded.recurring_event()) =>
+                        .differ_when_ticked(&exception.fields, recurring) =>
                 {
                     counted.stay += 1;
                 }
@@ -383,15 +385,6 @@ struct Changing {
 }
 
 impl Changing {
-    /// What `change` changes about this Occurrence of `loaded` itself:
-    /// what the user changed in the edit.
-    fn edited(&self, change: Edit, loaded: &Loaded, zone: Tz) -> Result<Changes> {
-        let repeat = rule::repeat_of(loaded.recurring_event()).0;
-        let choice = ScopeChoice::ALONE;
-        let was = &self.fields;
-        Changes::of(change, self, was, loaded.calendar_id, repeat, zone, choice)
-    }
-
     /// The stored Event of `loaded` with `fields`, at `slot`.
     fn stored(loaded: &Loaded, fields: EventFields, slot: Option<EventTimes>) -> Self {
         Self {
@@ -438,28 +431,28 @@ fn became(written: CombinedEventKey, fields: EventFields) -> Loaded {
 /// The changes in a scope, on Events loaded with a Recurring Event, or on
 /// the Recurring Event the changed Occurrences became.
 impl Loaded {
-    /// What `change` to the Occurrence `changing` changes about the
-    /// Occurrences in a scope: its title, location and description where
-    /// they differ from the Recurring Event's, so that the Recurring Event
-    /// takes the values of an Exception the user left as they were too
-    /// (ticket 262), and its time as the user changed it.
+    /// What `change` to the Occurrence `changing` of the Recurring Event
+    /// changes: its title, location and description where they differ from
+    /// those of `compared_with`, and its time as the user changed it. For
+    /// the Occurrences in a scope, `compared_with` is the Recurring Event,
+    /// so that it takes the values of an Exception the user left as they
+    /// were too (ticket 262); for what the user changed in the edit, the
+    /// Occurrence itself.
     fn changes(
         &self,
         change: Edit,
         changing: &Changing,
+        compared_with: &EventFields,
         zone: Tz,
-        choice: ScopeChoice,
     ) -> Result<Changes> {
-        let recurring = self.recurring_event();
-        let repeat = rule::repeat_of(recurring).0;
+        let repeat = rule::repeat_of(self.recurring_event()).0;
         Changes::of(
             change,
             changing,
-            recurring,
+            compared_with,
             self.calendar_id,
             repeat,
             zone,
-            choice,
         )
     }
 
@@ -488,15 +481,12 @@ impl Loaded {
     ) -> Result<Reshape> {
         let recurring = self.recurring_event();
         let split = if choice.scope == Scope::ThisAndFollowing {
-            let slot = changing
-                .slot
-                .as_ref()
-                .ok_or(CoreError::OccurrenceNotFound)?;
-            rule::schedule_until(recurring, original)?.map(|ended| (original, ended, *slot))
+            let slot = changing.slot.ok_or(CoreError::OccurrenceNotFound)?;
+            rule::schedule_until(recurring, original)?.map(|ended| (ended, slot))
         } else {
             None
         };
-        let changes = self.changes(change, changing, zone, choice)?;
+        let changes = self.changes(change, changing, recurring, zone)?;
         let first_occurrence = original == recurring.times().first_start();
         let another_day = (changes.times.as_ref())
             .is_some_and(|(from, to)| from.first_start().date() != to.first_start().date());
@@ -504,7 +494,7 @@ impl Loaded {
             return Err(CoreError::DayOnlyFromFirst);
         }
         let (first, rule) = match &split {
-            Some((from, _, slot)) => (*slot, rule::rule_from(recurring, *from)),
+            Some((_, slot)) => (*slot, rule::rule_from(recurring, original)),
             None => (
                 *recurring.times(),
                 recurring.rule().map(|rule| rule.text().to_owned()),
@@ -514,30 +504,32 @@ impl Loaded {
         let mut reshape = Reshape {
             changes,
             fields,
-            split: split.map(|(from, ended, _)| (from, ended)),
+            choice,
+            split: split.map(|(ended, _)| (original, ended)),
             cancelled_back: 0,
         };
+        // The cancelled Occurrences before a split stay with the Recurring
+        // Event that ends there; those it carries go to the new one.
+        let (carried, before): (Vec<_>, Vec<_>) =
+            (recurring.schedule.excluded()).partition(|start| reshape.carries(*start));
+        if let Some((_, ended)) = &mut reshape.split {
+            *ended = ended.excluding(before);
+        }
         if reshape.fields.rule().is_some() {
             let timing = reshape.changes.changes_timing();
             // The changed schedule has none cancelled yet, so the rule alone
             // says whether it gives each.
             let now = &reshape.fields;
             // Each carried one names the Occurrence of the changed rule as
-            // an incoming one does (`EventSchedule::original_starts`).
-            let carried: Vec<_> = (recurring.schedule.excluded())
-                .filter(|start| reshape.carries(*start))
-                .collect();
-            let originals: Vec<_> = (carried.iter())
-                .map(|start| original_at(*start, recurring.times()))
-                .collect();
-            let moved = now.schedule.original_starts(&originals);
+            // an incoming one does.
+            let moved = (recurring.schedule).original_starts_in(carried, &now.schedule);
             // The rule is asked once for all of them (ticket 268).
             let given_now = if timing {
-                rule::given(now, moved.iter().copied())
+                rule::given(now, moved.iter().map(|(_, original)| *original))
             } else {
                 BTreeSet::new()
             };
-            let (kept, dropped): (Vec<_>, Vec<_>) = (carried.into_iter().zip(moved))
+            let (kept, dropped): (Vec<_>, Vec<_>) = (moved.into_iter())
                 .partition(|(_, original)| !timing || given_now.contains(original));
             let pattern = |repeat: Option<Repeat>| repeat.map(|r| (r.frequency, r.interval));
             let as_often = (reshape.changes.repeat)
@@ -612,27 +604,12 @@ impl Loaded {
         snapshot_writer.create(&new_uid(), event)
     }
 
-    /// Whether `exception`, one of these Exceptions, of a Recurring Event,
-    /// names no Occurrence of its rule (ADR 0022), or is one whose title,
-    /// location, description or time differs from what the Recurring Event
-    /// gives it, `slots` holding its slot ([`Loaded::slots_of`]).
-    fn has_values_of_its_own(
-        &self,
-        exception: &Exception,
-        slots: &BTreeMap<NaiveDateTime, EventTimes>,
-    ) -> bool {
-        self.recurring().is_some()
-            && self
-                .slot_among(exception, slots)
-                .is_none_or(|(recurring, slot)| differs(&exception.fields, recurring, &slot))
-    }
-
     /// What becomes of each of these Exceptions that `reshape` carries:
     /// each keeps its original start, in the form the changed start gives it
-    /// among those carried ([`Loaded::conformed_exceptions`]), and stays where the changed rule
-    /// gives an Occurrence with it, `slots` holding the slots of these
-    /// Exceptions ([`Loaded::slots_of`]). Each rule is walked once for all
-    /// of them (ticket 268).
+    /// among those carried ([`Loaded::conformed_exceptions`]), and stays
+    /// where the changed rule gives an Occurrence with it, `slots` holding
+    /// the slots of these Exceptions ([`Loaded::slots_of`]). Each rule is
+    /// walked once for all of them (ticket 268).
     fn fates(
         &self,
         reshape: &Reshape,
@@ -652,6 +629,7 @@ impl Loaded {
         );
         (conformed.into_iter())
             .map(|(exception, conformed)| {
+                let was_at = self.slot_among(exception, slots);
                 let at = (conformed.as_ref())
                     .and_then(|recurrence_id| slots_now.get(&original_now(recurrence_id)).copied());
                 let fate = match (conformed, at) {
@@ -661,15 +639,16 @@ impl Loaded {
                     },
                     // One naming no Occurrence stays until a change of
                     // timing (ADR 0022).
-                    (Some(recurrence_id), None)
-                        if !timing && self.slot_among(exception, slots).is_none() =>
-                    {
-                        Fate::Stays {
-                            recurrence_id,
-                            slot: None,
-                        }
+                    (Some(recurrence_id), None) if !timing && was_at.is_none() => Fate::Stays {
+                        recurrence_id,
+                        slot: None,
+                    },
+                    // One that names no Occurrence, or whose title,
+                    // location, description or time differs from what the
+                    // Recurring Event gives it, has values of its own.
+                    _ if was_at.is_none_or(|slot| differs(&exception.fields, was, &slot)) => {
+                        Fate::Dropped
                     }
-                    _ if self.has_values_of_its_own(exception, slots) => Fate::Dropped,
                     _ => Fate::Goes,
                 };
                 (exception, fate)
@@ -682,9 +661,10 @@ impl Loaded {
     /// [`Fate`] says. Each that stays keeps what it changed on its own and
     /// follows the changes in the rest; the one that was changed,
     /// `changing`, takes them all. With `exceptions_too`, each takes those
-    /// of the [`TakenFields`] too, and keeps its own start and end. One dropped is deleted with `remove_dropped`, else kept
-    /// as a single Event with a new UID; the one changed is deleted either
-    /// way.
+    /// of the [`TakenFields`] too. One at its Occurrence's time moves with
+    /// it; one with a time of its own keeps it. One dropped is deleted with
+    /// `remove_dropped`, else kept as a single Event with a new UID; the one
+    /// changed is deleted either way.
     fn carry_exceptions(
         &self,
         snapshot_writer: &mut SnapshotWriter,
@@ -694,6 +674,7 @@ impl Loaded {
     ) -> Result<()> {
         let was = self.recurring_event();
         let changes = &reshape.changes;
+        let choice = reshape.choice;
         let slots = self.slots_of(&self.exceptions);
         for (stored, fate) in self.fates(reshape, &slots) {
             let fields = &stored.fields;
@@ -704,7 +685,7 @@ impl Loaded {
                     recurrence_id,
                     slot,
                 } => (recurrence_id, slot),
-                Fate::Dropped if !is_changing && !changes.remove_dropped => {
+                Fate::Dropped if !is_changing && !choice.remove_dropped => {
                     snapshot_writer.delete(&key)?;
                     // In the Calendar the change moves the series to, as
                     // it was among the events the user changed.
@@ -730,11 +711,11 @@ impl Loaded {
                 let mut exception = fields.clone();
                 changes.follow(
                     &mut exception,
-                    if changes.exceptions_too { fields } else { was },
+                    if choice.exceptions_too { fields } else { was },
                 );
                 // One at its Occurrence's time moves with it; one with a
                 // time of its own keeps it.
-                if let (Some((_, at)), Some(slot)) = (&at, slot)
+                if let (Some(at), Some(slot)) = (&at, slot)
                     && at == fields.times()
                 {
                     exception.set_times(slot)?;
@@ -754,9 +735,12 @@ struct Reshape {
     changes: Changes,
     /// The Recurring Event the Occurrences become.
     fields: EventFields,
+    /// The scope, and what becomes of the Exceptions in it.
+    choice: ScopeChoice,
     /// For "this and following events", the original start they are
     /// changed from, with the schedule of the Recurring Event ended before
-    /// it; none for all events.
+    /// it, its cancelled Occurrences before it included; none for all
+    /// events.
     split: Option<(NaiveDateTime, EventSchedule)>,
     /// How many cancelled Occurrences the user sees again, their excluded
     /// dates dropped as the changed rule doesn't give them.
@@ -818,12 +802,11 @@ fn in_scope(
     };
     let written = match &reshape.split {
         None => loaded.write_over(snapshot_writer, &loaded.key_of(recurring), &became_event)?,
-        Some((from, ended)) => {
-            let before = recurring.schedule.excluded();
+        Some((_, ended)) => {
             let ended = StoredEvent {
                 calendar_id: loaded.calendar_id,
                 fields: EventFields {
-                    schedule: ended.excluding(before.filter(|start| !rule::is_from(*start, *from))),
+                    schedule: ended.clone(),
                     ..recurring.clone()
                 },
             };
@@ -854,12 +837,6 @@ struct Changes {
     /// What a move does to the end date of the rule: the editor shows it, so
     /// an edit keeps it; a move in the grid moves it with the start.
     end_date: EndDate,
-    /// Whether the Exceptions in the scope take the changes of the
-    /// [`TakenFields`] in what they changed on their own too.
-    exceptions_too: bool,
-    /// Whether the Exceptions with values of their own that the change
-    /// drops are deleted, else kept as single Events.
-    remove_dropped: bool,
 }
 
 impl Changes {
@@ -875,7 +852,6 @@ impl Changes {
         calendar_id: CalendarId,
         repeat: Option<Repeat>,
         zone: Tz,
-        choice: ScopeChoice,
     ) -> Result<Self> {
         let was = &changing.fields;
         let description = was.description().text;
@@ -904,8 +880,6 @@ impl Changes {
             calendar_id: (draft.calendar_id != calendar_id).then_some(draft.calendar_id),
             repeat: (draft.repeat != repeat).then_some(draft.repeat),
             end_date,
-            exceptions_too: choice.exceptions_too,
-            remove_dropped: choice.remove_dropped,
         })
     }
 
@@ -1022,7 +996,6 @@ fn alone(
         calendar_id,
         repeat,
         zone,
-        ScopeChoice::ALONE,
     )?;
     let mut fields = changes.applied(&changing.fields)?;
     match changes.repeat {

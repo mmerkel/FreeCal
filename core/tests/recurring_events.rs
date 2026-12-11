@@ -437,8 +437,7 @@ fn deleting_one_occurrence_cancels_it_and_leaves_the_rest_and_can_be_undone() {
     let second = occurrences(&core, "2026-10-12", "2026-10-13").remove(0);
     harness.signals.clear();
 
-    core.delete_occurrence(&id, second.recurrence_id.as_ref().unwrap())
-        .unwrap();
+    core.delete_occurrence(&id, support::rid(&second)).unwrap();
 
     assert_eq!(
         starts(&core, "2026-10-01", "2026-11-01"),
@@ -480,8 +479,7 @@ fn the_excluded_dates_are_stored_sorted_and_each_once() {
     ));
     let third = occurrences(&core, "2026-10-19", "2026-10-20").remove(0);
 
-    core.delete_occurrence(&id, third.recurrence_id.as_ref().unwrap())
-        .unwrap();
+    core.delete_occurrence(&id, support::rid(&third)).unwrap();
 
     assert_eq!(
         harness.read_local_store::<String>(&format!(
@@ -681,11 +679,8 @@ fn deleting_a_changed_occurrence_doesnt_bring_back_the_original() {
     import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
 
-    core.delete_occurrence(
-        &moved.combined_event_key,
-        moved.recurrence_id.as_ref().unwrap(),
-    )
-    .unwrap();
+    core.delete_occurrence(&moved.combined_event_key, support::rid(&moved))
+        .unwrap();
 
     assert!(starts(&core, "2026-10-26", "2026-10-27").is_empty());
     assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 3);

@@ -7,12 +7,12 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, CombinedEventKey, Core, ErrorCode, EventDraft, Occurrence, RecurrenceId, RepeatEnd,
-    Scope, ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
+    CalendarId, CombinedEventKey, Core, ErrorCode, EventDraft, Occurrence, RepeatEnd, Scope,
+    ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, add_account, date, dentist, draft, ics, on, put_events, timed, yoga,
+    Harness, OnServer, add_account, date, dentist, draft, ics, on, put_events, rid, timed, yoga,
 };
 
 impl OnServer {
@@ -776,13 +776,6 @@ fn shows(core: &Core, calendar_id: CalendarId) -> Vec<(String, ShownTimes)> {
         .filter(|occurrence| occurrence.calendar_id == calendar_id)
         .map(|occurrence| (occurrence.title, occurrence.shown_times))
         .collect()
-}
-
-fn rid(occurrence: &Occurrence) -> &RecurrenceId {
-    occurrence
-        .recurrence_id
-        .as_ref()
-        .expect("an Occurrence of a Recurring Event")
 }
 
 /// Ticket 125: recurrence scope edits, moves and deletes, and new, changed

@@ -25,14 +25,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use chrono::{
-    DateTime, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeDelta, TimeZone, Utc,
+    DateTime, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone, Utc,
 };
 use chrono_tz::Tz;
 use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
 use super::EventSchedule;
-use super::times::{EventFields, EventTimes, StoredRange, date_seconds, instant};
+use super::times::{
+    EventFields, EventTimes, StoredRange, date_seconds, instant, offset_before_gap,
+};
 use crate::{CoreError, Result};
 
 /// A repeat rule as the editor sets it.
@@ -322,8 +324,7 @@ pub(super) fn skipped_starts_at(
     // in the offset before the gap, as `instant` takes it.
     let skipped: BTreeMap<NaiveDateTime, DateTime<Utc>> = (wanted.into_iter())
         .filter_map(|at| {
-            let before = zone.offset_from_utc_datetime(&(at.naive_utc() - TimeDelta::days(1)));
-            let wall = at.naive_utc() + TimeDelta::seconds(before.fix().local_minus_utc().into());
+            let wall = at.naive_utc() + offset_before_gap(at.naive_utc(), zone);
             (matches!(zone.from_local_datetime(&wall), LocalResult::None)
                 && instant(wall, zone) == at)
                 .then_some((wall, at))

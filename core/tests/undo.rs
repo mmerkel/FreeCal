@@ -547,7 +547,7 @@ mod asking_first {
         let second = on(&core, "2026-10-12");
         core.edit_occurrence(
             &id,
-            second.recurrence_id.as_ref().unwrap(),
+            support::rid(&second),
             crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".into(),
