@@ -169,8 +169,9 @@ repeat: Repeat | null, };
 
 /**
  * The Exceptions that a change to an Occurrence reaches in each scope,
- * besides the one changed (see [`ScopeExceptions`]), and the fields it
- * touches.
+ * besides the one changed (see [`ScopeExceptions`]), the fields in which
+ * the Recurring Event changes, and those of them it takes from the changed
+ * Occurrence beyond the edit.
  */
 export type ExceptionCounts = { thisAndFollowing: ScopeExceptions,
 /**
@@ -180,14 +181,14 @@ export type ExceptionCounts = { thisAndFollowing: ScopeExceptions,
  */
 all: ScopeExceptions | null,
 /**
- * The fields in which the series changes, which those that stay take
- * when the user asks for it, and "Also change …" names.
+ * The fields in which the Recurring Event changes, which those that
+ * stay take when the user asks for it, and "Also change …" names.
  */
 taken: TakenFields,
 /**
- * Of those, the values the changed Occurrence, an Exception, has of
- * its own and the edit left as they were: the series takes them beyond
- * the edit, and the question names them in a line (ticket 262).
+ * Of those, the ones the edit left as they were: values of its own of
+ * the changed Occurrence, an Exception, that the Recurring Event takes
+ * beyond the edit, which the question names in a line (ticket 262).
  */
 ownValues: TakenFields, };
 
@@ -500,9 +501,9 @@ unsentChanges: number, };
 export type SyncStatuses = { overall: OverallStatus, accounts: Array<AccountSyncStatus>, calendars: Array<CalendarSyncStatus>, };
 
 /**
- * Some of the fields a change of a Recurring Event gives its Exceptions
- * when the user asks for it ("Also change …"): its title, location and
- * description, never its start and end.
+ * Which of an Event's title, location and description a change gives:
+ * the fields a change of a Recurring Event gives its Exceptions when the
+ * user asks for it ("Also change …"), never their start and end.
  */
 export type TakenFields = { title: boolean, location: boolean, description: boolean, };
 

@@ -5,7 +5,7 @@
   their title, location and description too, which it names,
   and whether those whose Occurrence the change drops are removed or kept as
   single Events. It names the values of its own the changed Occurrence, an
-  Exception, gives the series beyond the edit, says how many cancelled
+  Exception, gives the Recurring Event beyond the edit, says how many cancelled
   Occurrences come back, and why
   "all events" is missing when the change moves another Occurrence than
   the first to another day.
@@ -21,13 +21,13 @@
 </script>
 
 <script lang="ts">
-  import type { ExceptionCounts, Scope, ScopeChoice } from '../core/types';
+  import type { ExceptionCounts, Scope, ScopeChoice, TakenFields } from '../core/types';
   import { t, tCount, type CountKey, type MessageKey } from '../i18n';
   import Dialog, { enterSubmits } from './Dialog.svelte';
 
   interface Props {
     change: ScopeChange;
-    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped, the cancelled Occurrences that come back, the fields those that stay take, and the changed Exception's own values the series takes beyond the edit; `all` is `null` where "all events" isn't offered. */
+    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped, the cancelled Occurrences that come back, the fields those that stay take, and the changed Exception's own values the Recurring Event takes beyond the edit; `all` is `null` where "all events" isn't offered. */
     counts: ExceptionCounts;
     /** The user chose, or `null` to cancel. */
     onchoose: (choice: ScopeChoice | null) => void;
@@ -63,38 +63,29 @@
   const dropped = $derived(Math.max(counts.all?.dropped ?? 0, counts.thisAndFollowing.dropped));
   const staying = $derived(Math.max(counts.all?.stay ?? 0, counts.thisAndFollowing.stay));
   const reaches = $derived(scope !== 'this' && count.stay > 0);
-  /** The text of "Also change …" for the fields taken, by title, location and description; none where none is. */
-  const exceptionsTooTexts: Record<`${boolean},${boolean},${boolean}`, CountKey | null> = {
-    'true,false,false': 'scope.exceptionsToo.title',
-    'false,true,false': 'scope.exceptionsToo.location',
-    'false,false,true': 'scope.exceptionsToo.description',
-    'true,true,false': 'scope.exceptionsToo.titleLocation',
-    'true,false,true': 'scope.exceptionsToo.titleDescription',
-    'false,true,true': 'scope.exceptionsToo.locationDescription',
-    'true,true,true': 'scope.exceptionsToo.titleLocationDescription',
+  /** The fields named, by title, location and description, as the end of a message key; none where none is. */
+  const fieldNames = {
+    'true,false,false': 'title',
+    'false,true,false': 'location',
+    'false,false,true': 'description',
+    'true,true,false': 'titleLocation',
+    'true,false,true': 'titleDescription',
+    'false,true,true': 'locationDescription',
+    'true,true,true': 'titleLocationDescription',
     'false,false,false': null,
-  };
-  const exceptionsTooText = $derived(
-    exceptionsTooTexts[
-      `${counts.taken.title},${counts.taken.location},${counts.taken.description}`
-    ],
-  );
-  /** The line naming the values of its own the series takes beyond the edit, by title, location and description; none where it takes none. */
-  const ownValuesTexts: Record<`${boolean},${boolean},${boolean}`, MessageKey | null> = {
-    'true,false,false': 'scope.ownValues.title',
-    'false,true,false': 'scope.ownValues.location',
-    'false,false,true': 'scope.ownValues.description',
-    'true,true,false': 'scope.ownValues.titleLocation',
-    'true,false,true': 'scope.ownValues.titleDescription',
-    'false,true,true': 'scope.ownValues.locationDescription',
-    'true,true,true': 'scope.ownValues.titleLocationDescription',
-    'false,false,false': null,
-  };
-  const ownValuesText = $derived(
-    ownValuesTexts[
-      `${counts.ownValues.title},${counts.ownValues.location},${counts.ownValues.description}`
-    ],
-  );
+  } as const satisfies Record<`${boolean},${boolean},${boolean}`, string | null>;
+  const named = (fields: TakenFields) =>
+    fieldNames[`${fields.title},${fields.location},${fields.description}`];
+  /** The text of "Also change …" for the fields taken; none where none is. */
+  const exceptionsTooText = $derived.by((): CountKey | null => {
+    const names = named(counts.taken);
+    return names === null ? null : `scope.exceptionsToo.${names}`;
+  });
+  /** The line naming the values of its own the Recurring Event takes beyond the edit; none where it takes none. */
+  const ownValuesText = $derived.by((): MessageKey | null => {
+    const names = named(counts.ownValues);
+    return names === null ? null : `scope.ownValues.${names}`;
+  });
   const drops = $derived(scope !== 'this' && count.dropped > 0);
 
   function confirm(submitted: SubmitEvent) {

@@ -466,7 +466,7 @@ fn moving_a_weekly_event_by_15_minutes_counts_every_exception_and_cancelled_occu
     let expected = [
         ("Yoga", timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")),
         // The one changed is removed as its Occurrence goes; its title
-        // reaches the series (ticket 262).
+        // reaches the Recurring Event (ticket 262).
         ("Yoga outside", fifteen("12")),
         ("Yoga outside", fifteen("19")),
         ("Yoga outside", fifteen("26")),
@@ -562,8 +562,8 @@ fn all_events_move_to_another_day_only_from_the_first_occurrence() {
     assert!(counted.all.is_some());
 
     // The time of day from the renamed Exception: it is removed, whether
-    // the others are kept or not, and shows once, as the series' own, its
-    // title the series' too (ticket 262).
+    // the others are kept or not, and shows once, as the Recurring Event's
+    // own, its title the Recurring Event's too (ticket 262).
     let kept = ScopeChoice {
         remove_dropped: false,
         ..choice(Scope::All, false)
@@ -595,9 +595,9 @@ fn all_events_move_to_another_day_only_from_the_first_occurrence() {
     assert_eq!(titles, expected);
 }
 
-/// Ticket 262: "all events" from an Exception gives the series every value
-/// of it as the user leaves it, its own title too, and moves the series by
-/// the change of its time.
+/// Ticket 262: "all events" from an Exception gives the Recurring Event
+/// every value of it as the user leaves it, its own title too, and moves
+/// the Recurring Event by the change of its time.
 #[test]
 fn editing_all_events_from_an_exception_gives_them_its_values() {
     let harness = Harness::new();
@@ -742,7 +742,8 @@ fn all_events_from_an_exception_take_its_own_location_with_the_new_title() {
 }
 
 /// Ticket 262: the same Exception dragged to 20:00 for all events moves
-/// the series there with its location, and is an Exception no more (259).
+/// the Recurring Event there with its location, and is an Exception no more
+/// (259); an Undo brings both back.
 #[test]
 fn all_events_from_an_exception_dragged_take_its_own_location_at_the_new_time() {
     let harness = Harness::new();
@@ -750,6 +751,7 @@ fn all_events_from_an_exception_dragged_take_its_own_location_at_the_new_time() 
     let home = calendar(&core, "Home");
     let room_3 = yoga_with_room_3(&core, home.id);
     let later = timed("2026-10-12T20:00:00", "2026-10-12T21:00:00");
+    let before = located(&core);
 
     let counted = core
         .reschedule_exception_counts(&room_3.combined_event_key, rid(&room_3), later)
@@ -780,12 +782,14 @@ fn all_events_from_an_exception_dragged_take_its_own_location_at_the_new_time() 
         )
     });
     assert_eq!(located(&core), expected);
+    ctrl_z(&core);
+    assert_eq!(located(&core), before);
 }
 
 /// Ticket 262: the question names no values taken beyond the edit for an
 /// Occurrence that isn't an Exception, nor for an Exception with no values
-/// of its own in the fields the series takes, nor for one whose own value
-/// the edit changes.
+/// of its own in the fields the Recurring Event takes, nor for one whose
+/// own value the edit changes.
 #[test]
 fn only_an_exceptions_own_values_left_as_they_were_are_named_as_taken_beyond_the_edit() {
     let harness = Harness::new();

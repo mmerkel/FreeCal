@@ -145,7 +145,7 @@ test.each([
   ['All events', 'all'],
   ['This and following events', 'thisAndFollowing'],
 ] as const)(
-  'for %s, a line names the values of its own the series takes beyond the edit',
+  'for %s, a line names the values of its own the Recurring Event takes beyond the edit',
   async (label, scope) => {
     const user = userEvent.setup();
     const ownLocation = { ...nothingTaken, location: true };
@@ -173,15 +173,18 @@ test.each([
 test.each([
   [{ ...title, location: true }, 'title and location'],
   [{ title: true, location: true, description: true }, 'title, location and description'],
-])('the line names each value the series takes beyond the edit: %o', async (ownValues, fields) => {
-  const user = userEvent.setup();
-  show('edit', { ...staying(0, 0), taken: ownValues, ownValues });
+])(
+  'the line names each value the Recurring Event takes beyond the edit: %o',
+  async (ownValues, fields) => {
+    const user = userEvent.setup();
+    show('edit', { ...staying(0, 0), taken: ownValues, ownValues });
 
-  await user.click(radio('All events'));
-  expect(screen.getByText(`The series takes this event’s ${fields}`)).toBeVisible();
-});
+    await user.click(radio('All events'));
+    expect(screen.getByText(`The series takes this event’s ${fields}`)).toBeVisible();
+  },
+);
 
-test('no line names values taken beyond the edit where the series takes none', async () => {
+test('no line names values taken beyond the edit where the Recurring Event takes none', async () => {
   const user = userEvent.setup();
   show('edit', staying(1, 1));
 
