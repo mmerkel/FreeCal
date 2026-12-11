@@ -74,14 +74,18 @@ pub struct ExceptionCounts {
     /// Occurrence to another day, and it isn't the first
     /// ([`CoreError::DayOnlyFromFirst`]).
     pub all: Option<ScopeExceptions>,
-    /// The fields the change touches that those that stay take when the
-    /// user asks for it, which "Also change …" names.
+    /// The fields in which the series changes, which those that stay take
+    /// when the user asks for it, and "Also change …" names.
     pub taken: TakenFields,
+    /// Of those, the values the changed Occurrence, an Exception, has of
+    /// its own and the edit left as they were: the series takes them beyond
+    /// the edit, and the question names them in a line (ticket 262).
+    pub own_values: TakenFields,
 }
 
-/// Which of the fields an Exception takes from a change of its Recurring
-/// Event when the user asks for it ("Also change …") the change touches:
-/// its title, location and description, never its start and end.
+/// Some of the fields a change of a Recurring Event gives its Exceptions
+/// when the user asks for it ("Also change …"): its title, location and
+/// description, never its start and end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +139,13 @@ pub(crate) fn exception_counts(
     // What the change touches is the same in every scope, as [`Changes`]
     // holds no scope.
     let taken = (loaded.changes(change.clone(), &changing, zone, ScopeChoice::ALONE)?).taken();
+    let edited = changing.edited(change.clone(), loaded, zone)?.taken();
+    let own = own_fields(&changing.fields, loaded.recurring_event());
+    let own_values = TakenFields {
+        title: own.title && !edited.title,
+        location: own.location && !edited.location,
+        description: own.description && !edited.description,
+    };
     let count = |scope| -> Result<ScopeExceptions> {
         let choice = ScopeChoice {
             scope,
@@ -180,6 +191,7 @@ pub(crate) fn exception_counts(
         this_and_following: or_none(following)?,
         all: all.map(or_none).transpose()?,
         taken,
+        own_values,
     }))
 }
 
@@ -360,6 +372,14 @@ struct Changing {
 }
 
 impl Changing {
+    /// What `change` changes about this Occurrence of `loaded` itself:
+    /// what the user changed in the edit.
+    fn edited(&self, change: Edit, loaded: &Loaded, zone: Tz) -> Result<Changes> {
+        let repeat = rule::repeat_of(loaded.recurring_event()).0;
+        let choice = ScopeChoice::ALONE;
+        Changes::of(change, self, None, loaded.calendar_id, repeat, zone, choice)
+    }
+
     /// The stored Event of `loaded` with `fields`, at `slot`.
     fn stored(loaded: &Loaded, fields: EventFields, slot: Option<EventTimes>) -> Self {
         Self {
@@ -406,6 +426,11 @@ fn became(written: CombinedEventKey, fields: EventFields) -> Loaded {
 /// The changes in a scope, on Events loaded with a Recurring Event, or on
 /// the Recurring Event the changed Occurrences became.
 impl Loaded {
+    /// What `change` to the Occurrence `changing` changes about the
+    /// Occurrences in a scope: its title, location and description where
+    /// they differ from the Recurring Event's, so that the series takes
+    /// the values of an Exception the user left as they were too (ticket
+    /// 262), and its time as the user changed it.
     fn changes(
         &self,
         change: Edit,
@@ -413,8 +438,18 @@ impl Loaded {
         zone: Tz,
         choice: ScopeChoice,
     ) -> Result<Changes> {
-        let repeat = rule::repeat_of(self.recurring_event()).0;
-        Changes::of(change, changing, self.calendar_id, repeat, zone, choice)
+        let recurring = self.recurring_event();
+        let repeat = rule::repeat_of(recurring).0;
+        let values = Some(recurring);
+        Changes::of(
+            change,
+            changing,
+            values,
+            self.calendar_id,
+            repeat,
+            zone,
+            choice,
+        )
     }
 
     /// What `change` to the Occurrence `changing`, with the original start
@@ -718,11 +753,20 @@ enum Fate {
 /// description or time from what the Recurring Event `recurring` gives it,
 /// at `slot`.
 fn differs(fields: &EventFields, recurring: &EventFields, slot: &EventTimes) -> bool {
-    fields.title != recurring.title
-        || fields.location != recurring.location
-        || (&fields.description, fields.description_html)
-            != (&recurring.description, recurring.description_html)
-        || fields.times() != slot
+    let own = own_fields(fields, recurring);
+    own.title || own.location || own.description || fields.times() != slot
+}
+
+/// Which of its title, location and description an Exception with `fields`
+/// has of its own: those that differ from its Recurring Event's,
+/// `recurring`.
+fn own_fields(fields: &EventFields, recurring: &EventFields) -> TakenFields {
+    TakenFields {
+        title: fields.title != recurring.title,
+        location: fields.location != recurring.location,
+        description: (&fields.description, fields.description_html)
+            != (&recurring.description, recurring.description_html),
+    }
 }
 
 /// Changes the Occurrences of `loaded` as `reshape` says, the changed one
@@ -761,8 +805,10 @@ fn in_scope(
     loaded.carry_exceptions(snapshot_writer, reshape, &new, changing.stored.as_ref())
 }
 
-/// What the user changed: each field that differs from the Occurrence as it
-/// was, none for one left as it was.
+/// What a change of an Occurrence changes: each field that differs from
+/// the Occurrence as it was, none for one left as it was; for the
+/// Occurrences in a scope, its title, location and description compared
+/// with the Recurring Event's instead ([`Loaded::changes`]).
 struct Changes {
     title: Option<String>,
     location: Option<String>,
@@ -788,10 +834,13 @@ struct Changes {
 
 impl Changes {
     /// What `change` changes about the Occurrence `changing` of the Event in
-    /// `calendar_id`, whose Recurring Event repeats by `repeat`.
+    /// `calendar_id`, whose Recurring Event repeats by `repeat`: its title,
+    /// location and description compared with those of `values`, or of the
+    /// Occurrence itself where none.
     fn of(
         change: Edit,
         changing: &Changing,
+        values: Option<&EventFields>,
         calendar_id: CalendarId,
         repeat: Option<Repeat>,
         zone: Tz,
@@ -799,6 +848,7 @@ impl Changes {
     ) -> Result<Self> {
         let was = &changing.fields;
         let description = was.description().text;
+        let values = values.unwrap_or(was);
         let (draft, end_date) = match change {
             Edit::Draft(draft) => (draft.into_managed_text(), EndDate::Stays),
             Edit::Reschedule(shown_times) => (
@@ -817,9 +867,9 @@ impl Changes {
         let from = changing.slot.as_ref().unwrap_or(was.times());
         let changed = |was: &String, now: String| (*was != now).then_some(now);
         Ok(Self {
-            title: changed(&was.title, draft.title),
-            location: changed(&was.location, draft.location),
-            description: changed(&description, draft.description),
+            title: changed(&values.title, draft.title),
+            location: changed(&values.location, draft.location),
+            description: changed(&values.description().text, draft.description),
             times: (times != *was.times()).then_some((*from, times)),
             calendar_id: (draft.calendar_id != calendar_id).then_some(draft.calendar_id),
             repeat: (draft.repeat != repeat).then_some(draft.repeat),
@@ -937,6 +987,7 @@ fn alone(
     let changes = Changes::of(
         change,
         changing,
+        None,
         calendar_id,
         repeat,
         zone,

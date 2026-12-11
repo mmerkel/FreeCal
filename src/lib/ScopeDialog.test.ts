@@ -10,11 +10,12 @@ import ScopeDialog, { type ScopeChange } from './ScopeDialog.svelte';
 const title: TakenFields = { title: true, location: false, description: false };
 const nothingTaken: TakenFields = { title: false, location: false, description: false };
 
-/** Counts of Exceptions that stay in each scope, none dropped, for a change of the title. */
+/** Counts of Exceptions that stay in each scope, none dropped, for a change of the title from an Occurrence with no values of its own. */
 const staying = (thisAndFollowing: number, all: number): ExceptionCounts => ({
   thisAndFollowing: { stay: thisAndFollowing, dropped: 0, cancelledBack: 0 },
   all: { stay: all, dropped: 0, cancelledBack: 0 },
   taken: title,
+  ownValues: nothingTaken,
 });
 
 function show(change: ScopeChange, counts: ExceptionCounts = staying(0, 0)) {
@@ -140,6 +141,54 @@ test('a change that touches none of the fields shows no "Also change …"', () =
   expect(screen.queryAllByRole('checkbox')).toEqual([]);
 });
 
+test.each([
+  ['All events', 'all'],
+  ['This and following events', 'thisAndFollowing'],
+] as const)(
+  'for %s, a line names the values of its own the series takes beyond the edit',
+  async (label, scope) => {
+    const user = userEvent.setup();
+    const ownLocation = { ...nothingTaken, location: true };
+    const onchoose = show('edit', {
+      ...staying(0, 0),
+      taken: { ...title, location: true },
+      ownValues: ownLocation,
+    });
+    const line = 'The series takes this event’s location';
+
+    expect(screen.queryByText(line)).toBeNull();
+    await user.click(radio(label));
+    expect(screen.getByText(line)).toBeVisible();
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+
+    expect(onchoose).toHaveBeenCalledExactlyOnceWith({
+      scope,
+      exceptionsToo: false,
+      removeDropped: true,
+    });
+  },
+);
+
+test.each([
+  [{ ...title, location: true }, 'title and location'],
+  [{ title: true, location: true, description: true }, 'title, location and description'],
+])('the line names each value the series takes beyond the edit: %o', async (ownValues, fields) => {
+  const user = userEvent.setup();
+  show('edit', { ...staying(0, 0), taken: ownValues, ownValues });
+
+  await user.click(radio('All events'));
+  expect(screen.getByText(`The series takes this event’s ${fields}`)).toBeVisible();
+});
+
+test('no line names values taken beyond the edit where the series takes none', async () => {
+  const user = userEvent.setup();
+  show('edit', staying(1, 1));
+
+  await user.click(radio('All events'));
+  expect(screen.queryByText(/^The series takes/)).toBeNull();
+});
+
 test('greyed out, the checkbox keeps its value and is ignored', async () => {
   const user = userEvent.setup();
   const onchoose = show('move', staying(0, 2));
@@ -168,6 +217,7 @@ test('a change that drops Exceptions asks to remove them, ticked at first, count
     thisAndFollowing: { stay: 0, dropped: 1, cancelledBack: 0 },
     all: { stay: 1, dropped: 3, cancelledBack: 0 },
     taken: title,
+    ownValues: nothingTaken,
   });
 
   expect(removeDropped()).toBeChecked();
@@ -197,6 +247,7 @@ test('where none stay, only the checkbox for those dropped shows', () => {
     thisAndFollowing: { stay: 0, dropped: 2, cancelledBack: 0 },
     all: { stay: 0, dropped: 2, cancelledBack: 0 },
     taken: nothingTaken,
+    ownValues: nothingTaken,
   });
 
   expect(screen.getAllByRole('checkbox')).toEqual([removeDropped()]);
@@ -208,6 +259,7 @@ test('the cancelled events that come back are named for the chosen scope only', 
     thisAndFollowing: { stay: 0, dropped: 0, cancelledBack: 1 },
     all: { stay: 0, dropped: 0, cancelledBack: 2 },
     taken: nothingTaken,
+    ownValues: nothingTaken,
   });
 
   expect(screen.queryByText(/come.? back/)).toBeNull();
@@ -230,6 +282,7 @@ test('"All events" isn’t offered where the change moves another than the first
     thisAndFollowing: { stay: 0, dropped: 0, cancelledBack: 0 },
     all: null,
     taken: nothingTaken,
+    ownValues: nothingTaken,
   });
 
   expect(radio('All events')).toBeDisabled();

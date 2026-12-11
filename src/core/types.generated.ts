@@ -180,10 +180,16 @@ export type ExceptionCounts = { thisAndFollowing: ScopeExceptions,
  */
 all: ScopeExceptions | null,
 /**
- * The fields the change touches that those that stay take when the
- * user asks for it, which "Also change …" names.
+ * The fields in which the series changes, which those that stay take
+ * when the user asks for it, and "Also change …" names.
  */
-taken: TakenFields, };
+taken: TakenFields,
+/**
+ * Of those, the values the changed Occurrence, an Exception, has of
+ * its own and the edit left as they were: the series takes them beyond
+ * the edit, and the question names them in a line (ticket 262).
+ */
+ownValues: TakenFields, };
 
 /**
  * What an import does with the Events its Calendar already has (same UID),
@@ -494,9 +500,9 @@ unsentChanges: number, };
 export type SyncStatuses = { overall: OverallStatus, accounts: Array<AccountSyncStatus>, calendars: Array<CalendarSyncStatus>, };
 
 /**
- * Which of the fields an Exception takes from a change of its Recurring
- * Event when the user asks for it ("Also change …") the change touches:
- * its title, location and description, never its start and end.
+ * Some of the fields a change of a Recurring Event gives its Exceptions
+ * when the user asks for it ("Also change …"): its title, location and
+ * description, never its start and end.
  */
 export type TakenFields = { title: boolean, location: boolean, description: boolean, };
 

@@ -373,6 +373,11 @@ fn samples_file() -> (String, Vec<String>) {
                     location: false,
                     description: true,
                 },
+                own_values: TakenFields {
+                    title: false,
+                    location: false,
+                    description: true,
+                },
             },
             ExceptionCounts {
                 this_and_following: ScopeExceptions {
@@ -382,6 +387,11 @@ fn samples_file() -> (String, Vec<String>) {
                 },
                 all: None,
                 taken: TakenFields {
+                    title: false,
+                    location: true,
+                    description: false,
+                },
+                own_values: TakenFields {
                     title: false,
                     location: true,
                     description: false,

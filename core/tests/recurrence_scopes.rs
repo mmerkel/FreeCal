@@ -466,10 +466,10 @@ fn moving_a_weekly_event_by_15_minutes_counts_every_exception_and_cancelled_occu
     let expected = [
         ("Yoga", timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")),
         // The one changed is removed as its Occurrence goes; its title
-        // reaches the series in ticket 262.
-        ("Yoga", fifteen("12")),
-        ("Yoga", fifteen("19")),
-        ("Yoga", fifteen("26")),
+        // reaches the series (ticket 262).
+        ("Yoga outside", fifteen("12")),
+        ("Yoga outside", fifteen("19")),
+        ("Yoga outside", fifteen("26")),
     ]
     .map(|(title, times)| (title.to_owned(), times));
     assert_eq!(shown(&core), expected);
@@ -562,7 +562,8 @@ fn all_events_move_to_another_day_only_from_the_first_occurrence() {
     assert!(counted.all.is_some());
 
     // The time of day from the renamed Exception: it is removed, whether
-    // the others are kept or not, and shows once, as the series' own.
+    // the others are kept or not, and shows once, as the series' own, its
+    // title the series' too (ticket 262).
     let kept = ScopeChoice {
         remove_dropped: false,
         ..choice(Scope::All, false)
@@ -571,19 +572,34 @@ fn all_events_move_to_another_day_only_from_the_first_occurrence() {
         .unwrap();
     let titles = shown(&core);
     let expected = [
-        ("Yoga", timed("2026-10-05T17:00:00", "2026-10-05T18:00:00")),
-        ("Yoga", timed("2026-10-12T17:00:00", "2026-10-12T18:00:00")),
-        ("Yoga", timed("2026-10-19T17:00:00", "2026-10-19T18:00:00")),
+        (
+            "Yoga outside",
+            timed("2026-10-05T17:00:00", "2026-10-05T18:00:00"),
+        ),
+        (
+            "Yoga outside",
+            timed("2026-10-12T17:00:00", "2026-10-12T18:00:00"),
+        ),
+        (
+            "Yoga outside",
+            timed("2026-10-19T17:00:00", "2026-10-19T18:00:00"),
+        ),
         // The moved one, kept as a single Event.
         ("Yoga", timed("2026-10-19T20:00:00", "2026-10-19T21:00:00")),
-        ("Yoga", timed("2026-10-26T17:00:00", "2026-10-26T18:00:00")),
+        (
+            "Yoga outside",
+            timed("2026-10-26T17:00:00", "2026-10-26T18:00:00"),
+        ),
     ]
     .map(|(title, times)| (title.to_owned(), times));
     assert_eq!(titles, expected);
 }
 
+/// Ticket 262: "all events" from an Exception gives the series every value
+/// of it as the user leaves it, its own title too, and moves the series by
+/// the change of its time.
 #[test]
-fn editing_all_events_from_an_exception_changes_only_what_was_changed() {
+fn editing_all_events_from_an_exception_gives_them_its_values() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -607,7 +623,7 @@ fn editing_all_events_from_an_exception_changes_only_what_was_changed() {
         shown(&core),
         [
             (
-                "Yoga".into(),
+                "Yoga outside".into(),
                 timed("2026-10-05T18:00:00", "2026-10-05T19:30:00")
             ),
             (
@@ -615,7 +631,7 @@ fn editing_all_events_from_an_exception_changes_only_what_was_changed() {
                 timed("2026-10-12T18:00:00", "2026-10-12T19:30:00")
             ),
             (
-                "Yoga".into(),
+                "Yoga outside".into(),
                 timed("2026-10-19T20:00:00", "2026-10-19T21:00:00")
             ),
         ]
@@ -629,7 +645,181 @@ fn editing_all_events_from_an_exception_changes_only_what_was_changed() {
             "Gym"
         );
     }
-    assert_eq!(core.event(&id).unwrap().title, "Yoga");
+    assert_eq!(core.event(&id).unwrap().title, "Yoga outside");
+}
+
+/// Yoga as [`yoga`] with four Occurrences, the second in "Room 3".
+fn yoga_with_room_3(core: &Core, calendar_id: CalendarId) -> Occurrence {
+    yoga(core, calendar_id, RepeatEnd::Count { count: 4 });
+    let second = on(core, "2026-10-12");
+    core.edit_occurrence(
+        &second.combined_event_key,
+        rid(&second),
+        choice(Scope::This, false),
+        EventDraft {
+            location: "Room 3".into(),
+            ..draft_of(core, &second)
+        },
+    )
+    .unwrap();
+    on(core, "2026-10-12")
+}
+
+/// Each Occurrence in October and November as its title, time, location
+/// and whether it is an Exception.
+fn located(core: &Core) -> Vec<(String, ShownTimes, String, bool)> {
+    occurrences(core, "2026-10-01", "2026-12-01")
+        .into_iter()
+        .map(|occurrence| {
+            let event = core.event(&occurrence.combined_event_key).unwrap();
+            (
+                occurrence.title,
+                occurrence.shown_times,
+                event.location.text,
+                event.recurrence_id.is_some(),
+            )
+        })
+        .collect()
+}
+
+/// Ticket 262: a change of the title for all events from an Exception with
+/// a location of its own gives every Occurrence that location too, which
+/// the question names beside the title; an Undo brings both back.
+#[test]
+fn all_events_from_an_exception_take_its_own_location_with_the_new_title() {
+    for scope in [Scope::All, Scope::ThisAndFollowing] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let room_3 = yoga_with_room_3(&core, home.id);
+        let before = located(&core);
+        let pilates = EventDraft {
+            title: "Pilates".into(),
+            ..draft_of(&core, &room_3)
+        };
+        let title_and_location = TakenFields {
+            location: true,
+            ..TITLE
+        };
+
+        let counted = core
+            .exception_counts(&room_3.combined_event_key, rid(&room_3), pilates.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (counted.taken, counted.own_values),
+            (
+                title_and_location,
+                TakenFields {
+                    location: true,
+                    ..NONE_TAKEN
+                }
+            )
+        );
+        core.edit_occurrence(
+            &room_3.combined_event_key,
+            rid(&room_3),
+            choice(scope, false),
+            pilates,
+        )
+        .unwrap();
+
+        let changed = located(&core)
+            .into_iter()
+            .map(|(title, _, location, _)| (title, location));
+        let first = usize::from(scope == Scope::ThisAndFollowing);
+        let expected = (0..4).map(|n| {
+            if n < first {
+                ("Yoga".to_owned(), String::new())
+            } else {
+                ("Pilates".to_owned(), "Room 3".to_owned())
+            }
+        });
+        assert!(changed.eq(expected), "{scope:?}: {:?}", located(&core));
+        ctrl_z(&core);
+        assert_eq!(located(&core), before, "{scope:?}");
+    }
+}
+
+/// Ticket 262: the same Exception dragged to 20:00 for all events moves
+/// the series there with its location, and is an Exception no more (259).
+#[test]
+fn all_events_from_an_exception_dragged_take_its_own_location_at_the_new_time() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let room_3 = yoga_with_room_3(&core, home.id);
+    let later = timed("2026-10-12T20:00:00", "2026-10-12T21:00:00");
+
+    let counted = core
+        .reschedule_exception_counts(&room_3.combined_event_key, rid(&room_3), later)
+        .unwrap()
+        .unwrap();
+    let location = TakenFields {
+        location: true,
+        ..NONE_TAKEN
+    };
+    assert_eq!((counted.taken, counted.own_values), (location, location));
+    core.reschedule_occurrence(
+        &room_3.combined_event_key,
+        rid(&room_3),
+        choice(Scope::All, false),
+        later,
+    )
+    .unwrap();
+
+    let expected = ["05", "12", "19", "26"].map(|day| {
+        (
+            "Yoga".to_owned(),
+            timed(
+                &format!("2026-10-{day}T20:00:00"),
+                &format!("2026-10-{day}T21:00:00"),
+            ),
+            "Room 3".to_owned(),
+            false,
+        )
+    });
+    assert_eq!(located(&core), expected);
+}
+
+/// Ticket 262: the question names no values taken beyond the edit for an
+/// Occurrence that isn't an Exception, nor for an Exception with no values
+/// of its own in the fields the series takes, nor for one whose own value
+/// the edit changes.
+#[test]
+fn only_an_exceptions_own_values_left_as_they_were_are_named_as_taken_beyond_the_edit() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let room_3 = yoga_with_room_3(&core, home.id);
+    let own = |occurrence: &Occurrence, draft| {
+        core.exception_counts(&occurrence.combined_event_key, rid(occurrence), draft)
+            .unwrap()
+            .unwrap()
+            .own_values
+    };
+    let renamed = |occurrence: &Occurrence| EventDraft {
+        title: "Pilates".into(),
+        ..draft_of(&core, occurrence)
+    };
+
+    let plain = on(&core, "2026-10-19");
+    assert_eq!(own(&plain, renamed(&plain)), NONE_TAKEN);
+    let elsewhere = EventDraft {
+        location: "Room 4".into(),
+        ..renamed(&room_3)
+    };
+    assert_eq!(own(&room_3, elsewhere), NONE_TAKEN);
+    // Moved on its own: a time of its own, and no other value.
+    core.reschedule_occurrence(
+        &plain.combined_event_key,
+        rid(&plain),
+        choice(Scope::This, false),
+        timed("2026-10-19T20:00:00", "2026-10-19T21:00:00"),
+    )
+    .unwrap();
+    let moved = on(&core, "2026-10-19");
+    assert_eq!(own(&moved, renamed(&moved)), NONE_TAKEN);
 }
 
 /// Ticket 222: "All events" writes the Recurring Event and each Exception
@@ -806,16 +996,17 @@ fn moving_this_and_following_events_splits_the_recurring_event() {
                 "Yoga".into(),
                 timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")
             ),
+            // From the renamed one, they take its title (ticket 262).
             (
-                "Yoga".into(),
+                "Yoga outside".into(),
                 timed("2026-10-13T17:00:00", "2026-10-13T18:00:00")
             ),
             (
-                "Yoga".into(),
+                "Yoga outside".into(),
                 timed("2026-10-20T17:00:00", "2026-10-20T18:00:00")
             ),
             (
-                "Yoga".into(),
+                "Yoga outside".into(),
                 timed("2026-10-27T17:00:00", "2026-10-27T18:00:00")
             )
         ]
@@ -1556,6 +1747,7 @@ fn counts(taken: TakenFields, following: (u32, u32), all: (u32, u32)) -> Option<
         this_and_following: scope(following),
         all: Some(scope(all)),
         taken,
+        own_values: NONE_TAKEN,
     })
 }
 
@@ -2335,8 +2527,10 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
                 timed("2026-10-12T18:00:00", "2026-10-12T19:30:00"),
                 "Gym".into()
             ),
+            // Ticked, it takes the title the series takes from the
+            // renamed one too (ticket 262).
             (
-                "Yoga".into(),
+                "Yoga outside".into(),
                 timed("2026-10-19T20:00:00", "2026-10-19T21:00:00"),
                 "Gym".into()
             ),

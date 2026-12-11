@@ -4,7 +4,9 @@
   the Exceptions with values of their own in that scope take the change of
   their title, location and description too, which it names,
   and whether those whose Occurrence the change drops are removed or kept as
-  single Events. It says how many cancelled Occurrences come back, and why
+  single Events. It names the values of its own the changed Occurrence, an
+  Exception, gives the series beyond the edit, says how many cancelled
+  Occurrences come back, and why
   "all events" is missing when the change moves another Occurrence than
   the first to another day.
   It opens over the editor on Save, and over the grid when an Occurrence is
@@ -20,12 +22,12 @@
 
 <script lang="ts">
   import type { ExceptionCounts, Scope, ScopeChoice } from '../core/types';
-  import { t, tCount, type CountKey } from '../i18n';
+  import { t, tCount, type CountKey, type MessageKey } from '../i18n';
   import Dialog, { enterSubmits } from './Dialog.svelte';
 
   interface Props {
     change: ScopeChange;
-    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped, the cancelled Occurrences that come back, and the fields those that stay take; `all` is `null` where "all events" isn't offered. */
+    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped, the cancelled Occurrences that come back, the fields those that stay take, and the changed Exception's own values the series takes beyond the edit; `all` is `null` where "all events" isn't offered. */
     counts: ExceptionCounts;
     /** The user chose, or `null` to cancel. */
     onchoose: (choice: ScopeChoice | null) => void;
@@ -77,6 +79,22 @@
       `${counts.taken.title},${counts.taken.location},${counts.taken.description}`
     ],
   );
+  /** The line naming the values of its own the series takes beyond the edit, by title, location and description; none where it takes none. */
+  const ownValuesTexts: Record<`${boolean},${boolean},${boolean}`, MessageKey | null> = {
+    'true,false,false': 'scope.ownValues.title',
+    'false,true,false': 'scope.ownValues.location',
+    'false,false,true': 'scope.ownValues.description',
+    'true,true,false': 'scope.ownValues.titleLocation',
+    'true,false,true': 'scope.ownValues.titleDescription',
+    'false,true,true': 'scope.ownValues.locationDescription',
+    'true,true,true': 'scope.ownValues.titleLocationDescription',
+    'false,false,false': null,
+  };
+  const ownValuesText = $derived(
+    ownValuesTexts[
+      `${counts.ownValues.title},${counts.ownValues.location},${counts.ownValues.description}`
+    ],
+  );
   const drops = $derived(scope !== 'this' && count.dropped > 0);
 
   function confirm(submitted: SubmitEvent) {
@@ -111,6 +129,9 @@
     </fieldset>
     {#if !allOffered}
       <p class="note">{t('scope.dayOnlyFromFirst')}</p>
+    {/if}
+    {#if scope !== 'this' && ownValuesText !== null}
+      <p class="note">{t(ownValuesText)}</p>
     {/if}
     {#if scope !== 'this' && count.cancelledBack > 0}
       <p class="note">{tCount('scope.cancelledBack', count.cancelledBack)}</p>

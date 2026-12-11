@@ -340,6 +340,11 @@ export const samples = {
         "title": true,
         "location": false,
         "description": true
+      },
+      "ownValues": {
+        "title": false,
+        "location": false,
+        "description": true
       }
     },
     {
@@ -350,6 +355,11 @@ export const samples = {
       },
       "all": null,
       "taken": {
+        "title": false,
+        "location": true,
+        "description": false
+      },
+      "ownValues": {
         "title": false,
         "location": true,
         "description": false

@@ -228,6 +228,14 @@ export const en = {
     'Also change the title, location and description of the {count} event changed on its own',
   'scope.exceptionsToo.titleLocationDescription.other':
     'Also change the title, location and description of the {count} events changed on their own',
+  'scope.ownValues.title': 'The series takes this event’s title',
+  'scope.ownValues.location': 'The series takes this event’s location',
+  'scope.ownValues.description': 'The series takes this event’s description',
+  'scope.ownValues.titleLocation': 'The series takes this event’s title and location',
+  'scope.ownValues.titleDescription': 'The series takes this event’s title and description',
+  'scope.ownValues.locationDescription': 'The series takes this event’s location and description',
+  'scope.ownValues.titleLocationDescription':
+    'The series takes this event’s title, location and description',
   'scope.removeDropped.one':
     'Remove the {count} event changed on its own that doesn’t fit the new series',
   'scope.removeDropped.other':
