@@ -203,7 +203,7 @@ fn recurrence_id_violations(versions: &[(i64, EventFields)]) -> Vec<StoreCheckVi
         .iter()
         .find(|(_, fields)| fields.recurrence_id.is_none())
         .map(|(_, fields)| fields);
-    let start = not_exception.map(EventFields::times);
+    let start = not_exception.map(|fields| &fields.schedule);
     let repeats = not_exception.is_none_or(|fields| fields.rule().is_some());
     versions
         .iter()

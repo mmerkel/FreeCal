@@ -5,7 +5,8 @@ use chrono::NaiveDateTime;
 
 use super::excluded_dates::ExcludedDates;
 use super::recurrence_id::{of_start_kind, original_at, original_start};
-use super::{EventTimes, RepeatRule};
+use super::times::instant;
+use super::{EventTimes, RepeatRule, rule};
 use crate::Result;
 use crate::ical::read::Time;
 
@@ -98,6 +99,23 @@ impl EventSchedule {
             .collect()
     }
 
+    /// The original start of the Occurrence that `original`, the original
+    /// start of one as a file or a server gives it, names (ADR 0022): for a
+    /// Recurring Event's timed start and a wall time in another zone, the
+    /// Occurrence its rule gives that starts at the same instant
+    /// ([`rule::start_at_instant`], ticket 252); otherwise, or where none
+    /// does, as [`original_start`] converts it.
+    pub(crate) fn original_start(&self, original: &Time) -> NaiveDateTime {
+        if let (EventTimes::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)), Some(rule)) =
+            (self.times, original, self.rule())
+            && zone != start_zone
+            && let Some(start) = rule::start_at_instant(rule, instant(wall, zone), start_zone)
+        {
+            return start;
+        }
+        original_start(original, &self.times)
+    }
+
     /// Whether the Occurrence with the original start `start` is cancelled.
     pub(crate) fn is_excluded(&self, start: NaiveDateTime) -> bool {
         (self.repeat.as_ref()).is_some_and(|repeat| repeat.excluded.contains(start))
@@ -132,17 +150,17 @@ impl EventSchedule {
 
     /// This Event Schedule at `times`, its rule built again at them, and each
     /// excluded date put into their form as an incoming one is
-    /// ([`original_start`]): [`CoreError::InvalidRepeat`] when the rule
-    /// doesn't build there.
+    /// ([`Self::original_start`]): [`CoreError::InvalidRepeat`] when the
+    /// rule doesn't build there.
     ///
     /// [`CoreError::InvalidRepeat`]: crate::CoreError::InvalidRepeat
     pub(crate) fn at(&self, times: EventTimes) -> Result<Self> {
         let Some(repeat) = &self.repeat else {
             return Ok(Self::once(times));
         };
+        let moved = Self::repeating(times, repeat.rule.text().to_owned())?;
         let excluded = (repeat.excluded.iter())
-            .map(|start| original_start(&original_at(start, &self.times), &times))
-            .collect();
-        Self::excluding_at(times, repeat.rule.text().to_owned(), excluded)
+            .map(|start| moved.original_start(&original_at(start, &self.times)));
+        Ok(moved.excluding(excluded))
     }
 }

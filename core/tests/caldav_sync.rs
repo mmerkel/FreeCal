@@ -305,6 +305,55 @@ fn a_synced_exception_is_stored_in_its_recurring_events_zone() {
     }
 }
 
+/// Ticket 252: the server's `EXDATE` and recurrence ID naming in UTC the
+/// instant of an Occurrence in the skipped hour, a rule's at 02:30 in
+/// Berlin on 29 March 2026, shown at 03:30, name that Occurrence.
+#[test]
+fn a_synced_recurrence_id_in_utc_names_the_occurrence_in_the_skipped_hour() {
+    let daily = |uid: &str, rest: &str| {
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{uid}\n\
+             DTSTART;TZID=Europe/Berlin:20260328T023000\n\
+             DTEND;TZID=Europe/Berlin:20260328T033000\nRRULE:FREQ=DAILY;COUNT=3\n{rest}"
+        ))
+    };
+    let synced = OnServer::with(&[
+        (
+            "cancelled",
+            daily("cancelled", "EXDATE:20260329T013000Z\nEND:VEVENT\n"),
+        ),
+        (
+            "changed",
+            daily(
+                "changed",
+                "END:VEVENT\nBEGIN:VEVENT\nUID:changed\nSUMMARY:Changed\n\
+                 RECURRENCE-ID:20260329T013000Z\n\
+                 DTSTART:20260329T100000Z\nDTEND:20260329T110000Z\nEND:VEVENT\n",
+            ),
+        ),
+    ]);
+
+    let occurrences = (synced.core)
+        .occurrences(date("2026-03-28"), date("2026-03-31"))
+        .unwrap();
+    let mut titles: Vec<_> = occurrences
+        .iter()
+        .map(|found| found.title.as_str())
+        .collect();
+    titles.sort();
+    assert_eq!(
+        titles,
+        ["Changed", "cancelled", "cancelled", "changed", "changed"]
+    );
+    let changed = (occurrences.iter())
+        .find(|found| found.title == "Changed")
+        .unwrap();
+    assert_eq!(
+        changed.recurrence_id,
+        Some(recurrence_id("2026-03-29T02:30:00[Europe/Berlin]"))
+    );
+}
+
 /// ADR 0022: the server's recurrence IDs are compared in their one form, so
 /// a spelling in another zone alone is no change, and a changed Occurrence
 /// spelled so replaces its Exception.

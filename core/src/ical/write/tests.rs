@@ -147,7 +147,7 @@ fn fields() -> EventFields {
 
 fn exception(recurrence_id: &str, title: &str) -> EventFields {
     let wall = recurrence_id.parse().unwrap();
-    let start = *fields().times();
+    let start = fields().schedule;
     EventFields {
         title: title.to_owned(),
         recurrence_id: Some(RecurrenceId::of_original(

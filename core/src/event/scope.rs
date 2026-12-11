@@ -620,7 +620,7 @@ impl Loaded {
         let carried = (self.exceptions.iter()).filter(|exception| {
             reshape.carries(exception.recurrence_id.original_start(was.times()))
         });
-        (Self::conformed_exceptions(carried, Some(now.times())).into_iter())
+        (Self::conformed_exceptions(carried, Some(&now.schedule)).into_iter())
             .map(|(exception, conformed)| {
                 let at = conformed.as_ref().and_then(|recurrence_id| {
                     rule::occurrence_at(now, recurrence_id.original_start(now.times()))

@@ -46,7 +46,7 @@ use super::read::{
 use super::{CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, managed_text, tree_tzids};
 use crate::EventTimes;
 use crate::Result;
-use crate::event::{EventFields, RecurrenceId};
+use crate::event::{EventFields, EventSchedule, RecurrenceId};
 use crate::unimplemented::{
     Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
 };
@@ -94,11 +94,11 @@ fn in_writer_order<'e>(
     events
 }
 
-/// The start of the Event that isn't an Exception of `events`, in the
-/// writer's order; none when they are all Exceptions.
-fn start_of(events: &[(&EventFields, &UnimplementedFields)]) -> Option<EventTimes> {
+/// The Event Schedule of the Event that isn't an Exception of `events`, in
+/// the writer's order; none when they are all Exceptions.
+fn start_of<'a>(events: &[(&'a EventFields, &UnimplementedFields)]) -> Option<&'a EventSchedule> {
     match events.first() {
-        Some((fields, _)) if fields.recurrence_id.is_none() => Some(*fields.times()),
+        Some((fields, _)) if fields.recurrence_id.is_none() => Some(&fields.schedule),
         _ => None,
     }
 }
@@ -113,7 +113,7 @@ fn write_without_read_back(
     let recurring = start_of(events);
     let mut vevents = Lines::default();
     for (fields, tree) in events {
-        vevent(uid, fields, tree, recurring.as_ref(), now, &mut vevents)?;
+        vevent(uid, fields, tree, recurring, now, &mut vevents)?;
     }
     let mut out = Lines::default();
     out.begin("VCALENDAR");
@@ -415,7 +415,7 @@ fn vevent(
     uid: &str,
     fields: &EventFields,
     tree: &UnimplementedFields,
-    recurring: Option<&EventTimes>,
+    recurring: Option<&EventSchedule>,
     now: DateTime<Utc>,
     out: &mut Lines,
 ) -> Result<()> {

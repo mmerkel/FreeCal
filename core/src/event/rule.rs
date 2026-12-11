@@ -23,7 +23,8 @@
 
 use std::str::FromStr;
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone, Utc};
+use chrono_tz::Tz;
 use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
@@ -273,6 +274,26 @@ pub(super) fn gives(fields: &EventFields, wanted: NaiveDateTime) -> bool {
     (rule.starts().take(MAX_COUNTED))
         .take_while(|start| *start <= wanted)
         .any(|start| start == wanted)
+}
+
+/// The original start of the Occurrence of `rule`, built at a start in
+/// `zone`, that starts at the instant `wanted`, cancelled or not; none where
+/// none of the first `MAX_COUNTED` does (ticket 252). Two start at one
+/// instant where the rule gives a wall time the clocks skip, which starts as
+/// the one a skipped hour later ([`instant`]): of those, the later, whose
+/// own wall time is `wanted`'s.
+pub(super) fn start_at_instant(
+    rule: &RepeatRule,
+    wanted: DateTime<Utc>,
+    zone: Tz,
+) -> Option<NaiveDateTime> {
+    let wall = wanted.with_timezone(&zone).naive_local();
+    // A skipped wall time starts as a later one, never an earlier, so none
+    // after `wall` starts at `wanted`.
+    (rule.starts().take(MAX_COUNTED))
+        .take_while(|start| *start <= wall)
+        .filter(|start| instant(*start, zone) == wanted)
+        .last()
 }
 
 /// The Event Schedule at `to` of an Event with the rule `text` whose first

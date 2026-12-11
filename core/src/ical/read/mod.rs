@@ -44,9 +44,7 @@ use super::{
     ONCE_RULE, PROPERTIES, PropertyRule, UNREADABLE_RULE, is_name, managed_text, stray_control,
     tree_tzids, without_stray_controls,
 };
-use crate::event::{
-    EventSchedule, EventTimes, RecurrenceId, instant, new_uid, original_start, rule,
-};
+use crate::event::{EventSchedule, EventTimes, RecurrenceId, instant, new_uid, rule};
 use crate::import::ImportedEvent;
 use crate::logged::logged;
 use crate::unimplemented::{
@@ -450,7 +448,7 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
             continue;
         };
         let event = starts.get(exception.uid.as_str());
-        let conforming = obtained.conforming_to(event.map(|event| event.times()));
+        let conforming = obtained.conforming_to(event.map(|event| &event.schedule));
         #[derive(PartialEq)]
         enum Kind {
             Date,
@@ -541,7 +539,7 @@ fn read_vevent(
             let originals = excluded_times(exdate)?.into_iter();
             Some(
                 originals
-                    .map(|time| original_start(&zones.time(time), &times))
+                    .map(|time| schedule.original_start(&zones.time(time)))
                     .collect::<Vec<_>>(),
             )
         });

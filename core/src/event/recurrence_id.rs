@@ -11,6 +11,7 @@ use chrono::{NaiveDateTime, NaiveTime};
 use chrono_tz::Tz;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use super::EventSchedule;
 use super::times::{WALL_TIME, instant, wall_text};
 use crate::ical::read::Time;
 use crate::{CoreError, EventTimes, Result};
@@ -103,9 +104,9 @@ impl RecurrenceId {
 
     /// The recurrence ID naming `original`, the original start of an
     /// Occurrence as a file or a server gives it, in its one form beside the
-    /// Event that isn't an Exception at `start`, if there is one
-    /// ([`Self::conforming_to`]).
-    pub(crate) fn of_original(original: Time, start: Option<&EventTimes>) -> Self {
+    /// Event that isn't an Exception with the Event Schedule `start`, if
+    /// there is one ([`Self::conforming_to`]).
+    pub(crate) fn of_original(original: Time, start: Option<&EventSchedule>) -> Self {
         Self::new(original).conforming_to(start)
     }
 
@@ -122,19 +123,21 @@ impl RecurrenceId {
     }
 
     /// The recurrence ID in its one form beside the Event of its UID that
-    /// isn't an Exception, at `start`, or without one when `start` is none
-    /// (ADR 0022). Beside a start, a date for an all-day one, otherwise the
-    /// wall time in its zone, with the zone: a time in another zone is
-    /// converted by its instant, a time without a zone taken in the start's
-    /// zone, and a date means the Occurrence on that date. Without one, a
-    /// time with a zone is converted to UTC, and a date or a time without a
-    /// zone stays. One already in the form stays as it is. An Exception
-    /// whose recurrence ID names no Occurrence of its Recurring Event's rule
-    /// takes the form all the same.
-    pub(crate) fn conforming_to(&self, start: Option<&EventTimes>) -> Self {
+    /// isn't an Exception, with the Event Schedule `start`, or without one
+    /// when `start` is none (ADR 0022). Beside a start, a date for an
+    /// all-day one, otherwise the wall time in its zone, with the zone: a
+    /// time in another zone names the Occurrence the rule gives that starts
+    /// at its instant, or else is converted by its instant
+    /// ([`EventSchedule::original_start`], ticket 252), a time without a
+    /// zone is taken in the start's zone, and a date means the Occurrence on
+    /// that date. Without one, a time with a zone is converted to UTC, and a
+    /// date or a time without a zone stays. One already in the form stays
+    /// as it is. An Exception whose recurrence ID names no Occurrence of its
+    /// Recurring Event's rule takes the form all the same.
+    pub(crate) fn conforming_to(&self, start: Option<&EventSchedule>) -> Self {
         match (start, &self.original) {
             (Some(start), original) => {
-                Self::new(original_at(original_start(original, start), start))
+                Self::new(original_at(start.original_start(original), start.times()))
             }
             (None, &Time::Wall(wall, Some(zone))) => {
                 Self::new(Time::Wall(instant(wall, zone).naive_utc(), Some(Tz::UTC)))
@@ -188,9 +191,11 @@ pub(crate) fn original_at(start: NaiveDateTime, recurring: &EventTimes) -> Time 
 /// `recurring` that `original` names, as the repeat rule's steps take it:
 /// a wall time in its Event Time Zone, or midnight of its date when it is
 /// all-day (ADR 0022). A time in another zone is converted by its instant,
-/// a time without a zone taken in that zone, and a date beside a timed
-/// start means the Occurrence on that date.
-pub(crate) fn original_start(original: &Time, recurring: &EventTimes) -> NaiveDateTime {
+/// without the rule: one that comes in names an Occurrence by
+/// [`EventSchedule::original_start`], which asks the rule first (ticket
+/// 252). A time without a zone is taken in that zone, and a date beside a
+/// timed start means the Occurrence on that date.
+pub(super) fn original_start(original: &Time, recurring: &EventTimes) -> NaiveDateTime {
     let start = match (*recurring, original) {
         (_, Time::Date(date)) => date.and_time(recurring.first_start().time()),
         (EventTimes::Timed { start_zone, .. }, &Time::Wall(wall, Some(zone)))
@@ -323,6 +328,7 @@ mod tests {
             ("2026-10-12T09:00:00", all_day(), "2026-10-12"),
         ];
         for (text, start, expected) in cases {
+            let start = EventSchedule::once(start);
             let id = RecurrenceId::of_original(obtained(text).original, Some(&start));
             assert_eq!(id.to_text(), expected, "{text}");
         }

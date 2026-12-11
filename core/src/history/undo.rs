@@ -24,7 +24,7 @@ use crate::comparison::{
     EventVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
     compare_event,
 };
-use crate::event::{EventFields, EventTimes, Loaded, RecurrenceId};
+use crate::event::{EventFields, EventSchedule, Loaded, RecurrenceId};
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, UidEvent,
     second_version_of_an_occurrence,
@@ -774,7 +774,7 @@ fn later_changes(
 fn changed(
     from: &[UidEvent],
     to: &[UidEvent],
-    start: Option<&EventTimes>,
+    start: Option<&EventSchedule>,
 ) -> BTreeSet<Option<RecurrenceId>> {
     let (from, _) = side(from.to_vec(), start);
     let (to, _) = side(to.to_vec(), start);
@@ -792,24 +792,24 @@ fn changed(
 /// key of their Occurrence, for pairing the outcome with them.
 type ComparedSide = (UidVersions, BTreeMap<Option<RecurrenceId>, UidEvent>);
 
-/// The start whose form the recurrence IDs of `sides`, states of one UID,
-/// are compared in: the first timed start of their Events that aren't
+/// The Event Schedule whose start gives the recurrence IDs of `sides`,
+/// states of one UID, the form they are compared in: the first timed start of their Events that aren't
 /// Exceptions, else the first, none when none has one. A timed start's
 /// form gives each instant its own wall time, but in an hour a clock
 /// change repeats; an all-day start's gives two on one day one date, so it is taken only where every side's
 /// start is all-day, whose Exceptions are each stored one to a day.
-fn compared_start<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventTimes> {
+fn compared_start<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSchedule> {
     let starts = sides.into_iter().flatten().filter_map(|version| {
-        (version.fields.recurrence_id.is_none()).then_some(*version.fields.times())
+        (version.fields.recurrence_id.is_none()).then_some(&version.fields.schedule)
     });
     let mut first = None;
     for start in starts {
-        if !start.is_all_day() {
-            return Some(start);
+        if !start.times().is_all_day() {
+            return Some(start.clone());
         }
         first.get_or_insert(start);
     }
-    first
+    first.cloned()
 }
 
 /// One side of the comparison from the Event Versions `versions` of one
@@ -820,7 +820,7 @@ fn compared_start<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventTimes>
 /// Occurrence break the unique index on the current Event Versions: a
 /// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
-fn side(versions: Vec<UidEvent>, start: Option<&EventTimes>) -> ComparedSide {
+fn side(versions: Vec<UidEvent>, start: Option<&EventSchedule>) -> ComparedSide {
     let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
         fields: conformed(version.fields.clone(), start),
         unimplemented: UnimplementedFields::default(),
@@ -837,7 +837,7 @@ fn side(versions: Vec<UidEvent>, start: Option<&EventTimes>) -> ComparedSide {
 
 /// `fields` with their recurrence ID in the form the start `start` gives
 /// it (ADR 0022).
-fn conformed(mut fields: EventFields, start: Option<&EventTimes>) -> EventFields {
+fn conformed(mut fields: EventFields, start: Option<&EventSchedule>) -> EventFields {
     fields.recurrence_id = (fields.recurrence_id.as_ref()).map(|rid| rid.conforming_to(start));
     fields
 }

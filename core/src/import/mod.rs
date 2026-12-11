@@ -165,7 +165,8 @@ impl ImportedEvent {
     /// Occurrence.
     pub(crate) fn single_beside(mut self, beside: &EventTimes) -> Self {
         if let Some(rid) = self.recurrence_id.take() {
-            self.uid = split_uid(&self.uid, &rid.conforming_to(Some(beside)));
+            let beside = EventSchedule::once(*beside);
+            self.uid = split_uid(&self.uid, &rid.conforming_to(Some(&beside)));
         }
         self
     }

@@ -35,7 +35,6 @@ use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
 pub use recurrence_id::RecurrenceId;
-pub(crate) use recurrence_id::original_start;
 pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use schedule::EventSchedule;
@@ -290,11 +289,11 @@ impl Loaded {
         }
     }
 
-    /// The time of the Event that isn't an Exception, which gives the
-    /// recurrence IDs of its UID their form (ADR 0022); none when the UID
-    /// has none.
-    fn start(&self) -> Option<EventTimes> {
-        self.event.as_ref().map(|fields| *fields.times())
+    /// The Event Schedule of the Event that isn't an Exception, which gives
+    /// the recurrence IDs of its UID their form (ADR 0022); none when the
+    /// UID has none.
+    fn start(&self) -> Option<&EventSchedule> {
+        self.event.as_ref().map(|fields| &fields.schedule)
     }
 
     /// The Combined Event Key of the one of these Events with `fields`.
@@ -328,7 +327,7 @@ impl Loaded {
     /// The time of the Event that isn't an Exception, none when it repeats
     /// or the UID has none.
     pub fn single_times(&self) -> Option<EventTimes> {
-        self.recurring().is_none().then(|| self.start()).flatten()
+        (self.recurring().is_none().then(|| self.start()).flatten()).map(|start| *start.times())
     }
 
     /// The Event that isn't an Exception, of Events known to have one: the
@@ -355,7 +354,7 @@ impl Loaded {
         snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
     ) -> Result<usize> {
-        let start = Some(incoming.times());
+        let start = Some(&incoming.schedule);
         let pairing = self.pair(std::iter::once(incoming).chain(&incoming.exceptions), start);
         self.write_paired(snapshot_writer, &pairing.paired)?;
         let kept: BTreeSet<_> = (pairing.paired.iter())
@@ -387,7 +386,7 @@ impl Loaded {
         snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
     ) -> Result<()> {
-        let pairing = self.pair([incoming], self.start().as_ref());
+        let pairing = self.pair([incoming], self.start());
         self.write_paired(snapshot_writer, &pairing.paired)
     }
 
@@ -401,7 +400,7 @@ impl Loaded {
     fn pair<'a, 'b>(
         &'a self,
         incoming: impl IntoIterator<Item = &'b ImportedEvent>,
-        start: Option<&EventTimes>,
+        start: Option<&EventSchedule>,
     ) -> Pairing<'a, 'b> {
         let mut event = self.event.as_ref();
         // A list, not a map: those whose form an earlier one took have
@@ -466,7 +465,7 @@ impl Loaded {
     /// split passes those its new Recurring Event carries.
     fn conformed_exceptions<'a>(
         exceptions: impl IntoIterator<Item = &'a Exception>,
-        start: Option<&EventTimes>,
+        start: Option<&EventSchedule>,
     ) -> Vec<(&'a Exception, Option<RecurrenceId>)> {
         let mut exceptions: Vec<&Exception> = exceptions.into_iter().collect();
         exceptions.sort_by(|a, b| a.recurrence_id.cmp(&b.recurrence_id));
@@ -490,7 +489,7 @@ impl Loaded {
     /// back beside a later change of the Recurring Event a Conflict of the
     /// UID (`compare_event`).
     pub(crate) fn conform_exceptions(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
-        let conformed = Self::conformed_exceptions(&self.exceptions, self.start().as_ref());
+        let conformed = Self::conformed_exceptions(&self.exceptions, self.start());
         let event = |fields| StoredEvent {
             calendar_id: self.calendar_id,
             fields,
@@ -621,9 +620,9 @@ impl Loaded {
         let held = server
             .iter()
             .find(|event| event.recurrence_id.is_none() && event.rule().is_some())
-            .map(|event| *event.times());
-        let recurring = self.recurring_times().or(held);
-        let pairing = self.pair(server, recurring.as_ref());
+            .map(|event| &event.schedule);
+        let recurring = self.recurring().map(|fields| &fields.schedule).or(held);
+        let pairing = self.pair(server, recurring);
         let mut paired = vec![None; server.len()];
         for (incoming, _, stored) in pairing.paired {
             let index = server
@@ -641,7 +640,7 @@ impl Loaded {
         Ok(ServerPairing {
             paired,
             left: event_left.into_iter().chain(exceptions_left).collect(),
-            recurring,
+            recurring: recurring.map(|start| *start.times()),
         })
     }
 }
@@ -985,8 +984,8 @@ pub(crate) fn propagate_to_event_rows(
     let start = events
         .iter()
         .find(|event| event.recurrence_id.is_none())
-        .map(|event| *event.times());
-    let pairing = loaded.pair(events, start.as_ref());
+        .map(|event| &event.schedule);
+    let pairing = loaded.pair(events, start);
     loaded.write_paired(snapshot_writer, &pairing.paired)?;
     let exceptions_left = (pairing.exceptions_left.iter()).map(|(_, stored)| &stored.fields);
     for fields in pairing.event_left.into_iter().chain(exceptions_left) {

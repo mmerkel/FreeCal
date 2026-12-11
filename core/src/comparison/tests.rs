@@ -326,7 +326,7 @@ fn excluding(exdate: &str) -> EventVersionContent {
 /// An Exception of [`recurring`] for the Occurrence at `wall`, in Berlin.
 fn exception(wall: &str, title: &str) -> EventVersionContent {
     let original = Time::Wall(wall.parse().unwrap(), Some(Tz::Europe__Berlin));
-    let start = *recurring().fields.times();
+    let start = recurring().fields.schedule;
     content(EventFields {
         title: title.to_owned(),
         recurrence_id: Some(RecurrenceId::of_original(original, Some(&start))),

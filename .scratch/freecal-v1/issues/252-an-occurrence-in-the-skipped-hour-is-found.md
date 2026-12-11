@@ -13,18 +13,19 @@ Spec: "Untrusted content". ADR 0007. ADR 0022. ADR 0021. Layout: "By phase", P2,
 
 **Blocked by:** 257
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
-- [ ] An imported `EXDATE` in UTC, and one in a third zone, cancels the Occurrence in the skipped hour (test through the core interface, written first and failing)
-- [ ] An imported Exception whose recurrence ID is in UTC replaces that Occurrence (test as above)
-- [ ] An Incoming Sync does the same
-- [ ] With an hourly rule, a recurrence ID at the instant of 02:30 and 03:30 names the Occurrence at 03:30
-- [ ] A recurrence ID at 03:30 of a Recurring Event whose rule gives 03:30 is unchanged; one that names no Occurrence is stored as ADR 0022 says
+- [x] An imported `EXDATE` in UTC, and one in a third zone, cancels the Occurrence in the skipped hour (test through the core interface, written first and failing)
+- [x] An imported Exception whose recurrence ID is in UTC replaces that Occurrence (test as above)
+- [x] An Incoming Sync does the same
+- [x] With an hourly rule, a recurrence ID at the instant of 02:30 and 03:30 names the Occurrence at 03:30
+- [x] A recurrence ID at 03:30 of a Recurring Event whose rule gives 03:30 is unchanged; one that names no Occurrence is stored as ADR 0022 says
 
 ## Comments
 
 - From the review of 237. Strongest con: the Normal Form needs only the Recurring Event's times today; asking the rule makes every computation of one depend on the rule, for an Occurrence between 02:00 and 03:00 on one day a year.
 - 2026-12-03 (with the user): runs after 257. Since ADR 0022 the conversion runs only when a recurrence ID or an `EXDATE` comes in, where the repeat rule is at hand, so the strongest con above mostly goes. Where this ticket says Normal Form, read the stored form; the decisions to settle stay open.
 - 2026-12-05 (with the user): found among the Occurrences by instant; with two at one instant, the one whose own wall time matches. Strongest con, accepted: the Occurrence of an hourly rule in the skipped hour can't be named in UTC, only by its wall time in the Event's zone; and one beyond the walk's limit (`MAX_COUNTED`, 50,000 Occurrences: about 5.7 years of an hourly rule) names no Occurrence, as the window shows none there either.
+- 2026-12-11 (`/implement-redesign`): Started from commit fcb9970. Decision, for review: the one step that puts a recurrence ID into its form (`RecurrenceId::conforming_to`, `event/recurrence_id.rs`) takes the Event Schedule of the Event that isn't an Exception, not only its Event Times, for every caller, not only where one comes in: the reader, the import's and the Incoming Sync's pairing (`Loaded::pair`), the scope edits' `conformed_exceptions`, Undo's comparison (`compared_start`, `history/undo.rs`), the iCalendar writer and the Store Check; and an edit's change of times moves the excluded dates by the same step (`EventSchedule::at`). One rule for every conversion. Strongest con: where Undo or a change of zone converts a stored recurrence ID between two starts, it now also asks the rule, beyond what the ticket names, and walks it up to `MAX_COUNTED`. The walk is `rule::start_at_instant` (`event/rule.rs`), called by `EventSchedule::original_start` (`event/schedule.rs`), not `occurrence_at`: it asks for an instant, not an original start. The reader's `EXDATE`s go through `EventSchedule::original_start` too. Tests: `recurring_events.rs` (the four boxes through an import, a file without its Recurring Event included) and `caldav_sync.rs` (`a_synced_recurrence_id_in_utc_names_the_occurrence_in_the_skipped_hour`). The hourly case and the unchanged 03:30 case passed before the change, as the conversion gave them already; they guard the rule. New terms: none. Conformance Breaches: none.

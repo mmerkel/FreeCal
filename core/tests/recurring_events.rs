@@ -869,6 +869,180 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 4);
 }
 
+/// A Recurring Event in Berlin with the rule `rule` from `start`, a wall
+/// time on 28 or 29 March 2026, when 02:00 to 03:00 doesn't exist there,
+/// titled `uid`, with the `EXDATE` lines `exdates`.
+fn in_the_skipped_hour(uid: &str, start: &str, rule: &str, exdates: &str) -> String {
+    format!(
+        "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{uid}\nDTSTART;TZID=Europe/Berlin:{start}\n\
+         DTEND;TZID=Europe/Berlin:{start}\nRRULE:{rule}\n{exdates}END:VEVENT\n"
+    )
+}
+
+/// An Exception of the UID `uid` titled `title`, naming its Occurrence by
+/// `recurrence_id`, the property's parameters and value.
+fn changed(uid: &str, title: &str, recurrence_id: &str) -> String {
+    format!(
+        "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{title}\nRECURRENCE-ID{recurrence_id}\n\
+         DTSTART:20260329T100000Z\nDTEND:20260329T110000Z\nEND:VEVENT\n"
+    )
+}
+
+/// The titles of the Occurrences on 28 to 30 March 2026, in their order.
+fn titles_around_the_skipped_hour(core: &Core) -> Vec<String> {
+    occurrences(core, "2026-03-28", "2026-03-31")
+        .into_iter()
+        .map(|occurrence| occurrence.title)
+        .collect()
+}
+
+/// Ticket 252: the Occurrence of a rule at 02:30 in Berlin on 29 March 2026,
+/// shown at 03:30, is cancelled by an `EXDATE` naming its instant in UTC or
+/// in a third zone, as by one naming its wall time in Berlin.
+#[test]
+fn an_excluded_date_in_another_zone_cancels_the_occurrence_in_the_skipped_hour() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let daily = |uid, exdate| {
+        in_the_skipped_hour(
+            uid,
+            "20260328T023000",
+            "FREQ=DAILY;COUNT=3",
+            &format!("EXDATE{exdate}\n"),
+        )
+    };
+    let file = [
+        daily("utc", ":20260329T013000Z"),
+        daily("new-york", ";TZID=America/New_York:20260328T213000"),
+        daily("berlin", ";TZID=Europe/Berlin:20260329T023000"),
+    ]
+    .concat();
+
+    import(&core, home.id, &file, ExistingEvents::Update);
+
+    assert_eq!(
+        titles_around_the_skipped_hour(&core).len(),
+        6,
+        "two Occurrences of each"
+    );
+    assert_eq!(
+        harness.read_local_store::<String>(
+            "SELECT DISTINCT exdates FROM event_version WHERE \"end\" IS NULL"
+        ),
+        ["2026-03-29T02:30:00"]
+    );
+}
+
+/// Ticket 252: an Exception whose recurrence ID names the instant of the
+/// Occurrence in the skipped hour in UTC replaces that Occurrence, from a
+/// file with its Recurring Event and from one without.
+#[test]
+fn an_exception_in_utc_replaces_the_occurrence_in_the_skipped_hour() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let daily = |uid| in_the_skipped_hour(uid, "20260328T023000", "FREQ=DAILY;COUNT=3", "");
+    let file = [
+        daily("with"),
+        changed("with", "Changed", ":20260329T013000Z"),
+        daily("without"),
+    ]
+    .concat();
+
+    import(&core, home.id, &file, ExistingEvents::Update);
+    let alone = changed("without", "Changed alone", ":20260329T013000Z");
+    import(&core, home.id, &alone, ExistingEvents::Update);
+
+    let mut titles = titles_around_the_skipped_hour(&core);
+    titles.sort();
+    assert_eq!(
+        titles,
+        [
+            "Changed",
+            "Changed alone",
+            "with",
+            "with",
+            "without",
+            "without"
+        ]
+    );
+    assert_eq!(
+        harness.read_local_store::<String>(
+            "SELECT recurrence_id FROM event_version \
+             WHERE \"end\" IS NULL AND recurrence_id IS NOT NULL"
+        ),
+        [
+            "2026-03-29T02:30:00[Europe/Berlin]",
+            "2026-03-29T02:30:00[Europe/Berlin]"
+        ]
+    );
+}
+
+/// Ticket 252: of two Occurrences that start at one instant, an hourly
+/// rule's at 02:30 and 03:30 on 29 March 2026 in Berlin, a recurrence ID
+/// naming that instant in UTC names the one whose own wall time it is.
+#[test]
+fn of_two_occurrences_at_one_instant_a_recurrence_id_names_the_one_at_its_wall_time() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let file = [
+        in_the_skipped_hour("hourly", "20260329T013000", "FREQ=HOURLY;COUNT=4", ""),
+        changed("hourly", "Changed", ":20260329T013000Z"),
+    ]
+    .concat();
+
+    import(&core, home.id, &file, ExistingEvents::Update);
+
+    assert_eq!(
+        harness.read_local_store::<String>(
+            "SELECT recurrence_id FROM event_version \
+             WHERE \"end\" IS NULL AND recurrence_id IS NOT NULL"
+        ),
+        ["2026-03-29T03:30:00[Europe/Berlin]"]
+    );
+    assert_eq!(
+        titles_around_the_skipped_hour(&core),
+        ["hourly", "hourly", "hourly", "Changed"]
+    );
+}
+
+/// Ticket 252: a recurrence ID at the instant of 03:30 in Berlin on 29
+/// March 2026 names a rule's Occurrence at 03:30, and is converted as ADR
+/// 0022 says where the rule gives none at that instant.
+#[test]
+fn a_recurrence_id_at_an_instant_the_rule_gives_at_no_skipped_hour_is_converted() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let daily = |uid, start| {
+        [
+            in_the_skipped_hour(uid, start, "FREQ=DAILY;COUNT=3", ""),
+            changed(uid, "Changed", ":20260329T013000Z"),
+        ]
+        .concat()
+    };
+    let file = [
+        daily("at-three", "20260328T033000"),
+        daily("at-nine", "20260328T090000"),
+    ]
+    .concat();
+
+    import(&core, home.id, &file, ExistingEvents::Update);
+
+    assert_eq!(
+        harness.read_local_store::<String>(
+            "SELECT recurrence_id FROM event_version \
+             WHERE \"end\" IS NULL AND recurrence_id IS NOT NULL"
+        ),
+        [
+            "2026-03-29T03:30:00[Europe/Berlin]",
+            "2026-03-29T03:30:00[Europe/Berlin]"
+        ]
+    );
+}
+
 #[test]
 fn a_custom_rule_from_a_file_keeps_its_weekdays_while_its_frequency_stays() {
     let harness = Harness::new();
