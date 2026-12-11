@@ -8,7 +8,7 @@ use support::{assert_malfunction, panic_message};
 use freecal_core::{
     CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
     Frequency, LeftOutReason, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
-    ScopeExceptions, ShownTimes, UndoAnswer,
+    ScopeExceptions, ShownTimes, TakenFields, UndoAnswer,
 };
 use support::{
     Harness, all_day, asks, calendar, choice, ctrl_z, date, draft, ics, newest_snapshot, on,
@@ -1532,7 +1532,20 @@ fn all_events_at_a_time_set_from_a_moved_exception_are_at_that_time() {
 
 /// The counts `stay` and `dropped` for "this and following events", then
 /// for "all events", with no cancelled Occurrence coming back.
-fn counts(following: (u32, u32), all: (u32, u32)) -> Option<ExceptionCounts> {
+/// None of the fields an Exception takes with "Also change …".
+const NONE_TAKEN: TakenFields = TakenFields {
+    title: false,
+    location: false,
+    description: false,
+};
+
+/// The title alone.
+const TITLE: TakenFields = TakenFields {
+    title: true,
+    ..NONE_TAKEN
+};
+
+fn counts(taken: TakenFields, following: (u32, u32), all: (u32, u32)) -> Option<ExceptionCounts> {
     let scope = |(stay, dropped)| ScopeExceptions {
         stay,
         dropped,
@@ -1541,6 +1554,7 @@ fn counts(following: (u32, u32), all: (u32, u32)) -> Option<ExceptionCounts> {
     Some(ExceptionCounts {
         this_and_following: scope(following),
         all: Some(scope(all)),
+        taken,
     })
 }
 
@@ -1614,27 +1628,31 @@ fn exception_counts_are_the_exceptions_with_values_of_their_own_in_each_scope() 
     let first = on(&core, "2026-10-05");
     let outside = on(&core, "2026-10-12");
     let moved = on(&core, "2026-10-19");
+    let renamed = |occurrence| EventDraft {
+        title: "Pilates".into(),
+        ..draft_of(&core, occurrence)
+    };
 
     // The renamed one and the moved one; the cancelled one has no values.
     assert_eq!(
-        core.exception_counts(&id, rid(&first), draft_of(&core, &first))
+        core.exception_counts(&id, rid(&first), renamed(&first))
             .unwrap(),
-        counts((2, 0), (2, 0))
+        counts(TITLE, (2, 0), (2, 0))
     );
     // The Exception being changed takes the change anyway.
     assert_eq!(
         core.exception_counts(
             &outside.combined_event_key,
             rid(&outside),
-            draft_of(&core, &outside)
+            renamed(&outside)
         )
         .unwrap(),
-        counts((1, 0), (1, 0))
+        counts(TITLE, (1, 0), (1, 0))
     );
     assert_eq!(
-        core.reschedule_exception_counts(&moved.combined_event_key, rid(&moved), moved.shown_times)
+        core.exception_counts(&moved.combined_event_key, rid(&moved), renamed(&moved))
             .unwrap(),
-        counts((0, 0), (1, 0))
+        counts(TITLE, (0, 0), (1, 0))
     );
 }
 
@@ -1659,15 +1677,56 @@ fn an_exception_with_the_values_of_its_recurring_event_isnt_counted() {
          END:VEVENT\n",
     );
     let first = on(&core, "2026-10-05");
+    let renamed = EventDraft {
+        title: "Pilates".into(),
+        ..draft_of(&core, &first)
+    };
 
     assert_eq!(
-        core.exception_counts(
-            &first.combined_event_key,
-            rid(&first),
-            draft_of(&core, &first)
-        )
-        .unwrap(),
-        counts((1, 0), (1, 0))
+        core.exception_counts(&first.combined_event_key, rid(&first), renamed)
+            .unwrap(),
+        counts(TITLE, (1, 0), (1, 0))
+    );
+}
+
+/// "Also change …" counts the Exceptions that stay only for a change of a
+/// field they take with it: the title, the location or the description,
+/// not the Calendar or the time (ticket 260).
+#[test]
+fn a_change_of_no_field_an_exception_takes_counts_none_that_stay() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let work = calendar(&core, "Work");
+    let id = yoga_with_exceptions(&core, home.id);
+    let first = on(&core, "2026-10-05");
+    let counted = |draft| core.exception_counts(&id, rid(&first), draft).unwrap();
+
+    let moved = EventDraft {
+        calendar_id: work.id,
+        ..draft_of(&core, &first)
+    };
+    assert_eq!(counted(moved), counts(NONE_TAKEN, (0, 0), (0, 0)));
+    // Longer at the same start: both stay.
+    let longer = timed("2026-10-05T18:00:00", "2026-10-05T19:30:00");
+    assert_eq!(
+        core.reschedule_exception_counts(&id, rid(&first), longer)
+            .unwrap(),
+        counts(NONE_TAKEN, (0, 0), (0, 0))
+    );
+    let described = EventDraft {
+        location: "Gym".into(),
+        description: "Bring a mat".into(),
+        ..draft_of(&core, &first)
+    };
+    let location_and_description = TakenFields {
+        location: true,
+        description: true,
+        ..NONE_TAKEN
+    };
+    assert_eq!(
+        counted(described),
+        counts(location_and_description, (2, 0), (2, 0))
     );
 }
 
@@ -1722,18 +1781,20 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
         .unwrap()
     };
 
-    // Not repeating any more: all three go, from 19 October on two.
-    assert_eq!(counted(None), counts((0, 2), (0, 3)));
+    // Not repeating any more: all three go, from 19 October on two. A
+    // change of the repeat rule alone gives those that stay nothing to take
+    // (ticket 260).
+    assert_eq!(counted(None), counts(NONE_TAKEN, (0, 2), (0, 3)));
     // Until 31 October: 2 November goes.
     let until_october = Some(weekly(until("2026-10-31")));
-    assert_eq!(counted(until_october), counts((1, 1), (2, 1)));
+    assert_eq!(counted(until_october), counts(NONE_TAKEN, (0, 1), (0, 1)));
     // Every two weeks: from 5 October, 12 and 26 October go; from 19
     // October, 26 October.
     let fortnightly = Some(Repeat {
         interval: 2,
         ..weekly(RepeatEnd::Never)
     });
-    assert_eq!(counted(fortnightly), counts((1, 1), (1, 2)));
+    assert_eq!(counted(fortnightly), counts(NONE_TAKEN, (0, 1), (0, 2)));
     // A change of the title drops none.
     let renamed = EventDraft {
         title: "Pilates".into(),
@@ -1742,7 +1803,7 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
     assert_eq!(
         core.exception_counts(&third.combined_event_key, rid(&third), renamed)
             .unwrap(),
-        counts((2, 0), (3, 0))
+        counts(TITLE, (2, 0), (3, 0))
     );
 }
 
@@ -1761,7 +1822,7 @@ fn a_change_with_no_occurrence_in_one_scope_is_counted_for_the_other() {
     // From 19 October none is before the 10th; from 5 October, that one.
     assert_eq!(
         counted(ended("2026-10-10")).unwrap(),
-        counts((0, 0), (0, 3))
+        counts(NONE_TAKEN, (0, 0), (0, 3))
     );
     // None in either scope is the error.
     assert!(matches!(
@@ -2031,7 +2092,7 @@ fn an_exception_naming_no_occurrence_stays_until_a_change_of_timing() {
     assert_eq!(
         core.exception_counts(&first.combined_event_key, rid(&first), renamed.clone())
             .unwrap(),
-        counts((1, 0), (1, 0))
+        counts(TITLE, (1, 0), (1, 0))
     );
 
     // A new title keeps it, with its own title, or with "Also change …"
@@ -2064,7 +2125,7 @@ fn an_exception_naming_no_occurrence_stays_until_a_change_of_timing() {
     assert_eq!(
         core.reschedule_exception_counts(&first.combined_event_key, rid(&first), later)
             .unwrap(),
-        counts((0, 1), (0, 1))
+        counts(NONE_TAKEN, (0, 1), (0, 1))
     );
     for remove_dropped in [true, false] {
         let harness = Harness::new();
@@ -2144,7 +2205,7 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
 }
 
 #[test]
-fn exceptions_too_for_all_events_take_the_change_and_shift_by_as_much() {
+fn exceptions_too_for_all_events_take_the_title_and_keep_their_own_times() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -2152,7 +2213,8 @@ fn exceptions_too_for_all_events_take_the_change_and_shift_by_as_much() {
     let first = on(&core, "2026-10-05");
 
     // Renamed and 30 minutes longer, at the same start, which ends no
-    // Exception (ticket 259).
+    // Exception (ticket 259). The one at its Occurrence's time moves with
+    // it; the one moved keeps its own start and end (ticket 260).
     core.edit_occurrence(
         &id,
         rid(&first),
@@ -2178,7 +2240,7 @@ fn exceptions_too_for_all_events_take_the_change_and_shift_by_as_much() {
             ),
             (
                 "Pilates".into(),
-                timed("2026-10-19T20:00:00", "2026-10-19T21:30:00")
+                timed("2026-10-19T20:00:00", "2026-10-19T21:00:00")
             ),
         ]
     );
@@ -2251,7 +2313,7 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
             ),
             (
                 "Yoga".into(),
-                timed("2026-10-19T20:00:00", "2026-10-19T21:30:00"),
+                timed("2026-10-19T20:00:00", "2026-10-19T21:00:00"),
                 "Gym".into()
             ),
         ]
@@ -2368,46 +2430,6 @@ fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days
                 "Course".into(),
                 timed("2026-10-08T09:00:00", "2026-10-08T12:00:00"),
                 Some(recurrence_id("2026-10-08T09:00:00[Europe/Berlin]"))
-            ),
-        ]
-    );
-}
-
-#[test]
-fn exceptions_too_keep_their_length_where_the_shift_would_end_them_before_they_start() {
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home");
-    let id = yoga(&core, home.id, RepeatEnd::Count { count: 2 });
-    let second = on(&core, "2026-10-12");
-    core.reschedule_occurrence(
-        &id,
-        rid(&second),
-        choice(Scope::This, false),
-        timed("2026-10-12T18:30:00", "2026-10-12T18:45:00"),
-    )
-    .unwrap();
-    let first = on(&core, "2026-10-05");
-
-    // 45 minutes shorter: the Exception's end would come before its start.
-    core.reschedule_occurrence(
-        &id,
-        rid(&first),
-        choice(Scope::All, true),
-        timed("2026-10-05T18:00:00", "2026-10-05T18:15:00"),
-    )
-    .unwrap();
-
-    assert_eq!(
-        shown(&core),
-        [
-            (
-                "Yoga".into(),
-                timed("2026-10-05T18:00:00", "2026-10-05T18:15:00")
-            ),
-            (
-                "Yoga".into(),
-                timed("2026-10-12T18:30:00", "2026-10-12T18:45:00")
             ),
         ]
     );
@@ -2779,7 +2801,7 @@ fn two_exceptions_on_one_day_made_all_day_leave_the_day_to_the_first() {
             .unwrap()
             .unwrap();
         let all = ScopeExceptions {
-            stay: 1,
+            stay: 0,
             dropped: 1,
             cancelled_back: 0,
         };
@@ -2954,7 +2976,7 @@ fn an_exception_left_before_the_split_takes_no_date_of_the_new_series() {
     .unwrap();
 
     let following = ScopeExceptions {
-        stay: 1,
+        stay: 0,
         dropped: 0,
         cancelled_back: 0,
     };

@@ -54,7 +54,8 @@ pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
     Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, RecurrenceId, Repeat,
-    RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, UnsentChange,
+    RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, TakenFields,
+    UnsentChange,
 };
 pub use history::{
     AsksFirst, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, SnapshotId, SnapshotOrigin,

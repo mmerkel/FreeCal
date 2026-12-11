@@ -40,7 +40,7 @@ pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use schedule::EventSchedule;
 pub(crate) use scope::{Edit, edit_event, edit_occurrence, exception_counts};
-pub use scope::{ExceptionCounts, Scope, ScopeChoice, ScopeExceptions};
+pub use scope::{ExceptionCounts, Scope, ScopeChoice, ScopeExceptions, TakenFields};
 pub(crate) use times::{EventFields, EventTimesText, StoredRange, instant};
 pub use times::{EventTimes, ServerObject, ShownTimes};
 

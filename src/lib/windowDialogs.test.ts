@@ -57,6 +57,7 @@ const draftOf = (dialogs: WindowDialogs): EventDraft => {
 const fourAndFive = {
   thisAndFollowing: { stay: 4, dropped: 0, cancelledBack: 0 },
   all: { stay: 5, dropped: 0, cancelledBack: 0 },
+  taken: { title: true, location: false, description: false },
 };
 
 describe('the Scope Prompt of an edit', () => {

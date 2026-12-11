@@ -13,15 +13,15 @@ Spec: US-42, US-43; "Recurrence". Layout: "By phase", P2, 260.
 
 **Blocked by:** 259
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
-- [ ] A change of all events' title and time with the checkbox ticked: an Exception that stays, with its own title and time, takes the new title and keeps its start and end (test through the core interface, written first and failing)
-- [ ] Not ticked, it keeps its title too
-- [ ] The checkbox is ticked at first; its text, through `t`, names the changed fields among title, location and description; a change of the time alone shows none
-- [ ] 258's checkbox has the new text
-- [ ] A change that touches none of the title, location and description, such as one of the Calendar, the repeat rule or the time alone, counts no Exceptions for "Also change …" and doesn't show it (`exception_counts`, `event/scope.rs`)
+- [x] A change of all events' title and time with the checkbox ticked: an Exception that stays, with its own title and time, takes the new title and keeps its start and end (test through the core interface, written first and failing)
+- [x] Not ticked, it keeps its title too
+- [x] The checkbox is ticked at first; its text, through `t`, names the changed fields among title, location and description; a change of the time alone shows none
+- [x] 258's checkbox has the new text
+- [x] A change that touches none of the title, location and description, such as one of the Calendar, the repeat rule or the time alone, counts no Exceptions for "Also change …" and doesn't show it (`exception_counts`, `event/scope.rs`)
 
 ## Comments
 
@@ -29,3 +29,6 @@ Spec: US-42, US-43; "Recurrence". Layout: "By phase", P2, 260.
 - 2026-12-05 (with the user): no separate line for how many are removed: 258's checkbox says it, with the reason in its text.
 - 2026-12-08 (with the user, grilling on broken server shapes): 258's checkbox text changed to "… that don't fit the new series" (Q37); Exceptions naming no Occurrence count among those with values of their own (Q35).
 - 2026-12-10 (with the user, review of 258's decisions): "Also change …" shows today for a change of the Calendar or the repeat rule alone, though ticking it changes nothing: an Exception moves with its Recurring Event's Calendar, and has no rule of its own. It counts and shows only where the change touches a field an Exception takes from it when ticked; since this ticket keeps an Exception's own start and end, those are the title, location and description. Added here rather than to 258, as this ticket rewrites the step that knows the changed fields.
+- 2026-12-11 (`/implement-redesign`): Started from commit 6dc3997.
+- 2026-12-11 (`/implement-redesign`): done. New term (code only, new term): **`TakenFields`** (`event/scope.rs`), which of the title, location and description a change touches: the fields an Exception with values of its own takes with "Also change …". `ExceptionCounts` carries it as `taken`, so the core alone decides what the change touches and the Scope Dialog only picks the text; `stay` counts none where it touches none. The Scope Dialog picks one of seven texts (`scope.exceptionsToo.<fields>` in `src/i18n/en.ts`) from a table keyed by the three flags, which the compiler checks for all eight cases. `carry_exceptions` no longer moves an Exception's time; one at its Occurrence's time still moves with it, as before. The core test of the shift that kept an Exception's length (`exceptions_too_keep_their_length_where_the_shift_would_end_them_before_they_start`) went with `shifted_or_moved`. 258's checkbox already had the new text (its ticket); its test asserts it. The core tests were written before the code; with the old time shift put back they fail (both tests of "Also change …" ticked).
+  Conformance Breaches: none.

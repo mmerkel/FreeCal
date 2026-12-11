@@ -20,7 +20,7 @@ use crate::{
     CombinedEventKey, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents, Frequency,
     ImportOutcome, ImportSummary, Occurrence, Piece, PinnedZone, Provider, Repeat, RepeatEnd,
     Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate,
-    ShownTimes, SidebarState, Signal, StructuredText, UnsentChange, View,
+    ShownTimes, SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -80,6 +80,7 @@ fn types() -> (String, Vec<String>) {
     types.visit::<Scope>();
     types.visit::<ExceptionCounts>();
     types.visit::<ScopeExceptions>();
+    types.visit::<TakenFields>();
     types.visit::<ScopeChoice>();
     types.visit::<Signal>();
     types.visit::<View>();
@@ -367,6 +368,11 @@ fn samples_file() -> (String, Vec<String>) {
                     dropped: 1,
                     cancelled_back: 1,
                 }),
+                taken: TakenFields {
+                    title: true,
+                    location: false,
+                    description: true,
+                },
             },
             ExceptionCounts {
                 this_and_following: ScopeExceptions {
@@ -375,12 +381,22 @@ fn samples_file() -> (String, Vec<String>) {
                     cancelled_back: 2,
                 },
                 all: None,
+                taken: TakenFields {
+                    title: false,
+                    location: true,
+                    description: false,
+                },
             },
         ]),
         samples(&[ScopeExceptions {
             stay: 3,
             dropped: 2,
             cancelled_back: 1,
+        }]),
+        samples(&[TakenFields {
+            title: true,
+            location: true,
+            description: false,
         }]),
         samples(&[ScopeChoice {
             scope: Scope::All,

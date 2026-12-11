@@ -393,22 +393,6 @@ pub(super) fn shifted(
     Ok(times.with_walls(start, end))
 }
 
-/// `times` changed as [`shifted`] changes it, but where that would end it
-/// before it starts, its start moved by as much and its length kept.
-pub(super) fn shifted_or_moved(
-    times: &EventTimes,
-    from: &EventTimes,
-    to: &EventTimes,
-) -> Result<EventTimes> {
-    match shifted(times, from, to) {
-        Err(CoreError::EndBeforeStart) => Ok(occurrence(
-            times,
-            times.first_start() + (to.first_start() - from.first_start()),
-        )),
-        shifted => shifted,
-    }
-}
-
 /// Whether the original start `start` is that of the Occurrence starting
 /// at `split` or of a later one.
 pub(super) fn is_from(start: NaiveDateTime, split: NaiveDateTime) -> bool {

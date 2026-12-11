@@ -335,6 +335,11 @@ export const samples = {
         "stay": 2,
         "dropped": 1,
         "cancelledBack": 1
+      },
+      "taken": {
+        "title": true,
+        "location": false,
+        "description": true
       }
     },
     {
@@ -343,7 +348,12 @@ export const samples = {
         "dropped": 1,
         "cancelledBack": 2
       },
-      "all": null
+      "all": null,
+      "taken": {
+        "title": false,
+        "location": true,
+        "description": false
+      }
     }
   ],
   ScopeExceptions: [
@@ -351,6 +361,13 @@ export const samples = {
       "stay": 3,
       "dropped": 2,
       "cancelledBack": 1
+    }
+  ],
+  TakenFields: [
+    {
+      "title": true,
+      "location": true,
+      "description": false
     }
   ],
   ScopeChoice: [
@@ -1085,6 +1102,7 @@ type Samples = {
   Scope: Unbranded<T.Scope>[];
   ExceptionCounts: Unbranded<T.ExceptionCounts>[];
   ScopeExceptions: Unbranded<T.ScopeExceptions>[];
+  TakenFields: Unbranded<T.TakenFields>[];
   ScopeChoice: Unbranded<T.ScopeChoice>[];
   StructuredText: Unbranded<T.StructuredText>[];
   Piece: Unbranded<T.Piece>[];

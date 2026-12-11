@@ -177,7 +177,12 @@ export type ExceptionCounts = { thisAndFollowing: ScopeExceptions,
  * Occurrence to another day, and it isn't the first
  * ([`CoreError::DayOnlyFromFirst`]).
  */
-all: ScopeExceptions | null, };
+all: ScopeExceptions | null,
+/**
+ * The fields the change touches that those that stay take when the
+ * user asks for it; with none, none are counted as staying.
+ */
+taken: TakenFields, };
 
 /**
  * What an import does with the Events its Calendar already has (same UID),
@@ -345,7 +350,8 @@ export type Scope = "this" | "thisAndFollowing" | "all";
 
 /**
  * What the user chose in the Scope Prompt: the scope, whether the
- * Exceptions with values of their own that stay take the change too, and
+ * Exceptions with values of their own that stay take the change of the
+ * [`TakenFields`] too, and
  * whether those whose Occurrence the change drops are removed, else kept as
  * single Events (see [`ExceptionCounts`]).
  */
@@ -356,7 +362,8 @@ export type ScopeChoice = { scope: Scope, exceptionsToo: boolean, removeDropped:
  * those whose title, location, description or time differs from what their
  * Recurring Event gives them, and those that name no Occurrence of its
  * rule (ADR 0022). Those that `stay` keep their values unless the user
- * asks for them to take the change too; those whose Occurrence the change
+ * asks for them to take the change of the [`TakenFields`] too, and are
+ * counted only where it touches one; those whose Occurrence the change
  * drops, or that name none when it changes the timing, are `dropped`, and
  * the user removes them or keeps them as single Events. The cancelled
  * Occurrences whose original start the changed rule doesn't give come
@@ -484,6 +491,14 @@ unsentChanges: number, };
  * status, as the window reads them on starting.
  */
 export type SyncStatuses = { overall: OverallStatus, accounts: Array<AccountSyncStatus>, calendars: Array<CalendarSyncStatus>, };
+
+/**
+ * Which of the fields an Exception with values of its own takes from a
+ * change of its Recurring Event when the user asks for it ("Also change
+ * …") the change touches: its title, location and description, never its
+ * start and end.
+ */
+export type TakenFields = { title: boolean, location: boolean, description: boolean, };
 
 /**
  * (new term) The answer to an Undo that asks first (ADR 0020, "Asking

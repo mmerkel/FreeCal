@@ -4,13 +4,17 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import type { ExceptionCounts } from '../core/types';
+import type { ExceptionCounts, TakenFields } from '../core/types';
 import ScopeDialog, { type ScopeChange } from './ScopeDialog.svelte';
 
-/** Counts of Exceptions that stay in each scope, none dropped. */
+const title: TakenFields = { title: true, location: false, description: false };
+const nothingTaken: TakenFields = { title: false, location: false, description: false };
+
+/** Counts of Exceptions that stay in each scope, none dropped, for a change of the title. */
 const staying = (thisAndFollowing: number, all: number): ExceptionCounts => ({
   thisAndFollowing: { stay: thisAndFollowing, dropped: 0, cancelledBack: 0 },
   all: { stay: all, dropped: 0, cancelledBack: 0 },
+  taken: title,
 });
 
 function show(change: ScopeChange, counts: ExceptionCounts = staying(0, 0)) {
@@ -76,18 +80,21 @@ test('without Exceptions of their own in any scope there is no checkbox, as the 
   expect(screen.queryByRole('checkbox')).toBeNull();
 });
 
-test('the checkbox counts the Exceptions in the chosen scope, unchecked, greyed out for this event', async () => {
+test('the checkbox counts the Exceptions in the chosen scope, ticked, greyed out for this event', async () => {
   const user = userEvent.setup();
   const onchoose = show('edit', staying(1, 3));
 
   expect(exceptionsToo()).toBeDisabled();
-  expect(exceptionsToo()).not.toBeChecked();
+  expect(exceptionsToo()).toBeChecked();
   await user.click(radio('This and following events'));
   expect(exceptionsToo()).toBeEnabled();
-  expect(exceptionsToo()).toHaveAccessibleName('Also change the 1 event changed on its own');
+  expect(exceptionsToo()).toHaveAccessibleName(
+    'Also change the title of the 1 event changed on its own',
+  );
   await user.click(radio('All events'));
-  expect(exceptionsToo()).toHaveAccessibleName('Also change the 3 events changed on their own');
-  await user.click(exceptionsToo());
+  expect(exceptionsToo()).toHaveAccessibleName(
+    'Also change the title of the 3 events changed on their own',
+  );
   await user.click(screen.getByRole('button', { name: 'Change' }));
 
   expect(onchoose).toHaveBeenCalledExactlyOnceWith({
@@ -97,11 +104,42 @@ test('the checkbox counts the Exceptions in the chosen scope, unchecked, greyed 
   });
 });
 
+test('unticked, the Exceptions keep their own values', async () => {
+  const user = userEvent.setup();
+  const onchoose = show('edit', staying(1, 3));
+
+  await user.click(radio('All events'));
+  await user.click(exceptionsToo());
+  await user.click(screen.getByRole('button', { name: 'Change' }));
+
+  expect(onchoose).toHaveBeenCalledExactlyOnceWith({
+    scope: 'all',
+    exceptionsToo: false,
+    removeDropped: true,
+  });
+});
+
+test.each([
+  [{ ...nothingTaken, location: true }, 'the location'],
+  [{ ...nothingTaken, description: true }, 'the description'],
+  [{ ...title, location: true }, 'the title and location'],
+  [{ ...title, description: true }, 'the title and description'],
+  [{ ...nothingTaken, location: true, description: true }, 'the location and description'],
+  [{ title: true, location: true, description: true }, 'the title, location and description'],
+])('the checkbox names the fields the change touches: %o', (taken, fields) => {
+  show('edit', { ...staying(2, 2), taken });
+
+  expect(exceptionsToo()).toHaveAccessibleName(
+    `Also change ${fields} of the 2 events changed on their own`,
+  );
+});
+
 test('greyed out, the checkbox keeps its value and is ignored', async () => {
   const user = userEvent.setup();
   const onchoose = show('move', staying(0, 2));
 
   await user.click(radio('All events'));
+  await user.click(exceptionsToo());
   await user.click(exceptionsToo());
   await user.click(radio('This and following events'));
   expect(exceptionsToo()).toBeDisabled();
@@ -123,6 +161,7 @@ test('a change that drops Exceptions asks to remove them, ticked at first, count
   const onchoose = show('editRepeat', {
     thisAndFollowing: { stay: 0, dropped: 1, cancelledBack: 0 },
     all: { stay: 1, dropped: 3, cancelledBack: 0 },
+    taken: title,
   });
 
   expect(removeDropped()).toBeChecked();
@@ -134,13 +173,15 @@ test('a change that drops Exceptions asks to remove them, ticked at first, count
   expect(removeDropped()).toHaveAccessibleName(
     'Remove the 3 events changed on their own that don’t fit the new series',
   );
-  expect(exceptionsToo()).toHaveAccessibleName('Also change the 1 event changed on its own');
+  expect(exceptionsToo()).toHaveAccessibleName(
+    'Also change the title of the 1 event changed on its own',
+  );
   await user.click(removeDropped());
   await user.click(screen.getByRole('button', { name: 'Change' }));
 
   expect(onchoose).toHaveBeenCalledExactlyOnceWith({
     scope: 'all',
-    exceptionsToo: false,
+    exceptionsToo: true,
     removeDropped: false,
   });
 });
@@ -149,6 +190,7 @@ test('where none stay, only the checkbox for those dropped shows', () => {
   show('editRepeat', {
     thisAndFollowing: { stay: 0, dropped: 2, cancelledBack: 0 },
     all: { stay: 0, dropped: 2, cancelledBack: 0 },
+    taken: nothingTaken,
   });
 
   expect(screen.getAllByRole('checkbox')).toEqual([removeDropped()]);
@@ -159,6 +201,7 @@ test('the cancelled events that come back are named for the chosen scope only', 
   show('move', {
     thisAndFollowing: { stay: 0, dropped: 0, cancelledBack: 1 },
     all: { stay: 0, dropped: 0, cancelledBack: 2 },
+    taken: nothingTaken,
   });
 
   expect(screen.queryByText(/come.? back/)).toBeNull();
@@ -180,6 +223,7 @@ test('"All events" isn’t offered where the change moves another than the first
   show('move', {
     thisAndFollowing: { stay: 0, dropped: 0, cancelledBack: 0 },
     all: null,
+    taken: nothingTaken,
   });
 
   expect(radio('All events')).toBeDisabled();

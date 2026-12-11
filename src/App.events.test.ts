@@ -821,13 +821,14 @@ test('editing an Occurrence starts from its date, asks which events to change on
     'Change only this event, this and following events, or all events?',
   );
   await user.click(within(prompt).getByRole('radio', { name: 'This and following events' }));
+  // "Also change …" is ticked at first.
   await user.click(within(prompt).getByRole('button', { name: 'Change' }));
 
   expect(core.callsOf('editOccurrence')).toEqual([
     [
       yoga.combinedEventKey,
       '2026-10-19T09:00:00',
-      { scope: 'thisAndFollowing', exceptionsToo: false, removeDropped: true },
+      { scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true },
       expect.objectContaining({ title: 'Pilates', shownTimes: yogaOccurrences[2].shownTimes }),
     ],
   ]);

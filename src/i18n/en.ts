@@ -201,8 +201,33 @@ export const en = {
   'scope.all': 'All events',
   'scope.change': 'Change',
   'scope.move': 'Move',
-  'scope.exceptionsToo.one': 'Also change the {count} event changed on its own',
-  'scope.exceptionsToo.other': 'Also change the {count} events changed on their own',
+  'scope.exceptionsToo.title.one': 'Also change the title of the {count} event changed on its own',
+  'scope.exceptionsToo.title.other':
+    'Also change the title of the {count} events changed on their own',
+  'scope.exceptionsToo.location.one':
+    'Also change the location of the {count} event changed on its own',
+  'scope.exceptionsToo.location.other':
+    'Also change the location of the {count} events changed on their own',
+  'scope.exceptionsToo.description.one':
+    'Also change the description of the {count} event changed on its own',
+  'scope.exceptionsToo.description.other':
+    'Also change the description of the {count} events changed on their own',
+  'scope.exceptionsToo.titleLocation.one':
+    'Also change the title and location of the {count} event changed on its own',
+  'scope.exceptionsToo.titleLocation.other':
+    'Also change the title and location of the {count} events changed on their own',
+  'scope.exceptionsToo.titleDescription.one':
+    'Also change the title and description of the {count} event changed on its own',
+  'scope.exceptionsToo.titleDescription.other':
+    'Also change the title and description of the {count} events changed on their own',
+  'scope.exceptionsToo.locationDescription.one':
+    'Also change the location and description of the {count} event changed on its own',
+  'scope.exceptionsToo.locationDescription.other':
+    'Also change the location and description of the {count} events changed on their own',
+  'scope.exceptionsToo.titleLocationDescription.one':
+    'Also change the title, location and description of the {count} event changed on its own',
+  'scope.exceptionsToo.titleLocationDescription.other':
+    'Also change the title, location and description of the {count} events changed on their own',
   'scope.removeDropped.one':
     'Remove the {count} event changed on its own that doesn’t fit the new series',
   'scope.removeDropped.other':

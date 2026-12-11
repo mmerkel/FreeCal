@@ -41,7 +41,8 @@ pub enum Scope {
 }
 
 /// What the user chose in the Scope Prompt: the scope, whether the
-/// Exceptions with values of their own that stay take the change too, and
+/// Exceptions with values of their own that stay take the change of the
+/// [`TakenFields`] too, and
 /// whether those whose Occurrence the change drops are removed, else kept as
 /// single Events (see [`ExceptionCounts`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,13 +74,36 @@ pub struct ExceptionCounts {
     /// Occurrence to another day, and it isn't the first
     /// ([`CoreError::DayOnlyFromFirst`]).
     pub all: Option<ScopeExceptions>,
+    /// The fields the change touches that those that stay take when the
+    /// user asks for it; with none, none are counted as staying.
+    pub taken: TakenFields,
+}
+
+/// Which of the fields an Exception with values of its own takes from a
+/// change of its Recurring Event when the user asks for it ("Also change
+/// …") the change touches: its title, location and description, never its
+/// start and end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TakenFields {
+    pub title: bool,
+    pub location: bool,
+    pub description: bool,
+}
+
+impl TakenFields {
+    fn any(self) -> bool {
+        self.title || self.location || self.description
+    }
 }
 
 /// The Exceptions with values of their own a change in one scope reaches:
 /// those whose title, location, description or time differs from what their
 /// Recurring Event gives them, and those that name no Occurrence of its
 /// rule (ADR 0022). Those that `stay` keep their values unless the user
-/// asks for them to take the change too; those whose Occurrence the change
+/// asks for them to take the change of the [`TakenFields`] too, and are
+/// counted only where it touches one; those whose Occurrence the change
 /// drops, or that name none when it changes the timing, are `dropped`, and
 /// the user removes them or keeps them as single Events. The cancelled
 /// Occurrences whose original start the changed rule doesn't give come
@@ -124,12 +148,15 @@ pub(crate) fn exception_counts(
             cancelled_back: reshape.cancelled_back,
             ..ScopeExceptions::default()
         };
+        let takes = reshape.changes.taken().any();
         for (exception, fate) in loaded.fates(&reshape) {
             if changing.stored == Some(loaded.key_of(&exception.fields)) {
                 continue;
             }
             match fate {
-                Fate::Stays { .. } if loaded.has_values_of_its_own(exception) => counted.stay += 1,
+                Fate::Stays { .. } if takes && loaded.has_values_of_its_own(exception) => {
+                    counted.stay += 1;
+                }
                 Fate::Dropped => counted.dropped += 1,
                 Fate::Stays { .. } | Fate::Goes => {}
             }
@@ -149,9 +176,15 @@ pub(crate) fn exception_counts(
         Err(CoreError::InvalidRepeat) if !refused => Ok(ScopeExceptions::default()),
         counted => counted,
     };
+    let this_and_following = or_none(following)?;
+    let all = all.map(or_none).transpose()?;
+    // What the change touches is the same in every scope, and a count made
+    // in one found it.
+    let taken = (loaded.changes(change.clone(), &changing, zone, ScopeChoice::ALONE)?).taken();
     Ok(Some(ExceptionCounts {
-        this_and_following: or_none(following)?,
-        all: all.map(or_none).transpose()?,
+        this_and_following,
+        all,
+        taken,
     }))
 }
 
@@ -581,8 +614,8 @@ impl Loaded {
     /// [`Fate`] says. Each that stays keeps what it changed on its own and
     /// follows the changes in the rest; the one that was changed,
     /// `changing`, takes them all. With `exceptions_too`, each with values
-    /// of its own takes them all, its time shifted by as much as the changed
-    /// Occurrence's. One dropped is deleted with `remove_dropped`, else kept
+    /// of its own takes those of the [`TakenFields`] too, and keeps its own
+    /// start and end. One dropped is deleted with `remove_dropped`, else kept
     /// as a single Event with a new UID; the one changed is deleted either
     /// way.
     fn carry_exceptions(
@@ -626,18 +659,16 @@ impl Loaded {
                 changes.applied(fields)?
             } else {
                 let at = self.slot_of(stored);
-                // Only those counted take it all (see [`ExceptionCounts`]).
-                let takes_all = changes.exceptions_too && self.has_values_of_its_own(stored);
+                // Only those counted take them (see [`ExceptionCounts`]).
+                let takes = changes.exceptions_too && self.has_values_of_its_own(stored);
                 let mut exception = fields.clone();
-                changes.follow(&mut exception, if takes_all { fields } else { was });
-                // One at its Occurrence's time moves with it.
+                changes.follow(&mut exception, if takes { fields } else { was });
+                // One at its Occurrence's time moves with it; one with a
+                // time of its own keeps it.
                 if let (Some((_, at)), Some(slot)) = (&at, slot)
                     && at == fields.times()
                 {
                     exception.set_times(slot)?;
-                } else if takes_all && let Some((from, to)) = &changes.times {
-                    exception.set_times(rule::shifted_or_moved(fields.times(), from, to)?)?;
-                    exception.zone_pinned = false;
                 }
                 exception
             };
@@ -752,8 +783,8 @@ struct Changes {
     /// What a move does to the end date of the rule: the editor shows it, so
     /// an edit keeps it; a move in the grid moves it with the start.
     end_date: EndDate,
-    /// Whether the Exceptions in the scope take the changes in what they
-    /// changed on their own too, and shift their own times by as much.
+    /// Whether the Exceptions in the scope take the changes of the
+    /// [`TakenFields`] in what they changed on their own too.
     exceptions_too: bool,
     /// Whether the Exceptions with values of their own that the change
     /// drops are deleted, else kept as single Events.
@@ -801,6 +832,16 @@ impl Changes {
             exceptions_too: choice.exceptions_too,
             remove_dropped: choice.remove_dropped,
         })
+    }
+
+    /// Which of the fields an Exception takes with "Also change …" it
+    /// changes.
+    fn taken(&self) -> TakenFields {
+        TakenFields {
+            title: self.title.is_some(),
+            location: self.location.is_some(),
+            description: self.description.is_some(),
+        }
     }
 
     /// Whether it changes the timing of the Occurrences: their start, time

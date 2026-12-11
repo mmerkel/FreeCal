@@ -1,7 +1,8 @@
 <!--
   Asks which Occurrences of a Recurring Event a change to one of them
   changes: this event, this and following events, or all events, whether
-  the Exceptions with values of their own in that scope take the change too,
+  the Exceptions with values of their own in that scope take the change of
+  their title, location and description too, which it names,
   and whether those whose Occurrence the change drops are removed or kept as
   single Events. It says how many cancelled Occurrences come back, and why
   "all events" is missing when the change moves another Occurrence than
@@ -19,12 +20,12 @@
 
 <script lang="ts">
   import type { ExceptionCounts, Scope, ScopeChoice } from '../core/types';
-  import { t, tCount } from '../i18n';
+  import { t, tCount, type CountKey } from '../i18n';
   import Dialog, { enterSubmits } from './Dialog.svelte';
 
   interface Props {
     change: ScopeChange;
-    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped, and the cancelled Occurrences that come back; `all` is `null` where "all events" isn't offered. */
+    /** The Exceptions with values of their own each scope reaches, those that stay and those dropped, the cancelled Occurrences that come back, and the fields those that stay take; `all` is `null` where "all events" isn't offered. */
     counts: ExceptionCounts;
     /** The user chose, or `null` to cancel. */
     onchoose: (choice: ScopeChoice | null) => void;
@@ -48,7 +49,7 @@
   const alone = change !== 'editRepeat';
   const first: Scope = alone ? 'this' : 'thisAndFollowing';
   let scope = $state(first);
-  let exceptionsToo = $state(false);
+  let exceptionsToo = $state(true);
   let removeDropped = $state(true);
   const allOffered = $derived(counts.all !== null);
   /** The counts the checkboxes name: the chosen scope's; for "this event" those of all events, or of this and following events where "all events" isn't offered. */
@@ -60,6 +61,22 @@
   const dropped = $derived(Math.max(counts.all?.dropped ?? 0, counts.thisAndFollowing.dropped));
   const staying = $derived(Math.max(counts.all?.stay ?? 0, counts.thisAndFollowing.stay));
   const reaches = $derived(scope !== 'this' && count.stay > 0);
+  /** The text of "Also change …" for the fields taken, by title, location and description; none where none is. */
+  const exceptionsTooTexts: Record<`${boolean},${boolean},${boolean}`, CountKey | null> = {
+    'true,false,false': 'scope.exceptionsToo.title',
+    'false,true,false': 'scope.exceptionsToo.location',
+    'false,false,true': 'scope.exceptionsToo.description',
+    'true,true,false': 'scope.exceptionsToo.titleLocation',
+    'true,false,true': 'scope.exceptionsToo.titleDescription',
+    'false,true,true': 'scope.exceptionsToo.locationDescription',
+    'true,true,true': 'scope.exceptionsToo.titleLocationDescription',
+    'false,false,false': null,
+  };
+  const exceptionsTooText = $derived(
+    exceptionsTooTexts[
+      `${counts.taken.title},${counts.taken.location},${counts.taken.description}`
+    ],
+  );
   const drops = $derived(scope !== 'this' && count.dropped > 0);
 
   function confirm(submitted: SubmitEvent) {
@@ -110,7 +127,7 @@
         {tCount('scope.removeDropped', count.dropped)}
       </label>
     {/if}
-    {#if staying > 0}
+    {#if staying > 0 && exceptionsTooText !== null}
       <label class="check">
         <input
           type="checkbox"
@@ -118,7 +135,7 @@
           bind:checked={exceptionsToo}
           onkeydown={enterSubmits}
         />
-        {tCount('scope.exceptionsToo', count.stay)}
+        {tCount(exceptionsTooText, count.stay)}
       </label>
     {/if}
   </form>
