@@ -1530,8 +1530,6 @@ fn all_events_at_a_time_set_from_a_moved_exception_are_at_that_time() {
     );
 }
 
-/// The counts `stay` and `dropped` for "this and following events", then
-/// for "all events", with no cancelled Occurrence coming back.
 /// None of the fields an Exception takes with "Also change …".
 const NONE_TAKEN: TakenFields = TakenFields {
     title: false,
@@ -1545,6 +1543,9 @@ const TITLE: TakenFields = TakenFields {
     ..NONE_TAKEN
 };
 
+/// The counts of a change that touches `taken`: `stay` and `dropped` for
+/// "this and following events", then for "all events", with no cancelled
+/// Occurrence coming back.
 fn counts(taken: TakenFields, following: (u32, u32), all: (u32, u32)) -> Option<ExceptionCounts> {
     let scope = |(stay, dropped)| ScopeExceptions {
         stay,
@@ -2358,6 +2359,52 @@ fn exceptions_too_unchecked_leaves_their_own_values() {
             ),
         ]
     );
+}
+
+/// An Exception with a title and a time of its own, after a change of all
+/// events' title and end: with "Also change …" ticked it takes the title,
+/// else it keeps its own; either way it keeps its start and end.
+#[test]
+fn an_exception_with_its_own_title_and_time_takes_the_title_only_when_ticked() {
+    for (exceptions_too, title) in [(true, "Pilates"), (false, "Yoga late")] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let id = yoga_with_exceptions(&core, home.id);
+        let moved = on(&core, "2026-10-19");
+        core.edit_occurrence(
+            &moved.combined_event_key,
+            rid(&moved),
+            choice(Scope::This, false),
+            EventDraft {
+                title: "Yoga late".into(),
+                ..draft_of(&core, &moved)
+            },
+        )
+        .unwrap();
+        let first = on(&core, "2026-10-05");
+
+        core.edit_occurrence(
+            &id,
+            rid(&first),
+            choice(Scope::All, exceptions_too),
+            EventDraft {
+                title: "Pilates".into(),
+                shown_times: timed("2026-10-05T18:00:00", "2026-10-05T19:30:00"),
+                ..draft_of(&core, &first)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            shown(&core)[2],
+            (
+                title.into(),
+                timed("2026-10-19T20:00:00", "2026-10-19T21:00:00")
+            ),
+            "ticked: {exceptions_too}"
+        );
+    }
 }
 
 #[test]

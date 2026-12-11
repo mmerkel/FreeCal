@@ -134,6 +134,12 @@ test.each([
   );
 });
 
+test('a change that touches none of the fields shows no "Also change …"', () => {
+  show('edit', { ...staying(2, 2), taken: nothingTaken });
+
+  expect(screen.queryAllByRole('checkbox')).toEqual([]);
+});
+
 test('greyed out, the checkbox keeps its value and is ignored', async () => {
   const user = userEvent.setup();
   const onchoose = show('move', staying(0, 2));

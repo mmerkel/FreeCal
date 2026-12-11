@@ -138,6 +138,9 @@ pub(crate) fn exception_counts(
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {
         return Ok(None);
     };
+    // What the change touches is the same in every scope, as [`Changes`]
+    // holds no scope.
+    let taken = (loaded.changes(change.clone(), &changing, zone, ScopeChoice::ALONE)?).taken();
     let count = |scope| -> Result<ScopeExceptions> {
         let choice = ScopeChoice {
             scope,
@@ -148,13 +151,12 @@ pub(crate) fn exception_counts(
             cancelled_back: reshape.cancelled_back,
             ..ScopeExceptions::default()
         };
-        let takes = reshape.changes.taken().any();
         for (exception, fate) in loaded.fates(&reshape) {
             if changing.stored == Some(loaded.key_of(&exception.fields)) {
                 continue;
             }
             match fate {
-                Fate::Stays { .. } if takes && loaded.has_values_of_its_own(exception) => {
+                Fate::Stays { .. } if taken.any() && loaded.has_values_of_its_own(exception) => {
                     counted.stay += 1;
                 }
                 Fate::Dropped => counted.dropped += 1,
@@ -176,14 +178,9 @@ pub(crate) fn exception_counts(
         Err(CoreError::InvalidRepeat) if !refused => Ok(ScopeExceptions::default()),
         counted => counted,
     };
-    let this_and_following = or_none(following)?;
-    let all = all.map(or_none).transpose()?;
-    // What the change touches is the same in every scope, and a count made
-    // in one found it.
-    let taken = (loaded.changes(change.clone(), &changing, zone, ScopeChoice::ALONE)?).taken();
     Ok(Some(ExceptionCounts {
-        this_and_following,
-        all,
+        this_and_following: or_none(following)?,
+        all: all.map(or_none).transpose()?,
         taken,
     }))
 }
@@ -659,7 +656,9 @@ impl Loaded {
                 changes.applied(fields)?
             } else {
                 let at = self.slot_of(stored);
-                // Only those counted take them (see [`ExceptionCounts`]).
+                // Only those with values of their own take them; those
+                // counted, as one takes nothing where none is touched (see
+                // [`ExceptionCounts`]).
                 let takes = changes.exceptions_too && self.has_values_of_its_own(stored);
                 let mut exception = fields.clone();
                 changes.follow(&mut exception, if takes { fields } else { was });
