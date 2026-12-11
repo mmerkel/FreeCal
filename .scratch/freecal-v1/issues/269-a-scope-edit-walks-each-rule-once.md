@@ -20,14 +20,14 @@ Spec: "Untrusted content". ADR 0021. ADR 0022. Layout: "By phase", P2.
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** wontfix
 
 **Effort:** S
 
 - [ ] A scope edit and the count for the Scope Prompt walk the old rule at most once and the changed rule at most once, for every question they ask
-- [ ] The Exceptions' slots reach `fates` and `carry_exceptions` only in a value built from the `Loaded` they belong to
 - [ ] An "All events" and a "This and following" edit of an hourly Recurring Event that began more than five years ago, with Exceptions and Excluded Dates, finishes within a time a test sets near one walk per rule (test through the core interface, written first and failing)
 
 ## Comments
 
 - From the fourth P2 `/simplify` (on b06860d..74cc0c3), from its efficiency and altitude reviews. Strongest con: one value that holds the answers to every question couples `Target::of`, `reshape` and `fates`, which now each ask what they need. The saving is a fixed number of walks per edit, never a walk per value, so it is felt only with series that began years ago.
+- 2026-12-11 (with the user): wontfix. Measured on the worst case the walk's limit allows: an hourly Recurring Event from April 2021 (about 49,700 Occurrences, just under `MAX_COUNTED`), with Excluded Dates and Exceptions at its end, edited near its end. Release build: the count for the Scope Prompt 50 ms, a "This and following" Save 38 ms, an "All events" Save 55 ms; debug build 0.54 s, 0.53 s, 0.70 s. Every walk stops at `MAX_COUNTED`, so no file or server makes a step slower than this; ticket 268 removed the walks that grew with the input. The box for a type of the Exceptions' slots is dropped too: the map is private to `event/`, and both callers build it from their own Exceptions right before using it. Strongest con, accepted: nothing stops a later change from adding a walk to a step, about 10 ms each in a release build, and 268's timing test (bound 30 s) catches only large regressions.

@@ -278,6 +278,5 @@ Google: `google/` beside `ical/`, with `google_server_object` keyed per Event, a
 
 Needs triage; not part of the order.
 
-- [ ] **269.** (added 2026-12-11, from the fourth P2 `/simplify`) A scope edit and the count for the Scope Prompt walk the old rule and the changed rule once each, for the changed Occurrence, the Exceptions, the Excluded Dates and the split together, the answers in one value that also holds the Exceptions' slots.
 - [ ] **223.** (needs triage, taken up when a real Calendar feels slow) A window reads only the Event Versions it shows: a lower bound from the longest single Event, or an R*Tree index on the current Event Versions.
 - [ ] **230.** (needs triage, grilled before it is built; blocked by 229 and ticket 11) Rescue from a Local Store Malfunction: a dialog naming what can't be read, and remedies such as reloading a Calendar from the server or restoring it from a Backup.

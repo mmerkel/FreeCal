@@ -94,7 +94,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 262, "all events" makes the series what the changed Occurrence is: from the same discussion (with the user, 2026-12-05). Runs after 260.
 - 263, Exceptions beside an Event that doesn't repeat are stored as the server has them: from the grilling on broken server shapes (with the user, 2026-12-06 to 2026-12-08, ADR 0022). No repair at read and no Pending Repair; Exceptions naming no Occurrence belong to their Recurring Event until a change of timing (258 to 260 changed). Blocked by 258 and 187.
 - 268, a Recurring Event's rule is walked once per step, not once per Exception or Excluded Date: from the review of 252. Blocked by none; approved by the user on 2026-12-11, runs after 252.
-- 269, a scope edit walks each rule once, for every question it asks: from the fourth P2 `/simplify`. Blocked by none.
+- 269, a scope edit walks each rule once, for every question it asks: from the fourth P2 `/simplify`. Wontfix (with the user, 2026-12-11): at the walk's limit a step takes about 50 ms in a release build.
 
 ## Ticket plan
 
