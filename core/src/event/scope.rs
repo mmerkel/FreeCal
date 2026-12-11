@@ -41,8 +41,7 @@ pub enum Scope {
 }
 
 /// What the user chose in the Scope Prompt: the scope, whether the
-/// Exceptions with values of their own that stay take the change of the
-/// [`TakenFields`] too, and
+/// Exceptions that stay take the change of the [`TakenFields`] too, and
 /// whether those whose Occurrence the change drops are removed, else kept as
 /// single Events (see [`ExceptionCounts`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,8 +62,9 @@ impl ScopeChoice {
     };
 }
 
-/// The Exceptions with values of their own that a change to an Occurrence
-/// reaches in each scope, besides the one changed (see [`ScopeExceptions`]).
+/// The Exceptions that a change to an Occurrence reaches in each scope,
+/// besides the one changed (see [`ScopeExceptions`]), and the fields it
+/// touches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -75,14 +75,13 @@ pub struct ExceptionCounts {
     /// ([`CoreError::DayOnlyFromFirst`]).
     pub all: Option<ScopeExceptions>,
     /// The fields the change touches that those that stay take when the
-    /// user asks for it; with none, none are counted as staying.
+    /// user asks for it, which "Also change …" names.
     pub taken: TakenFields,
 }
 
-/// Which of the fields an Exception with values of its own takes from a
-/// change of its Recurring Event when the user asks for it ("Also change
-/// …") the change touches: its title, location and description, never its
-/// start and end.
+/// Which of the fields an Exception takes from a change of its Recurring
+/// Event when the user asks for it ("Also change …") the change touches:
+/// its title, location and description, never its start and end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -92,20 +91,15 @@ pub struct TakenFields {
     pub description: bool,
 }
 
-impl TakenFields {
-    fn any(self) -> bool {
-        self.title || self.location || self.description
-    }
-}
-
-/// The Exceptions with values of their own a change in one scope reaches:
-/// those whose title, location, description or time differs from what their
-/// Recurring Event gives them, and those that name no Occurrence of its
-/// rule (ADR 0022). Those that `stay` keep their values unless the user
-/// asks for them to take the change of the [`TakenFields`] too, and are
-/// counted only where it touches one; those whose Occurrence the change
-/// drops, or that name none when it changes the timing, are `dropped`, and
-/// the user removes them or keeps them as single Events. The cancelled
+/// The Exceptions a change in one scope reaches. Those that `stay` keep
+/// their own values of the [`TakenFields`] unless the user asks for them to
+/// take the change too, and are counted only where that changes one
+/// ([`Changes::differ_when_ticked`]). Those with values of their own, a
+/// title, location, description or time that differs from what their
+/// Recurring Event gives them, or naming no Occurrence of its rule (ADR
+/// 0022), whose Occurrence the change drops, or that name none when it
+/// changes the timing, are `dropped`, and the user removes them or keeps
+/// them as single Events. The cancelled
 /// Occurrences whose original start the changed rule doesn't give come
 /// back, their excluded dates dropped; `cancelled_back` counts those the
 /// user sees again (`Loaded::reshape`).
@@ -156,7 +150,11 @@ pub(crate) fn exception_counts(
                 continue;
             }
             match fate {
-                Fate::Stays { .. } if taken.any() && loaded.has_values_of_its_own(exception) => {
+                Fate::Stays { .. }
+                    if reshape
+                        .changes
+                        .differ_when_ticked(&exception.fields, loaded.recurring_event()) =>
+                {
                     counted.stay += 1;
                 }
                 Fate::Dropped => counted.dropped += 1,
@@ -610,9 +608,8 @@ impl Loaded {
     /// Event that this one became as `reshape` says, each as its
     /// [`Fate`] says. Each that stays keeps what it changed on its own and
     /// follows the changes in the rest; the one that was changed,
-    /// `changing`, takes them all. With `exceptions_too`, each with values
-    /// of its own takes those of the [`TakenFields`] too, and keeps its own
-    /// start and end. One dropped is deleted with `remove_dropped`, else kept
+    /// `changing`, takes them all. With `exceptions_too`, each takes those
+    /// of the [`TakenFields`] too, and keeps its own start and end. One dropped is deleted with `remove_dropped`, else kept
     /// as a single Event with a new UID; the one changed is deleted either
     /// way.
     fn carry_exceptions(
@@ -656,12 +653,11 @@ impl Loaded {
                 changes.applied(fields)?
             } else {
                 let at = self.slot_of(stored);
-                // Only those with values of their own take them; those
-                // counted, as one takes nothing where none is touched (see
-                // [`ExceptionCounts`]).
-                let takes = changes.exceptions_too && self.has_values_of_its_own(stored);
                 let mut exception = fields.clone();
-                changes.follow(&mut exception, if takes { fields } else { was });
+                changes.follow(
+                    &mut exception,
+                    if changes.exceptions_too { fields } else { was },
+                );
                 // One at its Occurrence's time moves with it; one with a
                 // time of its own keeps it.
                 if let (Some((_, at)), Some(slot)) = (&at, slot)
@@ -841,6 +837,25 @@ impl Changes {
             location: self.location.is_some(),
             description: self.description.is_some(),
         }
+    }
+
+    /// Whether `exception` takes more of these changes with "Also change …"
+    /// ticked than without: where one of its touched fields differs from
+    /// its Recurring Event's, `recurring`, and from the new value. Those are
+    /// the Exceptions [`ExceptionCounts`] counts as staying.
+    fn differ_when_ticked(&self, exception: &EventFields, recurring: &EventFields) -> bool {
+        let (mut ticked, mut unticked) = (exception.clone(), exception.clone());
+        self.follow(&mut ticked, exception);
+        self.follow(&mut unticked, recurring);
+        let taken = |fields: &EventFields| {
+            (
+                fields.title.clone(),
+                fields.location.clone(),
+                fields.description.clone(),
+                fields.description_html,
+            )
+        };
+        taken(&ticked) != taken(&unticked)
     }
 
     /// Whether it changes the timing of the Occurrences: their start, time

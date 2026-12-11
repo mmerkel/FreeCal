@@ -168,8 +168,9 @@ description: string,
 repeat: Repeat | null, };
 
 /**
- * The Exceptions with values of their own that a change to an Occurrence
- * reaches in each scope, besides the one changed (see [`ScopeExceptions`]).
+ * The Exceptions that a change to an Occurrence reaches in each scope,
+ * besides the one changed (see [`ScopeExceptions`]), and the fields it
+ * touches.
  */
 export type ExceptionCounts = { thisAndFollowing: ScopeExceptions,
 /**
@@ -180,7 +181,7 @@ export type ExceptionCounts = { thisAndFollowing: ScopeExceptions,
 all: ScopeExceptions | null,
 /**
  * The fields the change touches that those that stay take when the
- * user asks for it; with none, none are counted as staying.
+ * user asks for it, which "Also change …" names.
  */
 taken: TakenFields, };
 
@@ -350,22 +351,22 @@ export type Scope = "this" | "thisAndFollowing" | "all";
 
 /**
  * What the user chose in the Scope Prompt: the scope, whether the
- * Exceptions with values of their own that stay take the change of the
- * [`TakenFields`] too, and
+ * Exceptions that stay take the change of the [`TakenFields`] too, and
  * whether those whose Occurrence the change drops are removed, else kept as
  * single Events (see [`ExceptionCounts`]).
  */
 export type ScopeChoice = { scope: Scope, exceptionsToo: boolean, removeDropped: boolean, };
 
 /**
- * The Exceptions with values of their own a change in one scope reaches:
- * those whose title, location, description or time differs from what their
- * Recurring Event gives them, and those that name no Occurrence of its
- * rule (ADR 0022). Those that `stay` keep their values unless the user
- * asks for them to take the change of the [`TakenFields`] too, and are
- * counted only where it touches one; those whose Occurrence the change
- * drops, or that name none when it changes the timing, are `dropped`, and
- * the user removes them or keeps them as single Events. The cancelled
+ * The Exceptions a change in one scope reaches. Those that `stay` keep
+ * their own values of the [`TakenFields`] unless the user asks for them to
+ * take the change too, and are counted only where that changes one
+ * ([`Changes::differ_when_ticked`]). Those with values of their own, a
+ * title, location, description or time that differs from what their
+ * Recurring Event gives them, or naming no Occurrence of its rule (ADR
+ * 0022), whose Occurrence the change drops, or that name none when it
+ * changes the timing, are `dropped`, and the user removes them or keeps
+ * them as single Events. The cancelled
  * Occurrences whose original start the changed rule doesn't give come
  * back, their excluded dates dropped; `cancelled_back` counts those the
  * user sees again (`Loaded::reshape`).
@@ -493,10 +494,9 @@ unsentChanges: number, };
 export type SyncStatuses = { overall: OverallStatus, accounts: Array<AccountSyncStatus>, calendars: Array<CalendarSyncStatus>, };
 
 /**
- * Which of the fields an Exception with values of its own takes from a
- * change of its Recurring Event when the user asks for it ("Also change
- * …") the change touches: its title, location and description, never its
- * start and end.
+ * Which of the fields an Exception takes from a change of its Recurring
+ * Event when the user asks for it ("Also change …") the change touches:
+ * its title, location and description, never its start and end.
  */
 export type TakenFields = { title: boolean, location: boolean, description: boolean, };
 

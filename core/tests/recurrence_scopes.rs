@@ -1634,11 +1634,12 @@ fn exception_counts_are_the_exceptions_with_values_of_their_own_in_each_scope() 
         ..draft_of(&core, occurrence)
     };
 
-    // The renamed one and the moved one; the cancelled one has no values.
+    // The renamed one; the moved one takes the title ticked or not, and
+    // the cancelled one has no values.
     assert_eq!(
         core.exception_counts(&id, rid(&first), renamed(&first))
             .unwrap(),
-        counts(TITLE, (2, 0), (2, 0))
+        counts(TITLE, (1, 0), (1, 0))
     );
     // The Exception being changed takes the change anyway.
     assert_eq!(
@@ -1648,7 +1649,7 @@ fn exception_counts_are_the_exceptions_with_values_of_their_own_in_each_scope() 
             renamed(&outside)
         )
         .unwrap(),
-        counts(TITLE, (1, 0), (1, 0))
+        counts(TITLE, (0, 0), (0, 0))
     );
     assert_eq!(
         core.exception_counts(&moved.combined_event_key, rid(&moved), renamed(&moved))
@@ -1678,21 +1679,30 @@ fn an_exception_with_the_values_of_its_recurring_event_isnt_counted() {
          END:VEVENT\n",
     );
     let first = on(&core, "2026-10-05");
-    let renamed = EventDraft {
+    let described = EventDraft {
         title: "Pilates".into(),
+        description: "Warm up".into(),
         ..draft_of(&core, &first)
     };
 
     assert_eq!(
-        core.exception_counts(&first.combined_event_key, rid(&first), renamed)
+        core.exception_counts(&first.combined_event_key, rid(&first), described)
             .unwrap(),
-        counts(TITLE, (1, 0), (1, 0))
+        counts(
+            TakenFields {
+                description: true,
+                ..TITLE
+            },
+            (1, 0),
+            (1, 0)
+        )
     );
 }
 
 /// "Also change …" counts the Exceptions that stay only for a change of a
 /// field they take with it: the title, the location or the description,
-/// not the Calendar or the time (ticket 260).
+/// not the Calendar or the time, and only those with a value of their own
+/// in it (ticket 260).
 #[test]
 fn a_change_of_no_field_an_exception_takes_counts_none_that_stay() {
     let harness = Harness::new();
@@ -1715,19 +1725,31 @@ fn a_change_of_no_field_an_exception_takes_counts_none_that_stay() {
             .unwrap(),
         counts(NONE_TAKEN, (0, 0), (0, 0))
     );
-    let described = EventDraft {
+    let located = EventDraft {
         location: "Gym".into(),
-        description: "Bring a mat".into(),
         ..draft_of(&core, &first)
     };
-    let location_and_description = TakenFields {
+    let location = TakenFields {
         location: true,
-        description: true,
         ..NONE_TAKEN
     };
+    assert_eq!(counted(located.clone()), counts(location, (0, 0), (0, 0)));
+    // The renamed one has a title of its own; the moved one takes it either
+    // way.
+    let renamed = EventDraft {
+        title: "Pilates".into(),
+        ..located
+    };
     assert_eq!(
-        counted(described),
-        counts(location_and_description, (2, 0), (2, 0))
+        counted(renamed),
+        counts(
+            TakenFields {
+                title: true,
+                ..location
+            },
+            (1, 0),
+            (1, 0)
+        )
     );
 }
 
@@ -1796,7 +1818,8 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
         ..weekly(RepeatEnd::Never)
     });
     assert_eq!(counted(fortnightly), counts(NONE_TAKEN, (0, 1), (0, 2)));
-    // A change of the title drops none.
+    // A change of the title drops none, and counts the one before the
+    // third with a title of its own.
     let renamed = EventDraft {
         title: "Pilates".into(),
         ..draft_of(&core, &third)
@@ -1804,7 +1827,7 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
     assert_eq!(
         core.exception_counts(&third.combined_event_key, rid(&third), renamed)
             .unwrap(),
-        counts(TITLE, (2, 0), (3, 0))
+        counts(TITLE, (0, 0), (1, 0))
     );
 }
 
