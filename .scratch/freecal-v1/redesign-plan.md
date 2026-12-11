@@ -92,7 +92,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 261, saving an edit closes the editor without opening the details again: from the same discussion (with the user, 2026-12-05). Runs before 259, which then needs no step to find where the changed Occurrence went.
 - 262, "all events" makes the series what the changed Occurrence is: from the same discussion (with the user, 2026-12-05). Runs after 260.
 - 263, Exceptions beside an Event that doesn't repeat are stored as the server has them: from the grilling on broken server shapes (with the user, 2026-12-06 to 2026-12-08, ADR 0022). No repair at read and no Pending Repair; Exceptions naming no Occurrence belong to their Recurring Event until a change of timing (258 to 260 changed). Blocked by 258 and 187.
-- 268, a Recurring Event's rule is walked once per step, not once per Exception or Excluded Date: from the review of 252. Blocked by none.
+- 268, a Recurring Event's rule is walked once per step, not once per Exception or Excluded Date: from the review of 252. Blocked by none; approved by the user on 2026-12-11, runs after 252.
 
 ## Ticket plan
 

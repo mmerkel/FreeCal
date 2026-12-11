@@ -10,11 +10,11 @@ A Recurring Event from a file or a server with thousands of Exceptions or Exclud
 
 Each of these steps asks the rule once for every value it holds: one walk up to the latest original start asked about, its answers looked up by original start. The window already does this (`rule::occurrences_in`).
 
-Spec: "Untrusted content". ADR 0021. ADR 0022. Layout: "By phase", "Not scheduled", 268.
+Spec: "Untrusted content". ADR 0021. ADR 0022. Layout: "By phase", P2, 268.
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Effort:** S
 
@@ -25,3 +25,4 @@ Spec: "Untrusted content". ADR 0021. ADR 0022. Layout: "By phase", "Not schedule
 ## Comments
 
 - From the review of 252. Strongest con: a batch form of each question makes its callers collect their values first, a less direct shape than asking per value, for Recurring Events with more Exceptions or Excluded Dates than any real calendar holds; and a time-bound test is slower and less exact than one about results.
+- 2026-12-11 (with the user): approved as written; runs now, after 252 and before the `/simplify` that follows 252, whose range takes it in.
