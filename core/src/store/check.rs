@@ -205,16 +205,16 @@ fn recurrence_id_violations(versions: &[(i64, EventFields)]) -> Vec<StoreCheckVi
         .map(|(_, fields)| fields);
     let start = not_exception.map(|fields| &fields.schedule);
     let repeats = not_exception.is_none_or(|fields| fields.rule().is_some());
-    let exceptions: Vec<(i64, &RecurrenceId)> = (versions.iter())
-        .filter_map(|(id, fields)| Some((*id, fields.recurrence_id.as_ref()?)))
+    let ids: Vec<&RecurrenceId> = (versions.iter())
+        .filter_map(|(_, fields)| fields.recurrence_id.as_ref())
         .collect();
-    // In one walk of the rule (ticket 268).
-    let forms = RecurrenceId::all_conforming_to(exceptions.iter().map(|(_, rid)| *rid), start);
-    (exceptions.iter().zip(forms))
-        .filter_map(|((id, recurrence_id), form)| {
+    let conforming = RecurrenceId::conforming_among(&ids, start);
+    (versions.iter())
+        .filter_map(|(id, fields)| {
+            let recurrence_id = fields.recurrence_id.as_ref()?;
             let rule = if !repeats {
                 EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT
-            } else if form != **recurrence_id {
+            } else if conforming(recurrence_id) != *recurrence_id {
                 RECURRENCE_ID_FORM
             } else {
                 return None;

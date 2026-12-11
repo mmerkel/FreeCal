@@ -117,7 +117,7 @@ impl EventSchedule {
 
     /// The original start `original` names, `skipped` holding the skipped
     /// wall times its instant names ([`Self::skipped_starts`]).
-    fn original_start_beside(
+    pub(super) fn original_start_beside(
         &self,
         original: &Time,
         skipped: &BTreeMap<DateTime<Utc>, NaiveDateTime>,
@@ -130,7 +130,7 @@ impl EventSchedule {
     /// Of the instants of `originals` in another zone, those at which this
     /// Recurring Event has an Occurrence at a skipped wall time, with its
     /// original start ([`rule::skipped_starts_at`]).
-    fn skipped_starts<'a>(
+    pub(super) fn skipped_starts<'a>(
         &self,
         originals: impl IntoIterator<Item = &'a Time>,
     ) -> BTreeMap<DateTime<Utc>, NaiveDateTime> {

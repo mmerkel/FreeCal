@@ -134,29 +134,31 @@ impl RecurrenceId {
     /// date or a time without a zone stays. One already in the form stays
     /// as it is. An Exception whose recurrence ID names no Occurrence of its
     /// Recurring Event's rule takes the form all the same.
-    /// One of [`Self::all_conforming_to`].
+    /// One of [`Self::conforming_among`].
     pub(crate) fn conforming_to(&self, start: Option<&EventSchedule>) -> Self {
-        let mut conforming = Self::all_conforming_to([self], start);
-        conforming.remove(0)
+        Self::conforming_among(&[self], start)(self)
     }
 
-    /// Each of `ids` in its one form beside the Event that isn't an
+    /// Puts each of `ids` in its one form beside the Event that isn't an
     /// Exception with the Event Schedule `start`, or without one, as
-    /// [`Self::conforming_to`] says, in their order. Its rule is walked
-    /// once for all of them ([`EventSchedule::original_starts`], ticket
-    /// 268).
-    pub(crate) fn all_conforming_to<'a>(
-        ids: impl IntoIterator<Item = &'a Self>,
-        start: Option<&EventSchedule>,
-    ) -> Vec<Self> {
-        let ids = ids.into_iter();
-        let Some(start) = start else {
-            return ids.map(Self::without_start).collect();
-        };
-        let originals: Vec<Time> = ids.map(|id| id.original.clone()).collect();
-        (start.original_starts(&originals).into_iter())
-            .map(|original| Self::new(original_at(original, start.times())))
-            .collect()
+    /// [`Self::conforming_to`] says, the rule walked once for all of them
+    /// when it is built ([`EventSchedule::skipped_starts`], ticket 268). A
+    /// step asks it about each of `ids`, so that no caller pairs the forms
+    /// with the recurrence IDs by their place; asked about another, it gives
+    /// the form as if the rule gave no Occurrence at that one's instant.
+    pub(crate) fn conforming_among<'s>(
+        ids: &[&Self],
+        start: Option<&'s EventSchedule>,
+    ) -> impl Fn(&Self) -> Self + use<'s> {
+        let skipped = (start.map(|start| start.skipped_starts(ids.iter().map(|id| &id.original))))
+            .unwrap_or_default();
+        move |id| match start {
+            Some(start) => Self::new(original_at(
+                start.original_start_beside(&id.original, &skipped),
+                start.times(),
+            )),
+            None => id.without_start(),
+        }
     }
 
     /// The recurrence ID in its one form without a start

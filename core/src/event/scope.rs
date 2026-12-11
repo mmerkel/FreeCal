@@ -166,7 +166,8 @@ pub(crate) fn exception_counts(
             cancelled_back: reshape.cancelled_back,
             ..ScopeExceptions::default()
         };
-        for (exception, fate) in loaded.fates(&reshape) {
+        let slots = loaded.slots_of(&loaded.exceptions);
+        for (exception, fate) in loaded.fates(&reshape, &slots) {
             if changing.stored == Some(loaded.key_of(&exception.fields)) {
                 continue;
             }
@@ -531,18 +532,20 @@ impl Loaded {
                 .collect();
             let moved = now.schedule.original_starts(&originals);
             // The rule is asked once for all of them (ticket 268).
-            let given_now = match timing {
-                true => rule::given(now, moved.iter().copied()),
-                false => BTreeSet::new(),
+            let given_now = if timing {
+                rule::given(now, moved.iter().copied())
+            } else {
+                BTreeSet::new()
             };
             let (kept, dropped): (Vec<_>, Vec<_>) = (carried.into_iter().zip(moved))
                 .partition(|(_, original)| !timing || given_now.contains(original));
             let pattern = |repeat: Option<Repeat>| repeat.map(|r| (r.frequency, r.interval));
             let as_often = (reshape.changes.repeat)
                 .is_none_or(|repeat| pattern(repeat) == pattern(rule::repeat_of(recurring).0));
-            let back = match as_often {
-                true => rule::given(recurring, dropped.iter().map(|(start, _)| *start)).len(),
-                false => 0,
+            let back = if as_often {
+                rule::given(recurring, dropped.iter().map(|(start, _)| *start)).len()
+            } else {
+                0
             };
             // A count past u32::MAX would only say "many" on the scope
             // question, and no Local Store holds that many excluded dates.
@@ -627,9 +630,14 @@ impl Loaded {
     /// What becomes of each of these Exceptions that `reshape` carries:
     /// each keeps its original start, in the form the changed start gives it
     /// among those carried ([`Loaded::conformed_exceptions`]), and stays where the changed rule
-    /// gives an Occurrence with it. Each rule is walked once for all of them
-    /// (ticket 268).
-    fn fates(&self, reshape: &Reshape) -> Vec<(&Exception, Fate)> {
+    /// gives an Occurrence with it, `slots` holding the slots of these
+    /// Exceptions ([`Loaded::slots_of`]). Each rule is walked once for all
+    /// of them (ticket 268).
+    fn fates(
+        &self,
+        reshape: &Reshape,
+        slots: &BTreeMap<NaiveDateTime, EventTimes>,
+    ) -> Vec<(&Exception, Fate)> {
         let was = self.recurring_event();
         let now = &reshape.fields;
         let timing = reshape.changes.changes_timing();
@@ -637,7 +645,6 @@ impl Loaded {
             reshape.carries(exception.recurrence_id.original_start(was.times()))
         });
         let conformed = Self::conformed_exceptions(carried, Some(&now.schedule));
-        let slots = self.slots_of(conformed.iter().map(|(exception, _)| *exception));
         let original_now = |recurrence_id: &RecurrenceId| recurrence_id.original_start(now.times());
         let slots_now = rule::occurrences_at(
             now,
@@ -655,14 +662,14 @@ impl Loaded {
                     // One naming no Occurrence stays until a change of
                     // timing (ADR 0022).
                     (Some(recurrence_id), None)
-                        if !timing && self.slot_among(exception, &slots).is_none() =>
+                        if !timing && self.slot_among(exception, slots).is_none() =>
                     {
                         Fate::Stays {
                             recurrence_id,
                             slot: None,
                         }
                     }
-                    _ if self.has_values_of_its_own(exception, &slots) => Fate::Dropped,
+                    _ if self.has_values_of_its_own(exception, slots) => Fate::Dropped,
                     _ => Fate::Goes,
                 };
                 (exception, fate)
@@ -688,7 +695,7 @@ impl Loaded {
         let was = self.recurring_event();
         let changes = &reshape.changes;
         let slots = self.slots_of(&self.exceptions);
-        for (stored, fate) in self.fates(reshape) {
+        for (stored, fate) in self.fates(reshape, &slots) {
             let fields = &stored.fields;
             let key = self.key_of(fields);
             let is_changing = changing == Some(&key);

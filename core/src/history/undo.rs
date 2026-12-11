@@ -822,28 +822,23 @@ fn compared_schedule<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSch
 /// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
 fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSide {
-    // Each recurrence ID in the form, in one walk of the rule (ticket 268).
-    let mut forms = RecurrenceId::all_conforming_to(
-        (versions.iter()).filter_map(|version| version.fields.recurrence_id.as_ref()),
-        schedule,
-    )
-    .into_iter();
-    let conformed: Vec<Option<RecurrenceId>> = (versions.iter())
-        .map(|version| (version.fields.recurrence_id.as_ref()).and_then(|_| forms.next()))
+    let ids: Vec<&RecurrenceId> = (versions.iter())
+        .filter_map(|version| version.fields.recurrence_id.as_ref())
         .collect();
-    let compared = UidVersions::new(versions.iter().zip(&conformed).map(|(version, form)| {
-        EventVersionContent {
-            fields: EventFields {
-                recurrence_id: form.clone(),
-                ..version.fields.clone()
-            },
-            unimplemented: UnimplementedFields::default(),
-        }
+    let conforming = RecurrenceId::conforming_among(&ids, schedule);
+    let conformed = |fields: &EventFields| (fields.recurrence_id.as_ref()).map(&conforming);
+    let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
+        fields: EventFields {
+            recurrence_id: conformed(&version.fields),
+            ..version.fields.clone()
+        },
+        unimplemented: UnimplementedFields::default(),
     }))
     .unwrap_or_else(|second| {
         second_version_of_an_occurrence(versions[second].id, versions[second].calendar_id)
     });
-    (compared, conformed.into_iter().zip(versions).collect())
+    let by_occurrence = (versions.into_iter()).map(|version| (conformed(&version.fields), version));
+    (compared, by_occurrence.collect())
 }
 
 #[cfg(test)]

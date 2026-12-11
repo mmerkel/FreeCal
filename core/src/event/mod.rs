@@ -414,18 +414,13 @@ impl Loaded {
             .into_iter())
         .map(|(stored, form)| (form, stored))
         .collect();
-        // Each Exception's recurrence ID in the form, in one walk of the
-        // rule (ticket 268).
         let incoming: Vec<&ImportedEvent> = incoming.into_iter().collect();
-        let mut forms = RecurrenceId::all_conforming_to(
-            (incoming.iter()).filter_map(|incoming| incoming.recurrence_id.as_ref()),
-            schedule,
-        )
-        .into_iter();
-        let incoming = incoming.into_iter().map(|incoming| {
-            let occurrence = (incoming.recurrence_id.as_ref()).and_then(|_| forms.next());
-            (occurrence, incoming)
-        });
+        let ids: Vec<&RecurrenceId> = (incoming.iter())
+            .filter_map(|incoming| incoming.recurrence_id.as_ref())
+            .collect();
+        let conforming = RecurrenceId::conforming_among(&ids, schedule);
+        let incoming = (incoming.into_iter())
+            .map(|incoming| (incoming.recurrence_id.as_ref().map(&conforming), incoming));
         let paired = latest(incoming)
             .into_iter()
             .map(|(occurrence, incoming)| {
@@ -483,13 +478,14 @@ impl Loaded {
     ) -> Vec<(&'a Exception, Option<RecurrenceId>)> {
         let mut exceptions: Vec<&Exception> = exceptions.into_iter().collect();
         exceptions.sort_by(|a, b| a.recurrence_id.cmp(&b.recurrence_id));
-        let forms = RecurrenceId::all_conforming_to(
-            exceptions.iter().map(|exception| &exception.recurrence_id),
-            schedule,
-        );
+        let ids: Vec<&RecurrenceId> = (exceptions.iter())
+            .map(|exception| &exception.recurrence_id)
+            .collect();
+        let conforming = RecurrenceId::conforming_among(&ids, schedule);
         let mut taken = BTreeSet::new();
-        (exceptions.into_iter().zip(forms))
-            .map(|(exception, conformed)| {
+        (exceptions.into_iter())
+            .map(|exception| {
+                let conformed = conforming(&exception.recurrence_id);
                 let free = taken.insert(conformed.clone());
                 (exception, free.then_some(conformed))
             })
