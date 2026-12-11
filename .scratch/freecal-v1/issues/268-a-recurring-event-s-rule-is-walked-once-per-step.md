@@ -14,15 +14,19 @@ Spec: "Untrusted content". ADR 0021. ADR 0022. Layout: "By phase", P2, 268.
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
-- [ ] An "All events" edit of an hourly Recurring Event with 10,000 Excluded Dates, and an import of one with 10,000 Exceptions, each finish within a time a test sets well above one walk (test through the core interface, written first and failing)
-- [ ] `rule::gives` and `rule::occurrence_at` take every original start a step asks about, or a single-value form calls the batch form, so no step walks once per value
-- [ ] Each step listed above walks the rule at most once per Recurring Event
+- [x] An "All events" edit of an hourly Recurring Event with 10,000 Excluded Dates, and an import of one with 10,000 Exceptions, each finish within a time a test sets well above one walk (test through the core interface, written first and failing)
+- [x] `rule::gives` and `rule::occurrence_at` take every original start a step asks about, or a single-value form calls the batch form, so no step walks once per value
+- [x] Each step listed above walks the rule at most once per Recurring Event
 
 ## Comments
 
 - From the review of 252. Strongest con: a batch form of each question makes its callers collect their values first, a less direct shape than asking per value, for Recurring Events with more Exceptions or Excluded Dates than any real calendar holds; and a time-bound test is slower and less exact than one about results.
 - 2026-12-11 (with the user): approved as written; runs now, after 252 and before the `/simplify` that follows 252, whose range takes it in.
+- Started from commit c2c144f2e7aad51fa727a17f923908d868a0a545.
+- Implemented. Two tests through the core interface, written first: an "All events" move of an hourly Recurring Event with 10,000 Excluded Dates (`recurrence_scopes.rs`) took 352 s before, an import of 10,000 Exceptions of an hourly Recurring Event whose recurrence IDs in UTC name the instant of a skipped wall time (`import_run.rs`) 445 s; each now takes about a second, under a bound of 30 s. The import's Exceptions repeat the six such instants of an hourly rule: no rule gives more, and a file may hold an Occurrence's Exception many times. The rule's questions take every original start a step asks about (`rule::occurrences_at`, `rule::given`); `rule::occurrence_at` and `RecurrenceId::conforming_to` are single-value forms of the batch forms (`RecurrenceId::all_conforming_to`), `rule::gives` and `EventSchedule::original_start` went unused and are gone. Besides the steps the ticket lists, the reader's conforming of the Exceptions (per UID), the Store Check's form check and Undo's comparison walk once per UID too, one rule for every step that conforms many; the iCalendar writer conforms each Exception alone, as a valid Local Store already holds the form and the rule isn't asked. The window's step looks the skipped original starts up in a set, not a list.
+- New terms (code only): `rule::occurrences_at`, `rule::given`, `RecurrenceId::all_conforming_to`, `Loaded::slots_of`, `Loaded::slot_among`.
+- Conformance Breaches: none.

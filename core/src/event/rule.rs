@@ -223,7 +223,7 @@ pub(crate) fn span(fields: &EventFields) -> (i64, i64) {
 }
 
 /// The most Occurrences [`span`] counts to find the last one, and
-/// [`occurrences_in`], [`gives`] and [`skipped_starts_at`] walk; a rule
+/// [`occurrences_in`], [`given`] and [`skipped_starts_at`] walk; a rule
 /// with more counts as never ending.
 const MAX_COUNTED: usize = 50_000;
 
@@ -237,7 +237,7 @@ pub(super) fn occurrences_in(
     range: &StoredRange,
 ) -> Option<Vec<(NaiveDateTime, EventTimes)>> {
     let starts = fields.rule()?.starts();
-    let skipped: Vec<NaiveDateTime> = (fields.schedule.excluded())
+    let skipped: BTreeSet<NaiveDateTime> = (fields.schedule.excluded())
         .chain(exceptions.iter().copied())
         .collect();
     let last_day = range.to_day_seconds + TimeDelta::days(2).num_seconds();
@@ -261,26 +261,47 @@ pub(super) fn occurrences_in(
 
 /// The time of the Occurrence of a Recurring Event with the original start
 /// `wanted`, as its rule gives it; none when the rule gives no such
-/// Occurrence or it is cancelled.
+/// Occurrence or it is cancelled. One of [`occurrences_at`].
 pub(super) fn occurrence_at(fields: &EventFields, wanted: NaiveDateTime) -> Option<EventTimes> {
-    (!fields.schedule.is_excluded(wanted) && gives(fields, wanted))
-        .then(|| occurrence(fields.times(), wanted))
+    occurrences_at(fields, [wanted]).remove(&wanted)
 }
 
-/// Whether the rule of a Recurring Event gives an Occurrence with the
-/// original start `wanted`, cancelled or not; false for an Event that
-/// doesn't repeat.
-pub(super) fn gives(fields: &EventFields, wanted: NaiveDateTime) -> bool {
-    let Some(rule) = fields.rule() else {
-        return false;
+/// Of the original starts `wanted`, each at which the rule of a Recurring
+/// Event gives an Occurrence that isn't cancelled, with that Occurrence's
+/// time. The rule is walked once for all of them (ticket 268).
+pub(super) fn occurrences_at(
+    fields: &EventFields,
+    wanted: impl IntoIterator<Item = NaiveDateTime>,
+) -> BTreeMap<NaiveDateTime, EventTimes> {
+    let wanted = (wanted.into_iter()).filter(|start| !fields.schedule.is_excluded(*start));
+    (given(fields, wanted).into_iter())
+        .map(|start| (start, occurrence(fields.times(), start)))
+        .collect()
+}
+
+/// Of the original starts `wanted`, those at which the rule of a Recurring
+/// Event gives an Occurrence, cancelled or not; none for an Event that
+/// doesn't repeat. The rule is walked once for all of them (ticket 268).
+pub(super) fn given(
+    fields: &EventFields,
+    wanted: impl IntoIterator<Item = NaiveDateTime>,
+) -> BTreeSet<NaiveDateTime> {
+    match fields.rule() {
+        Some(rule) => given_by(rule, wanted.into_iter().collect()),
+        None => BTreeSet::new(),
+    }
+}
+
+/// Of the original starts `wanted`, those `rule` gives, of its first
+/// `MAX_COUNTED`, in one walk up to the latest of them.
+fn given_by(rule: &RepeatRule, wanted: BTreeSet<NaiveDateTime>) -> BTreeSet<NaiveDateTime> {
+    let Some(&last) = wanted.last() else {
+        return BTreeSet::new();
     };
-    starts_to(rule, wanted).any(|start| start == wanted)
-}
-
-/// The original starts of `rule`, cancelled or not, up to `last`, of the
-/// first `MAX_COUNTED`: in order, so the walk ends at `last`.
-fn starts_to(rule: &RepeatRule, last: NaiveDateTime) -> impl Iterator<Item = NaiveDateTime> {
-    (rule.starts().take(MAX_COUNTED)).take_while(move |start| *start <= last)
+    (rule.starts().take(MAX_COUNTED))
+        .take_while(|start| *start <= last)
+        .filter(|start| wanted.contains(start))
+        .collect()
 }
 
 /// Of the instants `wanted`, each at which an Occurrence of `rule`, built at
@@ -313,12 +334,7 @@ pub(super) fn skipped_starts_at(
     let asked: BTreeSet<NaiveDateTime> = (skipped.keys().copied())
         .chain(skipped.values().map(own))
         .collect();
-    let Some(&last) = asked.last() else {
-        return BTreeMap::new();
-    };
-    let given: BTreeSet<NaiveDateTime> = starts_to(rule, last)
-        .filter(|start| asked.contains(start))
-        .collect();
+    let given = given_by(rule, asked);
     (skipped.into_iter())
         .filter(|(wall, at)| given.contains(wall) && !given.contains(&own(at)))
         .map(|(wall, at)| (at, wall))

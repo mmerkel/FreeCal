@@ -128,21 +128,45 @@ impl RecurrenceId {
     /// all-day one, otherwise the wall time in its zone, with the zone: a
     /// time in another zone names the Occurrence the rule gives that starts
     /// at its instant, or else is converted by its instant
-    /// ([`EventSchedule::original_start`], ticket 252), a time without a
+    /// ([`EventSchedule::original_starts`], ticket 252), a time without a
     /// zone is taken in the start's zone, and a date means the Occurrence on
     /// that date. Without one, a time with a zone is converted to UTC, and a
     /// date or a time without a zone stays. One already in the form stays
     /// as it is. An Exception whose recurrence ID names no Occurrence of its
     /// Recurring Event's rule takes the form all the same.
+    /// One of [`Self::all_conforming_to`].
     pub(crate) fn conforming_to(&self, start: Option<&EventSchedule>) -> Self {
-        match (start, &self.original) {
-            (Some(start), original) => {
-                Self::new(original_at(start.original_start(original), start.times()))
-            }
-            (None, &Time::Wall(wall, Some(zone))) => {
+        let mut conforming = Self::all_conforming_to([self], start);
+        conforming.remove(0)
+    }
+
+    /// Each of `ids` in its one form beside the Event that isn't an
+    /// Exception with the Event Schedule `start`, or without one, as
+    /// [`Self::conforming_to`] says, in their order. Its rule is walked
+    /// once for all of them ([`EventSchedule::original_starts`], ticket
+    /// 268).
+    pub(crate) fn all_conforming_to<'a>(
+        ids: impl IntoIterator<Item = &'a Self>,
+        start: Option<&EventSchedule>,
+    ) -> Vec<Self> {
+        let ids = ids.into_iter();
+        let Some(start) = start else {
+            return ids.map(Self::without_start).collect();
+        };
+        let originals: Vec<Time> = ids.map(|id| id.original.clone()).collect();
+        (start.original_starts(&originals).into_iter())
+            .map(|original| Self::new(original_at(original, start.times())))
+            .collect()
+    }
+
+    /// The recurrence ID in its one form without a start
+    /// ([`Self::conforming_to`]).
+    fn without_start(&self) -> Self {
+        match self.original {
+            Time::Wall(wall, Some(zone)) => {
                 Self::new(Time::Wall(instant(wall, zone).naive_utc(), Some(Tz::UTC)))
             }
-            (None, _) => self.clone(),
+            _ => self.clone(),
         }
     }
 
@@ -192,7 +216,7 @@ pub(crate) fn original_at(start: NaiveDateTime, recurring: &EventTimes) -> Time 
 /// a wall time in its Event Time Zone, or midnight of its date when it is
 /// all-day (ADR 0022). A time in another zone is converted by its instant,
 /// without the rule: one that comes in names an Occurrence by
-/// [`EventSchedule::original_start`], which asks the rule first (ticket
+/// [`EventSchedule::original_starts`], which asks the rule first (ticket
 /// 252). A time without a zone is taken in that zone, and a date beside a
 /// timed start means the Occurrence on that date.
 pub(super) fn original_start(original: &Time, recurring: &EventTimes) -> NaiveDateTime {

@@ -3341,3 +3341,54 @@ fn only_cancelled_occurrences_that_show_again_are_counted_as_coming_back() {
         .unwrap();
     assert_eq!(counted.all, Some(back(0)));
 }
+
+/// Ticket 268: an "All events" edit of a Recurring Event with thousands of
+/// cancelled Occurrences, as a file may hold (untrusted content), asks its
+/// rule about them without walking it once for each.
+#[test]
+fn moving_all_events_of_an_hourly_event_with_10_000_excluded_dates_takes_seconds() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let first: chrono::NaiveDateTime = "2026-01-01T00:00:00".parse().unwrap();
+    let excluded: Vec<String> = (0..10_000)
+        .map(|index| {
+            let start = first + chrono::TimeDelta::hours(2 * index + 1);
+            format!(
+                "EXDATE;TZID=Europe/Berlin:{}\n",
+                start.format("%Y%m%dT%H%M%S")
+            )
+        })
+        .collect();
+    import(
+        &core,
+        home.id,
+        &format!(
+            "BEGIN:VEVENT\nUID:hourly\nSUMMARY:Hourly\n\
+             DTSTART;TZID=Europe/Berlin:20260101T000000\n\
+             DTEND;TZID=Europe/Berlin:20260101T003000\n\
+             RRULE:FREQ=HOURLY\n{}END:VEVENT\n",
+            excluded.concat()
+        ),
+    );
+    let first = occurrences(&core, "2026-01-01", "2026-01-02").remove(0);
+    let began = std::time::Instant::now();
+
+    // A quarter of an hour later: no cancelled Occurrence stays cancelled,
+    // each comes back.
+    core.reschedule_occurrence(
+        &first.combined_event_key,
+        rid(&first),
+        choice(Scope::All, false),
+        timed("2026-01-01T00:15:00", "2026-01-01T00:45:00"),
+    )
+    .unwrap();
+
+    let took = began.elapsed();
+    let starts: Vec<_> = occurrences(&core, "2026-01-01", "2026-01-02")
+        .into_iter()
+        .map(|occurrence| occurrence.shown_times)
+        .collect();
+    assert_eq!(starts.len(), 24);
+    assert!(took.as_secs() < 30, "the edit took {took:?}");
+}

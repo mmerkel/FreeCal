@@ -443,12 +443,31 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
         // The first of a UID, should a text hold several.
         starts.entry(&event.uid).or_insert(event);
     }
-    for exception in &mut read.exceptions {
-        let Some(obtained) = exception.recurrence_id.take() else {
+    // The Exceptions of each UID, conformed together, so that its rule is
+    // walked once for them all (ticket 268).
+    let mut by_uid: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, exception) in read.exceptions.iter().enumerate() {
+        if exception.recurrence_id.is_some() {
+            by_uid.entry(&exception.uid).or_default().push(index);
+        }
+    }
+    let mut forms: Vec<Option<RecurrenceId>> = vec![None; read.exceptions.len()];
+    for (uid, indices) in &by_uid {
+        let event = starts.get(uid);
+        let conforming = RecurrenceId::all_conforming_to(
+            (indices.iter()).filter_map(|index| read.exceptions[*index].recurrence_id.as_ref()),
+            event.map(|event| &event.schedule),
+        );
+        for (index, form) in indices.iter().zip(conforming) {
+            forms[*index] = Some(form);
+        }
+    }
+    for (exception, conforming) in read.exceptions.iter_mut().zip(forms) {
+        let (Some(obtained), Some(conforming)) = (exception.recurrence_id.take(), conforming)
+        else {
             continue;
         };
         let event = starts.get(exception.uid.as_str());
-        let conforming = obtained.conforming_to(event.map(|event| &event.schedule));
         #[derive(PartialEq)]
         enum Kind {
             Date,

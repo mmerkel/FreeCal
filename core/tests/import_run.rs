@@ -4,7 +4,7 @@ use freecal_core::{
     Calendar, CalendarId, CombinedEventKey, Core, CoreError, Event, ExistingEvents, ImportFile,
     ImportOutcome, ImportPreview, Signal, link_allowed,
 };
-use support::{Harness, calendar, date, event, ics, import, timed};
+use support::{Harness, calendar, date, event, ics, import, recurrence_id, timed};
 
 fn preview(core: &Core, calendar_id: CalendarId, contents: Vec<u8>) -> ImportPreview {
     core.preview_import(&ImportFile::new("events.ics", contents), calendar_id)
@@ -1147,4 +1147,49 @@ mod hostile {
             }
         }
     }
+}
+
+/// Ticket 268: a Recurring Event with thousands of Exceptions, as a file
+/// may hold (untrusted content), is imported without its rule walked once
+/// for each. Each names, in UTC, the instant at which the wall time the
+/// clocks skip starts, the one kind of recurrence ID the rule is asked
+/// about (ticket 252): the six such of an hourly rule, many times over.
+#[test]
+fn an_hourly_event_with_10_000_exceptions_imports_within_seconds() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let mut body = String::from(
+        "BEGIN:VEVENT\nUID:hourly\nSUMMARY:Hourly\n\
+         DTSTART;TZID=Europe/Berlin:20260101T000000\nDTEND;TZID=Europe/Berlin:20260101T003000\n\
+         RRULE:FREQ=HOURLY\nEND:VEVENT\n",
+    );
+    let skipped = [
+        "20260329", "20270328", "20280326", "20290325", "20300331", "20310330",
+    ];
+    for index in 0..10_000 {
+        let day = skipped[index % skipped.len()];
+        body.push_str(&format!(
+            "BEGIN:VEVENT\nUID:hourly\nSUMMARY:Changed\nRECURRENCE-ID:{day}T010000Z\n\
+             DTSTART:{day}T010000Z\nDTEND:{day}T013000Z\nEND:VEVENT\n"
+        ));
+    }
+    let began = std::time::Instant::now();
+
+    update(&core, &home, &body);
+
+    let took = began.elapsed();
+    // The rule gives 03:00 too: the instant names that Occurrence.
+    let changed: Vec<_> = (core
+        .occurrences(date("2026-03-29"), date("2026-03-30"))
+        .unwrap())
+    .into_iter()
+    .filter(|occurrence| occurrence.title == "Changed")
+    .map(|occurrence| occurrence.recurrence_id)
+    .collect();
+    assert_eq!(
+        changed,
+        [Some(recurrence_id("2026-03-29T03:00:00[Europe/Berlin]"))]
+    );
+    assert!(took.as_secs() < 30, "the import took {took:?}");
 }

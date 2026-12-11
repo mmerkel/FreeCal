@@ -11,6 +11,8 @@
 //! its Recurring Event follows the change, one it changed stays, unless the
 //! user asks for the Exceptions to take the change too.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use chrono::NaiveDateTime;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -528,16 +530,20 @@ impl Loaded {
                 .map(|start| original_at(*start, recurring.times()))
                 .collect();
             let moved = now.schedule.original_starts(&originals);
-            let (kept, dropped): (Vec<_>, Vec<_>) =
-                (carried.into_iter().zip(moved)).partition(|(_, original)| {
-                    !timing || rule::occurrence_at(now, *original).is_some()
-                });
+            // The rule is asked once for all of them (ticket 268).
+            let given_now = match timing {
+                true => rule::given(now, moved.iter().copied()),
+                false => BTreeSet::new(),
+            };
+            let (kept, dropped): (Vec<_>, Vec<_>) = (carried.into_iter().zip(moved))
+                .partition(|(_, original)| !timing || given_now.contains(original));
             let pattern = |repeat: Option<Repeat>| repeat.map(|r| (r.frequency, r.interval));
             let as_often = (reshape.changes.repeat)
                 .is_none_or(|repeat| pattern(repeat) == pattern(rule::repeat_of(recurring).0));
-            let back = (dropped.iter())
-                .filter(|(start, _)| as_often && rule::gives(recurring, *start))
-                .count();
+            let back = match as_often {
+                true => rule::given(recurring, dropped.iter().map(|(start, _)| *start)).len(),
+                false => 0,
+            };
             // A count past u32::MAX would only say "many" on the scope
             // question, and no Local Store holds that many excluded dates.
             reshape.cancelled_back = u32::try_from(back).unwrap_or(u32::MAX);
@@ -606,18 +612,23 @@ impl Loaded {
     /// Whether `exception`, one of these Exceptions, of a Recurring Event,
     /// names no Occurrence of its rule (ADR 0022), or is one whose title,
     /// location, description or time differs from what the Recurring Event
-    /// gives it.
-    fn has_values_of_its_own(&self, exception: &Exception) -> bool {
+    /// gives it, `slots` holding its slot ([`Loaded::slots_of`]).
+    fn has_values_of_its_own(
+        &self,
+        exception: &Exception,
+        slots: &BTreeMap<NaiveDateTime, EventTimes>,
+    ) -> bool {
         self.recurring().is_some()
             && self
-                .slot_of(exception)
+                .slot_among(exception, slots)
                 .is_none_or(|(recurring, slot)| differs(&exception.fields, recurring, &slot))
     }
 
     /// What becomes of each of these Exceptions that `reshape` carries:
     /// each keeps its original start, in the form the changed start gives it
     /// among those carried ([`Loaded::conformed_exceptions`]), and stays where the changed rule
-    /// gives an Occurrence with it.
+    /// gives an Occurrence with it. Each rule is walked once for all of them
+    /// (ticket 268).
     fn fates(&self, reshape: &Reshape) -> Vec<(&Exception, Fate)> {
         let was = self.recurring_event();
         let now = &reshape.fields;
@@ -625,11 +636,17 @@ impl Loaded {
         let carried = (self.exceptions.iter()).filter(|exception| {
             reshape.carries(exception.recurrence_id.original_start(was.times()))
         });
-        (Self::conformed_exceptions(carried, Some(&now.schedule)).into_iter())
+        let conformed = Self::conformed_exceptions(carried, Some(&now.schedule));
+        let slots = self.slots_of(conformed.iter().map(|(exception, _)| *exception));
+        let original_now = |recurrence_id: &RecurrenceId| recurrence_id.original_start(now.times());
+        let slots_now = rule::occurrences_at(
+            now,
+            (conformed.iter()).filter_map(|(_, conformed)| conformed.as_ref().map(original_now)),
+        );
+        (conformed.into_iter())
             .map(|(exception, conformed)| {
-                let at = conformed.as_ref().and_then(|recurrence_id| {
-                    rule::occurrence_at(now, recurrence_id.original_start(now.times()))
-                });
+                let at = (conformed.as_ref())
+                    .and_then(|recurrence_id| slots_now.get(&original_now(recurrence_id)).copied());
                 let fate = match (conformed, at) {
                     (Some(recurrence_id), Some(slot)) => Fate::Stays {
                         recurrence_id,
@@ -637,13 +654,15 @@ impl Loaded {
                     },
                     // One naming no Occurrence stays until a change of
                     // timing (ADR 0022).
-                    (Some(recurrence_id), None) if !timing && self.slot_of(exception).is_none() => {
+                    (Some(recurrence_id), None)
+                        if !timing && self.slot_among(exception, &slots).is_none() =>
+                    {
                         Fate::Stays {
                             recurrence_id,
                             slot: None,
                         }
                     }
-                    _ if self.has_values_of_its_own(exception) => Fate::Dropped,
+                    _ if self.has_values_of_its_own(exception, &slots) => Fate::Dropped,
                     _ => Fate::Goes,
                 };
                 (exception, fate)
@@ -668,6 +687,7 @@ impl Loaded {
     ) -> Result<()> {
         let was = self.recurring_event();
         let changes = &reshape.changes;
+        let slots = self.slots_of(&self.exceptions);
         for (stored, fate) in self.fates(reshape) {
             let fields = &stored.fields;
             let key = self.key_of(fields);
@@ -699,7 +719,7 @@ impl Loaded {
             let mut exception = if is_changing {
                 changes.applied(fields)?
             } else {
-                let at = self.slot_of(stored);
+                let at = self.slot_among(stored, &slots);
                 let mut exception = fields.clone();
                 changes.follow(
                     &mut exception,

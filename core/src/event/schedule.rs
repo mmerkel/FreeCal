@@ -101,14 +101,6 @@ impl EventSchedule {
             .collect()
     }
 
-    /// The original start of the Occurrence that `original`, the original
-    /// start of one as a file or a server gives it, names (ADR 0022), as
-    /// [`Self::original_starts`] gives it.
-    pub(crate) fn original_start(&self, original: &Time) -> NaiveDateTime {
-        let skipped = self.skipped_starts([original]);
-        self.original_start_beside(original, &skipped)
-    }
-
     /// The original starts of the Occurrences that `originals`, original
     /// starts as a file or a server gives them, name (ADR 0022): for a
     /// Recurring Event's timed start and a wall time in another zone, the

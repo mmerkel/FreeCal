@@ -19,12 +19,12 @@ use std::path::Path;
 use chrono::DateTime;
 use rusqlite::{Connection, OpenFlags};
 
-use crate::Result;
 use crate::event::EventFields;
 use crate::event::rule::span;
 use crate::ical::managed_text;
 use crate::ical::write::read_back_differences;
 use crate::unimplemented::UnimplementedFields;
+use crate::{RecurrenceId, Result};
 
 /// An invariant: its name, the rule it states with its ADR, and the query
 /// reading one line naming the rows for each violation.
@@ -205,13 +205,16 @@ fn recurrence_id_violations(versions: &[(i64, EventFields)]) -> Vec<StoreCheckVi
         .map(|(_, fields)| fields);
     let start = not_exception.map(|fields| &fields.schedule);
     let repeats = not_exception.is_none_or(|fields| fields.rule().is_some());
-    versions
-        .iter()
-        .filter_map(|(id, fields)| {
-            let recurrence_id = fields.recurrence_id.as_ref()?;
+    let exceptions: Vec<(i64, &RecurrenceId)> = (versions.iter())
+        .filter_map(|(id, fields)| Some((*id, fields.recurrence_id.as_ref()?)))
+        .collect();
+    // In one walk of the rule (ticket 268).
+    let forms = RecurrenceId::all_conforming_to(exceptions.iter().map(|(_, rid)| *rid), start);
+    (exceptions.iter().zip(forms))
+        .filter_map(|((id, recurrence_id), form)| {
             let rule = if !repeats {
                 EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT
-            } else if recurrence_id.conforming_to(start) != *recurrence_id {
+            } else if form != **recurrence_id {
                 RECURRENCE_ID_FORM
             } else {
                 return None;

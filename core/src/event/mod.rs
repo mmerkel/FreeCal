@@ -19,7 +19,7 @@ mod scope;
 mod times;
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
@@ -414,9 +414,16 @@ impl Loaded {
             .into_iter())
         .map(|(stored, form)| (form, stored))
         .collect();
+        // Each Exception's recurrence ID in the form, in one walk of the
+        // rule (ticket 268).
+        let incoming: Vec<&ImportedEvent> = incoming.into_iter().collect();
+        let mut forms = RecurrenceId::all_conforming_to(
+            (incoming.iter()).filter_map(|incoming| incoming.recurrence_id.as_ref()),
+            schedule,
+        )
+        .into_iter();
         let incoming = incoming.into_iter().map(|incoming| {
-            let occurrence =
-                (incoming.recurrence_id.as_ref()).map(|rid| rid.conforming_to(schedule));
+            let occurrence = (incoming.recurrence_id.as_ref()).and_then(|_| forms.next());
             (occurrence, incoming)
         });
         let paired = latest(incoming)
@@ -476,10 +483,13 @@ impl Loaded {
     ) -> Vec<(&'a Exception, Option<RecurrenceId>)> {
         let mut exceptions: Vec<&Exception> = exceptions.into_iter().collect();
         exceptions.sort_by(|a, b| a.recurrence_id.cmp(&b.recurrence_id));
+        let forms = RecurrenceId::all_conforming_to(
+            exceptions.iter().map(|exception| &exception.recurrence_id),
+            schedule,
+        );
         let mut taken = BTreeSet::new();
-        (exceptions.into_iter())
-            .map(|exception| {
-                let conformed = exception.recurrence_id.conforming_to(schedule);
+        (exceptions.into_iter().zip(forms))
+            .map(|(exception, conformed)| {
                 let free = taken.insert(conformed.clone());
                 (exception, free.then_some(conformed))
             })
@@ -562,9 +572,36 @@ impl Loaded {
     /// `exception`, one of these Exceptions, changed; none when it names no
     /// Occurrence ([`Loaded::names_no_occurrence`]).
     fn slot_of(&self, exception: &Exception) -> Option<(&EventFields, EventTimes)> {
+        self.slot_among(exception, &self.slots_of([exception]))
+    }
+
+    /// The time the rule of the Recurring Event gives the Occurrence each
+    /// of `exceptions`, some of these Exceptions, changed, by the original
+    /// start it names; without those that name none
+    /// ([`Loaded::names_no_occurrence`]). The rule is walked once for all of
+    /// them (ticket 268).
+    fn slots_of<'a>(
+        &self,
+        exceptions: impl IntoIterator<Item = &'a Exception>,
+    ) -> BTreeMap<NaiveDateTime, EventTimes> {
+        let Some(recurring) = self.recurring() else {
+            return BTreeMap::new();
+        };
+        let originals = (exceptions.into_iter())
+            .map(|exception| exception.recurrence_id.original_start(recurring.times()));
+        rule::occurrences_at(recurring, originals)
+    }
+
+    /// [`Loaded::slot_of`] `exception`, one of these Exceptions, looked up
+    /// in `slots`, those [`Loaded::slots_of`] gave for it among others.
+    fn slot_among(
+        &self,
+        exception: &Exception,
+        slots: &BTreeMap<NaiveDateTime, EventTimes>,
+    ) -> Option<(&EventFields, EventTimes)> {
         let recurring = self.recurring()?;
         let original = exception.recurrence_id.original_start(recurring.times());
-        rule::occurrence_at(recurring, original).map(|slot| (recurring, slot))
+        slots.get(&original).map(|slot| (recurring, *slot))
     }
 
     /// The Exception that changed the Occurrence `recurrence_id`, if there

@@ -822,25 +822,28 @@ fn compared_schedule<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSch
 /// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
 fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSide {
-    let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
-        fields: conformed(version.fields.clone(), schedule),
-        unimplemented: UnimplementedFields::default(),
+    // Each recurrence ID in the form, in one walk of the rule (ticket 268).
+    let mut forms = RecurrenceId::all_conforming_to(
+        (versions.iter()).filter_map(|version| version.fields.recurrence_id.as_ref()),
+        schedule,
+    )
+    .into_iter();
+    let conformed: Vec<Option<RecurrenceId>> = (versions.iter())
+        .map(|version| (version.fields.recurrence_id.as_ref()).and_then(|_| forms.next()))
+        .collect();
+    let compared = UidVersions::new(versions.iter().zip(&conformed).map(|(version, form)| {
+        EventVersionContent {
+            fields: EventFields {
+                recurrence_id: form.clone(),
+                ..version.fields.clone()
+            },
+            unimplemented: UnimplementedFields::default(),
+        }
     }))
     .unwrap_or_else(|second| {
         second_version_of_an_occurrence(versions[second].id, versions[second].calendar_id)
     });
-    let by_occurrence = versions.into_iter().map(|version| {
-        let rid = version.fields.recurrence_id.as_ref();
-        (rid.map(|rid| rid.conforming_to(schedule)), version)
-    });
-    (compared, by_occurrence.collect())
-}
-
-/// `fields` with their recurrence ID in the form the Event Schedule
-/// `schedule` gives it (ADR 0022).
-fn conformed(mut fields: EventFields, schedule: Option<&EventSchedule>) -> EventFields {
-    fields.recurrence_id = (fields.recurrence_id.as_ref()).map(|rid| rid.conforming_to(schedule));
-    fields
+    (compared, conformed.into_iter().zip(versions).collect())
 }
 
 #[cfg(test)]
