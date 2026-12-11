@@ -918,13 +918,19 @@ fn a_whole_entry_of_a_managed_property_is_left_out() {
 }
 
 /// What a valid Local Store never holds is a bug, which tests and debug
-/// builds find on every write.
+/// builds find on every write; a release build returns it, for the sender
+/// to report (ticket 187, ADR 0021).
 #[test]
-#[should_panic(expected = "the writer left out what the Local Store holds: [Misplaced]")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "the writer left out what the Local Store holds: [Misplaced]")
+)]
 fn the_read_back_panics_on_anything_left_out() {
     let tree = UnimplementedFields::new(vec![whole("ical:SUMMARY", Vec::new(), "Hidden")]);
 
-    write_resource("a", &[(&fields(), &tree)], now()).unwrap();
+    let written = write_resource("a", &[(&fields(), &tree)], now()).unwrap();
+
+    assert_eq!(written.left_out, [LeftOut::Misplaced]);
 }
 
 #[test]
