@@ -36,6 +36,7 @@ const asking = (lines: LeftOut[], others = 2): AsksFirst => ({
   origin: { kind: 'userAction', action: 'edited' },
   madeAt,
   title: 'Standup',
+  original: null,
   uid: null,
   leftOut: lines,
   others,
@@ -141,11 +142,12 @@ test('"Undo all over the later changes" is offered while a Conflict leaves an Ev
   expect(props.onanswer).toHaveBeenCalledExactlyOnceWith('allOverTheLaterChanges');
 });
 
-test('a redo’s dialog says "Redo"', () => {
+test('a redo’s dialog says "Redo" and names the change it brings back', () => {
   const conflict: LeftOutReason = { kind: 'conflict', later_changes: [later(resize)] };
-  show({ ...asking([leftOut(conflict)]), origin: { kind: 'undo' } }, true);
+  const original = { origin: { kind: 'userAction', action: 'deleted' } as const, madeAt };
+  show({ ...asking([leftOut(conflict)]), origin: { kind: 'undo' }, original }, true);
 
-  expect(screen.getByRole('alertdialog', { name: 'Redo “⁨Standup⁩”?' })).toBeVisible();
+  expect(screen.getByRole('alertdialog', { name: 'Redo deleting “⁨Standup⁩”?' })).toBeVisible();
   expect(screen.getByText('These events can’t be redone as they are:')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Redo the others (2)' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Redo all over the later changes' })).toBeVisible();

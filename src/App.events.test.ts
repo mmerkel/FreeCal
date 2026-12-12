@@ -402,6 +402,7 @@ const undoneDelete = (title: string): Undone => ({
   origin: { kind: 'userAction', action: 'deleted' },
   madeAt: '2026-10-03T08:00:00Z',
   title,
+  original: null,
   changed: [{ calendar: home.id, events: 1 }],
 });
 
@@ -416,13 +417,16 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open', as
     undo: snapshotId(3),
     takenBack: snapshotId(2),
     origin: { kind: 'undo' },
+    original: { origin: { kind: 'userAction', action: 'deleted' }, madeAt: '2026-10-03T08:00:00Z' },
   });
 
   await user.keyboard('{Control>}z{/Control}');
   expect(await screen.findByRole('status')).toHaveTextContent('Undone: deleting “⁨Doomed⁩”.');
   expect(within(screen.getByRole('status')).getByRole('button', { name: 'Redo' })).toBeVisible();
   await user.keyboard('{Control>}{Shift>}Z{/Shift}{/Control}');
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Redone: “⁨Doomed⁩”.'));
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent('Redone: deleting “⁨Doomed⁩”.'),
+  );
   expect(within(screen.getByRole('status')).queryByRole('button')).not.toHaveTextContent('Redo');
 
   await user.keyboard('{Control>},{/Control}');
@@ -444,12 +448,15 @@ test('the toast’s Redo redoes the Undo it reports', async () => {
     undo: snapshotId(3),
     takenBack: snapshotId(2),
     origin: { kind: 'undo' },
+    original: { origin: { kind: 'userAction', action: 'deleted' }, madeAt: '2026-10-03T08:00:00Z' },
   });
   await user.keyboard('{Control>}z{/Control}');
 
   await user.click(await screen.findByRole('button', { name: 'Redo' }));
 
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Redone: “⁨Doomed⁩”.'));
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent('Redone: deleting “⁨Doomed⁩”.'),
+  );
   expect(core.callsOf('undoSnapshot')).toEqual([[snapshotId(2), null, null]]);
 });
 
@@ -464,6 +471,7 @@ test('an Undo leaving an Event out asks first, and "Undo the others" takes back 
     origin: { kind: 'import' },
     madeAt: '2026-10-03T08:00:00Z',
     title: null,
+    original: null,
     uid: null,
     leftOut: [
       {

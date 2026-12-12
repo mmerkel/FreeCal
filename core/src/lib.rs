@@ -58,8 +58,8 @@ pub use event::{
     UnsentChange,
 };
 pub use history::{
-    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, SnapshotId,
-    SnapshotOrigin, UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
+    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
+    SnapshotId, SnapshotOrigin, UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
 };
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,

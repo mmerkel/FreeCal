@@ -27,8 +27,8 @@ use crate::{
     SyncStatus, SyncStatusReport, SyncStatuses,
 };
 use crate::{
-    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, UndoAnswer,
-    UndoReply, Unwritable,
+    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
+    UndoAnswer, UndoReply, Unwritable,
 };
 use crate::{SnapshotId, SnapshotOrigin, Undone, UserAction};
 
@@ -225,6 +225,7 @@ fn samples_file() -> (String, Vec<String>) {
         origin: SnapshotOrigin::Import,
         made_at,
         title: Some("Dentist".to_owned()),
+        original: None,
         changed: vec![ChangedIn {
             calendar: CalendarId(3),
             events: 2,
@@ -256,9 +257,15 @@ fn samples_file() -> (String, Vec<String>) {
     ];
     let asks_first = AsksFirst {
         taken_back: SnapshotId(7),
-        origin: SnapshotOrigin::Import,
+        origin: SnapshotOrigin::Undo,
         made_at,
         title: None,
+        original: Some(Original {
+            origin: SnapshotOrigin::UserAction {
+                action: UserAction::Deleted,
+            },
+            made_at,
+        }),
         uid: Some("dentist@example.org".into()),
         left_out: left_out_reasons
             .iter()
@@ -527,6 +534,7 @@ fn samples_file() -> (String, Vec<String>) {
         samples(std::slice::from_ref(&undone.changed[0])),
         samples(&[undone]),
         samples(std::slice::from_ref(&asks_first)),
+        samples(&[asks_first.original.unwrap()]),
         samples(&asks_first.left_out),
         samples(&left_out_reasons),
         samples(&[later_change]),

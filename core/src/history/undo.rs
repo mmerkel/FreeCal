@@ -35,7 +35,8 @@ use crate::{CalendarId, CoreError, Result};
 
 /// What an Undo took back, for its toast: the Undo's own Snapshot, the
 /// Snapshot it took back with its origin, when it was made and the title
-/// of its Events where they share one ([`shared_title`]), and how many
+/// of its Events where they share one ([`shared_title`]), the change it
+/// brings back where it took back an Undo ([`Original`]), and how many
 /// Events the Undo changed in each Calendar, by Calendar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -48,7 +49,22 @@ pub struct Undone {
     #[cfg_attr(test, ts(type = "string"))]
     pub made_at: DateTime<Utc>,
     pub title: Option<String>,
+    pub original: Option<Original>,
     pub changed: Vec<ChangedIn>,
+}
+
+/// (new term) The change an Undo of an Undo brings back, which its toast
+/// names as the first Undo's toast did: following the Undos the Snapshot
+/// taken back took back, the first Snapshot that isn't an Undo, with its
+/// origin and when it was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Original {
+    pub origin: SnapshotOrigin,
+    /// An instant, in RFC 3339 UTC.
+    #[cfg_attr(test, ts(type = "string"))]
+    pub made_at: DateTime<Utc>,
 }
 
 /// (new term) How many Events, UIDs in the Calendar `calendar`, an Undo
@@ -88,6 +104,7 @@ pub struct AsksFirst {
     #[cfg_attr(test, ts(type = "string"))]
     pub made_at: DateTime<Utc>,
     pub title: Option<String>,
+    pub original: Option<Original>,
     pub uid: Option<String>,
     pub left_out: Vec<LeftOut>,
     pub others: usize,
@@ -397,6 +414,25 @@ impl Undos {
         })
     }
 
+    /// The change the Undo `snapshot` brings back, however many Undos down
+    /// ([`Original`]); none where `snapshot` isn't an Undo, or where the
+    /// line no longer holds a Snapshot it took back.
+    fn original_of(&self, snapshot: &StoredSnapshot) -> Option<Original> {
+        let mut undone = snapshot.undoes?;
+        loop {
+            let current = self.snapshots.get(&undone)?;
+            match current.undoes {
+                Some(next) => undone = next,
+                None => {
+                    return Some(Original {
+                        origin: current.origin,
+                        made_at: current.made_at,
+                    });
+                }
+            }
+        }
+    }
+
     /// The move between Calendars that `snapshot` is, or is an Undo of,
     /// however many Undos down; none for any other Snapshot. A move records
     /// it (ADR 0018), so one whose other Calendar was removed with its Event
@@ -488,6 +524,7 @@ struct Plan {
     over_later_change: bool,
     /// The title the Events share, as [`shared_title`] says.
     title: Option<String>,
+    original: Option<Original>,
 }
 
 /// One Event of a Plan, before a move's sides are put together.
@@ -586,6 +623,7 @@ impl Plan {
             others,
             over_later_change,
             title,
+            original: undos.original_of(target),
         })
     }
 
@@ -676,6 +714,7 @@ fn write(
             origin: target.origin,
             made_at: target.made_at,
             title: plan.title,
+            original: plan.original,
             uid: uid.map(str::to_owned),
             left_out: plan.left_out,
             others: plan.others,
@@ -719,6 +758,7 @@ fn write(
         origin: target.origin,
         made_at: target.made_at,
         title: plan.title,
+        original: plan.original,
         changed,
     }))
 }

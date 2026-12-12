@@ -10,8 +10,8 @@ mod undo;
 mod versions;
 
 pub use undo::{
-    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, UndoAnswer,
-    UndoReply, Undone, Unwritable,
+    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
+    UndoAnswer, UndoReply, Undone, Unwritable,
 };
 pub(crate) use undo::{UndoOf, ctrl_z, redo, undo_snapshot};
 

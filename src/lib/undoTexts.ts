@@ -10,6 +10,7 @@ import type {
   CalendarId,
   LaterChange,
   LeftOut,
+  Original,
   SnapshotOrigin,
   Undone,
 } from '../core/types';
@@ -37,8 +38,15 @@ export function madeAtText(madeAt: string, now: Date): string {
   }).format(made);
 }
 
-/** What the Snapshot of `origin` made at `madeAt` was, whose Events share `title` if any. */
-function what(origin: SnapshotOrigin, title: string | null, madeAt: string, now: Date): string {
+/**
+ * The change an Undo or redo names: for an Undo of an Undo the change it
+ * brings back, so that a redo's toast names it as the Undo's toast did;
+ * else the Snapshot taken back.
+ */
+const named = (report: Undone | AsksFirst): Original => report.original ?? report;
+
+/** What the change `{ origin, madeAt }` was, whose Events share `title` if any. */
+function what({ origin, madeAt }: Original, title: string | null, now: Date): string {
   const time = madeAtText(madeAt, now);
   switch (origin.kind) {
     case 'userAction':
@@ -71,18 +79,19 @@ function hasServer(names: Names, id: CalendarId): boolean {
 }
 
 /**
- * The toast after an Undo, or after a redo where `redo`: what was taken
- * back, and for a change on the server its Calendars, the time, the number
+ * The toast after an Undo, or after a redo where `redo`: the change it
+ * names ([`named`]), and for a change on the server its Calendars, the time, the number
  * of Events and "also on the server" where a Calendar has a server.
  */
 export function undoneText(undone: Undone, redo: boolean, names: Names, now: Date): string {
-  const parts = [what(undone.origin, undone.title, undone.madeAt, now)];
+  const change = named(undone);
+  const parts = [what(change, undone.title, now)];
   // What names its Event by its title needs no count.
-  if (undone.title === null || undone.origin.kind === 'import' || onServer(undone.origin)) {
+  if (undone.title === null || change.origin.kind === 'import' || onServer(change.origin)) {
     const events = undone.changed.reduce((sum, changed) => sum + changed.events, 0);
     parts.push(tCount('undo.events', events));
   }
-  if (!onServer(undone.origin)) {
+  if (!onServer(change.origin)) {
     return t(redo ? 'undo.redone' : 'undo.undone', { what: parts.join(', ') });
   }
   if (undone.changed.some((changed) => hasServer(names, changed.calendar))) {
@@ -96,8 +105,8 @@ export function undoneText(undone: Undone, redo: boolean, names: Names, now: Dat
 
 /** The title of the dialog asking first: the Undo or redo of the Snapshot it names. */
 export function askingTitle(asking: AsksFirst, redo: boolean, now: Date): string {
-  const named = what(asking.origin, asking.title, asking.madeAt, now);
-  return t(redo ? 'undo.ask.redoTitle' : 'undo.ask.undoTitle', { what: named });
+  const change = what(named(asking), asking.title, now);
+  return t(redo ? 'undo.ask.redoTitle' : 'undo.ask.undoTitle', { what: change });
 }
 
 /** The later change a line of the dialog names: a replacement first, then the server's, then the first. */

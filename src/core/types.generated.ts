@@ -37,7 +37,7 @@ export type AsksFirst = { takenBack: SnapshotId, origin: SnapshotOrigin,
 /**
  * An instant, in RFC 3339 UTC.
  */
-madeAt: string, title: string | null, uid: string | null, leftOut: Array<LeftOut>, others: number, };
+madeAt: string, title: string | null, original: Original | null, uid: string | null, leftOut: Array<LeftOut>, others: number, };
 
 /**
  * A Calendar a server Account offers that the user hasn't added. FreeCal
@@ -305,6 +305,18 @@ hasGuests: boolean,
 unsentSince: string | null, };
 
 /**
+ * (new term) The change an Undo of an Undo brings back, which its toast
+ * names as the first Undo's toast did: following the Undos the Snapshot
+ * taken back took back, the first Snapshot that isn't an Undo, with its
+ * origin and when it was made.
+ */
+export type Original = { origin: SnapshotOrigin,
+/**
+ * An instant, in RFC 3339 UTC.
+ */
+madeAt: string, };
+
+/**
  * The most important state of all server Accounts and Calendars, as the
  * status indicator and the tray show it (spec: "Overall status").
  */
@@ -543,14 +555,15 @@ export type UndoReply = { "kind": "undone" } & Undone | { "kind": "asksFirst" } 
 /**
  * What an Undo took back, for its toast: the Undo's own Snapshot, the
  * Snapshot it took back with its origin, when it was made and the title
- * of its Events where they share one ([`shared_title`]), and how many
+ * of its Events where they share one ([`shared_title`]), the change it
+ * brings back where it took back an Undo ([`Original`]), and how many
  * Events the Undo changed in each Calendar, by Calendar.
  */
 export type Undone = { undo: SnapshotId, takenBack: SnapshotId, origin: SnapshotOrigin,
 /**
  * An instant, in RFC 3339 UTC.
  */
-madeAt: string, title: string | null, changed: Array<ChangedIn>, };
+madeAt: string, title: string | null, original: Original | null, changed: Array<ChangedIn>, };
 
 /**
  * The Unsent Change of an Event as the window gets it: since when it

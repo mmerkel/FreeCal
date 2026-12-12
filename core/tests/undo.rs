@@ -7,8 +7,9 @@ mod support;
 
 use freecal_core::{
     AsksFirst, CalendarId, ChangedIn, CombinedEventKey, Core, CoreError, EventDraft,
-    ExistingEvents, ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, RepeatEnd,
-    Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, Unwritable, UserAction,
+    ExistingEvents, ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
+    RepeatEnd, Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, UndoReply,
+    Unwritable, UserAction,
 };
 use support::{
     Harness, OnServer, all_day, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
@@ -259,6 +260,30 @@ mod what_it_reports {
         assert_eq!(redone.made_at.to_rfc3339(), "2026-10-03T13:00:00+00:00");
         assert_eq!(redone.title.as_deref(), Some("Dentist"));
         assert_eq!(redone.changed, both);
+    }
+
+    #[test]
+    fn for_an_undo_of_an_undo_the_change_it_brings_back() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        harness.clock.set("2026-10-03T14:02:00+02:00");
+        moved(&harness, &core);
+        let the_move = Some(Original {
+            origin: SnapshotOrigin::UserAction {
+                action: UserAction::MovedBetweenCalendars,
+            },
+            made_at: "2026-10-03T12:02:00Z".parse().unwrap(),
+        });
+
+        assert_eq!(ctrl_z(&core).original, None);
+        let redone = redo(&core);
+        assert_eq!(redone.original, the_move);
+        let undone_again = match core.undo_snapshot(redone.undo, None, None).unwrap() {
+            UndoReply::Undone(undone) => undone,
+            UndoReply::AsksFirst(asked) => panic!("asked first: {asked:?}"),
+        };
+        assert_eq!(undone_again.origin, SnapshotOrigin::Undo);
+        assert_eq!(undone_again.original, the_move);
     }
 
     #[test]
@@ -702,6 +727,7 @@ mod asking_first {
                 origin: SnapshotOrigin::Import,
                 made_at: "2026-10-03T10:00:00Z".parse().unwrap(),
                 title: None,
+                original: None,
                 uid: None,
                 left_out: vec![LeftOut {
                     key: a.clone(),

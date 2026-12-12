@@ -633,14 +633,17 @@ describe('Ctrl+Z and redo', () => {
     origin: { kind: 'userAction', action: 'deleted' },
     madeAt,
     title: 'Standup',
+    original: null,
     changed: [{ calendar: work.id, events: 1 }],
     ...fields,
   });
+  const deleted = { origin: { kind: 'userAction', action: 'deleted' } as const, madeAt };
   const asksFirst: AsksFirst = {
     takenBack: snapshotId(11),
     origin: { kind: 'import' },
     madeAt,
     title: null,
+    original: null,
     uid: null,
     leftOut: [
       {
@@ -683,14 +686,22 @@ describe('Ctrl+Z and redo', () => {
     });
     core.answer('undoSnapshot', {
       kind: 'undone',
-      ...undone({ undo: snapshotId(14), takenBack: snapshotId(12), origin: { kind: 'undo' } }),
+      ...undone({
+        undo: snapshotId(14),
+        takenBack: snapshotId(12),
+        origin: { kind: 'undo' },
+        original: deleted,
+      }),
     });
     expect(dialogs.toast?.action?.label).toBe('Redo');
     dialogs.toast?.action?.run();
     await settled();
 
     expect(core.callsOf('undoSnapshot')).toEqual([[snapshotId(12), null, null]]);
-    expect(dialogs.toast).toEqual({ message: 'Redone: “\u2068Standup\u2069”.', stays: false });
+    expect(dialogs.toast).toEqual({
+      message: 'Redone: deleting “\u2068Standup\u2069”.',
+      stays: false,
+    });
   });
 
   test('the Undo of a change on the server names its Calendar, time and Events', async () => {
@@ -708,7 +719,25 @@ describe('Ctrl+Z and redo', () => {
     );
   });
 
-  test('a redo says what it redid, without a button', async () => {
+  test('a redo names the change it brings back, as its Undo did, without a button', async () => {
+    const { core, dialogs } = await withWork();
+    core.answer('redo', {
+      kind: 'undone',
+      ...undone({
+        origin: { kind: 'undo' },
+        original: { origin: { kind: 'import' }, madeAt },
+        title: null,
+        changed: [{ calendar: work.id, events: 4 }],
+      }),
+    });
+
+    await dialogs.redo();
+
+    expect(dialogs.toast?.message).toMatch(/^Redone: the import from .*14:02, 4 events\.$/);
+    expect(dialogs.toast?.action).toBeUndefined();
+  });
+
+  test('a redo whose change the line no longer holds says what was undone', async () => {
     const { core, dialogs } = await withWork();
     core.answer('redo', {
       kind: 'undone',
@@ -722,7 +751,6 @@ describe('Ctrl+Z and redo', () => {
     await dialogs.redo();
 
     expect(dialogs.toast?.message).toMatch(/^Redone: what was undone at .*14:02, 4 events\.$/);
-    expect(dialogs.toast?.action).toBeUndefined();
   });
 
   test('with nothing to take back, the toast says so', async () => {
@@ -803,13 +831,20 @@ describe('Ctrl+Z and redo', () => {
 
   test('a redo’s dialog answers with a redo', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('redo', { kind: 'asksFirst', ...asksFirst, origin: { kind: 'undo' } });
+    const asked = { ...asksFirst, origin: { kind: 'undo' } as const, original: deleted };
+    core.answer('redo', { kind: 'asksFirst', ...asked });
     await dialogs.redo();
-    core.answer('undoSnapshot', { kind: 'undone', ...undone({ origin: { kind: 'undo' } }) });
+    core.answer('undoSnapshot', {
+      kind: 'undone',
+      ...undone({ origin: { kind: 'undo' }, original: deleted }),
+    });
 
     await dialogs.answerAsksFirst('allOverTheLaterChanges');
 
-    expect(dialogs.toast).toEqual({ message: 'Redone: “\u2068Standup\u2069”.', stays: false });
+    expect(dialogs.toast).toEqual({
+      message: 'Redone: deleting “\u2068Standup\u2069”.',
+      stays: false,
+    });
   });
 
   test('"Restore my version" undoes the replacement for that Event alone', async () => {
