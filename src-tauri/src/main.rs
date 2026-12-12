@@ -22,8 +22,8 @@ use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
     CombinedEventKey, Core, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents,
     ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, RecurrenceId, ScopeChoice,
-    Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SyncStatuses,
-    SyncTrigger, SystemClock, View, link_allowed,
+    Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SnapshotId,
+    SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -556,6 +556,33 @@ async fn run_import(
     outcome.map_err(ErrorCode::from)
 }
 
+/// Ctrl+Z: takes back the user's newest own Snapshot in effect, or asks
+/// first; none when there is none.
+#[tauri::command]
+fn ctrl_z(core: State<Core>) -> CommandResult<Option<UndoReply>> {
+    core.ctrl_z().map_err(ErrorCode::from)
+}
+
+/// Redo: takes back the newest Undo in effect, or asks first; none when
+/// there is none.
+#[tauri::command]
+fn redo(core: State<Core>) -> CommandResult<Option<UndoReply>> {
+    core.redo().map_err(ErrorCode::from)
+}
+
+/// Takes back the Snapshot `snapshot`, limited to the UID `uid` where
+/// given, asking first unless `answer` answers.
+#[tauri::command]
+fn undo_snapshot(
+    core: State<Core>,
+    snapshot: SnapshotId,
+    uid: Option<String>,
+    answer: Option<UndoAnswer>,
+) -> CommandResult<UndoReply> {
+    core.undo_snapshot(snapshot, uid.as_deref(), answer)
+        .map_err(ErrorCode::from)
+}
+
 /// Lets go of the picked file without importing it.
 #[tauri::command]
 fn discard_import(picked: State<PickedImport>) {
@@ -1074,6 +1101,9 @@ fn main() {
             preview_import,
             run_import,
             discard_import,
+            ctrl_z,
+            redo,
+            undo_snapshot,
             open_link,
             version,
             show_window,

@@ -6,9 +6,9 @@
 mod support;
 
 use freecal_core::{
-    AsksFirst, CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents,
-    ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, RepeatEnd, Scope, Signal,
-    SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, Unwritable, UserAction,
+    AsksFirst, CalendarId, ChangedIn, CombinedEventKey, Core, CoreError, EventDraft,
+    ExistingEvents, ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, RepeatEnd,
+    Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, Unwritable, UserAction,
 };
 use support::{
     Harness, OnServer, all_day, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
@@ -228,6 +228,88 @@ fn an_undo_signals_the_calendars_it_changes() {
 
     core.undo_snapshot(moved, None, None).unwrap();
     assert_eq!(received(), both);
+}
+
+/// What an Undo and a redo report for their toasts: when the Snapshot
+/// taken back was made, the title its Events share, and how many Events
+/// each Calendar had changed.
+mod what_it_reports {
+    use super::*;
+
+    #[test]
+    fn for_a_move_both_sides_with_their_title() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        harness.clock.set("2026-10-03T14:02:00+02:00");
+        let (home, work, _) = moved(&harness, &core);
+        harness.clock.set("2026-10-03T15:00:00+02:00");
+
+        let undone = ctrl_z(&core);
+        assert_eq!(undone.made_at.to_rfc3339(), "2026-10-03T12:02:00+00:00");
+        assert_eq!(undone.title.as_deref(), Some("Dentist"));
+        let one_in = |calendar| ChangedIn {
+            calendar,
+            events: 1,
+        };
+        let mut both = vec![one_in(home), one_in(work)];
+        both.sort_by_key(|changed| changed.calendar);
+        assert_eq!(undone.changed, both);
+
+        let redone = redo(&core);
+        assert_eq!(redone.made_at.to_rfc3339(), "2026-10-03T13:00:00+00:00");
+        assert_eq!(redone.title.as_deref(), Some("Dentist"));
+        assert_eq!(redone.changed, both);
+    }
+
+    #[test]
+    fn for_an_import_the_number_of_events_without_a_title() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        import_a_and_b(&harness, &core, home.id);
+
+        let undone = ctrl_z(&core);
+        assert_eq!(undone.title, None);
+        assert_eq!(
+            undone.changed,
+            [ChangedIn {
+                calendar: home.id,
+                events: 2,
+            }]
+        );
+    }
+
+    /// Asking first names the Snapshot as the toast would, and each Event
+    /// left out by its title: as it is now, else as the Snapshot left it,
+    /// else as it was before.
+    #[test]
+    fn when_asking_first() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        harness.clock.set("2026-10-03T14:02:00+02:00");
+        let (_, work, moved) = moved(&harness, &core);
+        core.set_calendar_read_only(work, true).unwrap();
+
+        let asked = asks(core.undo_snapshot(moved, None, None).unwrap());
+        assert_eq!(asked.made_at.to_rfc3339(), "2026-10-03T12:02:00+00:00");
+        assert_eq!(asked.title.as_deref(), Some("Dentist"));
+        // The side restored in Home, where it isn't now.
+        assert_eq!(asked.left_out[0].title, "Dentist");
+
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let imported = import_a_and_b(&harness, &core, home.id);
+        let a = on(&core, "2026-10-05");
+        core.edit_event(
+            &a.combined_event_key,
+            draft(home.id, "Renamed", a.shown_times),
+        )
+        .unwrap();
+        let asked = asks(core.undo_snapshot(imported, None, None).unwrap());
+        assert_eq!(asked.title, None);
+        assert_eq!(asked.left_out[0].title, "Renamed");
+    }
 }
 
 /// An Event Version whose Snapshot was dropped (ADR 0018, "Keeping and
@@ -608,9 +690,12 @@ mod asking_first {
             AsksFirst {
                 taken_back: imported,
                 origin: SnapshotOrigin::Import,
+                made_at: "2026-10-03T10:00:00Z".parse().unwrap(),
+                title: None,
                 uid: None,
                 left_out: vec![LeftOut {
                     key: a.clone(),
+                    title: "Renamed".to_owned(),
                     reason: LeftOutReason::Conflict {
                         later_changes: vec![LaterChange {
                             key: a.clone(),
@@ -690,6 +775,7 @@ mod asking_first {
             asked.left_out,
             [LeftOut {
                 key: key_of(&core, home.id, "2026-10-05"),
+                title: "Dentist".to_owned(),
                 reason: LeftOutReason::ReadOnly,
             }]
         );
@@ -744,6 +830,7 @@ mod a_move_with_one_side_unwritable {
             asked.left_out,
             [LeftOut {
                 key: key_of(&core, work, "2026-10-05"),
+                title: "Dentist".to_owned(),
                 reason: LeftOutReason::MoveSide {
                     other_side: Unwritable::Removed,
                     then: MoveSideTakenBack::DeletedFromTarget,
@@ -819,6 +906,7 @@ mod a_move_with_one_side_unwritable {
             asked.left_out,
             [LeftOut {
                 key: key_of(&core, home, "2026-10-05"),
+                title: "Dentist".to_owned(),
                 reason: LeftOutReason::MoveSide {
                     other_side: Unwritable::Removed,
                     then: MoveSideTakenBack::DeletedFromTarget,

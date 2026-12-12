@@ -20,7 +20,10 @@ import type {
   SettingsUpdate,
   SidebarState,
   Signal,
+  SnapshotId,
   SyncStatuses,
+  UndoAnswer,
+  UndoReply,
   View,
   ShownTimes,
 } from './types';
@@ -203,6 +206,23 @@ export interface CoreApi {
   runImport(calendarId: CalendarId, existing: ExistingEvents): Promise<ImportOutcome>;
   /** Lets go of the picked file without importing it. */
   discardImport(): Promise<void>;
+  /**
+   * Ctrl+Z (ADR 0020): takes back the user's newest own Snapshot in effect,
+   * or asks first where that would leave Events out, writing nothing;
+   * `null` when there is none.
+   */
+  ctrlZ(): Promise<UndoReply | null>;
+  /** Redo: takes back the newest Undo in effect, as `ctrlZ` does. */
+  redo(): Promise<UndoReply | null>;
+  /**
+   * Takes back the Snapshot `snapshot`, limited to the Event of `uid` where
+   * given, asking first as `ctrlZ` does unless `answer` answers.
+   */
+  undoSnapshot(
+    snapshot: SnapshotId,
+    uid: string | null,
+    answer: UndoAnswer | null,
+  ): Promise<UndoReply>;
   /** Opens an `http(s)://` or `mailto:` link in the system browser. */
   openLink(url: string): Promise<void>;
   /** FreeCal's version, such as `0.1.0`. */

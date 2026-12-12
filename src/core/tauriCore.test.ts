@@ -1,7 +1,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, test } from 'vitest';
-import { accountId, calendarId, combinedEventKey, recurrenceId } from '../test/ids';
+import { accountId, calendarId, combinedEventKey, recurrenceId, snapshotId } from '../test/ids';
 import { tauriCore } from './tauriCore';
 
 afterEach(() => clearMocks());
@@ -217,6 +217,24 @@ test('the import commands pass their arguments under the names the shell expects
     ['preview_import', { calendarId: 2 }],
     ['run_import', { calendarId: 2, existing: 'skip' }],
     ['discard_import', {}],
+  ]);
+});
+
+test('the undo commands pass their arguments under the names the shell expects', async () => {
+  const invoked: [string, unknown][] = [];
+  mockIPC((command, args) => {
+    invoked.push([command, args]);
+    return null;
+  });
+
+  await tauriCore.ctrlZ();
+  await tauriCore.redo();
+  await tauriCore.undoSnapshot(snapshotId(7), 'standup', 'theOthers');
+
+  expect(invoked).toEqual([
+    ['ctrl_z', {}],
+    ['redo', {}],
+    ['undo_snapshot', { snapshot: 7, uid: 'standup', answer: 'theOthers' }],
   ]);
 });
 

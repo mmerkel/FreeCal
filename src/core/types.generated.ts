@@ -27,12 +27,17 @@ export type Appearance = "system" | "light" | "dark";
 
 /**
  * An Undo that would leave out Events, asking first: the Snapshot it
- * would take back, the UID it is limited to, the Events it would leave
- * out with why, and how many it would take back ("Undo the others"). Its
+ * would take back, named as [`Undone`] names it, the UID it is limited
+ * to, the Events it would leave out with why, and how many it would take
+ * back ("Undo the others"). Its
  * answer is a call of [`crate::Core::undo_snapshot`] with the same
  * Snapshot and UID and an [`UndoAnswer`].
  */
-export type AsksFirst = { takenBack: SnapshotId, origin: SnapshotOrigin, uid: string | null, leftOut: Array<LeftOut>, others: number, };
+export type AsksFirst = { takenBack: SnapshotId, origin: SnapshotOrigin,
+/**
+ * An instant, in RFC 3339 UTC.
+ */
+madeAt: string, title: string | null, uid: string | null, leftOut: Array<LeftOut>, others: number, };
 
 /**
  * A Calendar a server Account offers that the user hasn't added. FreeCal
@@ -89,6 +94,12 @@ export type CalendarSyncStatus = { calendarId: CalendarId, report: SyncStatusRep
  * syncs, so that it holds after a relaunch too.
  */
 firstSyncUnfinished: boolean, };
+
+/**
+ * (new term) How many Events, UIDs in the Calendar `calendar`, an Undo
+ * changed there.
+ */
+export type ChangedIn = { calendar: CalendarId, events: number, };
 
 /**
  * A Calendar's colour, always `#rrggbb` in lower case, so that it can only
@@ -240,10 +251,10 @@ export type LaterChange = { key: CombinedEventKey, snapshot: SnapshotId, origin:
 
 /**
  * An Event an Undo leaves out, by the key of its Event in its Calendar
- * that isn't an Exception, and why. For one side of a move, the key is
- * the side the Undo takes back.
+ * that isn't an Exception and its title ([`title_of`]), and why. For one
+ * side of a move, the key and title are the side the Undo takes back.
  */
-export type LeftOut = { key: CombinedEventKey, reason: LeftOutReason, };
+export type LeftOut = { key: CombinedEventKey, title: string, reason: LeftOutReason, };
 
 /**
  * Why an Undo leaves out an Event.
@@ -526,10 +537,16 @@ export type UndoAnswer = "theOthers" | "allOverTheLaterChanges";
 export type UndoReply = { "kind": "undone" } & Undone | { "kind": "asksFirst" } & AsksFirst;
 
 /**
- * What an Undo took back: the Undo's own Snapshot, the Snapshot it took
- * back and that Snapshot's origin, which its toast names.
+ * What an Undo took back, for its toast: the Undo's own Snapshot, the
+ * Snapshot it took back with its origin, when it was made and the title
+ * of its Events where they share one ([`shared_title`]), and how many
+ * Events the Undo changed in each Calendar, by Calendar.
  */
-export type Undone = { undo: SnapshotId, takenBack: SnapshotId, origin: SnapshotOrigin, };
+export type Undone = { undo: SnapshotId, takenBack: SnapshotId, origin: SnapshotOrigin,
+/**
+ * An instant, in RFC 3339 UTC.
+ */
+madeAt: string, title: string | null, changed: Array<ChangedIn>, };
 
 /**
  * The Unsent Change of an Event as the window gets it: since when it

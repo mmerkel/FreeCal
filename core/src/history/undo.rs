@@ -16,6 +16,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::SnapshotWriter;
@@ -32,15 +33,32 @@ use crate::store::{
 use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, Result};
 
-/// What an Undo took back: the Undo's own Snapshot, the Snapshot it took
-/// back and that Snapshot's origin, which its toast names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// What an Undo took back, for its toast: the Undo's own Snapshot, the
+/// Snapshot it took back with its origin, when it was made and the title
+/// of its Events where they share one ([`shared_title`]), and how many
+/// Events the Undo changed in each Calendar, by Calendar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Undone {
     pub undo: SnapshotId,
     pub taken_back: SnapshotId,
     pub origin: SnapshotOrigin,
+    /// An instant, in RFC 3339 UTC.
+    #[cfg_attr(test, ts(type = "string"))]
+    pub made_at: DateTime<Utc>,
+    pub title: Option<String>,
+    pub changed: Vec<ChangedIn>,
+}
+
+/// (new term) How many Events, UIDs in the Calendar `calendar`, an Undo
+/// changed there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedIn {
+    pub calendar: CalendarId,
+    pub events: usize,
 }
 
 /// (new term) What a call for an Undo, Ctrl+Z or redo gives back: the Undo
@@ -55,8 +73,9 @@ pub enum UndoReply {
 }
 
 /// An Undo that would leave out Events, asking first: the Snapshot it
-/// would take back, the UID it is limited to, the Events it would leave
-/// out with why, and how many it would take back ("Undo the others"). Its
+/// would take back, named as [`Undone`] names it, the UID it is limited
+/// to, the Events it would leave out with why, and how many it would take
+/// back ("Undo the others"). Its
 /// answer is a call of [`crate::Core::undo_snapshot`] with the same
 /// Snapshot and UID and an [`UndoAnswer`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -65,6 +84,10 @@ pub enum UndoReply {
 pub struct AsksFirst {
     pub taken_back: SnapshotId,
     pub origin: SnapshotOrigin,
+    /// An instant, in RFC 3339 UTC.
+    #[cfg_attr(test, ts(type = "string"))]
+    pub made_at: DateTime<Utc>,
+    pub title: Option<String>,
     pub uid: Option<String>,
     pub left_out: Vec<LeftOut>,
     pub others: usize,
@@ -85,13 +108,14 @@ pub enum UndoAnswer {
 }
 
 /// An Event an Undo leaves out, by the key of its Event in its Calendar
-/// that isn't an Exception, and why. For one side of a move, the key is
-/// the side the Undo takes back.
+/// that isn't an Exception and its title ([`title_of`]), and why. For one
+/// side of a move, the key and title are the side the Undo takes back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LeftOut {
     pub key: CombinedEventKey,
+    pub title: String,
     pub reason: LeftOutReason,
 }
 
@@ -250,7 +274,7 @@ fn first_to_take_back(
 
 /// What orders Snapshots by when each was made, those of one second by
 /// their place in the line.
-fn age(snapshot: &StoredSnapshot) -> (i64, SnapshotId) {
+fn age(snapshot: &StoredSnapshot) -> (DateTime<Utc>, SnapshotId) {
     (snapshot.made_at, snapshot.id)
 }
 
@@ -443,6 +467,8 @@ struct Plan {
     others: usize,
     /// Whether an Event in Conflict is taken back over its later change.
     over_later_change: bool,
+    /// The title the Events share, as [`shared_title`] says.
+    title: Option<String>,
 }
 
 /// One Event of a Plan, before a move's sides are put together.
@@ -456,6 +482,7 @@ enum EventPlan {
 struct PlannedEvent {
     plan: EventPlan,
     restores: bool,
+    title: String,
 }
 
 impl MoveSideTakenBack {
@@ -485,10 +512,11 @@ impl Plan {
         for (calendar, uid) in events {
             let (before, after) = store.uid_around_snapshot(*calendar, uid, target.id)?;
             let restores = after.is_empty();
+            let current = store.events_with_uid(*calendar, uid)?;
+            let title = title_of([&current, &after, &before]);
             let plan = if store.read_only(*calendar)?.calendar_read_only() {
                 EventPlan::LeftOut(LeftOutReason::ReadOnly)
             } else {
-                let current = store.events_with_uid(*calendar, uid)?;
                 match compared(*calendar, uid, &after, &current, before, on_conflict) {
                     Compared::Writes { writes, won } => {
                         over_later_change |= won;
@@ -501,7 +529,14 @@ impl Plan {
                     }),
                 }
             };
-            planned.insert((*calendar, uid.clone()), PlannedEvent { plan, restores });
+            planned.insert(
+                (*calendar, uid.clone()),
+                PlannedEvent {
+                    plan,
+                    restores,
+                    title,
+                },
+            );
         }
         // A move's sides, one per Calendar, whatever their UIDs: a move
         // into a Calendar holding its UID gives it a new one. Read from the
@@ -517,6 +552,7 @@ impl Plan {
             None => None,
         };
         let (left_out, others) = Self::put_together(&planned, move_sides.as_ref());
+        let title = shared_title(planned.values().map(|event| event.title.as_str()));
         let mut writes: Vec<Write> = planned
             .into_values()
             .flat_map(|event| match event.plan {
@@ -530,6 +566,7 @@ impl Plan {
             left_out,
             others,
             over_later_change,
+            title,
         })
     }
 
@@ -556,6 +593,7 @@ impl Plan {
                     if other_side_removed {
                         left_out.push(LeftOut {
                             key,
+                            title: event.title.clone(),
                             reason: LeftOutReason::MoveSide {
                                 other_side: Unwritable::Removed,
                                 then: MoveSideTakenBack::of(event.restores),
@@ -571,6 +609,7 @@ impl Plan {
                     left_out.push(match other {
                         Some(((other, other_uid), other_event)) => LeftOut {
                             key: CombinedEventKey::without_recurrence_id(*other, other_uid),
+                            title: other_event.title.clone(),
                             reason: LeftOutReason::MoveSide {
                                 other_side: Unwritable::ReadOnly {
                                     calendar: *calendar,
@@ -580,12 +619,14 @@ impl Plan {
                         },
                         None => LeftOut {
                             key,
+                            title: event.title.clone(),
                             reason: LeftOutReason::ReadOnly,
                         },
                     });
                 }
                 EventPlan::LeftOut(reason) => left_out.push(LeftOut {
                     key,
+                    title: event.title.clone(),
                     reason: reason.clone(),
                 }),
             }
@@ -620,6 +661,8 @@ fn write(
         return Ok(UndoReply::AsksFirst(AsksFirst {
             taken_back: target.id,
             origin: target.origin,
+            made_at: target.made_at,
+            title: plan.title,
             uid: uid.map(str::to_owned),
             left_out: plan.left_out,
             others: plan.others,
@@ -629,7 +672,7 @@ fn write(
         undoes: target.id,
         over_later_change: plan.over_later_change,
     });
-    let mut written = BTreeSet::new();
+    let mut written: BTreeSet<EventOf> = BTreeSet::new();
     for write in plan.writes {
         written.insert((write.calendar, write.uid.clone()));
         match (write.current, write.new) {
@@ -643,8 +686,16 @@ fn write(
     // Exception the Undo leaves (ADR 0022). The Event Comparison leaves no
     // two in one form: an Exception taken back beside a later change of
     // the Recurring Event is a Conflict of the UID (`compare_event`).
+    let mut changed: Vec<ChangedIn> = Vec::new();
     for (calendar, uid) in written {
         Loaded::of_uid(snapshot_writer, calendar, &uid)?.conform_exceptions(snapshot_writer)?;
+        match changed.last_mut() {
+            Some(last) if last.calendar == calendar => last.events += 1,
+            _ => changed.push(ChangedIn {
+                calendar,
+                events: 1,
+            }),
+        }
     }
     let undo = snapshot_writer
         .made()
@@ -653,7 +704,34 @@ fn write(
         undo,
         taken_back: target.id,
         origin: target.origin,
+        made_at: target.made_at,
+        title: plan.title,
+        changed,
     }))
+}
+
+/// The title of an Event, a UID in one Calendar: that of its Event that
+/// isn't an Exception, else of its first Exception, in the first of
+/// `sides` holding a version, newest first (as it is now, as the Snapshot
+/// left it, as it was before); empty where none holds one.
+fn title_of(sides: [&[UidEvent]; 3]) -> String {
+    sides
+        .into_iter()
+        .find_map(|versions| {
+            versions
+                .iter()
+                .find(|version| version.fields.recurrence_id.is_none())
+                .or(versions.first())
+        })
+        .map(|version| version.fields.title.clone())
+        .unwrap_or_default()
+}
+
+/// The title every one of `titles` is, none where they differ or there are
+/// none: a toast names a Snapshot's Events by it.
+fn shared_title<'a>(mut titles: impl Iterator<Item = &'a str>) -> Option<String> {
+    let first = titles.next()?;
+    titles.all(|title| title == first).then(|| first.to_owned())
 }
 
 /// The outcome of comparing one Event for an Undo.
@@ -851,6 +929,8 @@ fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSi
 mod tests {
     use std::collections::HashSet;
 
+    use chrono::DateTime;
+
     use super::{
         EventOf, StoredSnapshot, Undos, ctrl_z_candidates, is_taken_back, redo_candidates,
     };
@@ -871,7 +951,7 @@ mod tests {
             .zip(1..)
             .map(|(&(origin, undoes), id)| StoredSnapshot {
                 id: SnapshotId(id),
-                made_at: id * 60,
+                made_at: DateTime::from_timestamp(id * 60, 0).unwrap(),
                 origin,
                 undoes: undoes.map(SnapshotId),
             })
@@ -926,7 +1006,7 @@ mod tests {
     #[test]
     fn ctrl_z_takes_the_newest_by_when_it_was_made() {
         let mut undos = line(&[(EDIT, None), (EDIT, None)]);
-        undos.snapshots.get_mut(&SnapshotId(2)).unwrap().made_at = 0;
+        undos.snapshots.get_mut(&SnapshotId(2)).unwrap().made_at = DateTime::UNIX_EPOCH;
 
         assert_eq!(ctrl_z_target(&undos), Some(SnapshotId(1)));
     }

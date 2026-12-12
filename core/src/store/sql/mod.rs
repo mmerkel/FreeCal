@@ -472,7 +472,7 @@ fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StoredSnapshot {
     pub id: SnapshotId,
-    pub made_at: i64,
+    pub made_at: DateTime<Utc>,
     pub origin: SnapshotOrigin,
     pub undoes: Option<SnapshotId>,
 }
@@ -493,7 +493,8 @@ impl Store {
                 let undoes: Option<i64> = stored(row, 4, at);
                 Ok(StoredSnapshot {
                     id: SnapshotId(id),
-                    made_at: stored(row, 1, at),
+                    made_at: stored_instant(row, 1, at)
+                        .unwrap_or_else(|| malfunction(at, "made_at")),
                     origin: SnapshotOrigin::read_stored(&origin, action.as_deref())
                         .unwrap_or_else(|| malfunction(at, "origin")),
                     undoes: undoes.map(SnapshotId),

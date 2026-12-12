@@ -700,7 +700,15 @@ export const samples = {
       "takenBack": 7,
       "origin": {
         "kind": "import"
-      }
+      },
+      "madeAt": "2026-10-05T14:02:00Z",
+      "title": "Dentist",
+      "changed": [
+        {
+          "calendar": 3,
+          "events": 2
+        }
+      ]
     },
     {
       "kind": "asksFirst",
@@ -708,10 +716,13 @@ export const samples = {
       "origin": {
         "kind": "import"
       },
+      "madeAt": "2026-10-05T14:02:00Z",
+      "title": null,
       "uid": "dentist@example.org",
       "leftOut": [
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "title": "Dentist",
           "reason": {
             "kind": "conflict",
             "later_changes": [
@@ -728,12 +739,14 @@ export const samples = {
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "title": "Dentist",
           "reason": {
             "kind": "readOnly"
           }
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "title": "Dentist",
           "reason": {
             "kind": "moveSide",
             "other_side": {
@@ -745,6 +758,7 @@ export const samples = {
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "title": "Dentist",
           "reason": {
             "kind": "moveSide",
             "other_side": {
@@ -757,13 +771,27 @@ export const samples = {
       "others": 2
     }
   ],
+  ChangedIn: [
+    {
+      "calendar": 3,
+      "events": 2
+    }
+  ],
   Undone: [
     {
       "undo": 8,
       "takenBack": 7,
       "origin": {
         "kind": "import"
-      }
+      },
+      "madeAt": "2026-10-05T14:02:00Z",
+      "title": "Dentist",
+      "changed": [
+        {
+          "calendar": 3,
+          "events": 2
+        }
+      ]
     }
   ],
   AsksFirst: [
@@ -772,10 +800,13 @@ export const samples = {
       "origin": {
         "kind": "import"
       },
+      "madeAt": "2026-10-05T14:02:00Z",
+      "title": null,
       "uid": "dentist@example.org",
       "leftOut": [
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "title": "Dentist",
           "reason": {
             "kind": "conflict",
             "later_changes": [
@@ -792,12 +823,14 @@ export const samples = {
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "title": "Dentist",
           "reason": {
             "kind": "readOnly"
           }
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "title": "Dentist",
           "reason": {
             "kind": "moveSide",
             "other_side": {
@@ -809,6 +842,7 @@ export const samples = {
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "title": "Dentist",
           "reason": {
             "kind": "moveSide",
             "other_side": {
@@ -824,6 +858,7 @@ export const samples = {
   LeftOut: [
     {
       "key": "[2,\"dentist@example.org\",null]",
+      "title": "Dentist",
       "reason": {
         "kind": "conflict",
         "later_changes": [
@@ -840,12 +875,14 @@ export const samples = {
     },
     {
       "key": "[2,\"dentist@example.org\",null]",
+      "title": "Dentist",
       "reason": {
         "kind": "readOnly"
       }
     },
     {
       "key": "[2,\"dentist@example.org\",null]",
+      "title": "Dentist",
       "reason": {
         "kind": "moveSide",
         "other_side": {
@@ -857,6 +894,7 @@ export const samples = {
     },
     {
       "key": "[2,\"dentist@example.org\",null]",
+      "title": "Dentist",
       "reason": {
         "kind": "moveSide",
         "other_side": {
@@ -1137,6 +1175,7 @@ type Samples = {
   ImportOutcome: Unbranded<T.ImportOutcome>[];
   SnapshotId: Unbranded<T.SnapshotId>[];
   UndoReply: Unbranded<T.UndoReply>[];
+  ChangedIn: Unbranded<T.ChangedIn>[];
   Undone: Unbranded<T.Undone>[];
   AsksFirst: Unbranded<T.AsksFirst>[];
   LeftOut: Unbranded<T.LeftOut>[];

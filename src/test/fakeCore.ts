@@ -133,6 +133,9 @@ export class FakeCore {
     previewImport: () => first(samples.ImportSummary),
     runImport: () => first(samples.ImportOutcome),
     discardImport: () => undefined,
+    ctrlZ: () => null,
+    redo: () => null,
+    undoSnapshot: () => first(samples.UndoReply),
     openLink: () => undefined,
     // A version is no type of the interface, so it has no sample.
     version: () => '0.0.0',
