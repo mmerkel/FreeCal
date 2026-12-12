@@ -5,7 +5,12 @@
  * and new value. Titles, Locations and descriptions are stored fields:
  * they go into the texts of `t`, which the window shows as text only.
  */
-import type { FieldGroupChange, ScheduleShown, SnapshotOrigin } from '../core/types';
+import type {
+  EventHistoryLine,
+  FieldGroupChange,
+  ScheduleShown,
+  SnapshotOrigin,
+} from '../core/types';
 import { t } from '../i18n';
 import { describeRepeat } from './repeat';
 import { asDate, describeShownTimes } from './shownTimes';
@@ -25,6 +30,21 @@ export function originText(origin: SnapshotOrigin): string {
   }
 }
 
+/**
+ * What made the line `line` of an Event's History, in words. A move
+ * between Calendars reads from the Event's side: the version it began, in
+ * the target Calendar, came "from another calendar"; the one it ended, in
+ * the source Calendar, went "to another calendar".
+ */
+export function lineOriginText(line: EventHistoryLine): string {
+  const { origin, change } = line;
+  return origin.kind === 'userAction' &&
+    origin.action === 'movedBetweenCalendars' &&
+    change.kind === 'appeared'
+    ? t('history.origin.movedFromAnotherCalendar')
+    : originText(origin);
+}
+
 /** An Event Schedule as a line shows it: when, how it repeats, and the dates it leaves out. */
 function scheduleText(schedule: ScheduleShown): string {
   const format = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -40,12 +60,69 @@ function scheduleText(schedule: ScheduleShown): string {
     .join(', ');
 }
 
-/** A Field Group's change as its name, its old value and its new one; an empty value reads "none". */
-export function fieldGroupChangeTexts(change: FieldGroupChange): {
-  group: string;
-  before: string;
-  after: string;
-} {
+/**
+ * A Field Group's change as its name and either its old and new value, or,
+ * where the two read the same, that it changed in details FreeCal doesn't
+ * show (an Event Time Zone, a custom repeat rule, a description's
+ * formatting).
+ */
+export type FieldGroupChangeTexts =
+  | {
+      group: string;
+      before: string;
+      after: string;
+      /** Whether a value has several lines, so old and new show one above the other. */
+      stacked: boolean;
+      /** Whether lines both values share were left out before `before` and `after`, and after them. */
+      cutStart: boolean;
+      cutEnd: boolean;
+    }
+  | { group: string; unshown: string };
+
+/**
+ * A Field Group's change in words; an empty value reads "none". Of values
+ * with several lines, those both share at the start and at the end are
+ * left out (`changedLines`), so a long description shows what changed.
+ */
+export function fieldGroupChangeTexts(change: FieldGroupChange): FieldGroupChangeTexts {
+  const texts = valueTexts(change);
+  if (texts.before === texts.after) {
+    return { group: texts.group, unshown: t('history.unshownChange') };
+  }
+  return { group: texts.group, ...changedLines(texts.before, texts.after) };
+}
+
+/**
+ * The lines of `before` and `after` without those both share at the start
+ * and at the end, leaving at least one line of each.
+ */
+function changedLines(
+  before: string,
+  after: string,
+): { before: string; after: string; stacked: boolean; cutStart: boolean; cutEnd: boolean } {
+  const old = before.split('\n');
+  const now = after.split('\n');
+  let start = 0;
+  while (start < old.length - 1 && start < now.length - 1 && old[start] === now[start]) start++;
+  let end = 0;
+  while (
+    end < old.length - 1 - start &&
+    end < now.length - 1 - start &&
+    old[old.length - 1 - end] === now[now.length - 1 - end]
+  ) {
+    end++;
+  }
+  return {
+    before: old.slice(start, old.length - end).join('\n'),
+    after: now.slice(start, now.length - end).join('\n'),
+    stacked: old.length > 1 || now.length > 1,
+    cutStart: start > 0,
+    cutEnd: end > 0,
+  };
+}
+
+/** A Field Group's name, its old value and its new one. */
+function valueTexts(change: FieldGroupChange): { group: string; before: string; after: string } {
   const shown = (value: string) => (value === '' ? t('history.empty') : value);
   switch (change.group) {
     case 'times':

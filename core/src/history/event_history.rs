@@ -109,8 +109,11 @@ impl ScheduleShown {
 
 /// The History of the Event `key`, its times in the Display Time Zone
 /// `zone`: for an Exception its own lines, then its Recurring Event's from
-/// before its oldest version began. An Occurrence that isn't an Exception
-/// has its Recurring Event's key, and so its History.
+/// before its oldest version began. An Exception's first version is
+/// compared with its Occurrence as the Recurring Event gave it then
+/// ([`rule::occurrence_fields`]), and reads "appeared" only where there was
+/// none. An Occurrence that isn't an Exception has its Recurring Event's
+/// key, and so its History.
 pub(crate) fn event_history(
     store: &Store,
     key: &CombinedEventKey,
@@ -120,29 +123,48 @@ pub(crate) fn event_history(
     let Some(oldest) = own.first() else {
         return Err(CoreError::EventNotFound);
     };
-    let mut lines = match (&key.recurrence_id, oldest.begin) {
-        (Some(_), Some(began)) => {
+    let (mut lines, occurrence) = match (&key.recurrence_id, oldest.begin) {
+        (Some(recurrence_id), Some(began)) => {
             let recurring = CombinedEventKey::without_recurrence_id(key.calendar_id, &key.uid);
-            lines_of(&store.key_versions(&recurring)?, zone, true, Some(began.id))
+            let series = store.key_versions(&recurring)?;
+            let occurrence = current_at(&series, began.id)
+                .and_then(|fields| rule::occurrence_fields(fields, recurrence_id));
+            let lines = lines_of(&series, zone, true, Some(began.id), None);
+            (lines, occurrence)
         }
         // No failure: an Exception whose oldest version's Snapshot was
         // dropped existed before every Snapshot kept, so none of its
         // Recurring Event's is from before it (ticket 185 says so).
-        (Some(_), None) | (None, _) => Vec::new(),
+        (Some(_), None) | (None, _) => (Vec::new(), None),
     };
-    lines.extend(lines_of(&own, zone, false, None));
+    lines.extend(lines_of(&own, zone, false, None, occurrence.as_ref()));
     lines.reverse();
     Ok(lines)
 }
 
+/// The fields of the version of `versions` current just before the
+/// Snapshot `snapshot`: begun before it, or by a Snapshot since dropped,
+/// and not ended before it.
+fn current_at(versions: &[KeyVersion], snapshot: SnapshotId) -> Option<&EventFields> {
+    versions
+        .iter()
+        .find(|version| {
+            version.begin.is_none_or(|begin| begin.id < snapshot)
+                && version.end.is_none_or(|end| end.id >= snapshot)
+        })
+        .map(|version| &version.version.fields)
+}
+
 /// The lines of the versions `versions` of one key, oldest first, those of
 /// Snapshots before `before` where given. A version whose Snapshot was
-/// dropped (`begin` empty) is the one before the first line.
+/// dropped (`begin` empty) is the one before the first line, else
+/// `earlier` where given: what the first version is compared with.
 fn lines_of(
     versions: &[KeyVersion],
     zone: Tz,
     of_recurring_event: bool,
     before: Option<SnapshotId>,
+    earlier: Option<&EventFields>,
 ) -> Vec<EventHistoryLine> {
     // Each Snapshot that ended or began a version, with the one it began.
     let mut snapshots: BTreeMap<SnapshotId, (StoredSnapshot, Option<&EventFields>)> =
@@ -160,7 +182,8 @@ fn lines_of(
     let mut current = versions
         .iter()
         .find(|version| version.begin.is_none())
-        .map(|version| &version.version.fields);
+        .map(|version| &version.version.fields)
+        .or(earlier);
     let mut lines = Vec::new();
     for (id, (snapshot, begun)) in snapshots {
         if before.is_some_and(|before| id >= before) {

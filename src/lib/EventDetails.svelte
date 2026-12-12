@@ -33,7 +33,7 @@
   } from '../core/types';
   import { errorText, t } from '../i18n';
   import Dialog from './Dialog.svelte';
-  import { fieldGroupChangeTexts, originText } from './historyTexts';
+  import { fieldGroupChangeTexts, lineOriginText } from './historyTexts';
   import { describeRepeat } from './repeat';
   import StructuredTextView from './StructuredTextView.svelte';
   import { notYetSyncedText } from './unsent';
@@ -228,7 +228,7 @@
             <li>
               <p class="when">
                 <time datetime={line.madeAt}>{madeAtText(line.madeAt, now)}</time>
-                {originText(line.origin)}
+                {lineOriginText(line)}
                 {#if line.ofRecurringEvent}
                   <span class="note">{t('history.series')}</span>
                 {/if}
@@ -245,13 +245,28 @@
                 <dl class="changes">
                   {#each line.change.changes.map(fieldGroupChangeTexts) as change (change.group)}
                     <dt>{change.group}</dt>
-                    <dd class="text"><del>{change.before}</del> → <ins>{change.after}</ins></dd>
+                    {#if 'unshown' in change}
+                      <dd class="note">{change.unshown}</dd>
+                    {:else if change.stacked}
+                      <dd class="text stacked">
+                        {#if change.cutStart}<span class="cut">…</span>{/if}<del
+                          >{change.before}</del
+                        ><ins>→ {change.after}</ins>{#if change.cutEnd}<span class="cut">…</span
+                          >{/if}
+                      </dd>
+                    {:else}
+                      <dd class="text"><del>{change.before}</del> → <ins>{change.after}</ins></dd>
+                    {/if}
                   {/each}
                 </dl>
               {/if}
             </li>
           {/each}
         </ol>
+        {#if repeat !== undefined && event.recurrenceId === null}
+          <!-- A Recurring Event's History is its own versions only (ticket 184, decision 2). -->
+          <p class="note">{t('history.singleOccurrences')}</p>
+        {/if}
       {/if}
     </section>
   {/if}
@@ -381,6 +396,14 @@
   }
 
   del {
+    color: var(--foreground-muted);
+  }
+
+  .stacked > * {
+    display: block;
+  }
+
+  .cut {
     color: var(--foreground-muted);
   }
 </style>

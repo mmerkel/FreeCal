@@ -8,6 +8,9 @@ cargo doc, full `cargo test`. The six decisions below were taken by the
 agent while you were away and wait for your answer. They are also listed in
 the ticket's last comment (`.scratch/freecal-v1/issues/184-event-history-in-its-details.md`).
 
+**All six decided on 2026-12-12** (answers under each; changes committed).
+What's left: approve the new terms, then run `/code-review-redesign 184`.
+
 After deciding: change what you overrule (each decision names where), record
 the answers in the ticket comment, then run `/code-review-redesign 184` in
 a fresh session. Delete this file once it is done.
@@ -83,6 +86,10 @@ it would have to follow by Snapshot.
 **Touches:** `event_history` and `Store::key_versions` (a read by Snapshot),
 a core test for a move.
 
+**Answer (2026-12-12): kept.** Changed: in the target Calendar the line
+reads "Moved from another calendar" (`lineOriginText`,
+`src/lib/historyTexts.ts`); done, in the ticket comment.
+
 ### 2. A Recurring Event's History doesn't list its Exceptions'
 
 **Decided:** a Recurring Event's History (also what an Occurrence opens)
@@ -101,6 +108,10 @@ lines, each marked with the Occurrence's date.
 **Touches:** `event_history` (read all recurrence IDs of the UID),
 `EventHistoryLine` (a field naming the Occurrence, so a generated-types
 change), the window's line, tests.
+
+**Answer (2026-12-12): kept**, with a note under a Recurring Event's
+History, "Changes to single occurrences are in their own History."; done,
+in the ticket comment.
 
 ### 3. Lines name changed Field Groups, with plain values
 
@@ -121,6 +132,10 @@ look the same).
 
 **Touches:** `ScheduleShown` (`event_history.rs`), `historyTexts.ts`.
 
+**Answer (2026-12-12): kept**, with one rule instead of the alternative: a
+Field Group whose two values read the same says "changed in details FreeCal
+doesn’t show"; done, in the ticket comment.
+
 ### 4. A version after none reads "appeared", without a comparison
 
 **Decided:** a version that follows no version (created, back after a
@@ -135,6 +150,9 @@ times), and show it as a changed line.
 
 **Touches:** `lines_of`/`event_history`, a core test.
 
+**Answer (2026-12-12): overruled**, the alternative taken; done, in the
+ticket comment.
+
 ### 5. Old Locations and descriptions show as plain text, without links
 
 **Decided:** the History shows the plain-text form; links can't be opened.
@@ -148,6 +166,9 @@ as untrusted).
 
 **Touches:** `FieldGroupChange` (generated types), `EventDetails.svelte`,
 the component test.
+
+**Answer (2026-12-12): kept**, with long values trimmed to the lines that
+changed, old above new; done, in the ticket comment.
 
 ### 6. Zero-length versions and dropped Snapshots
 
@@ -164,6 +185,8 @@ version" with no time.
 
 **Touches:** `lines_of` only.
 
+**Answer (2026-12-12): kept**; 185 closes the gap.
+
 ## New terms (code only), for approval
 
 `EventHistoryLine`, `EventHistoryChange`, `FieldGroupChange`,
@@ -172,6 +195,10 @@ version" with no time.
 (`store/sql/mod.rs`); `EventVersionContent::changed_groups`
 (`comparison/mod.rs`); `originText`, `fieldGroupChangeTexts`
 (`src/lib/historyTexts.ts`).
+
+Added on review: `lineOriginText`, `FieldGroupChangeTexts`, `changedLines`
+(`src/lib/historyTexts.ts`); `rule::occurrence_fields`
+(`core/src/event/rule.rs`), `current_at` (`history/event_history.rs`).
 
 ## Tickets overview
 

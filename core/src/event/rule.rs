@@ -31,10 +31,10 @@ use chrono_tz::Tz;
 use rrule::{RRule, RRuleSet, Unvalidated};
 use serde::{Deserialize, Serialize};
 
-use super::EventSchedule;
 use super::times::{
     EventFields, EventTimes, StoredRange, date_seconds, instant, offset_before_gap,
 };
+use super::{EventSchedule, RecurrenceId};
 use crate::{CoreError, Result};
 
 /// A repeat rule as the editor sets it.
@@ -266,6 +266,22 @@ pub(super) fn occurrences_in(
 /// Occurrence or it is cancelled. One of [`occurrences_at`].
 pub(super) fn occurrence_at(fields: &EventFields, wanted: NaiveDateTime) -> Option<EventTimes> {
     occurrences_at(fields, [wanted]).remove(&wanted)
+}
+
+/// The Occurrence `recurrence_id` of the Recurring Event `recurring` as
+/// its rule gives it, as the fields of an Event that doesn't repeat, with
+/// that recurrence ID: what an Exception for it changed. None when the rule
+/// gives no such Occurrence or it is cancelled.
+pub(crate) fn occurrence_fields(
+    recurring: &EventFields,
+    recurrence_id: &RecurrenceId,
+) -> Option<EventFields> {
+    let times = occurrence_at(recurring, recurrence_id.original_start(recurring.times()))?;
+    Some(EventFields {
+        schedule: EventSchedule::once(times),
+        recurrence_id: Some(recurrence_id.clone()),
+        ..recurring.clone()
+    })
 }
 
 /// Of the original starts `wanted`, each at which the rule of a Recurring

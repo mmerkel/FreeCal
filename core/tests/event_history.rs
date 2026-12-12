@@ -211,11 +211,72 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
             // The Recurring Event's new Location, which the Exception took.
             "edited: changed location →Gym",
             "edited: changed title Yoga outside→Yoga in the park",
-            "edited: appeared Yoga outside",
+            // Compared with the Occurrence as the Recurring Event gave it.
+            "edited: changed title Yoga class→Yoga outside",
             "edited: changed title Yoga→Yoga class (series)",
             "created: appeared Yoga (series)",
         ]
     );
+}
+
+/// An Exception's first line compares it with its Occurrence as the
+/// Recurring Event gave it then: a moved Occurrence reads as its times
+/// changed, from the Occurrence's to the new ones.
+#[test]
+fn an_exceptions_first_line_is_what_it_changed_of_its_occurrence() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let series = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+    let second = on(&core, "2026-10-12");
+    let later = timed("2026-10-13T08:00:00", "2026-10-13T09:00:00");
+    core.reschedule_occurrence(&series, rid(&second), choice(Scope::This, false), later)
+        .unwrap();
+
+    let history = core
+        .event_history(&on(&core, "2026-10-13").combined_event_key)
+        .unwrap();
+
+    assert_eq!(
+        described_all(&history),
+        [
+            "rescheduled: changed times",
+            "created: appeared Yoga (series)"
+        ]
+    );
+    let EventHistoryChange::Changed { changes } = &history[0].change else {
+        panic!("a change: {history:?}");
+    };
+    let [FieldGroupChange::Times { before, after }] = changes.as_slice() else {
+        panic!("only the times changed: {changes:?}");
+    };
+    assert_eq!(before.shown_times, second.shown_times);
+    assert_eq!((before.repeat, before.custom_repeat), (None, false));
+    assert!(before.excluded_dates.is_empty());
+    assert_eq!(after.shown_times, later);
+}
+
+/// An Exception that arrived with its Recurring Event has no Occurrence it
+/// changed from before it: its first line reads "appeared".
+#[test]
+fn an_exception_that_came_with_its_recurring_event_appeared() {
+    let on_server = OnServer::with(&[(
+        "weekly",
+        ics(
+            "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\nDTSTART:20261005T070000Z\n\
+             DTEND:20261005T080000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:weekly\nSUMMARY:Moved\nRECURRENCE-ID:20261012T070000Z\n\
+             DTSTART:20261012T090000Z\nDTEND:20261012T100000Z\nEND:VEVENT\n",
+        ),
+    )]);
+    let moved = on_server.event("Moved");
+
+    let history = on_server
+        .core
+        .event_history(&moved.combined_event_key)
+        .unwrap();
+
+    assert_eq!(described_all(&history), ["server: appeared Moved"]);
 }
 
 #[test]

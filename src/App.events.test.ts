@@ -318,6 +318,22 @@ test('History lists the Event’s versions newest first, old values as text, wit
         changes: [
           { group: 'title', before: '<b>standup</b>', after: 'Retro' },
           { group: 'location', before: '', after: 'Room 4' },
+          { group: 'description', before: 'Bring notes', after: 'Bring notes' },
+        ],
+      },
+    },
+    {
+      madeAt: '2026-10-01T12:00:00Z',
+      origin: { kind: 'userAction', action: 'edited' },
+      ofRecurringEvent: false,
+      change: {
+        kind: 'changed',
+        changes: [
+          {
+            group: 'description',
+            before: 'Agenda\nRoom 4, 2nd floor\nBring notes\nCoffee',
+            after: 'Agenda\nRoom 12, 3rd floor\nBring notes\nCoffee',
+          },
         ],
       },
     },
@@ -331,6 +347,18 @@ test('History lists the Event’s versions newest first, old values as text, wit
       madeAt: '2026-09-30T08:00:00Z',
       origin: { kind: 'userAction', action: 'deleted' },
       ofRecurringEvent: true,
+      change: { kind: 'deleted' },
+    },
+    {
+      madeAt: '2026-09-29T08:00:00Z',
+      origin: { kind: 'userAction', action: 'movedBetweenCalendars' },
+      ofRecurringEvent: false,
+      change: { kind: 'appeared', title: 'Standup' },
+    },
+    {
+      madeAt: '2026-09-28T08:00:00Z',
+      origin: { kind: 'userAction', action: 'movedBetweenCalendars' },
+      ofRecurringEvent: false,
       change: { kind: 'deleted' },
     },
   ]);
@@ -354,17 +382,51 @@ test('History lists the Event’s versions newest first, old values as text, wit
   ).toEqual([
     ['Title', '<b>standup</b> → Retro'],
     ['Location', 'none → Room 4'],
+    ['Description', 'changed in details FreeCal doesn’t show'],
   ]);
+  // Of a long description only the lines that changed, old above new.
+  const description = within(lines[1]).getByRole('definition');
+  expect([...description.children].map((part) => [part.tagName, part.textContent?.trim()])).toEqual(
+    [
+      ['SPAN', '…'],
+      ['DEL', 'Room 4, 2nd floor'],
+      ['INS', '→ Room 12, 3rd floor'],
+      ['SPAN', '…'],
+    ],
+  );
   expect(lines.map((line) => line.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
     expect.stringMatching(/Changes from the server Title/),
+    expect.stringMatching(/Changed Description/),
     expect.stringMatching(/Undone “\u2068<b>standup<\/b>\u2069”$/),
     expect.stringMatching(/Deleted All occurrences Removed from the calendar$/),
+    expect.stringMatching(/Moved from another calendar “\u2068Standup\u2069”$/),
+    expect.stringMatching(/Moved to another calendar Removed from the calendar$/),
   ]);
   expect(history.querySelector('b')).toBeNull();
   expect(within(history).queryByRole('button')).toBeNull();
+  expect(history).not.toHaveTextContent('single occurrences');
 
   await user.click(button);
   expect(within(details).queryByRole('region')).toBeNull();
+});
+
+test('a Recurring Event’s History says where single Occurrences’ changes are; others’ don’t', async () => {
+  const user = userEvent.setup();
+  const { core, details } = await openYoga(user, 1);
+  core.answer('eventHistory', [
+    {
+      madeAt: '2026-10-01T08:00:00Z',
+      origin: { kind: 'userAction', action: 'created' },
+      ofRecurringEvent: false,
+      change: { kind: 'appeared', title: 'Yoga' },
+    },
+  ]);
+  await user.click(within(details).getByRole('button', { name: 'History' }));
+  const history = await within(details).findByRole('region', {
+    name: 'History of “\u2068Yoga\u2069”',
+  });
+  await within(history).findByRole('listitem');
+  expect(history).toHaveTextContent('Changes to single occurrences are in their own History.');
 });
 
 test('History says when it couldn’t be read', async () => {
