@@ -50,7 +50,7 @@ export function canEdit(calendar: Calendar | undefined, hasGuests: boolean): boo
 }
 
 /** The Accounts and Calendars, as last read together (Directory, new term). */
-interface Directory {
+export interface Directory {
   accounts: Account[];
   calendars: Calendar[];
 }

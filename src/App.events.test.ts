@@ -393,6 +393,7 @@ test('deleting an Event deletes it at once and says so in the toast', async () =
   expect(within(grid).getByRole('button', { name: 'Kept' })).toBeInTheDocument();
   const toast = screen.getByRole('status');
   expect(toast).toHaveTextContent('Event deleted');
+  expect(within(toast).queryByRole('button', { name: /undo|redo/i })).toBeNull();
 });
 
 /** What the Undo of deleting an Event titled `title` from `home` reports. */
@@ -427,7 +428,7 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open', as
   await waitFor(() =>
     expect(screen.getByRole('status')).toHaveTextContent('Redone: deleting “⁨Doomed⁩”.'),
   );
-  expect(within(screen.getByRole('status')).queryByRole('button')).not.toHaveTextContent('Redo');
+  expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Redo' })).toBeNull();
 
   await user.keyboard('{Control>},{/Control}');
   expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();

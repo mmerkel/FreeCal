@@ -12,7 +12,7 @@ import type {
 } from '../core/types';
 import hostile from '../../fixtures/hostile-event.json';
 import { t } from '../i18n';
-import { caldavAccount, calendar, dateChanged, scriptWindow } from '../test/answers';
+import { caldavAccount, calendar, dateChanged, localAccount, scriptWindow } from '../test/answers';
 import { calendarId, combinedEventKey, snapshotId } from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
 import { WindowDialogs } from './windowDialogs.svelte';
@@ -719,6 +719,52 @@ describe('Ctrl+Z and redo', () => {
     );
   });
 
+  test('the Undo of a change on the server in a Calendar without a server doesn’t say “also on the server”', async () => {
+    const home = calendar({ id: calendarId(8), name: 'Home', accountId: localAccount.id });
+    const core = new FakeCore();
+    scriptWindow(core, { accounts: [localAccount], calendars: [home] });
+    const { dialogs } = await started(core);
+    const changed = [{ calendar: home.id, events: 2 }];
+    core.answer('ctrlZ', {
+      kind: 'undone',
+      ...undone({ origin: { kind: 'incomingSync' }, title: null, changed }),
+    });
+
+    await dialogs.undo();
+
+    expect(dialogs.toast?.message).toMatch(
+      /^Undone in “\u2068Home\u2069”: the change on the server from .*14:02, 2 events\.$/,
+    );
+  });
+
+  test('Redo is gone once another Undo is the newest in effect', async () => {
+    const { core, dialogs } = await withWork();
+    core.answer('ctrlZ', { kind: 'undone', ...undone() });
+    await dialogs.undo();
+    core.answer('ctrlZ', { kind: 'undone', ...undone({ undo: snapshotId(15), title: 'Review' }) });
+
+    await dialogs.undo();
+
+    expect(dialogs.toast?.message).toBe('Undone: deleting “\u2068Review\u2069”.');
+    expect(dialogs.toast?.action?.label).toBe('Redo');
+    dialogs.toast?.action?.run();
+    await settled();
+    expect(core.callsOf('undoSnapshot')).toEqual([[snapshotId(15), null, null]]);
+  });
+
+  test('the toast’s Redo does nothing while a dialog is open', async () => {
+    const { core, dialogs } = await withWork();
+    core.answer('ctrlZ', { kind: 'undone', ...undone() });
+    await dialogs.undo();
+    const redo = dialogs.toast?.action;
+    dialogs.openSettings();
+
+    redo?.run();
+    await settled();
+
+    expect(core.callsOf('undoSnapshot')).toEqual([]);
+  });
+
   test('a redo names the change it brings back, as its Undo did, without a button', async () => {
     const { core, dialogs } = await withWork();
     core.answer('redo', {
@@ -764,7 +810,22 @@ describe('Ctrl+Z and redo', () => {
     expect(dialogs.toast).toEqual({ message: 'Nothing to redo.', stays: false });
   });
 
-  test('a refused Undo stays as a toast saying why', async () => {
+  test('a refused Ctrl+Z stays as a toast saying why, and Ctrl+Z again tries again', async () => {
+    const { core, dialogs } = await withWork();
+    core.answer('ctrlZ', failure({ code: 'undoChangesNothing' }));
+
+    await dialogs.undo();
+
+    expect(dialogs.toast).toEqual({
+      message: 'Couldn’t undo: undoing it would change nothing',
+      stays: true,
+    });
+    core.answer('ctrlZ', { kind: 'undone', ...undone() });
+    await dialogs.undo();
+    expect(dialogs.toast?.message).toBe('Undone: deleting “\u2068Standup\u2069”.');
+  });
+
+  test('a refused redo from the toast stays as a toast saying why', async () => {
     const { core, dialogs } = await withWork();
     core.answer('ctrlZ', { kind: 'undone', ...undone() });
     await dialogs.undo();
@@ -816,7 +877,7 @@ describe('Ctrl+Z and redo', () => {
     expect(dialogs.toast?.message).toMatch(/^Undone: the import from .*14:02, 1 event\.$/);
   });
 
-  test('a queued Ctrl+Z waits while the dialog asks', async () => {
+  test('a Ctrl+Z queued behind an Undo that asks first does nothing', async () => {
     const { core, dialogs } = await withWork();
     const first = core.pending('ctrlZ');
 

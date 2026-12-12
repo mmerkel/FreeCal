@@ -738,6 +738,7 @@ fn write(
     // Exception the Undo leaves (ADR 0022). The Event Comparison leaves no
     // two in one form: an Exception taken back beside a later change of
     // the Recurring Event is a Conflict of the UID (`compare_event`).
+    // `written` is ordered by Calendar, so each Calendar's count is one run.
     let mut changed: Vec<ChangedIn> = Vec::new();
     for (calendar, uid) in written {
         Loaded::of_uid(snapshot_writer, calendar, &uid)?.conform_exceptions(snapshot_writer)?;
@@ -766,7 +767,9 @@ fn write(
 /// The title of an Event, a UID in one Calendar: that of its Event that
 /// isn't an Exception, else of its first Exception, in the first of
 /// `sides` holding a version, newest first (as it is now, as the Snapshot
-/// left it, as it was before); empty where none holds one.
+/// left it, as it was before). No failure where none holds one: the
+/// Snapshot changed the UID, so it held a version before or after it, and
+/// the empty title is never reached.
 fn title_of(sides: [&[UidEvent]; 3]) -> String {
     sides
         .into_iter()

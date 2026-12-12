@@ -1,12 +1,12 @@
 /**
  * How the window names an Undo and a redo (ADR 0020): the toast after
  * each, and the dialog asking first with a line for each Event left out.
- * Titles and Calendar names are stored fields, and only ever go into text.
+ * Titles and Calendar names are stored fields: they go into the texts of
+ * `t`, which the window shows as text, as the hostile fixture's tests
+ * check (`fixtures/hostile-event.json`).
  */
 import type {
-  Account,
   AsksFirst,
-  Calendar,
   CalendarId,
   LaterChange,
   LeftOut,
@@ -16,12 +16,7 @@ import type {
 } from '../core/types';
 import { t, tCount } from '../i18n';
 import { hourCycle } from './clock.svelte';
-
-/** The Accounts and Calendars the texts name. */
-export interface Names {
-  accounts: Account[];
-  calendars: Calendar[];
-}
+import type { Directory } from './windowModel.svelte';
 
 /** Whether `origin` is a change on the server: an Incoming Sync's, a First Sync's too. */
 const onServer = (origin: SnapshotOrigin) =>
@@ -43,10 +38,10 @@ export function madeAtText(madeAt: string, now: Date): string {
  * brings back, so that a redo's toast names it as the Undo's toast did;
  * else the Snapshot taken back.
  */
-const named = (report: Undone | AsksFirst): Original => report.original ?? report;
+const namedChange = (report: Undone | AsksFirst): Original => report.original ?? report;
 
 /** What the change `{ origin, madeAt }` was, whose Events share `title` if any. */
-function what({ origin, madeAt }: Original, title: string | null, now: Date): string {
+function changeText({ origin, madeAt }: Original, title: string | null, now: Date): string {
   const time = madeAtText(madeAt, now);
   switch (origin.kind) {
     case 'userAction':
@@ -63,16 +58,16 @@ function what({ origin, madeAt }: Original, title: string | null, now: Date): st
   }
 }
 
-const calendarOf = (names: Names, id: CalendarId) =>
+const calendarOf = (names: Directory, id: CalendarId) =>
   names.calendars.find((calendar) => calendar.id === id);
 
 /** The name of the Calendar `id`, as stored. */
-function calendarName(names: Names, id: CalendarId): string {
+function calendarName(names: Directory, id: CalendarId): string {
   return calendarOf(names, id)?.name ?? t('undo.unknownCalendar');
 }
 
 /** Whether the Calendar `id` belongs to a server Account. */
-function hasServer(names: Names, id: CalendarId): boolean {
+function hasServer(names: Directory, id: CalendarId): boolean {
   const accountId = calendarOf(names, id)?.accountId;
   const account = names.accounts.find((account) => account.id === accountId);
   return account !== undefined && account.provider !== 'local';
@@ -80,12 +75,12 @@ function hasServer(names: Names, id: CalendarId): boolean {
 
 /**
  * The toast after an Undo, or after a redo where `redo`: the change it
- * names ([`named`]), and for a change on the server its Calendars, the time, the number
+ * names ([`namedChange`]), and for a change on the server its Calendars, the time, the number
  * of Events and "also on the server" where a Calendar has a server.
  */
-export function undoneText(undone: Undone, redo: boolean, names: Names, now: Date): string {
-  const change = named(undone);
-  const parts = [what(change, undone.title, now)];
+export function undoneText(undone: Undone, redo: boolean, names: Directory, now: Date): string {
+  const change = namedChange(undone);
+  const parts = [changeText(change, undone.title, now)];
   // What names its Event by its title needs no count.
   if (undone.title === null || change.origin.kind === 'import' || onServer(change.origin)) {
     const events = undone.changed.reduce((sum, changed) => sum + changed.events, 0);
@@ -105,7 +100,7 @@ export function undoneText(undone: Undone, redo: boolean, names: Names, now: Dat
 
 /** The title of the dialog asking first: the Undo or redo of the Snapshot it names. */
 export function askingTitle(asking: AsksFirst, redo: boolean, now: Date): string {
-  const change = what(named(asking), asking.title, now);
+  const change = changeText(namedChange(asking), asking.title, now);
   return t(redo ? 'undo.ask.redoTitle' : 'undo.ask.undoTitle', { what: change });
 }
 
@@ -125,7 +120,7 @@ export function replacement(leftOut: LeftOut): LaterChange | undefined {
 }
 
 /** The dialog's line for `leftOut`: why it is left out, or for a move's one side what taking it back does. */
-export function leftOutText(leftOut: LeftOut, names: Names): string {
+export function leftOutText(leftOut: LeftOut, names: Directory): string {
   const { title, reason } = leftOut;
   const calendar = calendarName(names, leftOut.calendar);
   switch (reason.kind) {

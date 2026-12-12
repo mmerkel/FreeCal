@@ -129,6 +129,7 @@
     sync: syncNow,
     settings: () => dialogs.openSettings(),
     sidebar: () => model.toggleSidebar(),
+    // Their promises never reject: a failure is shown as a toast.
     undo: () => void dialogs.undo(),
     redo: () => void dialogs.redo(),
   };

@@ -17,12 +17,13 @@
   } from '../core/types';
   import { t } from '../i18n';
   import Dialog from './Dialog.svelte';
-  import { askingTitle, leftOutText, replacement, type Names } from './undoTexts';
+  import { askingTitle, leftOutText, replacement } from './undoTexts';
+  import type { Directory } from './windowModel.svelte';
 
   interface Props {
     asking: AsksFirst;
     redo: boolean;
-    names: Names;
+    names: Directory;
     /** Now, for the Snapshot's time: without its date when it is today. */
     now: Date;
     onanswer: (answer: UndoAnswer) => void;

@@ -610,39 +610,48 @@ export class WindowDialogs {
    * where there is nothing to ask any more.
    */
   #take(run: () => Promise<UndoReply | null> | undefined, redo: boolean): Promise<void> {
+    // The chain never rejects: a failure of the core is shown as a toast
+    // that stays, and showing the reply runs after, outside the `try`, so
+    // that an Undo done is never called failed.
     this.#taking = this.#taking.then(async () => {
-      const asked = run();
-      if (asked === undefined) return;
+      let reply: UndoReply | null;
       try {
-        this.#took(await asked, redo);
+        const asked = run();
+        if (asked === undefined) return;
+        reply = await asked;
       } catch (error) {
         const message = t(redo ? 'undo.redoFailed' : 'undo.undoFailed', {
           error: errorText(error),
         });
         this.#toast = { message, stays: true };
+        return;
       }
+      this.#showReply(reply, redo);
     });
     return this.#taking;
   }
 
   /** Shows `reply`, to an Undo or a redo where `redo`: the toast, or the dialog asking first. */
-  #took(reply: UndoReply | null, redo: boolean) {
+  #showReply(reply: UndoReply | null, redo: boolean) {
     if (reply === null) {
       this.#confirm(t(redo ? 'undo.nothingToRedo' : 'undo.nothingToUndo'));
     } else if (reply.kind === 'asksFirst') {
       this.#show({ kind: 'asksFirst', asking: reply, redo });
     } else {
-      const names = {
-        accounts: this.#model.directory?.accounts ?? [],
-        calendars: this.#model.directory?.calendars ?? [],
-      };
-      const message = undoneText(reply, redo, names, new Date());
+      // Before the Directory is first read no Calendar is shown, so none
+      // can be undone; the texts name an unknown Calendar as such.
+      const directory = this.#model.directory ?? { accounts: [], calendars: [] };
+      const message = undoneText(reply, redo, directory, new Date());
       this.#toast = { message, stays: false };
       // Its redo is the Undo of this Undo: exactly it, while this toast
       // shows, which the next change's or Undo's toast replaces.
       if (!redo) {
+        // `#take` shows every failure as a toast, and its promise never rejects.
         const run = () =>
-          void this.#take(() => this.#core.undoSnapshot(reply.undo, null, null), true);
+          void this.#take(
+            () => (this.isOpen ? undefined : this.#core.undoSnapshot(reply.undo, null, null)),
+            true,
+          );
         this.#toast.action = { label: t('undo.redo'), run };
       }
     }
