@@ -140,6 +140,10 @@ _Avoid_: Commit, version (on its own), backup (a Backup is a file)
 The line of Snapshots of all Calendars together, each arisen from the one before.
 _Avoid_: History (on its own: an Event's History), undo history (the Undo History is what Ctrl+Z steps through), log
 
+**An Event's History**:
+One Event's versions as its details show them, read from the Calendar History, newest first: for each Snapshot that changed the Event, when it was made, what made it, and the Field Groups that changed with their old and new values. An Exception's continues with its Recurring Event's from before the Exception existed. It has no undo of its own.
+_Avoid_: Event log, change list, History (on its own)
+
 ## Internals
 
 Terms for the code and the ADRs, never shown to the user. Each needs the user's agreement before it is used (see `CLAUDE.md`).
