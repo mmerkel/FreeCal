@@ -603,6 +603,16 @@ fn key_of(core: &Core, calendar: CalendarId, date: &str) -> CombinedEventKey {
     occurrence.combined_event_key
 }
 
+/// The UID of the Event Versions the Snapshot `snapshot` began, all of one UID.
+fn uid_begun_by(harness: &Harness, snapshot: SnapshotId) -> String {
+    let uids = harness.read_local_store::<String>(&format!(
+        "SELECT DISTINCT uid FROM event_version WHERE \"begin\" = {}",
+        snapshot.0
+    ));
+    assert_eq!(uids.len(), 1);
+    uids[0].clone()
+}
+
 /// The newest Snapshot's record of being made over a later change.
 fn newest_undo_over_later_change(harness: &Harness) -> i64 {
     harness.read_local_store::<i64>(
@@ -695,6 +705,8 @@ mod asking_first {
                 uid: None,
                 left_out: vec![LeftOut {
                     key: a.clone(),
+                    calendar: home.id,
+                    uid: uid_begun_by(&harness, renamed),
                     title: "Renamed".to_owned(),
                     reason: LeftOutReason::Conflict {
                         later_changes: vec![LaterChange {
@@ -703,6 +715,7 @@ mod asking_first {
                             origin: SnapshotOrigin::UserAction {
                                 action: UserAction::Edited,
                             },
+                            replaced: false,
                         }],
                     },
                 }],
@@ -775,6 +788,8 @@ mod asking_first {
             asked.left_out,
             [LeftOut {
                 key: key_of(&core, home.id, "2026-10-05"),
+                calendar: home.id,
+                uid: uid_begun_by(&harness, created),
                 title: "Dentist".to_owned(),
                 reason: LeftOutReason::ReadOnly,
             }]
@@ -830,6 +845,8 @@ mod a_move_with_one_side_unwritable {
             asked.left_out,
             [LeftOut {
                 key: key_of(&core, work, "2026-10-05"),
+                calendar: work,
+                uid: uid_begun_by(&harness, moved),
                 title: "Dentist".to_owned(),
                 reason: LeftOutReason::MoveSide {
                     other_side: Unwritable::Removed,
@@ -906,6 +923,8 @@ mod a_move_with_one_side_unwritable {
             asked.left_out,
             [LeftOut {
                 key: key_of(&core, home, "2026-10-05"),
+                calendar: home,
+                uid: uid_begun_by(&harness, undo),
                 title: "Dentist".to_owned(),
                 reason: LeftOutReason::MoveSide {
                     other_side: Unwritable::Removed,

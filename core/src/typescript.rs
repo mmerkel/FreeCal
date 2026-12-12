@@ -236,6 +236,7 @@ fn samples_file() -> (String, Vec<String>) {
         origin: SnapshotOrigin::UserAction {
             action: UserAction::Rescheduled,
         },
+        replaced: false,
     };
     let left_out_reasons = [
         LeftOutReason::Conflict {
@@ -263,6 +264,8 @@ fn samples_file() -> (String, Vec<String>) {
             .iter()
             .map(|reason| LeftOut {
                 key: key.clone(),
+                calendar: CalendarId(3),
+                uid: "dentist@example.org".to_owned(),
                 title: "Dentist".to_owned(),
                 reason: reason.clone(),
             })

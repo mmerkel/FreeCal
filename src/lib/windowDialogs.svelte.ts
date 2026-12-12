@@ -1,19 +1,25 @@
 import type { CoreApi } from '../core/CoreApi';
 import type {
+  AsksFirst,
   Calendar,
   CalendarId,
   EventDraft,
   CombinedEventKey,
   ExceptionCounts,
+  LaterChange,
+  LeftOut,
   ScopeChoice,
   ExistingEvents,
   RecurrenceId,
   ShownTimes,
+  UndoAnswer,
+  UndoReply,
 } from '../core/types';
 import { errorText, t, tCount } from '../i18n';
 import { logFailure } from './logFailure';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
+import { undoneText } from './undoTexts';
 import { unsentAtQuit, unsentCount, type UnsentAtQuit } from './unsent';
 import { canEdit, whyReadOnly, type WindowModel } from './windowModel.svelte';
 
@@ -32,6 +38,8 @@ type Open =
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
   | { kind: 'notice'; title: string; body: string }
+  /** The dialog asking first about the Events an Undo, or a redo where `redo`, leaves out. */
+  | { kind: 'asksFirst'; asking: AsksFirst; redo: boolean }
   | { kind: 'settings' }
   | { kind: 'about' };
 
@@ -98,6 +106,8 @@ export class WindowDialogs {
   #quitting = $state<UnsentAtQuit[]>();
   /** Why quitting failed, or why closing the window may not quit, if so. */
   #quitFailure = $state<string>();
+  /** The last Undo or redo asked for, which the next one waits for. */
+  #taking: Promise<void> = Promise.resolve();
 
   /** The Calendars new, edited and imported Events can go into: those that aren't Read-only. */
   readonly #writableCalendars: Calendar[];
@@ -481,11 +491,40 @@ export class WindowDialogs {
     this.#toast = undefined;
   }
 
-  /** Ctrl+Z: does nothing until ticket 183. */
-  async undo() {}
+  /**
+   * Ctrl+Z (ADR 0020): takes back the user's newest own change in effect,
+   * after the Undo or redo running, if any; the toast says what it undid
+   * and offers "Redo", or the dialog asks first. While that dialog is open,
+   * a Ctrl+Z waiting does nothing.
+   */
+  undo() {
+    return this.#take(() => (this.isOpen ? undefined : this.#core.ctrlZ()), false);
+  }
 
-  /** Ctrl+Shift+Z: does nothing until ticket 183. */
-  async redo() {}
+  /** Ctrl+Shift+Z: takes back the newest Undo in effect, as `undo` does, without "Redo". */
+  redo() {
+    return this.#take(() => (this.isOpen ? undefined : this.#core.redo()), true);
+  }
+
+  /** Answers the open dialog asking first, taking back as `answer` says. */
+  answerAsksFirst(answer: UndoAnswer) {
+    if (this.#open?.kind !== 'asksFirst') return Promise.resolve();
+    const { asking, redo } = this.#open;
+    this.close();
+    return this.#take(() => this.#core.undoSnapshot(asking.takenBack, asking.uid, answer), redo);
+  }
+
+  /**
+   * "Restore my version" of `leftOut`, from the dialog asking first: the
+   * Undo of the Incoming Sync Snapshot of `replacement`, limited to its UID.
+   */
+  restoreMyVersion(leftOut: LeftOut, replacement: LaterChange) {
+    this.close();
+    return this.#take(
+      () => this.#core.undoSnapshot(replacement.snapshot, leftOut.uid, null),
+      false,
+    );
+  }
 
   /**
    * Quit, from the main menu or the window's close (spec: "Quitting").
@@ -563,6 +602,50 @@ export class WindowDialogs {
   /** After the user's change, the toast says `message`. */
   #confirm(message: string) {
     this.#toast = { message, stays: false };
+  }
+
+  /**
+   * Runs the Undo, or redo where `redo`, that `run` asks the core for once
+   * the one before has settled, and shows its reply; `run` gives nothing
+   * where there is nothing to ask any more.
+   */
+  #take(run: () => Promise<UndoReply | null> | undefined, redo: boolean): Promise<void> {
+    this.#taking = this.#taking.then(async () => {
+      const asked = run();
+      if (asked === undefined) return;
+      try {
+        this.#took(await asked, redo);
+      } catch (error) {
+        const message = t(redo ? 'undo.redoFailed' : 'undo.undoFailed', {
+          error: errorText(error),
+        });
+        this.#toast = { message, stays: true };
+      }
+    });
+    return this.#taking;
+  }
+
+  /** Shows `reply`, to an Undo or a redo where `redo`: the toast, or the dialog asking first. */
+  #took(reply: UndoReply | null, redo: boolean) {
+    if (reply === null) {
+      this.#confirm(t(redo ? 'undo.nothingToRedo' : 'undo.nothingToUndo'));
+    } else if (reply.kind === 'asksFirst') {
+      this.#show({ kind: 'asksFirst', asking: reply, redo });
+    } else {
+      const names = {
+        accounts: this.#model.directory?.accounts ?? [],
+        calendars: this.#model.directory?.calendars ?? [],
+      };
+      const message = undoneText(reply, redo, names, new Date());
+      this.#toast = { message, stays: false };
+      // Its redo is the Undo of this Undo: exactly it, while this toast
+      // shows, which the next change's or Undo's toast replaces.
+      if (!redo) {
+        const run = () =>
+          void this.#take(() => this.#core.undoSnapshot(reply.undo, null, null), true);
+        this.#toast.action = { label: t('undo.redo'), run };
+      }
+    }
   }
 
   /** Runs `run`, saying `message` under "Working…" until it settles. */

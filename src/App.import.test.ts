@@ -213,8 +213,8 @@ test('after an import that removed events changed on their own, the toast says h
   );
 });
 
-// until ticket 183: an import offers Undo again, whereas one that changed nothing doesn't
-test.skip('an import that changed nothing offers no Undo', async () => {
+// Ctrl+Z undoes it (spec, "Out of Scope": no toast offers Undo after a change).
+test('the toast after an import offers no Undo', async () => {
   const home = calendar({ name: 'Home' });
   const core = firstLaunch({ calendars: [home] });
   const { user } = await showApp(core);
@@ -231,7 +231,7 @@ test.skip('an import that changed nothing offers no Undo', async () => {
 
   const toast = await screen.findByRole('status');
   expect(toast).toHaveTextContent('Imported “⁨one.ics⁩”: 0 added, 0 updated, 1 skipped.');
-  expect(within(toast).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  expect(within(toast).queryByRole('button', { name: /Undo/ })).not.toBeInTheDocument();
 });
 
 test('a failed import stays in the dialog and says why', async () => {

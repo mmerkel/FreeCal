@@ -108,15 +108,31 @@ pub enum UndoAnswer {
 }
 
 /// An Event an Undo leaves out, by the key of its Event in its Calendar
-/// that isn't an Exception and its title ([`title_of`]), and why. For one
-/// side of a move, the key and title are the side the Undo takes back.
+/// that isn't an Exception, with that Calendar, its UID, which an Undo
+/// limited to it takes ("Restore my version"), and its title
+/// ([`title_of`]), and why. For one side of a move, they are the side the
+/// Undo takes back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LeftOut {
     pub key: CombinedEventKey,
+    pub calendar: CalendarId,
+    pub uid: String,
     pub title: String,
     pub reason: LeftOutReason,
+}
+
+impl LeftOut {
+    fn new((calendar, uid): &EventOf, title: &str, reason: LeftOutReason) -> Self {
+        Self {
+            key: CombinedEventKey::without_recurrence_id(*calendar, uid),
+            calendar: *calendar,
+            uid: uid.clone(),
+            title: title.to_owned(),
+            reason,
+        }
+    }
 }
 
 /// Why an Undo leaves out an Event.
@@ -163,7 +179,9 @@ pub enum MoveSideTakenBack {
 
 /// The first Snapshot after the one taken back that changed the Occurrence
 /// `key`, and its origin, which names what the user did for one of their
-/// own.
+/// own; `replaced` where it put the server's version in place of the
+/// user's (a Server Event Replacement, ADR 0019), which the dialog offers
+/// to restore. None is recorded before ticket 190, which sets it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -171,6 +189,7 @@ pub struct LaterChange {
     pub key: CombinedEventKey,
     pub snapshot: SnapshotId,
     pub origin: SnapshotOrigin,
+    pub replaced: bool,
 }
 
 /// What the Snapshot an Undo makes records of it: the Snapshot it takes
@@ -583,22 +602,22 @@ impl Plan {
         let takes_something = |event: &PlannedEvent| matches!(&event.plan, EventPlan::Taken(writes) if !writes.is_empty());
         // A move's other side, removed with its Calendar.
         let other_side_removed = move_sides.is_some_and(|calendars| calendars.len() < 2);
-        for ((calendar, uid), event) in planned {
-            let key = CombinedEventKey::without_recurrence_id(*calendar, uid);
+        for (event_of, event) in planned {
+            let (calendar, _) = event_of;
             match &event.plan {
                 // Nothing to count or report: it is as the Undo would make it.
                 EventPlan::Taken(writes) if writes.is_empty() => {}
                 EventPlan::Taken(_) => {
                     others += 1;
                     if other_side_removed {
-                        left_out.push(LeftOut {
-                            key,
-                            title: event.title.clone(),
-                            reason: LeftOutReason::MoveSide {
+                        left_out.push(LeftOut::new(
+                            event_of,
+                            &event.title,
+                            LeftOutReason::MoveSide {
                                 other_side: Unwritable::Removed,
                                 then: MoveSideTakenBack::of(event.restores),
                             },
-                        });
+                        ));
                     }
                 }
                 EventPlan::LeftOut(LeftOutReason::ReadOnly) if move_sides.is_some() => {
@@ -607,28 +626,22 @@ impl Plan {
                         .iter()
                         .find(|((other, _), event)| other != calendar && takes_something(event));
                     left_out.push(match other {
-                        Some(((other, other_uid), other_event)) => LeftOut {
-                            key: CombinedEventKey::without_recurrence_id(*other, other_uid),
-                            title: other_event.title.clone(),
-                            reason: LeftOutReason::MoveSide {
+                        Some((other, other_event)) => LeftOut::new(
+                            other,
+                            &other_event.title,
+                            LeftOutReason::MoveSide {
                                 other_side: Unwritable::ReadOnly {
                                     calendar: *calendar,
                                 },
                                 then: MoveSideTakenBack::of(other_event.restores),
                             },
-                        },
-                        None => LeftOut {
-                            key,
-                            title: event.title.clone(),
-                            reason: LeftOutReason::ReadOnly,
-                        },
+                        ),
+                        None => LeftOut::new(event_of, &event.title, LeftOutReason::ReadOnly),
                     });
                 }
-                EventPlan::LeftOut(reason) => left_out.push(LeftOut {
-                    key,
-                    title: event.title.clone(),
-                    reason: reason.clone(),
-                }),
+                EventPlan::LeftOut(reason) => {
+                    left_out.push(LeftOut::new(event_of, &event.title, reason.clone()));
+                }
             }
         }
         (left_out, others)
@@ -840,6 +853,7 @@ fn later_changes(
                     key: CombinedEventKey::of(calendar, uid, &stored[&occurrence].fields),
                     snapshot,
                     origin: undos.origin(snapshot).expect("a Snapshot of the line"),
+                    replaced: false,
                 });
             }
         }

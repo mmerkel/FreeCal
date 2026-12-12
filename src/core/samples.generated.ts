@@ -722,6 +722,8 @@ export const samples = {
       "leftOut": [
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "calendar": 3,
+          "uid": "dentist@example.org",
           "title": "Dentist",
           "reason": {
             "kind": "conflict",
@@ -732,13 +734,16 @@ export const samples = {
                 "origin": {
                   "kind": "userAction",
                   "action": "rescheduled"
-                }
+                },
+                "replaced": false
               }
             ]
           }
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "calendar": 3,
+          "uid": "dentist@example.org",
           "title": "Dentist",
           "reason": {
             "kind": "readOnly"
@@ -746,6 +751,8 @@ export const samples = {
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "calendar": 3,
+          "uid": "dentist@example.org",
           "title": "Dentist",
           "reason": {
             "kind": "moveSide",
@@ -758,6 +765,8 @@ export const samples = {
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "calendar": 3,
+          "uid": "dentist@example.org",
           "title": "Dentist",
           "reason": {
             "kind": "moveSide",
@@ -806,6 +815,8 @@ export const samples = {
       "leftOut": [
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "calendar": 3,
+          "uid": "dentist@example.org",
           "title": "Dentist",
           "reason": {
             "kind": "conflict",
@@ -816,13 +827,16 @@ export const samples = {
                 "origin": {
                   "kind": "userAction",
                   "action": "rescheduled"
-                }
+                },
+                "replaced": false
               }
             ]
           }
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "calendar": 3,
+          "uid": "dentist@example.org",
           "title": "Dentist",
           "reason": {
             "kind": "readOnly"
@@ -830,6 +844,8 @@ export const samples = {
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "calendar": 3,
+          "uid": "dentist@example.org",
           "title": "Dentist",
           "reason": {
             "kind": "moveSide",
@@ -842,6 +858,8 @@ export const samples = {
         },
         {
           "key": "[2,\"dentist@example.org\",null]",
+          "calendar": 3,
+          "uid": "dentist@example.org",
           "title": "Dentist",
           "reason": {
             "kind": "moveSide",
@@ -858,6 +876,8 @@ export const samples = {
   LeftOut: [
     {
       "key": "[2,\"dentist@example.org\",null]",
+      "calendar": 3,
+      "uid": "dentist@example.org",
       "title": "Dentist",
       "reason": {
         "kind": "conflict",
@@ -868,13 +888,16 @@ export const samples = {
             "origin": {
               "kind": "userAction",
               "action": "rescheduled"
-            }
+            },
+            "replaced": false
           }
         ]
       }
     },
     {
       "key": "[2,\"dentist@example.org\",null]",
+      "calendar": 3,
+      "uid": "dentist@example.org",
       "title": "Dentist",
       "reason": {
         "kind": "readOnly"
@@ -882,6 +905,8 @@ export const samples = {
     },
     {
       "key": "[2,\"dentist@example.org\",null]",
+      "calendar": 3,
+      "uid": "dentist@example.org",
       "title": "Dentist",
       "reason": {
         "kind": "moveSide",
@@ -894,6 +919,8 @@ export const samples = {
     },
     {
       "key": "[2,\"dentist@example.org\",null]",
+      "calendar": 3,
+      "uid": "dentist@example.org",
       "title": "Dentist",
       "reason": {
         "kind": "moveSide",
@@ -914,7 +941,8 @@ export const samples = {
           "origin": {
             "kind": "userAction",
             "action": "rescheduled"
-          }
+          },
+          "replaced": false
         }
       ]
     },
@@ -944,7 +972,8 @@ export const samples = {
       "origin": {
         "kind": "userAction",
         "action": "rescheduled"
-      }
+      },
+      "replaced": false
     }
   ],
   Unwritable: [

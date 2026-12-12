@@ -245,16 +245,20 @@ export type ImportSummary = { calendarId: CalendarId, newEvents: number, existin
 /**
  * The first Snapshot after the one taken back that changed the Occurrence
  * `key`, and its origin, which names what the user did for one of their
- * own.
+ * own; `replaced` where it put the server's version in place of the
+ * user's (a Server Event Replacement, ADR 0019), which the dialog offers
+ * to restore. None is recorded before ticket 190, which sets it.
  */
-export type LaterChange = { key: CombinedEventKey, snapshot: SnapshotId, origin: SnapshotOrigin, };
+export type LaterChange = { key: CombinedEventKey, snapshot: SnapshotId, origin: SnapshotOrigin, replaced: boolean, };
 
 /**
  * An Event an Undo leaves out, by the key of its Event in its Calendar
- * that isn't an Exception and its title ([`title_of`]), and why. For one
- * side of a move, the key and title are the side the Undo takes back.
+ * that isn't an Exception, with that Calendar, its UID, which an Undo
+ * limited to it takes ("Restore my version"), and its title
+ * ([`title_of`]), and why. For one side of a move, they are the side the
+ * Undo takes back.
  */
-export type LeftOut = { key: CombinedEventKey, title: string, reason: LeftOutReason, };
+export type LeftOut = { key: CombinedEventKey, calendar: CalendarId, uid: string, title: string, reason: LeftOutReason, };
 
 /**
  * Why an Undo leaves out an Event.

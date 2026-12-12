@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
 import hostile from '../fixtures/hostile-event.json';
-import type { Event, Repeat, StructuredText, ShownTimes } from './core/types';
+import type { Event, Repeat, StructuredText, ShownTimes, Undone } from './core/types';
 import {
   caldavAccount,
   calendar,
@@ -18,7 +18,7 @@ import {
   occurrencesChanged,
 } from './test/answers';
 import { failure, type FakeCore } from './test/fakeCore';
-import { recurrenceId } from './test/ids';
+import { combinedEventKey, recurrenceId, snapshotId } from './test/ids';
 import { stubGrid } from './test/stubGrid';
 import { showApp } from './test/showApp';
 
@@ -395,6 +395,109 @@ test('deleting an Event deletes it at once and says so in the toast', async () =
   expect(toast).toHaveTextContent('Event deleted');
 });
 
+/** What the Undo of deleting an Event titled `title` from `home` reports. */
+const undoneDelete = (title: string): Undone => ({
+  undo: snapshotId(2),
+  takenBack: snapshotId(1),
+  origin: { kind: 'userAction', action: 'deleted' },
+  madeAt: '2026-10-03T08:00:00Z',
+  title,
+  changed: [{ calendar: home.id, events: 1 }],
+});
+
+test('Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open', async () => {
+  const user = userEvent.setup();
+  const core = firstLaunch({ calendars: [home] });
+  await showApp(core);
+  core.answer('ctrlZ', { kind: 'undone', ...undoneDelete('Doomed') });
+  core.answer('redo', {
+    kind: 'undone',
+    ...undoneDelete('Doomed'),
+    undo: snapshotId(3),
+    takenBack: snapshotId(2),
+    origin: { kind: 'undo' },
+  });
+
+  await user.keyboard('{Control>}z{/Control}');
+  expect(await screen.findByRole('status')).toHaveTextContent('Undone: deleting “⁨Doomed⁩”.');
+  expect(within(screen.getByRole('status')).getByRole('button', { name: 'Redo' })).toBeVisible();
+  await user.keyboard('{Control>}{Shift>}Z{/Shift}{/Control}');
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Redone: “⁨Doomed⁩”.'));
+  expect(within(screen.getByRole('status')).queryByRole('button')).not.toHaveTextContent('Redo');
+
+  await user.keyboard('{Control>},{/Control}');
+  expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+  await user.keyboard('{Control>}z{/Control}');
+
+  expect(core.callsOf('ctrlZ')).toHaveLength(1);
+  expect(core.callsOf('redo')).toHaveLength(1);
+});
+
+test('the toast’s Redo redoes the Undo it reports', async () => {
+  const user = userEvent.setup();
+  const core = firstLaunch({ calendars: [home] });
+  await showApp(core);
+  core.answer('ctrlZ', { kind: 'undone', ...undoneDelete('Doomed') });
+  core.answer('undoSnapshot', {
+    kind: 'undone',
+    ...undoneDelete('Doomed'),
+    undo: snapshotId(3),
+    takenBack: snapshotId(2),
+    origin: { kind: 'undo' },
+  });
+  await user.keyboard('{Control>}z{/Control}');
+
+  await user.click(await screen.findByRole('button', { name: 'Redo' }));
+
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Redone: “⁨Doomed⁩”.'));
+  expect(core.callsOf('undoSnapshot')).toEqual([[snapshotId(2), null, null]]);
+});
+
+test('an Undo leaving an Event out asks first, and "Undo the others" takes back the rest', async () => {
+  const user = userEvent.setup();
+  const readOnly = calendar({ name: 'Shared', readOnly: true });
+  const core = firstLaunch({ calendars: [home, readOnly] });
+  await showApp(core);
+  core.answer('ctrlZ', {
+    kind: 'asksFirst',
+    takenBack: snapshotId(1),
+    origin: { kind: 'import' },
+    madeAt: '2026-10-03T08:00:00Z',
+    title: null,
+    uid: null,
+    leftOut: [
+      {
+        key: combinedEventKey('standup'),
+        calendar: readOnly.id,
+        uid: 'standup@example.org',
+        title: 'Standup',
+        reason: { kind: 'readOnly' },
+      },
+    ],
+    others: 4,
+  });
+  core.answer('undoSnapshot', {
+    kind: 'undone',
+    ...undoneDelete('Doomed'),
+    origin: { kind: 'import' },
+    title: null,
+    changed: [{ calendar: home.id, events: 4 }],
+  });
+
+  await user.keyboard('{Control>}z{/Control}');
+  const dialog = await screen.findByRole('alertdialog', { name: /^Undo the import from / });
+  expect(within(dialog).getByRole('listitem')).toHaveTextContent(
+    '“⁨Standup⁩”: “⁨Shared⁩” is read-only.',
+  );
+  await user.click(within(dialog).getByRole('button', { name: 'Undo the others (4)' }));
+
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(core.callsOf('undoSnapshot')).toEqual([[snapshotId(1), null, 'theOthers']]);
+  expect(screen.getByRole('status')).toHaveTextContent(
+    /^Undone: the import from .*, 4 events\. Redo$/,
+  );
+});
+
 test('“Occurrences changed” re-fetches the visible range and keeps the open Event', async () => {
   const user = userEvent.setup();
   const standup = event({ calendarId: home.id, title: 'Standup', shownTimes: monday });
@@ -694,6 +797,22 @@ test('a refused drag names a hostile Event and Calendar as text', async () => {
 
   const toast = await screen.findByRole('status');
   expect(toast.querySelector('p')!.textContent).toBe(hostile.expected.readOnlyDrag);
+  expect(document.querySelector('img, script')).toBeNull();
+});
+
+test('the toast after undoing a delete names a hostile Event as text', async () => {
+  const user = userEvent.setup();
+  const core = firstLaunch({ calendars: [home] });
+  await showApp(core);
+  core.answer('ctrlZ', { kind: 'undone', ...undoneDelete(hostile.title) });
+
+  await user.keyboard('{Control>}z{/Control}');
+
+  await waitFor(() =>
+    expect(screen.getByRole('status').querySelector('p')!.textContent).toBe(
+      hostile.expected.undoneDelete,
+    ),
+  );
   expect(document.querySelector('img, script')).toBeNull();
 });
 
