@@ -477,31 +477,89 @@ pub(crate) struct StoredSnapshot {
     pub undoes: Option<SnapshotId>,
 }
 
+/// The columns of a Snapshot, read by [`stored_snapshot`].
+const SNAPSHOT: &str = "id, made_at, origin, user_action, undoes";
+
+/// A Snapshot read as [`SNAPSHOT`]. One whose origin doesn't read as
+/// FreeCal stores it is a Local Store Malfunction ([`malfunction`]).
+fn stored_snapshot(row: &Row) -> rusqlite::Result<StoredSnapshot> {
+    let id = row_id(row, 0)?;
+    let at = StoredRow::of("snapshot", id);
+    let origin: String = stored(row, 2, at);
+    let action: Option<String> = stored(row, 3, at);
+    let undoes: Option<i64> = stored(row, 4, at);
+    Ok(StoredSnapshot {
+        id: SnapshotId(id),
+        made_at: stored_instant(row, 1, at).unwrap_or_else(|| malfunction(at, "made_at")),
+        origin: SnapshotOrigin::read_stored(&origin, action.as_deref())
+            .unwrap_or_else(|| malfunction(at, "origin")),
+        undoes: undoes.map(SnapshotId),
+    })
+}
+
+/// An Event Version of one key with the Snapshots it began and ended with:
+/// none for `begin` where its Snapshot was dropped, none for `end` while it
+/// is current.
+pub(crate) struct KeyVersion {
+    pub begin: Option<StoredSnapshot>,
+    pub end: Option<StoredSnapshot>,
+    pub version: UidEvent,
+}
+
 impl Store {
     /// Every Snapshot, in the line's order. One whose origin doesn't read
     /// as FreeCal stores it is a Local Store Malfunction ([`malfunction`]).
     pub(crate) fn snapshots(&self) -> Result<Vec<StoredSnapshot>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, made_at, origin, user_action, undoes FROM snapshot ORDER BY id")?;
+            .prepare(&format!("SELECT {SNAPSHOT} FROM snapshot ORDER BY id"))?;
         let snapshots = stmt
-            .query_map([], |row| {
-                let id = row_id(row, 0)?;
-                let at = StoredRow::of("snapshot", id);
-                let origin: String = stored(row, 2, at);
-                let action: Option<String> = stored(row, 3, at);
-                let undoes: Option<i64> = stored(row, 4, at);
-                Ok(StoredSnapshot {
-                    id: SnapshotId(id),
-                    made_at: stored_instant(row, 1, at)
-                        .unwrap_or_else(|| malfunction(at, "made_at")),
-                    origin: SnapshotOrigin::read_stored(&origin, action.as_deref())
-                        .unwrap_or_else(|| malfunction(at, "origin")),
-                    undoes: undoes.map(SnapshotId),
+            .query_map([], stored_snapshot)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(snapshots)
+    }
+
+    /// The Event Versions of the key `key`, but the zero-length ones (ADR
+    /// 0018, "Zero-length Event Versions"), in the order of their rows,
+    /// each with the Snapshots it began and ended with, as an Event's
+    /// History reads them. A Snapshot that was dropped leaves `begin`
+    /// empty (ADR 0018, "Keeping and dropping").
+    pub(crate) fn key_versions(&self, key: &CombinedEventKey) -> Result<Vec<KeyVersion>> {
+        let condition = "calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
+                         AND \"begin\" IS NOT \"end\"";
+        let recurrence_id = key.recurrence_id.as_ref().map(RecurrenceId::to_text);
+        let params = params![key.calendar_id.0, key.uid, recurrence_id];
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {SNAPSHOT} FROM snapshot WHERE id IN \
+             (SELECT \"begin\" FROM event_version WHERE {condition} \
+              UNION SELECT \"end\" FROM event_version WHERE {condition})"
+        ))?;
+        let snapshots: HashMap<SnapshotId, StoredSnapshot> = stmt
+            .query_map(params, |row| {
+                stored_snapshot(row).map(|snapshot| (snapshot.id, snapshot))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {EVENT_ROW}, {EVENT_FIELDS}, \"begin\", \"end\" FROM event_version \
+             WHERE {condition} ORDER BY id"
+        ))?;
+        let versions = stmt
+            .query_map(params, |row| {
+                let version = event_row(row, 3)?;
+                let at = StoredRow::event(version.id.0, version.calendar_id.0);
+                // No failure: the query read each Snapshot `begin` and `end`
+                // name, and their foreign keys keep them.
+                let snapshot = |column| {
+                    stored::<Option<i64>>(row, column, at).map(|id| snapshots[&SnapshotId(id)])
+                };
+                Ok(KeyVersion {
+                    begin: snapshot(16),
+                    end: snapshot(17),
+                    version,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(snapshots)
+        Ok(versions)
     }
 
     /// The Calendars and UIDs of the Events the Snapshot `snapshot`

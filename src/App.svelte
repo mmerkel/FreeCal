@@ -248,6 +248,7 @@
         : () => dialogs.removeOccurrence()}
       onclose={() => dialogs.close()}
       onopenlink={(url) => dialogs.openLink(url)}
+      onhistory={() => core.eventHistory(event.combinedEventKey)}
     />
   {:else if dialogs.open?.kind === 'creating' || dialogs.open?.kind === 'editing'}
     {@const editing = dialogs.open}

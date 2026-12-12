@@ -58,8 +58,9 @@ pub use event::{
     UnsentChange,
 };
 pub use history::{
-    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
-    SnapshotId, SnapshotOrigin, UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
+    AsksFirst, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, LaterChange,
+    LeftOut, LeftOutReason, MoveSideTakenBack, Original, ScheduleShown, SnapshotId, SnapshotOrigin,
+    UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
 };
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,
@@ -840,6 +841,15 @@ impl Core {
     /// a server yet.
     pub fn original_server_data(&self, key: &CombinedEventKey) -> Result<Option<ServerObject>> {
         self.store().server_object_of_event(key)
+    }
+
+    /// An Event's History (ADR 0018, "An Event's History"): its versions,
+    /// newest first, each with when and how its Snapshot was made and what
+    /// differs from the version before, the times in the Display Time
+    /// Zone. For an Exception, its Recurring Event's from before it
+    /// follow. [`CoreError::EventNotFound`] for a key with no versions.
+    pub fn event_history(&self, key: &CombinedEventKey) -> Result<Vec<EventHistoryLine>> {
+        history::event_history(&self.store(), key, self.clock.time_zone())
     }
 
     /// Creates an Event in a writable Calendar, a Recurring Event when the

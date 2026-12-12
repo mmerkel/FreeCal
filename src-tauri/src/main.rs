@@ -20,10 +20,11 @@ use std::time::Duration;
 use chrono::NaiveDate;
 use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
-    CombinedEventKey, Core, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents,
-    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, RecurrenceId, ScopeChoice,
-    Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SnapshotId,
-    SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View, link_allowed,
+    CombinedEventKey, Core, ErrorCode, Event, EventDraft, EventHistoryLine, ExceptionCounts,
+    ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence,
+    RecurrenceId, ScopeChoice, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
+    SignalSink, SnapshotId, SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View,
+    link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -370,6 +371,15 @@ fn list_occurrences(
 #[tauri::command]
 fn event(core: State<Core>, combined_event_key: CombinedEventKey) -> CommandResult<Event> {
     core.event(&combined_event_key).map_err(ErrorCode::from)
+}
+
+#[tauri::command]
+fn event_history(
+    core: State<Core>,
+    combined_event_key: CombinedEventKey,
+) -> CommandResult<Vec<EventHistoryLine>> {
+    core.event_history(&combined_event_key)
+        .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
@@ -1088,6 +1098,7 @@ fn main() {
             show_only_calendar,
             list_occurrences,
             event,
+            event_history,
             create_event,
             edit_event,
             reschedule_event,

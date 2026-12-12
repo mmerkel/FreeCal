@@ -44,6 +44,7 @@ export const tauriCore: CoreApi = {
   listOccurrences: (from, to) =>
     invoke('list_occurrences', { from: from.toString(), to: to.toString() }),
   event: (combinedEventKey) => invoke('event', { combinedEventKey }),
+  eventHistory: (combinedEventKey) => invoke('event_history', { combinedEventKey }),
   createEvent: (draft) => invoke('create_event', { draft }),
   editEvent: (combinedEventKey, draft) => invoke('edit_event', { combinedEventKey, draft }),
   rescheduleEvent: (combinedEventKey, shownTimes) =>

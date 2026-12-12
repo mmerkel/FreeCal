@@ -6,8 +6,12 @@
 //! Every write of an Event runs as one step through a [`SnapshotWriter`]
 //! ([`write_snapshot`]), which makes one Snapshot.
 
+mod event_history;
 mod undo;
 mod versions;
+
+pub(crate) use event_history::event_history;
+pub use event_history::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown};
 
 pub use undo::{
     AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,

@@ -242,7 +242,7 @@ test('the details of an Event with an Unsent Change say it isn’t synced yet, a
   expect(await openOccurrence(user, core, sent)).not.toHaveTextContent('Not yet synced');
 });
 
-test('an Event of a Read-only Calendar can’t be edited or deleted', async () => {
+test('an Event of a Read-only Calendar can’t be edited or deleted, and has its History', async () => {
   const user = userEvent.setup();
   const fixed = event({ calendarId: locked.id, title: 'Fixed', shownTimes: monday });
   const core = firstLaunch({ calendars: [locked], events: [fixed] });
@@ -254,11 +254,11 @@ test('an Event of a Read-only Calendar can’t be edited or deleted', async () =
     within(details)
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label')),
-  ).toEqual(['Close']);
+  ).toEqual(['History', 'Close']);
   expect(within(details).getByText('Can’t be changed: its calendar is read-only.')).toBeVisible();
 });
 
-test('an Event with guests can’t be edited or deleted, and says where to edit it', async () => {
+test('an Event with guests can’t be edited or deleted, has its History, and says where to edit it', async () => {
   const user = userEvent.setup();
   const meeting = event({
     calendarId: home.id,
@@ -275,7 +275,7 @@ test('an Event with guests can’t be edited or deleted, and says where to edit 
     within(details)
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label')),
-  ).toEqual(['Close']);
+  ).toEqual(['History', 'Close']);
   expect(
     within(details).getByText(
       'Has guests, so it can’t be changed in FreeCal. Edit it in Google or on its server for now.',
@@ -284,8 +284,7 @@ test('an Event with guests can’t be edited or deleted, and says where to edit 
   expect(within(details).queryByText(/calendar is read-only/)).toBeNull();
 });
 
-// until ticket 184: the details have no History button until the Calendar History lists an Event's
-test.skip('the details offer History, Edit, Delete and Close as icons with tooltips, ✕ focused', async () => {
+test('the details offer History, Edit, Delete and Close as icons with tooltips, ✕ focused', async () => {
   const user = userEvent.setup();
   const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [dentist] });
@@ -303,6 +302,84 @@ test.skip('the details offer History, Edit, Delete and Close as icons with toolt
   expect(buttons.every((button) => button.querySelector('svg'))).toBe(true);
   expect(within(details).getByRole('button', { name: 'Close' })).toHaveFocus();
   expect(within(details).queryByText(/read-only/)).toBeNull();
+});
+
+test('History lists the Event’s versions newest first, old values as text, with no undo', async () => {
+  const user = userEvent.setup();
+  const fixed = event({ calendarId: locked.id, title: 'Retro', shownTimes: monday });
+  const core = firstLaunch({ calendars: [locked], events: [fixed] });
+  core.answer('eventHistory', [
+    {
+      madeAt: '2026-10-02T09:30:00Z',
+      origin: { kind: 'incomingSync' },
+      ofRecurringEvent: false,
+      change: {
+        kind: 'changed',
+        changes: [
+          { group: 'title', before: '<b>standup</b>', after: 'Retro' },
+          { group: 'location', before: '', after: 'Room 4' },
+        ],
+      },
+    },
+    {
+      madeAt: '2026-10-01T08:00:00Z',
+      origin: { kind: 'undo' },
+      ofRecurringEvent: false,
+      change: { kind: 'appeared', title: '<b>standup</b>' },
+    },
+    {
+      madeAt: '2026-09-30T08:00:00Z',
+      origin: { kind: 'userAction', action: 'deleted' },
+      ofRecurringEvent: true,
+      change: { kind: 'deleted' },
+    },
+  ]);
+  await showApp(core);
+
+  const details = await openOccurrence(user, core, fixed);
+  const button = within(details).getByRole('button', { name: 'History' });
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+  await user.click(button);
+
+  const history = await within(details).findByRole('region', {
+    name: 'History of “\u2068Retro\u2069”',
+  });
+  expect(core.callsOf('eventHistory')).toEqual([[fixed.combinedEventKey]]);
+  expect(button).toHaveAttribute('aria-expanded', 'true');
+  const lines = within(history).getAllByRole('listitem');
+  expect(
+    within(lines[0])
+      .getAllByRole('definition')
+      .map((value) => [value.previousElementSibling?.textContent, value.textContent]),
+  ).toEqual([
+    ['Title', '<b>standup</b> → Retro'],
+    ['Location', 'none → Room 4'],
+  ]);
+  expect(lines.map((line) => line.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+    expect.stringMatching(/Changes from the server Title/),
+    expect.stringMatching(/Undone “\u2068<b>standup<\/b>\u2069”$/),
+    expect.stringMatching(/Deleted All occurrences Removed from the calendar$/),
+  ]);
+  expect(history.querySelector('b')).toBeNull();
+  expect(within(history).queryByRole('button')).toBeNull();
+
+  await user.click(button);
+  expect(within(details).queryByRole('region')).toBeNull();
+});
+
+test('History says when it couldn’t be read', async () => {
+  const user = userEvent.setup();
+  const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
+  const core = firstLaunch({ calendars: [home], events: [dentist] });
+  core.answer('eventHistory', failure({ code: 'eventNotFound' }));
+  await showApp(core);
+
+  const details = await openOccurrence(user, core, dentist);
+  await user.click(within(details).getByRole('button', { name: 'History' }));
+
+  expect(await within(details).findByRole('alert')).toHaveTextContent(
+    /^Couldn’t read the history: /,
+  );
 });
 
 test('✕ and a click on the backdrop close the details', async () => {

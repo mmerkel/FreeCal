@@ -7,6 +7,7 @@ import type {
   CalendarId,
   CombinedEventKey,
   Event,
+  EventHistoryLine,
   ErrorCode,
   EventDraft,
   ExceptionCounts,
@@ -126,6 +127,13 @@ export interface CoreApi {
   listOccurrences(from: Temporal.PlainDate, to: Temporal.PlainDate): Promise<Occurrence[]>;
   /** An Event with everything its details and editor show. */
   event(combinedEventKey: CombinedEventKey): Promise<Event>;
+  /**
+   * An Event's History: its versions, newest first, each with when and how
+   * its Snapshot was made and the Field Groups that differ from the
+   * version before; for an Exception, its Recurring Event's from before it
+   * follow. It has no undo.
+   */
+  eventHistory(combinedEventKey: CombinedEventKey): Promise<EventHistoryLine[]>;
   /** Creates an Event in a writable Calendar. */
   createEvent(draft: EventDraft): Promise<Event>;
   /**

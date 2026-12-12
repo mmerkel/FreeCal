@@ -1018,6 +1018,198 @@ export const samples = {
     "theOthers",
     "allOverTheLaterChanges"
   ],
+  EventHistoryLine: [
+    {
+      "madeAt": "2026-10-05T14:02:00Z",
+      "origin": {
+        "kind": "incomingSync"
+      },
+      "ofRecurringEvent": true,
+      "change": {
+        "kind": "changed",
+        "changes": [
+          {
+            "group": "times",
+            "before": {
+              "shownTimes": {
+                "kind": "timed",
+                "start": "2026-10-05T09:30:00",
+                "end": "2026-10-05T10:00:00"
+              },
+              "repeat": {
+                "frequency": "weekly",
+                "interval": 2,
+                "end": {
+                  "kind": "until",
+                  "date": "2026-10-31"
+                }
+              },
+              "customRepeat": false,
+              "excludedDates": [
+                "2026-10-19"
+              ]
+            },
+            "after": {
+              "shownTimes": {
+                "kind": "allDay",
+                "start": "2026-10-05",
+                "end": "2026-10-06"
+              },
+              "repeat": null,
+              "customRepeat": false,
+              "excludedDates": []
+            }
+          },
+          {
+            "group": "title",
+            "before": "Dentist",
+            "after": "Doctor"
+          },
+          {
+            "group": "location",
+            "before": "",
+            "after": "Main Street 1"
+          },
+          {
+            "group": "description",
+            "before": "Agenda",
+            "after": ""
+          }
+        ]
+      }
+    }
+  ],
+  EventHistoryChange: [
+    {
+      "kind": "appeared",
+      "title": "Dentist"
+    },
+    {
+      "kind": "changed",
+      "changes": [
+        {
+          "group": "times",
+          "before": {
+            "shownTimes": {
+              "kind": "timed",
+              "start": "2026-10-05T09:30:00",
+              "end": "2026-10-05T10:00:00"
+            },
+            "repeat": {
+              "frequency": "weekly",
+              "interval": 2,
+              "end": {
+                "kind": "until",
+                "date": "2026-10-31"
+              }
+            },
+            "customRepeat": false,
+            "excludedDates": [
+              "2026-10-19"
+            ]
+          },
+          "after": {
+            "shownTimes": {
+              "kind": "allDay",
+              "start": "2026-10-05",
+              "end": "2026-10-06"
+            },
+            "repeat": null,
+            "customRepeat": false,
+            "excludedDates": []
+          }
+        },
+        {
+          "group": "title",
+          "before": "Dentist",
+          "after": "Doctor"
+        },
+        {
+          "group": "location",
+          "before": "",
+          "after": "Main Street 1"
+        },
+        {
+          "group": "description",
+          "before": "Agenda",
+          "after": ""
+        }
+      ]
+    },
+    {
+      "kind": "deleted"
+    }
+  ],
+  FieldGroupChange: [
+    {
+      "group": "times",
+      "before": {
+        "shownTimes": {
+          "kind": "timed",
+          "start": "2026-10-05T09:30:00",
+          "end": "2026-10-05T10:00:00"
+        },
+        "repeat": {
+          "frequency": "weekly",
+          "interval": 2,
+          "end": {
+            "kind": "until",
+            "date": "2026-10-31"
+          }
+        },
+        "customRepeat": false,
+        "excludedDates": [
+          "2026-10-19"
+        ]
+      },
+      "after": {
+        "shownTimes": {
+          "kind": "allDay",
+          "start": "2026-10-05",
+          "end": "2026-10-06"
+        },
+        "repeat": null,
+        "customRepeat": false,
+        "excludedDates": []
+      }
+    },
+    {
+      "group": "title",
+      "before": "Dentist",
+      "after": "Doctor"
+    },
+    {
+      "group": "location",
+      "before": "",
+      "after": "Main Street 1"
+    },
+    {
+      "group": "description",
+      "before": "Agenda",
+      "after": ""
+    }
+  ],
+  ScheduleShown: [
+    {
+      "shownTimes": {
+        "kind": "timed",
+        "start": "2026-10-05T09:30:00",
+        "end": "2026-10-05T10:00:00"
+      },
+      "repeat": {
+        "frequency": "weekly",
+        "interval": 2,
+        "end": {
+          "kind": "until",
+          "date": "2026-10-31"
+        }
+      },
+      "customRepeat": false,
+      "excludedDates": [
+        "2026-10-19"
+      ]
+    }
+  ],
   SnapshotOrigin: [
     {
       "kind": "userAction",
@@ -1239,6 +1431,10 @@ type Samples = {
   Unwritable: Unbranded<T.Unwritable>[];
   MoveSideTakenBack: Unbranded<T.MoveSideTakenBack>[];
   UndoAnswer: Unbranded<T.UndoAnswer>[];
+  EventHistoryLine: Unbranded<T.EventHistoryLine>[];
+  EventHistoryChange: Unbranded<T.EventHistoryChange>[];
+  FieldGroupChange: Unbranded<T.FieldGroupChange>[];
+  ScheduleShown: Unbranded<T.ScheduleShown>[];
   SnapshotOrigin: Unbranded<T.SnapshotOrigin>[];
   UserAction: Unbranded<T.UserAction>[];
   ErrorCode: Unbranded<T.ErrorCode>[];

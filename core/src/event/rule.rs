@@ -103,7 +103,7 @@ const EDITOR_PARTS: &[&str] = &["FREQ", "INTERVAL", "COUNT", "UNTIL"];
 /// How a stored rule reads in the editor: the [`Repeat`] it shows, none for a
 /// rule it can't show at all, such as an hourly one, and whether the rule
 /// has more than the editor shows.
-pub(super) fn repeat_of(fields: &EventFields) -> (Option<Repeat>, bool) {
+pub(crate) fn repeat_of(fields: &EventFields) -> (Option<Repeat>, bool) {
     let Some(rule) = fields.rule().map(|built| &built.rule) else {
         return (None, false);
     };

@@ -180,6 +180,25 @@ description: string,
 repeat: Repeat | null, };
 
 /**
+ * What the Snapshot of an [`EventHistoryLine`] did to the Event.
+ */
+export type EventHistoryChange = { "kind": "appeared", title: string, } | { "kind": "changed", changes: Array<FieldGroupChange>, } | { "kind": "deleted" };
+
+/**
+ * One line of an Event's History: a Snapshot that changed the Event.
+ */
+export type EventHistoryLine = {
+/**
+ * When the Snapshot was made, in RFC 3339 UTC.
+ */
+madeAt: string, origin: SnapshotOrigin,
+/**
+ * Whether it is a line of the Recurring Event in the History of one
+ * of its Exceptions, from before the Exception existed.
+ */
+ofRecurringEvent: boolean, change: EventHistoryChange, };
+
+/**
  * The Exceptions that a change to an Occurrence reaches in each scope,
  * besides the one changed (see [`ScopeExceptions`]), the fields in which
  * the Recurring Event changes, and those of them it takes from the changed
@@ -209,6 +228,14 @@ ownValues: TakenFields, };
  * chosen once per import.
  */
 export type ExistingEvents = "update" | "skip" | "copy";
+
+/**
+ * A Field Group (`GLOSSARY.md`) in which a version differs from the one
+ * before, with the old and the new value as the details show them. Titles,
+ * Locations and descriptions are stored fields, for the window to show as
+ * text only.
+ */
+export type FieldGroupChange = { "group": "times", before: ScheduleShown, after: ScheduleShown, } | { "group": "title", before: string, after: string, } | { "group": "location", before: string, after: string, } | { "group": "description", before: string, after: string, };
 
 /**
  * The last sync of an Account or Calendar that finished.
@@ -378,6 +405,24 @@ interval: number, end: RepeatEnd, };
  * When a Recurring Event stops.
  */
 export type RepeatEnd = { "kind": "never" } | { "kind": "until", date: string, } | { "kind": "count", count: number, };
+
+/**
+ * An Event Schedule as an Event's History shows it.
+ */
+export type ScheduleShown = {
+/**
+ * In the Display Time Zone.
+ */
+shownTimes: ShownTimes,
+/**
+ * The repeat rule as the editor shows it, with `custom_repeat`, as
+ * [`crate::Event`] has them; none for an Exception.
+ */
+repeat: Repeat | null, customRepeat: boolean,
+/**
+ * The dates of the Excluded Dates, in the Event's wall time.
+ */
+excludedDates: Array<string>, };
 
 /**
  * Which Occurrences of a Recurring Event a change to one of them changes.

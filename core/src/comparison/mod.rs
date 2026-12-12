@@ -62,6 +62,28 @@ impl EventVersionContent {
         json!([times, title, location, description, unimplemented]).to_string()
     }
 
+    /// The Field Groups in which `after` differs from this, in the order
+    /// of [`FieldGroup`], as an Event's History lists them.
+    pub(crate) fn changed_groups(&self, after: &Self) -> Vec<FieldGroup> {
+        let ByGroup {
+            times,
+            title,
+            location,
+            description,
+            unimplemented,
+        } = self.forms().changed(&after.forms());
+        [
+            (FieldGroup::Times, times),
+            (FieldGroup::Title, title),
+            (FieldGroup::Location, location),
+            (FieldGroup::Description, description),
+            (FieldGroup::Unimplemented, unimplemented),
+        ]
+        .into_iter()
+        .filter_map(|(group, changed)| changed.then_some(group))
+        .collect()
+    }
+
     /// The form of each Field Group: its managed fields and its entries.
     fn forms(&self) -> ByGroup<Value> {
         let Grouped {

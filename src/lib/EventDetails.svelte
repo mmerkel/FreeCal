@@ -1,16 +1,21 @@
 <!--
   An Event's details: its title, time, repeat, location, description and
-  Calendar, with Edit and Delete icons for Events of writable Calendars
-  without guests; the others say they are read-only and why: a Read-only
-  Calendar, or guests, with where to edit it instead. An Event with an
+  Calendar, with a History icon for every Event, and Edit and Delete icons
+  for Events of writable Calendars without guests; the others say they are
+  read-only and why: a Read-only Calendar, or guests, with where to edit it
+  instead. The History lists the Event's versions, newest first, with when
+  and how each came and the old and new value of each Field Group that
+  changed; it shows old values as text only and offers no undo. An Event with an
   Unsent Change says "Not yet synced", and why. Delete deletes at once, as it
   can be undone; for an Event that repeats it asks whether to delete the
   Occurrence alone or all. A click
   on the backdrop closes the details.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Calendar from '@lucide/svelte/icons/calendar';
   import Clock from '@lucide/svelte/icons/clock';
+  import History from '@lucide/svelte/icons/history';
   import CloudUpload from '@lucide/svelte/icons/cloud-upload';
   import Lock from '@lucide/svelte/icons/lock';
   import MapPin from '@lucide/svelte/icons/map-pin';
@@ -19,13 +24,21 @@
   import Text from '@lucide/svelte/icons/text';
   import Trash from '@lucide/svelte/icons/trash-2';
   import Users from '@lucide/svelte/icons/users';
-  import type { Calendar as CalendarType, Event, SyncStatuses, ShownTimes } from '../core/types';
+  import type {
+    Calendar as CalendarType,
+    Event,
+    EventHistoryLine,
+    SyncStatuses,
+    ShownTimes,
+  } from '../core/types';
   import { errorText, t } from '../i18n';
   import Dialog from './Dialog.svelte';
+  import { fieldGroupChangeTexts, originText } from './historyTexts';
   import { describeRepeat } from './repeat';
   import StructuredTextView from './StructuredTextView.svelte';
   import { notYetSyncedText } from './unsent';
   import { describeShownTimes } from './shownTimes';
+  import { madeAtText } from './undoTexts';
   import { canEdit } from './windowModel.svelte';
 
   interface Props {
@@ -45,6 +58,8 @@
     ondeleteoccurrence?: () => void;
     onclose: () => void;
     onopenlink: (url: string) => void;
+    /** Reads the Event's History. */
+    onhistory: () => Promise<EventHistoryLine[]>;
   }
 
   let {
@@ -58,6 +73,7 @@
     ondeleteoccurrence,
     onclose,
     onopenlink,
+    onhistory,
   }: Props = $props();
 
   const writable = $derived(canEdit(calendar, event.hasGuests));
@@ -70,6 +86,35 @@
   /** Whether Delete is asking which Occurrences to delete. */
   let asking = $state(false);
 
+  /**
+   * The Event's History while it is shown: `null` while it is read, or why
+   * reading failed; `undefined` while it is hidden.
+   */
+  let history = $state<EventHistoryLine[] | { failure: string } | null>();
+
+  async function readHistory() {
+    try {
+      history = await onhistory();
+    } catch (error) {
+      history = { failure: t('history.readFailed', { error: errorText(error) }) };
+    }
+  }
+
+  function toggleHistory() {
+    if (history !== undefined) {
+      history = undefined;
+      return;
+    }
+    history = null;
+    void readHistory();
+  }
+
+  // A shown History follows the Event: a change to it is a new line.
+  $effect(() => {
+    void event;
+    if (untrack(() => history) !== undefined) void readHistory();
+  });
+
   /** Closes the question, then deletes as answered. */
   function answer(deleting: () => void) {
     asking = false;
@@ -79,6 +124,16 @@
 
 <Dialog {title} {onclose} backdropCloses>
   {#snippet tools()}
+    <button
+      type="button"
+      class="icon-button"
+      aria-label={t('history.button')}
+      aria-expanded={history !== undefined}
+      title={t('history.button')}
+      onclick={toggleHistory}
+    >
+      <History size={16} aria-hidden="true" />
+    </button>
     {#if writable}
       <button
         type="button"
@@ -159,6 +214,46 @@
   </dl>
   {#if failure}
     <p class="failure" role="alert">{failure}</p>
+  {/if}
+  {#if history !== undefined}
+    <section class="history" aria-label={t('history.of', { title })}>
+      {#if history === null}
+        <p class="note">{t('history.reading')}</p>
+      {:else if 'failure' in history}
+        <p class="failure" role="alert">{history.failure}</p>
+      {:else}
+        {@const now = new Date()}
+        <ol>
+          {#each history as line, index (index)}
+            <li>
+              <p class="when">
+                <time datetime={line.madeAt}>{madeAtText(line.madeAt, now)}</time>
+                {originText(line.origin)}
+                {#if line.ofRecurringEvent}
+                  <span class="note">{t('history.series')}</span>
+                {/if}
+              </p>
+              {#if line.change.kind === 'appeared'}
+                <p class="text">
+                  {t('history.appeared', { title: line.change.title || t('event.untitled') })}
+                </p>
+              {:else if line.change.kind === 'deleted'}
+                <p>{t('history.deleted')}</p>
+              {:else if line.change.changes.length === 0}
+                <p class="note">{t('history.noShownChange')}</p>
+              {:else}
+                <dl class="changes">
+                  {#each line.change.changes.map(fieldGroupChangeTexts) as change (change.group)}
+                    <dt>{change.group}</dt>
+                    <dd class="text"><del>{change.before}</del> → <ins>{change.after}</ins></dd>
+                  {/each}
+                </dl>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    </section>
   {/if}
 
   {#if asking}
@@ -245,5 +340,47 @@
 
   p + p {
     margin-top: var(--space-4);
+  }
+
+  .history {
+    margin-top: var(--space-6);
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--border);
+  }
+
+  .history ol {
+    display: grid;
+    gap: var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .history p {
+    margin: 0;
+  }
+
+  .when {
+    color: var(--foreground-muted);
+  }
+
+  .changes {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-2) var(--space-4);
+    margin: var(--space-2) 0 0;
+  }
+
+  .changes dt {
+    padding-top: 0;
+  }
+
+  del,
+  ins {
+    text-decoration: none;
+  }
+
+  del {
+    color: var(--foreground-muted);
   }
 </style>

@@ -120,6 +120,7 @@ export class FakeCore {
     showOnlyCalendar: () => undefined,
     listOccurrences: () => every(samples.Occurrence),
     event: () => first(samples.Event),
+    eventHistory: () => every(samples.EventHistoryLine),
     createEvent: () => first(samples.Event),
     editEvent: () => undefined,
     rescheduleEvent: () => undefined,

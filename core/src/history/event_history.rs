@@ -1,0 +1,226 @@
+//! An Event's History (ADR 0018, "An Event's History"; US-148): the
+//! Event Versions of one Combined Event Key in the order of their `begin`,
+//! newest first, each with the time and origin of the Snapshot it began
+//! with and the Field Groups that differ from the version before. A
+//! Snapshot that ended the Event without beginning another version of it
+//! is a line of its own. It has no undo (ADR 0020, "Consequences").
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::Tz;
+use serde::Serialize;
+
+use super::{SnapshotId, SnapshotOrigin};
+use crate::comparison::{EventVersionContent, FieldGroup};
+use crate::event::{EventFields, Repeat, ShownTimes, rule};
+use crate::store::{CombinedEventKey, KeyVersion, Store, StoredSnapshot};
+use crate::unimplemented::UnimplementedFields;
+use crate::{CoreError, Result, StructuredText};
+
+/// One line of an Event's History: a Snapshot that changed the Event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EventHistoryLine {
+    /// When the Snapshot was made, in RFC 3339 UTC.
+    #[cfg_attr(test, ts(type = "string"))]
+    pub made_at: DateTime<Utc>,
+    pub origin: SnapshotOrigin,
+    /// Whether it is a line of the Recurring Event in the History of one
+    /// of its Exceptions, from before the Exception existed.
+    pub of_recurring_event: bool,
+    pub change: EventHistoryChange,
+}
+
+/// What the Snapshot of an [`EventHistoryLine`] did to the Event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum EventHistoryChange {
+    /// It began a version with none just before: the Event's first, or
+    /// the Event back after it was deleted, as by an Undo or a sync.
+    Appeared { title: String },
+    /// It replaced the version before, differing in `changes`; none where
+    /// they differ only in what the History doesn't show yet.
+    Changed { changes: Vec<FieldGroupChange> },
+    /// It ended the Event's version without beginning another.
+    Deleted,
+}
+
+/// A Field Group (`GLOSSARY.md`) in which a version differs from the one
+/// before, with the old and the new value as the details show them. Titles,
+/// Locations and descriptions are stored fields, for the window to show as
+/// text only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "group", rename_all = "camelCase")]
+pub enum FieldGroupChange {
+    Times {
+        before: ScheduleShown,
+        after: ScheduleShown,
+    },
+    Title {
+        before: String,
+        after: String,
+    },
+    Location {
+        before: String,
+        after: String,
+    },
+    /// The descriptions in their plain-text form.
+    Description {
+        before: String,
+        after: String,
+    },
+}
+
+/// An Event Schedule as an Event's History shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleShown {
+    /// In the Display Time Zone.
+    pub shown_times: ShownTimes,
+    /// The repeat rule as the editor shows it, with `custom_repeat`, as
+    /// [`crate::Event`] has them; none for an Exception.
+    pub repeat: Option<Repeat>,
+    pub custom_repeat: bool,
+    /// The dates of the Excluded Dates, in the Event's wall time.
+    #[cfg_attr(test, ts(type = "Array<string>"))]
+    pub excluded_dates: Vec<NaiveDate>,
+}
+
+impl ScheduleShown {
+    fn of(fields: &EventFields, zone: Tz) -> Self {
+        let (repeat, custom_repeat) = rule::repeat_of(fields);
+        Self {
+            shown_times: fields.times().to_shown(zone),
+            repeat,
+            custom_repeat,
+            excluded_dates: fields
+                .schedule
+                .excluded()
+                .map(|start| start.date())
+                .collect(),
+        }
+    }
+}
+
+/// The History of the Event `key`, its times in the Display Time Zone
+/// `zone`: for an Exception its own lines, then its Recurring Event's from
+/// before its oldest version began. An Occurrence that isn't an Exception
+/// has its Recurring Event's key, and so its History.
+pub(crate) fn event_history(
+    store: &Store,
+    key: &CombinedEventKey,
+    zone: Tz,
+) -> Result<Vec<EventHistoryLine>> {
+    let own = store.key_versions(key)?;
+    let Some(oldest) = own.first() else {
+        return Err(CoreError::EventNotFound);
+    };
+    let mut lines = match (&key.recurrence_id, oldest.begin) {
+        (Some(_), Some(began)) => {
+            let recurring = CombinedEventKey::without_recurrence_id(key.calendar_id, &key.uid);
+            lines_of(&store.key_versions(&recurring)?, zone, true, Some(began.id))
+        }
+        // No failure: an Exception whose oldest version's Snapshot was
+        // dropped existed before every Snapshot kept, so none of its
+        // Recurring Event's is from before it (ticket 185 says so).
+        (Some(_), None) | (None, _) => Vec::new(),
+    };
+    lines.extend(lines_of(&own, zone, false, None));
+    lines.reverse();
+    Ok(lines)
+}
+
+/// The lines of the versions `versions` of one key, oldest first, those of
+/// Snapshots before `before` where given. A version whose Snapshot was
+/// dropped (`begin` empty) is the one before the first line.
+fn lines_of(
+    versions: &[KeyVersion],
+    zone: Tz,
+    of_recurring_event: bool,
+    before: Option<SnapshotId>,
+) -> Vec<EventHistoryLine> {
+    // Each Snapshot that ended or began a version, with the one it began.
+    let mut snapshots: BTreeMap<SnapshotId, (StoredSnapshot, Option<&EventFields>)> =
+        BTreeMap::new();
+    for version in versions {
+        if let Some(end) = version.end {
+            snapshots.entry(end.id).or_insert((end, None));
+        }
+    }
+    for version in versions {
+        if let Some(begin) = version.begin {
+            snapshots.insert(begin.id, (begin, Some(&version.version.fields)));
+        }
+    }
+    let mut current = versions
+        .iter()
+        .find(|version| version.begin.is_none())
+        .map(|version| &version.version.fields);
+    let mut lines = Vec::new();
+    for (id, (snapshot, begun)) in snapshots {
+        if before.is_some_and(|before| id >= before) {
+            break;
+        }
+        let change = match (current, begun) {
+            (_, None) => EventHistoryChange::Deleted,
+            (None, Some(fields)) => EventHistoryChange::Appeared {
+                title: fields.title.clone(),
+            },
+            (Some(previous), Some(fields)) => EventHistoryChange::Changed {
+                changes: field_group_changes(previous, fields, zone),
+            },
+        };
+        lines.push(EventHistoryLine {
+            made_at: snapshot.made_at,
+            origin: snapshot.origin,
+            of_recurring_event,
+            change,
+        });
+        current = begun;
+    }
+    lines
+}
+
+/// The Field Groups in which `after` differs from `before`, with both
+/// values.
+fn field_group_changes(
+    before: &EventFields,
+    after: &EventFields,
+    zone: Tz,
+) -> Vec<FieldGroupChange> {
+    let content = |fields: &EventFields| EventVersionContent {
+        fields: fields.clone(),
+        unimplemented: UnimplementedFields::default(),
+    };
+    let location = |fields: &EventFields| StructuredText::from_plain_text(&fields.location).text;
+    content(before)
+        .changed_groups(&content(after))
+        .into_iter()
+        .filter_map(|group| match group {
+            FieldGroup::Times => Some(FieldGroupChange::Times {
+                before: ScheduleShown::of(before, zone),
+                after: ScheduleShown::of(after, zone),
+            }),
+            FieldGroup::Title => Some(FieldGroupChange::Title {
+                before: before.title.clone(),
+                after: after.title.clone(),
+            }),
+            FieldGroup::Location => Some(FieldGroupChange::Location {
+                before: location(before),
+                after: location(after),
+            }),
+            FieldGroup::Description => Some(FieldGroupChange::Description {
+                before: before.description().text,
+                after: after.description().text,
+            }),
+            // No failure: both contents hold no Unimplemented Fields, as
+            // the rows don't until ticket 186, which shows their changes.
+            FieldGroup::Unimplemented => None,
+        })
+        .collect()
+}

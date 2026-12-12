@@ -30,6 +30,7 @@ use crate::{
     AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
     UndoAnswer, UndoReply, Unwritable,
 };
+use crate::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown};
 use crate::{SnapshotId, SnapshotOrigin, Undone, UserAction};
 
 const TYPES: &str = "../src/core/types.generated.ts";
@@ -92,6 +93,7 @@ fn types() -> (String, Vec<String>) {
     types.visit::<ImportOutcome>();
     types.visit::<UndoReply>();
     types.visit::<UndoAnswer>();
+    types.visit::<EventHistoryLine>();
     types.visit::<ErrorCode>();
     types.visit::<SyncStatuses>();
     let names = types.declarations.keys().cloned().collect();
@@ -278,6 +280,50 @@ fn samples_file() -> (String, Vec<String>) {
             })
             .collect(),
         others: 2,
+    };
+    let schedule = ScheduleShown {
+        shown_times: timed,
+        repeat: Some(repeat),
+        custom_repeat: false,
+        excluded_dates: vec![date(19)],
+    };
+    let field_group_changes = [
+        FieldGroupChange::Times {
+            before: schedule.clone(),
+            after: ScheduleShown {
+                shown_times: all_day,
+                repeat: None,
+                excluded_dates: Vec::new(),
+                ..schedule.clone()
+            },
+        },
+        FieldGroupChange::Title {
+            before: "Dentist".to_owned(),
+            after: "Doctor".to_owned(),
+        },
+        FieldGroupChange::Location {
+            before: String::new(),
+            after: "Main Street 1".to_owned(),
+        },
+        FieldGroupChange::Description {
+            before: "Agenda".to_owned(),
+            after: String::new(),
+        },
+    ];
+    let history_changes = [
+        EventHistoryChange::Appeared {
+            title: "Dentist".to_owned(),
+        },
+        EventHistoryChange::Changed {
+            changes: field_group_changes.to_vec(),
+        },
+        EventHistoryChange::Deleted,
+    ];
+    let history_line = EventHistoryLine {
+        made_at,
+        origin: SnapshotOrigin::IncomingSync,
+        of_recurring_event: true,
+        change: history_changes[1].clone(),
     };
     let entries = [
         samples(&[AccountId(1)]),
@@ -549,6 +595,10 @@ fn samples_file() -> (String, Vec<String>) {
             MoveSideTakenBack::DeletedFromTarget,
         ]),
         samples(&[UndoAnswer::TheOthers, UndoAnswer::AllOverTheLaterChanges]),
+        samples(&[history_line]),
+        samples(&history_changes),
+        samples(&field_group_changes),
+        samples(&[schedule]),
         samples(&[
             SnapshotOrigin::UserAction {
                 action: UserAction::Rescheduled,
