@@ -7,11 +7,11 @@ mod support;
 
 use freecal_core::{
     CoreError, EventDraft, EventHistoryChange, EventHistoryLine, FieldGroupChange, RepeatEnd,
-    Scope, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
+    Scope, ShownTimes, SnapshotId, SnapshotOrigin, StartedBy, UserAction,
 };
 use support::{
-    Harness, OnServer, calendar, choice, ctrl_z, dentist, draft, event, ics, on, rid, timed, utc,
-    yoga, yoga_draft,
+    Harness, OnServer, calendar, choice, ctrl_z, dentist, draft, event, ics, newest_snapshot, on,
+    rid, timed, utc, yoga, yoga_draft,
 };
 
 /// A line as one short text: its origin, what it did, and " (series)" for
@@ -357,6 +357,127 @@ fn a_version_from_an_incoming_sync_is_from_the_server() {
         ]
     );
     assert_eq!(history[1].origin, SnapshotOrigin::IncomingSync);
+}
+
+/// A change made on the server, fetched by an Incoming Sync, is a line of
+/// its own, from the server.
+#[test]
+fn a_change_on_the_server_is_a_line_from_the_server() {
+    let on_server = OnServer::with(&[(
+        "standup",
+        ics(&event(
+            "standup",
+            "DTSTART:20261006T070000Z",
+            "DTEND:20261006T080000Z",
+        )),
+    )]);
+    let core = &on_server.core;
+    let standup = on_server.event("standup");
+    on_server.radicale.put_event(
+        &on_server.user,
+        &on_server.url,
+        "standup",
+        ics(&event(
+            "standup",
+            "DTSTART:20261006T070000Z",
+            "DTEND:20261006T080000Z",
+        )
+        .replace("SUMMARY:standup", "SUMMARY:Retro")),
+    );
+    core.sync_account(on_server.account, StartedBy::FreeCal)
+        .unwrap();
+
+    let history = core.event_history(&standup.combined_event_key).unwrap();
+
+    assert_eq!(
+        described_all(&history),
+        [
+            "server: changed title standup→Retro",
+            "server: appeared standup"
+        ]
+    );
+    assert_eq!(history[0].origin, SnapshotOrigin::IncomingSync);
+}
+
+/// Ticket 184, decision 1: the History is of the key's Calendar, so a move
+/// ends the Event's History in the source Calendar and starts it in the
+/// target.
+#[test]
+fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let work = calendar(&core, "Work");
+    let created = core.create_event(dentist(home.id)).unwrap();
+    core.edit_event(
+        &created.combined_event_key,
+        draft(work.id, "Dentist", created.shown_times),
+    )
+    .unwrap();
+    let moved = on(&core, "2026-10-05").combined_event_key;
+    assert_eq!(on(&core, "2026-10-05").calendar_id, work.id);
+
+    assert_eq!(
+        described_all(&core.event_history(&created.combined_event_key).unwrap()),
+        ["moved between calendars: gone", "created: appeared Dentist"]
+    );
+    assert_eq!(
+        described_all(&core.event_history(&moved).unwrap()),
+        ["moved between calendars: appeared Dentist"]
+    );
+}
+
+/// Drops the Snapshot `snapshot` as ticket 185 will (ADR 0018, "Keeping
+/// and dropping"): the Event Versions it began keep an empty `begin`.
+fn drop_snapshot(harness: &Harness, snapshot: SnapshotId) {
+    harness.arrange_local_store(&format!(
+        "UPDATE event_version SET \"begin\" = NULL WHERE \"begin\" = {0};
+         DELETE FROM snapshot WHERE id = {0};",
+        snapshot.0
+    ));
+}
+
+/// A current Event Version whose Snapshot was dropped began before every
+/// Snapshot kept: the Event has a History, with no line for it until
+/// ticket 185's "since before".
+#[test]
+fn of_an_event_whose_snapshot_was_dropped_is_not_refused() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let key = core
+        .create_event(dentist(home.id))
+        .unwrap()
+        .combined_event_key;
+    drop(core);
+    drop_snapshot(&harness, newest_snapshot(&harness));
+
+    let core = harness.open();
+
+    assert_eq!(core.event_history(&key).unwrap(), []);
+}
+
+/// An Exception of a Recurring Event whose Snapshot was dropped is compared
+/// with its Occurrence as the Recurring Event gave it.
+#[test]
+fn an_exceptions_first_line_is_what_it_changed_after_its_series_snapshot_was_dropped() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let series = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+    drop(core);
+    drop_snapshot(&harness, newest_snapshot(&harness));
+    let core = harness.open();
+    let second = on(&core, "2026-10-12");
+    let later = timed("2026-10-13T08:00:00", "2026-10-13T09:00:00");
+    core.reschedule_occurrence(&series, rid(&second), choice(Scope::This, false), later)
+        .unwrap();
+
+    let history = core
+        .event_history(&on(&core, "2026-10-13").combined_event_key)
+        .unwrap();
+
+    assert_eq!(described_all(&history), ["rescheduled: changed times"]);
 }
 
 #[test]

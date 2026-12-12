@@ -92,12 +92,19 @@
    */
   let history = $state<EventHistoryLine[] | { failure: string } | null>();
 
+  /** The number of the newest read of the History, so that only its answer is shown. */
+  let reads = 0;
+
+  /** Reads the History; its answer is shown unless the History was hidden or read again meanwhile. */
   async function readHistory() {
+    const read = ++reads;
+    let answer: typeof history;
     try {
-      history = await onhistory();
+      answer = await onhistory();
     } catch (error) {
-      history = { failure: t('history.readFailed', { error: errorText(error) }) };
+      answer = { failure: t('history.readFailed', { error: errorText(error) }) };
     }
+    if (read === reads && history !== undefined) history = answer;
   }
 
   function toggleHistory() {
@@ -106,12 +113,14 @@
       return;
     }
     history = null;
+    // No failure: `readHistory` shows its own.
     void readHistory();
   }
 
   // A shown History follows the Event: a change to it is a new line.
   $effect(() => {
     void event;
+    // No failure: `readHistory` shows its own.
     if (untrack(() => history) !== undefined) void readHistory();
   });
 

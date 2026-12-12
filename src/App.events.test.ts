@@ -17,7 +17,7 @@ import {
   occurrence,
   occurrencesChanged,
 } from './test/answers';
-import { failure, type FakeCore } from './test/fakeCore';
+import { failure, settled, type FakeCore } from './test/fakeCore';
 import { combinedEventKey, recurrenceId, snapshotId } from './test/ids';
 import { stubGrid } from './test/stubGrid';
 import { showApp } from './test/showApp';
@@ -338,6 +338,12 @@ test('History lists the Event’s versions newest first, old values as text, wit
       },
     },
     {
+      madeAt: '2026-10-01T10:00:00Z',
+      origin: { kind: 'import' },
+      ofRecurringEvent: false,
+      change: { kind: 'changed', changes: [] },
+    },
+    {
       madeAt: '2026-10-01T08:00:00Z',
       origin: { kind: 'undo' },
       ofRecurringEvent: false,
@@ -397,6 +403,7 @@ test('History lists the Event’s versions newest first, old values as text, wit
   expect(lines.map((line) => line.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
     expect.stringMatching(/Changes from the server Title/),
     expect.stringMatching(/Changed Description/),
+    expect.stringMatching(/Imported No change in what FreeCal shows$/),
     expect.stringMatching(/Undone “\u2068<b>standup<\/b>\u2069”$/),
     expect.stringMatching(/Deleted All occurrences Removed from the calendar$/),
     expect.stringMatching(/Moved from another calendar “\u2068Standup\u2069”$/),
@@ -410,7 +417,7 @@ test('History lists the Event’s versions newest first, old values as text, wit
   expect(within(details).queryByRole('region')).toBeNull();
 });
 
-test('a Recurring Event’s History says where single Occurrences’ changes are; others’ don’t', async () => {
+test('a Recurring Event’s History says where single Occurrences’ changes are', async () => {
   const user = userEvent.setup();
   const { core, details } = await openYoga(user, 1);
   core.answer('eventHistory', [
@@ -427,6 +434,29 @@ test('a Recurring Event’s History says where single Occurrences’ changes are
   });
   await within(history).findByRole('listitem');
   expect(history).toHaveTextContent('Changes to single occurrences are in their own History.');
+});
+
+test('a shown History is read again when its Event changes, and stays hidden once hidden', async () => {
+  const user = userEvent.setup();
+  const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
+  const core = firstLaunch({ calendars: [home], events: [dentist] });
+  await showApp(core);
+  const details = await openOccurrence(user, core, dentist);
+  const button = within(details).getByRole('button', { name: 'History' });
+  await user.click(button);
+  await within(details).findByRole('region');
+
+  occurrencesChanged(core, [home], [{ ...dentist, title: 'Dentist at 9' }]);
+  await waitFor(() => expect(core.callsOf('eventHistory')).toHaveLength(2));
+
+  await user.click(button);
+  const slow = core.pending('eventHistory');
+  await user.click(button);
+  await user.click(button);
+  slow.resolve([]);
+  await settled();
+  expect(within(details).queryByRole('region')).toBeNull();
+  expect(button).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('History says when it couldn’t be read', async () => {

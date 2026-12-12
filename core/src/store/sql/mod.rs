@@ -525,8 +525,10 @@ impl Store {
     /// History reads them. A Snapshot that was dropped leaves `begin`
     /// empty (ADR 0018, "Keeping and dropping").
     pub(crate) fn key_versions(&self, key: &CombinedEventKey) -> Result<Vec<KeyVersion>> {
+        // Zero-length is `begin` equal to `end`: a current version whose
+        // Snapshot was dropped has both empty, and isn't.
         let condition = "calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
-                         AND \"begin\" IS NOT \"end\"";
+                         AND (\"begin\" IS NULL OR \"begin\" IS NOT \"end\")";
         let recurrence_id = key.recurrence_id.as_ref().map(RecurrenceId::to_text);
         let params = params![key.calendar_id.0, key.uid, recurrence_id];
         let mut stmt = self.conn.prepare(&format!(
@@ -549,12 +551,13 @@ impl Store {
                 let at = StoredRow::event(version.id.0, version.calendar_id.0);
                 // No failure: the query read each Snapshot `begin` and `end`
                 // name, and their foreign keys keep them.
-                let snapshot = |column| {
-                    stored::<Option<i64>>(row, column, at).map(|id| snapshots[&SnapshotId(id)])
+                let snapshot = |name: &str| -> rusqlite::Result<Option<StoredSnapshot>> {
+                    let column = row.as_ref().column_index(name)?;
+                    Ok(stored::<Option<i64>>(row, column, at).map(|id| snapshots[&SnapshotId(id)]))
                 };
                 Ok(KeyVersion {
-                    begin: snapshot(16),
-                    end: snapshot(17),
+                    begin: snapshot("begin")?,
+                    end: snapshot("end")?,
                     version,
                 })
             })?
