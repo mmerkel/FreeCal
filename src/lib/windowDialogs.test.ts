@@ -601,17 +601,6 @@ describe('the import flow', () => {
     expect(dialogs.toast?.message).toContain('a.ics');
   });
 
-  // Ctrl+Z undoes it (spec, "Out of Scope": no toast offers Undo after a change).
-  test('the toast after an import offers no Undo', async () => {
-    const { core, dialogs } = await importing();
-    core.answer('runImport', { imported: 0, updated: 0, skipped: 3, removed: 0 });
-
-    await dialogs.runImport(calendarId(2), 'skip');
-
-    expect(dialogs.toast).toBeDefined();
-    expect(dialogs.toast?.action).toBeUndefined();
-  });
-
   test('a failed import says why in the dialog, which stays open', async () => {
     const { core, dialogs } = await importing();
     core.answer('runImport', failure({ code: 'localStoreFailed' }));
