@@ -184,6 +184,10 @@ _Avoid_: Severity, log priority
 The Snapshot in which an Incoming Sync takes in what it fetched from one Calendar. The server's versions of Events only the server changed, or in Conflict (a Server Event Replacement), become current; those of Events merged are zero-length Event Versions beside the combination (a Server Event Merge). Each Event's part can be undone alone. A First Sync's takes in everything. Ctrl+Z passes over it.
 _Avoid_: Server Intake, Join, pull, fetch (both name the Incoming Sync)
 
+**Sync-only Snapshot**:
+A Snapshot kept only because a root of sync reaches it: an Event Version carrying the server's mark ended with it, or it is an open Conflict's Incoming Sync Snapshot or what that Conflict's Last Agreed Version ended with. Only sync and Conflicts read it: An Event's History, Ctrl+Z, redo and the Calendar History window pass over it. The drop marks it (ADR 0018, "Keeping and dropping").
+_Avoid_: old Snapshot, hidden Snapshot
+
 **Full Fetch**:
 An Incoming Sync that fetches every resource of a Calendar and compares it with the versions carrying the server's mark, because no sync token or ETags say what changed: a First Sync, one after the server reset its sync token, and every Incoming Sync of a server without ETags; also a Mark Reconciliation.
 _Avoid_: Initial load, resync, full sync

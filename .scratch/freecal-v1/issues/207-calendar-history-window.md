@@ -7,7 +7,7 @@
 - **Each line:** the time (`src/lib/shownTimes.ts`), what made it, the number of Events ("Change on the server · 3 Events", "Import · 120 Events", "You · 1 Event") and the Calendars; a line taken back shows it. "Undo", a First Sync's too (ADR 0018), except on a line taken back or one whose every Event in effect is in a Calendar marked read-only or removed (ADR 0020, "Read-only Calendars").
 - **"Undo"** is 180's whole Undo in every Calendar the Snapshot spans, a change on the server too, with 183's toasts ("Redo") and dialog where the core asks first. **"Undo this Event"** on an Event of a line is 181's Undo limited to its UID; on an Event in Conflict it is the restore and resolves the Conflict (191).
 - **206's merge toast** gains "Show" for several Server Event Merges, opening this window at that Incoming Sync.
-- **Older than an Event's History:** a line names and counts an Event only where that Event's History shows the Snapshot (ADR 0018, "An Event's History", amended 2026-12-12): a Snapshot kept only for sync, before the newest version of the Event with `begin` empty, doesn't name it, and a Snapshot that names no Event isn't listed.
+- **Sync-only Snapshots** (ADR 0018, "Kept for the user, kept for sync", decided 2026-12-12): the window lists, undoes and names no Sync-only Snapshot, and its Undo of one Event doesn't reach one.
 - **Not here:** an Event's History (184). Titles and Calendar names are untrusted text.
 
 Spec: US-83, US-84, US-155; "Calendar History"; "Toasts"; "Untrusted content". ADRs 0018, 0020. Layout: "By phase", "P5 and P6" (the Calendar History's listing in `history/`).
