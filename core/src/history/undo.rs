@@ -414,23 +414,31 @@ impl Undos {
         })
     }
 
+    /// `snapshot`, then the Snapshot it undoes, and so on down, while the
+    /// line holds them.
+    fn down_the_undos<'a>(
+        &'a self,
+        snapshot: &'a StoredSnapshot,
+    ) -> impl Iterator<Item = &'a StoredSnapshot> {
+        std::iter::successors(Some(snapshot), |current| {
+            current
+                .undoes
+                .and_then(|undone| self.snapshots.get(&undone))
+        })
+    }
+
     /// The change the Undo `snapshot` brings back, however many Undos down
     /// ([`Original`]); none where `snapshot` isn't an Undo, or where the
     /// line no longer holds a Snapshot it took back.
     fn original_of(&self, snapshot: &StoredSnapshot) -> Option<Original> {
-        let mut undone = snapshot.undoes?;
-        loop {
-            let current = self.snapshots.get(&undone)?;
-            match current.undoes {
-                Some(next) => undone = next,
-                None => {
-                    return Some(Original {
-                        origin: current.origin,
-                        made_at: current.made_at,
-                    });
-                }
-            }
-        }
+        snapshot.undoes?;
+        self.down_the_undos(snapshot)
+            .last()
+            .filter(|current| current.undoes.is_none())
+            .map(|current| Original {
+                origin: current.origin,
+                made_at: current.made_at,
+            })
     }
 
     /// The move between Calendars that `snapshot` is, or is an Undo of,
@@ -438,20 +446,14 @@ impl Undos {
     /// it (ADR 0018), so one whose other Calendar was removed with its Event
     /// Versions isn't taken for a creation or a deletion.
     fn move_of(&self, snapshot: &StoredSnapshot) -> Option<SnapshotId> {
-        let mut snapshot = Some(snapshot);
-        while let Some(current) = snapshot {
-            if current.origin
-                == (SnapshotOrigin::UserAction {
-                    action: UserAction::MovedBetweenCalendars,
-                })
-            {
-                return Some(current.id);
-            }
-            snapshot = current
-                .undoes
-                .and_then(|undone| self.snapshots.get(&undone));
-        }
-        None
+        self.down_the_undos(snapshot)
+            .find(|current| {
+                current.origin
+                    == (SnapshotOrigin::UserAction {
+                        action: UserAction::MovedBetweenCalendars,
+                    })
+            })
+            .map(|current| current.id)
     }
 
     fn origin(&self, snapshot: SnapshotId) -> Option<SnapshotOrigin> {
