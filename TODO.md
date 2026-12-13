@@ -2,6 +2,11 @@ Human adds items here. Remove when a ticket was created or otherwise the work is
 
 # Global
 - [ ] work on new branch
+  - [ ] code review 270 
+  - [ ] grilling on open questions
+    - [ ] ticket 247
+    - [ ] ticket 277
+    - [ ] continue implement-redesign
 - [ ] ideas:
   - [ ] in v 2.0
     - [ ] shared calendars - something can be done in the app? Or it has to be done per web?
