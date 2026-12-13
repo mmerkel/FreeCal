@@ -152,7 +152,7 @@ _Avoid_: Event log, change list, History (on its own)
 
 Terms for the code and the ADRs, never shown to the user. Each needs the user's agreement before it is used (see `CLAUDE.md`).
 
-In these terms and in names in code, Event means one single Event, Recurring Event or Exception, as in Event Version and Event Row. This is narrower than Event in the Language section, where a Recurring Event with its Exceptions is one Event. Until the code follows ADR 0018's Version Spans, the `event` view shows the Event Rows; then the table `event` holds one row per Combined Event Key, with both Current-Version Marks, and the view is `event_row`.
+In these terms and in names in code, Event means one single Event, Recurring Event or Exception, as in Event Version and Event Row. This is narrower than Event in the Language section, where a Recurring Event with its Exceptions is one Event. Until the code follows ADR 0023's Version Spans, the `event` view shows the Event Rows; then the table `event` holds one row per Combined Event Key, with both Current-Version Marks, and the view is `event_row`.
 
 **Status Mark**:
 The coloured badge showing a status (`src-tauri/icons/src/mark-<status>.svg`): the overall one in the window's status indicator and on the tray icon's calendar, and an Account's or a Calendar's own on its line in the sidebar.
@@ -163,11 +163,11 @@ The hourglass on an Event, and on its Calendar's line in the sidebar, while the 
 _Avoid_: Pending icon, dashed outline, unsent count
 
 **Version Span**:
-A stretch of the line during which an Event Version was the user's version, from the Snapshot with which it became it to the Snapshot with which it stopped, or still open. An Event Version can have several, as when an Undo brings it back. Goes with the Snapshot that ends it (table `event_version_span`, once the code follows ADR 0018).
+A stretch of the line during which an Event Version was the user's version, from the Snapshot with which it became it to the Snapshot with which it stopped, or still open. An Event Version can have several, as when an Undo brings it back. Goes with the Snapshot that ends it (table `event_version_span`, once the code follows ADR 0023).
 _Avoid_: Stretch, lifetime, interval
 
 **Event Row**:
-One current Event Version as the `event` view shows it: a single Event, a Recurring Event or one Exception. A Recurring Event with Exceptions is several Event Rows. Until the code follows ADR 0018's Version Spans, its ID is the Event Version's and changes with every write to the Event; then it is its Event's ID, which stays for the Event's whole life and is what the window names it by (ticket 271).
+One current Event Version as the `event` view shows it: a single Event, a Recurring Event or one Exception. A Recurring Event with Exceptions is several Event Rows. Until the code follows ADR 0023's Version Spans, its ID is the Event Version's and changes with every write to the Event; then it is its Event's ID, which stays for the Event's whole life and is what the window names it by (ticket 271).
 _Avoid_: Row (on its own), event table row, record
 
 **Loaded Event**:
@@ -219,11 +219,11 @@ One of the parts an Event is compared by where both sides changed it: the times 
 _Avoid_: Part (on its own), field set, section
 
 **Current-Version Mark**:
-One of two marks saying which Event Version is the current version of its Event on that side, both on the Event's row (`user_version`, `server_version`). The user's is a copy of the Event's open Version Span, kept by the Local Store; the server's is FreeCal's record of what the server holds. An Event Version that both sides agree on is named by both. Until the code follows ADR 0018's Version Spans, the marks are on the Event Version, the user's being that it hasn't ended.
+One of two marks saying which Event Version is the current version of its Event on that side. The user's is the Event's open Version Span; the server's, on the Event's row (`server_version`), is FreeCal's record of what the server holds. An Event Version that both sides agree on is named by both. Until the code follows ADR 0023's Version Spans, the marks are on the Event Version, the user's being that it hasn't ended.
 _Avoid_: Mark (on its own: a Status Mark is a badge, an Unsent Mark an hourglass), current flag, head
 
 **Snapshot Writer**:
-The handle through which one Database Transaction makes one Snapshot: Event Versions begin and end through it (their Version Spans, once the code follows ADR 0018), and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Event Versions and Snapshots, through it.
+The handle through which one Database Transaction makes one Snapshot: Event Versions begin and end through it (their Version Spans, once the code follows ADR 0023), and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Event Versions and Snapshots, through it.
 _Avoid_: History writer, version store
 
 **Snapshot ID**:
@@ -317,15 +317,15 @@ One SQLite transaction on the Local Store, committed all or nothing. Every write
 _Avoid_: Transaction (on its own), db transaction
 
 **Write Permission**:
-A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Event Rows, Event Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0018.
+A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Event Rows, Event Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0023.
 _Avoid_: Token, Journaled, owner
 
 **Guard**:
-The module that alone writes a set of tables, by holding their Write Permission: the Calendar History or the Sync Engine. Not the Mass-Change Guard, which is user-facing. Goes when the code follows ADR 0018.
+The module that alone writes a set of tables, by holding their Write Permission: the Calendar History or the Sync Engine. Not the Mass-Change Guard, which is user-facing. Goes when the code follows ADR 0023.
 _Avoid_: Owner, gatekeeper
 
 **Unguarded Write**:
-A write to the Local Store that no Guard's Write Permission covers, such as to accounts, Calendars, settings, the sidebar, the view or the time zone rules. It still runs in a Database Transaction. Goes when the code follows ADR 0018.
+A write to the Local Store that no Guard's Write Permission covers, such as to accounts, Calendars, settings, the sidebar, the view or the time zone rules. It still runs in a Database Transaction. Goes when the code follows ADR 0023.
 _Avoid_: Free write, open write
 
 **Sync Engine**:

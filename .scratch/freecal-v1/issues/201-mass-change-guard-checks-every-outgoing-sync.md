@@ -10,7 +10,7 @@
 - **"Send":** a call on the core interface for one Calendar that runs one Outgoing Sync without the check, sending what differs at that moment. Nothing stores the approval; the next Outgoing Sync is checked again. Refused when the Calendar isn't paused.
 - **Types:** the Sync Error kind, the unsent reason and the call are interface types; regenerate the TypeScript types. The window's part stays what the type change forces; 203 adds "Send" and the words.
 
-Spec: US-98; the Mass-Change Guard under "Sync engine"; "Signals"; "Core application interface". ADRs 0018 (a Snapshot's origin), 0019 ("An Outgoing Sync", "Consequences"). Layout: "By phase", P4, 201.
+Spec: US-98; the Mass-Change Guard under "Sync engine"; "Signals"; "Core application interface". ADRs 0023 (a Snapshot's origin), 0019 ("An Outgoing Sync", "Consequences"). Layout: "By phase", P4, 201.
 
 **Blocked by:** 192
 

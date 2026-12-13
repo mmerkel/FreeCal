@@ -2,13 +2,13 @@
 
 **What to build:** The user can move an Event to a Calendar in another Account, for example turning a local draft into a real server Event. FreeCal warns first only when the Event has Provider-specific details the target can't hold.
 
-- **One Snapshot spanning both Calendars** records the move (ADR 0018; ticket 179 makes it for a move between any two Calendars). Each server Calendar's Outgoing Sync then sends what differs on its side, a create in the target and a delete in the source, with no code of the move's own (ticket 192).
+- **One Snapshot spanning both Calendars** records the move (ADR 0023; ticket 179 makes it for a move between any two Calendars). Each server Calendar's Outgoing Sync then sends what differs on its side, a create in the target and a delete in the source, with no code of the move's own (ticket 192).
 - **What is carried:** the managed fields, the neutral entries of the Unimplemented Fields and the entries with a prefix the target's Provider holds; the rest is dropped (ADR 0017). Ticket 186 wrote that rule as one function that asks the target's Provider for its prefixes. A Recurring Event moves with its Exceptions.
 - **The warning** appears exactly when that function would drop an entry, and names what is lost in the user's words ("details only Google holds"). Cancelling skips the move. Between Local and CalDAV Calendars nothing is dropped, so the warning first shows once Google's entries exist (tickets 210 and 212).
 - **A pinned zone** (ADR 0007) is written to the target made explicit, since the target Calendar may read floating times differently.
 - **Undo:** Ctrl+Z takes the whole move back. Undo for one of the two Calendars leaves the other as it is, so the Event is then in both or in neither, and FreeCal says so (ADR 0020; ticket 181).
 
-Spec: US-48; "Moves across Accounts". ADRs 0017, 0018, 0020.
+Spec: US-48; "Moves across Accounts". ADRs 0017, 0023, 0020.
 
 **Blocked by:** 186, 192
 

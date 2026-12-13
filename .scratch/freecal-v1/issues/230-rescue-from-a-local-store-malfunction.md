@@ -7,7 +7,7 @@
 - Options set aside on 2026-11-29, to take up again: the damaged Event held back from the Outgoing Sync and left out of the grid; healed when the server sends a new version; a Sync Error "Calendar damaged"; detection on read with the mark stored.
 - A FreeCal that stops at every start because the damage is read at startup needs a way in.
 
-Spec: "Untrusted content". ADRs 0018 (option E), 0021.
+Spec: "Untrusted content". ADRs 0023 (option E), 0021.
 
 **Blocked by:** 229, 11
 

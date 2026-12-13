@@ -1,6 +1,6 @@
 # Dropping without roots: decisions of 2026-12-13
 
-From the discussion of ticket 185 ("Snapshots dropped after 90 days") on 2026-12-13. Aim: every Snapshot goes after 90 days, no exceptions, so the kept Snapshots have no gaps (today the server's mark, open Conflicts and Undos keep older Snapshots, which makes gaps that Ctrl+Z, redo and An Event's History must handle, and Sync-only Snapshots). Decided below; the ADRs, glossary, tickets, layout and plan are still to be edited (see "What to edit"). Delete this file, or keep it as the record, once they are.
+From the discussion of ticket 185 ("Snapshots dropped after 90 days") on 2026-12-13. Aim: every Snapshot goes after 90 days, no exceptions, so the kept Snapshots have no gaps (today the server's mark, open Conflicts and Undos keep older Snapshots, which makes gaps that Ctrl+Z, redo and An Event's History must handle, and Sync-only Snapshots). Decided below; the ADRs, glossary, tickets, layout and plan were edited on the same day, and the review of the design that followed added composite keys for the marks and the Last Agreed Version, a trigger holding `user_version` to the open Version Span, and the split of 272 into 272 and 275. ADR 0023 now states the rules and supersedes ADR 0018. Kept as the record of the discussion.
 
 ## (i) An Undo no longer keeps the Snapshot it takes back
 

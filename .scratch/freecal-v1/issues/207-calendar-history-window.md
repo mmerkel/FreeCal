@@ -4,13 +4,13 @@
 
 - **The core lists Snapshots** (`history/`, a reader of its own) of all Calendars, of one, or only the user's own (180's rule), newest first, in pages, as 90 days of Polls can be long. Each with its time, its origin (an action of the user, an import, a Backup restore, an Incoming Sync Snapshot, "Stop waiting", an Undo naming what it took back), its description, its Calendars with the number of Events it changed in each (read from the Version Spans that begin and end with it), and whether Undos in effect took it back, wholly or for some Events. Inside an Incoming Sync Snapshot it names the Events "replaced by the server's version" (190) and those "combined with a change on the server" (198's server's versions taken in without a Version Span; old 168's line, the last of 159, 160 and 168 to come). Interface types; regenerate the TypeScript types and give the fake core its answer.
 - **The menus:** the ⋮ main menu's "History…" opens the dialog for all Calendars; a Calendar's menu in the sidebar (`src/lib/Sidebar.svelte`) offers "History", for Local Calendars too, filtered to it. Filters: "All Calendars" or one, and "Only my changes". Read again on "Occurrences changed".
-- **Each line:** the time (`src/lib/shownTimes.ts`), what made it, the number of Events ("Change on the server · 3 Events", "Import · 120 Events", "You · 1 Event") and the Calendars; a line taken back shows it. "Undo", a First Sync's too (ADR 0018), except on a line taken back or one whose every Event in effect is in a Calendar marked read-only or removed (ADR 0020, "Read-only Calendars").
+- **Each line:** the time (`src/lib/shownTimes.ts`), what made it, the number of Events ("Change on the server · 3 Events", "Import · 120 Events", "You · 1 Event") and the Calendars; a line taken back shows it. "Undo", a First Sync's too (ADR 0023), except on a line taken back or one whose every Event in effect is in a Calendar marked read-only or removed (ADR 0020, "Read-only Calendars").
 - **"Undo"** is 180's whole Undo in every Calendar the Snapshot spans, a change on the server too, with 183's toasts ("Redo") and dialog where the core asks first. **"Undo this Event"** on an Event of a line is 181's Undo limited to its UID; on an Event in Conflict it is the restore and resolves the Conflict (191).
 - **206's merge toast** gains "Show" for several Server Event Merges, opening this window at that Incoming Sync.
-- **Sync-only Snapshots** (ADR 0018, "Kept for the user, kept for sync", decided 2026-12-12): the window lists, undoes and names no Sync-only Snapshot, and its Undo of one Event doesn't reach one.
+- **An Undo whose taken-back Snapshot was dropped** (ADR 0020, "An Undo"; ADR 0023, "Keeping and dropping"): its line has no "Undo", and an Undo of it is refused.
 - **Not here:** an Event's History (184). Titles and Calendar names are untrusted text.
 
-Spec: US-83, US-84, US-155; "Calendar History"; "Toasts"; "Untrusted content". ADRs 0018, 0020. Layout: "By phase", "P5 and P6" (the Calendar History's listing in `history/`).
+Spec: US-83, US-84, US-155; "Calendar History"; "Toasts"; "Untrusted content". ADRs 0020, 0023. Layout: "By phase", "P5 and P6" (the Calendar History's listing in `history/`).
 
 **Blocked by:** 183, 185, 191, 198
 

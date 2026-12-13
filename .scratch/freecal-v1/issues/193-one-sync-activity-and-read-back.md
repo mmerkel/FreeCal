@@ -11,7 +11,7 @@
 - **Consequences to test (ADR 0019):** a server that only adds what it manages (`DTSTAMP`, `SCHEDULE-STATUS`) makes no Snapshot, and an Undo of the user's change works as without it; where the server's form differs in another field group than the user changed, an Undo of the user's change takes it back and keeps the server's form; in the same field group, the Undo asks first (ADR 0020); a change the user made while the Outgoing Sync ran is compared with the server's form: a Server Event Merge where the groups differ, a Conflict where they are the same. Google's answer to a write takes the same path (213).
 - **Tests** use `RewritingProxy` (`core/tests/support/radicale.rs`): it strips the ETag from the answer to a write, and in a second scenario also changes the stored resource.
 
-Spec: "Sync engine". ADRs 0018 ("Who may write"), 0019 ("An Outgoing Sync"). Layout: "Seams for `/tdd`", 3; "By phase", P3, 193.
+Spec: "Sync engine". ADRs 0023 ("Who may write"), 0019 ("An Outgoing Sync"). Layout: "Seams for `/tdd`", 3; "By phase", P3, 193.
 
 **Blocked by:** 192
 

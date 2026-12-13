@@ -1,9 +1,9 @@
 # 71: A Takeout `.zip` into several Calendars
 
-**What to build:** Importing a `.zip` gives each `.ics` in it its own Target Calendar among the existing Calendars, so a Google Takeout export migrates several Calendars at once. Spec: US-95; "Import/export" under Implementation Decisions; "Calendar History". ADRs 0018 ("The pointers") and 0020.
+**What to build:** Importing a `.zip` gives each `.ics` in it its own Target Calendar among the existing Calendars, so a Google Takeout export migrates several Calendars at once. Spec: US-95; "Import/export" under Implementation Decisions; "Calendar History". ADRs 0020 and 0023.
 
-- **One Snapshot spanning its Calendars** records the whole import (ADR 0018; ticket 179).
-- **An import never creates a Calendar** (ADR 0018, decided 2026-11-21). A file without a Target Calendar is left out; to bring it in, the user cancels, creates the Calendar and imports again.
+- **One Snapshot spanning its Calendars** records the whole import (ADR 0023; ticket 179).
+- **An import never creates a Calendar** (ADR 0023, decided 2026-11-21). A file without a Target Calendar is left out; to bring it in, the user cancels, creates the Calendar and imports again.
 - **Two files can share a Target Calendar:** their Events are added together, and the one update / skip / copy choice settles a UID they both hold.
 - **Ctrl+Z on the import** takes it back whole (ADR 0020).
 - **The list of sources with a Target Calendar select** is built so that the restore of Backups (ticket 11) uses it too.
