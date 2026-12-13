@@ -42,7 +42,7 @@ Record the commit at the start of each phase here when implementation begins, fo
 - P2, second `/simplify`: on `3a4f052..a91ecfd` (179 to 241). The next one starts at `a91ecfd`.
 - P2, third `/simplify`: on `2c8fc00..b7ee055` (236 to 257). The next one starts at `b7ee055`.
 - P2, fourth `/simplify`: on `b06860d..74cc0c3` (222, 221, 258 to 262, 267, 252, 268). The next one starts at `74cc0c3`.
-- P2, fifth `/simplify`: on `74cc0c3..3e1ec98` (183, 184 and their reviews). The sixth starts at `3e1ec98`; record its end here, where the end-of-phase one starts.
+- P2, fifth `/simplify`: on `74cc0c3..e403081` (183, 184 and their reviews). The sixth starts at `e403081`; record its end here, where the end-of-phase one starts.
 
 ## Batches
 
