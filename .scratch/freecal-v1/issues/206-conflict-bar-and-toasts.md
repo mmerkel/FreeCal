@@ -23,3 +23,7 @@ Spec: US-71, US-73, US-153; the Conflict bar under the frontend; "Toasts"; "Sign
 - [ ] The bar says until when the user's version is kept; a toast when Conflicts expire
 - [ ] Announced to screen readers once
 - [ ] Component tests on the fake core for each rule
+
+## Comments
+
+- 2026-12-13 (with the user): no reminder before a Conflict expires for now, only the bar's date and the toast after it. Proposed and set aside until users show they need it: one desktop notification per Calendar 7 days before its oldest open Conflict expires, recorded once on the Conflict so it is neither repeated nor missed.
