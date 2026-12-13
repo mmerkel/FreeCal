@@ -917,7 +917,8 @@ impl Store {
     /// Every Event of the Calendar `calendar_id` with the UID `uid`,
     /// Exceptions too, in the order they were added.
     pub fn events_with_uid(&self, calendar_id: CalendarId, uid: &str) -> Result<Vec<UidEvent>> {
-        let mut stmt = self.conn.prepare(&format!(
+        // Prepared once, as an Undo reads each UID it changes.
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {EVENT_ROW}, {EVENT_FIELDS} FROM event \
              WHERE calendar_id = ?1 AND uid = ?2 ORDER BY id"
         ))?;

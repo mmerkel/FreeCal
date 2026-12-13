@@ -740,17 +740,10 @@ fn write(
     // Exception the Undo leaves (ADR 0022). The Event Comparison leaves no
     // two in one form: an Exception taken back beside a later change of
     // the Recurring Event is a Conflict of the UID (`compare_event`).
-    // `written` is ordered by Calendar, so each Calendar's count is one run.
-    let mut changed: Vec<ChangedIn> = Vec::new();
+    let mut changed: BTreeMap<CalendarId, usize> = BTreeMap::new();
     for (calendar, uid) in written {
         Loaded::of_uid(snapshot_writer, calendar, &uid)?.conform_exceptions(snapshot_writer)?;
-        match changed.last_mut() {
-            Some(last) if last.calendar == calendar => last.events += 1,
-            _ => changed.push(ChangedIn {
-                calendar,
-                events: 1,
-            }),
-        }
+        *changed.entry(calendar).or_default() += 1;
     }
     let undo = snapshot_writer
         .made()
@@ -762,7 +755,10 @@ fn write(
         made_at: target.made_at,
         title: plan.title,
         original: plan.original,
-        changed,
+        changed: changed
+            .into_iter()
+            .map(|(calendar, events)| ChangedIn { calendar, events })
+            .collect(),
     }))
 }
 
