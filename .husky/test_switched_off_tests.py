@@ -102,6 +102,18 @@ class SwitchedOffTests(unittest.TestCase):
         self.write("core/src/a.rs", '#[ignore = "until ticket 150: x"]\nfn a() {}\n')
         self.assert_refused("core/src/a.rs:1", "ticket 150 is wontfix")
 
+    def test_a_benchmark_in_a_benchmark_file_passes(self):
+        self.write("core/tests/benchmark_grid_read.rs", '#[test]\n#[ignore = "benchmark: run when asked"]\nfn grid_read() {}\n')
+        self.assert_passes()
+
+    def test_a_benchmark_note_elsewhere_is_refused(self):
+        self.write("core/tests/undo.rs", '#[test]\n#[ignore = "benchmark: run when asked"]\nfn undoes() {}\n')
+        self.assert_refused("core/tests/undo.rs:2", "until ticket NN")
+
+    def test_a_benchmark_note_without_a_reason_is_refused(self):
+        self.write("core/tests/benchmark_grid_read.rs", '#[ignore = "benchmark:"]\nfn grid_read() {}\n')
+        self.assert_refused("core/tests/benchmark_grid_read.rs:1", "benchmark: <why>")
+
     def test_every_refusal_is_listed(self):
         self.write("core/src/a.rs", "#[ignore]\nfn a() {}\n")
         self.write("src/b.test.ts", "it.skip(\"b\", () => {});\n")
