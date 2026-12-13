@@ -569,10 +569,11 @@ test('deleting an Event deletes it at once and says so in the toast', async () =
 const undoneDelete = (title: string): Undone => ({
   undo: snapshotId(2),
   takenBack: snapshotId(1),
-  origin: { kind: 'userAction', action: 'deleted' },
-  madeAt: '2026-10-03T08:00:00Z',
+  namedChange: {
+    origin: { kind: 'userAction', action: 'deleted' },
+    madeAt: '2026-10-03T08:00:00Z',
+  },
   title,
-  original: null,
   changed: [{ calendar: home.id, events: 1 }],
 });
 
@@ -586,8 +587,10 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open', as
     ...undoneDelete('Doomed'),
     undo: snapshotId(3),
     takenBack: snapshotId(2),
-    origin: { kind: 'undo' },
-    original: { origin: { kind: 'userAction', action: 'deleted' }, madeAt: '2026-10-03T08:00:00Z' },
+    namedChange: {
+      origin: { kind: 'userAction', action: 'deleted' },
+      madeAt: '2026-10-03T08:00:00Z',
+    },
   });
 
   await user.keyboard('{Control>}z{/Control}');
@@ -617,8 +620,10 @@ test('the toast’s Redo redoes the Undo it reports', async () => {
     ...undoneDelete('Doomed'),
     undo: snapshotId(3),
     takenBack: snapshotId(2),
-    origin: { kind: 'undo' },
-    original: { origin: { kind: 'userAction', action: 'deleted' }, madeAt: '2026-10-03T08:00:00Z' },
+    namedChange: {
+      origin: { kind: 'userAction', action: 'deleted' },
+      madeAt: '2026-10-03T08:00:00Z',
+    },
   });
   await user.keyboard('{Control>}z{/Control}');
 
@@ -638,10 +643,8 @@ test('an Undo leaving an Event out asks first, and "Undo the others" takes back 
   core.answer('ctrlZ', {
     kind: 'asksFirst',
     takenBack: snapshotId(1),
-    origin: { kind: 'import' },
-    madeAt: '2026-10-03T08:00:00Z',
+    namedChange: { origin: { kind: 'import' }, madeAt: '2026-10-03T08:00:00Z' },
     title: null,
-    original: null,
     uid: null,
     leftOut: [
       {
@@ -657,7 +660,7 @@ test('an Undo leaving an Event out asks first, and "Undo the others" takes back 
   core.answer('undoSnapshot', {
     kind: 'undone',
     ...undoneDelete('Doomed'),
-    origin: { kind: 'import' },
+    namedChange: { origin: { kind: 'import' }, madeAt: '2026-10-03T08:00:00Z' },
     title: null,
     changed: [{ calendar: home.id, events: 4 }],
   });

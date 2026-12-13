@@ -33,10 +33,8 @@ const leftOut = (reason: LeftOutReason, title = 'Standup'): LeftOut => ({
 
 const asking = (lines: LeftOut[], others = 2): AsksFirst => ({
   takenBack: snapshotId(7),
-  origin: { kind: 'userAction', action: 'edited' },
-  madeAt,
+  namedChange: { origin: { kind: 'userAction', action: 'edited' }, madeAt },
   title: 'Standup',
-  original: null,
   uid: null,
   leftOut: lines,
   others,
@@ -144,8 +142,8 @@ test('"Undo all over the later changes" is offered while a Conflict leaves an Ev
 
 test('a redo’s dialog says "Redo" and names the change it brings back', () => {
   const conflict: LeftOutReason = { kind: 'conflict', later_changes: [later(resize)] };
-  const original = { origin: { kind: 'userAction', action: 'deleted' } as const, madeAt };
-  show({ ...asking([leftOut(conflict)]), origin: { kind: 'undo' }, original }, true);
+  const namedChange = { origin: { kind: 'userAction', action: 'deleted' } as const, madeAt };
+  show({ ...asking([leftOut(conflict)]), namedChange }, true);
 
   expect(screen.getByRole('alertdialog', { name: 'Redo deleting “⁨Standup⁩”?' })).toBeVisible();
   expect(screen.getByText('These events can’t be redone as they are:')).toBeVisible();

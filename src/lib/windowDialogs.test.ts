@@ -633,10 +633,8 @@ describe('Ctrl+Z and redo', () => {
     kind: 'undone',
     undo: snapshotId(12),
     takenBack: snapshotId(11),
-    origin: { kind: 'userAction', action: 'deleted' },
-    madeAt,
+    namedChange: { origin: { kind: 'userAction', action: 'deleted' }, madeAt },
     title: 'Standup',
-    original: null,
     changed: [{ calendar: work.id, events: 1 }],
     ...fields,
   });
@@ -644,10 +642,8 @@ describe('Ctrl+Z and redo', () => {
   const asksFirst: { kind: 'asksFirst' } & AsksFirst = {
     kind: 'asksFirst',
     takenBack: snapshotId(11),
-    origin: { kind: 'import' },
-    madeAt,
+    namedChange: { origin: { kind: 'import' }, madeAt },
     title: null,
-    original: null,
     uid: null,
     leftOut: [
       {
@@ -705,8 +701,7 @@ describe('Ctrl+Z and redo', () => {
       undone({
         undo: snapshotId(14),
         takenBack: snapshotId(12),
-        origin: { kind: 'undo' },
-        original: deleted,
+        namedChange: deleted,
       }),
     );
     expect(dialogs.toast?.action?.label).toBe('Redo');
@@ -723,7 +718,10 @@ describe('Ctrl+Z and redo', () => {
   test('the Undo of a change on the server names its Calendar, time and Events', async () => {
     const { core, dialogs } = await withWork();
     const changed = [{ calendar: work.id, events: 3 }];
-    core.answer('ctrlZ', undone({ origin: { kind: 'incomingSync' }, title: null, changed }));
+    core.answer(
+      'ctrlZ',
+      undone({ namedChange: { origin: { kind: 'incomingSync' }, madeAt }, title: null, changed }),
+    );
 
     await dialogs.undo();
 
@@ -736,7 +734,10 @@ describe('Ctrl+Z and redo', () => {
     const home = calendar({ id: calendarId(8), name: 'Home', accountId: localAccount.id });
     const { core, dialogs } = await withCalendar(localAccount, home);
     const changed = [{ calendar: home.id, events: 2 }];
-    core.answer('ctrlZ', undone({ origin: { kind: 'incomingSync' }, title: null, changed }));
+    core.answer(
+      'ctrlZ',
+      undone({ namedChange: { origin: { kind: 'incomingSync' }, madeAt }, title: null, changed }),
+    );
 
     await dialogs.undo();
 
@@ -778,8 +779,7 @@ describe('Ctrl+Z and redo', () => {
     core.answer(
       'redo',
       undone({
-        origin: { kind: 'undo' },
-        original: { origin: { kind: 'import' }, madeAt },
+        namedChange: { origin: { kind: 'import' }, madeAt },
         title: null,
         changed: [{ calendar: work.id, events: 4 }],
       }),
@@ -796,7 +796,7 @@ describe('Ctrl+Z and redo', () => {
     core.answer(
       'redo',
       undone({
-        origin: { kind: 'undo' },
+        namedChange: { origin: { kind: 'undo' }, madeAt },
         title: null,
         changed: [{ calendar: work.id, events: 4 }],
       }),
@@ -876,7 +876,7 @@ describe('Ctrl+Z and redo', () => {
       asking: asksFirst,
       redo: false,
     });
-    core.answer('undoSnapshot', undone({ origin: { kind: 'import' } }));
+    core.answer('undoSnapshot', undone({ namedChange: { origin: { kind: 'import' }, madeAt } }));
 
     await dialogs.answerAsksFirst('theOthers');
 
@@ -900,10 +900,10 @@ describe('Ctrl+Z and redo', () => {
 
   test('a redo’s dialog answers with a redo', async () => {
     const { core, dialogs } = await withWork();
-    const asked = { ...asksFirst, origin: { kind: 'undo' } as const, original: deleted };
+    const asked = { ...asksFirst, namedChange: deleted };
     core.answer('redo', asked);
     await dialogs.redo();
-    core.answer('undoSnapshot', undone({ origin: { kind: 'undo' }, original: deleted }));
+    core.answer('undoSnapshot', undone({ namedChange: deleted }));
 
     await dialogs.answerAsksFirst('allOverTheLaterChanges');
 
@@ -920,7 +920,10 @@ describe('Ctrl+Z and redo', () => {
     const [leftOut] = asksFirst.leftOut;
     const replacement =
       leftOut.reason.kind === 'conflict' ? leftOut.reason.later_changes[0] : undefined;
-    core.answer('undoSnapshot', undone({ origin: { kind: 'incomingSync' }, title: 'Standup' }));
+    core.answer(
+      'undoSnapshot',
+      undone({ namedChange: { origin: { kind: 'incomingSync' }, madeAt }, title: 'Standup' }),
+    );
 
     await dialogs.restoreMyVersion(leftOut, replacement!);
 

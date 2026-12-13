@@ -33,11 +33,7 @@ export type Appearance = "system" | "light" | "dark";
  * answer is a call of [`crate::Core::undo_snapshot`] with the same
  * Snapshot and UID and an [`UndoAnswer`].
  */
-export type AsksFirst = { takenBack: SnapshotId, origin: SnapshotOrigin,
-/**
- * An instant, in RFC 3339 UTC.
- */
-madeAt: string, title: string | null, original: Original | null, uid: string | null, leftOut: Array<LeftOut>, others: number, };
+export type AsksFirst = { takenBack: SnapshotId, namedChange: NamedChange, title: string | null, uid: string | null, leftOut: Array<LeftOut>, others: number, };
 
 /**
  * A Calendar a server Account offers that the user hasn't added. FreeCal
@@ -298,6 +294,19 @@ export type LeftOutReason = { "kind": "conflict", later_changes: Array<LaterChan
 export type MoveSideTakenBack = "restoredInOrigin" | "deletedFromTarget";
 
 /**
+ * (new term) The change an Undo's toast names, by its origin and when it
+ * was made: the Snapshot taken back, or, where that is an Undo, the change
+ * it brings back, so a redo's toast names it as the first Undo's toast
+ * did: following the Undos down, the first Snapshot that isn't an Undo.
+ * Where the line no longer holds that Snapshot, the Snapshot taken back.
+ */
+export type NamedChange = { origin: SnapshotOrigin,
+/**
+ * An instant, in RFC 3339 UTC.
+ */
+madeAt: string, };
+
+/**
  * One dated appearance of an Event in the grid. A single Event has exactly
  * one; Recurring Events get one per date they fall on.
  */
@@ -330,18 +339,6 @@ hasGuests: boolean,
  * Occurrence of a Recurring Event the Recurring Event's.
  */
 unsentSince: string | null, };
-
-/**
- * (new term) The change an Undo of an Undo brings back, which its toast
- * names as the first Undo's toast did: following the Undos the Snapshot
- * taken back took back, the first Snapshot that isn't an Undo, with its
- * origin and when it was made.
- */
-export type Original = { origin: SnapshotOrigin,
-/**
- * An instant, in RFC 3339 UTC.
- */
-madeAt: string, };
 
 /**
  * The most important state of all server Accounts and Calendars, as the
@@ -604,16 +601,11 @@ export type UndoReply = { "kind": "undone" } & Undone | { "kind": "asksFirst" } 
 
 /**
  * What an Undo took back, for its toast: the Undo's own Snapshot, the
- * Snapshot it took back with its origin, when it was made and the title
- * of its Events where they share one ([`shared_title`]), the change it
- * brings back where it took back an Undo ([`Original`]), and how many
- * Events the Undo changed in each Calendar, by Calendar.
+ * Snapshot it took back, the change its toast names ([`NamedChange`]),
+ * the title of its Events where they share one ([`shared_title`]), and
+ * how many Events the Undo changed in each Calendar, by Calendar.
  */
-export type Undone = { undo: SnapshotId, takenBack: SnapshotId, origin: SnapshotOrigin,
-/**
- * An instant, in RFC 3339 UTC.
- */
-madeAt: string, title: string | null, original: Original | null, changed: Array<ChangedIn>, };
+export type Undone = { undo: SnapshotId, takenBack: SnapshotId, namedChange: NamedChange, title: string | null, changed: Array<ChangedIn>, };
 
 /**
  * The Unsent Change of an Event as the window gets it: since when it

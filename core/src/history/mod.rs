@@ -16,7 +16,7 @@ pub use event_history::{
 };
 
 pub use undo::{
-    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
+    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange,
     UndoAnswer, UndoReply, Undone, Unwritable,
 };
 pub(crate) use undo::{UndoOf, ctrl_z, redo, undo_snapshot};

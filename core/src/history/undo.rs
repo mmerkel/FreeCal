@@ -34,33 +34,29 @@ use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, Result};
 
 /// What an Undo took back, for its toast: the Undo's own Snapshot, the
-/// Snapshot it took back with its origin, when it was made and the title
-/// of its Events where they share one ([`shared_title`]), the change it
-/// brings back where it took back an Undo ([`Original`]), and how many
-/// Events the Undo changed in each Calendar, by Calendar.
+/// Snapshot it took back, the change its toast names ([`NamedChange`]),
+/// the title of its Events where they share one ([`shared_title`]), and
+/// how many Events the Undo changed in each Calendar, by Calendar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Undone {
     pub undo: SnapshotId,
     pub taken_back: SnapshotId,
-    pub origin: SnapshotOrigin,
-    /// An instant, in RFC 3339 UTC.
-    #[cfg_attr(test, ts(type = "string"))]
-    pub made_at: DateTime<Utc>,
+    pub named_change: NamedChange,
     pub title: Option<String>,
-    pub original: Option<Original>,
     pub changed: Vec<ChangedIn>,
 }
 
-/// (new term) The change an Undo of an Undo brings back, which its toast
-/// names as the first Undo's toast did: following the Undos the Snapshot
-/// taken back took back, the first Snapshot that isn't an Undo, with its
-/// origin and when it was made.
+/// (new term) The change an Undo's toast names, by its origin and when it
+/// was made: the Snapshot taken back, or, where that is an Undo, the change
+/// it brings back, so a redo's toast names it as the first Undo's toast
+/// did: following the Undos down, the first Snapshot that isn't an Undo.
+/// Where the line no longer holds that Snapshot, the Snapshot taken back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct Original {
+pub struct NamedChange {
     pub origin: SnapshotOrigin,
     /// An instant, in RFC 3339 UTC.
     #[cfg_attr(test, ts(type = "string"))]
@@ -99,12 +95,8 @@ pub enum UndoReply {
 #[serde(rename_all = "camelCase")]
 pub struct AsksFirst {
     pub taken_back: SnapshotId,
-    pub origin: SnapshotOrigin,
-    /// An instant, in RFC 3339 UTC.
-    #[cfg_attr(test, ts(type = "string"))]
-    pub made_at: DateTime<Utc>,
+    pub named_change: NamedChange,
     pub title: Option<String>,
-    pub original: Option<Original>,
     pub uid: Option<String>,
     pub left_out: Vec<LeftOut>,
     pub others: usize,
@@ -427,18 +419,18 @@ impl Undos {
         })
     }
 
-    /// The change the Undo `snapshot` brings back, however many Undos down
-    /// ([`Original`]); none where `snapshot` isn't an Undo, or where the
-    /// line no longer holds a Snapshot it took back.
-    fn original_of(&self, snapshot: &StoredSnapshot) -> Option<Original> {
-        snapshot.undoes?;
-        self.down_the_undos(snapshot)
+    /// The change an Undo of `snapshot` names ([`NamedChange`]): the
+    /// first Snapshot down the Undos that isn't an Undo, else `snapshot`.
+    fn named_change(&self, snapshot: &StoredSnapshot) -> NamedChange {
+        let named = self
+            .down_the_undos(snapshot)
             .last()
             .filter(|current| current.undoes.is_none())
-            .map(|current| Original {
-                origin: current.origin,
-                made_at: current.made_at,
-            })
+            .unwrap_or(snapshot);
+        NamedChange {
+            origin: named.origin,
+            made_at: named.made_at,
+        }
     }
 
     /// The move between Calendars that `snapshot` is, or is an Undo of,
@@ -526,7 +518,7 @@ struct Plan {
     over_later_change: bool,
     /// The title the Events share, as [`shared_title`] says.
     title: Option<String>,
-    original: Option<Original>,
+    named_change: NamedChange,
 }
 
 /// One Event of a Plan, before a move's sides are put together.
@@ -625,7 +617,7 @@ impl Plan {
             others,
             over_later_change,
             title,
-            original: undos.original_of(target),
+            named_change: undos.named_change(target),
         })
     }
 
@@ -713,10 +705,8 @@ fn write(
     if answer.is_none() && !plan.left_out.is_empty() {
         return Ok(UndoReply::AsksFirst(AsksFirst {
             taken_back: target.id,
-            origin: target.origin,
-            made_at: target.made_at,
+            named_change: plan.named_change,
             title: plan.title,
-            original: plan.original,
             uid: uid.map(str::to_owned),
             left_out: plan.left_out,
             others: plan.others,
@@ -751,10 +741,8 @@ fn write(
     Ok(UndoReply::Undone(Undone {
         undo,
         taken_back: target.id,
-        origin: target.origin,
-        made_at: target.made_at,
+        named_change: plan.named_change,
         title: plan.title,
-        original: plan.original,
         changed: changed
             .into_iter()
             .map(|(calendar, events)| ChangedIn { calendar, events })
@@ -987,7 +975,8 @@ mod tests {
     use chrono::DateTime;
 
     use super::{
-        EventOf, StoredSnapshot, Undos, ctrl_z_candidates, is_taken_back, redo_candidates,
+        EventOf, NamedChange, StoredSnapshot, Undos, ctrl_z_candidates, is_taken_back,
+        redo_candidates,
     };
     use crate::CalendarId;
     use crate::history::{SnapshotId, SnapshotOrigin};
@@ -1055,6 +1044,31 @@ mod tests {
         let snapshots = line(&[(EDIT, None), undo(1), undo(2)]);
 
         assert_eq!(ctrl_z_target(&snapshots), Some(SnapshotId(1)));
+    }
+
+    /// A redo's toast names the change it brings back, else, where the
+    /// line no longer holds that change, the Undo it takes back.
+    #[test]
+    fn an_undo_of_an_undo_names_the_change_it_brings_back() {
+        let mut undos = line(&[(EDIT, None), undo(1), undo(2)]);
+        let named = |undos: &Undos| undos.named_change(&undos.snapshots[&SnapshotId(3)]);
+        let made_at = |id: i64| DateTime::from_timestamp(id * 60, 0).unwrap();
+
+        assert_eq!(
+            named(&undos),
+            NamedChange {
+                origin: EDIT,
+                made_at: made_at(1),
+            }
+        );
+        undos.snapshots.remove(&SnapshotId(1));
+        assert_eq!(
+            named(&undos),
+            NamedChange {
+                origin: SnapshotOrigin::Undo,
+                made_at: made_at(3),
+            }
+        );
     }
 
     /// By when each was made, not by its place in the line.

@@ -698,12 +698,13 @@ export const samples = {
       "kind": "undone",
       "undo": 8,
       "takenBack": 7,
-      "origin": {
-        "kind": "import"
+      "namedChange": {
+        "origin": {
+          "kind": "import"
+        },
+        "madeAt": "2026-10-05T14:02:00Z"
       },
-      "madeAt": "2026-10-05T14:02:00Z",
       "title": "Dentist",
-      "original": null,
       "changed": [
         {
           "calendar": 3,
@@ -714,18 +715,14 @@ export const samples = {
     {
       "kind": "asksFirst",
       "takenBack": 7,
-      "origin": {
-        "kind": "undo"
-      },
-      "madeAt": "2026-10-05T14:02:00Z",
-      "title": null,
-      "original": {
+      "namedChange": {
         "origin": {
           "kind": "userAction",
           "action": "deleted"
         },
         "madeAt": "2026-10-05T14:02:00Z"
       },
+      "title": null,
       "uid": "dentist@example.org",
       "leftOut": [
         {
@@ -794,16 +791,32 @@ export const samples = {
       "events": 2
     }
   ],
+  NamedChange: [
+    {
+      "origin": {
+        "kind": "import"
+      },
+      "madeAt": "2026-10-05T14:02:00Z"
+    },
+    {
+      "origin": {
+        "kind": "userAction",
+        "action": "deleted"
+      },
+      "madeAt": "2026-10-05T14:02:00Z"
+    }
+  ],
   Undone: [
     {
       "undo": 8,
       "takenBack": 7,
-      "origin": {
-        "kind": "import"
+      "namedChange": {
+        "origin": {
+          "kind": "import"
+        },
+        "madeAt": "2026-10-05T14:02:00Z"
       },
-      "madeAt": "2026-10-05T14:02:00Z",
       "title": "Dentist",
-      "original": null,
       "changed": [
         {
           "calendar": 3,
@@ -815,18 +828,14 @@ export const samples = {
   AsksFirst: [
     {
       "takenBack": 7,
-      "origin": {
-        "kind": "undo"
-      },
-      "madeAt": "2026-10-05T14:02:00Z",
-      "title": null,
-      "original": {
+      "namedChange": {
         "origin": {
           "kind": "userAction",
           "action": "deleted"
         },
         "madeAt": "2026-10-05T14:02:00Z"
       },
+      "title": null,
       "uid": "dentist@example.org",
       "leftOut": [
         {
@@ -887,15 +896,6 @@ export const samples = {
         }
       ],
       "others": 2
-    }
-  ],
-  Original: [
-    {
-      "origin": {
-        "kind": "userAction",
-        "action": "deleted"
-      },
-      "madeAt": "2026-10-05T14:02:00Z"
     }
   ],
   LeftOut: [
@@ -1432,9 +1432,9 @@ type Samples = {
   SnapshotId: Unbranded<T.SnapshotId>[];
   UndoReply: Unbranded<T.UndoReply>[];
   ChangedIn: Unbranded<T.ChangedIn>[];
+  NamedChange: Unbranded<T.NamedChange>[];
   Undone: Unbranded<T.Undone>[];
   AsksFirst: Unbranded<T.AsksFirst>[];
-  Original: Unbranded<T.Original>[];
   LeftOut: Unbranded<T.LeftOut>[];
   LeftOutReason: Unbranded<T.LeftOutReason>[];
   LaterChange: Unbranded<T.LaterChange>[];

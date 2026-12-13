@@ -10,7 +10,7 @@ import type {
   CalendarId,
   LaterChange,
   LeftOut,
-  Original,
+  NamedChange,
   SnapshotOrigin,
   Undone,
 } from '../core/types';
@@ -33,15 +33,8 @@ export function madeAtText(madeAt: string, now: Date): string {
   }).format(made);
 }
 
-/**
- * The change an Undo or redo names: for an Undo of an Undo the change it
- * brings back, so that a redo's toast names it as the Undo's toast did;
- * else the Snapshot taken back.
- */
-const namedChange = (report: Undone | AsksFirst): Original => report.original ?? report;
-
 /** What the change `{ origin, madeAt }` was, whose Events share `title` if any. */
-function changeText({ origin, madeAt }: Original, shared: string | null, now: Date): string {
+function changeText({ origin, madeAt }: NamedChange, shared: string | null, now: Date): string {
   const time = madeAtText(madeAt, now);
   const title = shared === null ? null : titleText(shared);
   switch (origin.kind) {
@@ -69,11 +62,11 @@ function calendarName(names: Directory, id: CalendarId): string {
 
 /**
  * The toast after an Undo, or after a redo where `redo`: the change it
- * names ([`namedChange`]), and for a change on the server its Calendars, the time, the number
+ * names, and for a change on the server its Calendars, the time, the number
  * of Events and "also on the server" where a Calendar has a server.
  */
 export function undoneText(undone: Undone, redo: boolean, names: Directory, now: Date): string {
-  const change = namedChange(undone);
+  const change = undone.namedChange;
   const parts = [changeText(change, undone.title, now)];
   // What names its Event by its title needs no count.
   if (undone.title === null || change.origin.kind === 'import' || onServer(change.origin)) {
@@ -98,7 +91,7 @@ export function undoneText(undone: Undone, redo: boolean, names: Directory, now:
 
 /** The title of the dialog asking first: the Undo or redo of the Snapshot it names. */
 export function askingTitle(asking: AsksFirst, redo: boolean, now: Date): string {
-  const change = changeText(namedChange(asking), asking.title, now);
+  const change = changeText(asking.namedChange, asking.title, now);
   return t(redo ? 'undo.ask.redoTitle' : 'undo.ask.undoTitle', { what: change });
 }
 

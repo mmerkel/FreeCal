@@ -7,9 +7,9 @@ mod support;
 
 use freecal_core::{
     AsksFirst, CalendarId, ChangedIn, CombinedEventKey, Core, CoreError, EventDraft,
-    ExistingEvents, ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
-    RepeatEnd, Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, UndoReply,
-    Unwritable, UserAction,
+    ExistingEvents, ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack,
+    NamedChange, RepeatEnd, Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer,
+    UndoReply, Unwritable, UserAction,
 };
 use support::{
     Harness, OnServer, all_day, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
@@ -44,7 +44,7 @@ mod each_kind_of_change {
 
         let undone = ctrl_z(&core);
         assert_eq!(
-            undone.origin,
+            undone.named_change.origin,
             SnapshotOrigin::UserAction {
                 action: UserAction::Created
             }
@@ -68,7 +68,7 @@ mod each_kind_of_change {
         .unwrap();
 
         assert_eq!(
-            ctrl_z(&core).origin,
+            ctrl_z(&core).named_change.origin,
             SnapshotOrigin::UserAction {
                 action: UserAction::Edited
             }
@@ -92,7 +92,7 @@ mod each_kind_of_change {
         .unwrap();
 
         assert_eq!(
-            ctrl_z(&core).origin,
+            ctrl_z(&core).named_change.origin,
             SnapshotOrigin::UserAction {
                 action: UserAction::Rescheduled
             }
@@ -132,7 +132,7 @@ mod each_kind_of_change {
         let (home, work, _) = moved(&harness, &core);
 
         assert_eq!(
-            ctrl_z(&core).origin,
+            ctrl_z(&core).named_change.origin,
             SnapshotOrigin::UserAction {
                 action: UserAction::MovedBetweenCalendars
             }
@@ -183,7 +183,7 @@ mod each_kind_of_change {
         };
         let imported = starts(&core);
 
-        assert_eq!(ctrl_z(&core).origin, SnapshotOrigin::Import);
+        assert_eq!(ctrl_z(&core).named_change.origin, SnapshotOrigin::Import);
         assert_eq!(starts(&core), ["2026-10-05 09:00:00"]);
 
         redo(&core);
@@ -246,7 +246,10 @@ mod what_it_reports {
         harness.clock.set("2026-10-03T15:00:00+02:00");
 
         let undone = ctrl_z(&core);
-        assert_eq!(undone.made_at.to_rfc3339(), "2026-10-03T12:02:00+00:00");
+        assert_eq!(
+            undone.named_change.made_at.to_rfc3339(),
+            "2026-10-03T12:02:00+00:00"
+        );
         assert_eq!(undone.title.as_deref(), Some("Dentist"));
         let one_in = |calendar| ChangedIn {
             calendar,
@@ -257,7 +260,6 @@ mod what_it_reports {
         assert_eq!(undone.changed, both);
 
         let redone = redo(&core);
-        assert_eq!(redone.made_at.to_rfc3339(), "2026-10-03T13:00:00+00:00");
         assert_eq!(redone.title.as_deref(), Some("Dentist"));
         assert_eq!(redone.changed, both);
     }
@@ -268,22 +270,21 @@ mod what_it_reports {
         let core = harness.open_without_starting_calendars();
         harness.clock.set("2026-10-03T14:02:00+02:00");
         moved(&harness, &core);
-        let the_move = Some(Original {
+        let the_move = NamedChange {
             origin: SnapshotOrigin::UserAction {
                 action: UserAction::MovedBetweenCalendars,
             },
             made_at: "2026-10-03T12:02:00Z".parse().unwrap(),
-        });
+        };
 
-        assert_eq!(ctrl_z(&core).original, None);
+        assert_eq!(ctrl_z(&core).named_change, the_move);
         let redone = redo(&core);
-        assert_eq!(redone.original, the_move);
+        assert_eq!(redone.named_change, the_move);
         let undone_again = match core.undo_snapshot(redone.undo, None, None).unwrap() {
             UndoReply::Undone(undone) => undone,
             UndoReply::AsksFirst(asked) => panic!("asked first: {asked:?}"),
         };
-        assert_eq!(undone_again.origin, SnapshotOrigin::Undo);
-        assert_eq!(undone_again.original, the_move);
+        assert_eq!(undone_again.named_change, the_move);
     }
 
     #[test]
@@ -316,7 +317,10 @@ mod what_it_reports {
         core.set_calendar_read_only(work, true).unwrap();
 
         let asked = asks(core.undo_snapshot(moved, None, None).unwrap());
-        assert_eq!(asked.made_at.to_rfc3339(), "2026-10-03T12:02:00+00:00");
+        assert_eq!(
+            asked.named_change.made_at.to_rfc3339(),
+            "2026-10-03T12:02:00+00:00"
+        );
         assert_eq!(asked.title.as_deref(), Some("Dentist"));
         // The side restored in Home, where it isn't now.
         assert_eq!(asked.left_out[0].title, "Dentist");
@@ -488,7 +492,7 @@ mod an_incoming_sync_snapshot {
 
         let undone = undo(&on_server.core, sync);
 
-        assert_eq!(undone.origin, SnapshotOrigin::IncomingSync);
+        assert_eq!(undone.named_change.origin, SnapshotOrigin::IncomingSync);
         assert!(on_server.titles().is_empty());
         assert_eq!(on_server.unsent(on_server.work), 1);
     }
@@ -724,10 +728,11 @@ mod asking_first {
             asked,
             AsksFirst {
                 taken_back: imported,
-                origin: SnapshotOrigin::Import,
-                made_at: "2026-10-03T10:00:00Z".parse().unwrap(),
+                named_change: NamedChange {
+                    origin: SnapshotOrigin::Import,
+                    made_at: "2026-10-03T10:00:00Z".parse().unwrap(),
+                },
                 title: None,
-                original: None,
                 uid: None,
                 left_out: vec![LeftOut {
                     key: a.clone(),
