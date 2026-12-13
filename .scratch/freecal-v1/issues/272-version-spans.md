@@ -12,7 +12,7 @@
 
 Spec: "Calendar History"; "Local Store". ADR 0023 ("Events, Event Versions and Version Spans", "What an Incoming Sync took in", "Two Current-Version Marks", "Who may write", "Where the invariants are recorded"). Layout: "Tables (end state)"; "By phase", P2, 272.
 
-**Blocked by:** 270
+**Blocked by:** 277
 
 **Status:** ready-for-agent
 
