@@ -34,6 +34,7 @@
   import { errorText, t } from '../i18n';
   import Dialog from './Dialog.svelte';
   import { fieldGroupChangeTexts, lineOriginText } from './historyTexts';
+  import { NewestRead } from './newestRead';
   import { describeRepeat } from './repeat';
   import StructuredTextView from './StructuredTextView.svelte';
   import { notYetSyncedText } from './unsent';
@@ -92,19 +93,19 @@
    */
   let history = $state<EventHistoryLine[] | { failure: string } | null>();
 
-  /** The number of the newest read of the History, so that only its answer is shown. */
-  let reads = 0;
+  const historyRead = new NewestRead();
 
   /** Reads the History; its answer is shown unless the History was hidden or read again meanwhile. */
-  async function readHistory() {
-    const read = ++reads;
-    let answer: typeof history;
-    try {
-      answer = await onhistory();
-    } catch (error) {
-      answer = { failure: t('history.readFailed', { error: errorText(error) }) };
-    }
-    if (read === reads && history !== undefined) history = answer;
+  function readHistory(): Promise<void> {
+    return historyRead.run(
+      () =>
+        onhistory().catch((error: unknown) => ({
+          failure: t('history.readFailed', { error: errorText(error) }),
+        })),
+      (answer) => {
+        if (history !== undefined) history = answer;
+      },
+    );
   }
 
   function toggleHistory() {
