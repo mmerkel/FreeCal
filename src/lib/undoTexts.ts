@@ -14,7 +14,7 @@ import type {
   SnapshotOrigin,
   Undone,
 } from '../core/types';
-import { t, tCount } from '../i18n';
+import { t, tCount, titleText } from '../i18n';
 import { hourCycle } from './clock.svelte';
 import { fromServer, type Directory } from './windowModel.svelte';
 
@@ -41,8 +41,9 @@ export function madeAtText(madeAt: string, now: Date): string {
 const namedChange = (report: Undone | AsksFirst): Original => report.original ?? report;
 
 /** What the change `{ origin, madeAt }` was, whose Events share `title` if any. */
-function changeText({ origin, madeAt }: Original, title: string | null, now: Date): string {
+function changeText({ origin, madeAt }: Original, shared: string | null, now: Date): string {
   const time = madeAtText(madeAt, now);
+  const title = shared === null ? null : titleText(shared);
   switch (origin.kind) {
     case 'userAction':
       return title === null
@@ -118,7 +119,8 @@ export function replacement(leftOut: LeftOut): LaterChange | undefined {
 
 /** The dialog's line for `leftOut`: why it is left out, or for a move's one side what taking it back does. */
 export function leftOutText(leftOut: LeftOut, names: Directory): string {
-  const { title, reason } = leftOut;
+  const { reason } = leftOut;
+  const title = titleText(leftOut.title);
   const calendar = calendarName(names, leftOut.calendar);
   switch (reason.kind) {
     case 'readOnly':

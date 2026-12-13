@@ -15,7 +15,7 @@ import type {
   UndoAnswer,
   UndoReply,
 } from '../core/types';
-import { errorText, t, tCount } from '../i18n';
+import { errorText, t, tCount, titleText } from '../i18n';
 import { logFailure } from './logFailure';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
@@ -366,7 +366,7 @@ export class WindowDialogs {
       (found) => found.id === dragged?.calendarId,
     );
     if (!dragged || !calendar) return;
-    const title = dragged.title || t('event.untitled');
+    const title = titleText(dragged.title);
     const why = whyReadOnly(calendar, dragged.hasGuests);
     if (why === 'calendarReadOnly') {
       this.#toast = {

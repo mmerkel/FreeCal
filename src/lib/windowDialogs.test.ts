@@ -681,6 +681,15 @@ describe('Ctrl+Z and redo', () => {
   /** Window Dialogs whose Directory holds the server Calendar "Work". */
   const withWork = () => withCalendar(server, work);
 
+  test('an Undo of an Event without a title names it "(No title)"', async () => {
+    const { core, dialogs } = await withWork();
+    core.answer('ctrlZ', undone({ title: '' }));
+
+    await dialogs.undo();
+
+    expect(dialogs.toast?.message).toBe('Undone: deleting “\u2068(No title)\u2069”.');
+  });
+
   test('an Undo says what it undid and offers Redo, which redoes exactly that Undo', async () => {
     const { core, dialogs } = await withWork();
     core.answer('ctrlZ', undone());

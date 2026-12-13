@@ -24,7 +24,7 @@
     View,
     ShownTimes,
   } from '../core/types';
-  import { t } from '../i18n';
+  import { t, titleText } from '../i18n';
   import { gridTimeFormat } from './clock.svelte';
   import { textColourOn } from './palette';
   import { outlineDue } from './unsent';
@@ -338,7 +338,7 @@
       return {
         id: gridId(occurrence),
         // Titles are untrusted; FullCalendar draws them as text, never as HTML.
-        title: occurrence.title || t('event.untitled'),
+        title: titleText(occurrence.title),
         start: span?.start ?? occurrence.shownTimes.start,
         end: span?.end ?? occurrence.shownTimes.end,
         allDay: span !== undefined || occurrence.shownTimes.kind === 'allDay',

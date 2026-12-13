@@ -31,7 +31,7 @@
     SyncStatuses,
     ShownTimes,
   } from '../core/types';
-  import { errorText, t } from '../i18n';
+  import { errorText, t, titleText } from '../i18n';
   import Dialog from './Dialog.svelte';
   import { fieldGroupChangeTexts, lineOriginText } from './historyTexts';
   import { NewestRead } from './newestRead';
@@ -78,7 +78,7 @@
   }: Props = $props();
 
   const writable = $derived(canEdit(calendar, event.hasGuests));
-  const title = $derived(event.title || t('event.untitled'));
+  const title = $derived(titleText(event.title));
   const repeat = $derived(describeRepeat(event.repeat, event.customRepeat));
   /** Whether Delete asks which Occurrences to delete: for an Event that repeats or is an Exception. */
   const recurring = $derived(
@@ -245,7 +245,7 @@
               </p>
               {#if line.change.kind === 'appeared'}
                 <p class="text">
-                  {t('history.appeared', { title: line.change.title || t('event.untitled') })}
+                  {t('history.appeared', { title: titleText(line.change.title) })}
                 </p>
               {:else if line.change.kind === 'deleted'}
                 <p>{t('history.deleted')}</p>

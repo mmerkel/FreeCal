@@ -180,6 +180,15 @@ test('Cancel and Escape answer nothing', async () => {
   expect(props.onanswer).not.toHaveBeenCalled();
 });
 
+test('an Event without a title is named "(No title)", in the title and in its line', () => {
+  show({ ...asking([leftOut({ kind: 'readOnly' }, '')]), title: '' });
+
+  expect(
+    screen.getByRole('alertdialog', { name: 'Undo the changes to “⁨(No title)⁩”?' }),
+  ).toBeVisible();
+  expect(lines()).toEqual(['“⁨(No title)⁩”: “⁨Home⁩” is read-only.']);
+});
+
 test('a hostile title and Calendar name are shown as text', () => {
   const names = { accounts: [localAccount], calendars: [{ ...home, name: hostile.calendarName }] };
   render(AsksFirstDialog, {

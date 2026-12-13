@@ -11,6 +11,11 @@ export function t(key: MessageKey, params: Record<string, string> = {}): string 
   return en[key].replace(/\{(\w+)\}/g, (placeholder, name: string) => params[name] ?? placeholder);
 }
 
+/** An Event's title as the window shows it: "(No title)" where it is empty. */
+export function titleText(title: string): string {
+  return title || t('event.untitled');
+}
+
 /** The keys of messages about a count, without their `.one` and `.other`. */
 export type CountKey = WithoutOne<MessageKey>;
 type WithoutOne<Key> = Key extends `${infer Base}.one` ? Base : never;
