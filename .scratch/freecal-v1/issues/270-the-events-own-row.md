@@ -41,3 +41,4 @@ Spec: "Calendar History"; "Local Store". ADRs 0023 ("Events, Event Versions and 
   - Decided: decision 2 (an Undo writes restored Exceptions in the restored form, the Events that aren't Exceptions first) is accepted with no fix in the review; ticket 277 removes `Loaded::in_form` and the Exceptions-last part of `Write::order`.
   - Decided: decision 3 (`event_version_current_start` without the Calendar) is accepted; ticket 223 measures it with several Calendars, few of them shown.
   - Decided: decision 4 (`EVENT_VERSIONS`, a subquery in a constant) is accepted, and the term `EVENT_VERSIONS` approved (code only); 275 chooses the shape the readers of the past read Version Spans through.
+  - Decided: decision 5 is changed in the review: a calendar, UID or recurrence ID that doesn't read is named at its `event` row, the row it is stored in (`StoredRow`, `store/sql/mod.rs`); the readers select the Event's ID with it.

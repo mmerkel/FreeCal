@@ -1,6 +1,6 @@
 # 247: Grilling: Events without a time zone stay floating
 
-**What to build:** decisions for tickets 248 to 251, in a grilling session with the user (/grilling), held after the redesign. From the discussion of ticket 246 (with the user, 2026-12-02).
+**What to build:** decisions for tickets 248 to 251, in a grilling session with the user (/grilling), held before 277 (decided 2026-12-13; it was planned for after the redesign). From the discussion of ticket 246 (with the user, 2026-12-02).
 
 The direction, agreed with the user: an Event that arrives without a time zone (RFC 5545, 3.3.5, "floating") is kept so, instead of being pinned to a zone as ADR 0007 has it. It then takes place at its wall time in whatever the Display Time Zone is. A setting of each Calendar says whether its floating Events are pinned: no, or yes, to a chosen zone. It is meant for Calendars whose program leaves the zone out by mistake, so that a match in Berlin at 15:00 would show at 15:00 in New York too.
 
@@ -21,7 +21,7 @@ Questions for the grilling, each with a recommendation to start from:
 
 Spec: US-50 to US-54; "Out of Scope". ADRs 0007, 0012.
 
-**Blocked by:** 195, 197, 203, 206, 207, 209, 214, 217, 256
+**Blocked by:** none
 
 **Status:** ready-for-human
 
@@ -41,3 +41,4 @@ Spec: US-50 to US-54; "Out of Scope". ADRs 0007, 0012.
   - The Display Time Zone only shows, and is the default edit zone. **Edit zone** (new term, code only): a zone the editor's times are typed and shown in, never stored; it gives US-53's "9:00 New York". Ticket 50's zone list becomes the edit zone's, and its comment from 89 (a zone change moves the Exceptions' recurrence IDs) goes.
   - Why: the user's changes never change a zone, so with 278 none re-forms a recurrence ID; a series created while travelling keeps its Calendar's zone. Strongest con: a wrong zone is fixed only by deleting and creating the Event again.
   - Open here: whether 251's setting or removing "No time zone" stays, as it changes a zone.
+- 2026-12-13 (with the user): held now, before 277, which waits for its answer on whether any change by the user still re-forms a recurrence ID. The tickets it waited for (195, 197, 203, 206, 207, 209, 214, 217, 256) only placed it after the redesign; 248 to 251 are built after them as before.
