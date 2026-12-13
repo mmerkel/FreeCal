@@ -75,7 +75,7 @@ _Avoid_: Diagnostic log, debug log
 ## Sync
 
 **Conflict**:
-An Event changed differently in FreeCal and on the server in the same part (its times, title, Location, description, or the fields FreeCal doesn't show), or in its times on one side and another part it shows on the other, or as a whole Recurring Event on one side and in one Occurrence on the other. FreeCal takes the server's version and keeps the user's; the Conflict stays open until the user resolves it. Changes to different parts are combined instead, in a Server Event Merge, and are no Conflict.
+An Event changed differently in FreeCal and on the server in the same part (its times, title, Location, description, or the fields FreeCal doesn't show), or in its times on one side and another part it shows on the other, or as a whole Recurring Event on one side and in one Occurrence on the other. FreeCal takes the server's version and keeps the user's; the Conflict stays open until the user resolves it, or for 90 days at most (Conflict Expiry). Changes to different parts are combined instead, in a Server Event Merge, and are no Conflict.
 _Avoid_: Collision, sync error
 
 **Server Version**:
@@ -93,6 +93,10 @@ _Avoid_: Common version, common reference version, base version, ancestor, origi
 **Resolution**:
 How a Conflict ends: by the user keeping the server's version, restoring their own, or changing the Event again. FreeCal keeps the resolved Conflict for as long as its Incoming Sync Snapshot.
 _Avoid_: Merge (a Server Event Merge ends no Conflict), Automatic Resolution, conflict decision
+
+**Conflict Expiry**:
+The end of a Conflict left open for 90 days, when its Incoming Sync Snapshot is dropped: the server's version, already current, stays, and the User's Version is gone for good, as nothing older than 90 days can be undone. Until then the Conflict says until when the user's version is kept; when it happens, a toast names the Conflicts it ended (ADR 0019).
+_Avoid_: Timeout, automatic resolution (a Resolution is the user's)
 
 **Unsent Change**:
 A change to an Event in a writable server Calendar that FreeCal has made in the Local Store but not yet sent to the server: the user's current version of the Event differs from the one the server holds. Each counts once per Event, however often it changed meanwhile. Until the code follows ADR 0019, they are stored as a list until a send succeeds.
@@ -141,12 +145,14 @@ The line of Snapshots of all Calendars together, each arisen from the one before
 _Avoid_: History (on its own: an Event's History), undo history (the Undo History is what Ctrl+Z steps through), log
 
 **An Event's History**:
-One Event's versions as its details show them, read from the Calendar History, newest first: for each Snapshot that changed the Event, when it was made, what made it, and the Field Groups that changed with their old and new values. An Exception's continues with its Recurring Event's from before the Exception existed. It has no undo of its own.
+One Event's versions as its details show them, read from the Calendar History, newest first: for each Snapshot that changed the Event, when it was made, what made it, and the Field Groups that changed with their old and new values. An Exception's continues with its Recurring Event's from before the Exception existed. It reaches back 90 days at most, its oldest line reading "since before <date>". It has no undo of its own.
 _Avoid_: Event log, change list, History (on its own)
 
 ## Internals
 
 Terms for the code and the ADRs, never shown to the user. Each needs the user's agreement before it is used (see `CLAUDE.md`).
+
+In these terms and in names in code, Event means one single Event, Recurring Event or Exception, as in Event Version and Event Row. This is narrower than Event in the Language section, where a Recurring Event with its Exceptions is one Event. Until the code follows ADR 0018's Version Spans, the `event` view shows the Event Rows; then the table `event` holds one row per Combined Event Key, with both Current-Version Marks, and the view is `event_row`.
 
 **Status Mark**:
 The coloured badge showing a status (`src-tauri/icons/src/mark-<status>.svg`): the overall one in the window's status indicator and on the tray icon's calendar, and an Account's or a Calendar's own on its line in the sidebar.
@@ -156,8 +162,12 @@ _Avoid_: Badge, overlay, status icon
 The hourglass on an Event, and on its Calendar's line in the sidebar, while the user's version of the Event differs from the server's.
 _Avoid_: Pending icon, dashed outline, unsent count
 
+**Version Span**:
+A stretch of the line during which an Event Version was the user's version, from the Snapshot with which it became it to the Snapshot with which it stopped, or still open. An Event Version can have several, as when an Undo brings it back. Goes with the Snapshot that ends it (table `event_version_span`, once the code follows ADR 0018).
+_Avoid_: Stretch, lifetime, interval
+
 **Event Row**:
-One current Event Version as the `event` view shows it: a single Event, a Recurring Event or one Exception. A Recurring Event with Exceptions is several Event Rows. Its ID is the Event Version's, so it changes with every write to the Event.
+One current Event Version as the `event` view shows it: a single Event, a Recurring Event or one Exception. A Recurring Event with Exceptions is several Event Rows. Until the code follows ADR 0018's Version Spans, its ID is the Event Version's and changes with every write to the Event; then it is its Event's ID, which stays for the Event's whole life and is what the window names it by (ticket 271).
 _Avoid_: Row (on its own), event table row, record
 
 **Loaded Event**:
@@ -181,12 +191,8 @@ How severe a line of the Log is: `error` where FreeCal broke a rule of its own, 
 _Avoid_: Severity, log priority
 
 **Incoming Sync Snapshot**:
-The Snapshot in which an Incoming Sync takes in what it fetched from one Calendar. The server's versions of Events only the server changed, or in Conflict (a Server Event Replacement), become current; those of Events merged are zero-length Event Versions beside the combination (a Server Event Merge). Each Event's part can be undone alone. A First Sync's takes in everything. Ctrl+Z passes over it.
+The Snapshot in which an Incoming Sync takes in what it fetched from one Calendar. The server's versions of Events only the server changed, or in Conflict (a Server Event Replacement), become current; those of Events merged are taken in beside the combination, which becomes current instead (a Server Event Merge). Each Event's part can be undone alone. A First Sync's takes in everything. Ctrl+Z passes over it.
 _Avoid_: Server Intake, Join, pull, fetch (both name the Incoming Sync)
-
-**Sync-only Snapshot**:
-A Snapshot kept only because a root of sync reaches it: an Event Version carrying the server's mark ended with it, or it is an open Conflict's Incoming Sync Snapshot or what that Conflict's Last Agreed Version ended with. Only sync and Conflicts read it: An Event's History, Ctrl+Z, redo and the Calendar History window pass over it. The drop marks it (ADR 0018, "Keeping and dropping").
-_Avoid_: old Snapshot, hidden Snapshot
 
 **Full Fetch**:
 An Incoming Sync that fetches every resource of a Calendar and compares it with the versions carrying the server's mark, because no sync token or ETags say what changed: a First Sync, one after the server reset its sync token, and every Incoming Sync of a server without ETags; also a Mark Reconciliation.
@@ -212,16 +218,12 @@ _Avoid_: Automatic Resolution, auto-merge, merge (lowercase: a Snapshot with two
 One of the parts an Event is compared by where both sides changed it: the times (with the time zone and the Repeat Rule), the title, the Location, the description, or the Unimplemented Fields. Changes to different Field Groups are combined; changes to the same one, or to the times against another group of the fields FreeCal shows, are a Conflict.
 _Avoid_: Part (on its own), field set, section
 
-**Zero-length Event Version**:
-An Event Version that begins and ends with the same Incoming Sync Snapshot: the server's version of an Event merged, in no Snapshot's state and never shown in the grid, kept to carry the server's Current-Version Mark.
-_Avoid_: Server-only row, ghost version
-
 **Current-Version Mark**:
-One of two marks on an Event Version, saying that it is the current version of its Event on that side. The user's is that the Event Version hasn't ended in the Calendar History; the server's is stored, and is FreeCal's record of what the server holds. An Event Version that both sides agree on has both.
+One of two marks saying which Event Version is the current version of its Event on that side, both on the Event's row (`user_version`, `server_version`). The user's is a copy of the Event's open Version Span, kept by the Local Store; the server's is FreeCal's record of what the server holds. An Event Version that both sides agree on is named by both. Until the code follows ADR 0018's Version Spans, the marks are on the Event Version, the user's being that it hasn't ended.
 _Avoid_: Mark (on its own: a Status Mark is a badge, an Unsent Mark an hourglass), current flag, head
 
 **Snapshot Writer**:
-The handle through which one Database Transaction makes one Snapshot: Event Versions begin and end through it, and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Event Versions and Snapshots, through it.
+The handle through which one Database Transaction makes one Snapshot: Event Versions begin and end through it (their Version Spans, once the code follows ADR 0018), and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Event Versions and Snapshots, through it.
 _Avoid_: History writer, version store
 
 **Snapshot ID**:
@@ -289,7 +291,7 @@ _Avoid_: Known set, known objects
 
 **Combined Event Key**:
 A Calendar, a UID and a recurrence ID, equal when all three are: what an Unsent Change is about. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
-_Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Row's own ID)
+_Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the ID of the Event's row)
 
 **Recurrence ID**:
 Names the Occurrence an Exception changes, by its original start: a date for an all-day Event, otherwise a time in the Event Time Zone of its Recurring Event. Without the Recurring Event, a time with a zone is in UTC, and a date or a floating time stays as it came. Two are the same Occurrence when their texts are equal (ADR 0022).
