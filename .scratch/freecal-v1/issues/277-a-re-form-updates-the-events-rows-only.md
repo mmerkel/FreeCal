@@ -15,7 +15,7 @@
 
 Spec: "Calendar History". ADRs 0022, 0023 ("Events, Event Versions and Version Spans"). Layout: "By phase", P2, 277.
 
-**Blocked by:** 270
+**Blocked by:** 270, 278
 
 **Status:** needs-info
 
@@ -29,3 +29,4 @@ Spec: "Calendar History". ADRs 0022, 0023 ("Events, Event Versions and Version S
 - [ ] ADR 0023 amended
 
 ## Comments
+- 2026-12-13 (with the user): 278 ends every Exception's Occurrence on a change to or from all-day, so the user's changes re-form only on a change of time zone, and the collision comes only from incoming Exceptions. Built after 278 so it covers what remains; open questions 1 and 2 shrink with it.
