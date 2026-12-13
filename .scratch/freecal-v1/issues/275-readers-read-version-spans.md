@@ -4,6 +4,7 @@
 
 - **Undo and redo** (`history/undo.rs`, `history/versions.rs`): what a Snapshot left behind and what it brought are read from the Version Spans that end and begin with it. An Undo still writes a new Event Version with each Version Span until 273.
 - **An Event's History** (`EventHistoryLine`, `history/event_history.rs`): one line per Version Span, in the order of their `begin`.
+- **`made_by` on `Event`** (approved 2026-12-13, in the fifth P2 `/simplify`): the interface type `Event` gains `made_by`, the Snapshot that made the Event as it is now, read from the `begin` of its open Version Span (`end` NULL); empty where that Snapshot was dropped. Nothing new in the Local Store. A shown History in an Event's details (`src/lib/EventDetails.svelte`) is read again only when `made_by` changed, not on every Signal that reads the open Event again. A Snapshot and not the Event Version, because after 273 an Undo brings back the same Event Version, so A → B → A between two reads would look unchanged. Strongest con, accepted: `Event` carries a Snapshot ID only the History uses for now.
 - **Switched on again:** every test with `until ticket 275` in its note, rewritten only where it names the old columns.
 - **The grid's read, measured:** run 274's benchmark and note the numbers in 223, beside those from before 270. Then, as a throwaway change that isn't committed, add `event.user_version`, written by a trigger on the Version Spans, and read `event_row` through it (option C of the review: "A copy of the user's mark on the Event's row" in ADR 0023's Considered Options); run the benchmark again, its import too, and note both sets of numbers in 223, with the commit and the machine. If the copy makes the read after an edit more than 20% faster and that read takes more than 50 ms without it, say so in 223 for the user to reopen the choice; otherwise the Version Spans alone stay.
 - **Code comments** naming ADR 0018 in the code 272 and this ticket touch name ADR 0023.
@@ -18,4 +19,5 @@ Spec: "Calendar History"; "Local Store". ADRs 0020 ("An Undo"), 0023 ("Events, E
 
 - [ ] Undo, redo and `taken_back` read the Version Spans; An Event's History one line per Version Span
 - [ ] No test notes `until ticket 275`; the tests of 178 to 184 pass
+- [ ] `Event.made_by` from the open Version Span's `begin`; a shown History is read again only when it changed
 - [ ] 274's benchmark run on the Version Spans and on the throwaway `event.user_version`; both sets of numbers in 223, with the verdict
