@@ -235,7 +235,7 @@ export type ExistingEvents = "update" | "skip" | "copy";
  * Locations and descriptions are stored fields, for the window to show as
  * text only.
  */
-export type FieldGroupChange = { "group": "times", before: ScheduleShown, after: ScheduleShown, } | { "group": "title", before: string, after: string, } | { "group": "location", before: string, after: string, } | { "group": "description", before: string, after: string, };
+export type FieldGroupChange = { "group": "times", before: ScheduleShown, after: ScheduleShown, } | { "group": "title", before: string, after: string, } | { "group": "location", before: string, after: string, } | { "group": "description", before: string, after: string, } | { "group": "unshown", of: ShownGroup, };
 
 /**
  * The last sync of an Account or Calendar that finished.
@@ -492,6 +492,11 @@ startAtLogin: boolean, };
  * each change in the Settings dialog writes just that one setting.
  */
 export type SettingsUpdate = { appearance?: Appearance, runInBackground?: boolean, startAtLogin?: boolean, };
+
+/**
+ * A Field Group whose changes an Event's History shows.
+ */
+export type ShownGroup = "times" | "title" | "location" | "description";
 
 /**
  * An Event's times as the window shows them ([`EventTimes`]): wall-clock

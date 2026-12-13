@@ -73,6 +73,24 @@ pub enum FieldGroupChange {
         before: String,
         after: String,
     },
+    /// A change of the Field Group `of` only in what the History doesn't
+    /// show, where its old and new value would read the same: an Event
+    /// Time Zone, a custom repeat rule's details, a description's
+    /// formatting.
+    Unshown {
+        of: ShownGroup,
+    },
+}
+
+/// A Field Group whose changes an Event's History shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ShownGroup {
+    Times,
+    Title,
+    Location,
+    Description,
 }
 
 /// An Event Schedule as an Event's History shows it.
@@ -210,7 +228,7 @@ fn lines_of(
 }
 
 /// The Field Groups in which `after` differs from `before`, with both
-/// values.
+/// values, or [`FieldGroupChange::Unshown`] where they are equal.
 fn field_group_changes(
     before: &EventFields,
     after: &EventFields,
@@ -224,25 +242,48 @@ fn field_group_changes(
         .changed_groups(&content(after))
         .into_iter()
         .filter_map(|group| match group {
-            FieldGroup::Times => Some(FieldGroupChange::Times {
-                before: ScheduleShown::of(before, zone),
-                after: ScheduleShown::of(after, zone),
-            }),
-            FieldGroup::Title => Some(FieldGroupChange::Title {
-                before: before.title.clone(),
-                after: after.title.clone(),
-            }),
-            FieldGroup::Location => Some(FieldGroupChange::Location {
-                before: before.location().text,
-                after: after.location().text,
-            }),
-            FieldGroup::Description => Some(FieldGroupChange::Description {
-                before: before.description().text,
-                after: after.description().text,
-            }),
+            FieldGroup::Times => Some(shown_change(
+                ShownGroup::Times,
+                ScheduleShown::of(before, zone),
+                ScheduleShown::of(after, zone),
+                |before, after| FieldGroupChange::Times { before, after },
+            )),
+            FieldGroup::Title => Some(shown_change(
+                ShownGroup::Title,
+                before.title.clone(),
+                after.title.clone(),
+                |before, after| FieldGroupChange::Title { before, after },
+            )),
+            FieldGroup::Location => Some(shown_change(
+                ShownGroup::Location,
+                before.location().text,
+                after.location().text,
+                |before, after| FieldGroupChange::Location { before, after },
+            )),
+            FieldGroup::Description => Some(shown_change(
+                ShownGroup::Description,
+                before.description().text,
+                after.description().text,
+                |before, after| FieldGroupChange::Description { before, after },
+            )),
             // No failure: both contents hold no Unimplemented Fields, as
             // the rows don't until ticket 186, which shows their changes.
             FieldGroup::Unimplemented => None,
         })
         .collect()
+}
+
+/// The change of the Field Group `of` from `before` to `after` as `change`
+/// makes it, or [`FieldGroupChange::Unshown`] where the two are equal.
+fn shown_change<T: PartialEq>(
+    of: ShownGroup,
+    before: T,
+    after: T,
+    change: impl FnOnce(T, T) -> FieldGroupChange,
+) -> FieldGroupChange {
+    if before == after {
+        FieldGroupChange::Unshown { of }
+    } else {
+        change(before, after)
+    }
 }

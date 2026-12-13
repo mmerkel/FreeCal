@@ -44,6 +44,7 @@ fn described(line: &EventHistoryLine) -> String {
                     FieldGroupChange::Description { before, after } => {
                         format!("description {before}→{after}")
                     }
+                    FieldGroupChange::Unshown { of } => format!("unshown {of:?}"),
                 })
                 .collect();
             format!("changed {}", changes.join(", "))
@@ -397,6 +398,41 @@ fn a_change_on_the_server_is_a_line_from_the_server() {
         ]
     );
     assert_eq!(history[0].origin, SnapshotOrigin::IncomingSync);
+}
+
+/// A change only in what the History doesn't show, here the Event Time
+/// Zone of the same instants, is a line that says so, with no values.
+#[test]
+fn a_change_only_in_what_isnt_shown_has_no_values() {
+    let on_server = OnServer::with(&[(
+        "standup",
+        ics(&event(
+            "standup",
+            "DTSTART:20261006T070000Z",
+            "DTEND:20261006T080000Z",
+        )),
+    )]);
+    let core = &on_server.core;
+    let standup = on_server.event("standup");
+    on_server.radicale.put_event(
+        &on_server.user,
+        &on_server.url,
+        "standup",
+        ics(&event(
+            "standup",
+            "DTSTART;TZID=Europe/London:20261006T080000",
+            "DTEND;TZID=Europe/London:20261006T090000",
+        )),
+    );
+    core.sync_account(on_server.account, StartedBy::FreeCal)
+        .unwrap();
+
+    let history = core.event_history(&standup.combined_event_key).unwrap();
+
+    assert_eq!(
+        described_all(&history),
+        ["server: changed unshown Times", "server: appeared standup"]
+    );
 }
 
 /// Ticket 184, decision 1: the History is of the key's Calendar, so a move

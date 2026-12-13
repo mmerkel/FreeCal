@@ -11,7 +11,9 @@ mod undo;
 mod versions;
 
 pub(crate) use event_history::event_history;
-pub use event_history::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown};
+pub use event_history::{
+    EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown, ShownGroup,
+};
 
 pub use undo::{
     AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,

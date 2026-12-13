@@ -1187,6 +1187,10 @@ export const samples = {
       "group": "description",
       "before": "Agenda",
       "after": ""
+    },
+    {
+      "group": "unshown",
+      "of": "times"
     }
   ],
   ScheduleShown: [
@@ -1209,6 +1213,12 @@ export const samples = {
         "2026-10-19"
       ]
     }
+  ],
+  ShownGroup: [
+    "times",
+    "title",
+    "location",
+    "description"
   ],
   SnapshotOrigin: [
     {
@@ -1435,6 +1445,7 @@ type Samples = {
   EventHistoryChange: Unbranded<T.EventHistoryChange>[];
   FieldGroupChange: Unbranded<T.FieldGroupChange>[];
   ScheduleShown: Unbranded<T.ScheduleShown>[];
+  ShownGroup: Unbranded<T.ShownGroup>[];
   SnapshotOrigin: Unbranded<T.SnapshotOrigin>[];
   UserAction: Unbranded<T.UserAction>[];
   ErrorCode: Unbranded<T.ErrorCode>[];

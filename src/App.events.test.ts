@@ -318,7 +318,7 @@ test('History lists the Event’s versions newest first, old values as text, wit
         changes: [
           { group: 'title', before: '<b>standup</b>', after: 'Retro' },
           { group: 'location', before: '', after: 'Room 4' },
-          { group: 'description', before: 'Bring notes', after: 'Bring notes' },
+          { group: 'unshown', of: 'description' },
         ],
       },
     },

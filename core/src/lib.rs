@@ -59,8 +59,8 @@ pub use event::{
 };
 pub use history::{
     AsksFirst, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, LaterChange,
-    LeftOut, LeftOutReason, MoveSideTakenBack, Original, ScheduleShown, SnapshotId, SnapshotOrigin,
-    UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
+    LeftOut, LeftOutReason, MoveSideTakenBack, Original, ScheduleShown, ShownGroup, SnapshotId,
+    SnapshotOrigin, UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
 };
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,

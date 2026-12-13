@@ -30,7 +30,7 @@ use crate::{
     AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, Original,
     UndoAnswer, UndoReply, Unwritable,
 };
-use crate::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown};
+use crate::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown, ShownGroup};
 use crate::{SnapshotId, SnapshotOrigin, Undone, UserAction};
 
 const TYPES: &str = "../src/core/types.generated.ts";
@@ -309,13 +309,17 @@ fn samples_file() -> (String, Vec<String>) {
             before: "Agenda".to_owned(),
             after: String::new(),
         },
+        FieldGroupChange::Unshown {
+            of: ShownGroup::Times,
+        },
     ];
     let history_changes = [
         EventHistoryChange::Appeared {
             title: "Dentist".to_owned(),
         },
+        // Each Field Group once: the Times shown, so not the Unshown last.
         EventHistoryChange::Changed {
-            changes: field_group_changes.to_vec(),
+            changes: field_group_changes[..4].to_vec(),
         },
         EventHistoryChange::Deleted,
     ];
@@ -599,6 +603,12 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&history_changes),
         samples(&field_group_changes),
         samples(&[schedule]),
+        samples(&[
+            ShownGroup::Times,
+            ShownGroup::Title,
+            ShownGroup::Location,
+            ShownGroup::Description,
+        ]),
         samples(&[
             SnapshotOrigin::UserAction {
                 action: UserAction::Rescheduled,

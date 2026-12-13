@@ -61,10 +61,9 @@ function scheduleText(schedule: ScheduleShown): string {
 }
 
 /**
- * A Field Group's change as its name and either its old and new value, or,
- * where the two read the same, that it changed in details FreeCal doesn't
- * show (an Event Time Zone, a custom repeat rule, a description's
- * formatting).
+ * A Field Group's change as its name and either its old and new value, or
+ * that it changed in details FreeCal doesn't show (an Event Time Zone, a
+ * custom repeat rule, a description's formatting).
  */
 export type FieldGroupChangeTexts =
   ({ group: string } & ChangedLines) | { group: string; unshown: string };
@@ -86,10 +85,10 @@ type ChangedLines = {
  * left out (`changedLines`), so a long description shows what changed.
  */
 export function fieldGroupChangeTexts(change: FieldGroupChange): FieldGroupChangeTexts {
-  const texts = valueTexts(change);
-  if (texts.before === texts.after) {
-    return { group: texts.group, unshown: t('history.unshownChange') };
+  if (change.group === 'unshown') {
+    return { group: t(`history.field.${change.of}`), unshown: t('history.unshownChange') };
   }
+  const texts = valueTexts(change);
   return { group: texts.group, ...changedLines(texts.before, texts.after) };
 }
 
@@ -120,7 +119,11 @@ function changedLines(before: string, after: string): ChangedLines {
 }
 
 /** A Field Group's name, its old value and its new one. */
-function valueTexts(change: FieldGroupChange): { group: string; before: string; after: string } {
+function valueTexts(change: Exclude<FieldGroupChange, { group: 'unshown' }>): {
+  group: string;
+  before: string;
+  after: string;
+} {
   const shown = (value: string) => (value === '' ? t('history.empty') : value);
   switch (change.group) {
     case 'times':
