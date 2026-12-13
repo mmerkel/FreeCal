@@ -16,7 +16,7 @@ use crate::comparison::{EventVersionContent, FieldGroup};
 use crate::event::{EventFields, Repeat, ShownTimes, rule};
 use crate::store::{CombinedEventKey, KeyVersion, Store, StoredSnapshot};
 use crate::unimplemented::UnimplementedFields;
-use crate::{CoreError, Result, StructuredText};
+use crate::{CoreError, Result};
 
 /// One line of an Event's History: a Snapshot that changed the Event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -220,7 +220,6 @@ fn field_group_changes(
         fields: fields.clone(),
         unimplemented: UnimplementedFields::default(),
     };
-    let location = |fields: &EventFields| StructuredText::from_plain_text(&fields.location).text;
     content(before)
         .changed_groups(&content(after))
         .into_iter()
@@ -234,8 +233,8 @@ fn field_group_changes(
                 after: after.title.clone(),
             }),
             FieldGroup::Location => Some(FieldGroupChange::Location {
-                before: location(before),
-                after: location(after),
+                before: before.location().text,
+                after: after.location().text,
             }),
             FieldGroup::Description => Some(FieldGroupChange::Description {
                 before: before.description().text,

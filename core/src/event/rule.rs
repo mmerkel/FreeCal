@@ -277,11 +277,7 @@ pub(crate) fn occurrence_fields(
     recurrence_id: &RecurrenceId,
 ) -> Option<EventFields> {
     let times = occurrence_at(recurring, recurrence_id.original_start(recurring.times()))?;
-    Some(EventFields {
-        schedule: EventSchedule::once(times),
-        recurrence_id: Some(recurrence_id.clone()),
-        ..recurring.clone()
-    })
+    Some(recurring.occurrence(recurrence_id.clone(), times))
 }
 
 /// Of the original starts `wanted`, each at which the rule of a Recurring

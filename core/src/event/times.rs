@@ -362,6 +362,21 @@ impl EventFields {
         StructuredText::from_description(&self.description, self.description_html)
     }
 
+    pub fn location(&self) -> StructuredText {
+        StructuredText::from_plain_text(&self.location)
+    }
+
+    /// The Occurrence `recurrence_id` of this Recurring Event, at `times`,
+    /// as the fields of an Event that doesn't repeat: what an Exception for
+    /// it starts with.
+    pub(crate) fn occurrence(&self, recurrence_id: RecurrenceId, times: EventTimes) -> Self {
+        Self {
+            schedule: EventSchedule::once(times),
+            recurrence_id: Some(recurrence_id),
+            ..self.clone()
+        }
+    }
+
     /// The Pinned Zone: the start's zone, if FreeCal pinned the Event's
     /// floating time to it (ADR 0007).
     pub fn pinned_zone(&self) -> Option<Tz> {

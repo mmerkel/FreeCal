@@ -405,13 +405,10 @@ impl Changing {
     ) -> Self {
         Self {
             stored: None,
-            fields: EventFields {
-                schedule: EventSchedule::once(times),
-                // A recurrence ID FreeCal makes is in its one form beside
-                // its Recurring Event, zoned when timed (ADR 0022).
-                recurrence_id: Some(RecurrenceId::of_start(original, recurring.times())),
-                ..recurring.clone()
-            },
+            // A recurrence ID FreeCal makes is in its one form beside its
+            // Recurring Event, zoned when timed (ADR 0022).
+            fields: recurring
+                .occurrence(RecurrenceId::of_start(original, recurring.times()), times),
             slot,
         }
     }

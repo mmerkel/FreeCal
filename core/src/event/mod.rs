@@ -796,7 +796,7 @@ impl Opened {
             calendar_id: self.loaded.calendar_id,
             title: fields.title.clone(),
             shown_times: fields.times().to_shown(zone),
-            location: StructuredText::from_plain_text(&fields.location),
+            location: fields.location(),
             description: fields.description(),
             pinned_zone: fields.pinned_zone().map(|zone| zone.name().to_owned()),
             repeat,
