@@ -294,7 +294,7 @@ export type LeftOutReason = { "kind": "conflict", later_changes: Array<LaterChan
 export type MoveSideTakenBack = "restoredInOrigin" | "deletedFromTarget";
 
 /**
- * (new term) The change an Undo's toast names, by its origin and when it
+ * The change an Undo's toast names, by its origin and when it
  * was made: the Snapshot taken back, or, where that is an Undo, the change
  * it brings back, so a redo's toast names it as the first Undo's toast
  * did: following the Undos down, the first Snapshot that isn't an Undo.

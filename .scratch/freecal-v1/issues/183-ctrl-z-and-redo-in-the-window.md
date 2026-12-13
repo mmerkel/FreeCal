@@ -63,3 +63,4 @@ Spec: US-146, US-150; "Calendar History"; "Toasts"; "Untrusted content". ADR 002
   - New terms (code only): **shared title** (`shared_title`, `Undone.title`), the title all of a Snapshot's Events have; `title_of`; `LaterChange.replaced`; `madeAtText`; `#taking`, the Undo or redo the next waits for; `#showReply`, `namedChange`, `changeText`. **Names** is gone; ChangedIn, Original, AsksFirstDialog, undoTexts still wait for approval.
   - Follow-ups: none.
   - Conformance Breaches: none.
+- 2026-12-13 (fifth P2 /simplify, `32f4547`): the core sends the change an Undo's toast and dialog name, always set; the window no longer works it out. New term (code only) **NamedChange** (`Undone::named_change`, `AsksFirst::named_change`, `history/undo.rs`), the change an Undo names: the change an Undo of an Undo brings back, else the Snapshot taken back. It replaces **Original**. Approved 2026-12-13.
