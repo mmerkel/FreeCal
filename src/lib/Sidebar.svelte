@@ -29,6 +29,7 @@
   import ManageCalendarsDialog from './ManageCalendarsDialog.svelte';
   import Menu from './Menu.svelte';
   import { newCalendarColour, SWATCHES } from './palette';
+  import { fromServer } from './windowModel.svelte';
 
   interface Props {
     core: CoreApi;
@@ -119,12 +120,6 @@
 
   function calendarsOf(account: Account): Calendar[] {
     return calendars.filter((calendar) => calendar.accountId === account.id);
-  }
-
-  /** Whether a Calendar comes from a server Account, so that it is removed rather than deleted. */
-  function fromServer(calendar: Calendar): boolean {
-    const account = accounts.find((account) => account.id === calendar.accountId);
-    return account !== undefined && account.provider !== 'local';
   }
 
   /**
@@ -528,7 +523,7 @@
                     <p class="menu-note" id={serverNoteId}>{t('calendar.serverReadOnly')}</p>
                   {/if}
                   <hr class="menu-separator" />
-                  {#if fromServer(calendar)}
+                  {#if fromServer(accounts, calendar)}
                     <button
                       type="button"
                       class="menu-item danger"

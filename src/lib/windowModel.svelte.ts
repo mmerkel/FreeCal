@@ -49,6 +49,16 @@ export function canEdit(calendar: Calendar | undefined, hasGuests: boolean): boo
   return calendar !== undefined && whyReadOnly(calendar, hasGuests) === undefined;
 }
 
+/**
+ * Whether `calendar` comes from a server Account among `accounts`: such a
+ * Calendar is removed rather than deleted, and an Undo there is also on the
+ * server.
+ */
+export function fromServer(accounts: Account[], calendar: Calendar | undefined): boolean {
+  const account = accounts.find((account) => account.id === calendar?.accountId);
+  return account !== undefined && account.provider !== 'local';
+}
+
 /** The Accounts and Calendars, as last read together (Directory, new term). */
 export interface Directory {
   accounts: Account[];

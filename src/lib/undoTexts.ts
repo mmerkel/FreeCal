@@ -16,7 +16,7 @@ import type {
 } from '../core/types';
 import { t, tCount } from '../i18n';
 import { hourCycle } from './clock.svelte';
-import type { Directory } from './windowModel.svelte';
+import { fromServer, type Directory } from './windowModel.svelte';
 
 /** Whether `origin` is a change on the server: an Incoming Sync's, a First Sync's too. */
 const onServer = (origin: SnapshotOrigin) =>
@@ -66,13 +66,6 @@ function calendarName(names: Directory, id: CalendarId): string {
   return calendarOf(names, id)?.name ?? t('undo.unknownCalendar');
 }
 
-/** Whether the Calendar `id` belongs to a server Account. */
-function hasServer(names: Directory, id: CalendarId): boolean {
-  const accountId = calendarOf(names, id)?.accountId;
-  const account = names.accounts.find((account) => account.id === accountId);
-  return account !== undefined && account.provider !== 'local';
-}
-
 /**
  * The toast after an Undo, or after a redo where `redo`: the change it
  * names ([`namedChange`]), and for a change on the server its Calendars, the time, the number
@@ -89,7 +82,11 @@ export function undoneText(undone: Undone, redo: boolean, names: Directory, now:
   if (!onServer(change.origin)) {
     return t(redo ? 'undo.redone' : 'undo.undone', { what: parts.join(', ') });
   }
-  if (undone.changed.some((changed) => hasServer(names, changed.calendar))) {
+  if (
+    undone.changed.some((changed) =>
+      fromServer(names.accounts, calendarOf(names, changed.calendar)),
+    )
+  ) {
     parts.push(t('undo.alsoOnServer'));
   }
   const calendars = undone.changed
