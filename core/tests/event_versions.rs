@@ -160,7 +160,7 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
 
     let at = |snapshot: i64| -> Vec<String> {
         harness.read_local_store(&format!(
-            "SELECT title FROM event_version WHERE calendar_id = {} \
+            "SELECT title FROM event_version JOIN event ON event.id = event_version.event WHERE calendar_id = {} \
                AND \"begin\" <= {snapshot} AND (\"end\" IS NULL OR \"end\" > {snapshot}) \
              ORDER BY title",
             home.id.0

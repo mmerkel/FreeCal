@@ -132,7 +132,8 @@ fn events_whose_uid_the_calendar_has_count_as_existing() {
             ))
             .unwrap();
         harness.arrange_local_store(&format!(
-            "UPDATE event_version SET uid = '{uid}' WHERE {}",
+            "UPDATE event SET uid = '{uid}' \
+             WHERE id = (SELECT event FROM event_version WHERE {})",
             harness.event_row(&created.combined_event_key)
         ));
     }

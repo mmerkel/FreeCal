@@ -6,36 +6,26 @@
 
 use rusqlite::params;
 
-use crate::event::RecurrenceId;
 use crate::history::HistoryWritePermission;
-use crate::store::{CombinedEventKey, DatabaseTransaction};
+use crate::store::{DatabaseTransaction, EventId};
 use crate::{AccountId, CalendarId, CoreError, Result};
 
 impl DatabaseTransaction<'_> {
-    /// Adds the Combined Event Key `combined_event_key` of an Event to the
-    /// Unsent Changes, as changed at `since`, if its Calendar is a server
-    /// Calendar; one already there keeps its `since`.
+    /// Adds the Event `event` to the Unsent Changes, as changed at
+    /// `since`, if its Calendar is a server Calendar; one already there
+    /// keeps its `since`.
     pub(crate) fn add_unsent_change(
         &self,
         _: &HistoryWritePermission,
-        combined_event_key: &CombinedEventKey,
+        event: EventId,
         since: i64,
     ) -> Result<()> {
-        let CombinedEventKey {
-            calendar_id,
-            uid,
-            recurrence_id,
-        } = combined_event_key;
         self.tx.execute(
-            "INSERT INTO unsent_change (calendar_id, uid, recurrence_id, since) \
-             SELECT id, ?2, ?3, ?4 FROM calendar WHERE id = ?1 AND url IS NOT NULL \
+            "INSERT INTO unsent_change (event, since) \
+             SELECT event.id, ?2 FROM event JOIN calendar ON calendar.id = event.calendar_id \
+             WHERE event.id = ?1 AND calendar.url IS NOT NULL \
              ON CONFLICT DO NOTHING",
-            params![
-                calendar_id.0,
-                uid,
-                recurrence_id.as_ref().map(RecurrenceId::to_text),
-                since
-            ],
+            params![event.0, since],
         )?;
         Ok(())
     }

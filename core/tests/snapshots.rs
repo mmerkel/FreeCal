@@ -21,7 +21,7 @@ fn origins(harness: &Harness) -> Vec<String> {
 /// `snapshot`.
 fn spanned(harness: &Harness, snapshot: i64) -> Vec<i64> {
     harness.read_local_store(&format!(
-        "SELECT DISTINCT calendar_id FROM event_version \
+        "SELECT DISTINCT calendar_id FROM event_version JOIN event ON event.id = event_version.event \
          WHERE \"begin\" = {snapshot} OR \"end\" = {snapshot} ORDER BY calendar_id"
     ))
 }

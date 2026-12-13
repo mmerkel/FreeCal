@@ -506,9 +506,9 @@ mod an_incoming_sync_snapshot {
     fn leaves_out_its_zero_length_event_versions() {
         let on_server = synced();
         let sync = newest(&on_server.harness);
-        let columns = "calendar_id, uid, all_day, start_at, end_at, start_zone, end_zone, \
+        let columns = "event, all_day, start_at, end_at, start_zone, end_zone, \
                        start_utc, end_utc, location, description, description_html, \
-                       zone_pinned, rrule, exdates, recurrence_id";
+                       zone_pinned, rrule, exdates";
         on_server.harness.arrange_local_store(&format!(
             "INSERT INTO event_version (title, \"begin\", \"end\", {columns}) \
              SELECT 'On the server', {0}, {0}, {columns} FROM event_version",
@@ -635,7 +635,7 @@ fn key_of(core: &Core, calendar: CalendarId, date: &str) -> CombinedEventKey {
 /// The UID of the Event Versions the Snapshot `snapshot` began, all of one UID.
 fn uid_begun_by(harness: &Harness, snapshot: SnapshotId) -> String {
     let uids = harness.read_local_store::<String>(&format!(
-        "SELECT DISTINCT uid FROM event_version WHERE \"begin\" = {}",
+        "SELECT DISTINCT uid FROM event_version JOIN event ON event.id = event_version.event WHERE \"begin\" = {}",
         snapshot.0
     ));
     assert_eq!(uids.len(), 1);
@@ -1000,7 +1000,7 @@ mod limited_to_one_uid {
         .unwrap();
         let moved = newest(&harness);
         let uid = harness.read_local_store::<String>(&format!(
-            "SELECT uid FROM event_version WHERE \"begin\" = {}",
+            "SELECT uid FROM event_version JOIN event ON event.id = event_version.event WHERE \"begin\" = {}",
             moved.0
         ))[0]
             .clone();
@@ -1036,7 +1036,7 @@ mod limited_to_one_uid {
             .unwrap();
             let moved = newest(&harness);
             let new_uid = harness.read_local_store::<String>(&format!(
-                "SELECT uid FROM event_version WHERE \"begin\" = {} AND calendar_id = {}",
+                "SELECT uid FROM event_version JOIN event ON event.id = event_version.event WHERE \"begin\" = {} AND calendar_id = {}",
                 moved.0, work.id.0
             ))[0]
                 .clone();

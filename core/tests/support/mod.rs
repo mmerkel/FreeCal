@@ -95,8 +95,8 @@ impl Harness {
     /// Arranges the Local Store's state before a launch by running `sql`
     /// directly on its file. Only for putting the file into a state the
     /// interface can't produce; tests verify through the interface, never here.
-    /// It runs past the triggers on `event_version`, which refuse a
-    /// change to an Event Version's content, as a Local Store written by
+    /// It runs past the triggers on `event_version` and `event`, which
+    /// refuse a change to an Event Version's content or an Event's UID, as a Local Store written by
     /// something else, or damaged, would be.
     #[allow(
         clippy::disallowed_methods,
@@ -108,7 +108,7 @@ impl Harness {
         let triggers: Vec<(String, String)> = conn
             .prepare(
                 "SELECT name, sql FROM sqlite_master \
-                 WHERE type = 'trigger' AND tbl_name = 'event_version'",
+                 WHERE type = 'trigger' AND tbl_name IN ('event_version', 'event')",
             )
             .and_then(|mut statement| {
                 statement
@@ -125,7 +125,7 @@ impl Harness {
             .expect("arrange the Local Store");
     }
 
-    /// An SQL condition on the `event` table that picks the Event Row
+    /// An SQL condition on `event_version` that picks the Event Row
     /// `combined_event_key` names, by its ID, for arranging the Local Store.
     /// Only test support reads a key's parts, from its serialized form; the
     /// window treats it as opaque.
@@ -141,7 +141,7 @@ impl Harness {
         let id: i64 = rusqlite::Connection::open(path)
             .and_then(|conn| {
                 conn.query_row(
-                    "SELECT id FROM event
+                    "SELECT id FROM event_row
                      WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3",
                     rusqlite::params![calendar_id, uid, recurrence_id],
                     |row| row.get(0),

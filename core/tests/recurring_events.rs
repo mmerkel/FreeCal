@@ -483,7 +483,7 @@ fn the_excluded_dates_are_stored_sorted_and_each_once() {
 
     assert_eq!(
         harness.read_local_store::<String>(&format!(
-            "SELECT exdates FROM event WHERE {}",
+            "SELECT exdates FROM event_row WHERE {}",
             harness.event_row(&id)
         )),
         ["2026-10-12T18:00:00,2026-10-19T18:00:00,2026-10-26T18:00:00"]
@@ -826,8 +826,8 @@ fn an_exception_naming_no_occurrence_is_stored_in_its_recurring_events_zone() {
 
     assert_eq!(
         harness.read_local_store::<String>(
-            "SELECT recurrence_id FROM event_version \
-             WHERE \"end\" IS NULL AND recurrence_id IS NOT NULL ORDER BY recurrence_id"
+            "SELECT recurrence_id FROM event_row \
+             WHERE recurrence_id IS NOT NULL ORDER BY recurrence_id"
         ),
         [
             "2026-10-19T09:00:00[Europe/Berlin]",
@@ -846,8 +846,8 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
     // The same time in another zone, as a server may write it.
     harness.arrange_local_store(&format!(
-        "UPDATE event_version SET recurrence_id = '2026-10-26T04:00:00[America/New_York]' \
-         WHERE {}",
+        "UPDATE event SET recurrence_id = '2026-10-26T04:00:00[America/New_York]' \
+         WHERE id = (SELECT event FROM event_version WHERE {})",
         harness.event_row(&moved.combined_event_key)
     ));
     let again = WEEKLY_FROM_A_FILE.replace("Team (moved)", "Team (moved again)");
@@ -964,8 +964,8 @@ fn an_exception_in_utc_replaces_the_occurrence_in_the_skipped_hour() {
     );
     assert_eq!(
         harness.read_local_store::<String>(
-            "SELECT recurrence_id FROM event_version \
-             WHERE \"end\" IS NULL AND recurrence_id IS NOT NULL"
+            "SELECT recurrence_id FROM event_row \
+             WHERE recurrence_id IS NOT NULL"
         ),
         [
             "2026-03-29T02:30:00[Europe/Berlin]",
@@ -992,8 +992,8 @@ fn of_two_occurrences_at_one_instant_a_recurrence_id_names_the_one_at_its_wall_t
 
     assert_eq!(
         harness.read_local_store::<String>(
-            "SELECT recurrence_id FROM event_version \
-             WHERE \"end\" IS NULL AND recurrence_id IS NOT NULL"
+            "SELECT recurrence_id FROM event_row \
+             WHERE recurrence_id IS NOT NULL"
         ),
         ["2026-03-29T03:30:00[Europe/Berlin]"]
     );
@@ -1028,8 +1028,8 @@ fn a_recurrence_id_after_the_skipped_hour_names_its_own_wall_time() {
 
     assert_eq!(
         harness.read_local_store::<String>(
-            "SELECT recurrence_id FROM event_version \
-             WHERE \"end\" IS NULL AND recurrence_id IS NOT NULL"
+            "SELECT recurrence_id FROM event_row \
+             WHERE recurrence_id IS NOT NULL"
         ),
         [
             "2026-03-29T03:30:00[Europe/Berlin]",

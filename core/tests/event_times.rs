@@ -203,9 +203,10 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     // Nothing creates such an Event before tickets 06 and 10: 23:00 in
     // Berlin until 00:30 in London, which is 01:30 in Berlin.
     harness.arrange_local_store(&format!(
-        "INSERT INTO event_version (calendar_id, uid, title, all_day, start_at, end_at, start_zone,
+        "INSERT INTO event (calendar_id, uid) VALUES ({}, 'x');
+         INSERT INTO event_version (event, title, all_day, start_at, end_at, start_zone,
              end_zone, start_utc, end_utc, location, description)
-         VALUES ({}, 'x', 'Flight', 0, '2026-10-05T23:00:00', '2026-10-06T00:30:00',
+         VALUES (last_insert_rowid(), 'Flight', 0, '2026-10-05T23:00:00', '2026-10-06T00:30:00',
              'Europe/Berlin', 'Europe/London', {}, {}, '', '');",
         home.0,
         seconds("2026-10-05T21:00:00Z"),

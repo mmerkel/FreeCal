@@ -1,4 +1,4 @@
-//! The SQL of the tables `event_version` and `snapshot`, which only the
+//! The SQL of the tables `event`, `event_version` and `snapshot`, which only the
 //! [`SnapshotWriter`](super::SnapshotWriter) and [`super::recompute_instants`]
 //! call (ADR 0018, "Who may write").
 
@@ -6,7 +6,7 @@ use rusqlite::{Transaction, params};
 
 use super::{SnapshotId, SnapshotOrigin, UndoOf};
 use crate::event::{EventTimesText, RecurrenceId, RepeatRule, rule};
-use crate::store::{EventId, StoredEvent};
+use crate::store::{EventId, EventVersionId, StoredEvent};
 use crate::{CalendarId, CoreError, Result};
 
 /// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,
@@ -67,17 +67,47 @@ impl<'a> EventVersionColumns<'a> {
     }
 }
 
-/// Inserts `event` with the UID `uid`, and its derived UTC instants, as an
-/// Event Version beginning in `snapshot`.
+/// Adds the Event of the Calendar `calendar` with the UID `uid` and the
+/// recurrence ID `recurrence_id`, with a new ID.
+pub(super) fn insert_event(
+    sql: &Transaction,
+    calendar: CalendarId,
+    uid: &str,
+    recurrence_id: Option<&str>,
+) -> Result<EventId> {
+    sql.execute(
+        "INSERT INTO event (calendar_id, uid, recurrence_id) VALUES (?1, ?2, ?3)",
+        params![calendar.0, uid, recurrence_id],
+    )?;
+    Ok(EventId(sql.last_insert_rowid()))
+}
+
+/// Puts the Event `id`'s recurrence ID into the form `recurrence_id`
+/// (ADR 0022).
+pub(super) fn reform_event(
+    sql: &Transaction,
+    id: EventId,
+    recurrence_id: Option<&str>,
+) -> Result<()> {
+    sql.execute(
+        "UPDATE event SET recurrence_id = ?2 WHERE id = ?1",
+        params![id.0, recurrence_id],
+    )?;
+    Ok(())
+}
+
+/// Inserts `event`, and its derived UTC instants, as an Event Version of
+/// the Event `of` beginning in `snapshot`. `event`'s Calendar and
+/// recurrence ID are its Event's.
 pub(super) fn insert(
     sql: &Transaction,
     snapshot: SnapshotId,
-    uid: &str,
+    of: EventId,
     event: &StoredEvent,
 ) -> Result<()> {
     let (start_utc, end_utc) = rule::span(&event.fields);
     let EventVersionColumns {
-        calendar_id,
+        calendar_id: _,
         title,
         times,
         location,
@@ -86,17 +116,15 @@ pub(super) fn insert(
         zone_pinned,
         rrule,
         exdates,
-        recurrence_id,
+        recurrence_id: _,
     } = EventVersionColumns::of(event);
     sql.execute(
-        "INSERT INTO event_version (uid, calendar_id, title, all_day, \
+        "INSERT INTO event_version (event, title, all_day, \
          start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
-         description_html, zone_pinned, rrule, exdates, recurrence_id, \"begin\") \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-           ?18)",
+         description_html, zone_pinned, rrule, exdates, \"begin\") \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
-            uid,
-            calendar_id.0,
+            of.0,
             title,
             times.all_day,
             times.start,
@@ -111,7 +139,6 @@ pub(super) fn insert(
             zone_pinned,
             rrule,
             exdates,
-            recurrence_id,
             snapshot.0,
         ],
     )?;
@@ -121,7 +148,7 @@ pub(super) fn insert(
 /// Ends the current Event Version `id` in `snapshot`. One that began in
 /// `snapshot` is refused by the Local Store (a zero-length Event Version
 /// only in an Incoming Sync Snapshot): a step writes each Event once.
-pub(super) fn end(sql: &Transaction, id: EventId, snapshot: SnapshotId) -> Result<()> {
+pub(super) fn end(sql: &Transaction, id: EventVersionId, snapshot: SnapshotId) -> Result<()> {
     match sql.execute(
         "UPDATE event_version SET \"end\" = ?2 WHERE id = ?1 AND \"end\" IS NULL",
         params![id.0, snapshot.0],
@@ -134,7 +161,7 @@ pub(super) fn end(sql: &Transaction, id: EventId, snapshot: SnapshotId) -> Resul
 /// Writes the current Event Version `id`'s derived UTC instants.
 pub(super) fn write_instants(
     sql: &Transaction,
-    id: EventId,
+    id: EventVersionId,
     (start_utc, end_utc): (i64, i64),
 ) -> Result<()> {
     sql.execute(
@@ -145,14 +172,12 @@ pub(super) fn write_instants(
     Ok(())
 }
 
-/// Deletes the Event Versions of the Calendar `calendar`, and the Snapshots
-/// left without Event Versions. As every other Snapshot has one (the Store
-/// Check's `snapshot_has_event_version`), those are the ones it emptied.
+/// Deletes the Events of the Calendar `calendar` with their Event
+/// Versions, and the Snapshots left without Event Versions. As every other
+/// Snapshot has one (the Store Check's `snapshot_has_event_version`), those
+/// are the ones it emptied.
 pub(super) fn remove_calendar(sql: &Transaction, calendar: CalendarId) -> Result<()> {
-    sql.execute(
-        "DELETE FROM event_version WHERE calendar_id = ?1",
-        [calendar.0],
-    )?;
+    sql.execute("DELETE FROM event WHERE calendar_id = ?1", [calendar.0])?;
     sql.execute(
         "DELETE FROM snapshot \
          WHERE NOT EXISTS (SELECT 1 FROM event_version WHERE \"begin\" = snapshot.id) \

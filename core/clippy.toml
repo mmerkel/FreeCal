@@ -8,7 +8,8 @@
 # Store and the Calendar History name one (ADR 0018, "Event Versions"; ticket
 # 222): `mod store` and `mod history` in `src/lib.rs` allow it.
 disallowed-types = [
-    { path = "freecal_core::store::EventId", reason = "name an Event by its `CombinedEventKey`" },
+    { path = "freecal_core::store::EventVersionId", reason = "name an Event by its `CombinedEventKey`" },
+    { path = "freecal_core::store::EventId", reason = "name an Event by its `CombinedEventKey` until ticket 271" },
 ]
 disallowed-methods = [
     { path = "rusqlite::Row::get", reason = "read a stored value through `stored`" },

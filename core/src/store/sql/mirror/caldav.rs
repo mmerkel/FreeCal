@@ -90,7 +90,8 @@ impl DatabaseTransaction<'_> {
         uid: &str,
     ) -> Result<()> {
         self.tx.execute(
-            "DELETE FROM unsent_change WHERE calendar_id = ?1 AND uid = ?2",
+            "DELETE FROM unsent_change \
+             WHERE event IN (SELECT id FROM event WHERE calendar_id = ?1 AND uid = ?2)",
             params![calendar_id.0, uid],
         )?;
         Ok(())
@@ -107,7 +108,8 @@ impl DatabaseTransaction<'_> {
         send_failure: &str,
     ) -> Result<()> {
         self.tx.execute(
-            "UPDATE unsent_change SET send_failure = ?3 WHERE calendar_id = ?1 AND uid = ?2",
+            "UPDATE unsent_change SET send_failure = ?3 \
+             WHERE event IN (SELECT id FROM event WHERE calendar_id = ?1 AND uid = ?2)",
             params![calendar_id.0, uid, send_failure],
         )?;
         Ok(())

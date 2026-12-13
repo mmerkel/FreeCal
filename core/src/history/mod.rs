@@ -25,13 +25,13 @@ use std::convert::Infallible;
 
 use serde::{Deserialize, Serialize};
 
-use crate::event::{Source, rule};
+use crate::event::{RecurrenceId, Source, rule};
 use crate::logged::logged;
-use crate::store::EventId;
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, Store, StoredEvent, UidEvent,
     second_version_of_an_occurrence,
 };
+use crate::store::{EventId, EventVersionId};
 use crate::{AccountId, CalendarId, CoreError, Result};
 
 /// The Calendar History's Write Permission (ADR 0015), which the Local
@@ -257,13 +257,19 @@ impl<'a> SnapshotWriter<'a> {
         self.database_transaction.set_synced(calendar_id, token)
     }
 
-    /// Adds an Event with the UID `uid`.
+    /// Adds an Event with the UID `uid`, on the Event's row where the key
+    /// names one, as an Event deleted before has.
     pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<CombinedEventKey> {
         self.event_writable(event.calendar_id, uid)?;
         let snapshot = self.snapshot()?;
-        versions::insert(self.sql(), snapshot, uid, event)?;
-        self.changed(uid, None, Some(event))?;
-        Ok(CombinedEventKey::of(event.calendar_id, uid, &event.fields))
+        let key = CombinedEventKey::of(event.calendar_id, uid, &event.fields);
+        let of = match self.database_transaction.event_of(&key)? {
+            Some(of) => of,
+            None => self.insert_event(&key)?,
+        };
+        versions::insert(self.sql(), snapshot, of, event)?;
+        self.changed(None, Some((of, event)))?;
+        Ok(key)
     }
 
     /// Changes the Event `key` names, its current Event Version, to
@@ -271,6 +277,12 @@ impl<'a> SnapshotWriter<'a> {
     /// recurrence ID, and so another key, under the same UID. A change that
     /// changes nothing writes nothing. `EventNotFound` when `key` names no
     /// current Event Version. Gives back the Event's key as it is now.
+    ///
+    /// The new Event Version belongs to the Event of the new key where one
+    /// exists; else a move to another Calendar makes a new Event (ADR 0023,
+    /// "Consequences"), and a new recurrence ID in the same Calendar, as an
+    /// Exception's changing form (ADR 0022), is put on the Event's own row,
+    /// which keeps its Event Versions.
     pub(crate) fn replace(
         &mut self,
         key: &CombinedEventKey,
@@ -287,20 +299,32 @@ impl<'a> SnapshotWriter<'a> {
             return Ok(written);
         }
         let snapshot = self.snapshot()?;
+        let previous_of = self.event_of(key)?;
         versions::end(self.sql(), id, snapshot)?;
-        versions::insert(self.sql(), snapshot, &key.uid, event)?;
-        self.changed(&key.uid, Some(&previous), Some(event))?;
+        let of = match self.database_transaction.event_of(&written)? {
+            Some(of) => of,
+            None if written.calendar_id == key.calendar_id => {
+                let recurrence_id = written.recurrence_id.as_ref().map(RecurrenceId::to_text);
+                versions::reform_event(self.sql(), previous_of, recurrence_id.as_deref())?;
+                previous_of
+            }
+            None => self.insert_event(&written)?,
+        };
+        versions::insert(self.sql(), snapshot, of, event)?;
+        self.changed(Some((previous_of, &previous)), Some((of, event)))?;
         Ok(written)
     }
 
     /// Deletes the Event `key` names; `EventNotFound` when it names no
-    /// current Event Version.
+    /// current Event Version. The Event's row stays, with its Event
+    /// Versions.
     pub(crate) fn delete(&mut self, key: &CombinedEventKey) -> Result<()> {
         let (id, previous) = self.current(key)?;
         self.event_writable(previous.calendar_id, &key.uid)?;
         let snapshot = self.snapshot()?;
+        let of = self.event_of(key)?;
         versions::end(self.sql(), id, snapshot)?;
-        self.changed(&key.uid, Some(&previous), None)
+        self.changed(Some((of, &previous)), None)
     }
 
     /// Refuses writes into a missing Calendar, and into a Read-only one for
@@ -341,36 +365,49 @@ impl<'a> SnapshotWriter<'a> {
 
     /// The current Event Version of the Event `key`, read in this
     /// Database Transaction, so after this Snapshot's earlier writes.
-    fn current(&self, key: &CombinedEventKey) -> Result<(EventId, StoredEvent)> {
+    fn current(&self, key: &CombinedEventKey) -> Result<(EventVersionId, StoredEvent)> {
         self.database_transaction
             .current_version(key)?
             .ok_or(CoreError::EventNotFound)
     }
 
-    /// Notes that an Event with the UID `uid` went from `previous` to `new`,
-    /// none for an Event created or deleted: their Calendars changed, and,
-    /// for every origin but an Incoming Sync, whose changes are what the
-    /// server holds, both Event Versions' Combined Event Keys are Unsent
-    /// Changes in a server Calendar (ADR 0015): a write into a Read-only one
-    /// was refused already. The Unsent Changes go with ticket 192.
+    /// The Event `key` names, which has a current Event Version.
+    fn event_of(&self, key: &CombinedEventKey) -> Result<EventId> {
+        self.database_transaction
+            .event_of(key)?
+            .ok_or(CoreError::EventNotFound)
+    }
+
+    /// Adds the Event `key` names, with a new ID.
+    fn insert_event(&self, key: &CombinedEventKey) -> Result<EventId> {
+        let recurrence_id = key.recurrence_id.as_ref().map(RecurrenceId::to_text);
+        versions::insert_event(
+            self.sql(),
+            key.calendar_id,
+            &key.uid,
+            recurrence_id.as_deref(),
+        )
+    }
+
+    /// Notes that an Event went from `previous` to `new`, each with its
+    /// Event, none for an Event created or deleted: their Calendars
+    /// changed, and, for every origin but an Incoming Sync, whose changes
+    /// are what the server holds, both Events are Unsent Changes in a
+    /// server Calendar (ADR 0015), one where both are the same Event: a
+    /// write into a Read-only one was refused already. The Unsent Changes
+    /// go with ticket 192.
     fn changed(
         &mut self,
-        uid: &str,
-        previous: Option<&StoredEvent>,
-        new: Option<&StoredEvent>,
+        previous: Option<(EventId, &StoredEvent)>,
+        new: Option<(EventId, &StoredEvent)>,
     ) -> Result<()> {
-        for event in previous.into_iter().chain(new) {
+        for (of, event) in previous.into_iter().chain(new) {
             if !self.calendars.contains(&event.calendar_id) {
                 self.calendars.push(event.calendar_id);
             }
             if !self.origin.is_incoming_sync() {
-                let combined_event_key =
-                    CombinedEventKey::of(event.calendar_id, uid, &event.fields);
-                self.database_transaction.add_unsent_change(
-                    WRITE_PERMISSION,
-                    &combined_event_key,
-                    self.made_at,
-                )?;
+                self.database_transaction
+                    .add_unsent_change(WRITE_PERMISSION, of, self.made_at)?;
             }
         }
         Ok(())

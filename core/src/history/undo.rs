@@ -495,14 +495,23 @@ struct Write {
 }
 
 impl Write {
-    /// Deletions first, then replacements, then creations, so that no
-    /// write meets a current Event Version that another write ends.
-    fn order(&self) -> u8 {
-        match (&self.current, &self.new) {
+    /// The Events that aren't Exceptions first, so that each Exception is
+    /// written in the form the Event the Undo leaves gives it (ADR 0022);
+    /// in each, deletions first, then replacements, then creations, so
+    /// that no write meets a current Event Version that another write
+    /// ends.
+    fn order(&self) -> (bool, u8) {
+        let exception = match (&self.current, &self.new) {
+            (_, Some(new)) => new.fields.recurrence_id.is_some(),
+            (Some(current), None) => current.recurrence_id.is_some(),
+            (None, None) => false,
+        };
+        let kind = match (&self.current, &self.new) {
             (Some(_), None) => 0,
             (Some(_), Some(_)) => 1,
             (None, _) => 2,
-        }
+        };
+        (exception, kind)
     }
 }
 
@@ -719,7 +728,16 @@ fn write(
     let mut written: BTreeSet<EventOf> = BTreeSet::new();
     for write in plan.writes {
         written.insert((write.calendar, write.uid.clone()));
-        match (write.current, write.new) {
+        // An Exception's Event Versions read its recurrence ID in today's
+        // form (ADR 0023), which the Event the Undo leaves may give
+        // another.
+        let new = match write.new {
+            Some(new) => {
+                Some(Loaded::of_uid(snapshot_writer, new.calendar_id, &write.uid)?.in_form(new))
+            }
+            None => None,
+        };
+        match (write.current, new) {
             (Some(current), Some(new)) => drop(snapshot_writer.replace(&current, &new)?),
             (Some(current), None) => snapshot_writer.delete(&current)?,
             (None, Some(new)) => drop(snapshot_writer.create(&write.uid, &new)?),

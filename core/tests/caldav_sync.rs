@@ -1,6 +1,6 @@
 mod support;
 
-use freecal_core::{CalendarId, ErrorCode, Signal, SnapshotId, StartedBy, SyncStatus};
+use freecal_core::{CalendarId, ErrorCode, Scope, Signal, SnapshotId, StartedBy, SyncStatus};
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
     Harness, OnServer, date, event, ics, newest_snapshot, put_events, recurrence_id, undo, undone,
@@ -389,6 +389,59 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
     assert_eq!(synced.titles(), ["Weekly", "Moved again", "Weekly"]);
     assert_eq!(synced.event("Moved again").combined_event_key, id);
     assert_eq!(count("SELECT COUNT(*) FROM unsent_change"), 0);
+}
+
+/// ADR 0023: an Exception keeps its Event's row when a change to its
+/// Recurring Event's start re-forms its recurrence ID, and while that change
+/// is unsent, the server's version of the Exception, its recurrence ID in
+/// the old form, is the same Event.
+#[test]
+fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same_event() {
+    let weekly = |moved: &str| {
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\nDTSTART:20261005T080000Z\n\
+             DTEND:20261005T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:weekly\nSUMMARY:{moved}\nRECURRENCE-ID:20261012T080000Z\n\
+             DTSTART:20261012T090000Z\nDTEND:20261012T100000Z\nEND:VEVENT\n"
+        ))
+    };
+    let synced = OnServer::writable_with(&[("weekly", weekly("Moved"))]);
+    let exceptions = || {
+        synced.harness.read_local_store::<String>(
+            "SELECT id || ' ' || recurrence_id FROM event WHERE recurrence_id IS NOT NULL",
+        )
+    };
+    let before = exceptions();
+    // Made all-day, which gives its recurrence IDs the form of a date.
+    let first = support::on(&synced.core, "2026-10-05");
+    synced
+        .core
+        .reschedule_occurrence(
+            &first.combined_event_key,
+            support::rid(&first),
+            support::choice(Scope::All, false),
+            support::all_day("2026-10-05", "2026-10-06"),
+        )
+        .unwrap();
+    let re_formed = exceptions();
+    assert_eq!(re_formed.len(), 1);
+    assert_ne!(re_formed, before, "re-formed");
+    assert_eq!(re_formed[0].split(' ').next(), before[0].split(' ').next());
+    // The send waits for the server's version, which the Incoming Sync
+    // brings.
+    synced
+        .harness
+        .arrange_local_store("UPDATE caldav_server_object SET etag = NULL");
+    synced.put("weekly", weekly("Moved on the server"));
+
+    synced.sync();
+
+    assert_eq!(
+        synced.unsent(synced.work),
+        2,
+        "the Recurring Event and its Exception"
+    );
+    assert_eq!(exceptions(), before);
 }
 
 /// ADR 0018, "Snapshots": Propagating a changed Server Object is one
@@ -948,7 +1001,7 @@ mod floating_times {
         assert_eq!(
             synced
                 .harness
-                .read_local_store::<String>("SELECT rrule FROM event"),
+                .read_local_store::<String>("SELECT rrule FROM event_row"),
             ["FREQ=DAILY;UNTIL=20261007T130000Z"]
         );
     }
@@ -1000,7 +1053,9 @@ fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it() {
     // As a first sync that stopped before the review.
     synced.harness.arrange_local_store(&format!(
         "UPDATE calendar SET synced = 0, sync_token = NULL WHERE id = {0};
-         DELETE FROM event_version WHERE calendar_id = {0} AND uid = 'review';
+         DELETE FROM event_version WHERE event IN
+             (SELECT id FROM event WHERE calendar_id = {0} AND uid = 'review');
+         DELETE FROM event WHERE calendar_id = {0} AND uid = 'review';
          DELETE FROM caldav_server_object WHERE calendar_id = {0} AND href LIKE '%/review.ics';",
         synced.work.0
     ));
@@ -1863,7 +1918,8 @@ mod server_objects {
         // an earlier one.
         synced.harness.arrange_local_store(&format!(
             "UPDATE caldav_server_object SET etag = NULL WHERE calendar_id = {0};
-             UPDATE event_version SET title = 'Earlier' WHERE calendar_id = {0};",
+             UPDATE event_version SET title = 'Earlier'
+               WHERE event IN (SELECT id FROM event WHERE calendar_id = {0});",
             synced.work.0
         ));
 

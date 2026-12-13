@@ -54,11 +54,11 @@ const INVARIANTS: &[Invariant] = &[
     },
     Invariant {
         name: "key_begun_once_per_snapshot",
-        rule: "A Snapshot begins one Event Version per Combined Event Key, besides the \
+        rule: "A Snapshot begins one Event Version per Event, besides the \
                zero-length ones of an Incoming Sync Snapshot (ADR 0018, \"Snapshots\").",
         query: "SELECT 'event_version ' || group_concat(id, ', ') FROM event_version \
                 WHERE \"begin\" IS NOT NULL AND \"end\" IS NOT \"begin\" \
-                GROUP BY \"begin\", calendar_id, uid, recurrence_id HAVING count(*) > 1",
+                GROUP BY \"begin\", event HAVING count(*) > 1",
     },
     Invariant {
         name: "undo_takes_back_an_older_snapshot",
@@ -283,14 +283,37 @@ mod tests {
     /// Inserts an Event Version of Calendar 1 with the UID `uid`, beginning
     /// in `begin` and ending in `end`.
     fn insert(sql: &Connection, uid: &str, begin: i64, end: Option<i64>) {
+        let event = event(sql, uid, "NULL");
         sql.execute(
-            "INSERT INTO event_version (calendar_id, uid, title, all_day, start_at, end_at, \
+            "INSERT INTO event_version (event, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
-             VALUES (1, ?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 1791158400, 1791244800, \
+             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 1791158400, 1791244800, \
              '', '', ?2, ?3)",
-            rusqlite::params![uid, begin, end],
+            rusqlite::params![event, begin, end],
         )
         .unwrap();
+    }
+
+    /// The Event of Calendar 1 with the UID `uid` and the recurrence ID the
+    /// SQL literal `recurrence_id`, added where there is none.
+    fn event(sql: &Connection, uid: &str, recurrence_id: &str) -> i64 {
+        sql.execute(
+            &format!(
+                "INSERT INTO event (calendar_id, uid, recurrence_id) \
+                 VALUES (1, ?1, {recurrence_id}) ON CONFLICT DO NOTHING"
+            ),
+            [uid],
+        )
+        .unwrap();
+        sql.query_row(
+            &format!(
+                "SELECT id FROM event \
+                 WHERE calendar_id = 1 AND uid = ?1 AND recurrence_id IS {recurrence_id}"
+            ),
+            [uid],
+            |row| row.get(0),
+        )
+        .unwrap()
     }
 
     /// Inserts an Event Version of Calendar 1 with the UID `uid`, current
@@ -321,14 +344,22 @@ mod tests {
                 None => columns.push((column, value.to_owned())),
             }
         }
+        let recurrence_id = match columns
+            .iter()
+            .position(|(name, _)| *name == "recurrence_id")
+        {
+            Some(at) => columns.remove(at).1,
+            None => "NULL".to_owned(),
+        };
+        let event = event(sql, uid, &recurrence_id);
         let (names, values): (Vec<&str>, Vec<String>) = columns.into_iter().unzip();
         sql.execute(
             &format!(
-                "INSERT INTO event_version (calendar_id, uid, \"begin\", {}) VALUES (1, ?1, 1, {})",
+                "INSERT INTO event_version (event, \"begin\", {}) VALUES (?1, 1, {})",
                 names.join(", "),
                 values.join(", ")
             ),
-            [uid],
+            [event],
         )
         .unwrap();
     }
@@ -617,10 +648,10 @@ mod tests {
         insert_with(&sql, "end", "end_utc", "0");
         insert_with(&sql, "ruled", "rrule", "'FREQ=DAILY;COUNT=3'");
         sql.execute(
-            "INSERT INTO event_version (calendar_id, uid, title, all_day, start_at, end_at, \
+            "INSERT INTO event_version (event, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
-             VALUES (1, 'ended', 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', 1, 2)",
-            [],
+             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', 1, 2)",
+            [event(&sql, "ended", "NULL")],
         )
         .unwrap();
 

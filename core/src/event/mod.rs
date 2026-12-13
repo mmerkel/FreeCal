@@ -296,6 +296,18 @@ impl Loaded {
         self.event.as_ref().map(|fields| &fields.schedule)
     }
 
+    /// `event` with its recurrence ID, if it is an Exception's, in the form
+    /// the start of these Events' Event that isn't an Exception gives it
+    /// (ADR 0022).
+    pub(crate) fn in_form(&self, mut event: StoredEvent) -> StoredEvent {
+        if let Some(recurrence_id) = &event.fields.recurrence_id {
+            let conformed =
+                RecurrenceId::conforming_among(&[recurrence_id], self.schedule())(recurrence_id);
+            event.fields.recurrence_id = Some(conformed);
+        }
+        event
+    }
+
     /// The Combined Event Key of the one of these Events with `fields`.
     fn key_of(&self, fields: &EventFields) -> CombinedEventKey {
         CombinedEventKey::of(self.calendar_id, &self.uid, fields)

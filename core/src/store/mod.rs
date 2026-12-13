@@ -49,6 +49,14 @@ pub struct StoredEvent {
 /// History: everything else names an Event by its [`CombinedEventKey`], as
 /// Clippy's `disallowed-types` holds (`core/clippy.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
+pub(crate) struct EventVersionId(pub i64);
+
+/// The ID of an Event's row in `event`: it stays for the Event's whole life,
+/// through edits and its recurrence ID changing form, and is never given out
+/// again (ADR 0023, "Events, Event Versions and Version Spans"). Until
+/// ticket 271 it stays inside the Local Store and the Calendar History too,
+/// as Clippy's `disallowed-types` holds (`core/clippy.toml`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EventId(pub i64);
 
 /// Which Event Versions of a Calendar's UID are current, by row ID, for
@@ -56,12 +64,12 @@ pub(crate) struct EventId(pub i64);
 /// changes, so a write gives other rows. Goes with the Unsent Changes in
 /// ticket 192.
 #[derive(PartialEq, Eq)]
-pub(crate) struct CurrentVersions(Vec<EventId>);
+pub(crate) struct CurrentVersions(Vec<EventVersionId>);
 
 /// When an Event Version was written, beside others: a later write comes
-/// after. It only compares, so it can't name an Event (see [`EventId`]).
+/// after. It only compares, so it can't name an Event (see [`EventVersionId`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct WriteOrder(EventId);
+pub struct WriteOrder(EventVersionId);
 
 /// An Event in a date range.
 pub struct RangeEvent {
@@ -158,7 +166,7 @@ impl<'de> Deserialize<'de> for CombinedEventKey {
 /// An Event with its Calendar and UID.
 #[derive(Clone)]
 pub struct UidEvent {
-    pub id: EventId,
+    pub id: EventVersionId,
     pub calendar_id: CalendarId,
     pub uid: String,
     pub fields: EventFields,

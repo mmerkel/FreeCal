@@ -12,16 +12,25 @@ Spec: "Calendar History"; "Local Store". ADRs 0023 ("Events, Event Versions and 
 
 **Blocked by:** 182, 274
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] The table `event`, with its unique indexes and `AUTOINCREMENT`; `event_version` and `unsent_change` refer to it and no longer carry Calendar, UID and recurrence ID; the view is `event_row`
-- [ ] An Exception keeps its `event` row when its Recurring Event's start changes zone, and when that change is undone
-- [ ] With that change unsent, an Incoming Sync's change to the Exception in the server's old form is matched to the same `event` row
-- [ ] `EventVersionId` for an Event Version's row ID, `EventId` for the Event's
-- [ ] The existing tests pass, rewritten only where they name the old columns
+- [x] The table `event`, with its unique indexes and `AUTOINCREMENT`; `event_version` and `unsent_change` refer to it and no longer carry Calendar, UID and recurrence ID; the view is `event_row`
+- [x] An Exception keeps its `event` row when its Recurring Event's start changes zone, and when that change is undone
+- [x] With that change unsent, an Incoming Sync's change to the Exception in the server's old form is matched to the same `event` row
+- [x] `EventVersionId` for an Event Version's row ID, `EventId` for the Event's
+- [x] The existing tests pass, rewritten only where they name the old columns
 
 ## Comments
 
 - 2026-12-13 (with the user): code-only names approved: `EventId`, the ID of the Event's row in `event`, and `EventVersionId`, an Event Version's row ID (today's `EventId`). `incoming_version` renamed `incoming_event_version`.
+- 2026-12-13 (implementation): Started from commit 2413da936bb1e7b84f59818ec7cb66ad8ff65e5f.
+  - Decision, for review: a replace in one Calendar keeps the Event's row and updates its recurrence ID; a move to another Calendar makes a new row; a create or replace whose key names a row already (a deleted Event's) joins that row (`SnapshotWriter::replace`, `history/mod.rs`). Strongest con: a re-form whose new key meets a deleted Event's row joins that row, so the Event's ID changes in that rare case, which the window will see from 271.
+  - Decision, for review: an Undo writes each restored Exception in the form the Recurring Event it leaves gives it (`Loaded::in_form`, `event/mod.rs`), the Events that aren't Exceptions first (`Write::order`, `history/undo.rs`). Older versions read the recurrence ID in today's form (ADR 0023), so written as read, the Exception was re-formed again in the same Snapshot, a zero-length Event Version. Strongest con: the Undo's writes now depend on their order; 273's Version Spans may make this simpler.
+  - Decision, for review: `event_version_current_start` lost the Calendar (`start_utc` where `end IS NULL`), as the Calendar is on `event`; the grid filters it after the join. Strongest con: a window over few Calendars of many reads every Calendar's Event Versions in the range (223's benchmark has one Calendar).
+  - Decision, for review: readers of past versions read `event_version` joined to `event` through one subquery, `EVENT_VERSIONS` (code only, new term; `store/sql/mod.rs`). Strongest con: a subquery in a `format!`, not a view; a view `event_version_with_key` would be a schema name to agree.
+  - Decision, for review: a calendar, UID or recurrence ID that doesn't read is named at its Event Version's row (`StoredRow::event_version`), not at the `event` row. Strongest con: the message names the version, though the value lives on the Event.
+  - Removed the test `an_unsent_change_with_an_unreadable_recurrence_id_stops_freecal_but_sends` (`caldav_send.rs`): an Unsent Change holds no recurrence ID any more; the unreadable one on `event` is the case of `an_exception_with_an_unreadable_recurrence_id_stops_freecal_on_sending`.
+  - `Harness::arrange_local_store` runs past the trigger on `event` too.
+  - Conformance Breaches: none.

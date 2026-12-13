@@ -939,7 +939,7 @@ mod recurrence {
         on_server.rename("2026-10-19", Scope::This, "Yoga late");
         on_server.harness.break_local_store(
             "event_version_reads",
-            "UPDATE event_version SET recurrence_id = 'not a time ' || id \
+            "UPDATE event SET recurrence_id = 'not a time ' || id \
              WHERE recurrence_id IS NOT NULL",
         );
 
@@ -957,41 +957,6 @@ mod recurrence {
             [1]
         );
         assert!(!on_server.on_server("yoga").contains("Yoga late"));
-    }
-
-    /// A kept Unsent Change whose recurrence ID doesn't read stops FreeCal
-    /// on reading its Event (ADR 0021, case 1). The Sender doesn't read it:
-    /// sending its UID succeeds and deletes it (ticket 215).
-    #[test]
-    fn an_unsent_change_with_an_unreadable_recurrence_id_stops_freecal_but_sends() {
-        let unreadable = "UPDATE unsent_change SET recurrence_id = 'not a time'";
-        let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
-        on_server.rename("2026-10-19", Scope::This, "Yoga late");
-        let late = on_server.on("2026-10-19");
-        on_server.harness.arrange_local_store(unreadable);
-
-        assert_malfunction(
-            &panic_message(|| on_server.core.event(&late.combined_event_key)),
-            "recurrence_id",
-        );
-
-        let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
-        on_server.rename("2026-10-19", Scope::This, "Yoga late");
-        on_server.harness.arrange_local_store(unreadable);
-
-        on_server
-            .core
-            .sync_account(on_server.account, StartedBy::FreeCal)
-            .unwrap();
-
-        assert_eq!(on_server.unsent(on_server.work), 0);
-        assert!(on_server.on_server("yoga").contains("Yoga late"));
-        assert!(
-            on_server
-                .core
-                .occurrences(date("2026-10-19"), date("2026-10-20"))
-                .is_ok()
-        );
     }
 
     /// Ticket 122 tests the text; this, that it survives the round trip.
