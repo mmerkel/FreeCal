@@ -28,3 +28,14 @@ Spec: "Local Store". ADR 0023 (the two Current-Version Marks). Layout: "By phase
 - The numbers are in 223's comments.
 - Switched-off tests: none switched off or on.
 - Conformance Breaches: none.
+- 2026-12-13: Review of bb3ef04..c471cb9.
+  - Fixed: the week 3 years back was 3 weeks into the data (first day 2023-09-04), so it had 141 Occurrences against 762 around today and its time said more about the data's edge than about reading further back. The data now runs 2022-01-03 to 2027-01-04: the week 3 years back is almost 2 years in (634 Occurrences), today's week has a quarter year to come (703). Run again; the numbers in 223's comment replaced, with a note.
+  - Fixed: comments that claimed more than the code: the Exceptions go to the daily and weekly Recurring Events whose index is a multiple of 3 (not every third of them), one in ten of the weekly and monthly ones has no end (not one in ten of all), and the constants' first comment named three things but was on one; 223's comment follows.
+  - Fixed: "history" on its own (`GLOSSARY.md` avoids it): `make_history` is `add_event_versions`, the printed line and 223's table say "Event Versions added".
+  - Fixed: `docs/agents/redesign-tickets.md` ("Switched-off tests") and decision 1 of `redesign-plan.md` named only the `until ticket NN` form; both now name the benchmark form too.
+  - Fixed: the edits during the read after an edit count in the caller, not in a `static` (`edit_one_of` gone); one `single_events` picks the single Events' Occurrences for both uses; a redundant check of `has_exceptions` dropped; `today`/`back` are `read_today`/`read_back`, `compact` is `ical_date`, `Recurring::i` is `index`; `ctrl_z` imported like the other helpers; the check's `FORM` keys are kinds (`rust`, `benchmark`, `front`).
+  - Declined: building the VEVENTs with `support::event` (`core/tests/support/mod.rs`); the generator needs UTC, Berlin and all-day times, RRULEs and RECURRENCE-IDs it doesn't take. Strongest con: a second place that writes VEVENT text in the tests.
+  - Declined: a type for `(core, calendar_id)` and for the week's `(NaiveDate, NaiveDate)`; one test file, three functions. Strongest con: the pair still travels together.
+  - Declined: the read after an edit adds a version on each of its 21 runs; 21 among 219,630. Strongest con: the 21st run reads slightly more than the first.
+  - Follow-ups: none. Conformance Breaches: none.
+  - New terms (code only): `grid_read`, `Numbers`, `Recurring`, `calendar_file`, `add_event_versions`, `single_events`, `edit`, `ical_date`, the constants `IMPORTS_AGAIN`, `MUCH_EDITED_EVENTS`, `EDITS_EACH`, `EXCEPTIONS_EACH`, `RUNS`, and `BENCHMARK_NOTE`, `BENCHMARK_FILE` in `.husky/switched_off_tests.py`.

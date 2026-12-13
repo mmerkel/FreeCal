@@ -30,14 +30,14 @@ Spec: "Local Store". Layout: "By phase", 178.
 
 ## Comments
 
-- 2026-12-13, ticket 274's benchmark (`core/tests/benchmark_grid_read.rs`, `cargo test -p freecal-core --release -- --ignored grid_read`), before 270, on the code of commit bb3ef04 (only the benchmark added), Intel Core i7-7500U (2 cores, 4 threads, 2.70 GHz), 23 GB RAM, Linux, rustc 1.99.1, release build. Data: one Calendar of 20,000 UIDs over 5 years (2023-09-04 to 2028-09-04), 18,000 single Events and 2,000 Recurring Events (one in ten without an end), 3,563 Exceptions; 21,563 Events with 219,630 Event Versions (10.2 each: the file imported 8 times with other titles, Ctrl+Z and redo of the last import, 200 Events edited 20 times more). Each read the median of 21 runs; two runs agreed within 3%:
+- 2026-12-13, ticket 274's benchmark (`core/tests/benchmark_grid_read.rs`, `cargo test -p freecal-core --release -- --ignored grid_read`), before 270, on the core's code of commit bb3ef04 (the benchmark as of 274's review, commit c471cb9 plus its fixes), Intel Core i7-7500U (2 cores, 4 threads, 2.70 GHz), 23 GB RAM, Linux, rustc 1.99.1, release build. Data: one Calendar of 20,000 UIDs over 5 years (2022-01-03 to 2027-01-04, so that the week 3 years back is almost 2 years in and not at the data's edge), 18,000 single Events and 2,000 Recurring Events (one in ten of the weekly and monthly ones without an end), 3,563 Exceptions; 21,563 Events with 219,630 Event Versions (10.2 each: the file imported 8 times with other titles, Ctrl+Z and redo of the last import, 200 Events edited 20 times more). Each read the median of 21 runs; two runs agreed within 2%:
 
   | What | Time |
   |---|---|
-  | Import of the file (20,000 UIDs) | 2.26 s |
-  | The history (7 imports more, Ctrl+Z, redo, 4,000 edits) | 39.6 s |
-  | Read of the week around today (2026-09-28 to 2026-10-05, 762 Occurrences) | 63.6 ms |
-  | Read of a week 3 years back (2023-09-25 to 2023-10-02, 141 Occurrences) | 21.8 ms |
-  | Read of the week around today right after an edit in it | 65.5 ms |
+  | Import of the file (20,000 UIDs) | 2.2 to 2.8 s |
+  | Adding the Event Versions (7 imports more, Ctrl+Z, redo, 4,000 edits) | 40.6 s |
+  | Read of the week around today (2026-09-28 to 2026-10-05, 703 Occurrences) | 69.2 ms |
+  | Read of a week 3 years back (2023-09-25 to 2023-10-02, 634 Occurrences) | 53.9 ms |
+  | Read of the week around today right after an edit in it | 69.3 ms |
 
-  The week around today has many Occurrences because the daily Recurring Events ending on a date (one in ten of all Recurring Events) run up to two years. 275 runs it again, and once against a throwaway `event.user_version`.
+  The two weeks have about as many Occurrences, so the gap between them is what reading further back costs, not fewer Occurrences. 275 runs it again, and once against a throwaway `event.user_version`. (Rewritten in the review of 274: the first numbers, on data starting 2023-09-04, read a week 3 years back that was 3 weeks into the data, with 141 Occurrences.)

@@ -1,6 +1,7 @@
 //! A benchmark of the grid's read (ticket 274): how long the window's read
 //! of a week of Occurrences (`Core::occurrences`) takes on a large Calendar
-//! whose Events have a history, as a Local Store in use for months has.
+//! whose Events have many Event Versions, as a Local Store in use for months
+//! has.
 //! Run only when asked, in a release build:
 //!
 //! `cargo test -p freecal-core --release -- --ignored grid_read`
@@ -15,23 +16,23 @@ use std::time::{Duration, Instant};
 
 use chrono::{Days, NaiveDate};
 use freecal_core::{CalendarId, Core, ExistingEvents, Occurrence};
-use support::{Harness, calendar, date, draft, ics, import, redo};
+use support::{Harness, calendar, ctrl_z, date, draft, ics, import, redo};
 
-/// Single Events, Recurring Events, and how many of those get Exceptions.
+/// The single Events and the Recurring Events of the file.
 const SINGLE_EVENTS: usize = 18_000;
 const RECURRING_EVENTS: usize = 2_000;
-/// Every third Recurring Event that repeats daily or weekly gets this many
-/// Exceptions.
+/// The Exceptions of each Recurring Event that has some (`has_exceptions`).
 const EXCEPTIONS_EACH: usize = 3;
-/// The first day of the data's 5 years; the Harness's today, 3 October
-/// 2026, is 3 years in.
-const FIRST_DAY: &str = "2023-09-04";
+/// The first day of the data's 5 years. The Harness's today, 3 October
+/// 2026, is almost 5 years in, with a quarter year to come, and the week 3
+/// years back almost 2 years in, so that neither read meets the data's edge.
+const FIRST_DAY: &str = "2022-01-03";
 const DAYS: u64 = 1_827;
 /// The file is imported again this many times, each time with other
 /// titles, so that every Event gets as many Event Versions more.
 const IMPORTS_AGAIN: usize = 7;
-/// The Events edited one by one, and how often each: those of the history
-/// with many more Event Versions than the rest.
+/// The Events edited one by one, and how often each: those with many more
+/// Event Versions than the rest.
 const MUCH_EDITED_EVENTS: usize = 200;
 const EDITS_EACH: usize = 20;
 /// How often each read is timed; its median is printed.
@@ -54,18 +55,22 @@ fn grid_read() {
     );
 
     let started = Instant::now();
-    make_history(&core, home);
-    let history_time = started.elapsed();
+    add_event_versions(&core, home);
+    let versions_time = started.elapsed();
     let versions: Vec<i64> = harness.read_local_store("SELECT COUNT(*) FROM event_version");
     let events = SINGLE_EVENTS + RECURRING_EVENTS + exceptions();
 
     let this_week = (date("2026-09-28"), date("2026-10-05"));
     let three_years_back = (date("2023-09-25"), date("2023-10-02"));
-    let today = median(RUNS, || time(|| read(&core, this_week)));
-    let back = median(RUNS, || time(|| read(&core, three_years_back)));
+    let read_today = median(RUNS, || time(|| read(&core, this_week)));
+    let read_back = median(RUNS, || time(|| read(&core, three_years_back)));
     let in_this_week = read(&core, this_week);
+    let singles_this_week = single_events(&in_this_week);
+    let mut edits = 0;
     let after_edit = median(RUNS, || {
-        edit_one_of(&core, &in_this_week, home);
+        edits += 1;
+        let occurrence = singles_this_week[edits % singles_this_week.len()];
+        edit(&core, occurrence, home, 1_000 + edits);
         time(|| read(&core, this_week))
     });
 
@@ -75,9 +80,9 @@ fn grid_read() {
         std::io::stdout(),
         "grid_read: {events} Events, {} Event Versions ({:.1} each)\n\
          import: {import_time:.2?}\n\
-         history: {history_time:.2?}\n\
-         read of the week around today ({} Occurrences): {today:.2?}\n\
-         read of a week 3 years back ({} Occurrences): {back:.2?}\n\
+         Event Versions added: {versions_time:.2?}\n\
+         read of the week around today ({} Occurrences): {read_today:.2?}\n\
+         read of a week 3 years back ({} Occurrences): {read_back:.2?}\n\
          read of the week around today after an edit in it: {after_edit:.2?}\n\
          (each read the median of {RUNS} runs)",
         versions[0],
@@ -91,7 +96,7 @@ fn grid_read() {
 /// Gives the Events about ten Event Versions each: the file imported again
 /// with other titles, the last import taken back with Ctrl+Z and redone,
 /// then some Events edited many times more.
-fn make_history(core: &Core, calendar_id: CalendarId) {
+fn add_event_versions(core: &Core, calendar_id: CalendarId) {
     for round in 1..=IMPORTS_AGAIN {
         import(
             core,
@@ -100,7 +105,7 @@ fn make_history(core: &Core, calendar_id: CalendarId) {
             ExistingEvents::Update,
         );
     }
-    support::ctrl_z(core);
+    ctrl_z(core);
     redo(core);
 
     let first = date(FIRST_DAY);
@@ -109,9 +114,9 @@ fn make_history(core: &Core, calendar_id: CalendarId) {
     while much_edited.len() < MUCH_EDITED_EVENTS {
         let from = first + Days::new(day);
         much_edited.extend(
-            read(core, (from, from + Days::new(1)))
+            single_events(&read(core, (from, from + Days::new(1))))
                 .into_iter()
-                .filter(|occurrence| occurrence.recurrence_id.is_none()),
+                .cloned(),
         );
         day += DAYS / MUCH_EDITED_EVENTS as u64;
     }
@@ -122,22 +127,12 @@ fn make_history(core: &Core, calendar_id: CalendarId) {
     }
 }
 
-/// Edits the title of an Event of `occurrences` that isn't a Recurring
-/// Event's, the next one each call.
-fn edit_one_of(core: &Core, occurrences: &[Occurrence], calendar_id: CalendarId) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let singles: Vec<&Occurrence> = occurrences
+/// The Occurrences of single Events, not of a Recurring Event.
+fn single_events(occurrences: &[Occurrence]) -> Vec<&Occurrence> {
+    occurrences
         .iter()
         .filter(|occurrence| occurrence.recurrence_id.is_none())
-        .collect();
-    let next = NEXT.fetch_add(1, Ordering::Relaxed);
-    edit(
-        core,
-        singles[next % singles.len()],
-        calendar_id,
-        1_000 + next,
-    );
+        .collect()
 }
 
 /// Gives the Event of `occurrence`, one that isn't a Recurring Event's, the
@@ -210,7 +205,7 @@ fn day(numbers: &mut Numbers) -> NaiveDate {
     date(FIRST_DAY) + Days::new(numbers.below(DAYS))
 }
 
-fn compact(day: NaiveDate) -> String {
+fn ical_date(day: NaiveDate) -> String {
     day.format("%Y%m%d").to_string()
 }
 
@@ -224,10 +219,10 @@ fn single(i: usize, round: usize) -> String {
             let hour = 7 + numbers.below(12);
             let minutes = 30 * (1 + numbers.below(6));
             (
-                format!("DTSTART:{}T{hour:02}0000Z", compact(start)),
+                format!("DTSTART:{}T{hour:02}0000Z", ical_date(start)),
                 format!(
                     "DTEND:{}T{:02}{:02}00Z",
-                    compact(start),
+                    ical_date(start),
                     hour + minutes / 60,
                     minutes % 60
                 ),
@@ -238,20 +233,20 @@ fn single(i: usize, round: usize) -> String {
             (
                 format!(
                     "DTSTART;TZID=Europe/Berlin:{}T{hour:02}0000",
-                    compact(start)
+                    ical_date(start)
                 ),
                 format!(
                     "DTEND;TZID=Europe/Berlin:{}T{:02}3000",
-                    compact(start),
+                    ical_date(start),
                     hour + 1
                 ),
             )
         }
         _ => (
-            format!("DTSTART;VALUE=DATE:{}", compact(start)),
+            format!("DTSTART;VALUE=DATE:{}", ical_date(start)),
             format!(
                 "DTEND;VALUE=DATE:{}",
-                compact(start + Days::new(1 + numbers.below(3)))
+                ical_date(start + Days::new(1 + numbers.below(3)))
             ),
         ),
     };
@@ -261,10 +256,10 @@ fn single(i: usize, round: usize) -> String {
 }
 
 /// A Recurring Event, in Berlin's time: one in five daily, three weekly,
-/// one monthly; one in ten without an end, but no daily one, half the
-/// others ending after a count and half on a date.
+/// one monthly; one in ten of the weekly and monthly ones without an end,
+/// the others ending after a count or on a date, about half each.
 struct Recurring {
-    i: usize,
+    index: usize,
     start: NaiveDate,
     hour: u64,
     /// The days between Occurrences, for a daily or weekly one; none for a
@@ -287,11 +282,11 @@ fn recurring(i: usize) -> Recurring {
         0..=4 => format!(";COUNT={}", 10 + numbers.below(40)),
         _ => format!(
             ";UNTIL={}T235959Z",
-            compact(start + Days::new(30 + numbers.below(700)))
+            ical_date(start + Days::new(30 + numbers.below(700)))
         ),
     };
     Recurring {
-        i,
+        index: i,
         start,
         hour,
         step,
@@ -299,26 +294,31 @@ fn recurring(i: usize) -> Recurring {
     }
 }
 
-/// Every third daily or weekly Recurring Event has Exceptions, for its
-/// second to fourth Occurrences.
+/// The daily and weekly Recurring Events whose index is a multiple of 3 have
+/// Exceptions, for their second to fourth Occurrences.
 fn has_exceptions(recurring: &Recurring) -> bool {
-    recurring.step.is_some() && recurring.i.is_multiple_of(3)
+    recurring.step.is_some() && recurring.index.is_multiple_of(3)
 }
 
 fn recurring_with_exceptions(recurring: &Recurring, round: usize) -> String {
-    let Recurring { i, start, hour, .. } = *recurring;
+    let Recurring {
+        index: i,
+        start,
+        hour,
+        ..
+    } = *recurring;
     let mut text = format!(
         "BEGIN:VEVENT\nUID:recurring-{i}\nSUMMARY:Recurring {i} round {round}\n\
          DTSTART;TZID=Europe/Berlin:{}T{hour:02}0000\n\
          DTEND;TZID=Europe/Berlin:{}T{:02}0000\nRRULE:{}\nEND:VEVENT\n",
-        compact(start),
-        compact(start),
+        ical_date(start),
+        ical_date(start),
         hour + 1,
         recurring.rule,
     );
-    if let (true, Some(step)) = (has_exceptions(recurring), recurring.step) {
+    if let Some(step) = recurring.step.filter(|_| has_exceptions(recurring)) {
         for n in 1..=EXCEPTIONS_EACH as u64 {
-            let day = compact(start + Days::new(step * n));
+            let day = ical_date(start + Days::new(step * n));
             text.push_str(&format!(
                 "BEGIN:VEVENT\nUID:recurring-{i}\nRECURRENCE-ID;TZID=Europe/Berlin:{day}T{hour:02}0000\n\
                  SUMMARY:Moved {i}.{n} round {round}\n\

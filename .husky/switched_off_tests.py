@@ -39,7 +39,7 @@ BENCHMARK_FILE = re.compile(r"(^|/)core/tests/benchmark_[^/]*\.rs$")
 FRONT_SWITCH = re.compile(r"\b(?:it|describe|test)\.skip\b")
 FRONT_NOTE = re.compile(r"^\s*// until ticket (\d+): \S.*$")
 FORM = {
-    ".rs": '#[ignore = "until ticket NN: <why>"]',
+    "rust": '#[ignore = "until ticket NN: <why>"]',
     "benchmark": '#[ignore = "until ticket NN: <why>"] or, for a benchmark, #[ignore = "benchmark: <why>"]',
     "front": "a comment `// until ticket NN: <why>` on the line before",
 }
@@ -71,7 +71,7 @@ def problems(path, lines):
         else:
             continue
         if not note:
-            form = "benchmark" if benchmark else ".rs" if rust else "front"
+            form = "benchmark" if benchmark else "rust" if rust else "front"
             yield i + 1, f"a switched-off test needs {FORM[form]}"
         elif problem := ticket_problem(note.group(1)):
             yield i + 1, problem
