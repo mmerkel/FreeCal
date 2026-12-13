@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { samples } from '../core/samples.generated';
 import type {
+  Account,
   AsksFirst,
   Calendar,
   Event,
@@ -9,6 +10,7 @@ import type {
   Repeat,
   Signal,
   Undone,
+  UndoReply,
 } from '../core/types';
 import hostile from '../../fixtures/hostile-event.json';
 import { t } from '../i18n';
@@ -627,7 +629,8 @@ describe('Ctrl+Z and redo', () => {
   const work = calendar({ id: calendarId(7), name: 'Work', accountId: caldavAccount('me').id });
   const server = caldavAccount('me', work.accountId);
   const madeAt = new Date(2026, 9, 3, 14, 2).toISOString();
-  const undone = (fields: Partial<Undone> = {}): Undone => ({
+  const undone = (fields: Partial<Undone> = {}): UndoReply => ({
+    kind: 'undone',
     undo: snapshotId(12),
     takenBack: snapshotId(11),
     origin: { kind: 'userAction', action: 'deleted' },
@@ -638,7 +641,8 @@ describe('Ctrl+Z and redo', () => {
     ...fields,
   });
   const deleted = { origin: { kind: 'userAction', action: 'deleted' } as const, madeAt };
-  const asksFirst: AsksFirst = {
+  const asksFirst: { kind: 'asksFirst' } & AsksFirst = {
+    kind: 'asksFirst',
     takenBack: snapshotId(11),
     origin: { kind: 'import' },
     madeAt,
@@ -667,16 +671,19 @@ describe('Ctrl+Z and redo', () => {
     others: 2,
   };
 
-  /** Window Dialogs whose Directory holds the server Calendar "Work". */
-  async function withWork() {
+  /** Window Dialogs whose Directory holds `account` and its Calendar `shown`. */
+  async function withCalendar(account: Account, shown: Calendar) {
     const core = new FakeCore();
-    scriptWindow(core, { accounts: [server], calendars: [work] });
+    scriptWindow(core, { accounts: [account], calendars: [shown] });
     return started(core);
   }
 
+  /** Window Dialogs whose Directory holds the server Calendar "Work". */
+  const withWork = () => withCalendar(server, work);
+
   test('an Undo says what it undid and offers Redo, which redoes exactly that Undo', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('ctrlZ', { kind: 'undone', ...undone() });
+    core.answer('ctrlZ', undone());
 
     await dialogs.undo();
 
@@ -684,15 +691,15 @@ describe('Ctrl+Z and redo', () => {
       message: 'Undone: deleting “\u2068Standup\u2069”.',
       stays: false,
     });
-    core.answer('undoSnapshot', {
-      kind: 'undone',
-      ...undone({
+    core.answer(
+      'undoSnapshot',
+      undone({
         undo: snapshotId(14),
         takenBack: snapshotId(12),
         origin: { kind: 'undo' },
         original: deleted,
       }),
-    });
+    );
     expect(dialogs.toast?.action?.label).toBe('Redo');
     dialogs.toast?.action?.run();
     await settled();
@@ -707,10 +714,7 @@ describe('Ctrl+Z and redo', () => {
   test('the Undo of a change on the server names its Calendar, time and Events', async () => {
     const { core, dialogs } = await withWork();
     const changed = [{ calendar: work.id, events: 3 }];
-    core.answer('ctrlZ', {
-      kind: 'undone',
-      ...undone({ origin: { kind: 'incomingSync' }, title: null, changed }),
-    });
+    core.answer('ctrlZ', undone({ origin: { kind: 'incomingSync' }, title: null, changed }));
 
     await dialogs.undo();
 
@@ -721,14 +725,9 @@ describe('Ctrl+Z and redo', () => {
 
   test('the Undo of a change on the server in a Calendar without a server doesn’t say “also on the server”', async () => {
     const home = calendar({ id: calendarId(8), name: 'Home', accountId: localAccount.id });
-    const core = new FakeCore();
-    scriptWindow(core, { accounts: [localAccount], calendars: [home] });
-    const { dialogs } = await started(core);
+    const { core, dialogs } = await withCalendar(localAccount, home);
     const changed = [{ calendar: home.id, events: 2 }];
-    core.answer('ctrlZ', {
-      kind: 'undone',
-      ...undone({ origin: { kind: 'incomingSync' }, title: null, changed }),
-    });
+    core.answer('ctrlZ', undone({ origin: { kind: 'incomingSync' }, title: null, changed }));
 
     await dialogs.undo();
 
@@ -739,9 +738,9 @@ describe('Ctrl+Z and redo', () => {
 
   test('Redo is gone once another Undo is the newest in effect', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('ctrlZ', { kind: 'undone', ...undone() });
+    core.answer('ctrlZ', undone());
     await dialogs.undo();
-    core.answer('ctrlZ', { kind: 'undone', ...undone({ undo: snapshotId(15), title: 'Review' }) });
+    core.answer('ctrlZ', undone({ undo: snapshotId(15), title: 'Review' }));
 
     await dialogs.undo();
 
@@ -754,7 +753,7 @@ describe('Ctrl+Z and redo', () => {
 
   test('the toast’s Redo does nothing while a dialog is open', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('ctrlZ', { kind: 'undone', ...undone() });
+    core.answer('ctrlZ', undone());
     await dialogs.undo();
     const redo = dialogs.toast?.action;
     dialogs.openSettings();
@@ -767,15 +766,15 @@ describe('Ctrl+Z and redo', () => {
 
   test('a redo names the change it brings back, as its Undo did, without a button', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('redo', {
-      kind: 'undone',
-      ...undone({
+    core.answer(
+      'redo',
+      undone({
         origin: { kind: 'undo' },
         original: { origin: { kind: 'import' }, madeAt },
         title: null,
         changed: [{ calendar: work.id, events: 4 }],
       }),
-    });
+    );
 
     await dialogs.redo();
 
@@ -785,14 +784,14 @@ describe('Ctrl+Z and redo', () => {
 
   test('a redo whose change the line no longer holds says what was undone', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('redo', {
-      kind: 'undone',
-      ...undone({
+    core.answer(
+      'redo',
+      undone({
         origin: { kind: 'undo' },
         title: null,
         changed: [{ calendar: work.id, events: 4 }],
       }),
-    });
+    );
 
     await dialogs.redo();
 
@@ -820,14 +819,14 @@ describe('Ctrl+Z and redo', () => {
       message: 'Couldn’t undo: undoing it would change nothing',
       stays: true,
     });
-    core.answer('ctrlZ', { kind: 'undone', ...undone() });
+    core.answer('ctrlZ', undone());
     await dialogs.undo();
     expect(dialogs.toast?.message).toBe('Undone: deleting “\u2068Standup\u2069”.');
   });
 
   test('a refused redo from the toast stays as a toast saying why', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('ctrlZ', { kind: 'undone', ...undone() });
+    core.answer('ctrlZ', undone());
     await dialogs.undo();
     core.answer('undoSnapshot', failure({ code: 'undoChangesNothing' }));
 
@@ -850,7 +849,7 @@ describe('Ctrl+Z and redo', () => {
     await settled();
 
     expect(core.callsOf('ctrlZ')).toHaveLength(1);
-    first.resolve({ kind: 'undone', ...undone() });
+    first.resolve(undone());
     await Promise.all([firstUndo, secondUndo]);
 
     expect(core.callsOf('ctrlZ')).toHaveLength(2);
@@ -859,16 +858,16 @@ describe('Ctrl+Z and redo', () => {
 
   test('an Undo leaving Events out asks first, and its answer takes the rest back', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('ctrlZ', { kind: 'asksFirst', ...asksFirst });
+    core.answer('ctrlZ', asksFirst);
 
     await dialogs.undo();
 
     expect(dialogs.open).toEqual({
       kind: 'asksFirst',
-      asking: { kind: 'asksFirst', ...asksFirst },
+      asking: asksFirst,
       redo: false,
     });
-    core.answer('undoSnapshot', { kind: 'undone', ...undone({ origin: { kind: 'import' } }) });
+    core.answer('undoSnapshot', undone({ origin: { kind: 'import' } }));
 
     await dialogs.answerAsksFirst('theOthers');
 
@@ -883,7 +882,7 @@ describe('Ctrl+Z and redo', () => {
 
     const firstUndo = dialogs.undo();
     const secondUndo = dialogs.undo();
-    first.resolve({ kind: 'asksFirst', ...asksFirst });
+    first.resolve(asksFirst);
     await Promise.all([firstUndo, secondUndo]);
 
     expect(core.callsOf('ctrlZ')).toHaveLength(1);
@@ -893,12 +892,9 @@ describe('Ctrl+Z and redo', () => {
   test('a redo’s dialog answers with a redo', async () => {
     const { core, dialogs } = await withWork();
     const asked = { ...asksFirst, origin: { kind: 'undo' } as const, original: deleted };
-    core.answer('redo', { kind: 'asksFirst', ...asked });
+    core.answer('redo', asked);
     await dialogs.redo();
-    core.answer('undoSnapshot', {
-      kind: 'undone',
-      ...undone({ origin: { kind: 'undo' }, original: deleted }),
-    });
+    core.answer('undoSnapshot', undone({ origin: { kind: 'undo' }, original: deleted }));
 
     await dialogs.answerAsksFirst('allOverTheLaterChanges');
 
@@ -910,15 +906,12 @@ describe('Ctrl+Z and redo', () => {
 
   test('"Restore my version" undoes the replacement for that Event alone', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('ctrlZ', { kind: 'asksFirst', ...asksFirst });
+    core.answer('ctrlZ', asksFirst);
     await dialogs.undo();
     const [leftOut] = asksFirst.leftOut;
     const replacement =
       leftOut.reason.kind === 'conflict' ? leftOut.reason.later_changes[0] : undefined;
-    core.answer('undoSnapshot', {
-      kind: 'undone',
-      ...undone({ origin: { kind: 'incomingSync' }, title: 'Standup' }),
-    });
+    core.answer('undoSnapshot', undone({ origin: { kind: 'incomingSync' }, title: 'Standup' }));
 
     await dialogs.restoreMyVersion(leftOut, replacement!);
 
@@ -930,7 +923,7 @@ describe('Ctrl+Z and redo', () => {
 
   test('"Open" opens the Event left out, and Cancel takes nothing back', async () => {
     const { core, dialogs } = await withWork();
-    core.answer('ctrlZ', { kind: 'asksFirst', ...asksFirst });
+    core.answer('ctrlZ', asksFirst);
     await dialogs.undo();
 
     dialogs.close();
