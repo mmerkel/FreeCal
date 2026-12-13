@@ -498,12 +498,12 @@ export class WindowDialogs {
    * a Ctrl+Z waiting does nothing.
    */
   undo() {
-    return this.#take(() => (this.isOpen ? undefined : this.#core.ctrlZ()), false);
+    return this.#take(() => this.#core.ctrlZ(), { redo: false, unlessOpen: true });
   }
 
   /** Ctrl+Shift+Z: takes back the newest Undo in effect, as `undo` does, without "Redo". */
   redo() {
-    return this.#take(() => (this.isOpen ? undefined : this.#core.redo()), true);
+    return this.#take(() => this.#core.redo(), { redo: true, unlessOpen: true });
   }
 
   /** Answers the open dialog asking first, taking back as `answer` says. */
@@ -511,7 +511,9 @@ export class WindowDialogs {
     if (this.#open?.kind !== 'asksFirst') return Promise.resolve();
     const { asking, redo } = this.#open;
     this.close();
-    return this.#take(() => this.#core.undoSnapshot(asking.takenBack, asking.uid, answer), redo);
+    return this.#take(() => this.#core.undoSnapshot(asking.takenBack, asking.uid, answer), {
+      redo,
+    });
   }
 
   /**
@@ -520,10 +522,9 @@ export class WindowDialogs {
    */
   restoreMyVersion(leftOut: LeftOut, replacement: LaterChange) {
     this.close();
-    return this.#take(
-      () => this.#core.undoSnapshot(replacement.snapshot, leftOut.uid, null),
-      false,
-    );
+    return this.#take(() => this.#core.undoSnapshot(replacement.snapshot, leftOut.uid, null), {
+      redo: false,
+    });
   }
 
   /**
@@ -606,19 +607,21 @@ export class WindowDialogs {
 
   /**
    * Runs the Undo, or redo where `redo`, that `run` asks the core for once
-   * the one before has settled, and shows its reply; `run` gives nothing
-   * where there is nothing to ask any more.
+   * the one before has settled, and shows its reply; where `unlessOpen`,
+   * nothing if a dialog is open by then.
    */
-  #take(run: () => Promise<UndoReply | null> | undefined, redo: boolean): Promise<void> {
+  #take(
+    run: () => Promise<UndoReply | null>,
+    { redo, unlessOpen = false }: { redo: boolean; unlessOpen?: boolean },
+  ): Promise<void> {
     // The chain never rejects: a failure of the core is shown as a toast
     // that stays, and showing the reply runs after, outside the `try`, so
     // that an Undo done is never called failed.
     this.#taking = this.#taking.then(async () => {
+      if (unlessOpen && this.isOpen) return;
       let reply: UndoReply | null;
       try {
-        const asked = run();
-        if (asked === undefined) return;
-        reply = await asked;
+        reply = await run();
       } catch (error) {
         const message = t(redo ? 'undo.redoFailed' : 'undo.undoFailed', {
           error: errorText(error),
@@ -648,10 +651,10 @@ export class WindowDialogs {
       if (!redo) {
         // `#take` shows every failure as a toast, and its promise never rejects.
         const run = () =>
-          void this.#take(
-            () => (this.isOpen ? undefined : this.#core.undoSnapshot(reply.undo, null, null)),
-            true,
-          );
+          void this.#take(() => this.#core.undoSnapshot(reply.undo, null, null), {
+            redo: true,
+            unlessOpen: true,
+          });
         this.#toast.action = { label: t('undo.redo'), run };
       }
     }

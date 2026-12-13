@@ -67,17 +67,18 @@ function scheduleText(schedule: ScheduleShown): string {
  * formatting).
  */
 export type FieldGroupChangeTexts =
-  | {
-      group: string;
-      before: string;
-      after: string;
-      /** Whether a value has several lines, so old and new show one above the other. */
-      stacked: boolean;
-      /** Whether lines both values share were left out before `before` and `after`, and after them. */
-      cutStart: boolean;
-      cutEnd: boolean;
-    }
-  | { group: string; unshown: string };
+  ({ group: string } & ChangedLines) | { group: string; unshown: string };
+
+/** An old and a new value, as a line of the History shows them. */
+type ChangedLines = {
+  before: string;
+  after: string;
+  /** Whether a value has several lines, so old and new show one above the other. */
+  stacked: boolean;
+  /** Whether lines both values share were left out before `before` and `after`, and after them. */
+  cutStart: boolean;
+  cutEnd: boolean;
+};
 
 /**
  * A Field Group's change in words; an empty value reads "none". Of values
@@ -96,10 +97,7 @@ export function fieldGroupChangeTexts(change: FieldGroupChange): FieldGroupChang
  * The lines of `before` and `after` without those both share at the start
  * and at the end, leaving at least one line of each.
  */
-function changedLines(
-  before: string,
-  after: string,
-): { before: string; after: string; stacked: boolean; cutStart: boolean; cutEnd: boolean } {
+function changedLines(before: string, after: string): ChangedLines {
   const old = before.split('\n');
   const now = after.split('\n');
   let start = 0;
