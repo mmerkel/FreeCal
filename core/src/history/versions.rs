@@ -77,7 +77,8 @@ pub(super) fn insert_event_entry(
 }
 
 /// Puts the recurrence ID of the Event Entry `id`, an Exception, into the form
-/// `recurrence_id` (ADR 0022).
+/// `recurrence_id` (ADR 0022). The Local Store refuses it for one that isn't
+/// an Exception, and where another Event Entry has that recurrence ID.
 pub(super) fn conform_event_entry(
     sql: &Transaction,
     id: EventEntryId,

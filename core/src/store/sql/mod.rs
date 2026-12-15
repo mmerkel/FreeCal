@@ -1150,6 +1150,26 @@ impl Store {
             .optional()?)
     }
 
+    /// The Combined Event Key of the Event Entry `id`, with a current Entry
+    /// Version or deleted; none when there is none.
+    pub(crate) fn key_of_event_entry(&self, id: EventEntryId) -> Result<Option<CombinedEventKey>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT calendar_id, uid, recurrence_id FROM event_entry WHERE id = ?1",
+            )?
+            .query_row([id.0], |row| {
+                let (calendar_id, uid) = calendar_and_uid(row, 0, id.0);
+                let at = StoredRow::in_calendar("event_entry", id.0, calendar_id.0);
+                Ok(CombinedEventKey {
+                    calendar_id,
+                    uid,
+                    recurrence_id: stored(row, 2, at),
+                })
+            })
+            .optional()?)
+    }
+
     /// The UIDs the Unsent Changes of a Calendar are about, each once, in
     /// the order their first Unsent Change was added.
     pub(crate) fn unsent_uids(&self, calendar_id: CalendarId) -> Result<Vec<String>> {

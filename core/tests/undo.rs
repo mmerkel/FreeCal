@@ -369,6 +369,163 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     assert_eq!(titles(&core, home.id), ["Dentist"]);
 }
 
+/// ADR 0020: an Undo brings back the Event Entry it names, by its ID, and
+/// makes no new one.
+mod brings_back_the_same_event_entry {
+    use super::*;
+
+    /// How many Event Entries there are, deleted ones too.
+    fn event_entries(harness: &Harness) -> i64 {
+        harness.read_local_store::<i64>("SELECT count(*) FROM event_entry")[0]
+    }
+
+    /// Deletes, as `delete` does, the Event shown on `date`, then Ctrl+Z,
+    /// Ctrl+Z of its creation, and redo: each time it comes back as the same
+    /// Event Entry.
+    #[track_caller]
+    fn assert_kept(
+        harness: &Harness,
+        core: &Core,
+        date: &str,
+        delete: impl FnOnce(&CombinedEventKey),
+    ) {
+        let key = on(core, date).combined_event_key;
+        let event_entry = harness.event_entry(&key);
+        let count = event_entries(harness);
+
+        delete(&key);
+        ctrl_z(core);
+        assert_eq!(harness.event_entry(&key), event_entry);
+
+        ctrl_z(core);
+        redo(core);
+        assert_eq!(harness.event_entry(&key), event_entry);
+        assert_eq!(event_entries(harness), count);
+    }
+
+    #[test]
+    fn of_a_single_event() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        core.create_event(dentist(home.id)).unwrap();
+
+        assert_kept(&harness, &core, "2026-10-05", |key| {
+            core.delete_event(key).unwrap();
+        });
+    }
+
+    #[test]
+    fn of_a_recurring_event() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+
+        assert_kept(&harness, &core, "2026-10-05", |key| {
+            core.delete_event(key).unwrap();
+        });
+    }
+
+    /// Yoga in `home`, its Occurrence on 12 October an Exception, "Yoga
+    /// outside"; the Recurring Event's key.
+    fn yoga_outside(core: &Core, home: CalendarId) -> CombinedEventKey {
+        let yoga = yoga(core, home, RepeatEnd::Count { count: 3 });
+        let second = on(core, "2026-10-12");
+        core.edit_occurrence(
+            &yoga,
+            support::rid(&second),
+            support::choice(Scope::This, false),
+            EventDraft {
+                title: "Yoga outside".into(),
+                shown_times: second.shown_times,
+                ..yoga_draft(home, RepeatEnd::Count { count: 3 })
+            },
+        )
+        .unwrap();
+        yoga
+    }
+
+    #[test]
+    fn of_an_exception() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let yoga = yoga_outside(&core, home.id);
+        let exception = on(&core, "2026-10-12");
+
+        assert_kept(&harness, &core, "2026-10-12", |_| {
+            core.delete_occurrence(&yoga, support::rid(&exception))
+                .unwrap();
+        });
+    }
+
+    /// ADR 0022: also where the Undo leaves the Exception's recurrence ID in
+    /// another form than the Event Entry last had.
+    #[test]
+    fn of_an_exception_deleted_after_a_change_of_time_zone_taken_back_with_it() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let yoga = yoga_outside(&core, home.id);
+        let in_berlin = on(&core, "2026-10-12").combined_event_key;
+        let event_entry = harness.event_entry(&in_berlin);
+        support::import(
+            &core,
+            home.id,
+            ics(&format!(
+                "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:Yoga\n\
+                 DTSTART:20261005T160000Z\nDTEND:20261005T170000Z\n\
+                 RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+                 BEGIN:VEVENT\nUID:{uid}\nSUMMARY:Yoga outside\n\
+                 RECURRENCE-ID:20261012T160000Z\n\
+                 DTSTART:20261012T160000Z\nDTEND:20261012T170000Z\nEND:VEVENT\n",
+                uid = uid_begun_by(&harness, newest(&harness))
+            )),
+            ExistingEvents::Update,
+        );
+        let in_utc = newest(&harness);
+        core.delete_occurrence(&yoga, support::rid(&on(&core, "2026-10-12")))
+            .unwrap();
+        let count = event_entries(&harness);
+
+        undone(
+            core.undo_snapshot(in_utc, None, Some(UndoAnswer::AllOverTheLaterChanges))
+                .unwrap(),
+        );
+
+        assert_eq!(on(&core, "2026-10-12").title, "Yoga outside");
+        assert_eq!(harness.event_entry(&in_berlin), event_entry);
+        assert_eq!(event_entries(&harness), count);
+    }
+
+    /// An Undo of a move ends the target's Event Entry and makes the
+    /// origin's current again; its redo the reverse.
+    #[test]
+    fn of_both_sides_of_a_move() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let work = calendar(&core, "Work");
+        let created = core.create_event(dentist(home.id)).unwrap();
+        let in_home = created.combined_event_key;
+        let origin = harness.event_entry(&in_home);
+        core.edit_event(&in_home, draft(work.id, "Dentist", created.shown_times))
+            .unwrap();
+        let in_work = on(&core, "2026-10-05").combined_event_key;
+        let target = harness.event_entry(&in_work);
+
+        ctrl_z(&core);
+        assert_eq!(on(&core, "2026-10-05").combined_event_key, in_home);
+        assert_eq!(harness.event_entry(&in_home), origin);
+
+        redo(&core);
+        assert_eq!(on(&core, "2026-10-05").combined_event_key, in_work);
+        assert_eq!(harness.event_entry(&in_work), target);
+        assert_eq!(event_entries(&harness), 2);
+    }
+}
+
 /// The Undo is a Snapshot in the Local Store like any other.
 #[test]
 fn ctrl_z_and_redo_go_on_across_a_restart() {

@@ -25,7 +25,7 @@ use std::convert::Infallible;
 
 use serde::{Deserialize, Serialize};
 
-use crate::event::{Source, rule};
+use crate::event::{EventFields, Source, rule};
 use crate::logged::logged;
 use crate::store::{
     CombinedEventKey, DatabaseTransaction, Store, StoredEvent, UidEvent,
@@ -272,6 +272,62 @@ impl<'a> SnapshotWriter<'a> {
         Ok(key)
     }
 
+    /// Makes `fields` the content of the Event Entry `id`, deleted or not,
+    /// as a new Entry Version, ending its current one if it has one: how an
+    /// Undo brings back an Event Entry it knows (ADR 0020). Content equal to
+    /// the current Entry Version's writes nothing. `EventNotFound` when there
+    /// is no Event Entry `id`.
+    ///
+    /// An Exception's recurrence ID in another form (ADR 0022) is put on its
+    /// Event Entry's row. Until ticket 277 that row holds it for every Entry
+    /// Version, and only one Event Entry, deleted ones too, can have each:
+    /// where another has it, the content becomes that one's.
+    pub(crate) fn make_current(&mut self, id: EventEntryId, fields: EventFields) -> Result<()> {
+        let key = self
+            .database_transaction
+            .key_of_event_entry(id)?
+            .ok_or(CoreError::EventNotFound)?;
+        debug_assert_eq!(
+            key.recurrence_id.is_some(),
+            fields.recurrence_id.is_some(),
+            "an Event Entry stays an Exception, or none"
+        );
+        self.event_writable(key.calendar_id, &key.uid)?;
+        let written = CombinedEventKey::of(key.calendar_id, &key.uid, &fields);
+        let current = self.database_transaction.current_version(&key)?;
+        if let Some((_, previous)) = &current
+            && written == key
+            && versions::EntryVersionColumns::of(&previous.fields)
+                == versions::EntryVersionColumns::of(&fields)
+        {
+            return Ok(());
+        }
+        let snapshot = self.snapshot()?;
+        if let Some((version, _)) = &current {
+            versions::end(self.sql(), *version, snapshot)?;
+        }
+        let event_entry = match (
+            self.database_transaction.event_entry_of(&written)?,
+            &written.recurrence_id,
+        ) {
+            (Some(event_entry), _) => event_entry,
+            (None, Some(recurrence_id)) => {
+                versions::conform_event_entry(self.sql(), id, recurrence_id)?;
+                id
+            }
+            (None, None) => id,
+        };
+        versions::insert(self.sql(), snapshot, event_entry, &fields)?;
+        let event = StoredEvent {
+            calendar_id: key.calendar_id,
+            fields,
+        };
+        self.changed(
+            current.as_ref().map(|(_, previous)| (id, previous)),
+            Some((event_entry, &event)),
+        )
+    }
+
     /// Changes the Event `key` names, its current Entry Version, to
     /// `event`, possibly moving it to another Calendar or giving it another
     /// recurrence ID, and so another key, under the same UID. A change that
@@ -509,7 +565,7 @@ pub(crate) fn delete_account(store: &Store, id: AccountId) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{SnapshotOrigin, TIME_ZONE_RULES, WRITE_PERMISSION, instants_recomputed};
-    use super::{Written, write_snapshot};
+    use super::{Written, versions, write_snapshot};
     use crate::event::{EventFields, EventSchedule, EventTimes, RecurrenceId};
     use crate::store::{CombinedEventKey, Store, StoredEvent};
     use crate::{CalendarId, CoreError};
@@ -593,6 +649,126 @@ mod tests {
         );
         assert!(store.current_version(&moved).unwrap().is_some());
         assert!(store.current_version(&key).unwrap().is_none());
+    }
+
+    /// Each Event Entry's ID and how many Entry Versions it has, with the
+    /// title of its current one, none for one deleted.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test code may read the Local Store directly"
+    )]
+    fn event_entries(store: &Store) -> Vec<(i64, i64, Option<String>)> {
+        let database_transaction = store.begin().unwrap();
+        let sql = database_transaction.history_sql(WRITE_PERMISSION);
+        let mut stmt = sql
+            .prepare(
+                "SELECT event_entry.id, count(*), \
+                 max(CASE WHEN \"end\" IS NULL THEN title END) \
+                 FROM event_entry JOIN entry_version ON event_entry = event_entry.id \
+                 GROUP BY event_entry.id ORDER BY event_entry.id",
+            )
+            .unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// Ticket 281: content is made current for the Event Entry named by its
+    /// ID, with a current Entry Version, which ends, or deleted; content it
+    /// has already writes nothing.
+    #[test]
+    fn content_is_made_current_for_a_given_event_entry() {
+        let (_directory, store, key) = with_dentist();
+        let id = store.event_entry_of(&key).unwrap().unwrap();
+        let make_current = |title: &str| {
+            let fields = dentist(key.calendar_id, title).fields;
+            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.make_current(id, fields)?;
+                Ok(snapshot_writer.made())
+            })
+            .unwrap()
+        };
+
+        assert_eq!(make_current("Doctor").calendars, [key.calendar_id]);
+        assert_eq!(event_entries(&store), [(id.0, 2, Some("Doctor".into()))]);
+        assert_eq!(make_current("Doctor").value, None);
+
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.delete(&key)
+        })
+        .unwrap();
+        assert_eq!(event_entries(&store), [(id.0, 2, None)]);
+        make_current("Dentist");
+        assert_eq!(event_entries(&store), [(id.0, 3, Some("Dentist".into()))]);
+    }
+
+    /// As every write, it checks that the Calendar may be written.
+    #[test]
+    fn content_is_not_made_current_in_a_read_only_calendar() {
+        let (_directory, store, key) = with_dentist();
+        let id = store.event_entry_of(&key).unwrap().unwrap();
+        store
+            .write(|database_transaction| {
+                database_transaction.set_calendar_read_only(key.calendar_id, true)
+            })
+            .unwrap();
+
+        let refused = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.make_current(id, dentist(key.calendar_id, "Doctor").fields)
+        });
+
+        assert!(matches!(refused, Err(CoreError::CalendarReadOnly(_))));
+        assert_eq!(event_entries(&store), [(id.0, 1, Some("Dentist".into()))]);
+    }
+
+    /// Until ticket 277 one Event Entry has each recurrence ID: where a
+    /// deleted one has the form an Undo leaves, the content becomes its own
+    /// rather than failing the Undo.
+    #[test]
+    fn content_whose_recurrence_id_another_event_entry_has_becomes_that_ones() {
+        let (_directory, store, key) = with_dentist();
+        let recurrence_id = |text| RecurrenceId::read(text).unwrap();
+        let mut in_utc = dentist(key.calendar_id, "Yoga outside");
+        in_utc.fields.recurrence_id = Some(recurrence_id("2026-10-12T16:00:00[UTC]"));
+        let created_and_deleted = || {
+            let key = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.create("yoga", &in_utc)
+            })
+            .unwrap()
+            .value;
+            let id = store.event_entry_of(&key).unwrap().unwrap();
+            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.delete(&key)
+            })
+            .unwrap();
+            id
+        };
+        let in_berlin = created_and_deleted();
+        store
+            .write(|database_transaction| {
+                versions::conform_event_entry(
+                    database_transaction.history_sql(WRITE_PERMISSION),
+                    in_berlin,
+                    &recurrence_id("2026-10-12T18:00:00[Europe/Berlin]"),
+                )
+            })
+            .unwrap();
+        let other = created_and_deleted();
+        assert_ne!(in_berlin, other);
+
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.make_current(in_berlin, in_utc.fields.clone())
+        })
+        .unwrap();
+
+        assert_eq!(
+            event_entries(&store)[1..],
+            [
+                (in_berlin.0, 1, None),
+                (other.0, 2, Some("Yoga outside".into()))
+            ]
+        );
     }
 
     /// Ticket 222: a write naming a key with no current Entry Version, an

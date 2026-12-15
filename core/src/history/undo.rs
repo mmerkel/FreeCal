@@ -27,7 +27,7 @@ use crate::comparison::{
 };
 use crate::event::{EventFields, EventSchedule, Loaded, RecurrenceId};
 use crate::store::{
-    CombinedEventKey, DatabaseTransaction, StoredEvent, StoredSnapshot, UidEvent,
+    CombinedEventKey, DatabaseTransaction, EventEntryId, StoredEvent, StoredSnapshot, UidEvent,
     second_version_of_an_occurrence,
 };
 use crate::unimplemented::UnimplementedFields;
@@ -485,33 +485,29 @@ fn taken_back(
     taken_back
 }
 
-/// One write of an Undo: the Event with the key `current`, none for one the
-/// Undo creates, becomes `new`, none for a deletion.
+/// One write of an Undo, to one Occurrence of the UID `uid` in the Calendar
+/// `calendar`, or to its Event that isn't an Exception: the Event with the key
+/// `ended` is deleted, and the Event Entry `current` comes to hold its content,
+/// each where there is one. An Event Entry that only changes is in `current`.
 struct Write {
     calendar: CalendarId,
     uid: String,
-    current: Option<CombinedEventKey>,
-    new: Option<StoredEvent>,
+    ended: Option<CombinedEventKey>,
+    current: Option<(EventEntryId, EventFields)>,
 }
 
 impl Write {
     /// The Events that aren't Exceptions first, so that each Exception is
     /// written in the form the Event the Undo leaves gives it (ADR 0022);
-    /// in each, deletions first, then replacements, then creations, so
-    /// that no write meets a current Entry Version that another write
-    /// ends.
-    fn order(&self) -> (bool, u8) {
-        let exception = match (&self.current, &self.new) {
-            (_, Some(new)) => new.fields.recurrence_id.is_some(),
-            (Some(current), None) => current.recurrence_id.is_some(),
+    /// in each, deletions first, so that no write meets a current Entry
+    /// Version that another write ends.
+    fn order(&self) -> (bool, bool) {
+        let exception = match (&self.ended, &self.current) {
+            (_, Some((_, fields))) => fields.recurrence_id.is_some(),
+            (Some(ended), None) => ended.recurrence_id.is_some(),
             (None, None) => false,
         };
-        let kind = match (&self.current, &self.new) {
-            (Some(_), None) => 0,
-            (Some(_), Some(_)) => 1,
-            (None, _) => 2,
-        };
-        (exception, kind)
+        (exception, self.current.is_some())
     }
 }
 
@@ -727,22 +723,21 @@ fn write(
     });
     let mut written: BTreeSet<EventOf> = BTreeSet::new();
     for write in plan.writes {
-        written.insert((write.calendar, write.uid.clone()));
+        if let Some(ended) = &write.ended {
+            snapshot_writer.delete(ended)?;
+        }
         // An Exception's Entry Versions read its recurrence ID in today's
         // form (ADR 0023), which the Event the Undo leaves may give
         // another.
-        let new = match write.new {
-            Some(new) => {
-                Some(Loaded::of_uid(snapshot_writer, new.calendar_id, &write.uid)?.in_form(new))
-            }
-            None => None,
-        };
-        match (write.current, new) {
-            (Some(current), Some(new)) => drop(snapshot_writer.replace(&current, &new)?),
-            (Some(current), None) => snapshot_writer.delete(&current)?,
-            (None, Some(new)) => drop(snapshot_writer.create(&write.uid, &new)?),
-            (None, None) => {}
+        if let Some((event_entry, fields)) = write.current {
+            let event = StoredEvent {
+                calendar_id: write.calendar,
+                fields,
+            };
+            let left = Loaded::of_uid(snapshot_writer, write.calendar, &write.uid)?;
+            snapshot_writer.make_current(event_entry, left.in_form(event).fields)?;
         }
+        written.insert((write.calendar, write.uid));
     }
     // Each Exception left takes the form of the Event that isn't an
     // Exception the Undo leaves (ADR 0022). The Event Comparison leaves no
@@ -818,8 +813,8 @@ fn compared(
 ) -> Compared {
     let schedule = compared_schedule([ours, &theirs, base]);
     let (base, _) = side(base.to_vec(), schedule.as_ref());
-    let (ours, our_rows) = side(ours.to_vec(), schedule.as_ref());
-    let (theirs, their_versions) = side(theirs, schedule.as_ref());
+    let (ours, our_versions) = side(ours.to_vec(), schedule.as_ref());
+    let (theirs, mut their_versions) = side(theirs, schedule.as_ref());
     let (outcome, won) = match compare_event(&base, &ours, &theirs, OnConflict::Report) {
         UidOutcome::Decided(outcome) => (outcome, false),
         UidOutcome::Conflict => match compare_event(&base, &ours, &theirs, on_conflict) {
@@ -827,39 +822,34 @@ fn compared(
             UidOutcome::Conflict => return Compared::Conflict,
         },
     };
-    // What each Occurrence comes to hold, and whether that is a write.
-    let after: Vec<_> = outcome
-        .into_iter()
-        .map(|(key, outcome)| match outcome {
-            OccurrenceOutcome::Unchanged | OccurrenceOutcome::Ours | OccurrenceOutcome::Agreed => {
-                let kept = our_rows.get(&key).map(|row| row.fields.clone());
-                (key, kept, false)
-            }
-            OccurrenceOutcome::Theirs => {
-                let theirs = their_versions
-                    .get(&key)
-                    .map(|version| version.fields.clone());
-                (key, theirs, true)
-            }
-            OccurrenceOutcome::Combined(content) => (key, Some(content.fields), true),
-        })
-        .collect();
     // Each Exception written takes the form of the Event that isn't an
     // Exception the Undo leaves after the writes (`write`).
     let mut writes = Vec::new();
-    for (key, fields, written) in after {
-        if !written {
-            continue;
-        }
-        let current = our_rows.get(&key);
+    for (occurrence, outcome) in outcome {
+        let ours = our_versions.get(&occurrence);
+        let current = match outcome {
+            OccurrenceOutcome::Unchanged | OccurrenceOutcome::Ours | OccurrenceOutcome::Agreed => {
+                continue;
+            }
+            // The Event Entry the version belonged to comes back, whichever
+            // is current for the Occurrence now.
+            OccurrenceOutcome::Theirs => their_versions
+                .remove(&occurrence)
+                .map(|version| (version.event_entry, version.fields)),
+            // What changed since stays, so the current Event Entry does.
+            OccurrenceOutcome::Combined(content) => {
+                let ours = ours.expect("a combined Occurrence has a version on every side");
+                Some((ours.event_entry, content.fields))
+            }
+        };
+        let stays = |ours: &UidEvent| matches!(&current, Some((id, _)) if *id == ours.event_entry);
         writes.push(Write {
             calendar,
             uid: uid.to_owned(),
-            current: current.map(|row| CombinedEventKey::of(calendar, uid, &row.fields)),
-            new: fields.map(|fields| StoredEvent {
-                calendar_id: calendar,
-                fields,
-            }),
+            ended: ours
+                .filter(|ours| !stays(ours))
+                .map(|ours| CombinedEventKey::of(calendar, uid, &ours.fields)),
+            current,
         });
     }
     Compared::Writes { writes, won }
