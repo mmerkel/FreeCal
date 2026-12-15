@@ -47,3 +47,4 @@ Spec: US-42, US-43; "Recurrence". ADR 0022.
   - Decisions for review: none.
   - New terms (code only, for approval): `Changes::changes_to_or_from_all_day` (new term), whether a change makes a timed Recurring Event all-day or an all-day one timed; `Reshape::slots_kept` (new term), the original starts at which the changed rule keeps an Occurrence, with its time.
   - Conformance Breaches: none.
+- 2026-12-15 (with the user): 283 rewritten and promoted: the count becomes a maximum.
