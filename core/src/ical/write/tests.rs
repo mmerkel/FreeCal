@@ -895,9 +895,9 @@ fn method_in_the_tree_is_left_out() {
     );
 }
 
-/// An Unimplemented Field with a managed property the reader never keeps
-/// whole, written field or not: a `SUMMARY` beside an empty title would read
-/// as the title.
+/// An Unimplemented Field that holds whole a managed property the reader
+/// never keeps whole, whether or not its Managed Field is written: a
+/// `SUMMARY` beside an empty title would read as the title.
 #[test]
 fn an_unimplemented_field_holding_a_managed_property_whole_is_left_out() {
     let untitled = EventFields {

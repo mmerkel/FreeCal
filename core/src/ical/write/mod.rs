@@ -11,8 +11,8 @@
 //!   the managed properties, in the tree's order; those named
 //!   `ical:VCALENDAR`, of the Event the reader puts them on, go outside the
 //!   `VEVENT`s. One without the `ical:` prefix isn't written, as a Calendar
-//!   of another Provider holds it; what of one with it isn't written is
-//!   returned ([`LeftOut`]).
+//!   of another Provider holds it. What can't be written of one with the
+//!   prefix is returned ([`LeftOut`]).
 //! - **Fresh on every write:** `DTSTAMP`, `LAST-MODIFIED`, `VERSION`,
 //!   `PRODID`, and a `VTIMEZONE` for each zone a written time is given in,
 //!   by a managed field or by a `TZID` of the tree that names a zone
@@ -354,9 +354,9 @@ impl fmt::Display for LeftOut {
     }
 }
 
-/// What the Unimplemented Fields `ical:VTIMEZONE` of `events` hold, those of
-/// the `TZID`s FreeCal doesn't know: one per `TZID`, the first, by `TZID`,
-/// none for a zone written fresh.
+/// The `VTIMEZONE`s of the `TZID`s FreeCal doesn't know, which the
+/// Unimplemented Fields `ical:VTIMEZONE` of `events` hold: one per `TZID`,
+/// the first, by `TZID`, none for a zone written fresh.
 fn kept_vtimezones(
     events: &[(&EventFields, &UnimplementedFields)],
     fresh: &[(String, Tz, NaiveDateTime)],

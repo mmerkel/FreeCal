@@ -93,19 +93,19 @@ impl EntryVersionContent {
             location,
             description,
         } = grouped(self.fields.clone());
-        let unimplemented = ByGroup::from_fn(|group| {
+        let unimplemented_fields = ByGroup::from_fn(|group| {
             UnimplementedFields::new(self.unimplemented_fields_of(group).collect()).canonical()
         });
         ByGroup {
-            times: json!([times.form(), unimplemented.times]),
-            title: json!([title, unimplemented.title]),
-            location: json!([location, unimplemented.location]),
+            times: json!([times.form(), unimplemented_fields.times]),
+            title: json!([title, unimplemented_fields.title]),
+            location: json!([location, unimplemented_fields.location]),
             description: json!([
                 description.text,
                 description.html,
-                unimplemented.description
+                unimplemented_fields.description
             ]),
-            unimplemented: json!([unimplemented.unimplemented]),
+            unimplemented: json!([unimplemented_fields.unimplemented]),
         }
     }
 
@@ -415,7 +415,7 @@ impl ByGroup<&EntryVersionContent> {
             description,
             unimplemented,
         } = ByGroup::from_fn(|group| self.get(group).unimplemented_fields_of(group));
-        let unimplemented = times
+        let unimplemented_fields = times
             .chain(title)
             .chain(location)
             .chain(description)
@@ -423,7 +423,7 @@ impl ByGroup<&EntryVersionContent> {
             .collect();
         EntryVersionContent {
             fields,
-            unimplemented: UnimplementedFields::new(unimplemented),
+            unimplemented: UnimplementedFields::new(unimplemented_fields),
         }
     }
 }

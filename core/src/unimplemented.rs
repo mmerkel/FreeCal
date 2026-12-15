@@ -60,7 +60,8 @@ pub(crate) struct UnimplementedFields {
     fields: Vec<UnimplementedField>,
 }
 
-/// One node of the tree of [`UnimplementedFields`].
+/// One node at the top of the tree of [`UnimplementedFields`]; those below
+/// it are each a [`Property`] or a [`Component`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct UnimplementedField {
     /// With its format's prefix, such as `ical:X-MOZ-GENERATION`.
