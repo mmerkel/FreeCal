@@ -29,3 +29,4 @@ ADRs 0019, 0022, 0023. Layout: "By phase", P3, 282.
 ## Comments
 
 - 2026-12-15 (with the user): from the discussion of 277. The user's rule: a creation is a creation, a deletion a deletion; only an Incoming Sync looks for an identity, by the server's version.
+- 2026-12-15 (with the user): approved, code only: the module `sync/matching.rs`.

@@ -20,3 +20,4 @@ ADR 0017. Layout: "By phase", P2, 280.
 ## Comments
 
 - 2026-12-15 (with the user): from the discussion of 277; names approved, glossary: Event Entry (short: Entry, where nothing else could be meant), Entry Version, Entry Version Span (short: Version Span), Unimplemented Field for one node of the tree. Strongest con: a ticket for wording alone.
+- 2026-12-15 (with the user): approved, code only: `UnimplementedField`, `UnimplementedValue` and `unimplemented_field_group`.
