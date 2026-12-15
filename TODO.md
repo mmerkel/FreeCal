@@ -2,7 +2,6 @@ Human adds items here. Remove when a ticket was created or otherwise the work is
 
 # Global
 - [ ] work on new branch
-  - [ ] code review 270 
   - [ ] grilling on open questions
     - [ ] ticket 247
     - [ ] ticket 277
