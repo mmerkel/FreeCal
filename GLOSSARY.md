@@ -59,6 +59,12 @@ _Avoid_: Original time zone, floating time (FreeCal has none)
 **Floating Event**:
 An Event whose times have no time zone. Planned (tickets 247 to 251): until then FreeCal gives one that arrives a Pinned Zone.
 
+**Calendar Time Zone**:
+The time zone a Calendar gives its new Events: the server's where it has one, otherwise the system's when the Calendar is added. Planned (ticket 247).
+
+**Edit zone**:
+The time zone in which the editor shows an Event's times and the user types them; never stored with an existing Event. Planned (ticket 247).
+
 **Calendar's Pinning Zone**:
 The zone a Calendar's setting gives its Floating Events. Planned (tickets 247 to 251).
 
@@ -292,6 +298,9 @@ _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event 
 **Recurrence ID**:
 Names the Occurrence an Exception changes, by its original start: a date for an all-day Event, otherwise a time in the Event Time Zone of its Recurring Event. Without the Recurring Event, a time with a zone is in UTC, and a date or a floating time stays as it came. Two are the same Occurrence when their texts are equal (ADR 0022).
 _Avoid_: Recurrence ID as obtained, recurrence ID as given, raw recurrence ID, normalised recurrence ID
+
+**Re-form**:
+To put an Exception's recurrence ID into another form because its Recurring Event's start changes zone or kind, such as from a time to a date (ADR 0022). The code says conform.
 
 **Original start**:
 The start an Occurrence has by its Recurring Event's Repeat Rule, before any change moves it; what its recurrence ID names.
