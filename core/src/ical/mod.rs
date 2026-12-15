@@ -60,7 +60,7 @@ pub(crate) struct PropertyRule {
     pub(crate) component: bool,
     /// Its Managed Field, if any.
     pub(crate) field: Option<Field>,
-    /// The writer writes it itself, fresh or from a managed field, and
+    /// The writer writes it itself, fresh or from a Managed Field, and
     /// leaves out an Unimplemented Field that would give it again.
     pub(crate) set_by_writer: bool,
     /// RFC 5545 allows it once in its component: the reader leaves out

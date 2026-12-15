@@ -60,7 +60,7 @@ fn rewritten(text: &str) -> String {
 }
 
 /// That `events` of the UID `uid` are written as well-formed text, which
-/// the writer's read-back finds to read back to the same managed fields
+/// the writer's read-back finds to read back to the same Managed Fields
 /// and equal trees; the text.
 fn assert_round_trip(uid: &str, events: &[(EventFields, UnimplementedFields)]) -> String {
     let text = write(uid, events);
@@ -580,8 +580,8 @@ fn long_lines_are_folded_between_characters_and_end_with_crlf() {
     assert!(!text.replace("\r\n", "").contains('\n'));
 }
 
-/// The hostile test Event (spec: "Untrusted content") in every managed
-/// field, its UID too, and hostile Unimplemented Fields: what is written is
+/// The hostile test Event (spec: "Untrusted content") in every Managed
+/// Field, its UID too, and hostile Unimplemented Fields: what is written is
 /// well-formed, holds no attendee, and reads back to the text it can hold.
 #[test]
 fn hostile_managed_and_unimplemented_fields_cant_change_the_structure() {
@@ -724,7 +724,7 @@ fn what_the_reader_never_puts_where_it_is_is_reported() {
 }
 
 /// The writer asks the reader whether an `EXDATE` or `RRULE` of the tree
-/// would read as the managed field, as written: the reader trims each
+/// would read as the Managed Field, as written: the reader trims each
 /// value and reads a time in a `TZID` it doesn't know as floating, and the
 /// writer leaves out control characters.
 #[test]
@@ -1048,7 +1048,7 @@ fn enumerated_unimplemented_fields() -> Vec<UnimplementedField> {
 
 /// Each of [`enumerated_unimplemented_fields`] on each Event of each of
 /// [`shapes`], and on all of them: what the writer doesn't report reads back
-/// exactly, in the tree and the managed fields alike, as its read-back
+/// exactly, in the tree and the Managed Fields alike, as its read-back
 /// checks ([`read_back`]). An Unimplemented Field without the `ical:` prefix
 /// isn't written, and isn't a loss.
 #[test]

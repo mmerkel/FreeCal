@@ -80,7 +80,7 @@ pub(crate) enum UnimplementedValue {
         value: String,
     },
     /// The parameters FreeCal doesn't know of a managed property, without
-    /// its value, which the managed field holds.
+    /// its value, which the Managed Field holds.
     Parameters(Vec<Parameter>),
     /// A component whole, such as an alarm, named as its Unimplemented Field
     /// is without the format's prefix. The name is held twice, so that the

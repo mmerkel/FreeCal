@@ -16,7 +16,7 @@
 //! otherwise a Conflict. A deletion against any change is a Conflict.
 //!
 //! **Recurring Events.** A change to the Recurring Event itself (any
-//! managed field, its rule and excluded dates included), its creation or
+//! Managed Field, its rule and excluded dates included), its creation or
 //! its deletion counts for every Occurrence; an Exception's for its own.
 //! So a change to the Recurring Event against a change to an Exception on
 //! the other side is a Conflict of the whole UID, never combined: groups
@@ -37,8 +37,8 @@ use crate::event::{EventFields, EventSchedule, EventTimesText, RecurrenceId, Rep
 use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{ICAL, UnimplementedField, UnimplementedFields};
 
-/// What one Entry Version holds that the comparison reads: the managed
-/// fields and the Unimplemented Fields, without its row ID, Calendar or
+/// What one Entry Version holds that the comparison reads: the Managed
+/// Fields and the Unimplemented Fields, without its row ID, Calendar or
 /// Snapshots. Two are equal when their canonical forms are.
 #[derive(Debug, Clone)]
 pub(crate) struct EntryVersionContent {
@@ -399,7 +399,7 @@ impl ByGroup<Value> {
 }
 
 impl ByGroup<&EntryVersionContent> {
-    /// One content with each group from its source: the managed fields and
+    /// One content with each group from its source: the Managed Fields and
     /// the Unimplemented Fields that go with them.
     fn combination(&self) -> EntryVersionContent {
         let fields = ungrouped(Grouped {
@@ -428,7 +428,7 @@ impl ByGroup<&EntryVersionContent> {
     }
 }
 
-/// The managed fields by Field Group.
+/// The Managed Fields by Field Group.
 struct Grouped {
     times: Times,
     title: String,
@@ -436,7 +436,7 @@ struct Grouped {
     description: Description,
 }
 
-/// The managed fields of the times.
+/// The Managed Fields of the times.
 struct Times {
     schedule: EventSchedule,
     zone_pinned: bool,
@@ -472,14 +472,14 @@ impl Times {
     }
 }
 
-/// The managed fields of the description.
+/// The Managed Fields of the description.
 struct Description {
     text: String,
     html: bool,
 }
 
-/// The one function that gives each managed field its Field Group. It
-/// destructures `EventFields` without `..`, so a managed field added later
+/// The one function that gives each Managed Field its Field Group. It
+/// destructures `EventFields` without `..`, so a Managed Field added later
 /// doesn't compile until it has a group here: adding `colour` to
 /// `EventFields` fails with "pattern does not mention field `colour`".
 /// [`ungrouped`] puts them back.
@@ -508,7 +508,7 @@ fn grouped(fields: EventFields) -> Grouped {
     }
 }
 
-/// The managed fields of `grouped`, as [`grouped`] took them apart.
+/// The Managed Fields of `grouped`, as [`grouped`] took them apart.
 fn ungrouped(grouped: Grouped) -> EventFields {
     let Grouped {
         times:

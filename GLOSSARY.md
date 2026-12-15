@@ -119,7 +119,7 @@ _Avoid_: Connection state, health
 ## Safety
 
 **Entry Version**:
-One Event Entry at one moment: the fields FreeCal manages and its Unimplemented Fields and, for an Exception, its recurrence ID (from ticket 277). Once stored it never changes; a change to the Event Entry makes a new one. Until the code follows ADR 0017, an Entry Version holds the managed fields only.
+One Event Entry at one moment: the fields FreeCal manages and its Unimplemented Fields and, for an Exception, its recurrence ID (from ticket 277). Once stored it never changes; a change to the Event Entry makes a new one. Until the code follows ADR 0017, an Entry Version holds the Managed Fields only.
 _Avoid_: Event Version, Version (on its own), revision, snapshot (a Snapshot is a whole Calendar's state)
 
 **Undo**:
@@ -180,8 +180,11 @@ _Avoid_: Stretch, lifetime, interval
 An Event read from the Local Store as one value, a Recurring Event together with its rule and Exceptions (`event::Loaded`).
 _Avoid_: Opened event, full event
 
+**Managed Field**:
+One of the fields of an Event that FreeCal manages, such as the title, as opposed to an Unimplemented Field.
+
 **Unimplemented Fields**:
-What a server holds about one Event beyond the fields FreeCal manages, such as alarms, attachments, custom properties and unknown parameters. FreeCal keeps them without showing them. They form a tree; one node of it is an **Unimplemented Field**.
+What a server holds about one Event beyond the fields FreeCal manages, such as alarms, attachments, custom properties and unknown parameters. FreeCal keeps them without showing them. They form a tree; one node at its top is an **Unimplemented Field**.
 _Avoid_: Entry (that is an Event Entry), unknown fields, unmanaged fields, not-yet-implemented fields, server data (on its own)
 
 **Conformance Breach**:

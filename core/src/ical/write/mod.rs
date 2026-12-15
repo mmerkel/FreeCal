@@ -1,10 +1,10 @@
 //! The writer of one CalDAV resource (ADR 0017): the iCalendar text of a
-//! UID's single Events, each built from its managed fields and its
+//! UID's single Events, each built from its Managed Fields and its
 //! Unimplemented Fields alone, with no text from a server. The reader
-//! ([`super::read`]) reads what it writes back to the same managed fields
+//! ([`super::read`]) reads what it writes back to the same Managed Fields
 //! and an equal tree.
 //!
-//! - **Managed properties** are written from the managed fields, each with
+//! - **Managed properties** are written from the Managed Fields, each with
 //!   the unknown parameters the tree holds under its name. The end is
 //!   always a `DTEND`, also one read from `DURATION`.
 //! - **The Unimplemented Fields** go back as properties and components after
@@ -15,7 +15,7 @@
 //!   prefix is returned ([`LeftOut`]).
 //! - **Fresh on every write:** `DTSTAMP`, `LAST-MODIFIED`, `VERSION`,
 //!   `PRODID`, and a `VTIMEZONE` for each zone a written time is given in,
-//!   by a managed field or by a `TZID` of the tree that names a zone
+//!   by a Managed Field or by a `TZID` of the tree that names a zone
 //!   FreeCal knows, covering from the earliest time given in it. The
 //!   `VTIMEZONE` of a `TZID` FreeCal doesn't know is the one the tree keeps
 //!   (named `ical:VTIMEZONE`), written at the calendar level, once.
@@ -25,9 +25,9 @@
 //!   Exceptions by recurrence ID, so that the same input gives the same
 //!   text.
 //!
-//! Managed fields and tree alike are untrusted (spec: "Untrusted content").
-//! The writer writes every content line itself: a TEXT value of a managed
-//! field loses the control characters iCalendar can't hold and is escaped;
+//! Managed Fields and tree alike are untrusted (spec: "Untrusted content").
+//! The writer writes every content line itself: a TEXT value of a Managed
+//! Field loses the control characters iCalendar can't hold and is escaped;
 //! a value of the tree is written as it is held, escapes and all, without
 //! its control characters; a parameter value loses those and its quotes,
 //! and is quoted where it holds `:`, `;` or `,`; a name that isn't an
@@ -57,7 +57,7 @@ use crate::unimplemented::{
 const PRODID: &str = "-//FreeCal//FreeCal//EN";
 
 /// The iCalendar text of the CalDAV resource of the UID `uid`, holding
-/// `events`, its single Events, each as managed fields and tree, stamped
+/// `events`, its single Events, each as Managed Fields and tree, stamped
 /// and last modified `now`. `events` are what the Local Store holds, one
 /// Entry Version per Occurrence: two of one Occurrence are a caller's bug,
 /// and panic.
@@ -258,7 +258,7 @@ fn first_difference(
 type Parts = Vec<(&'static str, String)>;
 
 /// Each part of `events` the read-back compares, named, in the writer's
-/// order of Occurrences: the UID, the managed fields, each exactly as
+/// order of Occurrences: the UID, the Managed Fields, each exactly as
 /// held, and the Unimplemented Fields with the prefix `ical:`, the only
 /// ones written.
 pub(super) fn parts<'e>(
@@ -330,7 +330,7 @@ pub(crate) enum LeftOut {
     SetByWriter,
     /// An Unimplemented Field where the reader never puts it: the parameters
     /// of a property that isn't written; a property the reader would read as
-    /// a managed field (a `RECURRENCE-ID` on an Event that isn't an
+    /// a Managed Field (a `RECURRENCE-ID` on an Event that isn't an
     /// Exception, a rule FreeCal can expand, a readable `EXDATE` of a
     /// Recurring Event); a managed property held whole that the reader never
     /// keeps whole ([`PropertyRule::kept_whole`]); a calendar-level property
@@ -524,7 +524,7 @@ fn vevent(
                 value: value.clone(),
             };
             let (written, _) = as_written(name, parameters, value);
-            // What the reader would read, as written, as a managed field,
+            // What the reader would read, as written, as a Managed Field,
             // where the managed property doesn't come first.
             let read_as_managed = match rule.and_then(|rule| rule.field) {
                 Some(Field::Read(ManagedField::Rule)) => {

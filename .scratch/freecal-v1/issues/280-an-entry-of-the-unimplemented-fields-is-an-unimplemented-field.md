@@ -43,3 +43,4 @@ ADR 0017. Layout: "By phase", P2, 280.
   - Decision, for review: **Managed Field** (approved in 220 without a place) is used by `ical/` and `comparison/` and isn't in `GLOSSARY.md`. Proposed: glossary, Internals: "One of the fields of an Event that FreeCal manages, such as the title, as opposed to an Unimplemented Field." Strongest con: "managed field" in lower case is all over the code and the ADRs, which would then have to follow.
   - Follow-up tickets: none. New terms: none.
   - Conformance Breaches: none
+- 2026-12-15 (with the user): both decisions for review approved as proposed. `GLOSSARY.md` says "one node at its top" and has **Managed Field** (glossary, Internals). The code's comments, the ADRs, the spec and the layout plan write it with capitals, as a change of case alone; tickets keep the lower case, which means the same.

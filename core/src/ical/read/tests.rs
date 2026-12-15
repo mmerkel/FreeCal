@@ -748,7 +748,7 @@ fn component_form(component: &Component) -> String {
 /// properties whole and components whole as `VEVENT.NAME`. A managed
 /// property, the first of its name in its Event (each `EXDATE`), counts by
 /// name, with each of its parameters as `VEVENT.NAME;PARAMETER`: the tests
-/// of the managed fields check their values.
+/// of the Managed Fields check their values.
 fn parts_in(text: &str) -> BTreeMap<Part, usize> {
     read_vcalendars(text, |roots| {
         let mut parts = BTreeMap::new();
@@ -795,7 +795,7 @@ fn parts_in(text: &str) -> BTreeMap<Part, usize> {
 }
 
 /// The parts, as [`parts_in`] gives them, that `read`'s trees hold, with
-/// how often; its managed fields count as holding each managed property's
+/// how often; its Managed Fields count as holding each managed property's
 /// part by name.
 fn parts_kept(read: &ReadFile) -> BTreeMap<Part, usize> {
     let mut parts = BTreeMap::new();
@@ -850,7 +850,7 @@ fn left_out(text: &str, read: &ReadFile) -> Vec<String> {
     left_out.into_iter().collect()
 }
 
-/// The properties whose values are managed fields.
+/// The properties whose values are Managed Fields.
 const MANAGED: &[&str] = &[
     "UID",
     "SUMMARY",

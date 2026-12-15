@@ -16,7 +16,7 @@
 //! rules leave out on purpose, and which parameters of a managed property
 //! they read, is said by the Property Rules ([`PROPERTIES`]), and nowhere
 //! else; the writer asks [`reads_as_rule`] and [`reads_as_excluded_dates`]
-//! what of its tree the reader would read as a managed field.
+//! what of its tree the reader would read as a Managed Field.
 //!
 //! What a text holds at the calendar level, outside its Events, is one
 //! Unimplemented Field `ical:VCALENDAR` per `VCALENDAR`, on the text's
