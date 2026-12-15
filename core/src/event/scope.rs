@@ -462,7 +462,8 @@ impl Loaded {
     /// ([`CoreError::DayOnlyFromFirst`]). Each cancelled Occurrence keeps
     /// its original start, in the form of the changed start (ADR 0022), and
     /// stays cancelled where the changed rule gives it; on a change of
-    /// timing, one it doesn't give comes back, its excluded date dropped.
+    /// timing, one it doesn't give comes back, its excluded date dropped,
+    /// and on a change to or from all-day every one does.
     /// Counted as coming back (`cancelled_back`) is only one the user saw
     /// cancelled and sees again: one the rule gave, where the changed rule
     /// repeats as often as before. An excluded date that named no
@@ -521,7 +522,7 @@ impl Loaded {
             // an incoming one does.
             let moved = (recurring.schedule).original_starts_in(carried, &now.schedule);
             // The rule is asked once for all of them (ticket 268).
-            let given_now = if timing {
+            let given_now = if timing && !reshape.changes.changes_to_or_from_all_day() {
                 rule::given(now, moved.iter().map(|(_, original)| *original))
             } else {
                 BTreeSet::new()
@@ -605,8 +606,9 @@ impl Loaded {
     /// each keeps its original start, in the form the changed start gives it
     /// among those carried ([`Loaded::conformed_exceptions`]), and stays
     /// where the changed rule gives an Occurrence with it, `slots` holding
-    /// the slots of these Exceptions ([`Loaded::slots_of`]). Each rule is
-    /// walked once for all of them (ticket 268).
+    /// the slots of these Exceptions ([`Loaded::slots_of`]). On a change to
+    /// or from all-day none stays. Each rule is walked once for all of them
+    /// (ticket 268).
     fn fates(
         &self,
         reshape: &Reshape,
@@ -620,10 +622,15 @@ impl Loaded {
         });
         let conformed = Self::conformed_exceptions(carried, Some(&now.schedule));
         let original_now = |recurrence_id: &RecurrenceId| recurrence_id.original_start(now.times());
-        let slots_now = rule::occurrences_at(
-            now,
-            (conformed.iter()).filter_map(|(_, conformed)| conformed.as_ref().map(original_now)),
-        );
+        let slots_now = if reshape.changes.changes_to_or_from_all_day() {
+            BTreeMap::new()
+        } else {
+            rule::occurrences_at(
+                now,
+                (conformed.iter())
+                    .filter_map(|(_, conformed)| conformed.as_ref().map(original_now)),
+            )
+        };
         (conformed.into_iter())
             .map(|(exception, conformed)| {
                 let was_at = self.slot_among(exception, slots);
@@ -918,6 +925,15 @@ impl Changes {
                 (from.first_start(), from.start_zone(), from.is_all_day())
                     != (to.first_start(), to.start_zone(), to.is_all_day())
             })
+    }
+
+    /// Whether it makes a timed Recurring Event all-day or an all-day one
+    /// timed, which ends every Exception's Occurrence and brings every
+    /// cancelled one back: an all-day Occurrence's start is a date, so none
+    /// keeps its original start (ADR 0022). One kind of
+    /// [`Self::changes_timing`].
+    fn changes_to_or_from_all_day(&self) -> bool {
+        (self.times.as_ref()).is_some_and(|(from, to)| from.is_all_day() != to.is_all_day())
     }
 
     fn is_empty(&self) -> bool {

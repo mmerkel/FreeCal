@@ -480,9 +480,10 @@ impl Loaded {
     /// of their recurrence IDs, with its recurrence ID in the form the Event
     /// Schedule `schedule` of the Event that isn't an Exception gives it
     /// (ADR 0022); none for one whose form an earlier one took, as two on
-    /// one day take one date when a timed start becomes all-day: the
-    /// Occurrence it names is the earlier one's. Only `exceptions` compete for a form, so a
-    /// split passes those its new Recurring Event carries.
+    /// one day take one date when an import, a server or an Undo makes a
+    /// timed start all-day: the Occurrence it names is the earlier one's. Only
+    /// `exceptions` compete for a form, so a split passes those its new
+    /// Recurring Event carries.
     fn conformed_exceptions<'a>(
         exceptions: impl IntoIterator<Item = &'a Exception>,
         schedule: Option<&EventSchedule>,

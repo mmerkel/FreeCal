@@ -1,6 +1,8 @@
 mod support;
 
-use freecal_core::{CalendarId, ErrorCode, Scope, Signal, SnapshotId, StartedBy, SyncStatus};
+use freecal_core::{
+    CalendarId, ErrorCode, ExistingEvents, Signal, SnapshotId, StartedBy, SyncStatus,
+};
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
     Harness, OnServer, date, event, ics, newest_snapshot, put_events, recurrence_id, undo, undone,
@@ -405,6 +407,14 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
              DTSTART:20261012T090000Z\nDTEND:20261012T100000Z\nEND:VEVENT\n"
         ))
     };
+    // The same instants, in another time zone.
+    let in_berlin = ics("BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\n\
+         DTSTART;TZID=Europe/Berlin:20261005T100000\n\
+         DTEND;TZID=Europe/Berlin:20261005T110000\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:weekly\nSUMMARY:Moved\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261012T100000\n\
+         DTSTART;TZID=Europe/Berlin:20261012T110000\n\
+         DTEND;TZID=Europe/Berlin:20261012T120000\nEND:VEVENT\n");
     let synced = OnServer::writable_with(&[("weekly", weekly("Moved"))]);
     let exceptions = || {
         synced.harness.read_local_store::<String>(
@@ -412,17 +422,8 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
         )
     };
     let before = exceptions();
-    // Made all-day, which gives its recurrence IDs the form of a date.
-    let first = support::on(&synced.core, "2026-10-05");
-    synced
-        .core
-        .reschedule_occurrence(
-            &first.combined_event_key,
-            support::rid(&first),
-            support::choice(Scope::All, false),
-            support::all_day("2026-10-05", "2026-10-06"),
-        )
-        .unwrap();
+    // No edit changes a time zone, so the import does.
+    support::import(&synced.core, synced.work, in_berlin, ExistingEvents::Update);
     let re_formed = exceptions();
     assert_eq!(re_formed.len(), 1);
     assert_ne!(re_formed, before, "re-formed");

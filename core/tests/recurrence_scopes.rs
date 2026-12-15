@@ -2623,79 +2623,257 @@ fn an_exception_with_its_own_title_and_time_takes_the_title_only_when_ticked() {
     }
 }
 
-#[test]
-fn an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days_along() {
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home");
+/// A weekly Event's times on the Monday `day` of October 2026: at 09:00, or
+/// all-day.
+fn monday(day: u32, is_all_day: bool) -> ShownTimes {
+    if is_all_day {
+        all_day(
+            &format!("2026-10-{day:02}"),
+            &format!("2026-10-{:02}", day + 1),
+        )
+    } else {
+        timed(
+            &format!("2026-10-{day:02}T09:00:00"),
+            &format!("2026-10-{day:02}T10:00:00"),
+        )
+    }
+}
+
+/// A weekly Event on five Mondays from 5 October ([`monday`]), those of 12
+/// and 26 October with a title of their own, those of 19 October and 2
+/// November cancelled.
+fn weekly_with_two_exceptions(core: &Core, calendar_id: CalendarId, is_all_day: bool) {
     let id = core
         .create_event(EventDraft {
             repeat: Some(Repeat {
-                frequency: Frequency::Daily,
+                frequency: Frequency::Weekly,
                 interval: 1,
-                end: RepeatEnd::Count { count: 4 },
+                end: RepeatEnd::Count { count: 5 },
             }),
-            ..draft(home.id, "Course", all_day("2026-10-05", "2026-10-06"))
+            ..draft(calendar_id, "Course", monday(5, is_all_day))
         })
         .unwrap()
         .combined_event_key;
-    let second = on(&core, "2026-10-06");
-    core.edit_occurrence(
-        &id,
-        rid(&second),
-        choice(Scope::This, false),
-        EventDraft {
-            title: "Course outside".into(),
-            ..draft_of(&core, &second)
-        },
-    )
-    .unwrap();
-    core.delete_occurrence(&id, &recurrence_id("2026-10-07"))
+    for day in ["2026-10-12", "2026-10-26"] {
+        let occurrence = on(core, day);
+        core.edit_occurrence(
+            &id,
+            rid(&occurrence),
+            choice(Scope::This, false),
+            EventDraft {
+                title: format!("Course outside {day}"),
+                ..draft_of(core, &occurrence)
+            },
+        )
         .unwrap();
-    let first = on(&core, "2026-10-05");
+    }
+    for day in ["2026-10-19", "2026-11-02"] {
+        let occurrence = on(core, day);
+        core.delete_occurrence(&id, rid(&occurrence)).unwrap();
+    }
+}
 
-    // It gains the Event Time Zone: the Display Time Zone.
-    core.edit_occurrence(
-        &id,
-        rid(&first),
-        choice(Scope::All, false),
-        EventDraft {
-            shown_times: timed("2026-10-05T09:00:00", "2026-10-05T12:00:00"),
+/// ADR 0022, ticket 278: a Recurring Event made all-day, or made timed,
+/// keeps no Exception and no Excluded Date, though the changed one has an
+/// Occurrence on the date of each; an Undo brings them all back.
+#[test]
+fn a_change_to_or_from_all_day_ends_every_exception_and_brings_cancelled_ones_back() {
+    for (was_all_day, remove_dropped) in
+        [(false, true), (false, false), (true, true), (true, false)]
+    {
+        let case = format!("was all-day: {was_all_day}, removed: {remove_dropped}");
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        weekly_with_two_exceptions(&core, home.id, was_all_day);
+        let before = described(&core);
+        let first = on(&core, "2026-10-05");
+        let key = &first.combined_event_key;
+        let draft = EventDraft {
+            shown_times: monday(5, !was_all_day),
             ..draft_of(&core, &first)
+        };
+
+        let counted = core
+            .exception_counts(key, rid(&first), draft.clone())
+            .unwrap()
+            .unwrap();
+        let all = ScopeExceptions {
+            stay: 0,
+            dropped: 2,
+            cancelled_back: 2,
+        };
+        assert_eq!(counted.all, Some(all), "{case}");
+        core.edit_occurrence(
+            key,
+            rid(&first),
+            ScopeChoice {
+                remove_dropped,
+                ..choice(Scope::All, false)
+            },
+            draft,
+        )
+        .unwrap();
+
+        let now = described(&core);
+        let (series, singles): (Vec<_>, Vec<_>) =
+            (now.into_iter()).partition(|(_, _, recurrence_id, _)| recurrence_id.is_some());
+        let course: Vec<_> = (series.into_iter())
+            .map(|(title, times, ..)| (title, times))
+            .collect();
+        let november = if was_all_day {
+            timed("2026-11-02T09:00:00", "2026-11-02T10:00:00")
+        } else {
+            all_day("2026-11-02", "2026-11-03")
+        };
+        let expected: Vec<_> = ([5, 12, 19, 26].into_iter())
+            .map(|day| monday(day, !was_all_day))
+            .chain([november])
+            .map(|times| ("Course".to_owned(), times))
+            .collect();
+        assert_eq!(course, expected, "{case}");
+        // As they were, at their own times.
+        let kept: Vec<_> = (singles.into_iter())
+            .map(|(title, times, ..)| (title, times))
+            .collect();
+        let outside = [12, 26].map(|day| {
+            (
+                format!("Course outside 2026-10-{day}"),
+                monday(day, was_all_day),
+            )
+        });
+        let expected = if remove_dropped { &[][..] } else { &outside };
+        assert_eq!(kept, expected, "{case}");
+
+        ctrl_z(&core);
+        assert_eq!(described(&core), before, "{case}");
+    }
+}
+
+/// Made all-day from 8 October on: the Exception and the cancelled
+/// Occurrence before stay with the first series, those after end.
+#[test]
+fn this_and_following_events_made_all_day_end_only_the_exceptions_from_there_on() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    import(
+        &core,
+        home.id,
+        "BEGIN:VEVENT\nUID:course\nSUMMARY:Course\n\
+         DTSTART;TZID=Europe/Berlin:20261005T090000\nDTEND;TZID=Europe/Berlin:20261005T100000\n\
+         RRULE:FREQ=DAILY;COUNT=7\n\
+         EXDATE;TZID=Europe/Berlin:20261007T090000,20261010T090000\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:course\nSUMMARY:Course early\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261006T090000\n\
+         DTSTART;TZID=Europe/Berlin:20261006T090000\nDTEND;TZID=Europe/Berlin:20261006T100000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:course\nSUMMARY:Course late\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261009T090000\n\
+         DTSTART;TZID=Europe/Berlin:20261009T090000\nDTEND;TZID=Europe/Berlin:20261009T100000\n\
+         END:VEVENT\n",
+    );
+    let before = described(&core);
+    let fourth = on(&core, "2026-10-08");
+    let key = &fourth.combined_event_key;
+    let draft = EventDraft {
+        shown_times: all_day("2026-10-08", "2026-10-09"),
+        ..draft_of(&core, &fourth)
+    };
+
+    let counted = core
+        .exception_counts(key, rid(&fourth), draft.clone())
+        .unwrap()
+        .unwrap();
+    let following = ScopeExceptions {
+        stay: 0,
+        dropped: 1,
+        cancelled_back: 1,
+    };
+    assert_eq!(counted.this_and_following, following);
+    core.edit_occurrence(
+        key,
+        rid(&fourth),
+        ScopeChoice {
+            remove_dropped: true,
+            ..choice(Scope::ThisAndFollowing, false)
         },
+        draft,
     )
     .unwrap();
 
-    let shown: Vec<_> = occurrences(&core, "2026-10-01", "2026-12-01")
-        .into_iter()
-        .map(|occurrence| {
-            (
-                occurrence.title,
-                occurrence.shown_times,
-                occurrence.recurrence_id,
+    let at_nine = |day: u32| {
+        timed(
+            &format!("2026-10-{day:02}T09:00:00"),
+            &format!("2026-10-{day:02}T10:00:00"),
+        )
+    };
+    let on_the_day = |day: u32| {
+        all_day(
+            &format!("2026-10-{day:02}"),
+            &format!("2026-10-{:02}", day + 1),
+        )
+    };
+    let expected = [
+        ("Course", at_nine(5)),
+        ("Course early", at_nine(6)),
+        ("Course", on_the_day(8)),
+        ("Course", on_the_day(9)),
+        ("Course", on_the_day(10)),
+        ("Course", on_the_day(11)),
+    ]
+    .map(|(title, times)| (title.to_owned(), times));
+    assert_eq!(shown(&core), expected);
+
+    ctrl_z(&core);
+    assert_eq!(described(&core), before);
+}
+
+/// A series at 18:00 with an Exception of 12 October 08:00, which names no
+/// Occurrence, and one of 18:00 that day: after a change to all-day, an
+/// Undo brings each back with the recurrence ID it had.
+#[test]
+fn an_undo_of_a_change_to_all_day_gives_an_exception_naming_no_occurrence_its_time_back() {
+    for with_a_second in [false, true] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let at = |title: &str, hour: u32| {
+            format!(
+                "BEGIN:VEVENT\nUID:yoga\nSUMMARY:{title}\n\
+                 RECURRENCE-ID;TZID=Europe/Berlin:20261012T{hour:02}0000\n\
+                 DTSTART;TZID=Europe/Berlin:20261012T{hour:02}0000\n\
+                 DTEND;TZID=Europe/Berlin:20261012T{:02}0000\nEND:VEVENT\n",
+                hour + 1
             )
-        })
-        .collect();
-    assert_eq!(
-        shown,
-        [
-            (
-                "Course".into(),
-                timed("2026-10-05T09:00:00", "2026-10-05T12:00:00"),
-                Some(recurrence_id("2026-10-05T09:00:00[Europe/Berlin]"))
-            ),
-            (
-                "Course outside".into(),
-                timed("2026-10-06T09:00:00", "2026-10-06T12:00:00"),
-                Some(recurrence_id("2026-10-06T09:00:00[Europe/Berlin]"))
-            ),
-            (
-                "Course".into(),
-                timed("2026-10-08T09:00:00", "2026-10-08T12:00:00"),
-                Some(recurrence_id("2026-10-08T09:00:00[Europe/Berlin]"))
-            ),
-        ]
-    );
+        };
+        let mut body = "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+             DTSTART;TZID=Europe/Berlin:20261005T180000\nDTEND;TZID=Europe/Berlin:20261005T190000\n\
+             RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n"
+            .to_owned();
+        body += &at("Yoga early", 8);
+        if with_a_second {
+            body += &at("Yoga outside", 18);
+        }
+        import(&core, home.id, &body);
+        let before = described(&core);
+        assert!(before.iter().any(|(title, _, named, _)| {
+            title == "Yoga early"
+                && *named == Some(recurrence_id("2026-10-12T08:00:00[Europe/Berlin]"))
+        }));
+        let first = on(&core, "2026-10-05");
+
+        core.reschedule_occurrence(
+            &first.combined_event_key,
+            rid(&first),
+            choice(Scope::All, false),
+            all_day("2026-10-05", "2026-10-06"),
+        )
+        .unwrap();
+        ctrl_z(&core);
+
+        assert_eq!(described(&core), before, "a second: {with_a_second}");
+    }
 }
 
 // Moving into a Calendar that already has the UID (ticket 104): the Event
@@ -3049,10 +3227,10 @@ fn yoga_twice_on_one_day(core: &Core, calendar_id: CalendarId) {
     );
 }
 
-/// Both take the date 12 October: the one whose recurrence ID sorts first
-/// keeps it, the other is dropped as one whose Occurrence goes.
+/// Neither takes the date 12 October: both end, and the series has its own
+/// Occurrence that day (ticket 278).
 #[test]
-fn two_exceptions_on_one_day_made_all_day_leave_the_day_to_the_first() {
+fn two_exceptions_on_one_day_made_all_day_both_end() {
     for remove_dropped in [true, false] {
         let harness = Harness::new();
         let core = harness.open();
@@ -3071,7 +3249,7 @@ fn two_exceptions_on_one_day_made_all_day_leave_the_day_to_the_first() {
             .unwrap();
         let all = ScopeExceptions {
             stay: 0,
-            dropped: 1,
+            dropped: 2,
             cancelled_back: 0,
         };
         assert_eq!(counted.all, Some(all), "{remove_dropped}");
@@ -3088,11 +3266,12 @@ fn two_exceptions_on_one_day_made_all_day_leave_the_day_to_the_first() {
 
         let mut expected = vec![
             ("Yoga".to_owned(), Some(recurrence_id("2026-10-05"))),
-            ("Yoga outside".to_owned(), Some(recurrence_id("2026-10-12"))),
+            ("Yoga".to_owned(), Some(recurrence_id("2026-10-12"))),
             ("Yoga".to_owned(), Some(recurrence_id("2026-10-19"))),
         ];
         if !remove_dropped {
-            expected.insert(2, ("Yoga late".to_owned(), None));
+            let kept = ["Yoga outside", "Yoga late"].map(|title| (title.to_owned(), None));
+            expected.splice(2..2, kept);
         }
         let titled: Vec<_> = (described(&core).into_iter())
             .map(|(title, _, recurrence_id, _)| (title, recurrence_id))
@@ -3105,10 +3284,10 @@ fn two_exceptions_on_one_day_made_all_day_leave_the_day_to_the_first() {
     }
 }
 
-/// The Exception at 20:00 deleted, then the series made all-day: taking
-/// back the deletion alone would bring it back onto 12 October, which the
-/// one at 18:00 holds, so the Undo asks first, naming the change to
-/// all-day (ticket 267).
+/// The Exception at 20:00 deleted, then the series made all-day by an
+/// import, with the one at 18:00 on the date 12 October: taking back the
+/// deletion alone would bring the other back onto that date, so the Undo
+/// asks first, naming the import (ticket 267).
 #[test]
 fn an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict() {
     let harness = Harness::new();
@@ -3122,18 +3301,20 @@ fn an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict() {
     core.delete_occurrence(&late.combined_event_key, rid(&late))
         .unwrap();
     let deleted = newest_snapshot(&harness);
-    let first = on(&core, "2026-10-05");
-    let draft = EventDraft {
-        shown_times: all_day("2026-10-05", "2026-10-06"),
-        ..draft_of(&core, &first)
-    };
-    core.edit_occurrence(
-        &first.combined_event_key,
-        rid(&first),
-        choice(Scope::All, false),
-        draft,
-    )
-    .unwrap();
+    import(
+        &core,
+        home.id,
+        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+         DTSTART;VALUE=DATE:20261005\nDTEND;VALUE=DATE:20261006\n\
+         RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga outside\n\
+         RECURRENCE-ID;VALUE=DATE:20261012\n\
+         DTSTART;VALUE=DATE:20261012\nDTEND;VALUE=DATE:20261013\nEND:VEVENT\n",
+    );
+    assert_eq!(
+        on(&core, "2026-10-12").recurrence_id,
+        Some(recurrence_id("2026-10-12"))
+    );
     let made_all_day = newest_snapshot(&harness);
     let all_day_now = described(&core);
 
@@ -3212,64 +3393,6 @@ fn a_new_time_zone_keeps_the_exceptions_whose_instant_the_series_still_has() {
         Some(recurrence_id("2026-10-13T16:00:00[UTC]"))
     );
     assert_eq!(exceptions(), exception);
-}
-
-/// Made all-day for this and following events from 12 October at 18:00:
-/// only the Exceptions the new series carries compete for its dates, so the
-/// one at 20:00 keeps 12 October though one at 08:00, left in the first
-/// series, would take it in the new series' form.
-#[test]
-fn an_exception_left_before_the_split_takes_no_date_of_the_new_series() {
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home");
-    // Both name no Occurrence (ADR 0022).
-    import(
-        &core,
-        home.id,
-        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
-         DTSTART;TZID=Europe/Berlin:20261005T180000\nDTEND;TZID=Europe/Berlin:20261005T190000\n\
-         RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
-         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga early\n\
-         RECURRENCE-ID;TZID=Europe/Berlin:20261012T080000\n\
-         DTSTART;TZID=Europe/Berlin:20261012T080000\nDTEND;TZID=Europe/Berlin:20261012T090000\n\
-         END:VEVENT\n\
-         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga late\n\
-         RECURRENCE-ID;TZID=Europe/Berlin:20261012T200000\n\
-         DTSTART;TZID=Europe/Berlin:20261012T200000\nDTEND;TZID=Europe/Berlin:20261012T210000\n\
-         END:VEVENT\n",
-    );
-    let second = (occurrences(&core, "2026-10-12", "2026-10-13").into_iter())
-        .find(|occurrence| occurrence.title == "Yoga")
-        .unwrap();
-    let draft = EventDraft {
-        shown_times: all_day("2026-10-12", "2026-10-13"),
-        ..draft_of(&core, &second)
-    };
-
-    let counted = core
-        .exception_counts(&second.combined_event_key, rid(&second), draft.clone())
-        .unwrap()
-        .unwrap();
-    core.edit_occurrence(
-        &second.combined_event_key,
-        rid(&second),
-        choice(Scope::ThisAndFollowing, false),
-        draft,
-    )
-    .unwrap();
-
-    let following = ScopeExceptions {
-        stay: 0,
-        dropped: 0,
-        cancelled_back: 0,
-    };
-    assert_eq!(counted.this_and_following, following);
-    let titles: Vec<_> = (occurrences(&core, "2026-10-12", "2026-10-13").into_iter())
-        .map(|occurrence| occurrence.title)
-        .collect();
-    // The new series' Occurrence on 12 October is "Yoga late".
-    assert_eq!(titles, ["Yoga early", "Yoga late"]);
 }
 
 /// A drag from 23:00 to 00:30 changes the date: from an Occurrence other

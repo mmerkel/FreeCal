@@ -12,7 +12,7 @@ use freecal_core::{
     UndoReply, Unwritable, UserAction,
 };
 use support::{
-    Harness, OnServer, all_day, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
+    Harness, OnServer, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
     newest_snapshot as newest, on, recurrence_id, redo, start_text, timed, titles, undo, undone,
     yoga, yoga_draft,
 };
@@ -654,13 +654,13 @@ fn newest_undo_over_later_change(harness: &Harness) -> i64 {
 mod asking_first {
     use super::*;
 
-    /// ADR 0022: a change of the Recurring Event to all-day gives its
-    /// Exceptions their recurrence IDs in its new kind, dates; an Undo of an
+    /// ADR 0022: a change of the Recurring Event's time zone gives its
+    /// Exceptions their recurrence IDs in the new zone; an Undo of an
     /// earlier change to one of them finds that as a later change. (The
     /// window keeps a timed Event's zone; a change of zone comes from a file
     /// or a server.)
     #[test]
-    fn of_a_change_to_an_exception_finds_its_recurring_events_later_change_of_kind() {
+    fn of_a_change_to_an_exception_finds_its_recurring_events_later_change_of_zone() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home");
@@ -678,18 +678,27 @@ mod asking_first {
         )
         .unwrap();
         let renamed = newest(&harness);
-        core.edit_event(
-            &id,
-            EventDraft {
-                shown_times: all_day("2026-10-05", "2026-10-06"),
-                ..yoga_draft(home.id, RepeatEnd::Count { count: 3 })
-            },
-        )
-        .unwrap();
-        let all_day_now = newest(&harness);
+        support::import(
+            &core,
+            home.id,
+            ics(&format!(
+                "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:Yoga\n\
+                 DTSTART:20261005T160000Z\nDTEND:20261005T170000Z\n\
+                 RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+                 BEGIN:VEVENT\nUID:{uid}\nSUMMARY:Yoga outside\n\
+                 RECURRENCE-ID:20261012T160000Z\n\
+                 DTSTART:20261012T160000Z\nDTEND:20261012T170000Z\nEND:VEVENT\n",
+                uid = uid_begun_by(&harness, renamed)
+            )),
+            ExistingEvents::Update,
+        );
+        let in_utc = newest(&harness);
         let outside = on(&core, "2026-10-12");
         assert_eq!(outside.title, "Yoga outside");
-        assert_eq!(outside.recurrence_id, Some(recurrence_id("2026-10-12")));
+        assert_eq!(
+            outside.recurrence_id,
+            Some(recurrence_id("2026-10-12T16:00:00[UTC]"))
+        );
 
         let asked = asks(core.undo_snapshot(renamed, None, None).unwrap());
 
@@ -700,9 +709,7 @@ mod asking_first {
             panic!("a Conflict: {asked:?}");
         };
         assert!(
-            later_changes
-                .iter()
-                .all(|later| later.snapshot == all_day_now),
+            later_changes.iter().all(|later| later.snapshot == in_utc),
             "{asked:?}"
         );
         assert_eq!(on(&core, "2026-10-12").title, "Yoga outside");

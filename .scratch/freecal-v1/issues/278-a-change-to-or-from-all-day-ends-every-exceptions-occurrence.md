@@ -12,16 +12,24 @@ Spec: US-42, US-43; "Recurrence". ADR 0022.
 
 **Blocked by:** 270
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
-- [ ] A weekly Event at 09:00 with an Exception that has its own title and an Excluded Date, made all-day for "all events": the core counts the Exception for 258's question and one cancelled Occurrence that comes back; the Exception is removed or kept as a single Event as the user chose (test through the core interface, written first and failing)
-- [ ] The same from all-day to 09:00
-- [ ] "This and following events" to all-day: only those from the changed Occurrence on
-- [ ] An Undo of the change brings the Exceptions and the Excluded Date back
-- [ ] ADR 0022 amended; the re-form tests changed to a change of time zone
+- [x] A weekly Event at 09:00 with an Exception that has its own title and an Excluded Date, made all-day for "all events": the core counts the Exception for 258's question and one cancelled Occurrence that comes back; the Exception is removed or kept as a single Event as the user chose (test through the core interface, written first and failing)
+- [x] The same from all-day to 09:00
+- [x] "This and following events" to all-day: only those from the changed Occurrence on
+- [x] An Undo of the change brings the Exceptions and the Excluded Date back
+- [x] ADR 0022 amended; the re-form tests changed to a change of time zone
 
 ## Comments
 - 2026-12-15 (from the review of 270): the Undo's box also needs an Exception whose recurrence ID names no Occurrence (a series at 18:00, an Exception of 12 October 08:00): today Ctrl+Z after the change to all-day brings it back at 18:00, in place of the series' own Occurrence. With every Exception ended it must come back at 08:00.
 - 2026-12-15 (with the user, from the discussion of 277): no longer a condition for 277, which answers the Undo bug for every path; it stays for what it means for the user. Run it before 277 all the same, so that 277 changes the tests once.
+- 2026-12-15, implementation. Started from commit ff0423b9a8fcced02271200476d2232143a04201.
+  - Built: a change that makes a Recurring Event all-day, or timed again, ends the Occurrence of every Exception it carries (`Loaded::fates`) and drops every Excluded Date it carries (`Loaded::reshape`, both `core/src/event/scope.rs`), by one question, `Changes::changes_to_or_from_all_day`. The scope question's counts and the write share these steps, so they agree; the window needed no change.
+  - Tests through the core interface, written first and failing (`core/tests/recurrence_scopes.rs`): both directions, removed and kept, with two Exceptions and two cancelled Occurrences, and the Undo (`a_change_to_or_from_all_day_ends_every_exception_and_brings_cancelled_ones_back`); "this and following events" (`this_and_following_events_made_all_day_end_only_the_exceptions_from_there_on`); the Undo of the comment above, with 08:00 alone and beside one at 18:00 (`an_undo_of_a_change_to_all_day_gives_an_exception_naming_no_occurrence_its_time_back`).
+  - Tests changed: two Exceptions on one day now both end. Moved to an import that changes the time zone, as no edit does: 270's test in `core/tests/caldav_sync.rs`, and `of_a_change_to_an_exception_finds_its_recurring_events_later_change_of_zone` (`core/tests/undo.rs`, until now `…_of_kind`), which the ticket didn't name. `an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict` (267) makes the series all-day by an import, as only incoming data still puts an Exception on a date.
+  - Tests deleted: `an_all_day_recurring_event_made_timed_takes_its_exceptions_and_cancelled_days_along` (the old behaviour) and `an_exception_left_before_the_split_takes_no_date_of_the_new_series` (Exceptions competing for one date at a split, which no edit causes any more).
+  - Left as it is: `Loaded::fates` still puts the Exceptions into the changed start's form, though no edit changes a zone today, as ADR 0022's rule covers a change of zone (247 decides whether the user gets one). Strongest con: until then that step changes nothing.
+  - Switched-off tests: none turned off or on. Departures from the layout plan: `Loaded::reshape` changes too, for the Excluded Dates. New terms: none. Decisions for review: none.
+  - Conformance Breaches: none.
