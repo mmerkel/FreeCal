@@ -33,3 +33,17 @@ Spec: US-42, US-43; "Recurrence". ADR 0022.
   - Left as it is: `Loaded::fates` still puts the Exceptions into the changed start's form, though no edit changes a zone today, as ADR 0022's rule covers a change of zone (247 decides whether the user gets one). Strongest con: until then that step changes nothing.
   - Switched-off tests: none turned off or on. Departures from the layout plan: `Loaded::reshape` changes too, for the Excluded Dates. New terms: none. Decisions for review: none.
   - Conformance Breaches: none.
+- 2026-12-15: Review of ff0423b..7fd81f5.
+  - Fixed: the comments on `Loaded::reshape` and `Changes::changes_to_or_from_all_day` said every cancelled Occurrence comes back; every Excluded Date is dropped, and an Occurrence shows again only where the changed rule gives one.
+  - Fixed: ADR 0022 said only an incoming Exception takes a date's form; an Undo puts one into it too.
+  - Fixed: the rule "none keeps its original start" stood in both `Loaded::reshape` and `Loaded::fates`; it is now in one place both ask, `Reshape::slots_kept`. Strongest con: the Excluded Dates get Occurrence times they don't use.
+  - Fixed: the comment on `Loaded::conformed_exceptions` gave a reason about splits that no edit causes any more.
+  - Fixed: tests for two paths without one, both right already: an Exception itself made all-day for the series (`an_exception_made_all_day_for_the_series_gives_it_its_values_and_ends_the_other`), and the Undo of an earlier change to an Exception the change to all-day ended (`an_undo_of_a_change_to_an_exception_asks_where_a_change_to_all_day_ended_it`).
+  - Fixed: in the tests, `monday` is `times_on` and replaces two closures that repeated it; `weekly_with_two_exceptions` names its cancelled Occurrences too.
+  - Fixed: 259 and 267 say what this ticket supersedes in them.
+  - Fixed: the implementation's "New terms: none" left out a function; see below.
+  - Declined: `Loaded::fates` still puts Exceptions into the changed start's form, which changes nothing for today's edits: ADR 0022's rule covers a change of zone, and 247 decides on it. Strongest con: code without an effect until then.
+  - Follow-up: 283, the count of cancelled Occurrences that come back ignores a changed end of the repeat. Older than this ticket (259).
+  - Decisions for review: none.
+  - New terms (code only, for approval): `Changes::changes_to_or_from_all_day` (new term), whether a change makes a timed Recurring Event all-day or an all-day one timed; `Reshape::slots_kept` (new term), the original starts at which the changed rule keeps an Occurrence, with its time.
+  - Conformance Breaches: none.

@@ -45,3 +45,4 @@ Spec: "Undo". ADR 0020, ADR 0021, ADR 0022. Layout: "By phase", P2, 267.
   - Checked: the Event Comparison makes every Undo that could leave two Exceptions in one form a Conflict of the whole UID, and Undo's `write` (Redo included) is the only caller of `conform_exceptions`. Import and the pairing of a split use only `conformed_exceptions`. This agrees with the approved decision "no check of its own in `compared`".
   - Decisions for review: none new. Follow-ups: none. New terms: none.
   - Conformance Breaches: none.
+- 2026-12-15 (from the review of 278): since 278 the user's own change to all-day ends both Exceptions, so the example's series is made all-day by an import or a server. After the user's change the Undo is a Conflict too.

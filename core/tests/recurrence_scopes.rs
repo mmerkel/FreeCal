@@ -2623,9 +2623,9 @@ fn an_exception_with_its_own_title_and_time_takes_the_title_only_when_ticked() {
     }
 }
 
-/// A weekly Event's times on the Monday `day` of October 2026: at 09:00, or
+/// An Event's times on the day `day` of October 2026: 09:00 to 10:00, or
 /// all-day.
-fn monday(day: u32, is_all_day: bool) -> ShownTimes {
+fn times_on(day: u32, is_all_day: bool) -> ShownTimes {
     if is_all_day {
         all_day(
             &format!("2026-10-{day:02}"),
@@ -2639,10 +2639,14 @@ fn monday(day: u32, is_all_day: bool) -> ShownTimes {
     }
 }
 
-/// A weekly Event on five Mondays from 5 October ([`monday`]), those of 12
+/// A weekly Event on five Mondays from 5 October ([`times_on`]), those of 12
 /// and 26 October with a title of their own, those of 19 October and 2
 /// November cancelled.
-fn weekly_with_two_exceptions(core: &Core, calendar_id: CalendarId, is_all_day: bool) {
+fn weekly_with_two_exceptions_and_two_cancelled(
+    core: &Core,
+    calendar_id: CalendarId,
+    is_all_day: bool,
+) {
     let id = core
         .create_event(EventDraft {
             repeat: Some(Repeat {
@@ -2650,7 +2654,7 @@ fn weekly_with_two_exceptions(core: &Core, calendar_id: CalendarId, is_all_day: 
                 interval: 1,
                 end: RepeatEnd::Count { count: 5 },
             }),
-            ..draft(calendar_id, "Course", monday(5, is_all_day))
+            ..draft(calendar_id, "Course", times_on(5, is_all_day))
         })
         .unwrap()
         .combined_event_key;
@@ -2685,12 +2689,12 @@ fn a_change_to_or_from_all_day_ends_every_exception_and_brings_cancelled_ones_ba
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home");
-        weekly_with_two_exceptions(&core, home.id, was_all_day);
+        weekly_with_two_exceptions_and_two_cancelled(&core, home.id, was_all_day);
         let before = described(&core);
         let first = on(&core, "2026-10-05");
         let key = &first.combined_event_key;
         let draft = EventDraft {
-            shown_times: monday(5, !was_all_day),
+            shown_times: times_on(5, !was_all_day),
             ..draft_of(&core, &first)
         };
 
@@ -2727,7 +2731,7 @@ fn a_change_to_or_from_all_day_ends_every_exception_and_brings_cancelled_ones_ba
             all_day("2026-11-02", "2026-11-03")
         };
         let expected: Vec<_> = ([5, 12, 19, 26].into_iter())
-            .map(|day| monday(day, !was_all_day))
+            .map(|day| times_on(day, !was_all_day))
             .chain([november])
             .map(|times| ("Course".to_owned(), times))
             .collect();
@@ -2739,7 +2743,7 @@ fn a_change_to_or_from_all_day_ends_every_exception_and_brings_cancelled_ones_ba
         let outside = [12, 26].map(|day| {
             (
                 format!("Course outside 2026-10-{day}"),
-                monday(day, was_all_day),
+                times_on(day, was_all_day),
             )
         });
         let expected = if remove_dropped { &[][..] } else { &outside };
@@ -2748,6 +2752,126 @@ fn a_change_to_or_from_all_day_ends_every_exception_and_brings_cancelled_ones_ba
         ctrl_z(&core);
         assert_eq!(described(&core), before, "{case}");
     }
+}
+
+/// The Exception of 12 October itself made all-day for the series: the
+/// series takes its values, so the Exception goes, uncounted, and the other
+/// ends.
+#[test]
+fn an_exception_made_all_day_for_the_series_gives_it_its_values_and_ends_the_other() {
+    for scope in [Scope::All, Scope::ThisAndFollowing] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        weekly_with_two_exceptions_and_two_cancelled(&core, home.id, false);
+        let before = described(&core);
+        let exception = on(&core, "2026-10-12");
+        let key = &exception.combined_event_key;
+        let draft = EventDraft {
+            shown_times: times_on(12, true),
+            ..draft_of(&core, &exception)
+        };
+
+        let counted = core
+            .exception_counts(key, rid(&exception), draft.clone())
+            .unwrap()
+            .unwrap();
+        let ended = ScopeExceptions {
+            stay: 0,
+            dropped: 1,
+            cancelled_back: 2,
+        };
+        assert_eq!(counted.all, Some(ended));
+        assert_eq!(counted.this_and_following, ended);
+        core.edit_occurrence(
+            key,
+            rid(&exception),
+            ScopeChoice {
+                remove_dropped: true,
+                ..choice(scope, false)
+            },
+            draft,
+        )
+        .unwrap();
+
+        let first = if scope == Scope::All {
+            ("Course outside 2026-10-12", times_on(5, true))
+        } else {
+            ("Course", times_on(5, false))
+        };
+        let expected = [
+            first,
+            ("Course outside 2026-10-12", times_on(12, true)),
+            ("Course outside 2026-10-12", times_on(19, true)),
+            ("Course outside 2026-10-12", times_on(26, true)),
+            (
+                "Course outside 2026-10-12",
+                all_day("2026-11-02", "2026-11-03"),
+            ),
+        ]
+        .map(|(title, times)| (title.to_owned(), times));
+        assert_eq!(shown(&core), expected, "{scope:?}");
+
+        ctrl_z(&core);
+        assert_eq!(described(&core), before, "{scope:?}");
+    }
+}
+
+/// An Exception renamed, then the series made all-day by an edit, which
+/// ends it: taking back the rename alone finds that as a later change, so
+/// the Undo asks first; taken back over it, the timed series is back with
+/// both Exceptions and its cancelled Occurrences.
+#[test]
+fn an_undo_of_a_change_to_an_exception_asks_where_a_change_to_all_day_ended_it() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    weekly_with_two_exceptions_and_two_cancelled(&core, home.id, false);
+    let before = described(&core);
+    let exception = on(&core, "2026-10-12");
+    core.edit_occurrence(
+        &exception.combined_event_key,
+        rid(&exception),
+        choice(Scope::This, false),
+        EventDraft {
+            title: "Course renamed".into(),
+            ..draft_of(&core, &exception)
+        },
+    )
+    .unwrap();
+    let renamed = newest_snapshot(&harness);
+    let first = on(&core, "2026-10-05");
+    core.reschedule_occurrence(
+        &first.combined_event_key,
+        rid(&first),
+        ScopeChoice {
+            remove_dropped: true,
+            ..choice(Scope::All, false)
+        },
+        times_on(5, true),
+    )
+    .unwrap();
+    let made_all_day = newest_snapshot(&harness);
+    let all_day_now = described(&core);
+
+    let asked = asks(core.undo_snapshot(renamed, None, None).unwrap());
+    let [left_out] = asked.left_out.as_slice() else {
+        panic!("one left out: {asked:?}");
+    };
+    let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
+        panic!("a Conflict: {asked:?}");
+    };
+    assert!(
+        (later_changes.iter()).any(|later| later.snapshot == made_all_day),
+        "{asked:?}"
+    );
+    assert_eq!(described(&core), all_day_now);
+
+    undone(
+        core.undo_snapshot(renamed, None, Some(UndoAnswer::AllOverTheLaterChanges))
+            .unwrap(),
+    );
+    assert_eq!(described(&core), before);
 }
 
 /// Made all-day from 8 October on: the Exception and the cancelled
@@ -2802,25 +2926,13 @@ fn this_and_following_events_made_all_day_end_only_the_exceptions_from_there_on(
     )
     .unwrap();
 
-    let at_nine = |day: u32| {
-        timed(
-            &format!("2026-10-{day:02}T09:00:00"),
-            &format!("2026-10-{day:02}T10:00:00"),
-        )
-    };
-    let on_the_day = |day: u32| {
-        all_day(
-            &format!("2026-10-{day:02}"),
-            &format!("2026-10-{:02}", day + 1),
-        )
-    };
     let expected = [
-        ("Course", at_nine(5)),
-        ("Course early", at_nine(6)),
-        ("Course", on_the_day(8)),
-        ("Course", on_the_day(9)),
-        ("Course", on_the_day(10)),
-        ("Course", on_the_day(11)),
+        ("Course", times_on(5, false)),
+        ("Course early", times_on(6, false)),
+        ("Course", times_on(8, true)),
+        ("Course", times_on(9, true)),
+        ("Course", times_on(10, true)),
+        ("Course", times_on(11, true)),
     ]
     .map(|(title, times)| (title.to_owned(), times));
     assert_eq!(shown(&core), expected);
