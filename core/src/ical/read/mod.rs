@@ -11,17 +11,17 @@
 //! Another managed property that doesn't read, such as a `DTEND`, is left
 //! out. The unknown parameters of a
 //! managed property go into the tree under its name, without its value.
-//! `SEQUENCE` is an entry like any other; the reader also looks at it to
-//! tell revisions of one Occurrence apart. What the precise rules leave out
-//! on purpose, and which parameters of a managed property they read, is
-//! said by the Property Rules ([`PROPERTIES`]), and nowhere else; the
-//! writer asks [`reads_as_rule`] and [`reads_as_excluded_dates`] what of
-//! its tree the reader would read as a managed field.
+//! `SEQUENCE` is an Unimplemented Field like any other; the reader also
+//! looks at it to tell revisions of one Occurrence apart. What the precise
+//! rules leave out on purpose, and which parameters of a managed property
+//! they read, is said by the Property Rules ([`PROPERTIES`]), and nowhere
+//! else; the writer asks [`reads_as_rule`] and [`reads_as_excluded_dates`]
+//! what of its tree the reader would read as a managed field.
 //!
 //! What a text holds at the calendar level, outside its Events, is one
-//! `ical:VCALENDAR` entry per `VCALENDAR`, on the text's single Event or
-//! Recurring Event, or, when it holds only Exceptions, on the one with the
-//! earliest recurrence ID.
+//! Unimplemented Field `ical:VCALENDAR` per `VCALENDAR`, on the text's
+//! single Event or Recurring Event, or, when it holds only Exceptions, on
+//! the one with the earliest recurrence ID.
 //!
 //! The text is untrusted (spec: "Untrusted content"): it is parsed by the
 //! `icalendar` library, and one it can't read is refused whole. The RFC
@@ -48,7 +48,8 @@ use crate::event::{EventSchedule, EventTimes, RecurrenceId, instant, new_uid, ru
 use crate::import::ImportedEvent;
 use crate::logged::logged;
 use crate::unimplemented::{
-    Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
+    Component, ICAL, Parameter, Property, UnimplementedField, UnimplementedFields,
+    UnimplementedValue,
 };
 use crate::{CoreError, Result};
 
@@ -359,16 +360,16 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
     }
     for holder in calendar_level_holders(&mut read) {
         for level in &calendar_level {
-            holder.unimplemented.push(Entry {
+            holder.unimplemented.push(UnimplementedField {
                 name: format!("{ICAL}VCALENDAR"),
-                value: EntryValue::Component(level.clone()),
+                value: UnimplementedValue::Component(level.clone()),
             });
         }
     }
     conform_recurrence_ids(&mut read);
     let unknown_zones = unknown_zones(roots);
     for event in read.events.iter_mut().chain(&mut read.exceptions) {
-        let used: HashSet<String> = tree_tzids(event.unimplemented.entries())
+        let used: HashSet<String> = tree_tzids(event.unimplemented.fields())
             .into_iter()
             .map(|(tzid, _)| tzid)
             .collect();
@@ -376,9 +377,9 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
             .iter()
             .filter(|(tzid, _)| used.contains(*tzid))
         {
-            event.unimplemented.push(Entry {
+            event.unimplemented.push(UnimplementedField {
                 name: format!("{ICAL}VTIMEZONE"),
-                value: EntryValue::Component(zone.clone()),
+                value: UnimplementedValue::Component(zone.clone()),
             });
         }
     }
@@ -604,11 +605,11 @@ fn read_vevent(
 }
 
 /// The properties of one `VEVENT` while it is read: those not read yet, and
-/// the tree's entries so far.
+/// the Unimplemented Fields so far.
 struct Properties {
     /// In the order of the text; a read one is taken out.
     left: Vec<Option<Property>>,
-    tree: Vec<Entry>,
+    tree: Vec<UnimplementedField>,
     violations: Vec<RfcViolation>,
 }
 
@@ -676,9 +677,9 @@ impl Properties {
             })
             .collect();
         if !unknown.is_empty() {
-            self.tree.push(Entry {
+            self.tree.push(UnimplementedField {
                 name: format!("{ICAL}{}", property.name),
-                value: EntryValue::Parameters(unknown),
+                value: UnimplementedValue::Parameters(unknown),
             });
         }
         Some(value)
@@ -727,28 +728,33 @@ impl Properties {
             .position(|left| left.as_ref().is_some_and(|left| left.name == name))
     }
 
-    /// The tree: the entries so far, then every property not read, and
-    /// every component of `vevent`, whole.
+    /// The tree: the Unimplemented Fields so far, then every property not
+    /// read, and every component of `vevent`, whole.
     fn into_tree(self, vevent: &Parsed<'_>) -> UnimplementedFields {
-        let mut entries = self.tree;
-        entries.extend(self.left.into_iter().flatten().map(|property| Entry {
-            name: format!("{ICAL}{}", property.name),
-            value: EntryValue::Property {
-                parameters: property.parameters,
-                value: property.value,
-            },
-        }));
-        entries.extend(
+        let mut fields = self.tree;
+        fields.extend(
+            self.left
+                .into_iter()
+                .flatten()
+                .map(|property| UnimplementedField {
+                    name: format!("{ICAL}{}", property.name),
+                    value: UnimplementedValue::Property {
+                        parameters: property.parameters,
+                        value: property.value,
+                    },
+                }),
+        );
+        fields.extend(
             vevent
                 .components
                 .iter()
                 .map(tree_component)
-                .map(|component| Entry {
+                .map(|component| UnimplementedField {
                     name: format!("{ICAL}{}", component.name),
-                    value: EntryValue::Component(component),
+                    value: UnimplementedValue::Component(component),
                 }),
         );
-        UnimplementedFields::new(entries)
+        UnimplementedFields::new(fields)
     }
 }
 

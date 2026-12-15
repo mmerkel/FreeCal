@@ -6,7 +6,7 @@ use super::*;
 use crate::event::EventTimes;
 use crate::ical::read::Time;
 use crate::unimplemented::tests::{parameter, property};
-use crate::unimplemented::{Component, Entry, EntryValue};
+use crate::unimplemented::{Component, UnimplementedField, UnimplementedValue};
 
 fn fields() -> EventFields {
     EventFields {
@@ -31,8 +31,8 @@ fn content(fields: EventFields) -> EntryVersionContent {
     }
 }
 
-fn with(mut content: EntryVersionContent, entry: Entry) -> EntryVersionContent {
-    content.unimplemented.push(entry);
+fn with(mut content: EntryVersionContent, field: UnimplementedField) -> EntryVersionContent {
+    content.unimplemented.push(field);
     content
 }
 
@@ -62,10 +62,10 @@ fn starting(start: &str) -> EntryVersionContent {
     content(fields)
 }
 
-fn alarm(trigger: &str) -> Entry {
-    Entry {
+fn alarm(trigger: &str) -> UnimplementedField {
+    UnimplementedField {
         name: "ical:VALARM".to_owned(),
-        value: EntryValue::Component(Component {
+        value: UnimplementedValue::Component(Component {
             name: "VALARM".to_owned(),
             properties: vec![
                 property("ACTION", Vec::new(), "DISPLAY"),
@@ -76,10 +76,10 @@ fn alarm(trigger: &str) -> Entry {
     }
 }
 
-fn title_parameter(value: &str) -> Entry {
-    Entry {
+fn title_parameter(value: &str) -> UnimplementedField {
+    UnimplementedField {
         name: "ical:SUMMARY".to_owned(),
-        value: EntryValue::Parameters(vec![parameter("X-VOICE", &[value])]),
+        value: UnimplementedValue::Parameters(vec![parameter("X-VOICE", &[value])]),
     }
 }
 
@@ -514,7 +514,7 @@ fn an_exceptions_title_against_an_alarm_on_it_is_combined() {
     assert_eq!(combined.canonical(), expected.canonical());
 }
 
-// Entries go with their field.
+// Unimplemented Fields go with their Managed Field.
 
 #[test]
 fn a_parameter_of_the_title_stays_with_its_title() {
@@ -547,9 +547,9 @@ fn a_parameter_of_the_title_stays_with_its_title() {
 
 #[test]
 fn a_rule_freecal_cant_expand_against_the_times_is_a_conflict() {
-    let rule = |value: &str| Entry {
+    let rule = |value: &str| UnimplementedField {
         name: "ical:RRULE".to_owned(),
-        value: EntryValue::Property {
+        value: UnimplementedValue::Property {
             parameters: Vec::new(),
             value: value.to_owned(),
         },
@@ -593,22 +593,25 @@ fn every_managed_property_has_its_group() {
         ("caldav:SUMMARY", FieldGroup::Unimplemented),
     ];
     for (name, group) in groups {
-        assert_eq!(entry_group(name), group, "{name}");
+        assert_eq!(unimplemented_field_group(name), group, "{name}");
     }
 }
 
 #[test]
-fn an_entrys_group_ignores_the_case_of_its_name() {
+fn an_unimplemented_fields_group_ignores_the_case_of_its_name() {
     // The canonical form compares names in upper case; a stored tree is
     // read back as it is.
-    assert_eq!(entry_group("ical:summary"), FieldGroup::Title);
-    assert_eq!(entry_group("ical:x-alt-desc"), FieldGroup::Description);
+    assert_eq!(unimplemented_field_group("ical:summary"), FieldGroup::Title);
+    assert_eq!(
+        unimplemented_field_group("ical:x-alt-desc"),
+        FieldGroup::Description
+    );
 }
 
-fn html_description(html: &str) -> Entry {
-    Entry {
+fn html_description(html: &str) -> UnimplementedField {
+    UnimplementedField {
         name: "ical:X-ALT-DESC".to_owned(),
-        value: EntryValue::Property {
+        value: UnimplementedValue::Property {
             parameters: vec![parameter("FMTTYPE", &["text/html"])],
             value: html.to_owned(),
         },
@@ -627,7 +630,7 @@ fn the_html_description_goes_with_the_description() {
     let theirs = with(base.clone(), alarm("-PT5M"));
     let combined = combination(single(Some(base), Some(ours), Some(theirs), REPORT));
     assert_eq!(combined.fields.description, "Bring a towel");
-    assert_eq!(combined.unimplemented.entries(), &[alarm("-PT5M")]);
+    assert_eq!(combined.unimplemented.fields(), &[alarm("-PT5M")]);
 }
 
 #[test]
@@ -641,7 +644,7 @@ fn two_versions_for_one_occurrence_are_refused() {
 }
 
 #[test]
-fn the_canonical_form_ignores_the_order_of_entries() {
+fn the_canonical_form_ignores_the_order_of_unimplemented_fields() {
     let one = with(with(event(), alarm("-PT5M")), title_parameter("calm"));
     let other = with(with(event(), title_parameter("calm")), alarm("-PT5M"));
     assert_eq!(one.canonical(), other.canonical());

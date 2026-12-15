@@ -8,8 +8,8 @@ use crate::guests;
 use crate::ical::read::tests::{read, vevent};
 use crate::ical::server_texts::*;
 use crate::import::ImportedEvent;
-use crate::unimplemented::tests::{entry, parameter, property};
-use crate::unimplemented::{Entry, UnimplementedFields};
+use crate::unimplemented::tests::{parameter, property, unimplemented_field};
+use crate::unimplemented::{UnimplementedField, UnimplementedFields};
 
 fn now() -> DateTime<Utc> {
     "2026-11-28T12:00:00Z".parse().unwrap()
@@ -115,9 +115,9 @@ fn assert_well_formed(text: &str) {
     assert!(open.is_empty() && tops == 1, "{text}");
 }
 
-fn whole(name: &str, parameters: Vec<Parameter>, value: &str) -> Entry {
+fn whole(name: &str, parameters: Vec<Parameter>, value: &str) -> UnimplementedField {
     let value = value.to_owned();
-    entry(name, EntryValue::Property { parameters, value })
+    unimplemented_field(name, UnimplementedValue::Property { parameters, value })
 }
 
 fn component(name: &str, properties: Vec<Property>, components: Vec<Component>) -> Component {
@@ -349,22 +349,22 @@ fn a_tree_made_as_given_reads_back_equal() {
         ),
         whole("ical:ATTENDEE", Vec::new(), "mailto:joe@example.org"),
         whole("ical:SEQUENCE", Vec::new(), "4"),
-        entry(
+        unimplemented_field(
             "ical:SUMMARY",
-            EntryValue::Parameters(vec![parameter("LANGUAGE", &["de"])]),
+            UnimplementedValue::Parameters(vec![parameter("LANGUAGE", &["de"])]),
         ),
-        entry(
+        unimplemented_field(
             "ical:DTSTART",
-            EntryValue::Parameters(vec![parameter("X-P", &["1"])]),
+            UnimplementedValue::Parameters(vec![parameter("X-P", &["1"])]),
         ),
-        entry(
+        unimplemented_field(
             "ical:UID",
-            EntryValue::Parameters(vec![parameter("X-U", &["u"])]),
+            UnimplementedValue::Parameters(vec![parameter("X-U", &["u"])]),
         ),
-        entry("ical:VALARM", EntryValue::Component(alarm.clone())),
-        entry(
+        unimplemented_field("ical:VALARM", UnimplementedValue::Component(alarm.clone())),
+        unimplemented_field(
             "ical:VCALENDAR",
-            EntryValue::Component(Component {
+            UnimplementedValue::Component(Component {
                 name: "VCALENDAR".to_owned(),
                 properties: vec![
                     property("X-WR-CALNAME", Vec::new(), "Work\\, mostly"),
@@ -512,9 +512,9 @@ fn a_tzid_freecal_doesnt_know_keeps_its_vtimezone() {
     let events = events_of(CUSTOM_ZONE);
     let kept: Vec<_> = events[0]
         .unimplemented
-        .entries()
+        .fields()
         .iter()
-        .filter(|entry| entry.name == "ical:VTIMEZONE")
+        .filter(|field| field.name == "ical:VTIMEZONE")
         .collect();
     assert_eq!(
         kept.len(),
@@ -581,10 +581,10 @@ fn long_lines_are_folded_between_characters_and_end_with_crlf() {
 }
 
 /// The hostile test Event (spec: "Untrusted content") in every managed
-/// field, its UID too, and hostile entries in its tree: what is written is
+/// field, its UID too, and hostile Unimplemented Fields: what is written is
 /// well-formed, holds no attendee, and reads back to the text it can hold.
 #[test]
-fn hostile_fields_and_entries_cant_change_the_structure() {
+fn hostile_managed_and_unimplemented_fields_cant_change_the_structure() {
     let hostile: serde_json::Value =
         serde_json::from_str(include_str!("../../../../fixtures/hostile-event.json")).unwrap();
     let text = |key: &str| hostile[key].as_str().unwrap().to_owned();
@@ -607,21 +607,21 @@ fn hostile_fields_and_entries_cant_change_the_structure() {
         whole("ical:X-B:ATTENDEE", Vec::new(), "mailto:name@example.com"),
         whole("ical:X-\u{7}C", Vec::new(), "c"),
         whole("ical:DTSTAMP", Vec::new(), "20200101T000000Z"),
-        entry(
+        unimplemented_field(
             "ical:SUMMARY",
-            EntryValue::Parameters(vec![parameter("X-Q\r\nATTENDEE", &["v"])]),
+            UnimplementedValue::Parameters(vec![parameter("X-Q\r\nATTENDEE", &["v"])]),
         ),
-        entry(
+        unimplemented_field(
             "ical:VALARM",
-            EntryValue::Component(Component {
+            UnimplementedValue::Component(Component {
                 name: "VALARM".to_owned(),
                 properties: vec![property("ACTION", Vec::new(), breakout)],
                 components: vec![component("END:VALARM", Vec::new(), Vec::new())],
             }),
         ),
-        entry(
+        unimplemented_field(
             "ical:VCALENDAR",
-            EntryValue::Component(Component {
+            UnimplementedValue::Component(Component {
                 name: "VCALENDAR".to_owned(),
                 properties: vec![property("X-D", Vec::new(), breakout)],
                 components: vec![component(
@@ -679,7 +679,7 @@ fn a_rule_is_written_as_the_text_stored() {
 }
 
 #[test]
-fn an_entry_without_the_ical_prefix_isnt_written() {
+fn an_unimplemented_field_without_the_ical_prefix_isnt_written() {
     let tree = UnimplementedFields::new(vec![
         whole("google:X-COLOR", Vec::new(), "tomato"),
         whole("X-BARE", Vec::new(), "bare"),
@@ -707,13 +707,13 @@ fn a_vevent_nested_in_a_component_stays_in_the_tree() {
 #[test]
 fn what_the_reader_never_puts_where_it_is_is_reported() {
     let tree = UnimplementedFields::new(vec![
-        entry(
+        unimplemented_field(
             "ical:RRULE",
-            EntryValue::Parameters(vec![parameter("X-P", &["1"])]),
+            UnimplementedValue::Parameters(vec![parameter("X-P", &["1"])]),
         ),
-        entry(
+        unimplemented_field(
             "ical:X-NOT-MANAGED",
-            EntryValue::Parameters(vec![parameter("X-P", &["1"])]),
+            UnimplementedValue::Parameters(vec![parameter("X-P", &["1"])]),
         ),
     ]);
     let events = [(&fields(), &tree)];
@@ -728,7 +728,7 @@ fn what_the_reader_never_puts_where_it_is_is_reported() {
 /// value and reads a time in a `TZID` it doesn't know as floating, and the
 /// writer leaves out control characters.
 #[test]
-fn an_entry_of_the_tree_is_reported_where_the_reader_reads_it_as_managed() {
+fn an_unimplemented_field_is_reported_where_the_reader_reads_it_as_managed() {
     let recurring = fields().with_rule("FREQ=DAILY;COUNT=5");
     let exdate = |parameters, value| (&recurring, whole("ical:EXDATE", parameters, value));
     let cases = [
@@ -750,17 +750,17 @@ fn an_entry_of_the_tree_is_reported_where_the_reader_reads_it_as_managed() {
             true,
         ),
     ];
-    for ((event, entry), read_as_managed) in cases {
-        let tree = UnimplementedFields::new(vec![entry.clone()]);
+    for ((event, field), read_as_managed) in cases {
+        let tree = UnimplementedFields::new(vec![field.clone()]);
 
         let written = unchecked_write("a", &[(event, &tree)]);
 
         if read_as_managed {
-            assert_eq!(written.left_out, [LeftOut::Misplaced], "{entry:?}");
+            assert_eq!(written.left_out, [LeftOut::Misplaced], "{field:?}");
         } else {
-            assert_eq!(written.left_out, [], "{entry:?}");
+            assert_eq!(written.left_out, [], "{field:?}");
             let read = events_of(&written.text);
-            assert_eq!(read[0].unimplemented.entries(), [entry], "{}", written.text);
+            assert_eq!(read[0].unimplemented.fields(), [field], "{}", written.text);
         }
     }
 }
@@ -773,9 +773,9 @@ fn a_kept_vtimezone_without_a_tzid_is_left_out_though_a_tzid_of_none_is_used() {
             vec![parameter("TZID", &[""])],
             "20261013T090000",
         ),
-        entry(
+        unimplemented_field(
             "ical:VTIMEZONE",
-            EntryValue::Component(Component {
+            UnimplementedValue::Component(Component {
                 name: "VTIMEZONE".to_owned(),
                 properties: vec![property("X-LIC-LOCATION", Vec::new(), "Nowhere")],
                 components: Vec::new(),
@@ -792,9 +792,9 @@ fn a_kept_vtimezone_without_a_tzid_is_left_out_though_a_tzid_of_none_is_used() {
 #[test]
 fn a_calendar_level_on_another_than_the_first_event_is_reported() {
     let level = |name: &str| {
-        UnimplementedFields::new(vec![entry(
+        UnimplementedFields::new(vec![unimplemented_field(
             "ical:VCALENDAR",
-            EntryValue::Component(Component {
+            UnimplementedValue::Component(Component {
                 name: "VCALENDAR".to_owned(),
                 properties: vec![property("X-WR-CALNAME", Vec::new(), name)],
                 components: Vec::new(),
@@ -814,9 +814,9 @@ fn a_calendar_level_on_another_than_the_first_event_is_reported() {
 fn a_duration_or_the_parameters_of_a_time_in_the_tree_are_set_by_the_writer() {
     let tree = UnimplementedFields::new(vec![
         whole("ical:DURATION", Vec::new(), "PT5H"),
-        entry(
+        unimplemented_field(
             "ical:DTSTART",
-            EntryValue::Parameters(vec![parameter("TZID", &["Asia/Tokyo"])]),
+            UnimplementedValue::Parameters(vec![parameter("TZID", &["Asia/Tokyo"])]),
         ),
     ]);
     let events = [(&fields(), &tree)];
@@ -857,8 +857,10 @@ fn a_second_calscale_in_the_tree_is_left_out() {
         ],
         components: Vec::new(),
     };
-    let tree =
-        UnimplementedFields::new(vec![entry("ical:VCALENDAR", EntryValue::Component(level))]);
+    let tree = UnimplementedFields::new(vec![unimplemented_field(
+        "ical:VCALENDAR",
+        UnimplementedValue::Component(level),
+    )]);
 
     let written = unchecked_write("a", &[(&fields(), &tree)]);
 
@@ -877,8 +879,10 @@ fn method_in_the_tree_is_left_out() {
         ],
         components: Vec::new(),
     };
-    let tree =
-        UnimplementedFields::new(vec![entry("ical:VCALENDAR", EntryValue::Component(level))]);
+    let tree = UnimplementedFields::new(vec![unimplemented_field(
+        "ical:VCALENDAR",
+        UnimplementedValue::Component(level),
+    )]);
 
     let written = unchecked_write("a", &[(&fields(), &tree)]);
 
@@ -891,11 +895,11 @@ fn method_in_the_tree_is_left_out() {
     );
 }
 
-/// A whole entry of a managed property the reader never keeps whole,
-/// written field or not: a `SUMMARY` beside an empty title would read as
-/// the title.
+/// An Unimplemented Field with a managed property the reader never keeps
+/// whole, written field or not: a `SUMMARY` beside an empty title would read
+/// as the title.
 #[test]
-fn a_whole_entry_of_a_managed_property_is_left_out() {
+fn an_unimplemented_field_holding_a_managed_property_whole_is_left_out() {
     let untitled = EventFields {
         title: String::new(),
         ..fields()
@@ -945,10 +949,9 @@ fn two_entry_versions_of_one_occurrence_are_refused() {
     write_resource("a", &events, now()).unwrap();
 }
 
-/// The single Events of a UID that the enumeration places entries on, in
-/// the writer's order.
-/// In UTC, so that a case writes no `VTIMEZONE` but the one its entry
-/// asks for.
+/// The single Events of a UID that the enumeration places Unimplemented
+/// Fields on, in the writer's order. In UTC, so that a case writes no
+/// `VTIMEZONE` but the one its Unimplemented Field asks for.
 fn shapes() -> Vec<(&'static str, Vec<EventFields>)> {
     let utc = |fields: EventFields| EventFields {
         schedule: EventSchedule::once(match *fields.times() {
@@ -987,11 +990,11 @@ fn shapes() -> Vec<(&'static str, Vec<EventFields>)> {
     ]
 }
 
-/// Every entry of the enumeration: each kind of entry under each name, with
-/// each kind of content. Its `TZID` names a zone FreeCal doesn't know, as a
-/// known one's `VTIMEZONE` (to 2099) would make the run slow; the
+/// Every Unimplemented Field of the enumeration: each kind of one under each
+/// name, with each kind of content. Its `TZID` names a zone FreeCal doesn't
+/// know, as a known one's `VTIMEZONE` (to 2099) would make the run slow; the
 /// `VTIMEZONE` tests above cover known zones.
-fn enumerated_entries() -> Vec<Entry> {
+fn enumerated_unimplemented_fields() -> Vec<UnimplementedField> {
     let names = [
         "ical:UID",
         "ical:SUMMARY",
@@ -1017,16 +1020,19 @@ fn enumerated_entries() -> Vec<Entry> {
         (vec![parameter("TZID", &["Custom/Zone"])], "20261012T090000"),
         (Vec::new(), "FREQ=DAILY;COUNT=2"),
     ];
-    let mut entries = Vec::new();
+    let mut enumerated = Vec::new();
     for name in names {
         for (parameters, value) in &contents {
-            entries.push(whole(name, parameters.clone(), value));
+            enumerated.push(whole(name, parameters.clone(), value));
             if !parameters.is_empty() {
-                entries.push(entry(name, EntryValue::Parameters(parameters.clone())));
+                enumerated.push(unimplemented_field(
+                    name,
+                    UnimplementedValue::Parameters(parameters.clone()),
+                ));
             }
-            entries.push(entry(
+            enumerated.push(unimplemented_field(
                 name,
-                EntryValue::Component(Component {
+                UnimplementedValue::Component(Component {
                     name: name.split_once(':').unwrap().1.to_owned(),
                     properties: vec![
                         property("TZID", Vec::new(), "Custom/Zone"),
@@ -1037,21 +1043,21 @@ fn enumerated_entries() -> Vec<Entry> {
             ));
         }
     }
-    entries
+    enumerated
 }
 
-/// Each entry of [`enumerated_entries`] on each Event of each of
-/// [`shapes`], and on all of them: what the writer doesn't report reads
-/// back exactly, in the tree and the managed fields alike, as its
-/// read-back checks ([`read_back`]). An entry without the `ical:` prefix isn't written, and
-/// isn't a loss.
+/// Each of [`enumerated_unimplemented_fields`] on each Event of each of
+/// [`shapes`], and on all of them: what the writer doesn't report reads back
+/// exactly, in the tree and the managed fields alike, as its read-back
+/// checks ([`read_back`]). An Unimplemented Field without the `ical:` prefix
+/// isn't written, and isn't a loss.
 #[test]
 fn whatever_doesnt_read_back_is_reported() {
     for (_, events) in shapes() {
         let placements = (0..events.len()).map(|i| vec![i]);
         let placements = placements.chain([(0..events.len()).collect()]);
         for on in placements {
-            for placed in enumerated_entries() {
+            for placed in enumerated_unimplemented_fields() {
                 let trees: Vec<UnimplementedFields> = (0..events.len())
                     .map(|i| match on.contains(&i) {
                         true => UnimplementedFields::new(vec![placed.clone()]),

@@ -23,11 +23,11 @@
 //! combine within one Entry Version only. A Conflict on any Occurrence is a
 //! Conflict of the whole UID.
 //!
-//! **Entries go with their field.** What the Unimplemented Fields keep of a
-//! managed property belongs to that field's group ([`entry_group`]), so a
-//! combination never takes a field from one side and its entries from the
-//! other, and a change to a rule FreeCal can't expand is a change to the
-//! times.
+//! **Unimplemented Fields go with their Managed Field.** What they keep of a
+//! managed property belongs to that field's group
+//! ([`unimplemented_field_group`]), so a combination never takes a Managed
+//! Field from one side and its Unimplemented Fields from the other, and a
+//! change to a rule FreeCal can't expand is a change to the times.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 
 use crate::event::{EventFields, EventSchedule, EventTimesText, RecurrenceId, RepeatRule};
 use crate::ical::{Field, ManagedField, PropertyRule};
-use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
+use crate::unimplemented::{ICAL, UnimplementedField, UnimplementedFields};
 
 /// What one Entry Version holds that the comparison reads: the managed
 /// fields and the Unimplemented Fields, without its row ID, Calendar or
@@ -84,7 +84,8 @@ impl EntryVersionContent {
         .collect()
     }
 
-    /// The form of each Field Group: its managed fields and its entries.
+    /// The form of each Field Group: its managed and its Unimplemented
+    /// Fields.
     fn forms(&self) -> ByGroup<Value> {
         let Grouped {
             times,
@@ -92,24 +93,31 @@ impl EntryVersionContent {
             location,
             description,
         } = grouped(self.fields.clone());
-        let entries = ByGroup::from_fn(|group| {
-            UnimplementedFields::new(self.entries_of(group).collect()).canonical()
+        let unimplemented = ByGroup::from_fn(|group| {
+            UnimplementedFields::new(self.unimplemented_fields_of(group).collect()).canonical()
         });
         ByGroup {
-            times: json!([times.form(), entries.times]),
-            title: json!([title, entries.title]),
-            location: json!([location, entries.location]),
-            description: json!([description.text, description.html, entries.description]),
-            unimplemented: json!([entries.unimplemented]),
+            times: json!([times.form(), unimplemented.times]),
+            title: json!([title, unimplemented.title]),
+            location: json!([location, unimplemented.location]),
+            description: json!([
+                description.text,
+                description.html,
+                unimplemented.description
+            ]),
+            unimplemented: json!([unimplemented.unimplemented]),
         }
     }
 
-    /// The entries of the Unimplemented Fields that belong to `group`.
-    fn entries_of(&self, group: FieldGroup) -> impl Iterator<Item = Entry> + '_ {
+    /// The Unimplemented Fields that belong to `group`.
+    fn unimplemented_fields_of(
+        &self,
+        group: FieldGroup,
+    ) -> impl Iterator<Item = UnimplementedField> + '_ {
         self.unimplemented
-            .entries()
+            .fields()
             .iter()
-            .filter(move |entry| entry_group(&entry.name) == group)
+            .filter(move |field| unimplemented_field_group(&field.name) == group)
             .cloned()
     }
 }
@@ -392,7 +400,7 @@ impl ByGroup<Value> {
 
 impl ByGroup<&EntryVersionContent> {
     /// One content with each group from its source: the managed fields and
-    /// the entries that go with them.
+    /// the Unimplemented Fields that go with them.
     fn combination(&self) -> EntryVersionContent {
         let fields = ungrouped(Grouped {
             times: grouped(self.times.fields.clone()).times,
@@ -406,8 +414,8 @@ impl ByGroup<&EntryVersionContent> {
             location,
             description,
             unimplemented,
-        } = ByGroup::from_fn(|group| self.get(group).entries_of(group));
-        let entries = times
+        } = ByGroup::from_fn(|group| self.get(group).unimplemented_fields_of(group));
+        let unimplemented = times
             .chain(title)
             .chain(location)
             .chain(description)
@@ -415,7 +423,7 @@ impl ByGroup<&EntryVersionContent> {
             .collect();
         EntryVersionContent {
             fields,
-            unimplemented: UnimplementedFields::new(entries),
+            unimplemented: UnimplementedFields::new(unimplemented),
         }
     }
 }
@@ -524,17 +532,17 @@ fn ungrouped(grouped: Grouped) -> EventFields {
     }
 }
 
-/// The Field Group of the entry of the Unimplemented Fields named `name`:
-/// what they keep of a property with a Managed Field goes with that
-/// field's group ([`PropertyRule`]); everything else, the content of what
-/// FreeCal doesn't manage, is the Unimplemented Fields. The rule is read
-/// whatever the case of the name, as the canonical form compares names in
-/// upper case and a stored tree is read back as it is.
-pub(crate) fn entry_group(name: &str) -> FieldGroup {
+/// The Field Group of the Unimplemented Field named `name`: what it keeps of
+/// a property with a Managed Field goes with that field's group
+/// ([`PropertyRule`]); everything else, the content of what FreeCal doesn't
+/// manage, is the Unimplemented Fields. The rule is read whatever the case
+/// of the name, as the canonical form compares names in upper case and a
+/// stored tree is read back as it is.
+pub(crate) fn unimplemented_field_group(name: &str) -> FieldGroup {
     let Some(name) = name.strip_prefix(ICAL) else {
         return FieldGroup::Unimplemented;
     };
-    match PropertyRule::of_entry(name).and_then(|rule| rule.field) {
+    match PropertyRule::of_unimplemented_field(name).and_then(|rule| rule.field) {
         Some(Field::Read(field) | Field::KeptWith(field)) => field_group(field),
         None => FieldGroup::Unimplemented,
     }

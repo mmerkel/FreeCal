@@ -9,7 +9,7 @@ pub(crate) mod write;
 
 use chrono::NaiveDateTime;
 
-use crate::unimplemented::{Component, Entry, EntryValue, Parameter};
+use crate::unimplemented::{Component, Parameter, UnimplementedField, UnimplementedValue};
 
 /// A field FreeCal manages, as the reader reads it from a property (a
 /// Managed Field). The names are those of [`crate::event::EventFields`],
@@ -61,7 +61,7 @@ pub(crate) struct PropertyRule {
     /// Its Managed Field, if any.
     pub(crate) field: Option<Field>,
     /// The writer writes it itself, fresh or from a managed field, and
-    /// leaves out an entry of the tree that would give it again.
+    /// leaves out an Unimplemented Field that would give it again.
     pub(crate) set_by_writer: bool,
     /// RFC 5545 allows it once in its component: the reader leaves out
     /// every copy after the first, and the writer writes no second one.
@@ -69,8 +69,8 @@ pub(crate) struct PropertyRule {
     /// The reader can leave this managed property whole in the tree, as a
     /// value form FreeCal doesn't model (a rule it can't expand, with its
     /// excluded dates). The reader leaves out a copy of any other managed
-    /// property that doesn't read ([`UNREADABLE_RULE`]), and the writer
-    /// any whole entry of one.
+    /// property that doesn't read ([`UNREADABLE_RULE`]), and the writer any
+    /// Unimplemented Field that holds one whole.
     pub(crate) kept_whole: bool,
     pub(crate) dropped: Option<Dropped>,
 }
@@ -103,10 +103,10 @@ impl PropertyRule {
         Self::of(&format!("VCALENDAR.{name}")).filter(|rule| rule.component)
     }
 
-    /// The rule of the entry of an Event's tree named `name` without its
-    /// prefix, in any case: what the reader keeps of a `VEVENT`, or one of
-    /// the [`CALENDAR_LEVEL`] entries.
-    pub(crate) fn of_entry(name: &str) -> Option<&'static PropertyRule> {
+    /// The rule of the Unimplemented Field named `name` without its prefix,
+    /// in any case: what the reader keeps of a `VEVENT`, or one of
+    /// [`CALENDAR_LEVEL`].
+    pub(crate) fn of_unimplemented_field(name: &str) -> Option<&'static PropertyRule> {
         let name = name.to_ascii_uppercase();
         match name.as_str() {
             "VCALENDAR" => Self::of("VCALENDAR"),
@@ -142,9 +142,9 @@ impl PropertyRule {
     }
 }
 
-/// The entries of an Event's tree that the reader puts there from outside
-/// its `VEVENT`, and the writer writes outside it: the calendar level, and
-/// a `VTIMEZONE` FreeCal doesn't know.
+/// The Unimplemented Fields that the reader puts in an Event's tree from
+/// outside its `VEVENT`, and the writer writes outside it: the calendar
+/// level, and a `VTIMEZONE` FreeCal doesn't know.
 pub(crate) const CALENDAR_LEVEL: &[&str] = &["VCALENDAR", "VTIMEZONE"];
 
 /// What each column of a rule is unless the row says otherwise: a property
@@ -359,18 +359,20 @@ pub(crate) fn is_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-/// Each `TZID` a property of `entries` gives, nested ones too, unquoted,
+/// Each `TZID` a property of `fields` gives, nested ones too, unquoted,
 /// with the wall times of that property's value FreeCal can read.
 pub(crate) fn tree_tzids<'a>(
-    entries: impl IntoIterator<Item = &'a Entry>,
+    fields: impl IntoIterator<Item = &'a UnimplementedField>,
 ) -> Vec<(String, Vec<NaiveDateTime>)> {
     let mut properties: Vec<(&[Parameter], &str)> = Vec::new();
     let mut components: Vec<&Component> = Vec::new();
-    for entry in entries {
-        match &entry.value {
-            EntryValue::Property { parameters, value } => properties.push((parameters, value)),
-            EntryValue::Parameters(_) => {}
-            EntryValue::Component(component) => components.push(component),
+    for field in fields {
+        match &field.value {
+            UnimplementedValue::Property { parameters, value } => {
+                properties.push((parameters, value))
+            }
+            UnimplementedValue::Parameters(_) => {}
+            UnimplementedValue::Component(component) => components.push(component),
         }
     }
     while let Some(component) = components.pop() {

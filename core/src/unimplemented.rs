@@ -1,27 +1,28 @@
-//! The Unimplemented Fields of one Entry Version (ADR 0017): a tree of
-//! named entries, stored through serde in its canonical form.
+//! The Unimplemented Fields of one Entry Version (ADR 0017): a tree, stored
+//! through serde in its canonical form.
 //!
-//! An entry's name starts with the prefix of the format that understands
-//! it: `ical:` for everything read from iCalendar text ([`ICAL`]);
-//! `caldav:` ([`CALDAV`]) is reserved and holds nothing yet. Neutral names
-//! come with Google's reader (ticket 210). Each Provider holds the prefixes
-//! [`prefixes`] names; a move or an import into a Calendar keeps only those
-//! of its Provider.
+//! An Unimplemented Field's name starts with the prefix of the format that
+//! understands it: `ical:` for everything read from iCalendar text
+//! ([`ICAL`]); `caldav:` ([`CALDAV`]) is reserved and holds nothing yet.
+//! Neutral names come with Google's reader (ticket 210). Each Provider holds
+//! the prefixes [`prefixes`] names; a move or an import into a Calendar
+//! keeps only those of its Provider.
 //!
-//! An entry holds an iCalendar property whole, the parameters FreeCal
-//! doesn't know of a managed property without its value, or a component
-//! whole, with its own properties and components. Values are kept as
-//! written, escapes and all (`a\,b,c` is not `a,b,c`), whatever the case
+//! An Unimplemented Field holds an iCalendar property whole, the parameters
+//! FreeCal doesn't know of a managed property without its value, or a
+//! component whole, with its own properties and components. Values are kept
+//! as written, escapes and all (`a\,b,c` is not `a,b,c`), whatever the case
 //! of their names.
 //!
 //! **Canonical form.** Two trees are equal exactly when their serialised
 //! forms ([`UnimplementedFields::canonical`]) are. Every tree is canonical
 //! from its making ([`UnimplementedFields::new`], deserialising too):
-//! - names of entries, properties, parameters and components are in upper
-//!   case after the prefix, as iCalendar's names don't depend on case;
+//! - names of Unimplemented Fields, properties, parameters and components
+//!   are in upper case after the prefix, as iCalendar's names don't depend
+//!   on case;
 //! - a parameter's values are unquoted and kept in their order;
-//! - order doesn't carry meaning between different names, so entries,
-//!   properties, parameters and components are sorted by name;
+//! - order doesn't carry meaning between different names, so Unimplemented
+//!   Fields, properties, parameters and components are sorted by name;
 //! - order does carry meaning among several of one name (two `VALARM`s, two
 //!   `ATTENDEE`s), so those keep the order they were read in.
 //!
@@ -43,7 +44,7 @@ pub(crate) const ICAL: &str = "ical:";
 #[allow(dead_code, reason = "reserved by ADR 0017; nothing holds it yet")]
 pub(crate) const CALDAV: &str = "caldav:";
 
-/// The prefixes of the entries Calendars of `provider` hold.
+/// The prefixes of the Unimplemented Fields Calendars of `provider` hold.
 #[allow(dead_code, reason = "until ticket 186: a move keeps these")]
 pub(crate) fn prefixes(provider: Provider) -> &'static [&'static str] {
     match provider {
@@ -54,23 +55,23 @@ pub(crate) fn prefixes(provider: Provider) -> &'static [&'static str] {
 
 /// The Unimplemented Fields of one Entry Version, in canonical form.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "Vec<Entry>")]
+#[serde(from = "Vec<UnimplementedField>")]
 pub(crate) struct UnimplementedFields {
-    entries: Vec<Entry>,
+    fields: Vec<UnimplementedField>,
 }
 
-/// One named entry of [`UnimplementedFields`].
+/// One node of the tree of [`UnimplementedFields`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Entry {
+pub(crate) struct UnimplementedField {
     /// With its format's prefix, such as `ical:X-MOZ-GENERATION`.
     pub(crate) name: String,
-    pub(crate) value: EntryValue,
+    pub(crate) value: UnimplementedValue,
 }
 
-/// What an [`Entry`] holds.
+/// What an [`UnimplementedField`] holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum EntryValue {
+pub(crate) enum UnimplementedValue {
     /// A property whole: one FreeCal doesn't manage, or one of a managed
     /// property that the reader can't represent exactly.
     Property {
@@ -80,11 +81,11 @@ pub(crate) enum EntryValue {
     /// The parameters FreeCal doesn't know of a managed property, without
     /// its value, which the managed field holds.
     Parameters(Vec<Parameter>),
-    /// A component whole, such as an alarm, named as its entry is without
-    /// the format's prefix. The name is held twice, so that the reader and
-    /// the writer pass the component as it is rather than copying its parts;
-    /// the canonical form, which every tree gets as it is made or read,
-    /// keeps the two equal, rather than the type.
+    /// A component whole, such as an alarm, named as its Unimplemented Field
+    /// is without the format's prefix. The name is held twice, so that the
+    /// reader and the writer pass the component as it is rather than copying
+    /// its parts; the canonical form, which every tree gets as it is made or
+    /// read, keeps the two equal, rather than the type.
     Component(Component),
 }
 
@@ -112,29 +113,32 @@ pub(crate) struct Parameter {
 }
 
 impl UnimplementedFields {
-    /// The tree of `entries`, in canonical form.
-    pub(crate) fn new(entries: Vec<Entry>) -> Self {
-        let mut entries: Vec<Entry> = entries.into_iter().map(Entry::canonical).collect();
-        entries.sort_by(|a, b| a.name.cmp(&b.name));
-        Self { entries }
+    /// The tree of `fields`, in canonical form.
+    pub(crate) fn new(fields: Vec<UnimplementedField>) -> Self {
+        let mut fields: Vec<UnimplementedField> = fields
+            .into_iter()
+            .map(UnimplementedField::canonical)
+            .collect();
+        fields.sort_by(|a, b| a.name.cmp(&b.name));
+        Self { fields }
     }
 
-    pub(crate) fn entries(&self) -> &[Entry] {
-        &self.entries
+    pub(crate) fn fields(&self) -> &[UnimplementedField] {
+        &self.fields
     }
 
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.fields.is_empty()
     }
 
-    /// Adds `entry`, after any of the same name.
-    pub(crate) fn push(&mut self, entry: Entry) {
-        let entry = entry.canonical();
+    /// Adds `field`, after any of the same name.
+    pub(crate) fn push(&mut self, field: UnimplementedField) {
+        let field = field.canonical();
         let at = self
-            .entries
-            .partition_point(|known| known.name <= entry.name);
-        self.entries.insert(at, entry);
+            .fields
+            .partition_point(|known| known.name <= field.name);
+        self.fields.insert(at, field);
     }
 
     /// The serialised form, which the Local Store holds; equal for two
@@ -144,22 +148,23 @@ impl UnimplementedFields {
     }
 }
 
-impl From<Vec<Entry>> for UnimplementedFields {
-    fn from(entries: Vec<Entry>) -> Self {
-        Self::new(entries)
+impl From<Vec<UnimplementedField>> for UnimplementedFields {
+    fn from(fields: Vec<UnimplementedField>) -> Self {
+        Self::new(fields)
     }
 }
 
-/// As its list of entries, without the copy `#[serde(into)]` would make.
+/// As its list of Unimplemented Fields, without the copy `#[serde(into)]`
+/// would make.
 impl Serialize for UnimplementedFields {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.entries.serialize(serializer)
+        self.fields.serialize(serializer)
     }
 }
 
-impl Entry {
-    /// Its canonical form. A component's name is its entry's without the
-    /// format's prefix, so that the two can't differ.
+impl UnimplementedField {
+    /// Its canonical form. A component's name is its Unimplemented Field's
+    /// without the format's prefix, so that the two can't differ.
     fn canonical(self) -> Self {
         let (name, bare) = match self.name.split_once(':') {
             Some((prefix, bare)) => {
@@ -172,14 +177,16 @@ impl Entry {
             }
         };
         let value = match self.value {
-            EntryValue::Property { parameters, value } => EntryValue::Property {
+            UnimplementedValue::Property { parameters, value } => UnimplementedValue::Property {
                 parameters: canonical_parameters(parameters),
                 value,
             },
-            EntryValue::Parameters(parameters) => {
-                EntryValue::Parameters(canonical_parameters(parameters))
+            UnimplementedValue::Parameters(parameters) => {
+                UnimplementedValue::Parameters(canonical_parameters(parameters))
             }
-            EntryValue::Component(component) => EntryValue::Component(component.canonical_as(bare)),
+            UnimplementedValue::Component(component) => {
+                UnimplementedValue::Component(component.canonical_as(bare))
+            }
         };
         Self { name, value }
     }
@@ -281,17 +288,17 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn entry(name: &str, value: EntryValue) -> Entry {
-        Entry {
+    pub(crate) fn unimplemented_field(name: &str, value: UnimplementedValue) -> UnimplementedField {
+        UnimplementedField {
             name: name.to_owned(),
             value,
         }
     }
 
-    fn x_property(name: &str, value: &str) -> Entry {
-        entry(
+    fn x_property(name: &str, value: &str) -> UnimplementedField {
+        unimplemented_field(
             name,
-            EntryValue::Property {
+            UnimplementedValue::Property {
                 parameters: vec![
                     parameter("x-b", &["\"one\"", "two"]),
                     parameter("X-A", &["a"]),
@@ -301,11 +308,11 @@ pub(crate) mod tests {
         )
     }
 
-    fn alarms(first: &str, second: &str) -> Entry {
+    fn alarms(first: &str, second: &str) -> UnimplementedField {
         let action = |name: &str| property(name, Vec::new(), "DISPLAY");
-        entry(
+        unimplemented_field(
             "ical:VEVENT-ALARMS",
-            EntryValue::Component(Component {
+            UnimplementedValue::Component(Component {
                 name: "VEVENT-ALARMS".to_owned(),
                 properties: vec![property("x-z", Vec::new(), "z"), action("Action")],
                 components: vec![
@@ -323,20 +330,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_component_is_named_as_its_entry_is_without_the_prefix() {
-        let tree = UnimplementedFields::new(vec![entry(
+    fn a_component_is_named_as_its_unimplemented_field_is_without_the_prefix() {
+        let tree = UnimplementedFields::new(vec![unimplemented_field(
             "ical:valarm",
-            EntryValue::Component(Component {
+            UnimplementedValue::Component(Component {
                 name: "VEVENT".to_owned(),
                 properties: Vec::new(),
                 components: Vec::new(),
             }),
         )]);
 
-        let EntryValue::Component(component) = &tree.entries()[0].value else {
+        let UnimplementedValue::Component(component) = &tree.fields()[0].value else {
             panic!("a component");
         };
-        assert_eq!(tree.entries()[0].name, "ical:VALARM");
+        assert_eq!(tree.fields()[0].name, "ical:VALARM");
         assert_eq!(component.name, "VALARM");
     }
 
@@ -345,14 +352,14 @@ pub(crate) mod tests {
         let one = UnimplementedFields::new(vec![
             x_property("ical:X-ONE", "1"),
             alarms("-PT5M", "-PT1H"),
-            entry(
+            unimplemented_field(
                 "ical:summary",
-                EntryValue::Parameters(vec![parameter("language", &["de"])]),
+                UnimplementedValue::Parameters(vec![parameter("language", &["de"])]),
             ),
         ]);
-        let mut other = UnimplementedFields::new(vec![entry(
+        let mut other = UnimplementedFields::new(vec![unimplemented_field(
             "ical:SUMMARY",
-            EntryValue::Parameters(vec![parameter("LANGUAGE", &["\"de\""])]),
+            UnimplementedValue::Parameters(vec![parameter("LANGUAGE", &["\"de\""])]),
         )]);
         other.push(alarms("-PT5M", "-PT1H"));
         other.push(x_property("ical:x-one", "1"));
@@ -385,9 +392,9 @@ pub(crate) mod tests {
             vec![x_property("ical:X-A", "A")],
             vec![x_property("ical:X-B", "a")],
             vec![x_property("ical:X-A", "a"), x_property("ical:X-A", "a")],
-            vec![entry(
+            vec![unimplemented_field(
                 "ical:X-A",
-                EntryValue::Parameters(vec![parameter("X-A", &["a"])]),
+                UnimplementedValue::Parameters(vec![parameter("X-A", &["a"])]),
             )],
             vec![],
         ] {
@@ -408,8 +415,8 @@ pub(crate) mod tests {
         let shuffled = r#"[{"name":"ical:x-b","value":{"property":{"parameters":[],"value":"b"}}},
             {"name":"ical:X-A","value":{"property":{"parameters":[],"value":"a"}}}]"#;
         let read: UnimplementedFields = serde_json::from_str(shuffled).unwrap();
-        assert_eq!(read.entries()[0].name, "ical:X-A");
-        assert_eq!(read.entries()[1].name, "ical:X-B");
+        assert_eq!(read.fields()[0].name, "ical:X-A");
+        assert_eq!(read.fields()[1].name, "ical:X-B");
     }
 
     #[test]

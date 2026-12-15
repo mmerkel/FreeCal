@@ -7,19 +7,20 @@
 //! - **Managed properties** are written from the managed fields, each with
 //!   the unknown parameters the tree holds under its name. The end is
 //!   always a `DTEND`, also one read from `DURATION`.
-//! - **The tree's entries** go back as properties and components after the
-//!   managed properties, in the tree's order; the `ical:VCALENDAR` entries
-//!   of the Event the reader puts them on go outside the `VEVENT`s. An
-//!   entry without the `ical:` prefix isn't written, as a Calendar of
-//!   another Provider holds it; what of an `ical:` entry isn't written is
+//! - **The Unimplemented Fields** go back as properties and components after
+//!   the managed properties, in the tree's order; those named
+//!   `ical:VCALENDAR`, of the Event the reader puts them on, go outside the
+//!   `VEVENT`s. One without the `ical:` prefix isn't written, as a Calendar
+//!   of another Provider holds it; what of one with it isn't written is
 //!   returned ([`LeftOut`]).
 //! - **Fresh on every write:** `DTSTAMP`, `LAST-MODIFIED`, `VERSION`,
 //!   `PRODID`, and a `VTIMEZONE` for each zone a written time is given in,
 //!   by a managed field or by a `TZID` of the tree that names a zone
 //!   FreeCal knows, covering from the earliest time given in it. The
 //!   `VTIMEZONE` of a `TZID` FreeCal doesn't know is the one the tree keeps
-//!   (an `ical:VTIMEZONE` entry), written at the calendar level, once.
-//!   `SEQUENCE` is an entry like any other, written back unchanged.
+//!   (named `ical:VTIMEZONE`), written at the calendar level, once.
+//!   `SEQUENCE` is an Unimplemented Field like any other, written back
+//!   unchanged.
 //! - **Order:** the Event that isn't an Exception first, then its
 //!   Exceptions by recurrence ID, so that the same input gives the same
 //!   text.
@@ -48,7 +49,8 @@ use crate::EventTimes;
 use crate::Result;
 use crate::event::{EventFields, EventSchedule, RecurrenceId};
 use crate::unimplemented::{
-    Component, Entry, EntryValue, ICAL, Parameter, Property, UnimplementedFields,
+    Component, ICAL, Parameter, Property, UnimplementedField, UnimplementedFields,
+    UnimplementedValue,
 };
 
 /// The `PRODID` of every resource FreeCal writes.
@@ -257,7 +259,8 @@ type Parts = Vec<(&'static str, String)>;
 
 /// Each part of `events` the read-back compares, named, in the writer's
 /// order of Occurrences: the UID, the managed fields, each exactly as
-/// held, and the tree's `ical:` entries, the only ones written.
+/// held, and the Unimplemented Fields with the prefix `ical:`, the only
+/// ones written.
 pub(super) fn parts<'e>(
     events: impl Iterator<Item = (&'e str, &'e EventFields, &'e UnimplementedFields)>,
 ) -> Vec<Parts> {
@@ -268,9 +271,9 @@ pub(super) fn parts<'e>(
             let id = fields.recurrence_id.as_ref();
             let rule = fields.rule().map(|rule| rule.text());
             let written = tree
-                .entries()
+                .fields()
                 .iter()
-                .filter(|entry| entry.name.starts_with(ICAL));
+                .filter(|field| field.name.starts_with(ICAL));
             let tree = UnimplementedFields::new(written.cloned().collect());
             let parts = vec![
                 ("UID", (*uid).to_owned()),
@@ -325,16 +328,15 @@ pub(crate) enum LeftOut {
     /// (the end is always a `DTEND`), the `TZID` or `VALUE` of a time, or a
     /// `VTIMEZONE` it writes fresh.
     SetByWriter,
-    /// An entry where the reader never puts it: the parameters of a
-    /// property that isn't written; a property the reader would read as a
-    /// managed field (a `RECURRENCE-ID` on an Event that isn't an
+    /// An Unimplemented Field where the reader never puts it: the parameters
+    /// of a property that isn't written; a property the reader would read as
+    /// a managed field (a `RECURRENCE-ID` on an Event that isn't an
     /// Exception, a rule FreeCal can expand, a readable `EXDATE` of a
-    /// Recurring Event); a whole entry of a managed property the reader
-    /// never keeps whole ([`PropertyRule::kept_whole`]); a calendar-level
-    /// property the reader leaves out, such as `METHOD`; a calendar level
-    /// other than on the first Event; a `VCALENDAR` or `VTIMEZONE` that
-    /// isn't a component; or a `VTIMEZONE` of a `TZID` the tree doesn't
-    /// use.
+    /// Recurring Event); a managed property held whole that the reader never
+    /// keeps whole ([`PropertyRule::kept_whole`]); a calendar-level property
+    /// the reader leaves out, such as `METHOD`; a calendar level other than
+    /// on the first Event; a `VCALENDAR` or `VTIMEZONE` that isn't a
+    /// component; or a `VTIMEZONE` of a `TZID` the tree doesn't use.
     Misplaced,
 }
 
@@ -347,29 +349,29 @@ impl fmt::Display for LeftOut {
             LeftOut::Structure => "a property or component that would change the structure",
             LeftOut::Repeated => "a second copy of a property allowed once",
             LeftOut::SetByWriter => "a property the writer sets itself",
-            LeftOut::Misplaced => "an entry where the reader never puts it",
+            LeftOut::Misplaced => "an Unimplemented Field where the reader never puts it",
         })
     }
 }
 
-/// The `ical:VTIMEZONE` entries of the trees of `events`, those of the
-/// `TZID`s FreeCal doesn't know: one per `TZID`, the first, by `TZID`, none
-/// for a zone written fresh.
+/// What the Unimplemented Fields `ical:VTIMEZONE` of `events` hold, those of
+/// the `TZID`s FreeCal doesn't know: one per `TZID`, the first, by `TZID`,
+/// none for a zone written fresh.
 fn kept_vtimezones(
     events: &[(&EventFields, &UnimplementedFields)],
     fresh: &[(String, Tz, NaiveDateTime)],
     out: &mut Lines,
 ) -> Vec<Component> {
     let mut kept: BTreeMap<String, Component> = BTreeMap::new();
-    let is_zone = |entry: &&Entry| entry.name.strip_prefix(ICAL) == Some("VTIMEZONE");
+    let is_zone = |field: &&UnimplementedField| field.name.strip_prefix(ICAL) == Some("VTIMEZONE");
     for (_, tree) in events {
-        let others = tree.entries().iter().filter(|entry| !is_zone(entry));
+        let others = tree.fields().iter().filter(|field| !is_zone(field));
         let used: HashSet<String> = tree_tzids(others)
             .into_iter()
             .map(|(tzid, _)| tzid)
             .collect();
-        for entry in tree.entries().iter().filter(is_zone) {
-            let EntryValue::Component(zone) = &entry.value else {
+        for field in tree.fields().iter().filter(is_zone) {
+            let UnimplementedValue::Component(zone) = &field.value else {
                 out.leave_out(LeftOut::Misplaced);
                 continue;
             };
@@ -396,13 +398,14 @@ fn kept_vtimezones(
     kept.into_values().collect()
 }
 
-/// The properties and components of the `ical:VCALENDAR` entries of `tree`.
+/// The properties and components of the Unimplemented Fields
+/// `ical:VCALENDAR` of `tree`.
 fn calendar_level(tree: &UnimplementedFields) -> (Vec<Property>, Vec<Component>) {
     let mut properties = Vec::new();
     let mut components = Vec::new();
-    for entry in tree.entries() {
-        if let (Some("VCALENDAR"), EntryValue::Component(level)) =
-            (entry.name.strip_prefix(ICAL), &entry.value)
+    for field in tree.fields() {
+        if let (Some("VCALENDAR"), UnimplementedValue::Component(level)) =
+            (field.name.strip_prefix(ICAL), &field.value)
         {
             properties.extend(level.properties.iter().cloned());
             components.extend(level.components.iter().cloned());
@@ -477,27 +480,28 @@ fn vevent(
     ] {
         out.escaped_text(name, &unknown(name), text);
     }
-    let entries = tree.entries().iter();
-    let entries = entries.filter_map(|entry| Some((entry.name.strip_prefix(ICAL)?, &entry.value)));
-    let (entries, outside): (Vec<_>, Vec<_>) =
-        entries.partition(|(name, _)| !CALENDAR_LEVEL.contains(name));
+    let unimplemented = tree.fields().iter();
+    let unimplemented =
+        unimplemented.filter_map(|field| Some((field.name.strip_prefix(ICAL)?, &field.value)));
+    let (unimplemented, outside): (Vec<_>, Vec<_>) =
+        unimplemented.partition(|(name, _)| !CALENDAR_LEVEL.contains(name));
     for (_, value) in outside {
-        if !matches!(value, EntryValue::Component(_)) {
+        if !matches!(value, UnimplementedValue::Component(_)) {
             out.leave_out(LeftOut::Misplaced);
         }
     }
     let exception = fields.recurrence_id.is_some();
     let ruled = managed.contains(&"RRULE");
-    for (name, value) in &entries {
-        if let EntryValue::Parameters(parameters) = value
+    for (name, value) in &unimplemented {
+        if let UnimplementedValue::Parameters(parameters) = value
             && !parameters.is_empty()
             && !managed.contains(name)
         {
             out.leave_out(LeftOut::Misplaced);
         }
     }
-    for (name, value) in &entries {
-        if let EntryValue::Property { parameters, value } = value {
+    for (name, value) in &unimplemented {
+        if let UnimplementedValue::Property { parameters, value } = value {
             let rule = PropertyRule::of_event(name);
             if rule.is_some_and(|rule| rule.set_by_writer) {
                 out.leave_out(LeftOut::SetByWriter);
@@ -538,8 +542,8 @@ fn vevent(
             out.tree_property(&property);
         }
     }
-    for (_, value) in &entries {
-        if let EntryValue::Component(component) = value {
+    for (_, value) in &unimplemented {
+        if let UnimplementedValue::Component(component) = value {
             out.tree_component(component);
         }
     }
@@ -548,13 +552,13 @@ fn vevent(
     Ok(())
 }
 
-/// The parameters the entries of `tree` hold for the managed property
-/// `name`.
+/// The parameters the Unimplemented Fields of `tree` hold for the managed
+/// property `name`.
 fn unknown_parameters(tree: &UnimplementedFields, name: &str) -> Vec<Parameter> {
-    let entries = tree.entries().iter();
-    let held = entries.filter(|entry| entry.name.strip_prefix(ICAL) == Some(name));
-    held.filter_map(|entry| match &entry.value {
-        EntryValue::Parameters(parameters) => Some(parameters.iter().cloned()),
+    let unimplemented = tree.fields().iter();
+    let held = unimplemented.filter(|field| field.name.strip_prefix(ICAL) == Some(name));
+    held.filter_map(|field| match &field.value {
+        UnimplementedValue::Parameters(parameters) => Some(parameters.iter().cloned()),
         _ => None,
     })
     .flatten()
@@ -746,7 +750,7 @@ impl Lines {
     /// property's own earliest time.
     fn tree_zones(&mut self, tree: &UnimplementedFields, times: &EventTimes) {
         let start = times.first_start();
-        for (tzid, walls) in tree_tzids(tree.entries()) {
+        for (tzid, walls) in tree_tzids(tree.fields()) {
             let tzid = without_controls(&tzid).replace('"', "");
             if let Some(zone) = iana_zone(&tzid).filter(|zone| *zone != Tz::UTC) {
                 let from = walls.into_iter().fold(start, NaiveDateTime::min);

@@ -181,7 +181,7 @@ An Event read from the Local Store as one value, a Recurring Event together with
 _Avoid_: Opened event, full event
 
 **Unimplemented Fields**:
-What a server holds about one Event beyond the fields FreeCal manages, such as alarms, attachments, custom properties and unknown parameters. FreeCal keeps them without showing them. They form a tree; one node of it is an **Unimplemented Field** (in the code an `Entry` until ticket 280).
+What a server holds about one Event beyond the fields FreeCal manages, such as alarms, attachments, custom properties and unknown parameters. FreeCal keeps them without showing them. They form a tree; one node of it is an **Unimplemented Field**.
 _Avoid_: Entry (that is an Event Entry), unknown fields, unmanaged fields, not-yet-implemented fields, server data (on its own)
 
 **Conformance Breach**:

@@ -29,25 +29,25 @@ fn one(text: &str) -> ImportedEvent {
     event
 }
 
-/// The values of the entries named `name` in `event`'s tree.
-fn entries<'e>(event: &'e ImportedEvent, name: &str) -> Vec<&'e EntryValue> {
-    let entries = event.unimplemented.entries().iter();
-    entries
-        .filter(|entry| entry.name == name)
-        .map(|entry| &entry.value)
+/// The values of `event`'s Unimplemented Fields named `name`.
+fn unimplemented_values<'e>(event: &'e ImportedEvent, name: &str) -> Vec<&'e UnimplementedValue> {
+    let fields = event.unimplemented.fields().iter();
+    fields
+        .filter(|field| field.name == name)
+        .map(|field| &field.value)
         .collect()
 }
 
-fn whole(parameters: Vec<Parameter>, value: &str) -> EntryValue {
-    EntryValue::Property {
+fn whole(parameters: Vec<Parameter>, value: &str) -> UnimplementedValue {
+    UnimplementedValue::Property {
         parameters,
         value: value.to_owned(),
     }
 }
 
 fn names(event: &ImportedEvent) -> Vec<&str> {
-    let entries = event.unimplemented.entries().iter();
-    entries.map(|entry| entry.name.as_str()).collect()
+    let fields = event.unimplemented.fields().iter();
+    fields.map(|field| field.name.as_str()).collect()
 }
 
 #[test]
@@ -78,17 +78,27 @@ fn every_kind_of_property_value_goes_into_the_tree_as_read() {
     for (name, value) in values {
         let name = format!("ical:{name}");
         let expected = whole(Vec::new(), value);
-        assert_eq!(entries(&event, &name)[..1], [&expected], "{name}");
+        assert_eq!(
+            unimplemented_values(&event, &name)[..1],
+            [&expected],
+            "{name}"
+        );
     }
     let binary = vec![
         parameter("ENCODING", &["BASE64"]),
         parameter("VALUE", &["BINARY"]),
     ];
-    assert_eq!(entries(&event, "ical:ATTACH"), [&whole(binary, "SGVsbG8=")]);
+    assert_eq!(
+        unimplemented_values(&event, "ical:ATTACH"),
+        [&whole(binary, "SGVsbG8=")]
+    );
     let boolean = vec![parameter("VALUE", &["BOOLEAN"])];
-    assert_eq!(entries(&event, "ical:X-FLAG"), [&whole(boolean, "TRUE")]);
+    assert_eq!(
+        unimplemented_values(&event, "ical:X-FLAG"),
+        [&whole(boolean, "TRUE")]
+    );
     let period = vec![parameter("VALUE", &["PERIOD"])];
-    let rdates = entries(&event, "ical:RDATE");
+    let rdates = unimplemented_values(&event, "ical:RDATE");
     assert_eq!(rdates[1], &whole(period, "20261012T070000Z/PT1H"));
 }
 
@@ -107,12 +117,12 @@ fn parameters_are_kept_quoted_listed_and_x() {
         parameter("X-NUM-GUESTS", &["0"]),
     ];
     assert_eq!(
-        entries(&event, "ical:ATTENDEE"),
+        unimplemented_values(&event, "ical:ATTENDEE"),
         [&whole(attendee, "mailto:jane@example.org")]
     );
     let altrep = vec![parameter("ALTREP", &["cid:part1@example.org"])];
     assert_eq!(
-        entries(&event, "ical:CONTACT"),
+        unimplemented_values(&event, "ical:CONTACT"),
         [&whole(altrep, "Jim Dolittle")]
     );
 }
@@ -133,7 +143,7 @@ fn components_go_into_the_tree_whole_alarms_nested_and_unknown() {
         ];
         properties.extend(more);
         properties.sort_by(|a, b| a.name.cmp(&b.name));
-        EntryValue::Component(Component {
+        UnimplementedValue::Component(Component {
             name: "VALARM".to_owned(),
             properties,
             components: Vec::new(),
@@ -141,13 +151,13 @@ fn components_go_into_the_tree_whole_alarms_nested_and_unknown() {
     };
     let soon = vec![property("DESCRIPTION", Vec::new(), "Soon")];
     assert_eq!(
-        entries(&event, "ical:VALARM"),
+        unimplemented_values(&event, "ical:VALARM"),
         [
             &alarm("DISPLAY", "-PT15M", soon),
             &alarm("AUDIO", "-PT5M", Vec::new())
         ]
     );
-    let outer = EntryValue::Component(Component {
+    let outer = UnimplementedValue::Component(Component {
         name: "X-OUTER".to_owned(),
         properties: vec![property("X-A", Vec::new(), "1")],
         components: vec![Component {
@@ -156,8 +166,8 @@ fn components_go_into_the_tree_whole_alarms_nested_and_unknown() {
             components: Vec::new(),
         }],
     });
-    assert_eq!(entries(&event, "ical:X-OUTER"), [&outer]);
-    assert_eq!(entries(&event, "ical:VLOCATION").len(), 1);
+    assert_eq!(unimplemented_values(&event, "ical:X-OUTER"), [&outer]);
+    assert_eq!(unimplemented_values(&event, "ical:VLOCATION").len(), 1);
     // The alarm's description isn't the Event's.
     assert_eq!(event.description, "");
 }
@@ -185,13 +195,13 @@ fn unknown_parameters_of_each_managed_property_go_into_the_tree_without_its_valu
             text.replace(STAMP, &format!("{STAMP}UID:a\r\n"))
         };
         let event = one(&text);
-        let expected = EntryValue::Parameters(vec![
+        let expected = UnimplementedValue::Parameters(vec![
             parameter("LANGUAGE", &["de"]),
             parameter("X-P", &["1"]),
         ]);
         assert_eq!(names(&event), [format!("ical:{name}")], "{name}");
         assert_eq!(
-            entries(&event, &format!("ical:{name}")),
+            unimplemented_values(&event, &format!("ical:{name}")),
             [&expected],
             "{name}"
         );
@@ -212,12 +222,15 @@ fn unknown_parameters_of_each_managed_property_go_into_the_tree_without_its_valu
         "RECURRENCE-ID;RANGE=THISANDFUTURE{unknown}:20261005T070000Z\r\n"
     )));
     assert!(exception.recurrence_id.is_some());
-    let range = EntryValue::Parameters(vec![
+    let range = UnimplementedValue::Parameters(vec![
         parameter("LANGUAGE", &["de"]),
         parameter("RANGE", &["THISANDFUTURE"]),
         parameter("X-P", &["1"]),
     ]);
-    assert_eq!(entries(&exception, "ical:RECURRENCE-ID"), [&range]);
+    assert_eq!(
+        unimplemented_values(&exception, "ical:RECURRENCE-ID"),
+        [&range]
+    );
 }
 
 #[test]
@@ -248,7 +261,10 @@ fn a_second_copy_of_a_once_only_property_is_left_out_and_a_violation() {
     assert_eq!(event.description, "One");
     assert_eq!(event.rule().map(RepeatRule::text), Some("FREQ=DAILY"));
     assert_eq!(names(event), ["ical:CLASS"]);
-    assert_eq!(entries(event, "ical:CLASS"), [&whole(Vec::new(), "PUBLIC")]);
+    assert_eq!(
+        unimplemented_values(event, "ical:CLASS"),
+        [&whole(Vec::new(), "PUBLIC")]
+    );
     assert_eq!(
         read.violations,
         [
@@ -281,7 +297,7 @@ fn a_second_copy_after_one_freecal_cant_read_is_left_out_too() {
 
     assert!(event.rule().is_none());
     assert_eq!(
-        entries(event, "ical:RRULE"),
+        unimplemented_values(event, "ical:RRULE"),
         [&whole(Vec::new(), "FREQ=FORTNIGHTLY")]
     );
     assert_eq!(read.violations, [RfcViolation::Repeated("VEVENT.RRULE")]);
@@ -295,7 +311,9 @@ fn a_second_calscale_is_left_out_and_a_violation() {
     let text = vevent("").replace("PRODID", "CALSCALE:JULIAN\r\nCALSCALE:HEBREW\r\nPRODID");
     let read = read(&text);
 
-    let EntryValue::Component(level) = entries(&read.events[0], "ical:VCALENDAR")[0] else {
+    let UnimplementedValue::Component(level) =
+        unimplemented_values(&read.events[0], "ical:VCALENDAR")[0]
+    else {
         panic!("no calendar level");
     };
     assert_eq!(
@@ -315,7 +333,7 @@ fn a_calscale_after_a_gregorian_one_is_left_out() {
     let text = vevent("").replace("PRODID", "CALSCALE:GREGORIAN\r\nCALSCALE:JULIAN\r\nPRODID");
     let read = read(&text);
 
-    assert!(entries(&read.events[0], "ical:VCALENDAR").is_empty());
+    assert!(unimplemented_values(&read.events[0], "ical:VCALENDAR").is_empty());
     assert_eq!(
         read.violations,
         [RfcViolation::Repeated("VCALENDAR.CALSCALE")]
@@ -327,7 +345,8 @@ fn method_is_left_out_and_listed_in_dropped() {
     let text = vevent("").replace("PRODID", "METHOD:PUBLISH\r\nX-WR-CALNAME:Work\r\nPRODID");
     let event = one(&text);
 
-    let EntryValue::Component(level) = entries(&event, "ical:VCALENDAR")[0] else {
+    let UnimplementedValue::Component(level) = unimplemented_values(&event, "ical:VCALENDAR")[0]
+    else {
         panic!("no calendar level");
     };
     assert_eq!(
@@ -354,7 +373,7 @@ fn a_value_form_freecal_doesn_t_model_goes_into_the_tree_whole() {
     ));
     assert_eq!(unreadable_exdate.schedule.excluded().count(), 1);
     assert_eq!(
-        entries(&unreadable_exdate, "ical:EXDATE"),
+        unimplemented_values(&unreadable_exdate, "ical:EXDATE"),
         [&whole(Vec::new(), "tomorrow")]
     );
 
@@ -365,10 +384,13 @@ fn a_value_form_freecal_doesn_t_model_goes_into_the_tree_whole() {
 }
 
 #[test]
-fn sequence_is_an_entry_and_tells_revisions_apart() {
+fn sequence_is_an_unimplemented_field_and_tells_revisions_apart() {
     let event = one(&vevent("SEQUENCE:3\r\n"));
     assert_eq!(event.sequence, 3);
-    assert_eq!(entries(&event, "ical:SEQUENCE"), [&whole(Vec::new(), "3")]);
+    assert_eq!(
+        unimplemented_values(&event, "ical:SEQUENCE"),
+        [&whole(Vec::new(), "3")]
+    );
 }
 
 #[test]
@@ -467,26 +489,26 @@ fn names_that_arent_and_control_characters_are_left_out_and_reported() {
     let event = &read.events[0];
     assert_eq!(event.title, "Title");
     assert_eq!(
-        event.unimplemented.entries(),
+        event.unimplemented.fields(),
         [
-            Entry {
+            UnimplementedField {
                 name: "ical:VALARM".to_owned(),
-                value: EntryValue::Component(Component {
+                value: UnimplementedValue::Component(Component {
                     name: "VALARM".to_owned(),
                     properties: vec![property("ACTION", Vec::new(), "DISPLAY")],
                     components: Vec::new(),
                 }),
             },
-            Entry {
+            UnimplementedField {
                 name: "ical:X-C".to_owned(),
-                value: EntryValue::Property {
+                value: UnimplementedValue::Property {
                     parameters: vec![parameter("X-R", &["2"])],
                     value: "w".to_owned(),
                 },
             },
-            Entry {
+            UnimplementedField {
                 name: "ical:X-D".to_owned(),
-                value: EntryValue::Property {
+                value: UnimplementedValue::Property {
                     parameters: Vec::new(),
                     value: "ab".to_owned(),
                 },
@@ -533,8 +555,8 @@ fn calendar(events: &[(&str, &str)]) -> String {
     text
 }
 
-fn calendar_level() -> EntryValue {
-    EntryValue::Component(Component {
+fn calendar_level() -> UnimplementedValue {
+    UnimplementedValue::Component(Component {
         name: "VCALENDAR".to_owned(),
         properties: vec![property("X-WR-CALNAME", Vec::new(), "Work")],
         components: vec![Component {
@@ -546,12 +568,17 @@ fn calendar_level() -> EntryValue {
 }
 
 /// The recurrence IDs (none for an Event that isn't an Exception) of the
-/// Events of `read` that hold the calendar-level entry.
+/// Events of `read` that hold the calendar-level Unimplemented Field.
 fn holders(read: &ReadFile) -> Vec<Option<String>> {
     let events = read.events.iter().chain(&read.exceptions);
     events
-        .filter(|event| !entries(event, "ical:VCALENDAR").is_empty())
-        .inspect(|event| assert_eq!(entries(event, "ical:VCALENDAR"), [&calendar_level()]))
+        .filter(|event| !unimplemented_values(event, "ical:VCALENDAR").is_empty())
+        .inspect(|event| {
+            assert_eq!(
+                unimplemented_values(event, "ical:VCALENDAR"),
+                [&calendar_level()]
+            )
+        })
         .map(|event| event.recurrence_id.as_ref().map(RecurrenceId::to_text))
         .collect()
 }
@@ -573,7 +600,7 @@ fn a_calendar_level_component_named_like_a_dropped_property_is_kept() {
         properties: vec![property(x, Vec::new(), value)],
         components: Vec::new(),
     };
-    let level = EntryValue::Component(Component {
+    let level = UnimplementedValue::Component(Component {
         name: "VCALENDAR".to_owned(),
         properties: Vec::new(),
         components: vec![
@@ -581,7 +608,10 @@ fn a_calendar_level_component_named_like_a_dropped_property_is_kept() {
             component("VERSION", "X-A", "1"),
         ],
     });
-    assert_eq!(entries(&read.events[0], "ical:VCALENDAR"), [&level]);
+    assert_eq!(
+        unimplemented_values(&read.events[0], "ical:VCALENDAR"),
+        [&level]
+    );
 }
 
 #[test]
@@ -665,15 +695,15 @@ fn values_keep_their_escapes_in_the_tree_whatever_the_case_of_names() {
     assert_eq!(upper.title, "a, b\nc");
     assert_eq!(lower.title, "a, b\nc");
     assert_eq!(
-        entries(&upper, "ical:COMMENT"),
+        unimplemented_values(&upper, "ical:COMMENT"),
         [&whole(Vec::new(), "a\\, b")]
     );
     assert_eq!(
-        entries(&upper, "ical:CATEGORIES"),
+        unimplemented_values(&upper, "ical:CATEGORIES"),
         [&whole(Vec::new(), "a\\,b,c")]
     );
     assert_eq!(
-        entries(&upper, "ical:X-A"),
+        unimplemented_values(&upper, "ical:X-A"),
         [&whole(vec![parameter("VALUE", &["TEXT"])], "a\\;b")]
     );
     assert_eq!(
@@ -682,8 +712,8 @@ fn values_keep_their_escapes_in_the_tree_whatever_the_case_of_names() {
     );
     let unescaped = one(&vevent("CATEGORIES:a,b,c\r\n"));
     assert_ne!(
-        entries(&unescaped, "ical:CATEGORIES"),
-        entries(&upper, "ical:CATEGORIES")
+        unimplemented_values(&unescaped, "ical:CATEGORIES"),
+        unimplemented_values(&upper, "ical:CATEGORIES")
     );
 }
 
@@ -692,16 +722,16 @@ fn values_keep_their_escapes_in_the_tree_whatever_the_case_of_names() {
 type Part = (String, String);
 
 /// A part `name` whole, `value`, in canonical form.
-fn whole_form(name: &str, value: EntryValue) -> String {
-    let entry = Entry {
+fn whole_form(name: &str, value: UnimplementedValue) -> String {
+    let field = UnimplementedField {
         name: format!("{ICAL}{name}"),
         value,
     };
-    UnimplementedFields::new(vec![entry]).canonical()
+    UnimplementedFields::new(vec![field]).canonical()
 }
 
 fn property_form(property: &Property) -> String {
-    let value = EntryValue::Property {
+    let value = UnimplementedValue::Property {
         parameters: property.parameters.clone(),
         value: property.value.clone(),
     };
@@ -709,7 +739,7 @@ fn property_form(property: &Property) -> String {
 }
 
 fn component_form(component: &Component) -> String {
-    let value = EntryValue::Component(component.clone());
+    let value = UnimplementedValue::Component(component.clone());
     whole_form(&component.name, value)
 }
 
@@ -775,10 +805,10 @@ fn parts_kept(read: &ReadFile) -> BTreeMap<Part, usize> {
     }
     let mut count = |path: String, form: String| *parts.entry((path, form)).or_default() += 1;
     for event in read.events.iter().chain(&read.exceptions) {
-        for entry in event.unimplemented.entries() {
-            let name = entry.name.strip_prefix(ICAL).unwrap();
-            match &entry.value {
-                EntryValue::Component(Component {
+        for field in event.unimplemented.fields() {
+            let name = field.name.strip_prefix(ICAL).unwrap();
+            match &field.value {
+                UnimplementedValue::Component(Component {
                     properties,
                     components,
                     ..
@@ -796,7 +826,7 @@ fn parts_kept(read: &ReadFile) -> BTreeMap<Part, usize> {
                         );
                     }
                 }
-                EntryValue::Parameters(parameters) => {
+                UnimplementedValue::Parameters(parameters) => {
                     for parameter in parameters {
                         let path = format!("VEVENT.{name};{}", parameter.name);
                         count(path.clone(), path);
