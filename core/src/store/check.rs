@@ -1,8 +1,8 @@
 //! The Store Check (ADR 0018, "Where the invariants are recorded"): the
 //! invariants of the Local Store that a stored state can be asked for and
 //! the schema can't enforce, each a named query with the rule it checks,
-//! or, where SQL can't read a value, a check in Rust of every Event
-//! Version read through the Local Store's reader of an Event Row
+//! or, where SQL can't read a value, a check in Rust, which reads every Event
+//! Version through the reader FreeCal reads Events through
 //! (`CODING_STANDARDS.md`, "Conformance"), reporting every violation it
 //! finds, by row and rule, never by value. The tests run it after every
 //! scenario (`core/tests/support/Harness`), and debug builds after every
@@ -19,6 +19,7 @@ use std::path::Path;
 use chrono::DateTime;
 use rusqlite::{Connection, OpenFlags};
 
+use super::sql::UnreadField;
 use crate::event::EventFields;
 use crate::event::rule::span;
 use crate::ical::managed_text;
@@ -53,7 +54,7 @@ const INVARIANTS: &[Invariant] = &[
                   AND NOT EXISTS (SELECT 1 FROM event_version WHERE \"end\" = snapshot.id)",
     },
     Invariant {
-        name: "key_begun_once_per_snapshot",
+        name: "event_begun_once_per_snapshot",
         rule: "A Snapshot begins one Event Version per Event, besides the \
                zero-length ones of an Incoming Sync Snapshot (ADR 0018, \"Snapshots\").",
         query: "SELECT 'event_version ' || group_concat(id, ', ') FROM event_version \
@@ -152,7 +153,14 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
     for (id, fields) in super::sql::event_versions(sql)? {
         let found = |field: &str| format!("event_version {id}: {field}");
         match fields {
-            Err(field) => violations.push(violation(EVENT_VERSION_READS, found(&field))),
+            Err(UnreadField { at, field }) => {
+                let found = format!("{} {}: {field}", at.table, at.id);
+                let unread = violation(EVENT_VERSION_READS, found);
+                // Each Event Version of an Event reads its recurrence ID.
+                if !violations.contains(&unread) {
+                    violations.push(unread);
+                }
+            }
             Ok(fields) => violations.extend(
                 with_controls(&fields)
                     .into_iter()
@@ -441,7 +449,8 @@ mod tests {
     }
 
     /// Each kind of stored field that doesn't read as FreeCal stores it,
-    /// in an Event Version of its own; one that does read beside them.
+    /// in an Event Version of its own; one that does read beside them. The
+    /// recurrence ID is reported at its Event's row, which holds it.
     #[test]
     fn an_event_version_whose_fields_dont_read_is_reported() {
         let sql = keeping_every_invariant();
@@ -451,11 +460,26 @@ mod tests {
             ("end_zone", "'Mars/Olympus'"),
             ("rrule", "'FREQ=FORTNIGHTLY'"),
             ("exdates", "'yesterday'"),
-            ("recurrence_id", "'not a time'"),
         ];
         for (column, value) in kinds {
             insert_with(&sql, column, column, value);
         }
+        insert_with(&sql, "recurrence_id", "recurrence_id", "'not a time'");
+        let event: i64 = sql
+            .query_row(
+                "SELECT id FROM event WHERE recurrence_id IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        // An older Event Version of the Event doesn't report it again.
+        sql.execute(
+            "INSERT INTO event_version (event, title, all_day, start_at, end_at, \
+             start_utc, end_utc, location, description, \"begin\", \"end\") \
+             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', NULL, 1)",
+            [event],
+        )
+        .unwrap();
 
         let found: Vec<(&str, String)> = kinds
             .iter()
@@ -466,6 +490,10 @@ mod tests {
                     format!("event_version {}: {column}", at + 4),
                 )
             })
+            .chain([(
+                "event_version_reads",
+                format!("event {event}: recurrence_id"),
+            )])
             .collect();
         assert_eq!(broken(&sql), found);
     }
@@ -668,10 +696,10 @@ mod tests {
         );
     }
 
-    /// A zero-length Event Version beside the one of its key in the same
+    /// A zero-length Event Version beside the one of its Event in the same
     /// Incoming Sync Snapshot is no violation.
     #[test]
-    fn a_key_begun_twice_in_one_snapshot_is_reported() {
+    fn an_event_begun_twice_in_one_snapshot_is_reported() {
         let sql = keeping_every_invariant();
         insert(&sql, "dentist", 2, Some(2));
         insert(&sql, "lunch", 1, Some(2));
@@ -680,7 +708,7 @@ mod tests {
         assert_eq!(
             broken(&sql),
             [(
-                "key_begun_once_per_snapshot",
+                "event_begun_once_per_snapshot",
                 "event_version 4, 5".to_owned()
             )]
         );

@@ -376,7 +376,7 @@ impl Client {
         for href in fetch_too(&asked) {
             add(&mut fetch, path(&href)?);
         }
-        // A removed Server Object's Event Rows may go to another holding its
+        // A removed Server Object's Events may go to another holding its
         // UID, read from what FreeCal holds of it.
         let zone = match listing.zone {
             _ if fetch.is_empty() && removed.is_empty() => display,

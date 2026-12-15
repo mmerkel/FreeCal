@@ -5,8 +5,8 @@
 use rusqlite::{Transaction, params};
 
 use super::{SnapshotId, SnapshotOrigin, UndoOf};
-use crate::event::{EventTimesText, RecurrenceId, RepeatRule, rule};
-use crate::store::{EventId, EventVersionId, StoredEvent};
+use crate::event::{EventFields, EventTimesText, RecurrenceId, RepeatRule, rule};
+use crate::store::{CombinedEventKey, EventId, EventVersionId};
 use crate::{CalendarId, CoreError, Result};
 
 /// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,
@@ -34,10 +34,10 @@ pub(super) fn insert_snapshot(
 
 /// What an Event Version stores of an Event, the columns its fields fill,
 /// one list for writing them and for comparing them: a change that changes
-/// none of them writes nothing.
+/// none of them, nor the Event's key, writes nothing. The recurrence ID is
+/// on the Event's row, with its Calendar and UID ([`insert_event`]).
 #[derive(PartialEq)]
 pub(super) struct EventVersionColumns<'a> {
-    calendar_id: CalendarId,
     title: &'a str,
     times: EventTimesText,
     location: &'a str,
@@ -46,14 +46,11 @@ pub(super) struct EventVersionColumns<'a> {
     zone_pinned: bool,
     rrule: Option<&'a str>,
     exdates: String,
-    recurrence_id: Option<String>,
 }
 
 impl<'a> EventVersionColumns<'a> {
-    pub(super) fn of(event: &'a StoredEvent) -> Self {
-        let fields = &event.fields;
+    pub(super) fn of(fields: &'a EventFields) -> Self {
         Self {
-            calendar_id: event.calendar_id,
             title: &fields.title,
             times: fields.times().columns(),
             location: &fields.location,
@@ -62,52 +59,45 @@ impl<'a> EventVersionColumns<'a> {
             zone_pinned: fields.zone_pinned,
             rrule: fields.rule().map(RepeatRule::text),
             exdates: fields.schedule.excluded_text(),
-            recurrence_id: fields.recurrence_id.as_ref().map(RecurrenceId::to_text),
         }
     }
 }
 
-/// Adds the Event of the Calendar `calendar` with the UID `uid` and the
-/// recurrence ID `recurrence_id`, with a new ID.
-pub(super) fn insert_event(
-    sql: &Transaction,
-    calendar: CalendarId,
-    uid: &str,
-    recurrence_id: Option<&str>,
-) -> Result<EventId> {
+/// Adds the Event `key` names, with a new ID.
+pub(super) fn insert_event(sql: &Transaction, key: &CombinedEventKey) -> Result<EventId> {
+    let recurrence_id = key.recurrence_id.as_ref().map(RecurrenceId::to_text);
     sql.execute(
         "INSERT INTO event (calendar_id, uid, recurrence_id) VALUES (?1, ?2, ?3)",
-        params![calendar.0, uid, recurrence_id],
+        params![key.calendar_id.0, key.uid, recurrence_id],
     )?;
     Ok(EventId(sql.last_insert_rowid()))
 }
 
-/// Puts the Event `id`'s recurrence ID into the form `recurrence_id`
-/// (ADR 0022).
-pub(super) fn reform_event(
+/// Puts the recurrence ID of the Event `id`, an Exception, into the form
+/// `recurrence_id` (ADR 0022).
+pub(super) fn conform_event(
     sql: &Transaction,
     id: EventId,
-    recurrence_id: Option<&str>,
+    recurrence_id: &RecurrenceId,
 ) -> Result<()> {
     sql.execute(
         "UPDATE event SET recurrence_id = ?2 WHERE id = ?1",
-        params![id.0, recurrence_id],
+        params![id.0, recurrence_id.to_text()],
     )?;
     Ok(())
 }
 
-/// Inserts `event`, and its derived UTC instants, as an Event Version of
-/// the Event `of` beginning in `snapshot`. `event`'s Calendar and
-/// recurrence ID are its Event's.
+/// Inserts `fields`, and their derived UTC instants, as an Event Version of
+/// the Event `event` beginning in `snapshot`. Their recurrence ID isn't
+/// written: the Event's row holds it.
 pub(super) fn insert(
     sql: &Transaction,
     snapshot: SnapshotId,
-    of: EventId,
-    event: &StoredEvent,
+    event: EventId,
+    fields: &EventFields,
 ) -> Result<()> {
-    let (start_utc, end_utc) = rule::span(&event.fields);
+    let (start_utc, end_utc) = rule::span(fields);
     let EventVersionColumns {
-        calendar_id: _,
         title,
         times,
         location,
@@ -116,15 +106,14 @@ pub(super) fn insert(
         zone_pinned,
         rrule,
         exdates,
-        recurrence_id: _,
-    } = EventVersionColumns::of(event);
+    } = EventVersionColumns::of(fields);
     sql.execute(
         "INSERT INTO event_version (event, title, all_day, \
          start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
          description_html, zone_pinned, rrule, exdates, \"begin\") \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
-            of.0,
+            event.0,
             title,
             times.all_day,
             times.start,

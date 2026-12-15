@@ -146,7 +146,7 @@ fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds 
     }
 }
 
-/// Deletes the Event Rows of `uid` in the Calendar `calendar_id` if no
+/// Deletes the Events of `uid` in the Calendar `calendar_id` if no
 /// CalDAV Server Object holds it any more, as an Incoming Sync found the
 /// one keeping it gone and none taking over.
 fn delete_if_unkept(
@@ -236,7 +236,7 @@ fn mirror(
 /// Records that FreeCal couldn't read what the server holds now at `href` in
 /// a Calendar by forgetting its ETag, so that it is fetched on every
 /// Incoming Sync until it reads (ADR 0015). A Server Object there keeps the
-/// last version it could read, its UID and its Event Rows; an Ignored
+/// last version it could read, its UID and its Events; an Ignored
 /// Resource keeps its UID; a new resource becomes an Ignored Resource
 /// holding no UID. Writes to the Log when it becomes unreadable, not on
 /// each fetch while it stays so.
@@ -264,7 +264,7 @@ fn unreadable_line(calendar_id: CalendarId, href: &str) -> String {
 /// Removes the Server Object of a Calendar and the UID `uid` from the
 /// Mirror, in `database_transaction`, as an Incoming Sync finds it gone
 /// from the server or no longer keeping its UID, or the Sender deleted it
-/// ([`deleted_by_sender`]). The Event Rows of its UID stay, for the Incoming Sync to propagate the
+/// ([`deleted_by_sender`]). The Events of its UID stay, for the Incoming Sync to propagate the
 /// Server Object taking over to, or delete ([`delete_if_unkept`]).
 fn remove_object(
     database_transaction: &DatabaseTransaction,
@@ -281,7 +281,7 @@ fn remove_object(
 /// first by the [`fixed_order`] takes over, as after a removal that Incoming
 /// Sync finds itself (`keep` in [`incoming`]). Their Events come back as it
 /// writes them, so they are no Unsent Changes. With none readable, the UID
-/// stays without Event Rows. Kept in the Local Store rather than fetched by
+/// stays without Events. Kept in the Local Store rather than fetched by
 /// the Sender, a takeover survives FreeCal stopping, or the Incoming Sync
 /// failing, before it happens.
 fn deleted_by_sender(

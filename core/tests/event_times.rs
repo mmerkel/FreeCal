@@ -88,7 +88,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
     harness.arrange_local_store(&format!(
         "UPDATE app_state SET time_zone_rules = '2020a';
          UPDATE event_version SET start_utc = 0, end_utc = 60 WHERE {};",
-        harness.event_row(&call.combined_event_key)
+        harness.current_event_version(&call.combined_event_key)
     ));
 
     let core = harness.open();

@@ -122,13 +122,13 @@ pub struct UnsentChange {
 }
 
 impl UnsentChange {
-    /// The Unsent Change of the Event Row that is the Exception `exception`,
+    /// The Unsent Change of the Event that is the Exception `exception`,
     /// or none, for one that isn't an Exception. It is found among `kept`,
     /// the Unsent Changes of its Calendar and UID, by its recurrence ID
     /// (ADR 0022). A `since` that can't be
     /// read counts as the Unix epoch, so that the change still shows, as
     /// one that waited long.
-    fn of_event_row(kept: &[KeptUnsentChange], exception: Option<&Exception>) -> Option<Self> {
+    fn of_event(kept: &[KeptUnsentChange], exception: Option<&Exception>) -> Option<Self> {
         let key = exception.map(|exception| &exception.recurrence_id);
         let found = kept
             .iter()
@@ -659,14 +659,14 @@ impl Loaded {
     }
 
     /// Pairs `server`, the Events of the UID's Server Object as read, with
-    /// these Event Rows by Occurrence ([`Loaded::pair`]), their recurrence
-    /// IDs in the form the Recurring Event the Event Rows hold gives them,
+    /// these Events by Occurrence ([`Loaded::pair`]), their recurrence IDs
+    /// in the form the Recurring Event among these gives them,
     /// or else the one `server` holds (ADR 0022), as the CalDAV resource to
     /// send is built from them. An Exception keeps its original start when
     /// its Recurring Event's timing changes (ticket 259), so `server`'s
-    /// pair by it in that form, as a change in a scope conforms the Event
-    /// Rows', and their `VEVENT`s keep what FreeCal doesn't show. With no
-    /// Server Object, `server` is empty and every Event Row is left.
+    /// pair by it in that form, as a change in a scope conforms these
+    /// Events', and their `VEVENT`s keep what FreeCal doesn't show. With no
+    /// Server Object, `server` is empty and each of these Events is left.
     pub fn pair_with_server<'a>(&'a self, server: &[ImportedEvent]) -> Result<ServerPairing<'a>> {
         let held = server
             .iter()
@@ -696,15 +696,15 @@ impl Loaded {
     }
 }
 
-/// The Events of a UID's Server Object paired with its Event Rows by
+/// The Events of a UID's Server Object paired with its stored Events by
 /// Occurrence ([`Loaded::pair_with_server`]).
 pub(crate) struct ServerPairing<'a> {
-    /// For each Event of the Server Object, in its order, the Event Row for
-    /// its Occurrence; none when the Event Rows hold none, or when another
+    /// For each Event of the Server Object, in its order, the stored Event
+    /// for its Occurrence; none when the UID holds none, or when another
     /// Event of the Server Object, a later revision of the same Occurrence
     /// ([`latest`]), took it.
     pub paired: Vec<Option<&'a EventFields>>,
-    /// The Event Rows no Event of the Server Object paired with: the Event
+    /// The stored Events no Event of the Server Object paired with: the one
     /// that isn't an Exception first, then the Exceptions in the order they
     /// were added.
     pub left: Vec<&'a EventFields>,
@@ -822,10 +822,10 @@ impl Opened {
     }
 
     /// The opened Event's Unsent Change, as `store` keeps it
-    /// ([`UnsentChange::of_event_row`]).
+    /// ([`UnsentChange::of_event`]).
     pub fn unsent_change(&self, store: &Store) -> Result<Option<UnsentChange>> {
         let kept = store.unsent_changes_of(self.loaded.calendar_id, &self.loaded.uid)?;
-        Ok(UnsentChange::of_event_row(&kept, self.exception()))
+        Ok(UnsentChange::of_event(&kept, self.exception()))
     }
 
     /// Deletes the Event, and with a Recurring Event or one of its
@@ -940,7 +940,7 @@ pub(crate) fn occurrences(
             let own = (event.fields.recurrence_id.as_ref())
                 .and_then(|recurrence_id| with_uid.exception_at(recurrence_id));
             if let Some(own) = own {
-                unsent_since = UnsentChange::of_event_row(kept, Some(own));
+                unsent_since = UnsentChange::of_event(kept, Some(own));
                 // One naming no Occurrence of its rule is still its
                 // Recurring Event's (ADR 0022).
                 if with_uid.recurring().is_some() {
@@ -948,7 +948,7 @@ pub(crate) fn occurrences(
                 }
             }
         } else {
-            unsent_since = UnsentChange::of_event_row(kept, None);
+            unsent_since = UnsentChange::of_event(kept, None);
         }
         let unsent_since = unsent_since.map(|unsent| unsent.since);
         let expanded = match event.fields.rule() {
@@ -1016,12 +1016,12 @@ fn with_uid_of<'a>(
 
 /// Makes `events`, the Events of the UID `uid` that its Corresponding
 /// Server Object in the Calendar `calendar_id` holds now (at least one),
-/// the UID's Event Rows, and changes no other Event Row (ADR 0015). Each
-/// Event replaces the Event Row for the same Occurrence ([`Loaded::pair`]),
+/// the UID's Events, and changes no other Event (ADR 0015). Each one it
+/// holds replaces the stored Event for the same Occurrence ([`Loaded::pair`]),
 /// its recurrence ID in the form the Event that isn't an Exception the
 /// Server Object holds gives it, or without one when it holds none (ADR
-/// 0022), or is added; the UID's other Event Rows are deleted.
-pub(crate) fn propagate_to_event_rows(
+/// 0022), or is added; the UID's other Events are deleted.
+pub(crate) fn propagate_to_events(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     uid: &str,
@@ -1121,7 +1121,7 @@ mod tests {
     /// take the date 12 October. No Undo's writes leave this (see
     /// `conform_exceptions`), so conforming them stops FreeCal and keeps neither as a single Event.
     #[test]
-    #[should_panic(expected = "Local Store Malfunction: the field recurrence_id of event_version")]
+    #[should_panic(expected = "Local Store Malfunction: the field recurrence_id of event ")]
     fn conforming_two_exceptions_into_one_form_stops_freecal() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();

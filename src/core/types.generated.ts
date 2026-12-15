@@ -104,10 +104,9 @@ export type ChangedIn = { calendar: CalendarId, events: number, };
 export type Colour = string;
 
 /**
- * A Combined Event Key: a Calendar, a UID and a recurrence ID as the Event
- * Row holds it, in its one form (ADR 0015, ADR 0022), what an Unsent
- * Change is about and how the core interface names an Event (ADR 0018: its
- * row ID changes with every edit).
+ * A Combined Event Key: a Calendar, a UID and a recurrence ID in its
+ * one form (ADR 0015, ADR 0022), as the Event's row holds them, and how the
+ * core interface names an Event until ticket 271.
  * The window gets it as one opaque string, branded in TypeScript, and only
  * compares it whole; the core reads it back untrusted, its UID being server
  * data, and finds its Event by its text ([`crate::event::Opened::load`]).

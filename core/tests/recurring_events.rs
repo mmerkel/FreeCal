@@ -475,7 +475,7 @@ fn the_excluded_dates_are_stored_sorted_and_each_once() {
     harness.arrange_local_store(&format!(
         "UPDATE event_version SET exdates = \
          '2026-10-26T18:00:00, 2026-10-12T18:00:00,2026-10-26T18:00:00' WHERE {}",
-        harness.event_row(&id)
+        harness.current_event_version(&id)
     ));
     let third = occurrences(&core, "2026-10-19", "2026-10-20").remove(0);
 
@@ -483,8 +483,8 @@ fn the_excluded_dates_are_stored_sorted_and_each_once() {
 
     assert_eq!(
         harness.read_local_store::<String>(&format!(
-            "SELECT exdates FROM event_row WHERE {}",
-            harness.event_row(&id)
+            "SELECT exdates FROM current_event_version WHERE {}",
+            harness.current_event_version(&id)
         )),
         ["2026-10-12T18:00:00,2026-10-19T18:00:00,2026-10-26T18:00:00"]
     );
@@ -515,7 +515,7 @@ fn an_unreadable_excluded_date_stops_freecal() {
         "event_version_reads",
         &format!(
             "UPDATE event_version SET exdates = '2026-10-12T18:00:00,not a time' WHERE {}",
-            harness.event_row(&id)
+            harness.current_event_version(&id)
         ),
     );
 
@@ -826,7 +826,7 @@ fn an_exception_naming_no_occurrence_is_stored_in_its_recurring_events_zone() {
 
     assert_eq!(
         harness.read_local_store::<String>(
-            "SELECT recurrence_id FROM event_row \
+            "SELECT recurrence_id FROM current_event_version \
              WHERE recurrence_id IS NOT NULL ORDER BY recurrence_id"
         ),
         [
@@ -847,8 +847,8 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     // The same time in another zone, as a server may write it.
     harness.arrange_local_store(&format!(
         "UPDATE event SET recurrence_id = '2026-10-26T04:00:00[America/New_York]' \
-         WHERE id = (SELECT event FROM event_version WHERE {})",
-        harness.event_row(&moved.combined_event_key)
+         WHERE {}",
+        harness.events_own_row(&moved.combined_event_key)
     ));
     let again = WEEKLY_FROM_A_FILE.replace("Team (moved)", "Team (moved again)");
 
@@ -964,7 +964,7 @@ fn an_exception_in_utc_replaces_the_occurrence_in_the_skipped_hour() {
     );
     assert_eq!(
         harness.read_local_store::<String>(
-            "SELECT recurrence_id FROM event_row \
+            "SELECT recurrence_id FROM current_event_version \
              WHERE recurrence_id IS NOT NULL"
         ),
         [
@@ -992,7 +992,7 @@ fn of_two_occurrences_at_one_instant_a_recurrence_id_names_the_one_at_its_wall_t
 
     assert_eq!(
         harness.read_local_store::<String>(
-            "SELECT recurrence_id FROM event_row \
+            "SELECT recurrence_id FROM current_event_version \
              WHERE recurrence_id IS NOT NULL"
         ),
         ["2026-03-29T03:30:00[Europe/Berlin]"]
@@ -1028,7 +1028,7 @@ fn a_recurrence_id_after_the_skipped_hour_names_its_own_wall_time() {
 
     assert_eq!(
         harness.read_local_store::<String>(
-            "SELECT recurrence_id FROM event_row \
+            "SELECT recurrence_id FROM current_event_version \
              WHERE recurrence_id IS NOT NULL"
         ),
         [
@@ -1473,7 +1473,7 @@ fn an_unreadable_stored_rule_stops_freecal() {
         "event_version_reads",
         &format!(
             "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
-            harness.event_row(&created.combined_event_key)
+            harness.current_event_version(&created.combined_event_key)
         ),
     );
 
@@ -1514,7 +1514,7 @@ fn a_stored_rule_is_written_back_as_the_same_text() {
     const RULE: &str = "BYDAY=MO,WE;FREQ=WEEKLY;COUNT=4";
     harness.arrange_local_store(&format!(
         "UPDATE event_version SET rrule = '{RULE}' WHERE {}",
-        harness.event_row(&key)
+        harness.current_event_version(&key)
     ));
     drop(core);
     let core = harness.open();

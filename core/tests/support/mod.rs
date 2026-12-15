@@ -125,30 +125,43 @@ impl Harness {
             .expect("arrange the Local Store");
     }
 
-    /// An SQL condition on `event_version` that picks the Event Row
-    /// `combined_event_key` names, by its ID, for arranging the Local Store.
+    /// An SQL condition on `event_version` that picks the current Event
+    /// Version of the Event `combined_event_key` names, by its ID, for
+    /// arranging the Local Store.
+    pub fn current_event_version(&self, combined_event_key: &CombinedEventKey) -> String {
+        format!("id = {}", self.row_ids(combined_event_key).0)
+    }
+
+    /// An SQL condition on `event` that picks the row of the Event
+    /// `combined_event_key` names, by its ID, which holds its Calendar, UID
+    /// and recurrence ID, for arranging the Local Store.
+    pub fn events_own_row(&self, combined_event_key: &CombinedEventKey) -> String {
+        format!("id = {}", self.row_ids(combined_event_key).1)
+    }
+
+    /// The IDs of the current Event Version of the Event
+    /// `combined_event_key` names, and of the Event's own row.
     /// Only test support reads a key's parts, from its serialized form; the
     /// window treats it as opaque.
     #[allow(
         clippy::disallowed_methods,
         reason = "test code may read the Local Store directly"
     )]
-    pub fn event_row(&self, combined_event_key: &CombinedEventKey) -> String {
+    fn row_ids(&self, combined_event_key: &CombinedEventKey) -> (i64, i64) {
         let text = serde_json::to_value(combined_event_key).unwrap();
         let (calendar_id, uid, recurrence_id): (i64, String, Option<String>) =
             serde_json::from_str(text.as_str().unwrap()).unwrap();
         let path = self.data_dir.path().join("freecal.sqlite3");
-        let id: i64 = rusqlite::Connection::open(path)
+        rusqlite::Connection::open(path)
             .and_then(|conn| {
                 conn.query_row(
-                    "SELECT id FROM event_row
+                    "SELECT id, event FROM current_event_version
                      WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3",
                     rusqlite::params![calendar_id, uid, recurrence_id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
             })
-            .expect("find the Event Row");
-        format!("id = {id}")
+            .expect("find the Event's current Event Version")
     }
 
     /// The first column of what the query `sql` reads from the Local Store,

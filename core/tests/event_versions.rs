@@ -5,7 +5,7 @@
 mod support;
 
 use freecal_core::{CombinedEventKey, EventDraft, RepeatEnd, Scope};
-use support::{Harness, calendar, dentist, on, yoga};
+use support::{Harness, calendar, ctrl_z, dentist, on, redo, yoga};
 
 fn snapshots(harness: &Harness) -> Vec<i64> {
     harness.read_local_store("SELECT id FROM snapshot ORDER BY id")
@@ -13,7 +13,7 @@ fn snapshots(harness: &Harness) -> Vec<i64> {
 
 /// The row ID of the current Event Version that `key` names.
 fn current_row(harness: &Harness, key: &CombinedEventKey) -> i64 {
-    let condition = harness.event_row(key);
+    let condition = harness.current_event_version(key);
     condition.strip_prefix("id = ").unwrap().parse().unwrap()
 }
 
@@ -255,4 +255,34 @@ fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() 
         )),
         ["Dentist"]
     );
+}
+
+/// ADR 0023, "Consequences": a move to another Calendar is a delete and a
+/// create, so each side is an Event of its own, and its Undo and redo put
+/// the Event Versions back on those two, adding no third.
+#[test]
+fn a_move_its_undo_and_its_redo_write_to_the_same_two_events() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let work = calendar(&core, "Work");
+    // The Event of the one current Event Version, and how many Events there are.
+    let events = || {
+        let current = harness.read_local_store::<i64>("SELECT event FROM current_event_version");
+        let all = harness.read_local_store::<i64>("SELECT COUNT(*) FROM event");
+        assert_eq!(current.len(), 1);
+        (current[0], all[0])
+    };
+    let created = core.create_event(dentist(home.id)).unwrap();
+    let (origin, _) = events();
+
+    core.edit_event(&created.combined_event_key, dentist(work.id))
+        .unwrap();
+    let (target, _) = events();
+    assert_ne!(target, origin);
+
+    ctrl_z(&core);
+    assert_eq!(events(), (origin, 2));
+    redo(&core);
+    assert_eq!(events(), (target, 2));
 }

@@ -32,11 +32,12 @@ const MIGRATIONS: &[&str] = &[
     // recurrence ID of the Occurrence it changed, the one value that changes
     // on the row, when the Exception's recurrence ID changes form (ADR 0022).
     //
-    // An Event Version is a row of one Event whose content never changes (ADR 0018,
-    // "Event Versions"; the triggers below, each naming its rule), with the
-    // Snapshot it `begin`s in and the one it `end`s in, none while it is
-    // current, the user's Current-Version Mark. Dropping a Snapshot keeps the Event Versions that began in it
-    // and takes those that ended in it (the foreign keys of `begin` and
+    // An Event Version is a row of one Event whose content never changes
+    // (ADR 0018, "Event Versions"; the triggers below, each naming its rule),
+    // with the Snapshot it `begin`s in and the one it `end`s in, none while
+    // it is current, the user's Current-Version Mark. Dropping a Snapshot
+    // keeps the Event Versions that began in it and takes those that ended in
+    // it (the foreign keys of `begin` and
     // `end`, ADR 0018, "Keeping and dropping"). It keeps wall times with an Event
     // Time Zone each for start and end, with the UTC instants derived
     // (ADR 0007); its flags are 0 or 1 (their `CHECK`s,
@@ -57,14 +58,14 @@ const MIGRATIONS: &[&str] = &[
     // begin or end in: the indexes on `begin` and `end`. An Undo reads every
     // Event Version of a UID, ended ones too: the index `event_version_event`.
     // Deleting a Snapshot looks for an Undo naming it: the index on `undoes`.
-    // `event_row` shows the current Event Versions as Event Rows.
+    // `current_event_version` shows the user's current Event Versions.
     //
     // Each Provider has Mirror tables of its own (ADR 0015). A CalDAV
     // Server Object mirrors one resource, the only one at its href in its
     // Calendar, with its iCalendar text as received. It holds one UID, the
     // only one holding it in its Calendar, as a resource holding several,
     // or a UID another already holds, isn't mirrored (ADR 0015): a
-    // Calendar's Event Rows with one UID find their Corresponding Server
+    // Calendar's Events with one UID find their Corresponding Server
     // Object by it. An Ignored Resource is a CalDAV resource the Sync
     // Engine fetched and doesn't mirror, with the ETag it had, so that it
     // isn't fetched again until it changes, and the UID that a mirrored
@@ -205,12 +206,14 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX event_not_exception ON event (calendar_id, uid)
         WHERE recurrence_id IS NULL;
     -- ADR 0023, \"Events, Event Versions and Version Spans\": the
-    -- recurrence ID is the one value of an Event's row that changes.
+    -- recurrence ID is the one value of an Event's row that changes, and
+    -- only an Exception's, to another form: an Exception stays one.
     CREATE TRIGGER event_key_only_recurrence_id_changes
         BEFORE UPDATE ON event
         WHEN NEW.id IS NOT OLD.id OR NEW.calendar_id IS NOT OLD.calendar_id OR NEW.uid IS NOT OLD.uid
+            OR (NEW.recurrence_id IS NULL) <> (OLD.recurrence_id IS NULL)
     BEGIN
-        SELECT RAISE(ABORT, 'only an Event''s recurrence ID changes');
+        SELECT RAISE(ABORT, 'only an Exception''s recurrence ID changes');
     END;
     CREATE TABLE event_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -299,7 +302,7 @@ const MIGRATIONS: &[&str] = &[
     BEGIN
         SELECT RAISE(ABORT, 'a zero-length Event Version only in an Incoming Sync Snapshot');
     END;
-    CREATE VIEW event_row AS
+    CREATE VIEW current_event_version AS
         SELECT event_version.id, event, calendar_id, uid, title,
             all_day, start_at, end_at, start_zone, end_zone, start_utc, end_utc, location,
             description, description_html, zone_pinned, rrule, exdates, recurrence_id
@@ -602,10 +605,27 @@ mod tests {
         .unwrap();
     }
 
+    /// The ID of an Event whose row went is never given out again, so nothing
+    /// that still names it names another Event (ADR 0023).
+    #[test]
+    fn a_dropped_events_id_is_never_given_out_again() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let insert = || {
+            conn.execute("INSERT INTO event (calendar_id, uid) VALUES (1, 'u')", [])
+                .unwrap();
+            conn.last_insert_rowid()
+        };
+        let dropped = insert();
+        conn.execute("DELETE FROM event", []).unwrap();
+
+        assert!(insert() > dropped);
+    }
+
     /// Ticket 270 (ADR 0023, "Events, Event Versions and Version Spans"):
     /// a Calendar has one Event per UID and recurrence ID and one per UID
     /// that isn't an Exception, and an Event's row changes only its
-    /// recurrence ID.
+    /// recurrence ID, an Exception's, which never goes empty.
     #[test]
     fn an_events_row_is_unique_and_changes_only_its_recurrence_id() {
         let conn = Connection::open_in_memory().unwrap();
@@ -623,6 +643,8 @@ mod tests {
             "UPDATE event SET id = 7 WHERE id = 1",
             "UPDATE event SET calendar_id = 3 WHERE id = 1",
             "UPDATE event SET uid = 'other' WHERE id = 1",
+            "UPDATE event SET recurrence_id = '20261012' WHERE id = 1",
+            "UPDATE event SET recurrence_id = NULL WHERE id = 2",
         ] {
             assert!(conn.execute(refused, []).is_err(), "{refused}");
         }

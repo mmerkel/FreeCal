@@ -2188,7 +2188,7 @@ fn the_exceptions_a_change_drops_are_removed_or_kept_as_single_events() {
         assert_eq!(described(&core), expected, "{remove_dropped}");
         // As many as counted, none with the Recurring Event's UID.
         let singles: Vec<String> =
-            harness.read_local_store("SELECT uid FROM event_row WHERE uid <> 'yoga'");
+            harness.read_local_store("SELECT uid FROM current_event_version WHERE uid <> 'yoga'");
         let dropped = if remove_dropped {
             0
         } else {
@@ -2196,7 +2196,9 @@ fn the_exceptions_a_change_drops_are_removed_or_kept_as_single_events() {
         };
         assert_eq!(singles.len(), dropped as usize);
         assert_eq!(
-            harness.read_local_store::<i64>("SELECT count(*) FROM event_row WHERE uid = 'yoga'"),
+            harness.read_local_store::<i64>(
+                "SELECT count(*) FROM current_event_version WHERE uid = 'yoga'"
+            ),
             [1]
         );
 
@@ -2391,7 +2393,7 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
     yoga_with_a_tuesday(&core, home.id);
     let tuesday = on(&core, "2026-10-13");
     let key = &tuesday.combined_event_key;
-    let exdates = "SELECT exdates FROM event_row WHERE recurrence_id IS NULL";
+    let exdates = "SELECT exdates FROM current_event_version WHERE recurrence_id IS NULL";
 
     // An edit started on it shows no Scope Prompt and changes only it.
     let renamed = EventDraft {
@@ -2853,8 +2855,8 @@ fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
         "event_version_reads",
         &format!(
             "UPDATE event SET recurrence_id = 'not a time' \
-             WHERE id = (SELECT event FROM event_version WHERE {})",
-            harness.event_row(&moved.combined_event_key)
+             WHERE {}",
+            harness.events_own_row(&moved.combined_event_key)
         ),
     );
 
@@ -2893,7 +2895,7 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_stops_freecal() {
         "event_version_reads",
         &format!(
             "UPDATE event_version SET start_at = 'not a time' WHERE {}",
-            harness.event_row(&id)
+            harness.current_event_version(&id)
         ),
     );
 
@@ -2925,7 +2927,7 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
         "event_version_reads",
         &format!(
             "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
-            harness.event_row(&id)
+            harness.current_event_version(&id)
         ),
     );
     let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
@@ -3201,6 +3203,12 @@ fn a_new_time_zone_keeps_the_exceptions_whose_instant_the_series_still_has() {
     // The Store Check, as the harness drops, finds each in its one form.
     ctrl_z(&core);
     assert_eq!(described(&core), before);
+    assert_eq!(exceptions(), exception);
+    support::redo(&core);
+    assert_eq!(
+        on(&core, "2026-10-13").recurrence_id,
+        Some(recurrence_id("2026-10-13T16:00:00[UTC]"))
+    );
     assert_eq!(exceptions(), exception);
 }
 

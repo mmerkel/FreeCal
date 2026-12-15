@@ -395,7 +395,7 @@ impl EventFields {
 /// FreeCal writes back, one CalDAV resource at its href, or one Google event
 /// resource. Its row mirrors the server's last known state of it (address,
 /// version tag, data as received), and only the Sync Engine changes it, by an
-/// Incoming Sync or a successful write to the server. A Calendar's Event Rows
+/// Incoming Sync or a successful write to the server. A Calendar's Events
 /// with one UID belong to the UID's Corresponding Server Object, found in
 /// its Provider's Mirror tables (ADR 0015). A read-only
 /// feed has no Server Objects, because FreeCal never writes to it.

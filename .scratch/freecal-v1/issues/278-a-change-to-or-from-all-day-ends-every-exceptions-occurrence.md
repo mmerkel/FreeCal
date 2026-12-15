@@ -23,3 +23,4 @@ Spec: US-42, US-43; "Recurrence". ADR 0022.
 - [ ] ADR 0022 amended; the re-form tests changed to a change of time zone
 
 ## Comments
+- 2026-12-15 (from the review of 270): the Undo's box also needs an Exception whose recurrence ID names no Occurrence (a series at 18:00, an Exception of 12 October 08:00): today Ctrl+Z after the change to all-day brings it back at 18:00, in place of the series' own Occurrence. With every Exception ended it must come back at 08:00.

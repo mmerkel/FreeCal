@@ -1,21 +1,21 @@
 //! The CalDAV resource to send for one Calendar and UID, built from its
-//! Event Rows ([`resource_to_send`]), which the CalDAV Sender (ticket 123)
+//! Events ([`resource_to_send`]), which the CalDAV Sender (ticket 123)
 //! writes to the server. CalDAV keeps one resource per UID (RFC 4791 §4.1,
 //! ADR 0015), so a Recurring Event and its Exceptions go in one.
 //!
 //! With a Server Object, its text is the starting point, and FreeCal
-//! changes no more of it than the Event Rows differ from it: in each
+//! changes no more of it than the Events differ from it: in each
 //! `VEVENT`, only the groups of FreeCal's Properties whose fields differ
 //! from what FreeCal reads from them are written anew ([`write::Group`]),
 //! and with them `DTSTAMP`, `LAST-MODIFIED` and a higher `SEQUENCE`
 //! ([`write::Revision`]); every other content line, attendees, conference links, alarms, custom
 //! and `X-` properties and other components among them, is kept byte for
 //! byte, as are its folding and parameters. Only line ends become CRLF, as
-//! RFC 5545 requires. `VEVENT`s are paired with Event Rows by Occurrence
-//! ([`Loaded::pair_with_server`]); one the Event Rows no longer hold goes,
-//! and an Event Row no `VEVENT` holds gets a new one.
+//! RFC 5545 requires. `VEVENT`s are paired with Events by Occurrence
+//! ([`Loaded::pair_with_server`]); one the Events no longer hold goes,
+//! and an Event no `VEVENT` holds gets a new one.
 //!
-//! The Server Object's text and the Event Rows are untrusted (spec:
+//! The Server Object's text and the Events are untrusted (spec:
 //! "Untrusted content"); see [`mod@write`] for how what is written stays valid
 //! iCalendar.
 
@@ -34,9 +34,9 @@ use crate::{CoreError, Result};
 use write::{Group, Revision, Written, new_vevent, vtimezone, zones_of};
 
 /// The iCalendar text of the CalDAV resource to send for `loaded`, the
-/// Event Rows of one Calendar and UID, built on `server`, the text of its
+/// Events of one Calendar and UID, built on `server`, the text of its
 /// CalDAV Server Object, or anew without one, stamping new `VEVENT`s
-/// `now`. None when there are no Event Rows: then there is nothing to
+/// `now`. None when there are no Events: then there is nothing to
 /// write, only a Server Object to delete.
 pub(crate) fn resource_to_send(
     loaded: &Loaded,
@@ -53,7 +53,7 @@ pub(crate) fn resource_to_send(
     Ok(Some(text))
 }
 
-/// A new `VCALENDAR` holding `loaded`'s Event Rows, the Event that isn't
+/// A new `VCALENDAR` holding `loaded`'s Events, the Event that isn't
 /// an Exception first, after the `VTIMEZONE`s their times need.
 fn create(loaded: &Loaded, now: DateTime<Utc>) -> Result<String> {
     let pairing = loaded.pair_with_server(&[])?;
@@ -70,7 +70,7 @@ fn create(loaded: &Loaded, now: DateTime<Utc>) -> Result<String> {
     Ok(out.into_text())
 }
 
-/// New `VEVENT`s for the Event Rows of `pairing` that no `VEVENT` holds.
+/// New `VEVENT`s for the Events of `pairing` that no `VEVENT` holds.
 fn new_vevents(loaded: &Loaded, pairing: &ServerPairing, now: DateTime<Utc>) -> Result<Written> {
     let mut written = Written::new();
     for row in &pairing.left {
@@ -91,7 +91,7 @@ fn new_vevents(loaded: &Loaded, pairing: &ServerPairing, now: DateTime<Utc>) -> 
 type Place = (usize, usize);
 
 /// `server`, the text of `loaded`'s Server Object, with its `VEVENT`s made
-/// to hold `loaded`'s Event Rows. New `VEVENT`s follow the last one it has,
+/// to hold `loaded`'s Events. New `VEVENT`s follow the last one it has,
 /// and the `VTIMEZONE`s that the times written need and a `VCALENDAR`
 /// doesn't have yet come before its first `VEVENT`.
 fn update(loaded: &Loaded, server: &str, now: DateTime<Utc>) -> Result<String> {
@@ -110,9 +110,9 @@ fn update(loaded: &Loaded, server: &str, now: DateTime<Utc>) -> Result<String> {
     };
     let mut vevents: Vec<(Place, &Block)> = Vec::new();
     let mut events: Vec<ImportedEvent> = Vec::new();
-    // Read in the zone the Event Rows were pinned to, as Propagate reads
+    // Read in the zone the Events were pinned to, as Propagate reads
     // it, so that their fields compare as Propagate would write them. No
-    // failure without one: Event Rows never pinned hold no floating time,
+    // failure without one: Events never pinned hold no floating time,
     // so a floating one differs from them in any zone.
     let pinning = PinningZones::to(loaded.pinned_zone().unwrap_or(Tz::UTC));
     for &(root, calendar) in &calendars {
@@ -212,7 +212,7 @@ fn read_vevent(calendar: &Block, index: usize, pinning: &PinningZones) -> Result
 }
 
 /// `vevent`, which FreeCal reads as `server`, made to hold `row`, an Event
-/// Row of the Recurring Event at `recurring`, if it has one: the groups of
+/// of the UID whose Recurring Event is at `recurring`, if it has one: the groups of
 /// FreeCal's Properties whose field differs are written anew,
 /// and with any of them its [`Revision`] properties, revised `now`: each
 /// in place of its first line, or before its first component, such as an

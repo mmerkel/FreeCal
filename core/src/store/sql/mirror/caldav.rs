@@ -224,7 +224,7 @@ impl DatabaseTransaction<'_> {
     }
 
     /// Deletes the CalDAV Server Object of a Calendar and the UID `uid`;
-    /// Event Rows aren't written.
+    /// Events aren't written.
     pub(crate) fn delete_object(
         &self,
         _: &SyncEngineWritePermission,

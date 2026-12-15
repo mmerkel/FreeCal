@@ -963,7 +963,7 @@ fn compared_schedule<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSch
 /// form the Event Schedule `schedule` gives them, so that the sides of a UID whose
 /// Event that isn't an Exception changed its zone or kind, or arrived or
 /// went, between them pair by Occurrence (ADR 0022). Two of them for one
-/// Occurrence break the unique index on the current Event Versions: a
+/// Occurrence break the unique indexes on `event`: a
 /// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
 fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSide {
@@ -980,7 +980,7 @@ fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSi
         unimplemented: UnimplementedFields::default(),
     }))
     .unwrap_or_else(|second| {
-        second_version_of_an_occurrence(versions[second].id, versions[second].calendar_id)
+        second_version_of_an_occurrence(versions[second].event, versions[second].calendar_id)
     });
     let by_occurrence = (versions.into_iter()).map(|version| (conformed(&version.fields), version));
     (compared, by_occurrence.collect())

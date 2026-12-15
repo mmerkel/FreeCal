@@ -2,8 +2,8 @@
 //! its Unsent Changes (ADR 0015). CalDAV sends one resource per
 //! UID (RFC 4791 §4.1), so Unsent Changes are merged per UID, whatever
 //! their recurrence IDs (ADR 0022). For each UID, the Sender compares its
-//! Event Rows with its CalDAV Server Object, found by Calendar and UID:
-//! Event Rows and a Server Object are an update, Event Rows alone a create,
+//! Events with its CalDAV Server Object, found by Calendar and UID:
+//! Events and a Server Object are an update, Events alone a create,
 //! a Server Object alone a delete, and neither leaves nothing to send. Each
 //! write is conditional, so that it never writes over a version FreeCal
 //! hasn't read: an update or a delete on the ETag the Mirror holds, and a
@@ -85,7 +85,7 @@ enum Mirrored {
 }
 
 impl ToSend<'_> {
-    /// Sends the UID's Event Rows as [`ToSend::try_send`] does. When they
+    /// Sends the UID's Events as [`ToSend::try_send`] does. When they
     /// aren't sent, keeps why with the UID's Unsent Changes, its Send
     /// Failure, but for a failure about the whole Account or Calendar
     /// ([`beyond_uid`]), which is that one's Sync Status and is returned as
@@ -118,12 +118,12 @@ impl ToSend<'_> {
         Ok(failed)
     }
 
-    /// Sends the UID's Event Rows as one CalDAV resource, built on its
+    /// Sends the UID's Events as one CalDAV resource, built on its
     /// Server Object's text ([`resource_to_send`]), or deletes the Server
-    /// Object when it has no Event Rows. With neither, its Unsent Changes
+    /// Object when it has no Events. With neither, its Unsent Changes
     /// are about Events gone before they were sent, or about a Combined
-    /// Event Key no Event Row holds any more, and are dropped; so are those
-    /// of Event Rows that build the Server Object's text unchanged. An
+    /// Event Key no Event holds any more, and are dropped; so are those
+    /// of Events that build the Server Object's text unchanged. An
     /// update or a delete waits while the Mirror holds no ETag of the Server
     /// Object (ADR 0015's amendment), and so does a UID whose resource can't
     /// be built, a problem of its Events, written to the Log. No network
@@ -263,8 +263,8 @@ fn new_resource_name(uid: &str) -> String {
     format!("{hash}.ics")
 }
 
-/// The Event Rows of one Calendar and UID as the Sender read them to send
-/// them, the Sent Event Rows, by their current Event Versions, so that
+/// The Sent Event Rows: the current Event Versions of one Calendar and UID
+/// as the Sender read them to send them, by their row IDs, so that
 /// [`sent`] can tell whether they changed while it sent them. Goes with the
 /// Unsent Changes in ticket 192.
 struct SentEventRows {
@@ -273,7 +273,7 @@ struct SentEventRows {
     versions: CurrentVersions,
 }
 
-/// The Event Rows of the UID `uid` in the Calendar `calendar_id` as they
+/// The Events of the UID `uid` in the Calendar `calendar_id` as they
 /// are now, which the Sender is about to send.
 fn sending(store: &Store, calendar_id: CalendarId, uid: &str) -> Result<SentEventRows> {
     let versions = CurrentVersions::of(&store.events_with_uid(calendar_id, uid)?);
@@ -286,9 +286,9 @@ fn sending(store: &Store, calendar_id: CalendarId, uid: &str) -> Result<SentEven
 
 /// Records that the Sender sent `sent`, with the Mirror's writes in the
 /// Database Transaction `database_transaction`: the Unsent Changes of its
-/// Calendar and UID go, whatever their recurrence IDs, unless its Event
-/// Rows changed since they were read, as a change made while they were
-/// sent is sent with the next Outgoing Sync.
+/// Calendar and UID go, whatever their recurrence IDs, unless its current
+/// Event Versions changed since they were read, as a change made while they
+/// were sent is sent with the next Outgoing Sync.
 fn sent(database_transaction: &DatabaseTransaction, sent: &SentEventRows) -> Result<()> {
     let current = sending(database_transaction, sent.calendar_id, &sent.uid)?;
     if current.versions != sent.versions {

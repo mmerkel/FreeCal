@@ -1,10 +1,10 @@
 //! Writing the content lines of the CalDAV resource to send: FreeCal's
-//! Properties (new term: the properties of a `VEVENT` that an Event Row
+//! Properties (new term: the properties of a `VEVENT` that an Event
 //! holds: title, times and their zones, location, description, repeat
-//! rule, excluded dates and recurrence ID) of an Event Row, a new `VEVENT`
+//! rule, excluded dates and recurrence ID) of an Event, a new `VEVENT`
 //! (which export, ticket 09, may reuse), and the `VTIMEZONE`s they need.
 //!
-//! Event Rows are untrusted (spec: "Untrusted content"). Every content line
+//! Events are untrusted (spec: "Untrusted content"). Every content line
 //! goes through the `icalendar` library's writer, which escapes TEXT
 //! values, and is folded to lines of at most 75 octets; TEXT values first
 //! lose the control characters iCalendar can't hold. Values that aren't
@@ -179,12 +179,12 @@ fn text_value(text: &str) -> String {
 
 /// A group of FreeCal's Properties that is kept or written as one: a
 /// `VEVENT` keeps the content lines of a group whose field FreeCal reads
-/// from them as the Event Row holds it, and gets them written anew from the
-/// Event Row otherwise.
+/// from them as the Event holds it, and gets them written anew from the
+/// Event otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Group {
-    /// The recurrence ID. An Event Row and the `VEVENT` it pairs with name
-    /// the same original start, the Event Row's in the form of its
+    /// The recurrence ID. An Event and the `VEVENT` it pairs with name
+    /// the same original start, the Event's in the form of its
     /// Recurring Event's start, which differs from the `VEVENT`'s where that
     /// start's zone or kind changed (ADR 0022, ticket 259).
     RecurrenceId,
@@ -240,7 +240,7 @@ impl Group {
         }
     }
 
-    /// Writes this group's properties from `row`, an Event Row of the
+    /// Writes this group's properties from `row`, an Event of the
     /// Recurring Event at `recurring`, if it has one. An Exception's
     /// recurrence ID is written in its one form (ADR 0022); a wall time
     /// without a zone is given in the Event Time Zone of `recurring`, as it
@@ -336,7 +336,7 @@ impl Revision {
     }
 }
 
-/// Writes `row`, an Event Row of the UID `uid` and of the Recurring Event
+/// Writes `row`, an Event of the UID `uid` and of the Recurring Event
 /// at `recurring`, if it has one, as a new `VEVENT`, stamped and last
 /// revised `now`; its `SEQUENCE` is 0, the default.
 pub(super) fn new_vevent(

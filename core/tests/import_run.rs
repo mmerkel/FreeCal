@@ -672,7 +672,7 @@ mod exceptions_of_an_event_that_does_not_repeat {
     /// The UIDs and recurrence IDs of the current Event Versions.
     fn stored(harness: &Harness) -> Vec<String> {
         harness.read_local_store::<String>(
-            "SELECT uid || ' ' || coalesce(recurrence_id, '-') FROM event_row ORDER BY uid",
+            "SELECT uid || ' ' || coalesce(recurrence_id, '-') FROM current_event_version ORDER BY uid",
         )
     }
 
@@ -812,7 +812,7 @@ mod read_in_the_pinned_zone {
             ]
         );
         assert_eq!(
-            harness.read_local_store::<String>("SELECT rrule FROM event_row"),
+            harness.read_local_store::<String>("SELECT rrule FROM current_event_version"),
             ["FREQ=DAILY;UNTIL=20261007T130000Z"]
         );
     }

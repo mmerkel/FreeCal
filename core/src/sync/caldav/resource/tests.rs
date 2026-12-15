@@ -12,7 +12,7 @@ use crate::import::{self, ExistingEvents, ImportFile};
 use crate::store::{Store, UidEvent};
 use crate::{CalendarId, guests};
 
-/// Event Rows given as they are, as the Sender loads them from the Local
+/// Events given as they are, as the Sender loads them from the Local
 /// Store.
 struct Rows(Vec<UidEvent>);
 
@@ -22,7 +22,7 @@ impl Source for Rows {
     }
 }
 
-/// The Event Rows that reading `text` gives, as an import or an Incoming
+/// The Events that reading `text` gives, as an import or an Incoming
 /// Sync stores them.
 fn rows_of(text: &str) -> Vec<UidEvent> {
     let directory = tempfile::TempDir::new().unwrap();
@@ -59,7 +59,7 @@ fn send(rows: Vec<UidEvent>, server: Option<&str>) -> String {
         .unwrap()
 }
 
-/// The Event Row that isn't an Exception.
+/// The Event that isn't an Exception.
 fn event(rows: &mut [UidEvent]) -> &mut UidEvent {
     rows.iter_mut()
         .find(|row| row.fields.recurrence_id.is_none())
@@ -76,16 +76,16 @@ fn content_lines(text: &str) -> Vec<String> {
 }
 
 /// That `text` reads back through the import's reader to `rows`: each
-/// Event pairs with an Event Row by Occurrence, every Event Row with one,
-/// and FreeCal reads the Event Row's fields from it.
+/// Event read pairs with one of `rows` by Occurrence, each of `rows` with
+/// one, and FreeCal reads that one's fields from it.
 fn assert_reads_back(text: &str, rows: Vec<UidEvent>) {
     let loaded = loaded(rows);
     let read = read_events("sent.ics", text.as_bytes(), &PinningZones::to(Tz::UTC)).unwrap();
     let events: Vec<ImportedEvent> = read.events.into_iter().chain(read.exceptions).collect();
     let pairing = loaded.pair_with_server(&events).unwrap();
-    assert!(pairing.left.is_empty(), "every Event Row is sent");
+    assert!(pairing.left.is_empty(), "every stored Event is sent");
     for (event, row) in events.iter().zip(&pairing.paired) {
-        let row = row.expect("every Event sent is an Event Row's");
+        let row = row.expect("every Event sent is a stored one");
         assert_eq!(event.uid, loaded.uid());
         let read = EventFields::from(event);
         for group in Group::ALL {
@@ -164,7 +164,7 @@ fn revision_of(server: &str) -> Vec<(&'static str, &'static str)> {
 }
 
 #[test]
-fn no_event_rows_is_nothing_to_send() {
+fn no_events_is_nothing_to_send() {
     let loaded = Loaded::of_uid(&Rows(Vec::new()), CalendarId(1), "gone").unwrap();
     assert_eq!(
         resource_to_send(&loaded, Some(GOOGLE), now()).unwrap(),
@@ -174,7 +174,7 @@ fn no_event_rows_is_nothing_to_send() {
 
 #[test]
 #[ignore = "until ticket 187: the patcher keeps recurrence IDs as obtained, which ADR 0022 ends; 187 deletes it"]
-fn event_rows_as_the_server_object_holds_them_send_it_byte_for_byte() {
+fn events_as_the_server_object_holds_them_send_it_byte_for_byte() {
     for server in SERVER_TEXTS {
         assert_eq!(send(rows_of(server), Some(server)), server);
     }
@@ -313,7 +313,7 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
 
 #[test]
 #[ignore = "until ticket 187: the patcher keeps recurrence IDs as obtained, which ADR 0022 ends; 187 deletes it"]
-fn an_exception_the_event_rows_add_gets_a_vevent_after_the_last() {
+fn an_exception_the_events_add_gets_a_vevent_after_the_last() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows).clone();
     let mut fields = recurring.fields.clone();
@@ -345,7 +345,7 @@ fn an_exception_the_event_rows_add_gets_a_vevent_after_the_last() {
 }
 
 #[test]
-fn an_exception_the_event_rows_no_longer_hold_loses_its_vevent() {
+fn an_exception_the_events_no_longer_hold_loses_its_vevent() {
     let mut rows = rows_of(NEXTCLOUD);
     rows.retain(|row| row.fields.recurrence_id.is_none());
 
@@ -510,10 +510,10 @@ fn a_rule_is_sent_as_the_text_stored() {
 }
 
 /// The hostile test Event (spec: "Untrusted content") in every field an
-/// Event Row holds, its UID too: what is sent is valid iCalendar, holds no
+/// Event holds, its UID too: what is sent is valid iCalendar, holds no
 /// attendee, and reads back to the text it can hold.
 #[test]
-fn hostile_event_rows_send_valid_icalendar() {
+fn hostile_events_send_valid_icalendar() {
     let hostile: serde_json::Value =
         serde_json::from_str(include_str!("../../../../../fixtures/hostile-event.json")).unwrap();
     let text = |key: &str| hostile[key].as_str().unwrap().to_owned();

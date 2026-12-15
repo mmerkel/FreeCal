@@ -133,18 +133,18 @@ impl Candidate<'_> {
 /// `calendar_id` in `snapshot_writer`, their floating times pinned to
 /// `zone`, and removes those at the addresses `removed`. A removed Server
 /// Object, or one that no longer holds the UID it kept, goes from the
-/// Mirror first, and the UID's Event Rows with it unless a resource takes
+/// Mirror first, and the UID's Events with it unless a resource takes
 /// over. The resources holding one UID, an Ambiguous UID when there are
 /// several, compete to keep it as [`keep`] decides; the one keeping it is
-/// mirrored, and propagated to the UID's Event Rows as
-/// [`event::propagate_to_event_rows`] writes them, and the others are
+/// mirrored, and propagated to the UID's Events as
+/// [`event::propagate_to_events`] writes them, and the others are
 /// Ignored Resources. A resource holding nothing FreeCal keeps isn't
 /// mirrored; one holding several UIDs, which RFC 4791 §4.1 forbids, or an
 /// Event that doesn't repeat with Exceptions, which RFC 5545 forbids, is an
 /// Ignored Resource ([`ignore`]), and an Ignored Resource that now holds
 /// nothing, or is removed, is forgotten. One FreeCal can't read loses its
 /// ETag, so that it is fetched again ([`unreadable`]): a Server Object
-/// keeps its last readable version, UID and Event Rows, an Ignored Resource
+/// keeps its last readable version, UID and Events, an Ignored Resource
 /// its UID, and a new one becomes an Ignored Resource. A Server Object
 /// holds its whole UID, so its Exceptions take the form of the Recurring
 /// Event it holds, or none without one (ADR 0022).
@@ -238,7 +238,7 @@ fn remove_at(
 /// Decides which of `candidates`, the fetched resources holding `uid` in
 /// the Calendar `calendar_id`, keeps the UID, an Ambiguous UID when they
 /// are several or a Server Object holds it already, mirrors it and
-/// propagates it to the UID's Event Rows, and makes the others Ignored
+/// propagates it to the UID's Events, and makes the others Ignored
 /// Resources holding `uid` (ADR 0015). The Server Object keeping `uid`
 /// keeps it as long as it holds it: when it is a candidate, it keeps it,
 /// and when it is unchanged, no candidate does. With no Server Object
@@ -302,7 +302,7 @@ fn keep(
         object,
         uid,
     )?;
-    event::propagate_to_event_rows(snapshot_writer, calendar_id, uid, events)?;
+    event::propagate_to_events(snapshot_writer, calendar_id, uid, events)?;
     ignore_others(snapshot_writer, calendar_id, uid, candidates, &object.href)
 }
 

@@ -652,7 +652,7 @@ fn arrange_html_description(harness: &Harness, key: &CombinedEventKey, html: &st
     harness.arrange_local_store(&format!(
         "UPDATE event_version SET description = '{}', description_html = 1 WHERE {}",
         html.replace("\r\n", "\n").replace('\'', "''"),
-        harness.event_row(key)
+        harness.current_event_version(key)
     ));
 }
 
@@ -763,7 +763,7 @@ fn an_unreadable_stored_time_stops_freecal() {
         "event_version_reads",
         &format!(
             "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
-            harness.event_row(&created.combined_event_key)
+            harness.current_event_version(&created.combined_event_key)
         ),
     );
 
@@ -807,7 +807,7 @@ fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
             "event_version_reads",
             &format!(
                 "UPDATE event_version SET {column} = '{value}' WHERE {}",
-                harness.event_row(&created.combined_event_key)
+                harness.current_event_version(&created.combined_event_key)
             ),
         );
 
@@ -888,7 +888,7 @@ fn moving_an_event_whose_stored_time_doesnt_read_stops_freecal() {
         "event_version_reads",
         &format!(
             "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
-            harness.event_row(&created.combined_event_key)
+            harness.current_event_version(&created.combined_event_key)
         ),
     );
     let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);

@@ -441,6 +441,13 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
         2,
         "the Recurring Event and its Exception"
     );
+    assert_eq!(
+        synced.harness.read_local_store::<String>(
+            "SELECT title FROM current_event_version WHERE recurrence_id IS NOT NULL"
+        ),
+        ["Moved on the server"],
+        "the server's version arrived"
+    );
     assert_eq!(exceptions(), before);
 }
 
@@ -1001,7 +1008,7 @@ mod floating_times {
         assert_eq!(
             synced
                 .harness
-                .read_local_store::<String>("SELECT rrule FROM event_row"),
+                .read_local_store::<String>("SELECT rrule FROM current_event_version"),
             ["FREQ=DAILY;UNTIL=20261007T130000Z"]
         );
     }
@@ -1182,7 +1189,7 @@ fn an_event_whose_object_moved_to_another_address_stays_the_same_event() {
 }
 
 /// ADR 0015: sync matches Server Objects by address, and each one changes
-/// only its own Event Rows.
+/// only its own Events.
 mod server_objects {
     use super::*;
 
@@ -1237,7 +1244,7 @@ mod server_objects {
 
     /// ADR 0015: of two resources alike holding one UID, the First Sync
     /// keeps the lower href; the other is an Ignored Resource, whose
-    /// changes change no Event Row.
+    /// changes change no Event.
     #[test]
     fn of_two_objects_with_one_uid_a_first_sync_keeps_the_lower_href() {
         for tokens in [true, false] {
@@ -1282,7 +1289,7 @@ mod server_objects {
     }
 
     #[test]
-    fn an_ignored_object_that_changes_changes_no_event_row() {
+    fn an_ignored_object_that_changes_changes_no_event() {
         let synced = google_like();
         synced.write("weekly-moved", ics(&moved("Moved again")));
 
@@ -1528,7 +1535,7 @@ mod server_objects {
     }
 
     /// With no Ignored Resource readable when the kept one goes, the UID's
-    /// Event Rows go; once one reads, it keeps the UID.
+    /// Events go; once one reads, it keeps the UID.
     #[test]
     fn with_no_ignored_resource_readable_on_takeover_the_event_goes() {
         let synced = OnServer::with_files(&two_standups());
@@ -1544,7 +1551,7 @@ mod server_objects {
         assert_eq!(synced.titles(), ["Standup B"]);
     }
 
-    /// A kept one that becomes unreadable keeps the UID and its Event Rows,
+    /// A kept one that becomes unreadable keeps the UID and its Events,
     /// though an Ignored Resource holding the UID changes in the same
     /// Incoming Sync.
     #[test]
@@ -1563,7 +1570,7 @@ mod server_objects {
     }
 
     #[test]
-    fn a_removed_ignored_object_changes_no_event_row() {
+    fn a_removed_ignored_object_changes_no_event() {
         let synced = google_like();
         synced.delete("weekly-moved");
 
@@ -1610,7 +1617,7 @@ mod server_objects {
         assert_eq!(synced.titles(), ["Moved elsewhere"]);
     }
 
-    /// ADR 0015: an Event Row the server doesn't have yet belongs to the
+    /// ADR 0015: an Event the server doesn't have yet belongs to the
     /// Server Object holding its UID.
     #[test]
     fn a_new_exception_not_yet_sent_belongs_to_the_object_of_its_recurring_event() {
@@ -2214,7 +2221,7 @@ mod ignored_resources {
         }
 
         #[test]
-        fn a_server_object_keeps_its_text_uid_and_event_rows_and_is_fetched_until_it_reads() {
+        fn a_server_object_keeps_its_text_uid_and_events_and_is_fetched_until_it_reads() {
             for tokens in [false, true] {
                 let (synced, proxy) = through_proxy();
                 let sync = || sync_and_count(&synced, &proxy, "late", tokens);

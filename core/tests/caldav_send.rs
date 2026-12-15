@@ -383,7 +383,7 @@ fn a_write_answered_without_an_etag_leaves_the_incoming_sync_to_fetch_the_server
 }
 
 /// An Unsent Change about an Event created and deleted before a sync
-/// matches neither Event Rows nor a Server Object, so it is dropped.
+/// matches neither Events nor a Server Object, so it is dropped.
 #[test]
 fn an_unsent_change_matching_nothing_is_dropped() {
     let on_server = OnServer::writable_with(&[]);
@@ -561,9 +561,9 @@ fn unreadable_standup(title: &str) -> Vec<u8> {
 }
 
 /// With no Ignored Resource holding the UID readable, the UID stays
-/// without Event Rows; once one reads, it takes over.
+/// without Events; once one reads, it takes over.
 #[test]
-fn a_delete_with_no_readable_ignored_resource_holding_its_uid_leaves_no_event_rows() {
+fn a_delete_with_no_readable_ignored_resource_holding_its_uid_leaves_no_events() {
     let on_server = OnServer::writable_with_files(&[
         ("a-standup", standup("Standup A")),
         ("b-standup", unreadable_standup("Standup B")),
@@ -1080,8 +1080,8 @@ mod undo {
 
     /// A server Event at a name that isn't its UID's. Once the DELETE is
     /// sent, the Mirror holds neither its href nor its text, so the undo
-    /// creates it anew, at the name FreeCal gives the UID, from its Event
-    /// Rows alone; keeping its href and what FreeCal doesn't show is
+    /// creates it anew, at the name FreeCal gives the UID, from its
+    /// stored Events alone; keeping its href and what FreeCal doesn't show is
     /// ticket 129.
     #[test]
     fn undoing_a_sent_delete_puts_the_event_back_under_its_uid() {
@@ -1165,7 +1165,7 @@ mod undo {
     }
 }
 
-/// Ticket 235: a Server Object is read in the zone its UID's Event Rows were
+/// Ticket 235: a Server Object is read in the zone its UID's Events were
 /// pinned to while FreeCal writes them into it, so its floating `UNTIL`
 /// keeps its wall time. Each test syncs a floating daily Event whose rule is
 /// `rule` while the Display Time Zone is in New York, west of Berlin, then

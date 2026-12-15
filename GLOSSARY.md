@@ -152,7 +152,7 @@ _Avoid_: Event log, change list, History (on its own)
 
 Terms for the code and the ADRs, never shown to the user. Each needs the user's agreement before it is used (see `CLAUDE.md`).
 
-In these terms and in names in code, Event means one single Event, Recurring Event or Exception, as in Event Version and Event Row. This is narrower than Event in the Language section, where a Recurring Event with its Exceptions is one Event. Until the code follows ADR 0023's Version Spans, the `event` view shows the Event Rows; then the table `event` holds one row per Combined Event Key, with both Current-Version Marks, and the view is `event_row`.
+In these terms and in names in code, Event means one single Event, Recurring Event or Exception, as in Event Version. This is narrower than Event in the Language section, where a Recurring Event with its Exceptions is one Event. The table `event` holds one row per Event, with its Calendar, UID and recurrence ID, and its ID stays for the Event's whole life; the view `current_event_version` shows the user's current Event Version of each Event that has one.
 
 **Status Mark**:
 The coloured badge showing a status (`src-tauri/icons/src/mark-<status>.svg`): the overall one in the window's status indicator and on the tray icon's calendar, and an Account's or a Calendar's own on its line in the sidebar.
@@ -165,10 +165,6 @@ _Avoid_: Pending icon, dashed outline, unsent count
 **Version Span**:
 A stretch of the line during which an Event Version was the user's version, from the Snapshot with which it became it to the Snapshot with which it stopped, or still open. An Event Version can have several, as when an Undo brings it back. Goes with the Snapshot that ends it (table `event_version_span`, once the code follows ADR 0023).
 _Avoid_: Stretch, lifetime, interval
-
-**Event Row**:
-One current Event Version as the `event` view shows it: a single Event, a Recurring Event or one Exception. A Recurring Event with Exceptions is several Event Rows. Until the code follows ADR 0023's Version Spans, its ID is the Event Version's and changes with every write to the Event; then it is its Event's ID, which stays for the Event's whole life and is what the window names it by (ticket 271).
-_Avoid_: Row (on its own), event table row, record
 
 **Loaded Event**:
 An Event read from the Local Store as one value, a Recurring Event together with its rule and Exceptions (`event::Loaded`).
@@ -274,7 +270,7 @@ FreeCal's copy of every Server Object as the server last had it, in tables of it
 _Avoid_: Cache, server copy
 
 **Ignored Resource**:
-A CalDAV resource the Sync Engine fetched but doesn't mirror, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It is not part of the Mirror and has no Event Rows. Until the code follows ADR 0019; then "mirror" reads "keep in the CalDAV table", and it has no Event Versions.
+A CalDAV resource the Sync Engine fetched but doesn't mirror, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It is not part of the Mirror and has no Events. Until the code follows ADR 0019; then "mirror" reads "keep in the CalDAV table", and it has no Event Versions.
 _Avoid_: Skipped object, rejected resource
 
 **Forget an Ignored Resource**:
@@ -290,7 +286,7 @@ The Server Objects FreeCal holds and the Ignored Resources it remembers in a Cal
 _Avoid_: Known set, known objects
 
 **Combined Event Key**:
-A Calendar, a UID and a recurrence ID, equal when all three are: what an Unsent Change is about. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
+A Calendar, a UID and a recurrence ID, equal when all three are: what finds an Event's row, and how the window names an Event until ticket 271. An Unsent Change is about the Event, by its row's ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
 _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the ID of the Event's row)
 
 **Recurrence ID**:
@@ -309,7 +305,7 @@ The one Server Object of a Calendar that a UID's Event Versions belong to. On Ca
 _Avoid_: Owner, primary object, home object
 
 **Propagate a Server Object**:
-Bring what a Server Object holds into the Event Rows of its UID, as part of its Server Version: each Occurrence is replaced, added or deleted to match, unless an Unsent Change about it keeps the User's Version or raises a Conflict. Always "to its Event Rows", from the server inwards. Goes when the code follows ADR 0019.
+Bring what a Server Object holds into the Events of its UID, as part of its Server Version: each Occurrence is replaced, added or deleted to match, unless an Unsent Change about it keeps the User's Version or raises a Conflict. Always "to its Events", from the server inwards. Goes when the code follows ADR 0019.
 _Avoid_: Take, apply, reconcile, rewrite Combined Event Keys
 
 **Database Transaction**:
@@ -317,7 +313,7 @@ One SQLite transaction on the Local Store, committed all or nothing. Every write
 _Avoid_: Transaction (on its own), db transaction
 
 **Write Permission**:
-A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Event Rows, Event Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0023.
+A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Event Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0023.
 _Avoid_: Token, Journaled, owner
 
 **Guard**:
@@ -341,11 +337,11 @@ The Sync Engine sending a Calendar's Unsent Changes through its Sender; each one
 _Avoid_: Send (on its own), push, upload
 
 **Sender**:
-The code that sends the Unsent Changes, comparing the Event Rows they are about with their Corresponding Server Object to decide between create, update and delete. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs. Until the code follows ADR 0019; then it sends the Events whose user's current version differs from the one with the server's mark, built from the user's Event Versions alone, and reads no Unsent Changes.
+The code that sends the Unsent Changes, comparing the Events they are about with their Corresponding Server Object to decide between create, update and delete. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs. Until the code follows ADR 0019; then it sends the Events whose user's current version differs from the one with the server's mark, built from the user's Event Versions alone, and reads no Unsent Changes.
 _Avoid_: Uploader, pusher, outbox
 
 **Sent Event Rows**:
-The Event Rows of one Calendar and UID as the Sender read them to send them, each Event Version by its row ID, which never changes. A send that succeeds removes the UID's Unsent Changes only while its Event Rows still are the Sent Event Rows, so that a change made while it ran is sent next time. Goes when the code follows ADR 0019.
+The current Event Versions of one Calendar and UID as the Sender read them to send them, each by its row ID, which never changes. A send that succeeds removes the UID's Unsent Changes only while its current Event Versions still are the Sent Event Rows, so that a change made while it ran is sent next time. Goes when the code follows ADR 0019.
 _Avoid_: Snapshot (a Snapshot is a state in the Calendar History), sent version
 
 **Sync Scheduler**:

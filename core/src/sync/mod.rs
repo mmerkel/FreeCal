@@ -7,7 +7,7 @@
 //! directions share: the entry that syncs a Calendar both ways and picks the
 //! Provider's Sync Engine ([`sync_calendar`]), the [`Recorder`] it makes
 //! Snapshots through, and the Write Permission. A Calendar's
-//! Event Rows with one UID belong to the UID's Corresponding Server Object,
+//! Events with one UID belong to the UID's Corresponding Server Object,
 //! and only that Server Object writes them (ADR 0015).
 
 pub(crate) mod caldav;
@@ -225,7 +225,7 @@ pub enum SendFailure {
     /// the Mirror holds no ETag to make it conditional on (ADR 0015's
     /// amendment).
     WaitingForServerVersion,
-    /// The resource to send can't be built from the UID's Event Rows, as
+    /// The resource to send can't be built from the UID's Events, as
     /// one has a time FreeCal can't read.
     Unbuildable,
     /// The request failed with `error`, as when the server refused it.

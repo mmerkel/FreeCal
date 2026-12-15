@@ -83,8 +83,9 @@ pub struct RangeEvent {
     pub has_guests: bool,
 }
 
-/// An Unsent Change as the Local Store keeps it, read untrusted: its
-/// recurrence ID as stored, since when it waits in Unix seconds (none
+/// An Unsent Change as the Local Store keeps it, read untrusted: the
+/// recurrence ID of the Event it is about, from the Event's row, since
+/// when it waits in Unix seconds (none
 /// when that can't be read), and its Send Failure as kept, JSON not read
 /// yet.
 pub struct KeptUnsentChange {
@@ -93,10 +94,9 @@ pub struct KeptUnsentChange {
     pub send_failure: Option<SendFailure>,
 }
 
-/// A Combined Event Key: a Calendar, a UID and a recurrence ID as the Event
-/// Row holds it, in its one form (ADR 0015, ADR 0022), what an Unsent
-/// Change is about and how the core interface names an Event (ADR 0018: its
-/// row ID changes with every edit).
+/// A Combined Event Key: a Calendar, a UID and a recurrence ID in its
+/// one form (ADR 0015, ADR 0022), as the Event's row holds them, and how the
+/// core interface names an Event until ticket 271.
 /// The window gets it as one opaque string, branded in TypeScript, and only
 /// compares it whole; the core reads it back untrusted, its UID being server
 /// data, and finds its Event by its text ([`crate::event::Opened::load`]).
@@ -163,10 +163,12 @@ impl<'de> Deserialize<'de> for CombinedEventKey {
     }
 }
 
-/// An Event with its Calendar and UID.
+/// An Event with its Calendar and UID, as one of its Event Versions holds
+/// it, the one `id` names.
 #[derive(Clone)]
 pub struct UidEvent {
     pub id: EventVersionId,
+    pub event: EventId,
     pub calendar_id: CalendarId,
     pub uid: String,
     pub fields: EventFields,
@@ -180,7 +182,7 @@ impl CurrentVersions {
 }
 
 impl UidEvent {
-    /// The Event without its row ID and UID.
+    /// The Event without its row IDs and UID.
     pub fn stored(self) -> StoredEvent {
         StoredEvent {
             calendar_id: self.calendar_id,
