@@ -27,37 +27,37 @@ const MIGRATIONS: &[&str] = &[
     //
     // An Event Entry is a row of `event_entry` (ADR 0023, "Event Entries,
     // Entry Versions and Version Spans"): its Calendar, UID and recurrence
-    // ID, with an ID that stays for its whole life and, by AUTOINCREMENT, is never given out
-    // again. An Exception has the UID of its Recurring Event and the
-    // recurrence ID of the Occurrence it changed, the one value that changes
-    // on the row, when the Exception's recurrence ID changes form (ADR 0022).
+    // ID, with an ID that stays for its whole life and, by AUTOINCREMENT, is
+    // never given out again. An Exception has the UID of its Recurring Event
+    // and the recurrence ID of the Occurrence it changed, the one value that
+    // changes on the row, when the Exception's recurrence ID changes form
+    // (ADR 0022).
     //
     // An Entry Version is a row of one Event Entry whose content never changes
-    // (ADR 0018, "Entry Versions"; the triggers below, each naming its rule),
+    // (ADR 0023, as above; the triggers below, each naming its rule),
     // with the Snapshot it `begin`s in and the one it `end`s in, none while
     // it is current, the user's Current-Version Mark. Dropping a Snapshot
     // keeps the Entry Versions that began in it and takes those that ended in
-    // it (the foreign keys of `begin` and
-    // `end`, ADR 0018, "Keeping and dropping"). It keeps wall times with an Event
-    // Time Zone each for start and end, with the UTC instants derived
-    // (ADR 0007); its flags are 0 or 1 (their `CHECK`s,
-    // `CODING_STANDARDS.md`, "Conformance"). AUTOINCREMENT keeps a row ID from
-    // being given out again. The three tables are `STRICT`, so a value of the wrong type is refused when written
+    // it (the foreign keys of `begin` and `end`, ADR 0018, "Keeping and
+    // dropping"). It keeps wall times with an Event Time Zone each for start
+    // and end, with the UTC instants derived (ADR 0007); its flags are 0 or 1
+    // (their `CHECK`s, `CODING_STANDARDS.md`, "Conformance"). AUTOINCREMENT
+    // keeps a row ID from being given out again. The three tables are
+    // `STRICT`, so a value of the wrong type is refused when written
     // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
     // SQL can't check.
     //
     // A Calendar has one Event Entry per UID and recurrence ID, and at most
     // one per UID that isn't an Exception, so that Exceptions pair with one
-    // Recurring Event (ticket 104): the two unique indexes of
-    // `event_entry`. An Event Entry has one current Entry Version: the partial unique index
-    // `entry_version_current` (ADR 0018, "Entry Versions" and "Who may
-    // write"). Reading a window's Occurrences reads the current ones by
-    // start: the partial index `entry_version_current_start`
-    // (ADR 0018, "Entry Versions"; how the grid finds them is ticket 223's). Dropping a Snapshot, removing a
-    // Calendar and the Store Check find Entry Versions by the Snapshot they
-    // begin or end in: the indexes on `begin` and `end`. An Undo reads every
-    // Entry Version of a UID, ended ones too: the index
-    // `entry_version_event_entry`.
+    // Recurring Event (ticket 104): the two unique indexes of `event_entry`.
+    // An Event Entry has at most one current Entry Version: the partial
+    // unique index `entry_version_current` (ADR 0023, "Who may write").
+    // Reading a window's Occurrences reads the current ones by start: the
+    // partial index `entry_version_current_start` (how the grid finds them is
+    // ticket 223's). Dropping a Snapshot, removing a Calendar and the Store
+    // Check find Entry Versions by the Snapshot they begin or end in: the
+    // indexes on `begin` and `end`. An Undo reads every Entry Version of a
+    // UID, ended ones too: the index `entry_version_event_entry`.
     // Deleting a Snapshot looks for an Undo naming it: the index on `undoes`.
     // `current_entry_version` shows the user's current Entry Versions.
     //
@@ -284,9 +284,9 @@ const MIGRATIONS: &[&str] = &[
     BEGIN
         SELECT RAISE(ABORT, 'only a current Entry Version''s UTC instants change');
     END;
-    -- ADR 0018, \"Zero-length Entry Versions\": an Entry Version begins and
-    -- ends with the same Snapshot only in an Incoming Sync Snapshot, whether
-    -- ended so or inserted so.
+    -- Ticket 179, until ticket 272: an Entry Version begins and ends with
+    -- the same Snapshot only in an Incoming Sync Snapshot, whether ended so
+    -- or inserted so.
     CREATE TRIGGER entry_version_zero_length_ended
         BEFORE UPDATE OF \"end\" ON entry_version
         WHEN NEW.\"end\" = NEW.\"begin\"
@@ -294,8 +294,8 @@ const MIGRATIONS: &[&str] = &[
     BEGIN
         SELECT RAISE(ABORT, 'a zero-length Entry Version only in an Incoming Sync Snapshot');
     END;
-    -- ADR 0018, \"Zero-length Entry Versions\": the same, for an Entry
-    -- Version inserted ending in the Snapshot it begins in.
+    -- Ticket 179, until ticket 272: the same, for an Entry Version
+    -- inserted ending in the Snapshot it begins in.
     CREATE TRIGGER entry_version_zero_length_inserted
         BEFORE INSERT ON entry_version
         WHEN NEW.\"end\" = NEW.\"begin\"
@@ -572,9 +572,8 @@ mod tests {
         }
     }
 
-    /// Ticket 179, ADR 0018 ("Zero-length Entry Versions"): an Entry
-    /// Version begins and ends with the same Snapshot only in an Incoming
-    /// Sync Snapshot, ended or inserted so.
+    /// Ticket 179, until ticket 272: an Entry Version begins and ends with the
+    /// same Snapshot only in an Incoming Sync Snapshot, ended or inserted so.
     #[test]
     fn a_zero_length_entry_version_only_in_an_incoming_sync_snapshot() {
         let conn = with_two_snapshots();
@@ -609,7 +608,7 @@ mod tests {
     /// The ID of an Event Entry whose row went is never given out again, so
     /// nothing that still names it names another one (ADR 0023).
     #[test]
-    fn a_dropped_events_id_is_never_given_out_again() {
+    fn a_dropped_event_entrys_id_is_never_given_out_again() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         let insert = || {
@@ -631,7 +630,7 @@ mod tests {
     /// UID that isn't an Exception, and an Event Entry changes only its
     /// recurrence ID, an Exception's, which never goes empty.
     #[test]
-    fn an_events_row_is_unique_and_changes_only_its_recurrence_id() {
+    fn an_event_entry_is_unique_and_changes_only_its_recurrence_id() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         conn.execute_batch(

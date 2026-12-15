@@ -22,7 +22,8 @@ impl DatabaseTransaction<'_> {
     ) -> Result<()> {
         self.tx.execute(
             "INSERT INTO unsent_change (event_entry, since) \
-             SELECT event_entry.id, ?2 FROM event_entry JOIN calendar ON calendar.id = event_entry.calendar_id \
+             SELECT event_entry.id, ?2 \
+             FROM event_entry JOIN calendar ON calendar.id = event_entry.calendar_id \
              WHERE event_entry.id = ?1 AND calendar.url IS NOT NULL \
              ON CONFLICT DO NOTHING",
             params![event_entry.0, since],

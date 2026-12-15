@@ -5,7 +5,7 @@
 - **Schema** (`store/schema.rs`): `entry_version.recurrence_id`; `event_entry` loses it and gets `is_exception`, which never changes. A partial unique index on (`calendar_id`, `uid`) where not `is_exception`, deleted Event Entries included. A trigger refuses every update of `event_entry`. No migration for old data.
 - **The trigger for one current Exception per Occurrence:** inserting a current Entry Version fails where another current one of the Calendar and UID has the same recurrence ID, and where having a recurrence ID doesn't agree with `is_exception`. It is checked at once, so writes end versions before they begin others. 272 moves it to the Version Span.
 - **Creating** (`SnapshotWriter::create`): an Exception is always a new Event Entry, for the user's actions and an import; nothing looks among deleted ones. An Event Entry that isn't an Exception still joins the one of its Calendar and UID, as the index demands.
-- **Changing** (`SnapshotWriter::replace`): keeps the Event Entry whatever happens to the recurrence ID; a move to another Calendar, or becoming or no longer being an Exception, makes a new one, as today. `versions::conform_event` goes.
+- **Changing** (`SnapshotWriter::replace`): keeps the Event Entry whatever happens to the recurrence ID; a move to another Calendar, or becoming or no longer being an Exception, makes a new one, as today. `versions::conform_event_entry` goes.
 - **An Incoming Sync, until 282:** an incoming Exception is the user's current one of its Occurrence, else a new Event Entry.
 - **The Undo** (`history/undo.rs`): writes each version's own recurrence ID; `Loaded::in_form` and the Exceptions-last part of `Write::order` go. Where another Exception took the Occurrence meanwhile, the Undo asks (267's rule), and never reaches the trigger.
 - **An Event's History** (`history/event_history.rs`) leaves out a version that differs only in the form of its recurrence ID.
@@ -27,7 +27,7 @@ Spec: "Calendar History". ADRs 0019, 0020, 0022, 0023. Layout: "By phase", P2, 2
 - [ ] The same with a second Exception at 12 October 18:00: Ctrl+Z restores both
 - [ ] Both cases through an Incoming Sync
 - [ ] An Undo of a deletion whose Occurrence has another Exception by now asks, and either answer works
-- [ ] `Loaded::in_form`, `versions::conform_event` and the Exceptions-last part of `Write::order` are gone
+- [ ] `Loaded::in_form`, `versions::conform_event_entry` and the Exceptions-last part of `Write::order` are gone
 - [ ] The Store Check asks the trigger's rules and the form of the current Exceptions
 
 ## Comments

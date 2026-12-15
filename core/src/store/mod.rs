@@ -44,18 +44,19 @@ pub struct StoredEvent {
     pub fields: EventFields,
 }
 
-/// An Entry Version's row ID. It changes with every write (ADR 0018,
-/// "Entry Versions"), so it stays inside the Local Store and the Calendar
-/// History: everything else names an Event by its [`CombinedEventKey`], as
-/// Clippy's `disallowed-types` holds (`core/clippy.toml`).
+/// An Entry Version's row ID. Every write makes a new Entry Version (ADR
+/// 0023, "Event Entries, Entry Versions and Version Spans"), so its ID stays
+/// inside the Local Store and the Calendar History: everything else names an
+/// Event by its [`CombinedEventKey`], as Clippy's `disallowed-types` holds
+/// (`core/clippy.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
 pub(crate) struct EntryVersionId(pub i64);
 
-/// The ID of an Event Entry, a row of `event_entry`: it stays for its whole life,
-/// through edits and its recurrence ID changing form, and is never given out
-/// again (ADR 0023, "Event Entries, Entry Versions and Version Spans"). Until
-/// ticket 271 it stays inside the Local Store and the Calendar History too,
-/// as Clippy's `disallowed-types` holds (`core/clippy.toml`).
+/// The ID of an Event Entry, a row of `event_entry`: it stays for its whole
+/// life, through edits and its recurrence ID changing form, and is never given
+/// out again (ADR 0023, "Event Entries, Entry Versions and Version Spans").
+/// Until ticket 271 it stays inside the Local Store and the Calendar History
+/// too, as Clippy's `disallowed-types` holds (`core/clippy.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EventEntryId(pub i64);
 
@@ -84,10 +85,8 @@ pub struct RangeEvent {
 }
 
 /// An Unsent Change as the Local Store keeps it, read untrusted: the
-/// recurrence ID of the Event it is about, from the Event's row, since
-/// when it waits in Unix seconds (none
-/// when that can't be read), and its Send Failure as kept, JSON not read
-/// yet.
+/// recurrence ID of the Event Entry it is about, from that one's row, since
+/// when it waits, and its Send Failure as kept, JSON not read yet.
 pub struct KeptUnsentChange {
     pub recurrence_id: Option<RecurrenceId>,
     pub since: DateTime<Utc>,
@@ -95,8 +94,8 @@ pub struct KeptUnsentChange {
 }
 
 /// A Combined Event Key: a Calendar, a UID and a recurrence ID in its
-/// one form (ADR 0015, ADR 0022), as the Event's row holds them, and how the
-/// core interface names an Event until ticket 271.
+/// one form (ADR 0015, ADR 0022), as the Event Entry's row holds them, and
+/// how the core interface names an Event until ticket 271.
 /// The window gets it as one opaque string, branded in TypeScript, and only
 /// compares it whole; the core reads it back untrusted, its UID being server
 /// data, and finds its Event by its text ([`crate::event::Opened::load`]).

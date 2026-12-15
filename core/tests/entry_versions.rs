@@ -1,6 +1,7 @@
 //! The Entry Versions and Snapshots behind the core interface (ticket 178,
-//! ADR 0018, "Entry Versions" and "Snapshots"): a write adds Entry Versions
-//! and ends the ones they replace, in one Snapshot, and never changes a row.
+//! ADR 0023, "Event Entries, Entry Versions and Version Spans" and
+//! "Snapshots"): a write adds Entry Versions and ends the ones they replace,
+//! in one Snapshot, and never changes a row.
 
 mod support;
 

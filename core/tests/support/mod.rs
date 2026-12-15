@@ -135,7 +135,7 @@ impl Harness {
     /// An SQL condition on `event_entry` that picks the Event Entry
     /// `combined_event_key` names, by its ID, which holds its Calendar, UID
     /// and recurrence ID, for arranging the Local Store.
-    pub fn events_own_row(&self, combined_event_key: &CombinedEventKey) -> String {
+    pub fn event_entry(&self, combined_event_key: &CombinedEventKey) -> String {
         format!("id = {}", self.row_ids(combined_event_key).1)
     }
 

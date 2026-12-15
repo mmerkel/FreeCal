@@ -960,11 +960,11 @@ fn compared_schedule<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSch
 
 /// One side of the comparison from the Entry Versions `versions` of one
 /// UID, which were all current at one time, their recurrence IDs in the
-/// form the Event Schedule `schedule` gives them, so that the sides of a UID whose
-/// Event that isn't an Exception changed its zone or kind, or arrived or
-/// went, between them pair by Occurrence (ADR 0022). Two of them for one
-/// Occurrence break the unique indexes on `event_entry`: a
-/// Local Store Malfunction, and FreeCal stops. Entry Versions don't hold the
+/// form the Event Schedule `schedule` gives them, so that the sides of a UID
+/// whose Event that isn't an Exception changed its zone or kind, or arrived
+/// or went, between them pair by Occurrence (ADR 0022). Two of them for one
+/// Occurrence break the unique indexes on `event_entry`: a Local Store
+/// Malfunction, and FreeCal stops. Entry Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
 fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSide {
     let ids: Vec<&RecurrenceId> = (versions.iter())

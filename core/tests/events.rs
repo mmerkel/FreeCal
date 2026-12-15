@@ -418,8 +418,8 @@ fn rescheduling_is_refused_for_read_only_events_and_backwards_times() {
     assert_eq!(harness.signals.received().len(), signals_before);
 }
 
-/// ADR 0018: an Event's row ID changes with every edit, its Combined Event
-/// Key doesn't.
+/// ADR 0023: every edit makes a new Entry Version, and the Event's Combined
+/// Event Key stays.
 #[test]
 fn an_event_is_edited_twice_through_the_key_it_got_at_creation() {
     let harness = Harness::new();

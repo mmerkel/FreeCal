@@ -2856,7 +2856,7 @@ fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
         &format!(
             "UPDATE event_entry SET recurrence_id = 'not a time' \
              WHERE {}",
-            harness.events_own_row(&moved.combined_event_key)
+            harness.event_entry(&moved.combined_event_key)
         ),
     );
 

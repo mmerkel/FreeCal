@@ -848,7 +848,7 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     harness.arrange_local_store(&format!(
         "UPDATE event_entry SET recurrence_id = '2026-10-26T04:00:00[America/New_York]' \
          WHERE {}",
-        harness.events_own_row(&moved.combined_event_key)
+        harness.event_entry(&moved.combined_event_key)
     ));
     let again = WEEKLY_FROM_A_FILE.replace("Team (moved)", "Team (moved again)");
 

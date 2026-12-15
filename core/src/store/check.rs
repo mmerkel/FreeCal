@@ -39,7 +39,7 @@ const INVARIANTS: &[Invariant] = &[
     Invariant {
         name: "end_after_begin",
         rule: "An Entry Version ends after it begins, or with it in an Incoming Sync Snapshot \
-               (ADR 0018, \"Entry Versions\", \"Zero-length Entry Versions\").",
+               (ADR 0023, \"Event Entries, Entry Versions and Version Spans\"; ticket 179).",
         query: "SELECT 'entry_version ' || version.id FROM entry_version AS version \
                 JOIN snapshot ON snapshot.id = version.\"end\" \
                 WHERE version.\"end\" < version.\"begin\" \
@@ -54,7 +54,7 @@ const INVARIANTS: &[Invariant] = &[
                   AND NOT EXISTS (SELECT 1 FROM entry_version WHERE \"end\" = snapshot.id)",
     },
     Invariant {
-        name: "event_begun_once_per_snapshot",
+        name: "event_entry_begun_once_per_snapshot",
         rule: "A Snapshot begins one Entry Version per Event Entry, besides the \
                zero-length ones of an Incoming Sync Snapshot (ADR 0018, \"Snapshots\").",
         query: "SELECT 'entry_version ' || group_concat(id, ', ') FROM entry_version \
@@ -156,7 +156,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
             Err(UnreadField { at, field }) => {
                 let found = format!("{} {}: {field}", at.table, at.id);
                 let unread = violation(ENTRY_VERSION_READS, found);
-                // Each Entry Version of an Event reads its recurrence ID.
+                // Each Entry Version of an Event Entry reads its recurrence ID.
                 if !violations.contains(&unread) {
                     violations.push(unread);
                 }
@@ -291,20 +291,20 @@ mod tests {
     /// Inserts an Entry Version of Calendar 1 with the UID `uid`, beginning
     /// in `begin` and ending in `end`.
     fn insert(sql: &Connection, uid: &str, begin: i64, end: Option<i64>) {
-        let event = event(sql, uid, "NULL");
+        let event_entry = event_entry(sql, uid, "NULL");
         sql.execute(
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
              VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 1791158400, 1791244800, \
              '', '', ?2, ?3)",
-            rusqlite::params![event, begin, end],
+            rusqlite::params![event_entry, begin, end],
         )
         .unwrap();
     }
 
-    /// The Event of Calendar 1 with the UID `uid` and the recurrence ID the
-    /// SQL literal `recurrence_id`, added where there is none.
-    fn event(sql: &Connection, uid: &str, recurrence_id: &str) -> i64 {
+    /// The Event Entry of Calendar 1 with the UID `uid` and the recurrence
+    /// ID the SQL literal `recurrence_id`, added where there is none.
+    fn event_entry(sql: &Connection, uid: &str, recurrence_id: &str) -> i64 {
         sql.execute(
             &format!(
                 "INSERT INTO event_entry (calendar_id, uid, recurrence_id) \
@@ -359,7 +359,7 @@ mod tests {
             Some(at) => columns.remove(at).1,
             None => "NULL".to_owned(),
         };
-        let event = event(sql, uid, &recurrence_id);
+        let event_entry = event_entry(sql, uid, &recurrence_id);
         let (names, values): (Vec<&str>, Vec<String>) = columns.into_iter().unzip();
         sql.execute(
             &format!(
@@ -367,7 +367,7 @@ mod tests {
                 names.join(", "),
                 values.join(", ")
             ),
-            [event],
+            [event_entry],
         )
         .unwrap();
     }
@@ -450,7 +450,7 @@ mod tests {
 
     /// Each kind of stored field that doesn't read as FreeCal stores it,
     /// in an Entry Version of its own; one that does read beside them. The
-    /// recurrence ID is reported at its Event's row, which holds it.
+    /// recurrence ID is reported at its Event Entry's row, which holds it.
     #[test]
     fn an_entry_version_whose_fields_dont_read_is_reported() {
         let sql = keeping_every_invariant();
@@ -465,19 +465,19 @@ mod tests {
             insert_with(&sql, column, column, value);
         }
         insert_with(&sql, "recurrence_id", "recurrence_id", "'not a time'");
-        let event: i64 = sql
+        let event_entry: i64 = sql
             .query_row(
                 "SELECT id FROM event_entry WHERE recurrence_id IS NOT NULL",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        // An older Entry Version of the Event doesn't report it again.
+        // An older Entry Version of the Event Entry doesn't report it again.
         sql.execute(
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
              VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', NULL, 1)",
-            [event],
+            [event_entry],
         )
         .unwrap();
 
@@ -492,7 +492,7 @@ mod tests {
             })
             .chain([(
                 "entry_version_reads",
-                format!("event_entry {event}: recurrence_id"),
+                format!("event_entry {event_entry}: recurrence_id"),
             )])
             .collect();
         assert_eq!(broken(&sql), found);
@@ -679,7 +679,7 @@ mod tests {
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
              VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', 1, 2)",
-            [event(&sql, "ended", "NULL")],
+            [event_entry(&sql, "ended", "NULL")],
         )
         .unwrap();
 
@@ -696,10 +696,10 @@ mod tests {
         );
     }
 
-    /// A zero-length Entry Version beside the one of its Event in the same
-    /// Incoming Sync Snapshot is no violation.
+    /// A zero-length Entry Version beside the one of its Event Entry in the
+    /// same Incoming Sync Snapshot is no violation.
     #[test]
-    fn an_event_begun_twice_in_one_snapshot_is_reported() {
+    fn an_event_entry_begun_twice_in_one_snapshot_is_reported() {
         let sql = keeping_every_invariant();
         insert(&sql, "dentist", 2, Some(2));
         insert(&sql, "lunch", 1, Some(2));
@@ -708,7 +708,7 @@ mod tests {
         assert_eq!(
             broken(&sql),
             [(
-                "event_begun_once_per_snapshot",
+                "event_entry_begun_once_per_snapshot",
                 "entry_version 4, 5".to_owned()
             )]
         );

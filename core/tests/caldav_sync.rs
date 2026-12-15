@@ -391,10 +391,10 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
     assert_eq!(count("SELECT COUNT(*) FROM unsent_change"), 0);
 }
 
-/// ADR 0023: an Exception keeps its Event's row when a change to its
+/// ADR 0023: an Exception stays the same Event Entry when a change to its
 /// Recurring Event's start re-forms its recurrence ID, and while that change
 /// is unsent, the server's version of the Exception, its recurrence ID in
-/// the old form, is the same Event.
+/// the old form, is that Event Entry too.
 #[test]
 fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same_event() {
     let weekly = |moved: &str| {

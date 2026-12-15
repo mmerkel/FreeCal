@@ -257,18 +257,18 @@ impl<'a> SnapshotWriter<'a> {
         self.database_transaction.set_synced(calendar_id, token)
     }
 
-    /// Adds an Event with the UID `uid`, on the Event Entry's row where the key
-    /// names one, as an Event deleted before has.
+    /// Adds an Event with the UID `uid`, as a version of the Event Entry its
+    /// key names where there is one, as of an Event deleted before.
     pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<CombinedEventKey> {
         self.event_writable(event.calendar_id, uid)?;
         let snapshot = self.snapshot()?;
         let key = CombinedEventKey::of(event.calendar_id, uid, &event.fields);
-        let event_entry_id = match self.database_transaction.event_entry_of(&key)? {
-            Some(event_entry_id) => event_entry_id,
+        let event_entry = match self.database_transaction.event_entry_of(&key)? {
+            Some(event_entry) => event_entry,
             None => versions::insert_event_entry(self.sql(), &key)?,
         };
-        versions::insert(self.sql(), snapshot, event_entry_id, &event.fields)?;
-        self.changed(None, Some((event_entry_id, event)))?;
+        versions::insert(self.sql(), snapshot, event_entry, &event.fields)?;
+        self.changed(None, Some((event_entry, event)))?;
         Ok(key)
     }
 
@@ -278,12 +278,12 @@ impl<'a> SnapshotWriter<'a> {
     /// changes nothing writes nothing. `EventNotFound` when `key` names no
     /// current Entry Version. Gives back the Event's key as it is now.
     ///
-    /// The new Entry Version belongs to the Event of the new key where one
-    /// exists; else a move to another Calendar makes a new Event (ADR 0023,
-    /// "Consequences"), and so does one that makes an Exception of an Event
-    /// that isn't one, or the reverse; an Exception's recurrence ID changing
-    /// form in the same Calendar (ADR 0022) is put on the Event's own row,
-    /// which keeps its Entry Versions.
+    /// The new Entry Version belongs to the Event Entry of the new key where
+    /// one exists; else a move to another Calendar makes a new Event Entry
+    /// (ADR 0023, "Consequences"), and so does a change that makes an
+    /// Exception of an Event Entry that isn't one, or the reverse; an
+    /// Exception's recurrence ID changing form in the same Calendar (ADR
+    /// 0022) is put on its Event Entry's row, which keeps its Entry Versions.
     pub(crate) fn replace(
         &mut self,
         key: &CombinedEventKey,
@@ -302,25 +302,25 @@ impl<'a> SnapshotWriter<'a> {
             return Ok(written);
         }
         let snapshot = self.snapshot()?;
-        let previous_id = self.event_entry_of(key)?;
+        let previous_entry = self.event_entry_of(key)?;
         versions::end(self.sql(), id, snapshot)?;
-        let event_entry_id = match (
+        let event_entry = match (
             self.database_transaction.event_entry_of(&written)?,
             &written.recurrence_id,
         ) {
-            (Some(event_entry_id), _) => event_entry_id,
+            (Some(event_entry), _) => event_entry,
             (None, Some(recurrence_id))
                 if written.calendar_id == key.calendar_id && key.recurrence_id.is_some() =>
             {
-                versions::conform_event_entry(self.sql(), previous_id, recurrence_id)?;
-                previous_id
+                versions::conform_event_entry(self.sql(), previous_entry, recurrence_id)?;
+                previous_entry
             }
             (None, _) => versions::insert_event_entry(self.sql(), &written)?,
         };
-        versions::insert(self.sql(), snapshot, event_entry_id, &event.fields)?;
+        versions::insert(self.sql(), snapshot, event_entry, &event.fields)?;
         self.changed(
-            Some((previous_id, &previous)),
-            Some((event_entry_id, event)),
+            Some((previous_entry, &previous)),
+            Some((event_entry, event)),
         )?;
         Ok(written)
     }
@@ -332,9 +332,9 @@ impl<'a> SnapshotWriter<'a> {
         let (id, previous) = self.current(key)?;
         self.event_writable(previous.calendar_id, &key.uid)?;
         let snapshot = self.snapshot()?;
-        let event_entry_id = self.event_entry_of(key)?;
+        let event_entry = self.event_entry_of(key)?;
         versions::end(self.sql(), id, snapshot)?;
-        self.changed(Some((event_entry_id, &previous)), None)
+        self.changed(Some((event_entry, &previous)), None)
     }
 
     /// Refuses writes into a missing Calendar, and into a Read-only one for
@@ -389,25 +389,25 @@ impl<'a> SnapshotWriter<'a> {
     }
 
     /// Notes that an Event went from `previous` to `new`, each with its
-    /// Event, none for an Event created or deleted: their Calendars
+    /// Event Entry, none for an Event created or deleted: their Calendars
     /// changed, and, for every origin but an Incoming Sync, whose changes
-    /// are what the server holds, both Events are Unsent Changes in a
-    /// server Calendar (ADR 0015), one where both are the same Event: a
-    /// write into a Read-only one was refused already. The Unsent Changes
-    /// go with ticket 192.
+    /// are what the server holds, both Event Entries are Unsent Changes in a
+    /// server Calendar (ADR 0015), one where both are the same: a write into
+    /// a Read-only one was refused already. The Unsent Changes go with ticket
+    /// 192.
     fn changed(
         &mut self,
         previous: Option<(EventEntryId, &StoredEvent)>,
         new: Option<(EventEntryId, &StoredEvent)>,
     ) -> Result<()> {
-        for (event_entry_id, event) in previous.into_iter().chain(new) {
+        for (event_entry, event) in previous.into_iter().chain(new) {
             if !self.calendars.contains(&event.calendar_id) {
                 self.calendars.push(event.calendar_id);
             }
             if !self.origin.is_incoming_sync() {
                 self.database_transaction.add_unsent_change(
                     WRITE_PERMISSION,
-                    event_entry_id,
+                    event_entry,
                     self.made_at,
                 )?;
             }
