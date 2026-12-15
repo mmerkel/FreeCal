@@ -17,11 +17,11 @@ fn origins(harness: &Harness) -> Vec<String> {
     )
 }
 
-/// The Calendars of the Event Versions beginning or ending in the Snapshot
+/// The Calendars of the Entry Versions beginning or ending in the Snapshot
 /// `snapshot`.
 fn spanned(harness: &Harness, snapshot: i64) -> Vec<i64> {
     harness.read_local_store(&format!(
-        "SELECT DISTINCT calendar_id FROM event_version JOIN event ON event.id = event_version.event \
+        "SELECT DISTINCT calendar_id FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry \
          WHERE \"begin\" = {snapshot} OR \"end\" = {snapshot} ORDER BY calendar_id"
     ))
 }
@@ -105,9 +105,9 @@ fn a_move_between_calendars_is_one_snapshot_spanning_both() {
 }
 
 /// ADR 0018, "Removing a Calendar": a Snapshot that spanned the removed
-/// Calendar and another keeps only the other's Event Versions.
+/// Calendar and another keeps only the other's Entry Versions.
 #[test]
-fn removing_a_calendar_removes_its_event_versions_and_the_snapshots_left_empty() {
+fn removing_a_calendar_removes_its_entry_versions_and_the_snapshots_left_empty() {
     let harness = Harness::new();
     let core = harness.open();
     let (home, work) = (calendar(&core, "Home"), calendar(&core, "Work"));
@@ -130,7 +130,7 @@ fn removing_a_calendar_removes_its_event_versions_and_the_snapshots_left_empty()
     );
     assert_eq!(spanned(&harness, 3), [work.id.0]);
     assert_eq!(
-        harness.read_local_store::<i64>("SELECT COUNT(*) FROM event_version"),
+        harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version"),
         [1]
     );
 }

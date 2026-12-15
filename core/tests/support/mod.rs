@@ -95,9 +95,9 @@ impl Harness {
     /// Arranges the Local Store's state before a launch by running `sql`
     /// directly on its file. Only for putting the file into a state the
     /// interface can't produce; tests verify through the interface, never here.
-    /// It runs past the triggers on `event_version` and `event`, which
-    /// refuse a change to an Event Version's content or an Event's UID, as a Local Store written by
-    /// something else, or damaged, would be.
+    /// It runs past the triggers on `entry_version` and `event_entry`, which
+    /// refuse a change to an Entry Version's content or an Event Entry's UID,
+    /// as a Local Store written by something else, or damaged, would be.
     #[allow(
         clippy::disallowed_methods,
         reason = "test code may read the Local Store directly"
@@ -108,7 +108,7 @@ impl Harness {
         let triggers: Vec<(String, String)> = conn
             .prepare(
                 "SELECT name, sql FROM sqlite_master \
-                 WHERE type = 'trigger' AND tbl_name IN ('event_version', 'event')",
+                 WHERE type = 'trigger' AND tbl_name IN ('entry_version', 'event_entry')",
             )
             .and_then(|mut statement| {
                 statement
@@ -125,22 +125,22 @@ impl Harness {
             .expect("arrange the Local Store");
     }
 
-    /// An SQL condition on `event_version` that picks the current Event
+    /// An SQL condition on `entry_version` that picks the current Entry
     /// Version of the Event `combined_event_key` names, by its ID, for
     /// arranging the Local Store.
-    pub fn current_event_version(&self, combined_event_key: &CombinedEventKey) -> String {
+    pub fn current_entry_version(&self, combined_event_key: &CombinedEventKey) -> String {
         format!("id = {}", self.row_ids(combined_event_key).0)
     }
 
-    /// An SQL condition on `event` that picks the row of the Event
+    /// An SQL condition on `event_entry` that picks the Event Entry
     /// `combined_event_key` names, by its ID, which holds its Calendar, UID
     /// and recurrence ID, for arranging the Local Store.
     pub fn events_own_row(&self, combined_event_key: &CombinedEventKey) -> String {
         format!("id = {}", self.row_ids(combined_event_key).1)
     }
 
-    /// The IDs of the current Event Version of the Event
-    /// `combined_event_key` names, and of the Event's own row.
+    /// The IDs of the current Entry Version of the Event
+    /// `combined_event_key` names, and of its Event Entry.
     /// Only test support reads a key's parts, from its serialized form; the
     /// window treats it as opaque.
     #[allow(
@@ -155,18 +155,18 @@ impl Harness {
         rusqlite::Connection::open(path)
             .and_then(|conn| {
                 conn.query_row(
-                    "SELECT id, event FROM current_event_version
+                    "SELECT id, event_entry FROM current_entry_version
                      WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3",
                     rusqlite::params![calendar_id, uid, recurrence_id],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
             })
-            .expect("find the Event's current Event Version")
+            .expect("find the Event's current Entry Version")
     }
 
     /// The first column of what the query `sql` reads from the Local Store,
     /// for tests of how it keeps what the core interface doesn't show, such
-    /// as the Event Versions' rows.
+    /// as the Entry Versions' rows.
     #[allow(
         clippy::disallowed_methods,
         reason = "test code may read the Local Store directly"

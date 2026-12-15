@@ -341,7 +341,7 @@ mod what_it_reports {
     }
 }
 
-/// An Event Version whose Snapshot was dropped (ADR 0018, "Keeping and
+/// An Entry Version whose Snapshot was dropped (ADR 0018, "Keeping and
 /// dropping") began before every Snapshot kept: it is the version an
 /// Undo of a later change brings back.
 #[test]
@@ -358,7 +358,7 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     .unwrap();
     drop(core);
     harness.arrange_local_store(&format!(
-        "UPDATE event_version SET \"begin\" = NULL WHERE \"begin\" = {0};
+        "UPDATE entry_version SET \"begin\" = NULL WHERE \"begin\" = {0};
          DELETE FROM snapshot WHERE id = {0};",
         creation.0
     ));
@@ -497,21 +497,21 @@ mod an_incoming_sync_snapshot {
         assert_eq!(on_server.unsent(on_server.work), 1);
     }
 
-    /// A zero-length Event Version, the server's side of a Server Event
+    /// A zero-length Entry Version, the server's side of a Server Event
     /// Merge (ADR 0018), is in neither the state before the Snapshot nor
     /// the state after it: the Undo neither brings it back nor counts it as
     /// a second version of its Occurrence. Arranged, as the sync makes no
     /// Server Event Merge yet.
     #[test]
-    fn leaves_out_its_zero_length_event_versions() {
+    fn leaves_out_its_zero_length_entry_versions() {
         let on_server = synced();
         let sync = newest(&on_server.harness);
-        let columns = "event, all_day, start_at, end_at, start_zone, end_zone, \
+        let columns = "event_entry, all_day, start_at, end_at, start_zone, end_zone, \
                        start_utc, end_utc, location, description, description_html, \
                        zone_pinned, rrule, exdates";
         on_server.harness.arrange_local_store(&format!(
-            "INSERT INTO event_version (title, \"begin\", \"end\", {columns}) \
-             SELECT 'On the server', {0}, {0}, {columns} FROM event_version",
+            "INSERT INTO entry_version (title, \"begin\", \"end\", {columns}) \
+             SELECT 'On the server', {0}, {0}, {columns} FROM entry_version",
             sync.0
         ));
 
@@ -632,10 +632,10 @@ fn key_of(core: &Core, calendar: CalendarId, date: &str) -> CombinedEventKey {
     occurrence.combined_event_key
 }
 
-/// The UID of the Event Versions the Snapshot `snapshot` began, all of one UID.
+/// The UID of the Entry Versions the Snapshot `snapshot` began, all of one UID.
 fn uid_begun_by(harness: &Harness, snapshot: SnapshotId) -> String {
     let uids = harness.read_local_store::<String>(&format!(
-        "SELECT DISTINCT uid FROM event_version JOIN event ON event.id = event_version.event WHERE \"begin\" = {}",
+        "SELECT DISTINCT uid FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry WHERE \"begin\" = {}",
         snapshot.0
     ));
     assert_eq!(uids.len(), 1);
@@ -1000,7 +1000,7 @@ mod limited_to_one_uid {
         .unwrap();
         let moved = newest(&harness);
         let uid = harness.read_local_store::<String>(&format!(
-            "SELECT uid FROM event_version JOIN event ON event.id = event_version.event WHERE \"begin\" = {}",
+            "SELECT uid FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry WHERE \"begin\" = {}",
             moved.0
         ))[0]
             .clone();
@@ -1036,7 +1036,7 @@ mod limited_to_one_uid {
             .unwrap();
             let moved = newest(&harness);
             let new_uid = harness.read_local_store::<String>(&format!(
-                "SELECT uid FROM event_version JOIN event ON event.id = event_version.event WHERE \"begin\" = {} AND calendar_id = {}",
+                "SELECT uid FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry WHERE \"begin\" = {} AND calendar_id = {}",
                 moved.0, work.id.0
             ))[0]
                 .clone();

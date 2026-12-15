@@ -464,16 +464,16 @@ fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
 }
 
 /// Drops the Snapshot `snapshot` as ticket 185 will (ADR 0018, "Keeping
-/// and dropping"): the Event Versions it began keep an empty `begin`.
+/// and dropping"): the Entry Versions it began keep an empty `begin`.
 fn drop_snapshot(harness: &Harness, snapshot: SnapshotId) {
     harness.arrange_local_store(&format!(
-        "UPDATE event_version SET \"begin\" = NULL WHERE \"begin\" = {0};
+        "UPDATE entry_version SET \"begin\" = NULL WHERE \"begin\" = {0};
          DELETE FROM snapshot WHERE id = {0};",
         snapshot.0
     ));
 }
 
-/// A current Event Version whose Snapshot was dropped began before every
+/// A current Entry Version whose Snapshot was dropped began before every
 /// Snapshot kept: the Event has a History, with no line for it until
 /// ticket 185's "since before".
 #[test]

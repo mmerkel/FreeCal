@@ -1,7 +1,7 @@
 //! The Store Check (ADR 0018, "Where the invariants are recorded"): the
 //! invariants of the Local Store that a stored state can be asked for and
 //! the schema can't enforce, each a named query with the rule it checks,
-//! or, where SQL can't read a value, a check in Rust, which reads every Event
+//! or, where SQL can't read a value, a check in Rust, which reads every Entry
 //! Version through the reader FreeCal reads Events through
 //! (`CODING_STANDARDS.md`, "Conformance"), reporting every violation it
 //! finds, by row and rule, never by value. The tests run it after every
@@ -38,28 +38,28 @@ struct Invariant {
 const INVARIANTS: &[Invariant] = &[
     Invariant {
         name: "end_after_begin",
-        rule: "An Event Version ends after it begins, or with it in an Incoming Sync Snapshot \
-               (ADR 0018, \"Event Versions\", \"Zero-length Event Versions\").",
-        query: "SELECT 'event_version ' || version.id FROM event_version AS version \
+        rule: "An Entry Version ends after it begins, or with it in an Incoming Sync Snapshot \
+               (ADR 0018, \"Entry Versions\", \"Zero-length Entry Versions\").",
+        query: "SELECT 'entry_version ' || version.id FROM entry_version AS version \
                 JOIN snapshot ON snapshot.id = version.\"end\" \
                 WHERE version.\"end\" < version.\"begin\" \
                    OR (version.\"end\" = version.\"begin\" AND snapshot.origin <> 'incoming_sync')",
     },
     Invariant {
-        name: "snapshot_has_event_version",
-        rule: "Every Snapshot has an Event Version beginning or ending with it \
+        name: "snapshot_has_entry_version",
+        rule: "Every Snapshot has an Entry Version beginning or ending with it \
                (ADR 0018, \"Snapshots\").",
         query: "SELECT 'snapshot ' || snapshot.id FROM snapshot \
-                WHERE NOT EXISTS (SELECT 1 FROM event_version WHERE \"begin\" = snapshot.id) \
-                  AND NOT EXISTS (SELECT 1 FROM event_version WHERE \"end\" = snapshot.id)",
+                WHERE NOT EXISTS (SELECT 1 FROM entry_version WHERE \"begin\" = snapshot.id) \
+                  AND NOT EXISTS (SELECT 1 FROM entry_version WHERE \"end\" = snapshot.id)",
     },
     Invariant {
         name: "event_begun_once_per_snapshot",
-        rule: "A Snapshot begins one Event Version per Event, besides the \
+        rule: "A Snapshot begins one Entry Version per Event Entry, besides the \
                zero-length ones of an Incoming Sync Snapshot (ADR 0018, \"Snapshots\").",
-        query: "SELECT 'event_version ' || group_concat(id, ', ') FROM event_version \
+        query: "SELECT 'entry_version ' || group_concat(id, ', ') FROM entry_version \
                 WHERE \"begin\" IS NOT NULL AND \"end\" IS NOT \"begin\" \
-                GROUP BY \"begin\", event HAVING count(*) > 1",
+                GROUP BY \"begin\", event_entry HAVING count(*) > 1",
     },
     Invariant {
         name: "undo_takes_back_an_older_snapshot",
@@ -81,30 +81,30 @@ pub struct StoreCheckViolation {
     pub found: String,
 }
 
-/// That every Event Version's fields read as FreeCal stores them: its
+/// That every Entry Version's fields read as FreeCal stores them: its
 /// times and zones, its rule (one FreeCal expands, or none), its excluded
 /// dates and its recurrence ID.
-const EVENT_VERSION_READS: (&str, &str) = (
-    "event_version_reads",
-    "Every Event Version's fields read as FreeCal stores them: its times and zones, its \
+const ENTRY_VERSION_READS: (&str, &str) = (
+    "entry_version_reads",
+    "Every Entry Version's fields read as FreeCal stores them: its times and zones, its \
      rule, one FreeCal expands, its excluded dates and its recurrence ID \
      (CODING_STANDARDS.md, \"Conformance\").",
 );
 
-/// That an Event Version's managed text holds no control character but a
+/// That an Entry Version's managed text holds no control character but a
 /// tab and a line feed, as the reader and an edit leave it.
 const MANAGED_TEXT_WITHOUT_CONTROLS: (&str, &str) = (
     "managed_text_without_controls",
-    "An Event Version's title, Location and description hold no control character but a \
+    "An Entry Version's title, Location and description hold no control character but a \
      tab and a line feed (CODING_STANDARDS.md, \"Conformance\").",
 );
 
-/// That the current Event Versions of each UID of a Calendar, written as a
+/// That the current Entry Versions of each UID of a Calendar, written as a
 /// CalDAV resource, read back exactly as they are held: every field is in
 /// the form the reader makes of a text (ticket 238).
-const EVENT_VERSIONS_READ_BACK: (&str, &str) = (
-    "event_versions_read_back",
-    "The current Event Versions of a UID, written by FreeCal's iCalendar writer, read back \
+const ENTRY_VERSIONS_READ_BACK: (&str, &str) = (
+    "entry_versions_read_back",
+    "The current Entry Versions of a UID, written by FreeCal's iCalendar writer, read back \
      exactly as held, nothing left out: every field is in the reader's form \
      (CODING_STANDARDS.md, \"Conformance\").",
 );
@@ -128,18 +128,18 @@ const EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT: (&str, &str) = (
      (ADR 0022, RFC 5545).",
 );
 
-/// That a current Event Version's derived instants are the span of its
+/// That a current Entry Version's derived instants are the span of its
 /// fields under the build's time zone rules, which opening the Local Store
 /// recomputes them with (`history::recompute_instants`). One that isn't
 /// current keeps those of the rules it was written under.
 const INSTANTS_ARE_SPANS: (&str, &str) = (
     "instants_are_spans",
-    "A current Event Version's start_utc and end_utc are the span of its fields under the \
+    "A current Entry Version's start_utc and end_utc are the span of its fields under the \
      build's time zone rules, so that the window's range query finds its Occurrences \
      (ADR 0007; CODING_STANDARDS.md, \"Conformance\").",
 );
 
-/// Runs every invariant's query on `sql`, then the checks of every Event
+/// Runs every invariant's query on `sql`, then the checks of every Entry
 /// Version's fields, and gives each violation found.
 pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
     let mut violations = Vec::new();
@@ -150,13 +150,13 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
             violations.push(violation((invariant.name, invariant.rule), found?));
         }
     }
-    for (id, fields) in super::sql::event_versions(sql)? {
-        let found = |field: &str| format!("event_version {id}: {field}");
+    for (id, fields) in super::sql::entry_versions(sql)? {
+        let found = |field: &str| format!("entry_version {id}: {field}");
         match fields {
             Err(UnreadField { at, field }) => {
                 let found = format!("{} {}: {field}", at.table, at.id);
-                let unread = violation(EVENT_VERSION_READS, found);
-                // Each Event Version of an Event reads its recurrence ID.
+                let unread = violation(ENTRY_VERSION_READS, found);
+                // Each Entry Version of an Event reads its recurrence ID.
                 if !violations.contains(&unread) {
                     violations.push(unread);
                 }
@@ -169,7 +169,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         }
     }
     for (id, (start_utc, end_utc), fields) in super::sql::current_instants(sql)? {
-        // Not a failure: `event_versions` gives it to the check above.
+        // Not a failure: `entry_versions` gives it to the check above.
         let Ok(fields) = fields else { continue };
         let (start, end) = span(&fields);
         let columns: Vec<&str> = [
@@ -182,21 +182,21 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         if !columns.is_empty() {
             violations.push(violation(
                 INSTANTS_ARE_SPANS,
-                format!("event_version {id}: {}", columns.join(", ")),
+                format!("entry_version {id}: {}", columns.join(", ")),
             ));
         }
     }
-    for (uid, versions) in super::sql::current_event_versions_by_uid(sql)? {
+    for (uid, versions) in super::sql::current_entry_versions_by_uid(sql)? {
         violations.extend(recurrence_id_violations(&versions));
-        // Until ticket 186 stores the tree, every Event Version's is empty.
+        // Until ticket 186 stores the tree, every Entry Version's is empty.
         let tree = UnimplementedFields::default();
         let events: Vec<_> = versions.iter().map(|(_, fields)| (fields, &tree)).collect();
         // Any instant does: the stamps it gives aren't read back.
         if let Some(difference) = read_back_differences(&uid, &events, DateTime::UNIX_EPOCH) {
             let ids: Vec<String> = versions.iter().map(|(id, _)| id.to_string()).collect();
             violations.push(violation(
-                EVENT_VERSIONS_READ_BACK,
-                format!("event_version {}: {difference}", ids.join(", ")),
+                ENTRY_VERSIONS_READ_BACK,
+                format!("entry_version {}: {difference}", ids.join(", ")),
             ));
         }
     }
@@ -205,7 +205,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
 
 /// The violations of [`RECURRENCE_ID_FORM`] and
 /// [`EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT`] among `versions`, the current
-/// Event Versions of one UID, each with its row ID.
+/// Entry Versions of one UID, each with its row ID.
 fn recurrence_id_violations(versions: &[(i64, EventFields)]) -> Vec<StoreCheckViolation> {
     let not_exception = versions
         .iter()
@@ -227,7 +227,7 @@ fn recurrence_id_violations(versions: &[(i64, EventFields)]) -> Vec<StoreCheckVi
             } else {
                 return None;
             };
-            Some(violation(rule, format!("event_version {id}")))
+            Some(violation(rule, format!("entry_version {id}")))
         })
         .collect()
 }
@@ -273,7 +273,7 @@ pub fn check_local_store(data_dir: &Path) -> Result<Vec<StoreCheckViolation>> {
 mod tests {
     use super::*;
 
-    /// A Local Store with Snapshot 1, a user's edit, beginning one Event
+    /// A Local Store with Snapshot 1, a user's edit, beginning one Entry
     /// Version, and Snapshot 2, an Incoming Sync, ending it.
     fn keeping_every_invariant() -> Connection {
         let sql = Connection::open_in_memory().unwrap();
@@ -288,12 +288,12 @@ mod tests {
         sql
     }
 
-    /// Inserts an Event Version of Calendar 1 with the UID `uid`, beginning
+    /// Inserts an Entry Version of Calendar 1 with the UID `uid`, beginning
     /// in `begin` and ending in `end`.
     fn insert(sql: &Connection, uid: &str, begin: i64, end: Option<i64>) {
         let event = event(sql, uid, "NULL");
         sql.execute(
-            "INSERT INTO event_version (event, title, all_day, start_at, end_at, \
+            "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
              VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 1791158400, 1791244800, \
              '', '', ?2, ?3)",
@@ -307,7 +307,7 @@ mod tests {
     fn event(sql: &Connection, uid: &str, recurrence_id: &str) -> i64 {
         sql.execute(
             &format!(
-                "INSERT INTO event (calendar_id, uid, recurrence_id) \
+                "INSERT INTO event_entry (calendar_id, uid, recurrence_id) \
                  VALUES (1, ?1, {recurrence_id}) ON CONFLICT DO NOTHING"
             ),
             [uid],
@@ -315,7 +315,7 @@ mod tests {
         .unwrap();
         sql.query_row(
             &format!(
-                "SELECT id FROM event \
+                "SELECT id FROM event_entry \
                  WHERE calendar_id = 1 AND uid = ?1 AND recurrence_id IS {recurrence_id}"
             ),
             [uid],
@@ -324,14 +324,14 @@ mod tests {
         .unwrap()
     }
 
-    /// Inserts an Event Version of Calendar 1 with the UID `uid`, current
+    /// Inserts an Entry Version of Calendar 1 with the UID `uid`, current
     /// since Snapshot 1, with `column` set to the SQL literal `value`; its
     /// instants are those of its times without a rule.
     fn insert_with(sql: &Connection, uid: &str, column: &str, value: &str) {
         insert_with_all(sql, uid, &[(column, value)]);
     }
 
-    /// Inserts an Event Version as [`insert_with`] does, with each column
+    /// Inserts an Entry Version as [`insert_with`] does, with each column
     /// of `set` set to its SQL literal.
     fn insert_with_all(sql: &Connection, uid: &str, set: &[(&str, &str)]) {
         let mut columns = vec![
@@ -363,7 +363,7 @@ mod tests {
         let (names, values): (Vec<&str>, Vec<String>) = columns.into_iter().unzip();
         sql.execute(
             &format!(
-                "INSERT INTO event_version (event, \"begin\", {}) VALUES (?1, 1, {})",
+                "INSERT INTO entry_version (event_entry, \"begin\", {}) VALUES (?1, 1, {})",
                 names.join(", "),
                 values.join(", ")
             ),
@@ -386,34 +386,34 @@ mod tests {
     }
 
     #[test]
-    fn an_event_version_ending_before_it_begins_is_reported() {
+    fn an_entry_version_ending_before_it_begins_is_reported() {
         let sql = keeping_every_invariant();
         insert(&sql, "lunch", 2, Some(1));
 
         assert_eq!(
             broken(&sql),
-            [("end_after_begin", "event_version 3".to_owned())]
+            [("end_after_begin", "entry_version 3".to_owned())]
         );
     }
 
     /// The trigger refuses it; the Store Check names it all the same, should
     /// the trigger go.
     #[test]
-    fn a_zero_length_event_version_outside_an_incoming_sync_snapshot_is_reported() {
+    fn a_zero_length_entry_version_outside_an_incoming_sync_snapshot_is_reported() {
         let sql = keeping_every_invariant();
-        sql.execute_batch("DROP TRIGGER event_version_zero_length_inserted")
+        sql.execute_batch("DROP TRIGGER entry_version_zero_length_inserted")
             .unwrap();
         insert(&sql, "lunch", 1, Some(1));
         insert(&sql, "merged", 2, Some(2));
 
         assert_eq!(
             broken(&sql),
-            [("end_after_begin", "event_version 3".to_owned())]
+            [("end_after_begin", "entry_version 3".to_owned())]
         );
     }
 
     #[test]
-    fn a_snapshot_without_event_versions_is_reported() {
+    fn a_snapshot_without_entry_versions_is_reported() {
         let sql = keeping_every_invariant();
         sql.execute(
             "INSERT INTO snapshot (made_at, origin) VALUES (2, 'import')",
@@ -423,7 +423,7 @@ mod tests {
 
         assert_eq!(
             broken(&sql),
-            [("snapshot_has_event_version", "snapshot 3".to_owned())]
+            [("snapshot_has_entry_version", "snapshot 3".to_owned())]
         );
     }
 
@@ -449,10 +449,10 @@ mod tests {
     }
 
     /// Each kind of stored field that doesn't read as FreeCal stores it,
-    /// in an Event Version of its own; one that does read beside them. The
+    /// in an Entry Version of its own; one that does read beside them. The
     /// recurrence ID is reported at its Event's row, which holds it.
     #[test]
-    fn an_event_version_whose_fields_dont_read_is_reported() {
+    fn an_entry_version_whose_fields_dont_read_is_reported() {
         let sql = keeping_every_invariant();
         insert_with(&sql, "readable", "rrule", "'FREQ=DAILY;COUNT=1'");
         let kinds = [
@@ -467,14 +467,14 @@ mod tests {
         insert_with(&sql, "recurrence_id", "recurrence_id", "'not a time'");
         let event: i64 = sql
             .query_row(
-                "SELECT id FROM event WHERE recurrence_id IS NOT NULL",
+                "SELECT id FROM event_entry WHERE recurrence_id IS NOT NULL",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        // An older Event Version of the Event doesn't report it again.
+        // An older Entry Version of the Event doesn't report it again.
         sql.execute(
-            "INSERT INTO event_version (event, title, all_day, start_at, end_at, \
+            "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
              VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', NULL, 1)",
             [event],
@@ -486,13 +486,13 @@ mod tests {
             .enumerate()
             .map(|(at, (column, _))| {
                 (
-                    "event_version_reads",
-                    format!("event_version {}: {column}", at + 4),
+                    "entry_version_reads",
+                    format!("entry_version {}: {column}", at + 4),
                 )
             })
             .chain([(
-                "event_version_reads",
-                format!("event {event}: recurrence_id"),
+                "entry_version_reads",
+                format!("event_entry {event}: recurrence_id"),
             )])
             .collect();
         assert_eq!(broken(&sql), found);
@@ -500,7 +500,7 @@ mod tests {
 
     /// Ticket 257: excluded dates of another kind than the start, or
     /// without a rule, are reported as a field that doesn't read, in an
-    /// Event Version that has ended too (ADR 0022).
+    /// Entry Version that has ended too (ADR 0022).
     #[test]
     fn excluded_dates_not_of_their_starts_kind_are_reported() {
         let sql = keeping_every_invariant();
@@ -530,8 +530,8 @@ mod tests {
         let found: Vec<(&str, String)> = (3..=6)
             .map(|id| {
                 (
-                    "event_version_reads",
-                    format!("event_version {id}: exdates"),
+                    "entry_version_reads",
+                    format!("entry_version {id}: exdates"),
                 )
             })
             .collect();
@@ -563,28 +563,28 @@ mod tests {
             [
                 (
                     "managed_text_without_controls",
-                    "event_version 4: title".to_owned()
+                    "entry_version 4: title".to_owned()
                 ),
                 (
                     "managed_text_without_controls",
-                    "event_version 5: location".to_owned()
+                    "entry_version 5: location".to_owned()
                 ),
                 (
                     "managed_text_without_controls",
-                    "event_version 6: description".to_owned()
+                    "entry_version 6: description".to_owned()
                 ),
                 (
                     "managed_text_without_controls",
-                    "event_version 7: description".to_owned()
+                    "entry_version 7: description".to_owned()
                 ),
             ]
         );
     }
 
-    /// The current Event Versions of a UID that don't read back as held,
+    /// The current Entry Versions of a UID that don't read back as held,
     /// here a description with a carriage return, are reported together.
     #[test]
-    fn event_versions_that_dont_read_back_as_held_are_reported() {
+    fn entry_versions_that_dont_read_back_as_held_are_reported() {
         let sql = keeping_every_invariant();
         insert_with(&sql, "lines", "description", "'a' || char(9, 10) || 'b'");
         insert_with(
@@ -596,13 +596,13 @@ mod tests {
 
         let found: Vec<_> = broken(&sql)
             .into_iter()
-            .filter(|(invariant, _)| *invariant == "event_versions_read_back")
+            .filter(|(invariant, _)| *invariant == "entry_versions_read_back")
             .collect();
         assert_eq!(
             found,
             [(
-                "event_versions_read_back",
-                "event_version 4: the writer's text reads back with another description on its \
+                "entry_versions_read_back",
+                "entry_version 4: the writer's text reads back with another description on its \
                  Event 0"
                     .to_owned()
             )]
@@ -644,7 +644,7 @@ mod tests {
         assert_eq!(
             found_of(&sql, "recurrence_id_form"),
             // By UID: "berlin", then "daily".
-            ["event_version 9", "event_version 5", "event_version 6"]
+            ["entry_version 9", "entry_version 5", "entry_version 6"]
         );
     }
 
@@ -662,11 +662,11 @@ mod tests {
 
         assert_eq!(
             found_of(&sql, "exceptions_only_of_a_recurring_event"),
-            ["event_version 4"]
+            ["entry_version 4"]
         );
     }
 
-    /// A current Event Version whose derived instants aren't the span of its
+    /// A current Entry Version whose derived instants aren't the span of its
     /// fields is reported by column, a rule's last Occurrence included; one
     /// that isn't current keeps those of the rules it was written under.
     #[test]
@@ -676,7 +676,7 @@ mod tests {
         insert_with(&sql, "end", "end_utc", "0");
         insert_with(&sql, "ruled", "rrule", "'FREQ=DAILY;COUNT=3'");
         sql.execute(
-            "INSERT INTO event_version (event, title, all_day, start_at, end_at, \
+            "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
              VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', 1, 2)",
             [event(&sql, "ended", "NULL")],
@@ -688,15 +688,15 @@ mod tests {
             [
                 (
                     "instants_are_spans",
-                    "event_version 3: start_utc".to_owned()
+                    "entry_version 3: start_utc".to_owned()
                 ),
-                ("instants_are_spans", "event_version 4: end_utc".to_owned()),
-                ("instants_are_spans", "event_version 5: end_utc".to_owned()),
+                ("instants_are_spans", "entry_version 4: end_utc".to_owned()),
+                ("instants_are_spans", "entry_version 5: end_utc".to_owned()),
             ]
         );
     }
 
-    /// A zero-length Event Version beside the one of its Event in the same
+    /// A zero-length Entry Version beside the one of its Event in the same
     /// Incoming Sync Snapshot is no violation.
     #[test]
     fn an_event_begun_twice_in_one_snapshot_is_reported() {
@@ -709,7 +709,7 @@ mod tests {
             broken(&sql),
             [(
                 "event_begun_once_per_snapshot",
-                "event_version 4, 5".to_owned()
+                "entry_version 4, 5".to_owned()
             )]
         );
     }

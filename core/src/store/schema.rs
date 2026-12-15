@@ -25,18 +25,18 @@ const MIGRATIONS: &[&str] = &[
     // where its changes came from (`SnapshotOrigin`), with the kind of
     // a user action in `user_action`, which only a user action has.
     //
-    // An Event is a row of `event` (ADR 0023, "Events, Event Versions and
-    // Version Spans"): its Calendar, UID and recurrence ID, with an ID that
-    // stays for its whole life and, by AUTOINCREMENT, is never given out
+    // An Event Entry is a row of `event_entry` (ADR 0023, "Event Entries,
+    // Entry Versions and Version Spans"): its Calendar, UID and recurrence
+    // ID, with an ID that stays for its whole life and, by AUTOINCREMENT, is never given out
     // again. An Exception has the UID of its Recurring Event and the
     // recurrence ID of the Occurrence it changed, the one value that changes
     // on the row, when the Exception's recurrence ID changes form (ADR 0022).
     //
-    // An Event Version is a row of one Event whose content never changes
-    // (ADR 0018, "Event Versions"; the triggers below, each naming its rule),
+    // An Entry Version is a row of one Event Entry whose content never changes
+    // (ADR 0018, "Entry Versions"; the triggers below, each naming its rule),
     // with the Snapshot it `begin`s in and the one it `end`s in, none while
     // it is current, the user's Current-Version Mark. Dropping a Snapshot
-    // keeps the Event Versions that began in it and takes those that ended in
+    // keeps the Entry Versions that began in it and takes those that ended in
     // it (the foreign keys of `begin` and
     // `end`, ADR 0018, "Keeping and dropping"). It keeps wall times with an Event
     // Time Zone each for start and end, with the UTC instants derived
@@ -46,19 +46,20 @@ const MIGRATIONS: &[&str] = &[
     // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
     // SQL can't check.
     //
-    // A Calendar has one Event per UID and recurrence ID, and at most one
-    // per UID that isn't an Exception, so that Exceptions pair with one
-    // Recurring Event (ticket 104): the two unique indexes of `event`. An
-    // Event has one current Event Version: the partial unique index
-    // `event_version_current` (ADR 0018, "Event Versions" and "Who may
+    // A Calendar has one Event Entry per UID and recurrence ID, and at most
+    // one per UID that isn't an Exception, so that Exceptions pair with one
+    // Recurring Event (ticket 104): the two unique indexes of
+    // `event_entry`. An Event Entry has one current Entry Version: the partial unique index
+    // `entry_version_current` (ADR 0018, "Entry Versions" and "Who may
     // write"). Reading a window's Occurrences reads the current ones by
-    // start: the partial index `event_version_current_start`
-    // (ADR 0018, "Event Versions"; how the grid finds them is ticket 223's). Dropping a Snapshot, removing a
-    // Calendar and the Store Check find Event Versions by the Snapshot they
+    // start: the partial index `entry_version_current_start`
+    // (ADR 0018, "Entry Versions"; how the grid finds them is ticket 223's). Dropping a Snapshot, removing a
+    // Calendar and the Store Check find Entry Versions by the Snapshot they
     // begin or end in: the indexes on `begin` and `end`. An Undo reads every
-    // Event Version of a UID, ended ones too: the index `event_version_event`.
+    // Entry Version of a UID, ended ones too: the index
+    // `entry_version_event_entry`.
     // Deleting a Snapshot looks for an Undo naming it: the index on `undoes`.
-    // `current_event_version` shows the user's current Event Versions.
+    // `current_entry_version` shows the user's current Entry Versions.
     //
     // Each Provider has Mirror tables of its own (ADR 0015). A CalDAV
     // Server Object mirrors one resource, the only one at its href in its
@@ -169,7 +170,7 @@ const MIGRATIONS: &[&str] = &[
             WHERE calendar_id = NEW.calendar_id AND href = NEW.href)
         BEGIN SELECT RAISE(ABORT, 'an href is mirrored and ignored'); END;
     CREATE TABLE unsent_change (
-        event INTEGER NOT NULL UNIQUE REFERENCES event (id) ON DELETE CASCADE,
+        event_entry INTEGER NOT NULL UNIQUE REFERENCES event_entry (id) ON DELETE CASCADE,
         since INTEGER NOT NULL,
         send_failure TEXT
     );
@@ -193,31 +194,31 @@ const MIGRATIONS: &[&str] = &[
         CHECK (undo_over_later_change = 0 OR origin = 'undo')
     ) STRICT;
     CREATE INDEX snapshot_undoes ON snapshot (undoes) WHERE undoes IS NOT NULL;
-    CREATE TABLE event (
+    CREATE TABLE event_entry (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
         uid TEXT NOT NULL,
         recurrence_id TEXT
     ) STRICT;
-    -- ADR 0023, \"Where the invariants are recorded\": one Event per
+    -- ADR 0023, \"Where the invariants are recorded\": one Event Entry per
     -- Calendar, UID and recurrence ID, and one per UID that isn't an
     -- Exception, so that Exceptions pair with one Recurring Event.
-    CREATE UNIQUE INDEX event_key ON event (calendar_id, uid, recurrence_id);
-    CREATE UNIQUE INDEX event_not_exception ON event (calendar_id, uid)
+    CREATE UNIQUE INDEX event_entry_key ON event_entry (calendar_id, uid, recurrence_id);
+    CREATE UNIQUE INDEX event_entry_not_exception ON event_entry (calendar_id, uid)
         WHERE recurrence_id IS NULL;
-    -- ADR 0023, \"Events, Event Versions and Version Spans\": the
-    -- recurrence ID is the one value of an Event's row that changes, and
+    -- ADR 0023, \"Event Entries, Entry Versions and Version Spans\": the
+    -- recurrence ID is the one value of an Event Entry that changes, and
     -- only an Exception's, to another form: an Exception stays one.
-    CREATE TRIGGER event_key_only_recurrence_id_changes
-        BEFORE UPDATE ON event
+    CREATE TRIGGER event_entry_key_only_recurrence_id_changes
+        BEFORE UPDATE ON event_entry
         WHEN NEW.id IS NOT OLD.id OR NEW.calendar_id IS NOT OLD.calendar_id OR NEW.uid IS NOT OLD.uid
             OR (NEW.recurrence_id IS NULL) <> (OLD.recurrence_id IS NULL)
     BEGIN
         SELECT RAISE(ABORT, 'only an Exception''s recurrence ID changes');
     END;
-    CREATE TABLE event_version (
+    CREATE TABLE entry_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        event INTEGER NOT NULL REFERENCES event (id) ON DELETE CASCADE,
+        event_entry INTEGER NOT NULL REFERENCES event_entry (id) ON DELETE CASCADE,
         title TEXT NOT NULL,
         all_day INTEGER NOT NULL CHECK (all_day IN (0, 1)),
         start_at TEXT NOT NULL,
@@ -238,75 +239,75 @@ const MIGRATIONS: &[&str] = &[
             THEN start_zone IS NULL AND end_zone IS NULL
             ELSE start_zone IS NOT NULL AND end_zone IS NOT NULL END)
     ) STRICT;
-    CREATE UNIQUE INDEX event_version_current
-        ON event_version (event) WHERE \"end\" IS NULL;
-    CREATE INDEX event_version_event ON event_version (event);
-    CREATE INDEX event_version_current_start
-        ON event_version (start_utc) WHERE \"end\" IS NULL;
-    CREATE INDEX event_version_begin ON event_version (\"begin\")
+    CREATE UNIQUE INDEX entry_version_current
+        ON entry_version (event_entry) WHERE \"end\" IS NULL;
+    CREATE INDEX entry_version_event_entry ON entry_version (event_entry);
+    CREATE INDEX entry_version_current_start
+        ON entry_version (start_utc) WHERE \"end\" IS NULL;
+    CREATE INDEX entry_version_begin ON entry_version (\"begin\")
         WHERE \"begin\" IS NOT NULL;
-    CREATE INDEX event_version_end ON event_version (\"end\")
+    CREATE INDEX entry_version_end ON entry_version (\"end\")
         WHERE \"end\" IS NOT NULL;
-    -- ADR 0018, \"Who may write\": an Event Version's content never changes.
-    CREATE TRIGGER event_version_content_never_changes
-        BEFORE UPDATE ON event_version
-        WHEN NEW.id IS NOT OLD.id OR NEW.event IS NOT OLD.event OR NEW.title IS NOT OLD.title OR NEW.all_day IS NOT OLD.all_day
+    -- ADR 0018, \"Who may write\": an Entry Version's content never changes.
+    CREATE TRIGGER entry_version_content_never_changes
+        BEFORE UPDATE ON entry_version
+        WHEN NEW.id IS NOT OLD.id OR NEW.event_entry IS NOT OLD.event_entry OR NEW.title IS NOT OLD.title OR NEW.all_day IS NOT OLD.all_day
             OR NEW.start_at IS NOT OLD.start_at OR NEW.end_at IS NOT OLD.end_at OR NEW.start_zone IS NOT OLD.start_zone
             OR NEW.end_zone IS NOT OLD.end_zone OR NEW.location IS NOT OLD.location OR NEW.description IS NOT OLD.description
             OR NEW.description_html IS NOT OLD.description_html OR NEW.zone_pinned IS NOT OLD.zone_pinned OR NEW.rrule IS NOT OLD.rrule
             OR NEW.exdates IS NOT OLD.exdates
     BEGIN
-        SELECT RAISE(ABORT, 'an Event Version''s content never changes');
+        SELECT RAISE(ABORT, 'an Entry Version''s content never changes');
     END;
     -- ADR 0018, \"Who may write\": `end` changes only from empty to a Snapshot.
-    CREATE TRIGGER event_version_end_only_from_empty
-        BEFORE UPDATE OF \"end\" ON event_version
+    CREATE TRIGGER entry_version_end_only_from_empty
+        BEFORE UPDATE OF \"end\" ON entry_version
         WHEN OLD.\"end\" IS NOT NEW.\"end\" AND (OLD.\"end\" IS NOT NULL OR NEW.\"end\" IS NULL)
     BEGIN
-        SELECT RAISE(ABORT, 'an Event Version''s end changes only from empty to a Snapshot');
+        SELECT RAISE(ABORT, 'an Entry Version''s end changes only from empty to a Snapshot');
     END;
     -- ADR 0018, \"Who may write\" and \"Keeping and dropping\": `begin`
     -- changes only to empty, as the Snapshot it began in is dropped.
-    CREATE TRIGGER event_version_begin_only_to_empty
-        BEFORE UPDATE OF \"begin\" ON event_version
+    CREATE TRIGGER entry_version_begin_only_to_empty
+        BEFORE UPDATE OF \"begin\" ON entry_version
         WHEN OLD.\"begin\" IS NOT NEW.\"begin\" AND NEW.\"begin\" IS NOT NULL
     BEGIN
-        SELECT RAISE(ABORT, 'an Event Version''s begin changes only to empty');
+        SELECT RAISE(ABORT, 'an Entry Version''s begin changes only to empty');
     END;
     -- Decided 2026-11-29 (ticket 178's review): the derived UTC instants are
     -- recomputed in place when the time zone rules change, on current
-    -- Event Versions only; no Snapshot records them (ADR 0018, ADR 0007).
-    CREATE TRIGGER event_version_instants_only_while_current
-        BEFORE UPDATE OF start_utc, end_utc ON event_version
+    -- Entry Versions only; no Snapshot records them (ADR 0018, ADR 0007).
+    CREATE TRIGGER entry_version_instants_only_while_current
+        BEFORE UPDATE OF start_utc, end_utc ON entry_version
         WHEN (NEW.start_utc IS NOT OLD.start_utc OR NEW.end_utc IS NOT OLD.end_utc)
             AND (OLD.\"end\" IS NOT NULL OR NEW.\"end\" IS NOT NULL)
     BEGIN
-        SELECT RAISE(ABORT, 'only a current Event Version''s UTC instants change');
+        SELECT RAISE(ABORT, 'only a current Entry Version''s UTC instants change');
     END;
-    -- ADR 0018, \"Zero-length Event Versions\": an Event Version begins and
+    -- ADR 0018, \"Zero-length Entry Versions\": an Entry Version begins and
     -- ends with the same Snapshot only in an Incoming Sync Snapshot, whether
     -- ended so or inserted so.
-    CREATE TRIGGER event_version_zero_length_ended
-        BEFORE UPDATE OF \"end\" ON event_version
+    CREATE TRIGGER entry_version_zero_length_ended
+        BEFORE UPDATE OF \"end\" ON entry_version
         WHEN NEW.\"end\" = NEW.\"begin\"
             AND (SELECT origin FROM snapshot WHERE id = NEW.\"end\") IS NOT 'incoming_sync'
     BEGIN
-        SELECT RAISE(ABORT, 'a zero-length Event Version only in an Incoming Sync Snapshot');
+        SELECT RAISE(ABORT, 'a zero-length Entry Version only in an Incoming Sync Snapshot');
     END;
-    -- ADR 0018, \"Zero-length Event Versions\": the same, for an Event
+    -- ADR 0018, \"Zero-length Entry Versions\": the same, for an Entry
     -- Version inserted ending in the Snapshot it begins in.
-    CREATE TRIGGER event_version_zero_length_inserted
-        BEFORE INSERT ON event_version
+    CREATE TRIGGER entry_version_zero_length_inserted
+        BEFORE INSERT ON entry_version
         WHEN NEW.\"end\" = NEW.\"begin\"
             AND (SELECT origin FROM snapshot WHERE id = NEW.\"end\") IS NOT 'incoming_sync'
     BEGIN
-        SELECT RAISE(ABORT, 'a zero-length Event Version only in an Incoming Sync Snapshot');
+        SELECT RAISE(ABORT, 'a zero-length Entry Version only in an Incoming Sync Snapshot');
     END;
-    CREATE VIEW current_event_version AS
-        SELECT event_version.id, event, calendar_id, uid, title,
+    CREATE VIEW current_entry_version AS
+        SELECT entry_version.id, event_entry, calendar_id, uid, title,
             all_day, start_at, end_at, start_zone, end_zone, start_utc, end_utc, location,
             description, description_html, zone_pinned, rrule, exdates, recurrence_id
-        FROM event_version JOIN event ON event.id = event_version.event
+        FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry
         WHERE \"end\" IS NULL;
     CREATE TABLE app_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -397,10 +398,10 @@ mod tests {
         .unwrap();
     }
 
-    /// The SQL that inserts an Event Version of Calendar 1 beginning in
+    /// The SQL that inserts an Entry Version of Calendar 1 beginning in
     /// Snapshot 1, with each column of `set` set to its value, `uid` and
     /// `recurrence_id` naming its Event, added where there is none.
-    fn event_version(set: &[(&str, &str)]) -> String {
+    fn entry_version(set: &[(&str, &str)]) -> String {
         let mut values = vec![
             ("uid", "'u'"),
             ("recurrence_id", "NULL"),
@@ -425,9 +426,9 @@ mod tests {
         let (uid, recurrence_id) = (values.remove(0).1, values.remove(0).1);
         let (names, values): (Vec<&str>, Vec<&str>) = values.into_iter().unzip();
         format!(
-            "INSERT INTO event (calendar_id, uid, recurrence_id) VALUES (1, {uid}, {recurrence_id}) \
+            "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, {uid}, {recurrence_id}) \
                ON CONFLICT DO NOTHING; \
-             INSERT INTO event_version (event, {}) VALUES ((SELECT id FROM event \
+             INSERT INTO entry_version (event_entry, {}) VALUES ((SELECT id FROM event_entry \
                WHERE calendar_id = 1 AND uid = {uid} AND recurrence_id IS {recurrence_id}), {})",
             names.join(", "),
             values.join(", ")
@@ -449,13 +450,13 @@ mod tests {
 
     /// Ticket 178 (`CODING_STANDARDS.md`, "Conformance"): the Calendar
     /// History's tables are `STRICT`, so a value of the wrong type is
-    /// refused when written, and an Event Version's flags are 0 or 1.
+    /// refused when written, and an Entry Version's flags are 0 or 1.
     /// Ticket 179: a Snapshot's origin is one FreeCal writes, and it has
     /// the kind of a user action exactly when it is one.
     #[test]
-    fn event_versions_and_snapshots_refuse_a_wrong_type_and_a_flag_of_two() {
+    fn entry_versions_and_snapshots_refuse_a_wrong_type_and_a_flag_of_two() {
         let conn = with_two_snapshots();
-        conn.execute_batch(&event_version(&[("uid", "'kept'")]))
+        conn.execute_batch(&entry_version(&[("uid", "'kept'")]))
             .unwrap();
 
         for refused in [
@@ -466,11 +467,11 @@ mod tests {
                 .to_owned(),
             "INSERT INTO snapshot (made_at, origin, user_action) VALUES (0, 'import', 'edited')"
                 .to_owned(),
-            event_version(&[("start_utc", "'soon'")]),
-            event_version(&[("title", "x'00'")]),
-            event_version(&[("all_day", "2")]),
-            event_version(&[("description_html", "2")]),
-            event_version(&[("zone_pinned", "2")]),
+            entry_version(&[("start_utc", "'soon'")]),
+            entry_version(&[("title", "x'00'")]),
+            entry_version(&[("all_day", "2")]),
+            entry_version(&[("description_html", "2")]),
+            entry_version(&[("zone_pinned", "2")]),
         ] {
             assert!(conn.execute_batch(&refused).is_err(), "{refused}");
         }
@@ -483,7 +484,7 @@ mod tests {
     fn a_second_current_exception_of_one_occurrence_is_refused() {
         let conn = with_two_snapshots();
         let exception = |recurrence_id: &str, end: &str| {
-            event_version(&[
+            entry_version(&[
                 ("all_day", "0"),
                 ("start_at", "'2026-10-05T09:00:00'"),
                 ("end_at", "'2026-10-05T10:00:00'"),
@@ -504,17 +505,17 @@ mod tests {
     }
 
     /// Ticket 179, ADR 0018 ("Who may write"): the triggers refuse every
-    /// update of an Event Version but `end` from empty to a Snapshot,
+    /// update of an Entry Version but `end` from empty to a Snapshot,
     /// `begin` to empty and, on a current one, its derived UTC instants.
     #[test]
-    fn an_event_version_refuses_every_update_but_the_allowed_ones() {
+    fn an_entry_version_refuses_every_update_but_the_allowed_ones() {
         let conn = with_two_snapshots();
-        conn.execute_batch(&event_version(&[("uid", "'u'")]))
+        conn.execute_batch(&entry_version(&[("uid", "'u'")]))
             .unwrap();
 
         let refused_columns = [
             ("id", "7"),
-            ("event", "2"),
+            ("event_entry", "2"),
             ("title", "'Other'"),
             ("all_day", "0"),
             ("start_at", "'2026-10-06'"),
@@ -529,7 +530,7 @@ mod tests {
             ("exdates", "'20261006'"),
             ("\"begin\"", "2"),
         ];
-        // A column added to `event_version` is refused here, or allowed
+        // A column added to `entry_version` is refused here, or allowed
         // below, by name.
         let mut tested: Vec<String> = refused_columns
             .iter()
@@ -537,7 +538,7 @@ mod tests {
             .chain(["start_utc", "end_utc", "end"].map(str::to_owned))
             .collect();
         let mut columns: Vec<String> = conn
-            .prepare("SELECT name FROM pragma_table_info('event_version')")
+            .prepare("SELECT name FROM pragma_table_info('entry_version')")
             .unwrap()
             .query_map([], |row| row.get(0))
             .unwrap()
@@ -548,56 +549,56 @@ mod tests {
         assert_eq!(tested, columns);
 
         for (column, value) in refused_columns {
-            let update = format!("UPDATE event_version SET {column} = {value}");
+            let update = format!("UPDATE entry_version SET {column} = {value}");
             assert!(conn.execute(&update, []).is_err(), "{update}");
         }
 
         for allowed in [
-            "UPDATE event_version SET start_utc = 3600, end_utc = 90000",
-            "UPDATE event_version SET \"end\" = 2",
-            "UPDATE event_version SET \"begin\" = NULL",
+            "UPDATE entry_version SET start_utc = 3600, end_utc = 90000",
+            "UPDATE entry_version SET \"end\" = 2",
+            "UPDATE entry_version SET \"begin\" = NULL",
         ] {
             conn.execute(allowed, []).expect(allowed);
         }
 
         for refused in [
-            "UPDATE event_version SET \"end\" = 1",
-            "UPDATE event_version SET \"end\" = NULL",
-            "UPDATE event_version SET \"begin\" = 1",
-            "UPDATE event_version SET start_utc = 0",
-            "UPDATE event_version SET end_utc = 0",
+            "UPDATE entry_version SET \"end\" = 1",
+            "UPDATE entry_version SET \"end\" = NULL",
+            "UPDATE entry_version SET \"begin\" = 1",
+            "UPDATE entry_version SET start_utc = 0",
+            "UPDATE entry_version SET end_utc = 0",
         ] {
             assert!(conn.execute(refused, []).is_err(), "{refused}");
         }
     }
 
-    /// Ticket 179, ADR 0018 ("Zero-length Event Versions"): an Event
+    /// Ticket 179, ADR 0018 ("Zero-length Entry Versions"): an Entry
     /// Version begins and ends with the same Snapshot only in an Incoming
     /// Sync Snapshot, ended or inserted so.
     #[test]
-    fn a_zero_length_event_version_only_in_an_incoming_sync_snapshot() {
+    fn a_zero_length_entry_version_only_in_an_incoming_sync_snapshot() {
         let conn = with_two_snapshots();
         conn.execute_batch(&format!(
             "{}; {};",
-            event_version(&[("uid", "'user'")]),
-            event_version(&[("uid", "'synced'"), ("\"begin\"", "2")])
+            entry_version(&[("uid", "'user'")]),
+            entry_version(&[("uid", "'synced'"), ("\"begin\"", "2")])
         ))
         .unwrap();
 
         for refused in [
-            "UPDATE event_version SET \"end\" = 1 \
-             WHERE event = (SELECT id FROM event WHERE uid = 'user')"
+            "UPDATE entry_version SET \"end\" = 1 \
+             WHERE event_entry = (SELECT id FROM event_entry WHERE uid = 'user')"
                 .to_owned(),
-            event_version(&[("uid", "'inserted'"), ("\"end\"", "1")]),
+            entry_version(&[("uid", "'inserted'"), ("\"end\"", "1")]),
         ] {
             assert!(conn.execute_batch(&refused).is_err(), "{refused}");
         }
         conn.execute(
-            "UPDATE event_version SET \"end\" = 2 WHERE \"begin\" = 2",
+            "UPDATE entry_version SET \"end\" = 2 WHERE \"begin\" = 2",
             [],
         )
         .unwrap();
-        conn.execute_batch(&event_version(&[
+        conn.execute_batch(&entry_version(&[
             ("uid", "'merged'"),
             ("\"begin\"", "2"),
             ("\"end\"", "2"),
@@ -605,51 +606,54 @@ mod tests {
         .unwrap();
     }
 
-    /// The ID of an Event whose row went is never given out again, so nothing
-    /// that still names it names another Event (ADR 0023).
+    /// The ID of an Event Entry whose row went is never given out again, so
+    /// nothing that still names it names another one (ADR 0023).
     #[test]
     fn a_dropped_events_id_is_never_given_out_again() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         let insert = || {
-            conn.execute("INSERT INTO event (calendar_id, uid) VALUES (1, 'u')", [])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO event_entry (calendar_id, uid) VALUES (1, 'u')",
+                [],
+            )
+            .unwrap();
             conn.last_insert_rowid()
         };
         let dropped = insert();
-        conn.execute("DELETE FROM event", []).unwrap();
+        conn.execute("DELETE FROM event_entry", []).unwrap();
 
         assert!(insert() > dropped);
     }
 
-    /// Ticket 270 (ADR 0023, "Events, Event Versions and Version Spans"):
-    /// a Calendar has one Event per UID and recurrence ID and one per UID
-    /// that isn't an Exception, and an Event's row changes only its
+    /// Ticket 270 (ADR 0023, "Event Entries, Entry Versions and Version Spans"):
+    /// a Calendar has one Event Entry per UID and recurrence ID and one per
+    /// UID that isn't an Exception, and an Event Entry changes only its
     /// recurrence ID, an Exception's, which never goes empty.
     #[test]
     fn an_events_row_is_unique_and_changes_only_its_recurrence_id() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         conn.execute_batch(
-            "INSERT INTO event (calendar_id, uid, recurrence_id) VALUES (1, 'u', NULL);
-             INSERT INTO event (calendar_id, uid, recurrence_id) VALUES (1, 'u', '20261005');
-             INSERT INTO event (calendar_id, uid, recurrence_id) VALUES (2, 'u', NULL);",
+            "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, 'u', NULL);
+             INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, 'u', '20261005');
+             INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (2, 'u', NULL);",
         )
         .unwrap();
 
         for refused in [
-            "INSERT INTO event (calendar_id, uid, recurrence_id) VALUES (1, 'u', NULL)",
-            "INSERT INTO event (calendar_id, uid, recurrence_id) VALUES (1, 'u', '20261005')",
-            "UPDATE event SET id = 7 WHERE id = 1",
-            "UPDATE event SET calendar_id = 3 WHERE id = 1",
-            "UPDATE event SET uid = 'other' WHERE id = 1",
-            "UPDATE event SET recurrence_id = '20261012' WHERE id = 1",
-            "UPDATE event SET recurrence_id = NULL WHERE id = 2",
+            "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, 'u', NULL)",
+            "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, 'u', '20261005')",
+            "UPDATE event_entry SET id = 7 WHERE id = 1",
+            "UPDATE event_entry SET calendar_id = 3 WHERE id = 1",
+            "UPDATE event_entry SET uid = 'other' WHERE id = 1",
+            "UPDATE event_entry SET recurrence_id = '20261012' WHERE id = 1",
+            "UPDATE event_entry SET recurrence_id = NULL WHERE id = 2",
         ] {
             assert!(conn.execute(refused, []).is_err(), "{refused}");
         }
         conn.execute(
-            "UPDATE event SET recurrence_id = '20261005T090000' WHERE id = 2",
+            "UPDATE event_entry SET recurrence_id = '20261005T090000' WHERE id = 2",
             [],
         )
         .unwrap();

@@ -440,7 +440,7 @@ fn a_sent_change_is_in_the_calendar_history_and_sending_makes_no_snapshot() {
     assert_eq!(on_server.sync(), []);
 
     let href = on_server.held("Dentist").expect("sent").href;
-    // The creation's Snapshot holds no earlier Event Version, so its Undo
+    // The creation's Snapshot holds no earlier Entry Version, so its Undo
     // deletes the Event, and that is sent too.
     on_server.undo(creation);
     assert_eq!(on_server.sync(), []);
@@ -457,7 +457,7 @@ fn a_sent_change_is_in_the_calendar_history_and_sending_makes_no_snapshot() {
 }
 
 /// Ticket 69, for an edit and a delete: the Calendar History holds each
-/// Event's earlier Event Version, so undoing a sent change gives it back,
+/// Event's earlier Entry Version, so undoing a sent change gives it back,
 /// and the Undo is sent like any change.
 #[test]
 fn a_sent_edit_and_delete_are_in_the_calendar_history() {
@@ -938,8 +938,8 @@ mod recurrence {
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
         on_server.rename("2026-10-19", Scope::This, "Yoga late");
         on_server.harness.break_local_store(
-            "event_version_reads",
-            "UPDATE event SET recurrence_id = 'not a time ' || id \
+            "entry_version_reads",
+            "UPDATE event_entry SET recurrence_id = 'not a time ' || id \
              WHERE recurrence_id IS NOT NULL",
         );
 

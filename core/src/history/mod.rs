@@ -1,8 +1,8 @@
-//! The Calendar History (ADR 0018): the Event Versions of the user's side
+//! The Calendar History (ADR 0018): the Entry Versions of the user's side
 //! and the Snapshots they begin and end in. It is the only writer of the
-//! tables `event`, `event_version` and `snapshot` (ADR 0018, "Who may write"): their
-//! SQL lives in [`versions`], which only this module calls, through the
-//! [`SnapshotWriter`].
+//! tables `event_entry`, `entry_version` and `snapshot` (ADR 0018, "Who may
+//! write"): their SQL lives in [`versions`], which only this module calls,
+//! through the [`SnapshotWriter`].
 //! Every write of an Event runs as one step through a [`SnapshotWriter`]
 //! ([`write_snapshot`]), which makes one Snapshot.
 
@@ -31,7 +31,7 @@ use crate::store::{
     CombinedEventKey, DatabaseTransaction, Store, StoredEvent, UidEvent,
     second_version_of_an_occurrence,
 };
-use crate::store::{EventId, EventVersionId};
+use crate::store::{EntryVersionId, EventEntryId};
 use crate::{AccountId, CalendarId, CoreError, Result};
 
 /// The Calendar History's Write Permission (ADR 0015), which the Local
@@ -171,11 +171,11 @@ impl SnapshotOrigin {
 pub struct SnapshotId(pub i64);
 
 /// The Snapshot Writer: the handle through which one Database Transaction
-/// makes one Snapshot. Event Versions begin and end through it, and the
+/// makes one Snapshot. Entry Versions begin and end through it, and the
 /// Snapshot row is written with its first change, never for a step that
 /// changes nothing. A write never changes a row but for its `end`: it adds
-/// the new Event Version, even when an earlier one holds the same, and ends
-/// the one it replaces. A step writes each Event once: ending an Event
+/// the new Entry Version, even when an earlier one holds the same, and ends
+/// the one it replaces. A step writes each Event once: ending an Entry
 /// Version that began in the same Snapshot is refused by the Local Store,
 /// outside an Incoming Sync Snapshot. Each write checks that its Calendar
 /// may be written, and, until ticket 192, adds the Unsent Changes.
@@ -257,33 +257,33 @@ impl<'a> SnapshotWriter<'a> {
         self.database_transaction.set_synced(calendar_id, token)
     }
 
-    /// Adds an Event with the UID `uid`, on the Event's row where the key
+    /// Adds an Event with the UID `uid`, on the Event Entry's row where the key
     /// names one, as an Event deleted before has.
     pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<CombinedEventKey> {
         self.event_writable(event.calendar_id, uid)?;
         let snapshot = self.snapshot()?;
         let key = CombinedEventKey::of(event.calendar_id, uid, &event.fields);
-        let event_id = match self.database_transaction.event_of(&key)? {
-            Some(event_id) => event_id,
-            None => versions::insert_event(self.sql(), &key)?,
+        let event_entry_id = match self.database_transaction.event_entry_of(&key)? {
+            Some(event_entry_id) => event_entry_id,
+            None => versions::insert_event_entry(self.sql(), &key)?,
         };
-        versions::insert(self.sql(), snapshot, event_id, &event.fields)?;
-        self.changed(None, Some((event_id, event)))?;
+        versions::insert(self.sql(), snapshot, event_entry_id, &event.fields)?;
+        self.changed(None, Some((event_entry_id, event)))?;
         Ok(key)
     }
 
-    /// Changes the Event `key` names, its current Event Version, to
+    /// Changes the Event `key` names, its current Entry Version, to
     /// `event`, possibly moving it to another Calendar or giving it another
     /// recurrence ID, and so another key, under the same UID. A change that
     /// changes nothing writes nothing. `EventNotFound` when `key` names no
-    /// current Event Version. Gives back the Event's key as it is now.
+    /// current Entry Version. Gives back the Event's key as it is now.
     ///
-    /// The new Event Version belongs to the Event of the new key where one
+    /// The new Entry Version belongs to the Event of the new key where one
     /// exists; else a move to another Calendar makes a new Event (ADR 0023,
     /// "Consequences"), and so does one that makes an Exception of an Event
     /// that isn't one, or the reverse; an Exception's recurrence ID changing
     /// form in the same Calendar (ADR 0022) is put on the Event's own row,
-    /// which keeps its Event Versions.
+    /// which keeps its Entry Versions.
     pub(crate) fn replace(
         &mut self,
         key: &CombinedEventKey,
@@ -296,42 +296,45 @@ impl<'a> SnapshotWriter<'a> {
             self.event_writable(event.calendar_id, &key.uid)?;
         }
         if written == *key
-            && versions::EventVersionColumns::of(&previous.fields)
-                == versions::EventVersionColumns::of(&event.fields)
+            && versions::EntryVersionColumns::of(&previous.fields)
+                == versions::EntryVersionColumns::of(&event.fields)
         {
             return Ok(written);
         }
         let snapshot = self.snapshot()?;
-        let previous_id = self.event_of(key)?;
+        let previous_id = self.event_entry_of(key)?;
         versions::end(self.sql(), id, snapshot)?;
-        let event_id = match (
-            self.database_transaction.event_of(&written)?,
+        let event_entry_id = match (
+            self.database_transaction.event_entry_of(&written)?,
             &written.recurrence_id,
         ) {
-            (Some(event_id), _) => event_id,
+            (Some(event_entry_id), _) => event_entry_id,
             (None, Some(recurrence_id))
                 if written.calendar_id == key.calendar_id && key.recurrence_id.is_some() =>
             {
-                versions::conform_event(self.sql(), previous_id, recurrence_id)?;
+                versions::conform_event_entry(self.sql(), previous_id, recurrence_id)?;
                 previous_id
             }
-            (None, _) => versions::insert_event(self.sql(), &written)?,
+            (None, _) => versions::insert_event_entry(self.sql(), &written)?,
         };
-        versions::insert(self.sql(), snapshot, event_id, &event.fields)?;
-        self.changed(Some((previous_id, &previous)), Some((event_id, event)))?;
+        versions::insert(self.sql(), snapshot, event_entry_id, &event.fields)?;
+        self.changed(
+            Some((previous_id, &previous)),
+            Some((event_entry_id, event)),
+        )?;
         Ok(written)
     }
 
     /// Deletes the Event `key` names; `EventNotFound` when it names no
-    /// current Event Version. The Event's row stays, with its Event
+    /// current Entry Version. The Event Entry stays, with its Entry
     /// Versions.
     pub(crate) fn delete(&mut self, key: &CombinedEventKey) -> Result<()> {
         let (id, previous) = self.current(key)?;
         self.event_writable(previous.calendar_id, &key.uid)?;
         let snapshot = self.snapshot()?;
-        let event_id = self.event_of(key)?;
+        let event_entry_id = self.event_entry_of(key)?;
         versions::end(self.sql(), id, snapshot)?;
-        self.changed(Some((event_id, &previous)), None)
+        self.changed(Some((event_entry_id, &previous)), None)
     }
 
     /// Refuses writes into a missing Calendar, and into a Read-only one for
@@ -350,7 +353,7 @@ impl<'a> SnapshotWriter<'a> {
     /// as [`SnapshotWriter::writable`] does, and while they have guests
     /// (see [`crate::guests`]), which only an Incoming Sync may change, as
     /// [`crate::read_only::ReadOnly`] decides, which reads the guests only
-    /// when they decide. Every write of an Event Version checks this.
+    /// when they decide. Every write of an Entry Version checks this.
     fn event_writable(&self, id: CalendarId, uid: &str) -> Result<()> {
         self.database_transaction
             .read_only(id)?
@@ -360,28 +363,28 @@ impl<'a> SnapshotWriter<'a> {
     }
 
     /// Stops FreeCal as a Local Store Malfunction at the recurrence ID of
-    /// the Event `key` names, whose current Event Version is a second one
+    /// the Event `key` names, whose current Entry Version is a second one
     /// for its Occurrence among its UID's, in the form of their start (ADR 0022).
     pub(crate) fn second_version_of_an_occurrence(
         &self,
         key: &CombinedEventKey,
     ) -> Result<Infallible> {
-        second_version_of_an_occurrence(self.event_of(key)?, key.calendar_id)
+        second_version_of_an_occurrence(self.event_entry_of(key)?, key.calendar_id)
     }
 
-    /// The current Event Version of the Event `key`, read in this
+    /// The current Entry Version of the Event `key`, read in this
     /// Database Transaction, so after this Snapshot's earlier writes.
-    fn current(&self, key: &CombinedEventKey) -> Result<(EventVersionId, StoredEvent)> {
+    fn current(&self, key: &CombinedEventKey) -> Result<(EntryVersionId, StoredEvent)> {
         self.database_transaction
             .current_version(key)?
             .ok_or(CoreError::EventNotFound)
     }
 
-    /// The ID of the Event `key` names, with a current Event Version or
+    /// The ID of the Event Entry `key` names, with a current Entry Version or
     /// deleted; `EventNotFound` when it names none.
-    fn event_of(&self, key: &CombinedEventKey) -> Result<EventId> {
+    fn event_entry_of(&self, key: &CombinedEventKey) -> Result<EventEntryId> {
         self.database_transaction
-            .event_of(key)?
+            .event_entry_of(key)?
             .ok_or(CoreError::EventNotFound)
     }
 
@@ -394,17 +397,17 @@ impl<'a> SnapshotWriter<'a> {
     /// go with ticket 192.
     fn changed(
         &mut self,
-        previous: Option<(EventId, &StoredEvent)>,
-        new: Option<(EventId, &StoredEvent)>,
+        previous: Option<(EventEntryId, &StoredEvent)>,
+        new: Option<(EventEntryId, &StoredEvent)>,
     ) -> Result<()> {
-        for (event_id, event) in previous.into_iter().chain(new) {
+        for (event_entry_id, event) in previous.into_iter().chain(new) {
             if !self.calendars.contains(&event.calendar_id) {
                 self.calendars.push(event.calendar_id);
             }
             if !self.origin.is_incoming_sync() {
                 self.database_transaction.add_unsent_change(
                     WRITE_PERMISSION,
-                    event_id,
+                    event_entry_id,
                     self.made_at,
                 )?;
             }
@@ -437,11 +440,11 @@ impl Source for SnapshotWriter<'_> {
 /// instants are computed with.
 const TIME_ZONE_RULES: &str = chrono_tz::IANA_TZDB_VERSION;
 
-/// Recomputes the current Event Versions' derived UTC instants when the
+/// Recomputes the current Entry Versions' derived UTC instants when the
 /// Local Store's were computed with other time zone rules than this
 /// build's, while it opens, in its Database Transaction
 /// `database_transaction`. They are computed from the fields, and so no
-/// part of what an Event Version holds: no Snapshot records the change,
+/// part of what an Entry Version holds: no Snapshot records the change,
 /// and one that isn't current keeps those of the rules it was written
 /// under. A change is no failure: one info Log line says how many changed.
 pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> Result<()> {
@@ -465,19 +468,19 @@ pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> 
 }
 
 /// The Log line of [`recompute_instants`]: the time zone rules the Local
-/// Store `recorded`, untrusted, this build's, and how many current Event
+/// Store `recorded`, untrusted, this build's, and how many current Entry
 /// Versions' instants `changed`.
 fn instants_recomputed(recorded: &str, changed: usize) -> String {
     format!(
-        "Recomputed the instants of the current Event Versions, as the time zone rules \
+        "Recomputed the instants of the current Entry Versions, as the time zone rules \
          changed from {} to {TIME_ZONE_RULES}: {changed} changed",
         logged(recorded)
     )
 }
 
 /// Deletes the Calendar `calendar` in `database_transaction` with its part
-/// of the Calendar History (ADR 0018, "Removing a Calendar"): its Event
-/// Versions, and the Snapshots left without Event Versions; a Snapshot
+/// of the Calendar History (ADR 0018, "Removing a Calendar"): its Entry
+/// Versions, and the Snapshots left without Entry Versions; a Snapshot
 /// that spanned another Calendar too keeps that one's. It isn't a
 /// Snapshot, and can't be undone. Its Server Objects go with the Calendar
 /// row, by the schema's cascade.
@@ -543,10 +546,10 @@ mod tests {
         (directory, store, key)
     }
 
-    /// Ticket 222: a key names whichever Event Version is current, so one
+    /// Ticket 222: a key names whichever Entry Version is current, so one
     /// held across a write still names the Event in the next Snapshot.
     #[test]
-    fn a_key_names_the_current_event_version_after_each_write() {
+    fn a_key_names_the_current_entry_version_after_each_write() {
         let (_directory, store, key) = with_dentist();
         let calendar_id = key.calendar_id;
         for title in ["Dentist, moved", "Dentist, moved again"] {
@@ -574,7 +577,7 @@ mod tests {
     /// Ticket 222: a write gives back the Event's key as it is now, here
     /// in the Calendar it moved to.
     #[test]
-    fn a_write_gives_back_the_key_of_the_event_version_it_wrote() {
+    fn a_write_gives_back_the_key_of_the_entry_version_it_wrote() {
         let (_directory, store, key) = with_dentist();
         let other = store.writable_server_calendar();
 
@@ -592,11 +595,11 @@ mod tests {
         assert!(store.current_version(&key).unwrap().is_none());
     }
 
-    /// Ticket 222: a write naming a key with no current Event Version, an
+    /// Ticket 222: a write naming a key with no current Entry Version, an
     /// Occurrence the UID has no Exception for or an Event deleted, fails
     /// with `EventNotFound` and writes nothing.
     #[test]
-    fn a_write_naming_a_key_without_a_current_event_version_fails() {
+    fn a_write_naming_a_key_without_a_current_entry_version_fails() {
         let (_directory, store, key) = with_dentist();
         let calendar_id = key.calendar_id;
         let exception = CombinedEventKey {
@@ -629,7 +632,7 @@ mod tests {
     /// Ticket 179 (ADR 0018, "Where the invariants are recorded"): a debug
     /// build runs the Store Check when a Database Transaction that wrote the
     /// Calendar History commits, and panics on a violation, here a Snapshot
-    /// without Event Versions.
+    /// without Entry Versions.
     #[test]
     #[cfg_attr(
         debug_assertions,
@@ -659,7 +662,7 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "Recomputed the instants of the current Event Versions, as the time zone \
+                "Recomputed the instants of the current Entry Versions, as the time zone \
                  rules changed from \"2020a\\nforged line\" to {TIME_ZONE_RULES}: 3 changed"
             )
         );

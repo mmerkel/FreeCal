@@ -408,7 +408,7 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
     let synced = OnServer::writable_with(&[("weekly", weekly("Moved"))]);
     let exceptions = || {
         synced.harness.read_local_store::<String>(
-            "SELECT id || ' ' || recurrence_id FROM event WHERE recurrence_id IS NOT NULL",
+            "SELECT id || ' ' || recurrence_id FROM event_entry WHERE recurrence_id IS NOT NULL",
         )
     };
     let before = exceptions();
@@ -443,7 +443,7 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
     );
     assert_eq!(
         synced.harness.read_local_store::<String>(
-            "SELECT title FROM current_event_version WHERE recurrence_id IS NOT NULL"
+            "SELECT title FROM current_entry_version WHERE recurrence_id IS NOT NULL"
         ),
         ["Moved on the server"],
         "the server's version arrived"
@@ -452,7 +452,7 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
 }
 
 /// ADR 0018, "Snapshots": Propagating a changed Server Object is one
-/// Snapshot that replaces its Event Version; a sync that changes nothing
+/// Snapshot that replaces its Entry Version; a sync that changes nothing
 /// makes none.
 #[test]
 fn a_sync_makes_one_snapshot_for_what_it_changes_and_none_for_nothing() {
@@ -468,13 +468,13 @@ fn a_sync_makes_one_snapshot_for_what_it_changes_and_none_for_nothing() {
     let newest = newest_snapshot(&synced.harness).0;
     assert_eq!(
         count(&format!(
-            "SELECT COUNT(*) FROM event_version WHERE \"begin\" = {newest}"
+            "SELECT COUNT(*) FROM entry_version WHERE \"begin\" = {newest}"
         )),
         1
     );
     assert_eq!(
         count(&format!(
-            "SELECT COUNT(*) FROM event_version WHERE \"end\" = {newest}"
+            "SELECT COUNT(*) FROM entry_version WHERE \"end\" = {newest}"
         )),
         1
     );
@@ -730,7 +730,7 @@ mod undo {
 
     /// ADR 0015: the next write is conditional on what the server has now.
     #[test]
-    fn restores_the_previous_event_version_and_leaves_the_object_as_the_server_has_it() {
+    fn restores_the_previous_entry_version_and_leaves_the_object_as_the_server_has_it() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.put("standup", standup("Standup moved"));
         synced.sync().unwrap();
@@ -1008,7 +1008,7 @@ mod floating_times {
         assert_eq!(
             synced
                 .harness
-                .read_local_store::<String>("SELECT rrule FROM current_event_version"),
+                .read_local_store::<String>("SELECT rrule FROM current_entry_version"),
             ["FREQ=DAILY;UNTIL=20261007T130000Z"]
         );
     }
@@ -1060,9 +1060,9 @@ fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it() {
     // As a first sync that stopped before the review.
     synced.harness.arrange_local_store(&format!(
         "UPDATE calendar SET synced = 0, sync_token = NULL WHERE id = {0};
-         DELETE FROM event_version WHERE event IN
-             (SELECT id FROM event WHERE calendar_id = {0} AND uid = 'review');
-         DELETE FROM event WHERE calendar_id = {0} AND uid = 'review';
+         DELETE FROM entry_version WHERE event_entry IN
+             (SELECT id FROM event_entry WHERE calendar_id = {0} AND uid = 'review');
+         DELETE FROM event_entry WHERE calendar_id = {0} AND uid = 'review';
          DELETE FROM caldav_server_object WHERE calendar_id = {0} AND href LIKE '%/review.ics';",
         synced.work.0
     ));
@@ -1925,8 +1925,8 @@ mod server_objects {
         // an earlier one.
         synced.harness.arrange_local_store(&format!(
             "UPDATE caldav_server_object SET etag = NULL WHERE calendar_id = {0};
-             UPDATE event_version SET title = 'Earlier'
-               WHERE event IN (SELECT id FROM event WHERE calendar_id = {0});",
+             UPDATE entry_version SET title = 'Earlier'
+               WHERE event_entry IN (SELECT id FROM event_entry WHERE calendar_id = {0});",
             synced.work.0
         ));
 

@@ -8,7 +8,7 @@
 //! current versions) and `theirs` (the fetched versions, or those a
 //! taken-back Snapshot ended).
 //!
-//! **Changed** means a different canonical form ([`EventVersionContent`]),
+//! **Changed** means a different canonical form ([`EntryVersionContent`]),
 //! a deletion and a creation included. Per Occurrence: changed on one side
 //! only, that side's version; on both to the same result, they agree; on
 //! both differently, combined by Field Group where no group changed on both
@@ -20,7 +20,7 @@
 //! its deletion counts for every Occurrence; an Exception's for its own.
 //! So a change to the Recurring Event against a change to an Exception on
 //! the other side is a Conflict of the whole UID, never combined: groups
-//! combine within one Event Version only. A Conflict on any Occurrence is a
+//! combine within one Entry Version only. A Conflict on any Occurrence is a
 //! Conflict of the whole UID.
 //!
 //! **Entries go with their field.** What the Unimplemented Fields keep of a
@@ -37,16 +37,16 @@ use crate::event::{EventFields, EventSchedule, EventTimesText, RecurrenceId, Rep
 use crate::ical::{Field, ManagedField, PropertyRule};
 use crate::unimplemented::{Entry, ICAL, UnimplementedFields};
 
-/// What one Event Version holds that the comparison reads: the managed
+/// What one Entry Version holds that the comparison reads: the managed
 /// fields and the Unimplemented Fields, without its row ID, Calendar or
 /// Snapshots. Two are equal when their canonical forms are.
 #[derive(Debug, Clone)]
-pub(crate) struct EventVersionContent {
+pub(crate) struct EntryVersionContent {
     pub(crate) fields: EventFields,
     pub(crate) unimplemented: UnimplementedFields,
 }
 
-impl EventVersionContent {
+impl EntryVersionContent {
     /// The canonical form: equal for two contents exactly when they are
     /// the same version. The recurrence ID counts by its text, in its one
     /// form (ADR 0022), and the tree by its canonical form.
@@ -122,12 +122,12 @@ impl EventVersionContent {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct UidVersions(BTreeMap<Option<RecurrenceId>, ContentWithGroupForms>);
 
-/// An Event Version Content with the form of each of its Field Groups,
+/// An Entry Version Content with the form of each of its Field Groups,
 /// made once when it joins its [`UidVersions`], so that every comparison of
 /// it reads these instead of building them again.
 #[derive(Debug, Clone)]
 struct ContentWithGroupForms {
-    content: EventVersionContent,
+    content: EntryVersionContent,
     forms: ByGroup<Value>,
 }
 
@@ -135,7 +135,7 @@ impl UidVersions {
     /// The versions of one UID on one side; when two of them are for one
     /// Occurrence, the index of the later one instead.
     pub(crate) fn new(
-        versions: impl IntoIterator<Item = EventVersionContent>,
+        versions: impl IntoIterator<Item = EntryVersionContent>,
     ) -> Result<Self, usize> {
         let mut map = BTreeMap::new();
         for (index, version) in versions.into_iter().enumerate() {
@@ -199,7 +199,7 @@ pub(crate) enum OccurrenceOutcome {
     Agreed,
     /// Both changed it in different Field Groups: each group from the side
     /// that changed it.
-    Combined(Box<EventVersionContent>),
+    Combined(Box<EntryVersionContent>),
 }
 
 /// Compares `ours` and `theirs`, two sides of one UID, with `base`, what
@@ -301,7 +301,7 @@ fn combined(
     base: &ContentWithGroupForms,
     ours: &ContentWithGroupForms,
     theirs: &ContentWithGroupForms,
-) -> Option<EventVersionContent> {
+) -> Option<EntryVersionContent> {
     let ours_changed = base.forms.changed(&ours.forms);
     let theirs_changed = base.forms.changed(&theirs.forms);
     let times_against_shown = |times: &ByGroup<bool>, other: &ByGroup<bool>| {
@@ -390,10 +390,10 @@ impl ByGroup<Value> {
     }
 }
 
-impl ByGroup<&EventVersionContent> {
+impl ByGroup<&EntryVersionContent> {
     /// One content with each group from its source: the managed fields and
     /// the entries that go with them.
-    fn combination(&self) -> EventVersionContent {
+    fn combination(&self) -> EntryVersionContent {
         let fields = ungrouped(Grouped {
             times: grouped(self.times.fields.clone()).times,
             title: grouped(self.title.fields.clone()).title,
@@ -413,7 +413,7 @@ impl ByGroup<&EventVersionContent> {
             .chain(description)
             .chain(unimplemented)
             .collect();
-        EventVersionContent {
+        EntryVersionContent {
             fields,
             unimplemented: UnimplementedFields::new(entries),
         }

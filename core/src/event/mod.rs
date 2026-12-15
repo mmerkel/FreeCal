@@ -176,7 +176,7 @@ impl Occurrence {
     /// Orders Occurrences, each given with its derived UTC start, by the
     /// date they start on in the Display Time Zone and then by when they
     /// happen, which differs from their wall time in the repeated hour, then
-    /// by the order their Event Versions were written.
+    /// by the order their Entry Versions were written.
     fn ordered(mut occurrences: Vec<(i64, WriteOrder, Occurrence)>) -> Vec<Occurrence> {
         occurrences.sort_by(|(a_utc, a_written, a), (b_utc, b_written, b)| {
             (
@@ -1121,7 +1121,7 @@ mod tests {
     /// take the date 12 October. No Undo's writes leave this (see
     /// `conform_exceptions`), so conforming them stops FreeCal and keeps neither as a single Event.
     #[test]
-    #[should_panic(expected = "Local Store Malfunction: the field recurrence_id of event ")]
+    #[should_panic(expected = "Local Store Malfunction: the field recurrence_id of event_entry ")]
     fn conforming_two_exceptions_into_one_form_stops_freecal() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();

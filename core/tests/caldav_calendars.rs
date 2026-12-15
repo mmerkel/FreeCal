@@ -415,10 +415,10 @@ fn removing_an_account_removes_its_calendars_their_events_and_their_history() {
     assert_eq!(titles, vec!["Dentist"]);
     assert!(harness.keyring.secrets().is_empty());
     assert_eq!(harness.signals.received(), vec![Signal::CalendarsChanged]);
-    // Its Event Versions and the Snapshots left empty go (ADR 0018,
+    // Its Entry Versions and the Snapshots left empty go (ADR 0018,
     // "Removing a Calendar").
     assert_eq!(
-        harness.read_local_store::<i64>("SELECT COUNT(*) FROM event_version"),
+        harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version"),
         [1]
     );
     assert_eq!(

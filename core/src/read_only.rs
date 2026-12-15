@@ -2,7 +2,7 @@
 //! rule for a Read-only Calendar and an Event with guests. A [`ReadOnly`]
 //! is built from a stored Calendar's user mark and Server read-only; for an
 //! Event, it asks whether its UID has guests (see [`crate::guests`]) only
-//! when that decides. The Snapshot Writer, through which every Event
+//! when that decides. The Snapshot Writer, through which every Entry
 //! Version is written, is the only one that asks it to decide on an edit;
 //! the Local Store's Calendar reader asks it only for
 //! [`crate::Calendar::read_only`], and the Sync Engine only for Server

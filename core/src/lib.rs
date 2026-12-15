@@ -18,7 +18,7 @@ mod event;
 mod guests;
 #[expect(
     clippy::disallowed_types,
-    reason = "names Events and Event Versions by row ID"
+    reason = "names Events and Entry Versions by row ID"
 )]
 mod history;
 mod ical;
@@ -34,7 +34,7 @@ mod sidebar;
 mod signal;
 #[expect(
     clippy::disallowed_types,
-    reason = "names Events and Event Versions by row ID"
+    reason = "names Events and Entry Versions by row ID"
 )]
 mod store;
 mod structured_text;

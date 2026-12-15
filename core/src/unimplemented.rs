@@ -1,4 +1,4 @@
-//! The Unimplemented Fields of one Event Version (ADR 0017): a tree of
+//! The Unimplemented Fields of one Entry Version (ADR 0017): a tree of
 //! named entries, stored through serde in its canonical form.
 //!
 //! An entry's name starts with the prefix of the format that understands
@@ -52,7 +52,7 @@ pub(crate) fn prefixes(provider: Provider) -> &'static [&'static str] {
     }
 }
 
-/// The Unimplemented Fields of one Event Version, in canonical form.
+/// The Unimplemented Fields of one Entry Version, in canonical form.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "Vec<Entry>")]
 pub(crate) struct UnimplementedFields {

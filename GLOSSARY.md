@@ -158,7 +158,7 @@ _Avoid_: Event log, change list, History (on its own)
 
 Terms for the code and the ADRs, never shown to the user. Each needs the user's agreement before it is used (see `CLAUDE.md`).
 
-Event keeps its meaning from the Language section: a Recurring Event with its Exceptions is one Event. One of its parts with an ID of its own is an Event Entry. Older text here and in the ADRs also says Event where it means an Event Entry. Until ticket 279 the code says `event`, `event_version`, `EventId` and `EventVersionId` for `event_entry`, `entry_version`, `EventEntryId` and `EntryVersionId`.
+Event keeps its meaning from the Language section: a Recurring Event with its Exceptions is one Event. One of its parts with an ID of its own is an Event Entry. Older text here and in the ADRs also says Event where it means an Event Entry.
 
 **Event Entry**, or **Entry** where nothing else could be meant:
 One single Event, one Recurring Event without its Exceptions, or one Exception, as a user would tell them apart. Its ID stays for its whole life, also when it is deleted, and is never given out again. It never changes its Calendar or UID, nor whether it is an Exception; its content is in its Entry Versions. A row of the table `event_entry`; the view `current_entry_version` shows the user's current Entry Version of each Event Entry that has one.

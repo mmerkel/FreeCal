@@ -850,7 +850,7 @@ fn all_events_from_an_exception_writes_every_event_in_one_snapshot() {
 
     assert_eq!(snapshots(), before + 1);
     let ended: Vec<i64> = harness.read_local_store(
-        "SELECT count(*) FROM event_version WHERE \"end\" = (SELECT max(id) FROM snapshot)",
+        "SELECT count(*) FROM entry_version WHERE \"end\" = (SELECT max(id) FROM snapshot)",
     );
     assert_eq!(ended, [3]);
     let edited = on(&core, "2026-10-12");
@@ -1653,11 +1653,11 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
     // The reader stores only rules FreeCal expands; this one is broken by
     // hand.
     harness.break_local_store(
-        "event_version_reads",
-        "UPDATE event_version SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>' WHERE rrule IS NOT NULL",
+        "entry_version_reads",
+        "UPDATE entry_version SET rrule = 'FREQ=WEEKLY;BYDAY=<img src=x>' WHERE rrule IS NOT NULL",
     );
     let core = harness.open();
-    let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
+    let before: Vec<String> = harness.read_local_store(ENTRY_VERSIONS);
 
     let stopped = panic_message(|| {
         core.edit_event(
@@ -1674,12 +1674,12 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
     });
 
     assert_malfunction(&stopped, "rrule");
-    assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
+    assert_eq!(harness.read_local_store::<String>(ENTRY_VERSIONS), before);
 }
 
-/// Each Event Version's title, times and rule, to show that a failed write
+/// Each Entry Version's title, times and rule, to show that a failed write
 /// changed nothing.
-const EVENT_VERSIONS: &str = "SELECT title || '|' || start_at || '|' || end_at || '|' || coalesce(rrule, '') FROM event_version ORDER BY id";
+const ENTRY_VERSIONS: &str = "SELECT title || '|' || start_at || '|' || end_at || '|' || coalesce(rrule, '') FROM entry_version ORDER BY id";
 
 #[test]
 fn all_events_at_a_time_set_from_a_moved_exception_are_at_that_time() {
@@ -2188,7 +2188,7 @@ fn the_exceptions_a_change_drops_are_removed_or_kept_as_single_events() {
         assert_eq!(described(&core), expected, "{remove_dropped}");
         // As many as counted, none with the Recurring Event's UID.
         let singles: Vec<String> =
-            harness.read_local_store("SELECT uid FROM current_event_version WHERE uid <> 'yoga'");
+            harness.read_local_store("SELECT uid FROM current_entry_version WHERE uid <> 'yoga'");
         let dropped = if remove_dropped {
             0
         } else {
@@ -2197,7 +2197,7 @@ fn the_exceptions_a_change_drops_are_removed_or_kept_as_single_events() {
         assert_eq!(singles.len(), dropped as usize);
         assert_eq!(
             harness.read_local_store::<i64>(
-                "SELECT count(*) FROM current_event_version WHERE uid = 'yoga'"
+                "SELECT count(*) FROM current_entry_version WHERE uid = 'yoga'"
             ),
             [1]
         );
@@ -2393,7 +2393,7 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
     yoga_with_a_tuesday(&core, home.id);
     let tuesday = on(&core, "2026-10-13");
     let key = &tuesday.combined_event_key;
-    let exdates = "SELECT exdates FROM current_event_version WHERE recurrence_id IS NULL";
+    let exdates = "SELECT exdates FROM current_entry_version WHERE recurrence_id IS NULL";
 
     // An edit started on it shows no Scope Prompt and changes only it.
     let renamed = EventDraft {
@@ -2852,9 +2852,9 @@ fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
     .unwrap();
     let moved = on(&core, "2026-10-13");
     harness.break_local_store(
-        "event_version_reads",
+        "entry_version_reads",
         &format!(
-            "UPDATE event SET recurrence_id = 'not a time' \
+            "UPDATE event_entry SET recurrence_id = 'not a time' \
              WHERE {}",
             harness.events_own_row(&moved.combined_event_key)
         ),
@@ -2892,10 +2892,10 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_stops_freecal() {
     .unwrap();
     let moved = on(&core, "2026-10-13");
     harness.break_local_store(
-        "event_version_reads",
+        "entry_version_reads",
         &format!(
-            "UPDATE event_version SET start_at = 'not a time' WHERE {}",
-            harness.current_event_version(&id)
+            "UPDATE entry_version SET start_at = 'not a time' WHERE {}",
+            harness.current_entry_version(&id)
         ),
     );
 
@@ -2924,13 +2924,13 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
     .unwrap();
     let moved = on(&core, "2026-10-13");
     harness.break_local_store(
-        "event_version_reads",
+        "entry_version_reads",
         &format!(
-            "UPDATE event_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
-            harness.current_event_version(&id)
+            "UPDATE entry_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
+            harness.current_entry_version(&id)
         ),
     );
-    let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
+    let before: Vec<String> = harness.read_local_store(ENTRY_VERSIONS);
     drop(core);
 
     let core = harness.open();
@@ -2944,7 +2944,7 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
         &panic_message(|| core.delete_event(&moved.combined_event_key)),
         "rrule",
     );
-    assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
+    assert_eq!(harness.read_local_store::<String>(ENTRY_VERSIONS), before);
 }
 
 /// `monthly_with_june_cancelled`, with an Exception of its own on 1 June
@@ -3175,8 +3175,10 @@ fn a_new_time_zone_keeps_the_exceptions_whose_instant_the_series_still_has() {
     yoga_with_a_tuesday(&core, home.id);
     let before = described(&core);
     // The Exception's Event keeps its row (ADR 0023).
-    let exceptions =
-        || harness.read_local_store::<i64>("SELECT id FROM event WHERE recurrence_id IS NOT NULL");
+    let exceptions = || {
+        harness
+            .read_local_store::<i64>("SELECT id FROM event_entry WHERE recurrence_id IS NOT NULL")
+    };
     let exception = exceptions();
     assert_eq!(exception.len(), 1);
     let in_utc = support::import(

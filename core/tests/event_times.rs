@@ -69,7 +69,7 @@ mod captured_log {
     }
 }
 
-/// The open recomputes the instants of the current Event Versions and says
+/// The open recomputes the instants of the current Entry Versions and says
 /// so in one info Log line, not a failure (ticket 239).
 #[test]
 fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
@@ -87,8 +87,8 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
     drop(core);
     harness.arrange_local_store(&format!(
         "UPDATE app_state SET time_zone_rules = '2020a';
-         UPDATE event_version SET start_utc = 0, end_utc = 60 WHERE {};",
-        harness.current_event_version(&call.combined_event_key)
+         UPDATE entry_version SET start_utc = 0, end_utc = 60 WHERE {};",
+        harness.current_entry_version(&call.combined_event_key)
     ));
 
     let core = harness.open();
@@ -103,7 +103,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
         [(
             log::Level::Info,
             format!(
-                "Recomputed the instants of the current Event Versions, as the time zone \
+                "Recomputed the instants of the current Entry Versions, as the time zone \
                  rules changed from \"2020a\" to {}: 1 changed",
                 chrono_tz::IANA_TZDB_VERSION
             )
@@ -203,8 +203,8 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     // Nothing creates such an Event before tickets 06 and 10: 23:00 in
     // Berlin until 00:30 in London, which is 01:30 in Berlin.
     harness.arrange_local_store(&format!(
-        "INSERT INTO event (calendar_id, uid) VALUES ({}, 'x');
-         INSERT INTO event_version (event, title, all_day, start_at, end_at, start_zone,
+        "INSERT INTO event_entry (calendar_id, uid) VALUES ({}, 'x');
+         INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, start_zone,
              end_zone, start_utc, end_utc, location, description)
          VALUES (last_insert_rowid(), 'Flight', 0, '2026-10-05T23:00:00', '2026-10-06T00:30:00',
              'Europe/Berlin', 'Europe/London', {}, {}, '', '');",

@@ -91,7 +91,7 @@ fn occurrences_are_the_events_overlapping_the_range_in_start_order() {
     );
 }
 
-/// Occurrences at the same time come in the order their Event Versions were
+/// Occurrences at the same time come in the order their Entry Versions were
 /// written, so an edited one comes after the others.
 #[test]
 fn occurrences_at_the_same_time_come_in_the_order_they_were_written() {
@@ -650,9 +650,9 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
 /// takes it: each line break a line feed.
 fn arrange_html_description(harness: &Harness, key: &CombinedEventKey, html: &str) {
     harness.arrange_local_store(&format!(
-        "UPDATE event_version SET description = '{}', description_html = 1 WHERE {}",
+        "UPDATE entry_version SET description = '{}', description_html = 1 WHERE {}",
         html.replace("\r\n", "\n").replace('\'', "''"),
-        harness.current_event_version(key)
+        harness.current_entry_version(key)
     ));
 }
 
@@ -760,10 +760,10 @@ fn an_unreadable_stored_time_stops_freecal() {
         ))
         .unwrap();
     harness.break_local_store(
-        "event_version_reads",
+        "entry_version_reads",
         &format!(
-            "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
-            harness.current_event_version(&created.combined_event_key)
+            "UPDATE entry_version SET end_at = '2026-10-05T99:00' WHERE {}",
+            harness.current_entry_version(&created.combined_event_key)
         ),
     );
 
@@ -804,10 +804,10 @@ fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
             .create_event(draft(home.id, "Broken", shown_times))
             .unwrap();
         harness.break_local_store(
-            "event_version_reads",
+            "entry_version_reads",
             &format!(
-                "UPDATE event_version SET {column} = '{value}' WHERE {}",
-                harness.current_event_version(&created.combined_event_key)
+                "UPDATE entry_version SET {column} = '{value}' WHERE {}",
+                harness.current_entry_version(&created.combined_event_key)
             ),
         );
 
@@ -845,7 +845,7 @@ fn a_stored_time_is_written_back_as_the_same_text() {
     let preview = core.preview_import(&file, home.id).unwrap();
     core.run_import(&preview, ExistingEvents::Skip).unwrap();
     const TIMES: &str = "SELECT start_at || '|' || end_at || '|' || coalesce(start_zone, '') \
-        || '|' || coalesce(end_zone, '') FROM event_version ORDER BY id";
+        || '|' || coalesce(end_zone, '') FROM entry_version ORDER BY id";
     let imported: Vec<String> = harness.read_local_store(TIMES);
 
     for day in ["2026-10-06", "2026-10-07"] {
@@ -885,13 +885,13 @@ fn moving_an_event_whose_stored_time_doesnt_read_stops_freecal() {
         ))
         .unwrap();
     harness.break_local_store(
-        "event_version_reads",
+        "entry_version_reads",
         &format!(
-            "UPDATE event_version SET end_at = '2026-10-05T99:00' WHERE {}",
-            harness.current_event_version(&created.combined_event_key)
+            "UPDATE entry_version SET end_at = '2026-10-05T99:00' WHERE {}",
+            harness.current_entry_version(&created.combined_event_key)
         ),
     );
-    let before: Vec<String> = harness.read_local_store(EVENT_VERSIONS);
+    let before: Vec<String> = harness.read_local_store(ENTRY_VERSIONS);
 
     let stopped = panic_message(|| {
         core.reschedule_event(
@@ -901,12 +901,12 @@ fn moving_an_event_whose_stored_time_doesnt_read_stops_freecal() {
     });
 
     assert_malfunction(&stopped, "end_at");
-    assert_eq!(harness.read_local_store::<String>(EVENT_VERSIONS), before);
+    assert_eq!(harness.read_local_store::<String>(ENTRY_VERSIONS), before);
 }
 
-/// Each Event Version's title, times and rule, to show that a failed write
+/// Each Entry Version's title, times and rule, to show that a failed write
 /// changed nothing.
-const EVENT_VERSIONS: &str = "SELECT title || '|' || start_at || '|' || end_at || '|' || coalesce(rrule, '') FROM event_version ORDER BY id";
+const ENTRY_VERSIONS: &str = "SELECT title || '|' || start_at || '|' || end_at || '|' || coalesce(rrule, '') FROM entry_version ORDER BY id";
 
 mod hostile {
     use super::*;

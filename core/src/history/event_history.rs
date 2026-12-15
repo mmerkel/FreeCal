@@ -1,5 +1,5 @@
 //! An Event's History (ADR 0018, "An Event's History"; US-148): the
-//! Event Versions of one Combined Event Key in the order of their `begin`,
+//! Entry Versions of one Combined Event Key in the order of their `begin`,
 //! newest first, each with the time and origin of the Snapshot it began
 //! with and the Field Groups that differ from the version before. A
 //! Snapshot that ended the Event without beginning another version of it
@@ -12,7 +12,7 @@ use chrono_tz::Tz;
 use serde::Serialize;
 
 use super::{SnapshotId, SnapshotOrigin};
-use crate::comparison::{EventVersionContent, FieldGroup};
+use crate::comparison::{EntryVersionContent, FieldGroup};
 use crate::event::{EventFields, Repeat, ShownTimes, rule};
 use crate::store::{CombinedEventKey, KeyVersion, Store, StoredSnapshot};
 use crate::unimplemented::UnimplementedFields;
@@ -234,7 +234,7 @@ fn field_group_changes(
     after: &EventFields,
     zone: Tz,
 ) -> Vec<FieldGroupChange> {
-    let content = |fields: &EventFields| EventVersionContent {
+    let content = |fields: &EventFields| EntryVersionContent {
         fields: fields.clone(),
         unimplemented: UnimplementedFields::default(),
     };

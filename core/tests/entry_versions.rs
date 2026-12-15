@@ -1,5 +1,5 @@
-//! The Event Versions and Snapshots behind the core interface (ticket 178,
-//! ADR 0018, "Event Versions" and "Snapshots"): a write adds Event Versions
+//! The Entry Versions and Snapshots behind the core interface (ticket 178,
+//! ADR 0018, "Entry Versions" and "Snapshots"): a write adds Entry Versions
 //! and ends the ones they replace, in one Snapshot, and never changes a row.
 
 mod support;
@@ -11,14 +11,14 @@ fn snapshots(harness: &Harness) -> Vec<i64> {
     harness.read_local_store("SELECT id FROM snapshot ORDER BY id")
 }
 
-/// The row ID of the current Event Version that `key` names.
+/// The row ID of the current Entry Version that `key` names.
 fn current_row(harness: &Harness, key: &CombinedEventKey) -> i64 {
-    let condition = harness.current_event_version(key);
+    let condition = harness.current_entry_version(key);
     condition.strip_prefix("id = ").unwrap().parse().unwrap()
 }
 
 #[test]
-fn an_edit_ends_the_event_version_and_adds_one_behind_the_same_key() {
+fn an_edit_ends_the_entry_version_and_adds_one_behind_the_same_key() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -45,13 +45,13 @@ fn an_edit_ends_the_event_version_and_adds_one_behind_the_same_key() {
     };
     assert_eq!(
         harness.read_local_store::<i64>(&format!(
-            "SELECT \"begin\" FROM event_version WHERE id = {before} AND \"end\" = {edited_in}"
+            "SELECT \"begin\" FROM entry_version WHERE id = {before} AND \"end\" = {edited_in}"
         )),
         [created_in]
     );
     assert_eq!(
         harness.read_local_store::<i64>(&format!(
-            "SELECT \"begin\" FROM event_version WHERE id = {after} AND \"end\" IS NULL"
+            "SELECT \"begin\" FROM entry_version WHERE id = {after} AND \"end\" IS NULL"
         )),
         [edited_in]
     );
@@ -71,13 +71,13 @@ fn an_edit_that_changes_nothing_makes_no_snapshot_and_no_row() {
     assert_eq!(snapshots(&harness).len(), 1);
     assert_eq!(current_row(&harness, &created.combined_event_key), before);
     assert_eq!(
-        harness.read_local_store::<i64>("SELECT COUNT(*) FROM event_version"),
+        harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version"),
         [1]
     );
 }
 
 #[test]
-fn an_edit_of_every_occurrence_writes_all_its_event_versions_in_one_snapshot() {
+fn an_edit_of_every_occurrence_writes_all_its_entry_versions_in_one_snapshot() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -113,14 +113,14 @@ fn an_edit_of_every_occurrence_writes_all_its_event_versions_in_one_snapshot() {
     let last = after[after.len() - 1];
     assert_eq!(
         harness.read_local_store::<i64>(&format!(
-            "SELECT COUNT(*) FROM event_version WHERE \"begin\" = {last} AND \"end\" IS NULL"
+            "SELECT COUNT(*) FROM entry_version WHERE \"begin\" = {last} AND \"end\" IS NULL"
         )),
         [2],
         "the Recurring Event and its Exception"
     );
     assert_eq!(
         harness.read_local_store::<i64>(&format!(
-            "SELECT COUNT(*) FROM event_version WHERE \"end\" = {last}"
+            "SELECT COUNT(*) FROM entry_version WHERE \"end\" = {last}"
         )),
         [2]
     );
@@ -130,7 +130,7 @@ fn yoga_draft(calendar_id: freecal_core::CalendarId) -> EventDraft {
     support::yoga_draft(calendar_id, RepeatEnd::Count { count: 3 })
 }
 
-/// ADR 0018, "Snapshots": the Event Versions current at Snapshot `N` are
+/// ADR 0018, "Snapshots": the Entry Versions current at Snapshot `N` are
 /// those that began at or before it and didn't end by it.
 #[test]
 fn a_calendar_reads_as_it_was_at_each_snapshot() {
@@ -160,7 +160,7 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
 
     let at = |snapshot: i64| -> Vec<String> {
         harness.read_local_store(&format!(
-            "SELECT title FROM event_version JOIN event ON event.id = event_version.event WHERE calendar_id = {} \
+            "SELECT title FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry WHERE calendar_id = {} \
                AND \"begin\" <= {snapshot} AND (\"end\" IS NULL OR \"end\" > {snapshot}) \
              ORDER BY title",
             home.id.0
@@ -174,20 +174,20 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
     assert_eq!(at(snapshots[3]), ["Dentist, again"]);
 }
 
-/// How many Event Versions began and how many ended with the newest
+/// How many Entry Versions began and how many ended with the newest
 /// Snapshot.
 fn newest_snapshot_wrote(harness: &Harness) -> (i64, i64) {
     let newest = *snapshots(harness).last().expect("a Snapshot");
     let count = |column: &str| {
         harness.read_local_store::<i64>(&format!(
-            "SELECT COUNT(*) FROM event_version WHERE \"{column}\" = {newest}"
+            "SELECT COUNT(*) FROM entry_version WHERE \"{column}\" = {newest}"
         ))[0]
     };
     (count("begin"), count("end"))
 }
 
 #[test]
-fn a_reschedule_makes_one_snapshot_that_replaces_the_event_version() {
+fn a_reschedule_makes_one_snapshot_that_replaces_the_entry_version() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -206,7 +206,7 @@ fn a_reschedule_makes_one_snapshot_that_replaces_the_event_version() {
 }
 
 #[test]
-fn an_import_makes_one_snapshot_with_an_event_version_per_event() {
+fn an_import_makes_one_snapshot_with_an_entry_version_per_event() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -251,7 +251,7 @@ fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() 
     assert_ne!(now, first, "a copy, not the earlier row");
     assert_eq!(
         harness.read_local_store::<String>(&format!(
-            "SELECT title FROM event_version WHERE id = {now}"
+            "SELECT title FROM entry_version WHERE id = {now}"
         )),
         ["Dentist"]
     );
@@ -259,17 +259,18 @@ fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() 
 
 /// ADR 0023, "Consequences": a move to another Calendar is a delete and a
 /// create, so each side is an Event of its own, and its Undo and redo put
-/// the Event Versions back on those two, adding no third.
+/// the Entry Versions back on those two, adding no third.
 #[test]
 fn a_move_its_undo_and_its_redo_write_to_the_same_two_events() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
     let work = calendar(&core, "Work");
-    // The Event of the one current Event Version, and how many Events there are.
+    // The Event of the one current Entry Version, and how many Events there are.
     let events = || {
-        let current = harness.read_local_store::<i64>("SELECT event FROM current_event_version");
-        let all = harness.read_local_store::<i64>("SELECT COUNT(*) FROM event");
+        let current =
+            harness.read_local_store::<i64>("SELECT event_entry FROM current_entry_version");
+        let all = harness.read_local_store::<i64>("SELECT COUNT(*) FROM event_entry");
         assert_eq!(current.len(), 1);
         (current[0], all[0])
     };

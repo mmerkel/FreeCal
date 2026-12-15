@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use super::SnapshotWriter;
 use super::{SnapshotId, SnapshotOrigin, UserAction};
 use crate::comparison::{
-    EventVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
+    EntryVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
     compare_event,
 };
 use crate::event::{EventFields, EventSchedule, Loaded, RecurrenceId};
@@ -171,7 +171,7 @@ pub enum LeftOutReason {
 pub enum Unwritable {
     /// The Read-only Calendar `calendar`.
     ReadOnly { calendar: CalendarId },
-    /// Its Calendar was removed, with its Event Versions.
+    /// Its Calendar was removed, with its Entry Versions.
     Removed,
 }
 
@@ -204,7 +204,7 @@ pub struct LaterChange {
 /// What the Snapshot an Undo makes records of it: the Snapshot it takes
 /// back, and whether it was made over a later change (ADR 0020). Which
 /// Events it took back, and so whether it was limited to one UID, its
-/// Event Versions say.
+/// Entry Versions say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UndoOf {
     pub undoes: SnapshotId,
@@ -435,7 +435,7 @@ impl Undos {
 
     /// The move between Calendars that `snapshot` is, or is an Undo of,
     /// however many Undos down; none for any other Snapshot. A move records
-    /// it (ADR 0018), so one whose other Calendar was removed with its Event
+    /// it (ADR 0018), so one whose other Calendar was removed with its Entry
     /// Versions isn't taken for a creation or a deletion.
     fn move_of(&self, snapshot: &StoredSnapshot) -> Option<SnapshotId> {
         self.down_the_undos(snapshot)
@@ -470,7 +470,7 @@ fn taken_back(
         let Some(undone) = snapshot.undoes else {
             continue;
         };
-        // No failure: an Undo with no Event Versions left, all removed with
+        // No failure: an Undo with no Entry Versions left, all removed with
         // their Calendars (ADR 0018), takes back nothing that remains.
         let Some(events) = undo_events.get(&snapshot.id) else {
             continue;
@@ -498,7 +498,7 @@ impl Write {
     /// The Events that aren't Exceptions first, so that each Exception is
     /// written in the form the Event the Undo leaves gives it (ADR 0022);
     /// in each, deletions first, then replacements, then creations, so
-    /// that no write meets a current Event Version that another write
+    /// that no write meets a current Entry Version that another write
     /// ends.
     fn order(&self) -> (bool, u8) {
         let exception = match (&self.current, &self.new) {
@@ -728,7 +728,7 @@ fn write(
     let mut written: BTreeSet<EventOf> = BTreeSet::new();
     for write in plan.writes {
         written.insert((write.calendar, write.uid.clone()));
-        // An Exception's Event Versions read its recurrence ID in today's
+        // An Exception's Entry Versions read its recurrence ID in today's
         // form (ADR 0023), which the Event the Undo leaves may give
         // another.
         let new = match write.new {
@@ -933,7 +933,7 @@ fn changed_between(from: &UidVersions, to: &UidVersions) -> BTreeSet<Option<Recu
     }
 }
 
-/// One side of the comparison, with its Event Versions as stored under the
+/// One side of the comparison, with its Entry Versions as stored under the
 /// key of their Occurrence, for pairing the outcome with them.
 type ComparedSide = (UidVersions, BTreeMap<Option<RecurrenceId>, UidEvent>);
 
@@ -958,13 +958,13 @@ fn compared_schedule<const N: usize>(sides: [&[UidEvent]; N]) -> Option<EventSch
     first.cloned()
 }
 
-/// One side of the comparison from the Event Versions `versions` of one
+/// One side of the comparison from the Entry Versions `versions` of one
 /// UID, which were all current at one time, their recurrence IDs in the
 /// form the Event Schedule `schedule` gives them, so that the sides of a UID whose
 /// Event that isn't an Exception changed its zone or kind, or arrived or
 /// went, between them pair by Occurrence (ADR 0022). Two of them for one
-/// Occurrence break the unique indexes on `event`: a
-/// Local Store Malfunction, and FreeCal stops. Event Versions don't hold the
+/// Occurrence break the unique indexes on `event_entry`: a
+/// Local Store Malfunction, and FreeCal stops. Entry Versions don't hold the
 /// Unimplemented Fields yet (ticket 186).
 fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSide {
     let ids: Vec<&RecurrenceId> = (versions.iter())
@@ -972,7 +972,7 @@ fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSi
         .collect();
     let conforming = RecurrenceId::conforming_among(&ids, schedule);
     let conformed = |fields: &EventFields| (fields.recurrence_id.as_ref()).map(&conforming);
-    let compared = UidVersions::new(versions.iter().map(|version| EventVersionContent {
+    let compared = UidVersions::new(versions.iter().map(|version| EntryVersionContent {
         fields: EventFields {
             recurrence_id: conformed(&version.fields),
             ..version.fields.clone()
@@ -980,7 +980,7 @@ fn side(versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> ComparedSi
         unimplemented: UnimplementedFields::default(),
     }))
     .unwrap_or_else(|second| {
-        second_version_of_an_occurrence(versions[second].event, versions[second].calendar_id)
+        second_version_of_an_occurrence(versions[second].event_entry, versions[second].calendar_id)
     });
     let by_occurrence = (versions.into_iter()).map(|version| (conformed(&version.fields), version));
     (compared, by_occurrence.collect())

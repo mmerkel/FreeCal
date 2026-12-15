@@ -24,37 +24,37 @@ fn fields() -> EventFields {
     }
 }
 
-fn content(fields: EventFields) -> EventVersionContent {
-    EventVersionContent {
+fn content(fields: EventFields) -> EntryVersionContent {
+    EntryVersionContent {
         fields,
         unimplemented: UnimplementedFields::default(),
     }
 }
 
-fn with(mut content: EventVersionContent, entry: Entry) -> EventVersionContent {
+fn with(mut content: EntryVersionContent, entry: Entry) -> EntryVersionContent {
     content.unimplemented.push(entry);
     content
 }
 
-fn event() -> EventVersionContent {
+fn event() -> EntryVersionContent {
     content(fields())
 }
 
-fn titled(title: &str) -> EventVersionContent {
+fn titled(title: &str) -> EntryVersionContent {
     content(EventFields {
         title: title.to_owned(),
         ..fields()
     })
 }
 
-fn located(location: &str) -> EventVersionContent {
+fn located(location: &str) -> EntryVersionContent {
     content(EventFields {
         location: location.to_owned(),
         ..fields()
     })
 }
 
-fn starting(start: &str) -> EventVersionContent {
+fn starting(start: &str) -> EntryVersionContent {
     let mut fields = fields();
     let times = fields.times();
     let times = times.with_walls(start.parse().unwrap(), times.last_end());
@@ -83,15 +83,15 @@ fn title_parameter(value: &str) -> Entry {
     }
 }
 
-fn versions(contents: impl IntoIterator<Item = EventVersionContent>) -> UidVersions {
+fn versions(contents: impl IntoIterator<Item = EntryVersionContent>) -> UidVersions {
     UidVersions::new(contents).expect("one version per Occurrence")
 }
 
 /// The comparison of one single Event; `None` is no version on that side.
 fn single(
-    base: Option<EventVersionContent>,
-    ours: Option<EventVersionContent>,
-    theirs: Option<EventVersionContent>,
+    base: Option<EntryVersionContent>,
+    ours: Option<EntryVersionContent>,
+    theirs: Option<EntryVersionContent>,
     on_conflict: OnConflict,
 ) -> UidOutcome {
     compare_event(
@@ -111,7 +111,7 @@ fn decided(outcome: UidOutcome) -> OccurrenceOutcome {
     decided.remove(&None).expect("the Event")
 }
 
-fn combination(outcome: UidOutcome) -> EventVersionContent {
+fn combination(outcome: UidOutcome) -> EntryVersionContent {
     match decided(outcome) {
         OccurrenceOutcome::Combined(combined) => *combined,
         other => panic!("not combined: {other:?}"),
@@ -315,16 +315,16 @@ fn a_winning_side_leaves_a_combination_combined() {
 
 // Recurring Events.
 
-fn recurring() -> EventVersionContent {
+fn recurring() -> EntryVersionContent {
     content(fields().with_rule("FREQ=DAILY"))
 }
 
-fn excluding(exdate: &str) -> EventVersionContent {
+fn excluding(exdate: &str) -> EntryVersionContent {
     content(recurring().fields.with_excluded(exdate))
 }
 
 /// An Exception of [`recurring`] for the Occurrence at `wall`, in Berlin.
-fn exception(wall: &str, title: &str) -> EventVersionContent {
+fn exception(wall: &str, title: &str) -> EntryVersionContent {
     let original = Time::Wall(wall.parse().unwrap(), Some(Tz::Europe__Berlin));
     let start = recurring().fields.schedule;
     content(EventFields {

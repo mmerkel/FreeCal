@@ -217,11 +217,11 @@
         Events, no imports or restores, no Mass-Change Guard). The tree form this replaced is under
         the tag <code>design/snapshot-tree</code>.
       </div>
-      <h1>FreeCal's Calendar History as one line: Event Versions, Conflicts and Undo</h1>
+      <h1>FreeCal's Calendar History as one line: Entry Versions, Conflicts and Undo</h1>
       <p>
         <b>The question.</b> ADRs 0018 to 0020, as rewritten on 2026-11-22, replace the tree of
         Snapshots and its two pointers by <b>one line of Snapshots across all Calendars</b>. Each
-        Event Version records the Snapshot it <b>began</b> with and the one it <b>ended</b> with;
+        Entry Version records the Snapshot it <b>began</b> with and the one it <b>ended</b> with;
         the user's Current-Version Mark is an empty end, the server's is stored. A Conflict ends at
         once with a <b>Server Event Replacement</b> and stays open until the user resolves it; an
         <b>Undo</b> is a Snapshot that takes back an earlier one. Does this hold when pushed through
@@ -252,13 +252,13 @@
         <div class="cols" style="margin-top: 12px">
           <div class="box">
             <h3>What you see in FreeCal</h3>
-            <small>Event Versions whose end is empty: the user's Current-Version Mark</small>
+            <small>Entry Versions whose end is empty: the user's Current-Version Mark</small>
             <div id="userCol"></div>
           </div>
           <div class="box">
             <h3>What FreeCal knows Work's server holds</h3>
             <small
-              >Event Versions with the server's Current-Version Mark, and the stored ETag</small
+              >Entry Versions with the server's Current-Version Mark, and the stored ETag</small
             >
             <div id="serverCol"></div>
           </div>
@@ -279,7 +279,7 @@
       <section>
         <h2>The Calendar History</h2>
         <p class="muted">
-          One line of Snapshots of all Calendars, newest first. Each lists the Event Versions that
+          One line of Snapshots of all Calendars, newest first. Each lists the Entry Versions that
           end (−) and begin (+) with it. Any Snapshot can be undone from here, whole, a Server
           Intake or a Server Event Replacement too, but not a First Sync's. Ctrl+Z only reaches your
           own.
@@ -290,7 +290,7 @@
 
       <section class="two" style="display: grid">
         <div>
-          <h2>The Event Version table</h2>
+          <h2>The Entry Version table</h2>
           <p class="muted">
             Its content never changes: only end (once), begin (emptied when its Snapshot is dropped)
             and the server's mark.
@@ -312,7 +312,7 @@
     <script id="logic">
       // PROTOTYPE of the Calendar History as one line (ADRs 0018 to 0020, rewritten 2026-11-22).
       // Throwaway. Pure module: no DOM. Work is a Calendar on one CalDAV server, Personal a Local
-      // Calendar; single Events only. The "tables" are arrays; Snapshot and Event Version IDs are
+      // Calendar; single Events only. The "tables" are arrays; Snapshot and Entry Version IDs are
       // numbers in the order made, so the line's order is the order of the IDs.
       const CalendarHistory = (() => {
         class Refused extends Error {}
@@ -332,7 +332,7 @@
         const S = (id) => (id == null ? '(dropped)' : 'S' + id);
         const V = (id) => 'v' + id;
 
-        // ---------- Event Versions ----------
+        // ---------- Entry Versions ----------
         const canon = (o) =>
           JSON.stringify(
             Object.keys(o)
@@ -341,7 +341,7 @@
           );
         const sameManaged = (a, b) => a.title === b.title && a.time === b.time;
         const sameExtra = (a, b) => canon(a.extra) === canon(b.extra);
-        // Two Event Versions are equal when their content is, never compared by row alone.
+        // Two Entry Versions are equal when their content is, never compared by row alone.
         const same = (a, b) => (!a && !b) || (!!a && !!b && sameManaged(a, b) && sameExtra(a, b));
         const pick = (v) => (v ? { title: v.title, time: v.time, extra: { ...v.extra } } : null);
         const keyOf = (v) => key(v.cal, v.uid);
@@ -359,7 +359,7 @@
             (v) =>
               keyOf(v) === k && (v.begin === null || v.begin < x) && (v.end === null || v.end >= x),
           );
-        // The Events a Snapshot changed, and the Calendars it spans: read from the Event Versions
+        // The Events a Snapshot changed, and the Calendars it spans: read from the Entry Versions
         // that begin or end with it. No table of its own.
         const keysOf = (s, x) => [
           ...new Set(s.versions.filter((v) => v.begin === x || v.end === x).map(keyOf)),
@@ -506,7 +506,7 @@
           const r = commit(s, 'user', note, changes) ?? refuse('That changes nothing.');
           say(
             s,
-            `Your change is Snapshot ${S(r.id)}: ${keysOf(s, r.id).length} Event Version(s) ended with it, new ones began. Nothing records that it is unsent: for Work, the two Current-Version Marks simply differ.`,
+            `Your change is Snapshot ${S(r.id)}: ${keysOf(s, r.id).length} Entry Version(s) ended with it, new ones began. Nothing records that it is unsent: for Work, the two Current-Version Marks simply differ.`,
           );
           resolveTouched(s, r.id);
         }
@@ -923,7 +923,7 @@
           s.resolutions = s.resolutions.filter((r) => !goneS.includes(r.replacement));
           say(
             s,
-            `Day ${s.today}. Dropped: Event Versions ${goneV.map((v) => V(v.id)).join(', ') || 'none'}; Snapshots ${goneS.map(S).join(', ') || 'none'}.`,
+            `Day ${s.today}. Dropped: Entry Versions ${goneV.map((v) => V(v.id)).join(', ') || 'none'}; Snapshots ${goneS.map(S).join(', ') || 'none'}.`,
           );
           const lost = openBefore.filter((id) => goneS.includes(id));
           if (lost.length)
@@ -947,24 +947,24 @@
               .map((v) => V(v.id));
           check(
             'one-current-version-per-event',
-            'Each Event has at most one Event Version whose end is empty. (A partial unique index.)',
+            'Each Event has at most one Entry Version whose end is empty. (A partial unique index.)',
             '0018',
             () => twice((v) => v.end === null),
           );
           check(
             'one-servers-mark-per-event',
-            "Each Event has at most one Event Version with the server's mark. (A unique index.)",
+            "Each Event has at most one Entry Version with the server's mark. (A unique index.)",
             '0018',
             () => twice((v) => v.server),
           );
-          check('end-after-begin', "An Event Version's end comes after its begin.", '0018', () =>
+          check('end-after-begin', "An Entry Version's end comes after its begin.", '0018', () =>
             s.versions
               .filter((v) => v.begin !== null && v.end !== null && v.end <= v.begin)
               .map((v) => V(v.id)),
           );
           check(
             'references-exist',
-            "An Event Version's begin and end, a Server Event Replacement's Last Agreed Version and a Resolution's Snapshots exist. (Foreign keys.)",
+            "An Entry Version's begin and end, a Server Event Replacement's Last Agreed Version and a Resolution's Snapshots exist. (Foreign keys.)",
             '0018, 0019',
             () => [
               ...s.versions
@@ -990,7 +990,7 @@
           );
           check(
             'every-snapshot-changes-something',
-            'Every Snapshot has an Event Version beginning or ending with it.',
+            'Every Snapshot has an Entry Version beginning or ending with it.',
             '0018',
             () =>
               s.snapshots
@@ -1061,14 +1061,14 @@
           );
           check(
             'no-servers-mark-in-a-local-calendar',
-            "A Local Calendar's Event Versions have no server's mark.",
+            "A Local Calendar's Entry Versions have no server's mark.",
             '0018',
             () => s.versions.filter((v) => v.server && v.cal === PERSONAL).map((v) => V(v.id)),
           );
           return checks;
         }
         // Not a Store Check (it needs the server): where the stored ETag is the server's,
-        // FreeCal's Event Version with the server's mark equals what the server holds.
+        // FreeCal's Entry Version with the server's mark equals what the server holds.
         function beliefAgainstServer(s) {
           return s.caldav
             .filter(
@@ -1114,7 +1114,7 @@
             storeEtag(s, uid, res[uid]);
           }
           s.log = [
-            "Work's First Sync is a Server Intake from nothing, S1. Personal, a Local Calendar, has no Event Versions yet.",
+            "Work's First Sync is a Server Intake from nothing, S1. Personal, a Local Calendar, has no Entry Versions yet.",
           ];
           return s;
         }
@@ -1196,7 +1196,7 @@
           id: 'round',
           title: '1. A plain round trip',
           intro:
-            'An edit, a send, a change by someone else, then Ctrl+Z and redo. Watch the Event Version table: rows are only added, and each says when it began and ended.',
+            'An edit, a send, a change by someone else, then Ctrl+Z and redo. Watch the Entry Version table: rows are only added, and each says when it began and ended.',
           steps: [
             rename(
               'Standup (daily)',
@@ -1234,7 +1234,7 @@
               time: '12:00',
             }),
             send(
-              "Look at the Event Version table: the row that was sent is gone; a row with the server's form has its begin and both marks.",
+              "Look at the Entry Version table: the row that was sent is gone; a row with the server's form has its begin and both marks.",
             ),
             rename('Standup (daily)'),
             send('Again the server added its field.'),
@@ -1540,7 +1540,7 @@
           id: 'drop',
           title: '16. Dropping keeps what an Undo takes back',
           intro:
-            "Snapshots older than 90 days are dropped, unless a kept Event Version ended with them or a kept Undo takes them back. A row with the server's mark is kept however old, and so is the Snapshot it ended.",
+            "Snapshots older than 90 days are dropped, unless a kept Entry Version ended with them or a kept Undo takes them back. A row with the server's mark is kept however old, and so is the Snapshot it ended.",
           steps: [
             rename('Standup (daily)'),
             send("The server's mark is on your row, which began with S2."),
@@ -1869,7 +1869,7 @@
               : H.calsOf(s, x.id).includes(filter),
         );
         $('history').innerHTML =
-          '<table style="margin-top:8px"><tr><th>Snapshot</th><th>Day</th><th>Made by</th><th>Calendars</th><th>Event Versions</th><th></th></tr>' +
+          '<table style="margin-top:8px"><tr><th>Snapshot</th><th>Day</th><th>Made by</th><th>Calendars</th><th>Entry Versions</th><th></th></tr>' +
           shown
             .map((x) => {
               const effect = H.inEffect(s, x.id);
@@ -1933,7 +1933,7 @@
             )
             .join('') +
           `<tr><td class="${belief.length ? 'bad' : 'ok'}">${belief.length ? '✗' : '✓'}</td><td>(Prototype only, needs the server) Where the stored ETag is still the server's, FreeCal's version with the server's mark equals what the server holds.${belief.length ? ` <span class="bad">${esc(belief.join(', '))}</span>` : ''}</td></tr>` +
-          `<tr><td>–</td><td class="muted">Not covered, as they are about how a state was reached: the server's marks move forward only in a Database Transaction that brings the user's side up to them (ADR 0019); an Event Version's content never changes (a trigger, ADR 0018).</td></tr></table>`;
+          `<tr><td>–</td><td class="muted">Not covered, as they are about how a state was reached: the server's marks move forward only in a Database Transaction that brings the user's side up to them (ADR 0019); an Entry Version's content never changes (a trigger, ADR 0018).</td></tr></table>`;
 
         $('tabs').innerHTML =
           SCENARIOS.map((sc) =>

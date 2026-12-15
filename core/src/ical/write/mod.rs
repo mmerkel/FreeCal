@@ -57,7 +57,7 @@ const PRODID: &str = "-//FreeCal//FreeCal//EN";
 /// The iCalendar text of the CalDAV resource of the UID `uid`, holding
 /// `events`, its single Events, each as managed fields and tree, stamped
 /// and last modified `now`. `events` are what the Local Store holds, one
-/// Event Version per Occurrence: two of one Occurrence are a caller's bug,
+/// Entry Version per Occurrence: two of one Occurrence are a caller's bug,
 /// and panic.
 #[allow(dead_code, reason = "until ticket 187 sends through it")]
 pub(crate) fn write_resource(
@@ -89,7 +89,7 @@ fn in_writer_order<'e>(
         events
             .windows(2)
             .all(|pair| pair[0].0.recurrence_id != pair[1].0.recurrence_id),
-        "the writer was given two Event Versions of one Occurrence"
+        "the writer was given two Entry Versions of one Occurrence"
     );
     events
 }
@@ -180,7 +180,7 @@ fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written
     }
 }
 
-/// What the Store Check asks of the current Event Versions `events` of the
+/// What the Store Check asks of the current Entry Versions `events` of the
 /// UID `uid` of one Calendar, written at `now`: what the writer's read-back
 /// finds ([`first_difference`]), if anything, and a text that doesn't
 /// write. They are current, so the unique index holds one per Occurrence

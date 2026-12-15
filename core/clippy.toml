@@ -4,14 +4,14 @@
 # read (CODING_STANDARDS.md, "Local Store"). A read through rusqlite's
 # `TryFrom<&Row>` for tuples can't be listed here: review refuses it, until
 # no `Row` leaves the Local Store Connection (ticket 245).
-# An Event Version's row ID changes with every write, so only the Local
-# Store and the Calendar History name one (ADR 0018, "Event Versions"; ticket
+# An Entry Version's row ID changes with every write, so only the Local
+# Store and the Calendar History name one (ADR 0018, "Entry Versions"; ticket
 # 222). An Event's own row ID stays for its whole life, and leaves the two only
 # with ticket 271 (ADR 0023). `mod store` and `mod history` in `src/lib.rs`
 # allow both.
 disallowed-types = [
-    { path = "freecal_core::store::EventVersionId", reason = "name an Event by its `CombinedEventKey`" },
-    { path = "freecal_core::store::EventId", reason = "name an Event by its `CombinedEventKey` until ticket 271" },
+    { path = "freecal_core::store::EntryVersionId", reason = "name an Event by its `CombinedEventKey`" },
+    { path = "freecal_core::store::EventEntryId", reason = "name an Event by its `CombinedEventKey` until ticket 271" },
 ]
 disallowed-methods = [
     { path = "rusqlite::Row::get", reason = "read a stored value through `stored`" },

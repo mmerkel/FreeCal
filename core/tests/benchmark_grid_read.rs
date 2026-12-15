@@ -1,6 +1,6 @@
 //! A benchmark of the grid's read (ticket 274): how long the window's read
 //! of a week of Occurrences (`Core::occurrences`) takes on a large Calendar
-//! whose Events have many Event Versions, as a Local Store in use for months
+//! whose Events have many Entry Versions, as a Local Store in use for months
 //! has.
 //! Run only when asked, in a release build:
 //!
@@ -29,10 +29,10 @@ const EXCEPTIONS_EACH: usize = 3;
 const FIRST_DAY: &str = "2022-01-03";
 const DAYS: u64 = 1_827;
 /// The file is imported again this many times, each time with other
-/// titles, so that every Event gets as many Event Versions more.
+/// titles, so that every Event gets as many Entry Versions more.
 const IMPORTS_AGAIN: usize = 7;
 /// The Events edited one by one, and how often each: those with many more
-/// Event Versions than the rest.
+/// Entry Versions than the rest.
 const MUCH_EDITED_EVENTS: usize = 200;
 const EDITS_EACH: usize = 20;
 /// How often each read is timed; its median is printed.
@@ -55,9 +55,9 @@ fn grid_read() {
     );
 
     let started = Instant::now();
-    add_event_versions(&core, home);
+    add_entry_versions(&core, home);
     let versions_time = started.elapsed();
-    let versions: Vec<i64> = harness.read_local_store("SELECT COUNT(*) FROM event_version");
+    let versions: Vec<i64> = harness.read_local_store("SELECT COUNT(*) FROM entry_version");
     let events = SINGLE_EVENTS + RECURRING_EVENTS + exceptions();
 
     let this_week = (date("2026-09-28"), date("2026-10-05"));
@@ -78,9 +78,9 @@ fn grid_read() {
     // the numbers show without `--nocapture`.
     writeln!(
         std::io::stdout(),
-        "grid_read: {events} Events, {} Event Versions ({:.1} each)\n\
+        "grid_read: {events} Events, {} Entry Versions ({:.1} each)\n\
          import: {import_time:.2?}\n\
-         Event Versions added: {versions_time:.2?}\n\
+         Entry Versions added: {versions_time:.2?}\n\
          read of the week around today ({} Occurrences): {read_today:.2?}\n\
          read of a week 3 years back ({} Occurrences): {read_back:.2?}\n\
          read of the week around today after an edit in it: {after_edit:.2?}\n\
@@ -93,10 +93,10 @@ fn grid_read() {
     .expect("print the numbers");
 }
 
-/// Gives the Events about ten Event Versions each: the file imported again
+/// Gives the Events about ten Entry Versions each: the file imported again
 /// with other titles, the last import taken back with Ctrl+Z and redone,
 /// then some Events edited many times more.
-fn add_event_versions(core: &Core, calendar_id: CalendarId) {
+fn add_entry_versions(core: &Core, calendar_id: CalendarId) {
     for round in 1..=IMPORTS_AGAIN {
         import(
             core,

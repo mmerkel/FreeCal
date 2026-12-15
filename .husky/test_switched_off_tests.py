@@ -46,7 +46,7 @@ class SwitchedOffTests(unittest.TestCase):
         self.assert_passes()
 
     def test_a_rust_note_naming_an_open_ticket_passes(self):
-        self.write("core/tests/undo.rs", '#[test]\n#[ignore = "until ticket 180: Undo reads the Event Versions"]\nfn undoes() {}\n')
+        self.write("core/tests/undo.rs", '#[test]\n#[ignore = "until ticket 180: Undo reads the Entry Versions"]\nfn undoes() {}\n')
         self.assert_passes()
 
     def test_a_frontend_note_naming_an_open_ticket_passes(self):

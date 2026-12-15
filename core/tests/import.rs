@@ -132,7 +132,7 @@ fn events_whose_uid_the_calendar_has_count_as_existing() {
             ))
             .unwrap();
         harness.arrange_local_store(&format!(
-            "UPDATE event SET uid = '{uid}' \
+            "UPDATE event_entry SET uid = '{uid}' \
              WHERE {}",
             harness.events_own_row(&created.combined_event_key)
         ));

@@ -934,8 +934,8 @@ fn the_read_back_panics_on_anything_left_out() {
 }
 
 #[test]
-#[should_panic(expected = "the writer was given two Event Versions of one Occurrence")]
-fn two_event_versions_of_one_occurrence_are_refused() {
+#[should_panic(expected = "the writer was given two Entry Versions of one Occurrence")]
+fn two_entry_versions_of_one_occurrence_are_refused() {
     let tree = UnimplementedFields::default();
     let later = exception("2026-10-13T09:00:00", "Later");
     let recurring = fields().with_rule("FREQ=DAILY;COUNT=5");

@@ -263,7 +263,7 @@ fn new_resource_name(uid: &str) -> String {
     format!("{hash}.ics")
 }
 
-/// The Sent Event Rows: the current Event Versions of one Calendar and UID
+/// The Sent Event Rows: the current Entry Versions of one Calendar and UID
 /// as the Sender read them to send them, by their row IDs, so that
 /// [`sent`] can tell whether they changed while it sent them. Goes with the
 /// Unsent Changes in ticket 192.
@@ -287,7 +287,7 @@ fn sending(store: &Store, calendar_id: CalendarId, uid: &str) -> Result<SentEven
 /// Records that the Sender sent `sent`, with the Mirror's writes in the
 /// Database Transaction `database_transaction`: the Unsent Changes of its
 /// Calendar and UID go, whatever their recurrence IDs, unless its current
-/// Event Versions changed since they were read, as a change made while they
+/// Entry Versions changed since they were read, as a change made while they
 /// were sent is sent with the next Outgoing Sync.
 fn sent(database_transaction: &DatabaseTransaction, sent: &SentEventRows) -> Result<()> {
     let current = sending(database_transaction, sent.calendar_id, &sent.uid)?;
