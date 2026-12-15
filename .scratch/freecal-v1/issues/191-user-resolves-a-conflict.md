@@ -27,3 +27,7 @@ Spec: US-73 to US-77, US-153; "Core application interface"; "Sync engine"; "Cale
 - [ ] Keeping works in a Read-only Calendar; a restore is left out there
 - [ ] The Store Check's new query, with a test that breaks it by hand
 - [ ] Tests through the core interface against Radicale, test-first: each kind kept and restored, with the server's state after the next sync; "Keep all"; an edit, a delete and an import over an Event in Conflict each resolve it; a whole Undo of the Incoming Sync Snapshot restores and resolves all its Conflicts and takes back the Events it followed; an Undo limited to another Event of that Snapshot leaves the Conflict open; a restore that asks first because of a later change
+- [ ] A Resolution for the user's side where two Event Entries share an Occurrence ends one before it opens the other
+
+## Comments
+- 2026-12-15 (with the user, from the discussion of 277): see ADR 0019, "Which Event Entry an incoming Exception is".

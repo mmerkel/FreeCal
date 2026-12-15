@@ -1,6 +1,6 @@
 # 210: Google's reader, and the neutral names
 
-**What to build:** The reading half of the Google Provider, as pure code with no network: from the JSON of one Google event resource to an Event Version Content, its managed fields and its Unimplemented Fields (ADR 0017). With a second format in the core, the neutral names are assigned here, as the ADR says. Old ticket 163 (`git show design/snapshot-line:.scratch/freecal-v1/issues/163-googles-reader-and-neutral-names.md`) as written, on 175's tree and reader, 176's writer and 186's prefixes per Provider.
+**What to build:** The reading half of the Google Provider, as pure code with no network: from the JSON of one Google event resource to an Entry Version Content, its managed fields and its Unimplemented Fields (ADR 0017). With a second format in the core, the neutral names are assigned here, as the ADR says. Old ticket 163 (`git show design/snapshot-line:.scratch/freecal-v1/issues/163-googles-reader-and-neutral-names.md`) as written, on 175's tree and reader, 176's writer and 186's prefixes per Provider.
 
 - **Where:** a new `google/` beside `ical/` (`google/read.rs`); this ticket adds `google/` to `redesign-layout.md`'s module tree.
 - **One reading** gives both the managed fields and the tree, so a field can't be in both or in neither, as in 175's reader; the result has the CalDAV reader's type. Every field of the JSON is untrusted.

@@ -10,7 +10,7 @@ Questions for the grilling, among others:
 - Default reminders for new Events: per Calendar, per Account or none; Google's default reminders (`reminders.useDefault`) and CalDAV's `default-alarm-vevent-datetime` (RFC 7986 / Apple).
 - How an edited `VALARM` is written: its `UID` (RFC 9074), the properties FreeCal doesn't know inside it (kept with the reminder since ticket 12 made reminders a managed field), and Thunderbird's `X-MOZ-*` and Apple's `ACKNOWLEDGED` state. Whether snooze and dismiss (ticket 12) are written to the server or kept local.
 - Recurring Events: whether a reminder change goes through the recurrence scope prompt like any other field.
-- Reminders are part of the Event Version, so a change to them is a Snapshot in the Calendar History and is undone like any other (ADR 0017). To decide: whether such a change counts for the Mass-Change Guard, and what the comparison of the two sides does when both changed an Event's reminders: a Conflict, as for the other managed fields, or the server's win, as ticket 12 leaves it.
+- Reminders are part of the Entry Version, so a change to them is a Snapshot in the Calendar History and is undone like any other (ADR 0017). To decide: whether such a change counts for the Mass-Change Guard, and what the comparison of the two sides does when both changed an Event's reminders: a Conflict, as for the other managed fields, or the server's win, as ticket 12 leaves it.
 - Untrusted content: the reminders read from servers and imports, and alarm descriptions.
 
 Spec: US-101, US-102; "Out of Scope"; "Untrusted content".

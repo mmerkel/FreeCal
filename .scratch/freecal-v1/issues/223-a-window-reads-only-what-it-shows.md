@@ -1,20 +1,20 @@
-# 223: A window reads only the Event Versions it shows
+# 223: A window reads only the Entry Versions it shows
 
-**What to build:** Reading a window's Occurrences (`shown_events_sql`, `core/src/store/sql/mod.rs`) reads every current Event Version of the shown Calendars through the partial index on Calendar and start (178), as it read every Event Row before 178: the cost grows with the Calendars' size, not with what the window shows. Noted from the review of 178 on 2026-11-29, to take up when a real Calendar feels slow; a measurement decides between the options.
+**What to build:** Reading a window's Occurrences (`shown_events_sql`, `core/src/store/sql/mod.rs`) reads every current Entry Version of the shown Calendars through the partial index on Calendar and start (178), as it read every Event Row before 178: the cost grows with the Calendars' size, not with what the window shows. Noted from the review of 178 on 2026-11-29, to take up when a real Calendar feels slow; a measurement decides between the options.
 
 Why splitting the query into all-day and timed Events doesn't help: a search on the start can bound it only from above (it starts before the window's end), never from below, as an Event that started long ago may still run into the window. Each query would still read nearly every past Event.
 
 Options:
 
 - **A lower bound from the longest single Event:** search "starts after the window's start minus the Calendar's longest duration", kept per Calendar on every write. Strongest con: one very long Event makes the bound useless for its Calendar, and Recurring Events, whose end is the series', need a path of their own.
-- **An R\*Tree interval index** (SQLite's extension) on start and end of the current Event Versions, kept by triggers. Strongest con: the build must enable the module, and it is a second structure that must never drift from `event_version`.
+- **An R\*Tree interval index** (SQLite's extension) on start and end of the current Entry Versions, kept by triggers. Strongest con: the build must enable the module, and it is a second structure that must never drift from `entry_version`.
 
-Added after the discussion of 2026-12-13 (ticket 185, `.scratch/freecal-v1/drop-without-roots.md`): with 272 the current version is the Event's open Version Span, so the grid reads each Event, its open Version Span and its version (`current_event_version`); 274's benchmark measures that read, today and after 272 and 275. 275 also measures it against a copy of the current version's ID on the Event's row (`event.user_version`, rejected in the review of the design on 2026-12-13) and records both here.
+Added after the discussion of 2026-12-13 (ticket 185, `.scratch/freecal-v1/drop-without-roots.md`): with 272 the current version is the Event's open Version Span, so the grid reads each Event, its open Version Span and its version (`current_entry_version`); 274's benchmark measures that read, today and after 272 and 275. 275 also measures it against a copy of the current version's ID on the Event's row (`event.user_version`, rejected in the review of the design on 2026-12-13) and records both here.
 
 Decided 2026-12-13: the window keeps reading its whole range after every change, also once it names Events by their ID (271), as a full read can't leave a stale grid. If the measurement shows the read after a write too slow, rereading only the Events a change named (their IDs in the "Occurrences changed" Signal, merged into what the window shows) is the option for writes; an index or the R\*Tree is the option for moving to another range.
 
 - **An index on the end time** ("ends after the window's start"), an ordinary index: fast for windows around today and later, as slow as today for years back. The cheap option to measure first.
-- **The R\*Tree keyed by `event.id`**, its interval the current version's start and end (a Recurring Event from its series' start to its last Occurrence's end, or a far-future bound), kept by a trigger on the Version Spans; the Store Check holds its rows equal to the open Version Spans, plus `rtreecheck()`. Grid read: tree → Events of the shown Calendars → open Version Spans → versions. Float coordinates are about 2 minutes apart at today's Unix seconds: rounded outward, the exact times checked after, as today. rusqlite's `bundled` compiles `-DSQLITE_ENABLE_RTREE` (`libsqlite3-sys` 0.38.2's build script; confirm it is the version rusqlite 0.40 uses). Costs: a virtual table takes no foreign keys, CHECKs or cascades, so removing an Event or a Calendar removes its rows by trigger (strongest con); a query shape the planner must keep (a query-plan test); dearer writes (milliseconds per thousands); a never-ending Recurring Event covers all time (fine for tens).
+- **The R\*Tree keyed by `event_entry.id`**, its interval the current version's start and end (a Recurring Event from its series' start to its last Occurrence's end, or a far-future bound), kept by a trigger on the Version Spans; the Store Check holds its rows equal to the open Version Spans, plus `rtreecheck()`. Grid read: tree → Events of the shown Calendars → open Version Spans → versions. Float coordinates are about 2 minutes apart at today's Unix seconds: rounded outward, the exact times checked after, as today. rusqlite's `bundled` compiles `-DSQLITE_ENABLE_RTREE` (`libsqlite3-sys` 0.38.2's build script; confirm it is the version rusqlite 0.40 uses). Costs: a virtual table takes no foreign keys, CHECKs or cascades, so removing an Event or a Calendar removes its rows by trigger (strongest con); a query shape the planner must keep (a query-plan test); dearer writes (milliseconds per thousands); a never-ending Recurring Event covers all time (fine for tens).
 - **Measurement decides:** on a large Calendar, today's start index, the end index and the R\*Tree, for a window around today and one years back; the R\*Tree only if the far-back window is noticeably slow with the end index.
 
 Spec: "Local Store". Layout: "By phase", 178.
@@ -26,8 +26,8 @@ Spec: "Local Store". Layout: "By phase", 178.
 **Effort:** M
 
 - [ ] A measurement on a large Calendar shows the window's read is worth changing, and names the option chosen
-- [ ] A query-plan test shows a window reads only the Event Versions that can overlap it
-- [ ] The measurement has several Calendars, few of them shown, and says whether the planner starts at `event` by Calendar: since 270 `event_version_current_start` is on `start_utc` alone, as the Calendar is on `event` (decision 3 of 270, accepted 2026-12-13)
+- [ ] A query-plan test shows a window reads only the Entry Versions that can overlap it
+- [ ] The measurement has several Calendars, few of them shown, and says whether the planner starts at `event_entry` by Calendar: since 270 `entry_version_current_start` is on `start_utc` alone, as the Calendar is on `event_entry` (decision 3 of 270, accepted 2026-12-13)
 
 ## Comments
 

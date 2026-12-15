@@ -2,7 +2,7 @@
 
 **What to build:** The user can export any Calendar to an `.ics` file, or export everything to a `.zip` with one `.ics` per Calendar organised by Account. While the export runs, a modal "Working…" dialog blocks the window.
 
-- **What is written:** a Calendar's Events as the user has them (its current Event Versions), each with its managed fields and its Unimplemented Fields (ADR 0017). An exported Event keeps its alarms, its custom properties and whatever else FreeCal doesn't show. An Event with an open Conflict exports the server's version, which FreeCal shows.
+- **What is written:** a Calendar's Events as the user has them (its current Entry Versions), each with its managed fields and its Unimplemented Fields (ADR 0017). An exported Event keeps its alarms, its custom properties and whatever else FreeCal doesn't show. An Event with an open Conflict exports the server's version, which FreeCal shows.
 - **One writer:** the text is built by ticket 176's writer, which builds a CalDAV resource from the same two parts. The export has no code of its own that builds iCalendar text. A Recurring Event and its Exceptions go through the writer together; one `.ics` holds all of a Calendar's Events with one set of time zone definitions.
 - **Which entries are written:** those under `ical:` names, as they are. No other entries exist yet: neutral names are written once ticket 210 assigns them, and Google's entries (`google:`, as `X-` properties) come with ticket 214.
 

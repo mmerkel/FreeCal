@@ -2,7 +2,7 @@
 
 **What to build:** Writable Google Calendars get the same editing, Outgoing Syncs, Calendar History, Conflicts and Mass-Change Guard as CalDAV. The writing boxes of old ticket 26 (`git show design/snapshot-line:.scratch/freecal-v1/issues/26-write-to-google.md`); its login expiry and exports are 214's.
 
-- **Google's writer** (`google/write.rs`) builds an event resource's JSON from an Event Version's managed fields and its Unimplemented Fields, the neutral entries and the `google:` ones: the counterpart of 210's reader, as 176's writer is of 175's. What it builds reads back as the Event Version it was built from.
+- **Google's writer** (`google/write.rs`) builds an event resource's JSON from an Entry Version's managed fields and its Unimplemented Fields, the neutral entries and the `google:` ones: the counterpart of 210's reader, as 176's writer is of 175's. What it builds reads back as the Entry Version it was built from.
 - **An Outgoing Sync** sends what differs between the Current-Version Marks (192), through 201's Mass-Change Guard. Every update and delete is conditional on the stored ETag; the closing Database Transaction records the outcome as for CalDAV, and a created resource gets its `google_server_object` row from the answer.
 - **The server's form:** Google answers a write with the resource as it stored it. That answer takes 193's path: compared in the closing Database Transaction through 189's plan and writer, with the sent versions as `Base`, and an Incoming Sync Snapshot where it differs. No read-back is needed.
 - **Conflicts, Undo and the Mass-Change Guard** need no Google code; they are tested against the fake Google server all the same.

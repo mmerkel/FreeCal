@@ -4,7 +4,7 @@
 
 - `Loaded::take` (`core/src/event/mod.rs`) writes an incoming Event and its `exceptions`, one level deep. Exceptions nested in an Exception would be lost without a word (ADR 0021).
 - Only the reader's split into `ReadFile.events` and `ReadFile.exceptions` (`core/src/ical/read/mod.rs`) ensures that every Exception has a recurrence ID. `ImportedEvent::single_beside` passes one without a recurrence ID through unchanged.
-- The import's `run` chooses between `take`, `take_exception` and "beside an Event that doesn't repeat" by `event.recurrence_id` at runtime.
+- The import's `run` chooses between `take`, `take_exception` and "beside an Event that doesn't repeat" by `event_entry.recurrence_id` at runtime.
 
 What changes:
 

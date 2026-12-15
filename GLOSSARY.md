@@ -118,9 +118,9 @@ _Avoid_: Connection state, health
 
 ## Safety
 
-**Event Version**:
-One Event at one moment: the fields FreeCal manages and its Unimplemented Fields, for a single Event, a Recurring Event or one Exception. Once stored it never changes; a change to the Event makes a new one. Until the code follows ADR 0017, an Event Version holds the managed fields only.
-_Avoid_: Version (on its own), revision, snapshot (a Snapshot is a whole Calendar's state)
+**Entry Version**:
+One Event Entry at one moment: the fields FreeCal manages and its Unimplemented Fields and, for an Exception, its recurrence ID (from ticket 277). Once stored it never changes; a change to the Event Entry makes a new one. Until the code follows ADR 0017, an Entry Version holds the managed fields only.
+_Avoid_: Event Version, Version (on its own), revision, snapshot (a Snapshot is a whole Calendar's state)
 
 **Undo**:
 A Snapshot that takes back one earlier Snapshot: what that Snapshot changed goes back to how it was before, and everything else stays. It takes back every Event it can; where it would leave some out, because something it would take back has changed since or their Calendar is read-only or removed, it asks first. A redo is an Undo of an Undo.
@@ -158,7 +158,11 @@ _Avoid_: Event log, change list, History (on its own)
 
 Terms for the code and the ADRs, never shown to the user. Each needs the user's agreement before it is used (see `CLAUDE.md`).
 
-In these terms and in names in code, Event means one single Event, Recurring Event or Exception, as in Event Version. This is narrower than Event in the Language section, where a Recurring Event with its Exceptions is one Event. The table `event` holds one row per Event, with its Calendar, UID and recurrence ID, and its ID stays for the Event's whole life; the view `current_event_version` shows the user's current Event Version of each Event that has one.
+Event keeps its meaning from the Language section: a Recurring Event with its Exceptions is one Event. One of its parts with an ID of its own is an Event Entry. Older text here and in the ADRs also says Event where it means an Event Entry. Until ticket 279 the code says `event`, `event_version`, `EventId` and `EventVersionId` for `event_entry`, `entry_version`, `EventEntryId` and `EntryVersionId`.
+
+**Event Entry**, or **Entry** where nothing else could be meant:
+One single Event, one Recurring Event without its Exceptions, or one Exception, as a user would tell them apart. Its ID stays for its whole life, also when it is deleted, and is never given out again. It never changes its Calendar or UID, nor whether it is an Exception; its content is in its Entry Versions. A row of the table `event_entry`; the view `current_entry_version` shows the user's current Entry Version of each Event Entry that has one.
+_Avoid_: Event Instance (an instance is an Occurrence in iCalendar and Google Calendar), Event Component (what a file or a server holds), Event Row, exception ID
 
 **Status Mark**:
 The coloured badge showing a status (`src-tauri/icons/src/mark-<status>.svg`): the overall one in the window's status indicator and on the tray icon's calendar, and an Account's or a Calendar's own on its line in the sidebar.
@@ -168,8 +172,8 @@ _Avoid_: Badge, overlay, status icon
 The hourglass on an Event, and on its Calendar's line in the sidebar, while the user's version of the Event differs from the server's.
 _Avoid_: Pending icon, dashed outline, unsent count
 
-**Version Span**:
-A stretch of the line during which an Event Version was the user's version, from the Snapshot with which it became it to the Snapshot with which it stopped, or still open. An Event Version can have several, as when an Undo brings it back. Goes with the Snapshot that ends it (table `event_version_span`, once the code follows ADR 0023).
+**Entry Version Span**, or **Version Span** for short:
+A stretch of the line during which an Entry Version was the user's version, from the Snapshot with which it became it to the Snapshot with which it stopped, or still open. An Entry Version can have several, as when an Undo brings it back. Goes with the Snapshot that ends it (table `entry_version_span`, once the code follows ADR 0023).
 _Avoid_: Stretch, lifetime, interval
 
 **Loaded Event**:
@@ -177,8 +181,8 @@ An Event read from the Local Store as one value, a Recurring Event together with
 _Avoid_: Opened event, full event
 
 **Unimplemented Fields**:
-What a server holds about one Event beyond the fields FreeCal manages, such as alarms, attachments, custom properties and unknown parameters. FreeCal keeps them without showing them.
-_Avoid_: Unknown fields, unmanaged fields, not-yet-implemented fields, server data (on its own)
+What a server holds about one Event beyond the fields FreeCal manages, such as alarms, attachments, custom properties and unknown parameters. FreeCal keeps them without showing them. They form a tree; one node of it is an **Unimplemented Field** (in the code an `Entry` until ticket 280).
+_Avoid_: Entry (that is an Event Entry), unknown fields, unmanaged fields, not-yet-implemented fields, server data (on its own)
 
 **Conformance Breach**:
 A way a change lets the Local Store hold a value its readers can't read, or lets a writer produce text that breaks RFC 5545 or RFC 4791 (`CODING_STANDARDS.md`, "Conformance"). The content of properties and components FreeCal doesn't manage, kept as received, is the one exception. The open ones are listed in `.scratch/freecal-v1/conformance.md`.
@@ -221,11 +225,11 @@ One of the parts an Event is compared by where both sides changed it: the times 
 _Avoid_: Part (on its own), field set, section
 
 **Current-Version Mark**:
-One of two marks saying which Event Version is the current version of its Event on that side. The user's is the Event's open Version Span; the server's, on the Event's row (`server_version`), is FreeCal's record of what the server holds. An Event Version that both sides agree on is named by both. Until the code follows ADR 0023's Version Spans, the marks are on the Event Version, the user's being that it hasn't ended.
+One of two marks saying which Entry Version is the current version of its Event on that side. The user's is the Event's open Version Span; the server's, on the Event's row (`server_version`), is FreeCal's record of what the server holds. An Entry Version that both sides agree on is named by both. Until the code follows ADR 0023's Version Spans, the marks are on the Entry Version, the user's being that it hasn't ended.
 _Avoid_: Mark (on its own: a Status Mark is a badge, an Unsent Mark an hourglass), current flag, head
 
 **Snapshot Writer**:
-The handle through which one Database Transaction makes one Snapshot: Event Versions begin and end through it (their Version Spans, once the code follows ADR 0023), and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Event Versions and Snapshots, through it.
+The handle through which one Database Transaction makes one Snapshot: Entry Versions begin and end through it (their Version Spans, once the code follows ADR 0023), and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Entry Versions and Snapshots, through it.
 _Avoid_: History writer, version store
 
 **Snapshot ID**:
@@ -252,7 +256,7 @@ An Event's Event Times with, for a Recurring Event, its Repeat Rule built at the
 _Avoid_: Schedule (on its own: the Sync Scheduler decides when FreeCal syncs)
 
 **Derived UTC instants**:
-An Event Version's start and end as UTC instants, computed from its wall times and Event Time Zones with the build's time zone rules. They are no part of what the Event Version holds, so no Snapshot records them, and opening the Local Store recomputes them in place.
+An Entry Version's start and end as UTC instants, computed from its wall times and Event Time Zones with the build's time zone rules. They are no part of what the Entry Version holds, so no Snapshot records them, and opening the Local Store recomputes them in place.
 _Avoid_: UTC times (on their own), cached times
 
 **Store Check**:
@@ -260,23 +264,23 @@ The function that asks a Local Store whether its stored invariants hold, each as
 _Avoid_: Integrity check (SQLite's own, of the file), validation, fsck
 
 **Server Object**:
-What a server stores as one piece and FreeCal writes back: one CalDAV resource at its href, or one Google event resource. It can hold several Event Versions.
+What a server stores as one piece and FreeCal writes back: one CalDAV resource at its href, or one Google event resource. It can hold several Entry Versions.
 _Avoid_: Resource (on its own), remote event, original server data
 
 **CalDAV Server Object**:
-A Server Object of a CalDAV Calendar: one resource, holding the components of exactly one UID, kept as the iCalendar text received. It is the Server Object of its Calendar and UID, whichever href holds it, so a move to another href doesn't make it another one. Until the code follows ADR 0017; then it is kept as the Event Versions read from it, with no text.
+A Server Object of a CalDAV Calendar: one resource, holding the components of exactly one UID, kept as the iCalendar text received. It is the Server Object of its Calendar and UID, whichever href holds it, so a move to another href doesn't make it another one. Until the code follows ADR 0017; then it is kept as the Entry Versions read from it, with no text.
 _Avoid_: Calendar object resource, CalDAV event
 
 **Google Server Object**:
-A Server Object of a Google Calendar: one Google event resource, a single Event, a Recurring Event or one Exception, kept as the JSON received. Until the code follows ADR 0017; then it is kept as the Event Versions read from it, with no JSON.
+A Server Object of a Google Calendar: one Google event resource, a single Event, a Recurring Event or one Exception, kept as the JSON received. Until the code follows ADR 0017; then it is kept as the Entry Versions read from it, with no JSON.
 _Avoid_: Google event (on its own)
 
 **Mirror**:
-FreeCal's copy of every Server Object as the server last had it, in tables of its Provider. Only the Sync Engine writes it, and it goes with its Calendar. Until the code follows ADRs 0017 and 0019; then the server's content is held as the Event Versions with the server's Current-Version Mark, and the CalDAV table keeps only each resource's href and ETag.
+FreeCal's copy of every Server Object as the server last had it, in tables of its Provider. Only the Sync Engine writes it, and it goes with its Calendar. Until the code follows ADRs 0017 and 0019; then the server's content is held as the Entry Versions with the server's Current-Version Mark, and the CalDAV table keeps only each resource's href and ETag.
 _Avoid_: Cache, server copy
 
 **Ignored Resource**:
-A CalDAV resource the Sync Engine fetched but doesn't mirror, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It is not part of the Mirror and has no Events. Until the code follows ADR 0019; then "mirror" reads "keep in the CalDAV table", and it has no Event Versions.
+A CalDAV resource the Sync Engine fetched but doesn't mirror, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It is not part of the Mirror and has no Events. Until the code follows ADR 0019; then "mirror" reads "keep in the CalDAV table", and it has no Entry Versions.
 _Avoid_: Skipped object, rejected resource
 
 **Forget an Ignored Resource**:
@@ -292,15 +296,15 @@ The Server Objects FreeCal holds and the Ignored Resources it remembers in a Cal
 _Avoid_: Known set, known objects
 
 **Combined Event Key**:
-A Calendar, a UID and a recurrence ID, equal when all three are: what finds an Event's row, and how the window names an Event until ticket 271. An Unsent Change is about the Event, by its row's ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
-_Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the ID of the Event's row)
+A Calendar, a UID and a recurrence ID, equal when all three are: what finds the current Event Entry of an Occurrence, and how the window names an Event Entry until ticket 271. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
+_Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Entry's ID)
 
 **Recurrence ID**:
-Names the Occurrence an Exception changes, by its original start: a date for an all-day Event, otherwise a time in the Event Time Zone of its Recurring Event. Without the Recurring Event, a time with a zone is in UTC, and a date or a floating time stays as it came. Two are the same Occurrence when their texts are equal (ADR 0022).
+Names the Occurrence an Exception changes, by its original start: a date for an all-day Event, otherwise a time in the Event Time Zone of its Recurring Event. Without the Recurring Event, a time with a zone is in UTC, and a date or a floating time stays as it came. Two are the same Occurrence when their texts are equal (ADR 0022). It only maps an Exception to its Occurrence; what identifies the Exception is its Event Entry's ID.
 _Avoid_: Recurrence ID as obtained, recurrence ID as given, raw recurrence ID, normalised recurrence ID
 
 **Re-form**:
-To put an Exception's recurrence ID into another form because its Recurring Event's start changes zone or kind, such as from a time to a date (ADR 0022). The code says conform.
+To put an Exception's recurrence ID into another form because its Recurring Event's start changes zone or kind, such as from a time to a date (ADR 0022). It makes a new Entry Version of the same Event Entry (from ticket 277). The code says conform.
 
 **Original start**:
 The start an Occurrence has by its Recurring Event's Repeat Rule, before any change moves it; what its recurrence ID names.
@@ -310,7 +314,7 @@ The original start of a cancelled Occurrence, held in its Recurring Event's Even
 _Avoid_: EXDATE (outside iCalendar), exclusion, cancelled date, Normal Form
 
 **Corresponding Server Object**:
-The one Server Object of a Calendar that a UID's Event Versions belong to. On CalDAV, the one CalDAV Server Object holding that UID, as any other resource holding it is an Ignored Resource; on Google, the Google Server Object holding that UID and Occurrence.
+The one Server Object of a Calendar that a UID's Entry Versions belong to. On CalDAV, the one CalDAV Server Object holding that UID, as any other resource holding it is an Ignored Resource; on Google, the Google Server Object holding that UID and Occurrence.
 _Avoid_: Owner, primary object, home object
 
 **Propagate a Server Object**:
@@ -322,7 +326,7 @@ One SQLite transaction on the Local Store, committed all or nothing. Every write
 _Avoid_: Transaction (on its own), db transaction
 
 **Write Permission**:
-A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Event Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0023.
+A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Entry Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0023.
 _Avoid_: Token, Journaled, owner
 
 **Guard**:
@@ -346,11 +350,11 @@ The Sync Engine sending a Calendar's Unsent Changes through its Sender; each one
 _Avoid_: Send (on its own), push, upload
 
 **Sender**:
-The code that sends the Unsent Changes, comparing the Events they are about with their Corresponding Server Object to decide between create, update and delete. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs. Until the code follows ADR 0019; then it sends the Events whose user's current version differs from the one with the server's mark, built from the user's Event Versions alone, and reads no Unsent Changes.
+The code that sends the Unsent Changes, comparing the Events they are about with their Corresponding Server Object to decide between create, update and delete. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs. Until the code follows ADR 0019; then it sends the Events whose user's current version differs from the one with the server's mark, built from the user's Entry Versions alone, and reads no Unsent Changes.
 _Avoid_: Uploader, pusher, outbox
 
 **Sent Event Rows**:
-The current Event Versions of one Calendar and UID as the Sender read them to send them, each by its row ID, which never changes. A send that succeeds removes the UID's Unsent Changes only while its current Event Versions still are the Sent Event Rows, so that a change made while it ran is sent next time. Goes when the code follows ADR 0019.
+The current Entry Versions of one Calendar and UID as the Sender read them to send them, each by its row ID, which never changes. A send that succeeds removes the UID's Unsent Changes only while its current Entry Versions still are the Sent Event Rows, so that a change made while it ran is sent next time. Goes when the code follows ADR 0019.
 _Avoid_: Snapshot (a Snapshot is a state in the Calendar History), sent version
 
 **Sync Scheduler**:
