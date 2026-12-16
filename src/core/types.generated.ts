@@ -105,8 +105,9 @@ export type Colour = string;
 
 /**
  * A Combined Event Key: a Calendar, a UID and a recurrence ID in its
- * one form (ADR 0015, ADR 0022), as the Event Entry's row holds them, and
- * how the core interface names an Event until ticket 271.
+ * one form (ADR 0015, ADR 0022), the first two from the Event Entry's row and
+ * the last from its Entry Version's, and how the core interface names an
+ * Event until ticket 271.
  * The window gets it as one opaque string, branded in TypeScript, and only
  * compares it whole; the core reads it back untrusted, its UID being server
  * data, and finds its Event by its text ([`crate::event::Opened::load`]).

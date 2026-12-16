@@ -17,7 +17,7 @@ mod sql;
 
 pub use check::{StoreCheckViolation, check_local_store};
 pub(crate) use sql::{
-    CalendarToSync, KeyVersion, ServerCalendarState, StoredSnapshot,
+    CalendarToSync, EntryVersion, ServerCalendarState, StoredSnapshot,
     second_version_of_an_occurrence,
 };
 
@@ -57,7 +57,7 @@ pub(crate) struct EntryVersionId(pub i64);
 /// out again (ADR 0023, "Event Entries, Entry Versions and Version Spans").
 /// Until ticket 271 it stays inside the Local Store and the Calendar History
 /// too, as Clippy's `disallowed-types` holds (`core/clippy.toml`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct EventEntryId(pub i64);
 
 /// Which Entry Versions of a Calendar's UID are current, by row ID, for
@@ -85,8 +85,8 @@ pub struct RangeEvent {
 }
 
 /// An Unsent Change as the Local Store keeps it, read untrusted: the
-/// recurrence ID of the Event Entry it is about, from that one's row, since
-/// when it waits, and its Send Failure as kept, JSON not read yet.
+/// recurrence ID of the Event it is about, from its current Entry Version,
+/// since when it waits, and its Send Failure as kept, JSON not read yet.
 pub struct KeptUnsentChange {
     pub recurrence_id: Option<RecurrenceId>,
     pub since: DateTime<Utc>,
@@ -94,8 +94,9 @@ pub struct KeptUnsentChange {
 }
 
 /// A Combined Event Key: a Calendar, a UID and a recurrence ID in its
-/// one form (ADR 0015, ADR 0022), as the Event Entry's row holds them, and
-/// how the core interface names an Event until ticket 271.
+/// one form (ADR 0015, ADR 0022), the first two from the Event Entry's row and
+/// the last from its Entry Version's, and how the core interface names an
+/// Event until ticket 271.
 /// The window gets it as one opaque string, branded in TypeScript, and only
 /// compares it whole; the core reads it back untrusted, its UID being server
 /// data, and finds its Event by its text ([`crate::event::Opened::load`]).
@@ -177,16 +178,6 @@ impl CurrentVersions {
     /// Those of `events`, the current Entry Versions of one UID.
     pub(crate) fn of(events: &[UidEvent]) -> Self {
         Self(events.iter().map(|event| event.id).collect())
-    }
-}
-
-impl UidEvent {
-    /// The Event without its row IDs and UID.
-    pub fn stored(self) -> StoredEvent {
-        StoredEvent {
-            calendar_id: self.calendar_id,
-            fields: self.fields,
-        }
     }
 }
 

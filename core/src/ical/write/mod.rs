@@ -80,8 +80,8 @@ pub(crate) fn write_resource(
 /// The Events `events` of [`write_resource`] in the writer's order of
 /// Occurrences, by recurrence ID: the Event that isn't an Exception first.
 /// The reader puts the calendar level on the first Event of this order, and
-/// the writer takes it from there. Two of one Occurrence, which the unique
-/// index keeps out of the Local Store, are a caller's bug, and panic.
+/// the writer takes it from there. Two of one Occurrence, which the Local
+/// Store refuses, are a caller's bug, and panic.
 fn in_writer_order<'e>(
     events: &[(&'e EventFields, &'e UnimplementedFields)],
 ) -> Vec<(&'e EventFields, &'e UnimplementedFields)> {
@@ -185,8 +185,8 @@ fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written
 /// What the Store Check asks of the current Entry Versions `events` of the
 /// UID `uid` of one Calendar, written at `now`: what the writer's read-back
 /// finds ([`first_difference`]), if anything, and a text that doesn't
-/// write. They are current, so the unique index holds one per Occurrence
-/// (ADR 0022): two of one are a bug, and panic.
+/// write. The caller passes one per Occurrence (ADR 0022): two of one
+/// are a bug, and panic.
 pub(crate) fn read_back_differences(
     uid: &str,
     events: &[(&EventFields, &UnimplementedFields)],

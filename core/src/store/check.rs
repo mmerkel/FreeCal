@@ -14,12 +14,12 @@
 //! how a state was reached, which no query of the state can ask, and stays
 //! a rule of the interface, stated in ADR 0019.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use chrono::DateTime;
 use rusqlite::{Connection, OpenFlags};
 
-use super::sql::UnreadField;
 use crate::event::EventFields;
 use crate::event::rule::span;
 use crate::ical::managed_text;
@@ -69,6 +69,22 @@ const INVARIANTS: &[Invariant] = &[
                 WHERE undo.undoes IS NOT NULL \
                   AND (undo.undoes >= undo.id \
                     OR NOT EXISTS (SELECT 1 FROM snapshot WHERE id = undo.undoes))",
+    },
+    Invariant {
+        name: "recurrence_id_of_an_exception",
+        rule: "An Entry Version has a recurrence ID exactly when its Event Entry is an \
+               Exception (ADR 0023, \"Where the invariants are recorded\").",
+        query: "SELECT 'entry_version ' || entry_version.id FROM entry_version \
+                JOIN event_entry ON event_entry.id = entry_version.event_entry \
+                WHERE (recurrence_id IS NOT NULL) <> is_exception",
+    },
+    Invariant {
+        name: "one_current_exception",
+        rule: "A Calendar has one current Exception per UID and recurrence ID \
+               (ADR 0023, \"Where the invariants are recorded\").",
+        query: "SELECT 'entry_version ' || group_concat(id, ', ') FROM current_entry_version \
+                WHERE recurrence_id IS NOT NULL \
+                GROUP BY calendar_id, uid, recurrence_id HAVING count(*) > 1",
     },
 ];
 
@@ -153,14 +169,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
     for (id, fields) in super::sql::entry_versions(sql)? {
         let found = |field: &str| format!("entry_version {id}: {field}");
         match fields {
-            Err(UnreadField { at, field }) => {
-                let found = format!("{} {}: {field}", at.table, at.id);
-                let unread = violation(ENTRY_VERSION_READS, found);
-                // Each Entry Version of an Event Entry reads its recurrence ID.
-                if !violations.contains(&unread) {
-                    violations.push(unread);
-                }
-            }
+            Err(field) => violations.push(violation(ENTRY_VERSION_READS, found(&field))),
             Ok(fields) => violations.extend(
                 with_controls(&fields)
                     .into_iter()
@@ -188,6 +197,14 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
     }
     for (uid, versions) in super::sql::current_entry_versions_by_uid(sql)? {
         violations.extend(recurrence_id_violations(&versions));
+        // No failure: `recurrence_id_of_an_exception` or `one_current_exception`
+        // reports two of one Occurrence, which the writer doesn't take.
+        let occurrences: BTreeSet<_> = (versions.iter())
+            .map(|(_, fields)| &fields.recurrence_id)
+            .collect();
+        if occurrences.len() < versions.len() {
+            continue;
+        }
         // Until ticket 186 stores the tree, every Entry Version's is empty.
         let tree = UnimplementedFields::default();
         let events: Vec<_> = versions.iter().map(|(_, fields)| (fields, &tree)).collect();
@@ -291,7 +308,7 @@ mod tests {
     /// Inserts an Entry Version of Calendar 1 with the UID `uid`, beginning
     /// in `begin` and ending in `end`.
     fn insert(sql: &Connection, uid: &str, begin: i64, end: Option<i64>) {
-        let event_entry = event_entry(sql, uid, "NULL");
+        let event_entry = event_entry(sql, uid, false);
         sql.execute(
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
@@ -302,23 +319,19 @@ mod tests {
         .unwrap();
     }
 
-    /// The Event Entry of Calendar 1 with the UID `uid` and the recurrence
-    /// ID the SQL literal `recurrence_id`, added where there is none.
-    fn event_entry(sql: &Connection, uid: &str, recurrence_id: &str) -> i64 {
+    /// The Event Entry of Calendar 1 with the UID `uid` that isn't an
+    /// Exception, added where there is none, or a new Exception.
+    fn event_entry(sql: &Connection, uid: &str, is_exception: bool) -> i64 {
         sql.execute(
-            &format!(
-                "INSERT INTO event_entry (calendar_id, uid, recurrence_id) \
-                 VALUES (1, ?1, {recurrence_id}) ON CONFLICT DO NOTHING"
-            ),
-            [uid],
+            "INSERT INTO event_entry (calendar_id, uid, is_exception) \
+             VALUES (1, ?1, ?2) ON CONFLICT DO NOTHING",
+            rusqlite::params![uid, is_exception],
         )
         .unwrap();
         sql.query_row(
-            &format!(
-                "SELECT id FROM event_entry \
-                 WHERE calendar_id = 1 AND uid = ?1 AND recurrence_id IS {recurrence_id}"
-            ),
-            [uid],
+            "SELECT max(id) FROM event_entry \
+             WHERE calendar_id = 1 AND uid = ?1 AND is_exception = ?2",
+            rusqlite::params![uid, is_exception],
             |row| row.get(0),
         )
         .unwrap()
@@ -352,14 +365,8 @@ mod tests {
                 None => columns.push((column, value.to_owned())),
             }
         }
-        let recurrence_id = match columns
-            .iter()
-            .position(|(name, _)| *name == "recurrence_id")
-        {
-            Some(at) => columns.remove(at).1,
-            None => "NULL".to_owned(),
-        };
-        let event_entry = event_entry(sql, uid, &recurrence_id);
+        let is_exception = columns.iter().any(|(name, _)| *name == "recurrence_id");
+        let event_entry = event_entry(sql, uid, is_exception);
         let (names, values): (Vec<&str>, Vec<String>) = columns.into_iter().unzip();
         sql.execute(
             &format!(
@@ -460,26 +467,11 @@ mod tests {
             ("end_zone", "'Mars/Olympus'"),
             ("rrule", "'FREQ=FORTNIGHTLY'"),
             ("exdates", "'yesterday'"),
+            ("recurrence_id", "'not a time'"),
         ];
         for (column, value) in kinds {
             insert_with(&sql, column, column, value);
         }
-        insert_with(&sql, "recurrence_id", "recurrence_id", "'not a time'");
-        let event_entry: i64 = sql
-            .query_row(
-                "SELECT id FROM event_entry WHERE recurrence_id IS NOT NULL",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        // An older Entry Version of the Event Entry doesn't report it again.
-        sql.execute(
-            "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
-             start_utc, end_utc, location, description, \"begin\", \"end\") \
-             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', NULL, 1)",
-            [event_entry],
-        )
-        .unwrap();
 
         let found: Vec<(&str, String)> = kinds
             .iter()
@@ -490,12 +482,40 @@ mod tests {
                     format!("entry_version {}: {column}", at + 4),
                 )
             })
-            .chain([(
-                "entry_version_reads",
-                format!("event_entry {event_entry}: recurrence_id"),
-            )])
             .collect();
         assert_eq!(broken(&sql), found);
+    }
+
+    /// Ticket 277: the triggers refuse each; the Store Check names it all
+    /// the same, should a trigger go.
+    #[test]
+    fn a_recurrence_id_that_breaks_a_triggers_rule_is_reported() {
+        let sql = keeping_every_invariant();
+        sql.execute_batch(
+            "DROP TRIGGER entry_version_one_current_exception;
+             DROP TRIGGER entry_version_recurrence_id_of_an_exception;",
+        )
+        .unwrap();
+        let date = "'2026-10-06T07:00:00[UTC]'";
+        insert_with(&sql, "twice", "recurrence_id", date);
+        insert_with(&sql, "twice", "recurrence_id", date);
+        insert_with(&sql, "without", "recurrence_id", "NULL");
+
+        assert_eq!(
+            broken(&sql)
+                .into_iter()
+                .filter(|(invariant, _)| {
+                    ["recurrence_id_of_an_exception", "one_current_exception"].contains(invariant)
+                })
+                .collect::<Vec<_>>(),
+            [
+                (
+                    "recurrence_id_of_an_exception",
+                    "entry_version 5".to_owned()
+                ),
+                ("one_current_exception", "entry_version 3, 4".to_owned()),
+            ]
+        );
     }
 
     /// Ticket 257: excluded dates of another kind than the start, or
@@ -679,7 +699,7 @@ mod tests {
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
              start_utc, end_utc, location, description, \"begin\", \"end\") \
              VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', 1, 2)",
-            [event_entry(&sql, "ended", "NULL")],
+            [event_entry(&sql, "ended", false)],
         )
         .unwrap();
 

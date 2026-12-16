@@ -526,6 +526,236 @@ mod brings_back_the_same_event_entry {
     }
 }
 
+/// Ticket 277: each Entry Version holds its own recurrence ID, and an
+/// Exception deleted and made again is another Event Entry (ADR 0023), so an
+/// Undo leaves each Event Entry exactly as it was and never combines two.
+mod an_exceptions_event_entry {
+    use super::*;
+
+    /// "Yoga", weekly on Mondays at 18:00 in Berlin, with `rest` after its
+    /// rule's line and its Exceptions `exceptions`, each the wall time of its
+    /// recurrence ID on 12 October and its title.
+    fn weekly(rest: &str, exceptions: &[(&str, &str)]) -> Vec<u8> {
+        let exceptions: String = exceptions
+            .iter()
+            .map(|(time, title)| {
+                format!(
+                    "BEGIN:VEVENT\nUID:yoga\nSUMMARY:{title}\n\
+                     RECURRENCE-ID;TZID=Europe/Berlin:20261012T{time}\n\
+                     DTSTART;TZID=Europe/Berlin:20261012T200000\n\
+                     DTEND;TZID=Europe/Berlin:20261012T210000\nEND:VEVENT\n"
+                )
+            })
+            .collect();
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+             DTSTART;TZID=Europe/Berlin:20261005T180000\n\
+             DTEND;TZID=Europe/Berlin:20261005T190000\n\
+             RRULE:FREQ=WEEKLY;COUNT=3\n{rest}END:VEVENT\n{exceptions}"
+        ))
+    }
+
+    /// The same made all-day, with one Exception on 12 October.
+    fn weekly_all_day() -> Vec<u8> {
+        ics(
+            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nDTSTART;VALUE=DATE:20261005\n\
+             DTEND;VALUE=DATE:20261006\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga outside\n\
+             RECURRENCE-ID;VALUE=DATE:20261012\nDTSTART;VALUE=DATE:20261012\n\
+             DTEND;VALUE=DATE:20261013\nEND:VEVENT\n",
+        )
+    }
+
+    /// Each current Entry Version: its Event Entry, recurrence ID, title and
+    /// start.
+    fn current(harness: &Harness) -> Vec<String> {
+        harness.read_local_store(
+            "SELECT concat_ws(' ', event_entry, coalesce(recurrence_id, '-'), title, start_at) \
+             FROM current_entry_version ORDER BY event_entry",
+        )
+    }
+
+    const AT_8: (&str, &str) = ("080000", "Yoga outside");
+    const AT_18: (&str, &str) = ("180000", "Yoga in the hall");
+
+    /// Boxes 5 and 6 of ticket 277: the Exception at 08:00 alone, then
+    /// beside one at 18:00, the start the all-day date stands for.
+    #[test]
+    fn is_as_before_an_import_that_made_its_series_all_day() {
+        for exceptions in [&[AT_8][..], &[AT_8, AT_18]] {
+            let harness = Harness::new();
+            let core = harness.open_without_starting_calendars();
+            let home = calendar(&core, "Home");
+            let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+            import(weekly("", exceptions));
+            let before = current(&harness);
+            assert_eq!(before.len(), 1 + exceptions.len(), "{before:?}");
+            assert!(
+                before[1].contains("2026-10-12T08:00:00[Europe/Berlin]"),
+                "{before:?}"
+            );
+            import(weekly_all_day());
+            let all_day = current(&harness);
+            assert_eq!(all_day.len(), 2, "{all_day:?}");
+
+            ctrl_z(&core);
+            assert_eq!(current(&harness), before);
+
+            redo(&core);
+            assert_eq!(current(&harness), all_day);
+        }
+    }
+
+    /// Box 7 of ticket 277: the same through an Incoming Sync.
+    #[test]
+    fn is_as_before_an_incoming_sync_that_made_its_series_all_day() {
+        for exceptions in [&[AT_8][..], &[AT_8, AT_18]] {
+            let synced = OnServer::with(&[("yoga", weekly("", exceptions))]).writable();
+            let before = current(&synced.harness);
+            assert_eq!(before.len(), 1 + exceptions.len(), "{before:?}");
+            (synced.radicale).put_event(&synced.user, &synced.url, "yoga", weekly_all_day());
+            (synced.core)
+                .sync_account(synced.account, StartedBy::FreeCal)
+                .unwrap();
+            let all_day = current(&synced.harness);
+            assert_eq!(all_day.len(), 2, "{all_day:?}");
+
+            undo(&synced.core, newest(&synced.harness));
+            assert_eq!(current(&synced.harness), before);
+
+            redo(&synced.core);
+            assert_eq!(current(&synced.harness), all_day);
+        }
+    }
+
+    /// The file `yoga`, with a Dentist titled `dentist` in it.
+    fn with_dentist(yoga: &[u8], dentist: &str) -> Vec<u8> {
+        let yoga = String::from_utf8(yoga.to_vec()).unwrap();
+        let dentist = format!(
+            "BEGIN:VEVENT\r\nUID:dentist\r\nSUMMARY:{dentist}\r\n\
+             DTSTART:20261006T080000Z\r\nDTEND:20261006T090000Z\r\nEND:VEVENT\r\n"
+        );
+        let (events, end) = yoga.split_at(yoga.find("END:VCALENDAR").unwrap());
+        format!("{events}{dentist}{end}").into_bytes()
+    }
+
+    /// Box 8 of ticket 277: the Undo of a deletion asks where another
+    /// Exception has the Occurrence by now, also one with the same content, and
+    /// either answer works.
+    #[test]
+    fn isnt_put_beside_another_on_its_occurrence_without_asking() {
+        for again in ["Yoga in the hall", "Yoga outside"] {
+            for answer in [UndoAnswer::TheOthers, UndoAnswer::AllOverTheLaterChanges] {
+                let harness = Harness::new();
+                let core = harness.open_without_starting_calendars();
+                let home = calendar(&core, "Home");
+                let import = |yoga: Vec<u8>, dentist: &str| {
+                    let file = with_dentist(&yoga, dentist);
+                    support::import(&core, home.id, file, ExistingEvents::Update);
+                };
+                let excluded = "EXDATE;TZID=Europe/Berlin:20261012T180000\n";
+                import(weekly("", &[("180000", "Yoga outside")]), "Dentist");
+                let before = current(&harness);
+                import(weekly(excluded, &[]), "Doctor");
+                let deletion = newest(&harness);
+                import(weekly("", &[("180000", again)]), "Doctor");
+                let now = current(&harness);
+                assert_eq!(now.len(), 3);
+                assert_ne!(now[2], before[2], "another Event Entry");
+
+                let asked = asks(core.undo_snapshot(deletion, None, None).unwrap());
+                let [left_out] = asked.left_out.as_slice() else {
+                    panic!("one Event is left out: {asked:?}");
+                };
+                assert_eq!((left_out.uid.as_str(), asked.others), ("yoga", 1));
+                let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
+                    panic!("a Conflict: {asked:?}");
+                };
+                assert!(!later_changes.is_empty());
+                assert_eq!(current(&harness), now, "asking writes nothing");
+
+                undone(core.undo_snapshot(deletion, None, Some(answer)).unwrap());
+                let left = current(&harness);
+                let dentist = |rows: &[String]| {
+                    let row = rows.iter().find(|row| row.contains(" - D"));
+                    row.unwrap().clone()
+                };
+                assert_eq!(dentist(&left), dentist(&before));
+                let yoga = |rows: &[String]| {
+                    let rows = rows.iter().filter(|row| !row.contains(" - D"));
+                    rows.cloned().collect::<Vec<_>>()
+                };
+                let expected = match answer {
+                    UndoAnswer::TheOthers => &now,
+                    UndoAnswer::AllOverTheLaterChanges => &before,
+                };
+                assert_eq!(yoga(&left), yoga(expected));
+            }
+        }
+    }
+
+    /// The all-day form has one Exception a day: an Undo back to it asks where
+    /// the day has another by now, rather than leave two of one recurrence ID.
+    #[test]
+    fn isnt_put_beside_another_of_its_day_where_the_series_is_all_day_again() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+        import(weekly_all_day());
+        let before = current(&harness);
+        import(weekly("", &[AT_18]));
+        let timed = newest(&harness);
+        import(weekly("", &[AT_8, AT_18]));
+        assert_eq!(current(&harness).len(), 3);
+
+        let asked = asks(core.undo_snapshot(timed, None, None).unwrap());
+        assert!(
+            matches!(asked.left_out[0].reason, LeftOutReason::Conflict { .. }),
+            "{asked:?}"
+        );
+
+        let all = Some(UndoAnswer::AllOverTheLaterChanges);
+        undone(core.undo_snapshot(timed, None, all).unwrap());
+        assert_eq!(current(&harness), before);
+    }
+
+    /// The Event Comparison pairs by Occurrence, so it would combine the
+    /// edit taken back with the content of the Exception made again, another
+    /// Event Entry.
+    #[test]
+    fn isnt_combined_with_one_made_again_on_its_occurrence() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+        import(weekly("", &[("180000", "Yoga outside")]));
+        let before = current(&harness);
+        import(weekly("", &[("180000", "Yoga in the hall")]));
+        let edit = newest(&harness);
+        import(weekly("EXDATE;TZID=Europe/Berlin:20261012T180000\n", &[]));
+        let again = String::from_utf8(weekly("", &[("180000", "Yoga in the hall")])).unwrap();
+        import(
+            again
+                .replace("hall\r\n", "hall\r\nLOCATION:Park\r\n")
+                .into_bytes(),
+        );
+        assert_eq!(on(&core, "2026-10-12").title, "Yoga in the hall");
+        let now = current(&harness);
+
+        let asked = asks(core.undo_snapshot(edit, None, None).unwrap());
+        assert!(
+            matches!(asked.left_out[0].reason, LeftOutReason::Conflict { .. }),
+            "{asked:?}"
+        );
+        assert_eq!(current(&harness), now);
+
+        let all = Some(UndoAnswer::AllOverTheLaterChanges);
+        undone(core.undo_snapshot(edit, None, all).unwrap());
+        assert_eq!(current(&harness), before);
+    }
+}
+
 /// The Undo is a Snapshot in the Local Store like any other.
 #[test]
 fn ctrl_z_and_redo_go_on_across_a_restart() {

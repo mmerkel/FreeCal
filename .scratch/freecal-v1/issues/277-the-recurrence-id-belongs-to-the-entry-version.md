@@ -15,20 +15,20 @@ Spec: "Calendar History". ADRs 0019, 0020, 0022, 0023. Layout: "By phase", P2, 2
 
 **Blocked by:** 279, 281
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `recurrence_id` is on `entry_version`; an update of an `event_entry` row is refused
-- [ ] The trigger refuses a second current Exception on one Occurrence, and a recurrence ID that doesn't agree with `is_exception`; a deleted Exception on the Occurrence is no obstacle
-- [ ] An Exception deleted and made again on its Occurrence is another Event Entry, with a History of its own
-- [ ] A re-form keeps the Event Entry, writes an Entry Version and shows no line in An Event's History
-- [ ] The Undo bug is gone: an import makes a weekly series at 18:00 all-day, whose Exception has the recurrence ID 12 October 08:00; Ctrl+Z gives it back exactly that
-- [ ] The same with a second Exception at 12 October 18:00: Ctrl+Z restores both
-- [ ] Both cases through an Incoming Sync
-- [ ] An Undo of a deletion whose Occurrence has another Exception by now asks, and either answer works
-- [ ] `Loaded::in_form`, `versions::conform_event_entry` and the Exceptions-last part of `Write::order` are gone
-- [ ] The Store Check asks the trigger's rules and the form of the current Exceptions
+- [x] `recurrence_id` is on `entry_version`; an update of an `event_entry` row is refused
+- [x] The trigger refuses a second current Exception on one Occurrence, and a recurrence ID that doesn't agree with `is_exception`; a deleted Exception on the Occurrence is no obstacle
+- [x] An Exception deleted and made again on its Occurrence is another Event Entry, with a History of its own
+- [x] A re-form keeps the Event Entry, writes an Entry Version and shows no line in An Event's History
+- [x] The Undo bug is gone: an import makes a weekly series at 18:00 all-day, whose Exception has the recurrence ID 12 October 08:00; Ctrl+Z gives it back exactly that
+- [x] The same with a second Exception at 12 October 18:00: Ctrl+Z restores both
+- [x] Both cases through an Incoming Sync
+- [x] An Undo of a deletion whose Occurrence has another Exception by now asks, and either answer works
+- [x] `Loaded::in_form`, `versions::conform_event_entry` and the Exceptions-last part of `Write::order` are gone
+- [x] The Store Check asks the trigger's rules and the form of the current Exceptions
 
 ## Comments
 
@@ -40,3 +40,16 @@ Spec: "Calendar History". ADRs 0019, 0020, 0022, 0023. Layout: "By phase", P2, 2
 - 2026-12-15 (with the user): approved, code only: `is_exception`.
 - 2026-12-16 (from 281, with the user): the comparison pairs by recurrence ID, so it can combine versions of two Event Entries (`OccurrenceOutcome::Combined` in `compared`, `history/undo.rs`): an Exception edited, deleted and made again, then an Undo of the edit. "The Undo asks" covers this case too, not only an Undo of the deletion; it needs a test. The content of another Event Entry in `SnapshotWriter::make_current` and its unit test go with this ticket.
 - 2026-12-16 (from the review of 281): `SnapshotWriter::make_current` asserts in every build that the Event Entry and its content are both an Exception's or neither. This ticket's trigger holds that, so the assertion goes, and its test asks for the trigger's refusal instead.
+- 2026-12-16 (implementation): Started from commit 453c8920279f6be456e6421ac2204263eb7f13e1.
+- 2026-12-16 (implementation): built whole; the Undo's part was not split off.
+  - **Decisions, for review:**
+    1. An Undo counts the Event Entry as part of a version: it also asks where the other Exception on the Occurrence has the same content. Strongest con: a question where the user sees no difference.
+    2. The key of a deleted Exception names the Occurrence's current Event Entry, else the one written last (`Store::event_entry_of`). Strongest con: the History of an older deleted one can't be reached until 271 names Event Entries by ID.
+    3. The Unsent Changes shown on an Event are those of current Event Entries only, so an Exception made again waits since it was made again (`Store::unsent_changes_of`). Strongest con: that the deletion before it has waited longer isn't shown.
+    4. `is_exception` has the default 0. Strongest con: a forgotten value is refused only when the first Entry Version is written, by the trigger, not on the Event Entry's row.
+    5. "All over the later changes" where the versions left would not fit together (two Exceptions of one recurrence ID) leaves the whole Event as it was before the Snapshot. Strongest con: a later Exception that has nothing to do with the collision goes too; the question names it among the later changes.
+  - **New terms** (new term, all code only): `SnapshotWriter::write_contents`, writes the content each of some Event Entries has afterwards, none for one deleted; `VersionsByOccurrence`, the Entry Versions of one side of an Undo's comparison by Occurrence; `of_one_event_entry`, the step of the Undo that makes versions of two Event Entries a Conflict instead of combining them; `in_one_form`, the step that gives the Exceptions an Undo leaves their final recurrence IDs and finds two of one; `event_entry_to_add_to`, the Event Entry a created Event's version goes to; `EntryVersion` (was `KeyVersion`), an Entry Version with the Snapshots it began and ended with; the Store Check's invariants `recurrence_id_of_an_exception` and `one_current_exception`.
+  - **Departures:** in the layout plan, 277 and the tables `entry_version` and `event_entry`. `SnapshotWriter::make_current` is gone, not only its other Event Entry's content.
+  - **Found on the way:** the Store Check panicked in the iCalendar writer on two current Exceptions of one Occurrence instead of reporting them; it now reports them and doesn't write that Event.
+  - Switched-off tests: none turned off or on.
+  - Conformance Breaches: none

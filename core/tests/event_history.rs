@@ -6,8 +6,8 @@
 mod support;
 
 use freecal_core::{
-    CoreError, EventDraft, EventHistoryChange, EventHistoryLine, FieldGroupChange, RepeatEnd,
-    Scope, ShownTimes, SnapshotId, SnapshotOrigin, StartedBy, UserAction,
+    CoreError, EventDraft, EventHistoryChange, EventHistoryLine, ExistingEvents, FieldGroupChange,
+    RepeatEnd, Scope, ShownTimes, SnapshotId, SnapshotOrigin, StartedBy, UserAction,
 };
 use support::{
     Harness, OnServer, calendar, choice, ctrl_z, dentist, draft, event, ics, newest_snapshot, on,
@@ -217,6 +217,117 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
             "edited: changed title Yoga→Yoga class (series)",
             "created: appeared Yoga (series)",
         ]
+    );
+}
+
+/// "Yoga", weekly on Mondays at 18:00 in Berlin, with `rest` after its rule's line, and its
+/// Exception on 12 October titled `exception`, none for none.
+fn yoga_file(rest: &str, exception: Option<&str>) -> Vec<u8> {
+    let at = |property: &str, day: &str, hour: u32| {
+        format!("{property};TZID=Europe/Berlin:{day}T{hour}0000\n")
+    };
+    let times = |day| at("DTSTART", day, 18) + &at("DTEND", day, 19);
+    let exception = exception.map_or(String::new(), |title| {
+        format!(
+            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:{title}\n{}{}END:VEVENT\n",
+            at("RECURRENCE-ID", "20261012", 18),
+            times("20261012")
+        )
+    });
+    ics(&format!(
+        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n{}RRULE:FREQ=WEEKLY;COUNT=3\n{rest}\
+         END:VEVENT\n{exception}",
+        times("20261005")
+    ))
+}
+
+/// Ticket 277: an Exception deleted and made again on its Occurrence is
+/// another Event Entry (ADR 0023), so its History has nothing of the one
+/// before it.
+#[test]
+fn of_an_exception_made_again_has_nothing_of_the_deleted_one() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+    import(yoga_file("", Some("Yoga outside")));
+    let first = on(&core, "2026-10-12").combined_event_key;
+    let first_entry = harness.event_entry(&first);
+    import(yoga_file(
+        "EXDATE;TZID=Europe/Berlin:20261012T180000\n",
+        None,
+    ));
+    assert_eq!(
+        described_all(&core.event_history(&first).unwrap()),
+        ["import: gone", "import: appeared Yoga outside"],
+        "of the deleted one, while there is no other"
+    );
+
+    import(yoga_file("", Some("Yoga in the hall")));
+
+    let again = on(&core, "2026-10-12").combined_event_key;
+    assert_eq!(again, first, "the same Occurrence");
+    assert_ne!(harness.event_entry(&again), first_entry);
+    let history = described_all(&core.event_history(&again).unwrap());
+    assert!(!history.is_empty());
+    assert!(
+        history
+            .iter()
+            .all(|line| !line.contains("outside") && !line.contains("gone")),
+        "{history:?}"
+    );
+}
+
+/// Ticket 277: a change of the Recurring Event's time zone gives its
+/// Exception an Entry Version with the recurrence ID in another form, which
+/// names the same Occurrence and so is no line.
+#[test]
+fn a_recurrence_id_in_another_form_is_no_line() {
+    let exception = |zone: &str, hour: u32, (start, end): (u32, u32)| {
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+             DTSTART{zone}:20261005T{hour}0000{z}\nDTEND{zone}:20261005T{after}0000{z}\n\
+             RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga outside\n\
+             RECURRENCE-ID{zone}:20261012T{hour}0000{z}\n\
+             DTSTART:20261012T{start}0000Z\nDTEND:20261012T{end}0000Z\nEND:VEVENT\n",
+            after = hour + 1,
+            z = if zone.is_empty() { "Z" } else { "" },
+        ))
+    };
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+    import(exception(";TZID=Europe/Berlin", 18, (17, 18)));
+    let in_berlin = on(&core, "2026-10-12").combined_event_key;
+    let event_entry = harness.event_entry(&in_berlin);
+
+    import(exception("", 16, (17, 18)));
+
+    let in_utc = on(&core, "2026-10-12").combined_event_key;
+    assert_ne!(in_utc, in_berlin, "re-formed");
+    assert_eq!(harness.event_entry(&in_utc), event_entry);
+    assert_eq!(
+        harness.read_local_store::<i64>(&format!(
+            "SELECT count(*) FROM entry_version \
+             WHERE event_entry = (SELECT id FROM event_entry WHERE {event_entry})"
+        )),
+        [2]
+    );
+    assert_eq!(
+        described_all(&core.event_history(&in_utc).unwrap()),
+        ["import: appeared Yoga outside"]
+    );
+
+    // Beside another change, it isn't one of the changes shown.
+    import(exception(";TZID=Europe/Berlin", 18, (18, 19)));
+    let history = core
+        .event_history(&on(&core, "2026-10-12").combined_event_key)
+        .unwrap();
+    assert_eq!(
+        described_all(&history),
+        ["import: changed times", "import: appeared Yoga outside"]
     );
 }
 

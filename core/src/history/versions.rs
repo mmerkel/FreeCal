@@ -34,8 +34,7 @@ pub(super) fn insert_snapshot(
 
 /// What an Entry Version stores of an Event, the columns its fields fill,
 /// one list for writing them and for comparing them: a change that changes
-/// none of them, nor the Event's key, writes nothing. The recurrence ID is
-/// on the Event Entry's row, with its Calendar and UID ([`insert_event_entry`]).
+/// none of them, nor the Event's Calendar, writes nothing.
 #[derive(PartialEq)]
 pub(super) struct EntryVersionColumns<'a> {
     title: &'a str,
@@ -46,6 +45,7 @@ pub(super) struct EntryVersionColumns<'a> {
     zone_pinned: bool,
     rrule: Option<&'a str>,
     exdates: String,
+    recurrence_id: Option<String>,
 }
 
 impl<'a> EntryVersionColumns<'a> {
@@ -59,41 +59,29 @@ impl<'a> EntryVersionColumns<'a> {
             zone_pinned: fields.zone_pinned,
             rrule: fields.rule().map(RepeatRule::text),
             exdates: fields.schedule.excluded_text(),
+            recurrence_id: fields.recurrence_id.as_ref().map(RecurrenceId::to_text),
         }
     }
 }
 
-/// Adds the Event Entry `key` names, with a new ID.
+/// Adds an Event Entry of `key`'s Calendar and UID, with a new ID: an
+/// Exception where `key` has a recurrence ID, which each of its Entry
+/// Versions holds ([`insert`]).
 pub(super) fn insert_event_entry(
     sql: &Transaction,
     key: &CombinedEventKey,
 ) -> Result<EventEntryId> {
-    let recurrence_id = key.recurrence_id.as_ref().map(RecurrenceId::to_text);
     sql.execute(
-        "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (?1, ?2, ?3)",
-        params![key.calendar_id.0, key.uid, recurrence_id],
+        "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (?1, ?2, ?3)",
+        params![key.calendar_id.0, key.uid, key.recurrence_id.is_some()],
     )?;
     Ok(EventEntryId(sql.last_insert_rowid()))
 }
 
-/// Puts the recurrence ID of the Event Entry `id`, an Exception, into the form
-/// `recurrence_id` (ADR 0022). The Local Store refuses it for one that isn't
-/// an Exception, and where another Event Entry has that recurrence ID.
-pub(super) fn conform_event_entry(
-    sql: &Transaction,
-    id: EventEntryId,
-    recurrence_id: &RecurrenceId,
-) -> Result<()> {
-    sql.execute(
-        "UPDATE event_entry SET recurrence_id = ?2 WHERE id = ?1",
-        params![id.0, recurrence_id.to_text()],
-    )?;
-    Ok(())
-}
-
 /// Inserts `fields`, and their derived UTC instants, as an Entry Version of
-/// the Event Entry `event_entry` beginning in `snapshot`. Their recurrence ID
-/// isn't written: the Event Entry's row holds it.
+/// the Event Entry `event_entry` beginning in `snapshot`. The Local Store
+/// refuses a recurrence ID for one that isn't an Exception, none for one that
+/// is, and one that another current Exception of the UID has.
 pub(super) fn insert(
     sql: &Transaction,
     snapshot: SnapshotId,
@@ -110,12 +98,13 @@ pub(super) fn insert(
         zone_pinned,
         rrule,
         exdates,
+        recurrence_id,
     } = EntryVersionColumns::of(fields);
     sql.execute(
         "INSERT INTO entry_version (event_entry, title, all_day, \
          start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
-         description_html, zone_pinned, rrule, exdates, \"begin\") \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+         description_html, zone_pinned, rrule, exdates, recurrence_id, \"begin\") \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             event_entry.0,
             title,
@@ -132,6 +121,7 @@ pub(super) fn insert(
             zone_pinned,
             rrule,
             exdates,
+            recurrence_id,
             snapshot.0,
         ],
     )?;

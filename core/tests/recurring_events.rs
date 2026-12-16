@@ -846,9 +846,9 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
     // The same time in another zone, as a server may write it.
     harness.arrange_local_store(&format!(
-        "UPDATE event_entry SET recurrence_id = '2026-10-26T04:00:00[America/New_York]' \
+        "UPDATE entry_version SET recurrence_id = '2026-10-26T04:00:00[America/New_York]' \
          WHERE {}",
-        harness.event_entry(&moved.combined_event_key)
+        harness.current_entry_version(&moved.combined_event_key)
     ));
     let again = WEEKLY_FROM_A_FILE.replace("Team (moved)", "Team (moved again)");
 

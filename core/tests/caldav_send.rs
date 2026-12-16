@@ -939,7 +939,7 @@ mod recurrence {
         on_server.rename("2026-10-19", Scope::This, "Yoga late");
         on_server.harness.break_local_store(
             "entry_version_reads",
-            "UPDATE event_entry SET recurrence_id = 'not a time ' || id \
+            "UPDATE entry_version SET recurrence_id = 'not a time ' || id \
              WHERE recurrence_id IS NOT NULL",
         );
 

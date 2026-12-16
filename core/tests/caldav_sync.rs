@@ -418,7 +418,8 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
     let synced = OnServer::writable_with(&[("weekly", weekly("Moved"))]);
     let exceptions = || {
         synced.harness.read_local_store::<String>(
-            "SELECT id || ' ' || recurrence_id FROM event_entry WHERE recurrence_id IS NOT NULL",
+            "SELECT event_entry || ' ' || recurrence_id FROM current_entry_version \
+             WHERE recurrence_id IS NOT NULL",
         )
     };
     let before = exceptions();
@@ -450,6 +451,41 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
         "the server's version arrived"
     );
     assert_eq!(exceptions(), before);
+}
+
+/// Ticket 277 (ADR 0023): an Exception the server deletes and has again
+/// later is a new Event Entry; one it only changes stays the same.
+#[test]
+fn an_exception_deleted_and_made_again_on_the_server_is_another_event_entry() {
+    let weekly = |exception: Option<&str>| {
+        let exception = exception.map_or(String::new(), |title| {
+            format!(
+                "BEGIN:VEVENT\nUID:weekly\nSUMMARY:{title}\nRECURRENCE-ID:20261012T080000Z\n\
+                 DTSTART:20261012T090000Z\nDTEND:20261012T100000Z\nEND:VEVENT\n"
+            )
+        });
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\nDTSTART:20261005T080000Z\n\
+             DTEND:20261005T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n{exception}"
+        ))
+    };
+    let synced = OnServer::writable_with(&[("weekly", weekly(Some("Moved")))]);
+    let event_entry = |title| {
+        let key = synced.event(title).combined_event_key;
+        synced.harness.event_entry(&key)
+    };
+    let first = event_entry("Moved");
+    let sync = |exception| {
+        synced.put("weekly", weekly(exception));
+        synced.sync();
+    };
+
+    sync(Some("Moved again"));
+    assert_eq!(event_entry("Moved again"), first);
+
+    sync(None);
+    sync(Some("Moved anew"));
+    assert_ne!(event_entry("Moved anew"), first);
 }
 
 /// ADR 0018, "Snapshots": Propagating a changed Server Object is one

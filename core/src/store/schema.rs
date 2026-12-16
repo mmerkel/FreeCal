@@ -26,12 +26,12 @@ const MIGRATIONS: &[&str] = &[
     // a user action in `user_action`, which only a user action has.
     //
     // An Event Entry is a row of `event_entry` (ADR 0023, "Event Entries,
-    // Entry Versions and Version Spans"): its Calendar, UID and recurrence
-    // ID, with an ID that stays for its whole life and, by AUTOINCREMENT, is
-    // never given out again. An Exception has the UID of its Recurring Event
-    // and the recurrence ID of the Occurrence it changed, the one value that
-    // changes on the row, when the Exception's recurrence ID changes form
-    // (ADR 0022).
+    // Entry Versions and Version Spans"): its Calendar and UID and whether it
+    // is an Exception, none of which ever changes, with an ID that stays for
+    // its whole life and, by AUTOINCREMENT, is never given out again. An
+    // Exception has the UID of its Recurring Event. The recurrence ID of the
+    // Occurrence it changed is each Entry Version's own, as it changes form
+    // with the Recurring Event's start (ADR 0022).
     //
     // An Entry Version is a row of one Event Entry whose content never changes
     // (ADR 0023, as above; the triggers below, each naming its rule),
@@ -47,11 +47,15 @@ const MIGRATIONS: &[&str] = &[
     // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
     // SQL can't check.
     //
-    // A Calendar has one Event Entry per UID and recurrence ID, and at most
-    // one per UID that isn't an Exception, so that Exceptions pair with one
-    // Recurring Event (ticket 104): the two unique indexes of `event_entry`.
-    // An Event Entry has at most one current Entry Version: the partial
-    // unique index `entry_version_current` (ADR 0023, "Who may write").
+    // A Calendar has at most one Event Entry per UID that isn't an
+    // Exception, so that Exceptions pair with one Recurring Event (ticket
+    // 104): the partial unique index `event_entry_not_exception`. It has any
+    // number of Exceptions per UID, also of one Occurrence, of which one is
+    // current: a trigger of `entry_version`, as the Calendar and UID are on
+    // another table than the recurrence ID. The index `event_entry_uid`
+    // finds them all. An Event Entry has at most one current Entry Version:
+    // the partial unique index `entry_version_current` (ADR 0023, "Who may
+    // write").
     // Reading a window's Occurrences reads the current ones by start: the
     // partial index `entry_version_current_start` (how the grid finds them is
     // ticket 223's). Dropping a Snapshot, removing a Calendar and the Store
@@ -198,23 +202,20 @@ const MIGRATIONS: &[&str] = &[
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
         uid TEXT NOT NULL,
-        recurrence_id TEXT
+        is_exception INTEGER NOT NULL DEFAULT 0 CHECK (is_exception IN (0, 1))
     ) STRICT;
     -- ADR 0023, \"Where the invariants are recorded\": one Event Entry per
-    -- Calendar, UID and recurrence ID, and one per UID that isn't an
-    -- Exception, so that Exceptions pair with one Recurring Event.
-    CREATE UNIQUE INDEX event_entry_key ON event_entry (calendar_id, uid, recurrence_id);
+    -- Calendar and UID that isn't an Exception, a deleted one included, so
+    -- that Exceptions pair with one Recurring Event.
     CREATE UNIQUE INDEX event_entry_not_exception ON event_entry (calendar_id, uid)
-        WHERE recurrence_id IS NULL;
-    -- ADR 0023, \"Event Entries, Entry Versions and Version Spans\": the
-    -- recurrence ID is the one value of an Event Entry that changes, and
-    -- only an Exception's, to another form: an Exception stays one.
-    CREATE TRIGGER event_entry_key_only_recurrence_id_changes
+        WHERE NOT is_exception;
+    CREATE INDEX event_entry_uid ON event_entry (calendar_id, uid);
+    -- ADR 0023, \"Event Entries, Entry Versions and Version Spans\": nothing
+    -- of an Event Entry ever changes.
+    CREATE TRIGGER event_entry_never_changes
         BEFORE UPDATE ON event_entry
-        WHEN NEW.id IS NOT OLD.id OR NEW.calendar_id IS NOT OLD.calendar_id OR NEW.uid IS NOT OLD.uid
-            OR (NEW.recurrence_id IS NULL) <> (OLD.recurrence_id IS NULL)
     BEGIN
-        SELECT RAISE(ABORT, 'only an Exception''s recurrence ID changes');
+        SELECT RAISE(ABORT, 'an Event Entry never changes');
     END;
     CREATE TABLE entry_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -233,6 +234,7 @@ const MIGRATIONS: &[&str] = &[
         zone_pinned INTEGER NOT NULL DEFAULT 0 CHECK (zone_pinned IN (0, 1)),
         rrule TEXT,
         exdates TEXT NOT NULL DEFAULT '',
+        recurrence_id TEXT,
         \"begin\" INTEGER REFERENCES snapshot (id) ON DELETE SET NULL,
         \"end\" INTEGER REFERENCES snapshot (id) ON DELETE CASCADE,
         CHECK (CASE WHEN all_day
@@ -255,7 +257,7 @@ const MIGRATIONS: &[&str] = &[
             OR NEW.start_at IS NOT OLD.start_at OR NEW.end_at IS NOT OLD.end_at OR NEW.start_zone IS NOT OLD.start_zone
             OR NEW.end_zone IS NOT OLD.end_zone OR NEW.location IS NOT OLD.location OR NEW.description IS NOT OLD.description
             OR NEW.description_html IS NOT OLD.description_html OR NEW.zone_pinned IS NOT OLD.zone_pinned OR NEW.rrule IS NOT OLD.rrule
-            OR NEW.exdates IS NOT OLD.exdates
+            OR NEW.exdates IS NOT OLD.exdates OR NEW.recurrence_id IS NOT OLD.recurrence_id
     BEGIN
         SELECT RAISE(ABORT, 'an Entry Version''s content never changes');
     END;
@@ -302,6 +304,30 @@ const MIGRATIONS: &[&str] = &[
             AND (SELECT origin FROM snapshot WHERE id = NEW.\"end\") IS NOT 'incoming_sync'
     BEGIN
         SELECT RAISE(ABORT, 'a zero-length Entry Version only in an Incoming Sync Snapshot');
+    END;
+    -- ADR 0023, \"Where the invariants are recorded\" (ticket 277): an Entry
+    -- Version, an ended one too, has a recurrence ID exactly when its Event
+    -- Entry is an Exception.
+    CREATE TRIGGER entry_version_recurrence_id_of_an_exception
+        BEFORE INSERT ON entry_version
+        WHEN (NEW.recurrence_id IS NOT NULL)
+            <> (SELECT is_exception FROM event_entry WHERE id = NEW.event_entry)
+    BEGIN
+        SELECT RAISE(ABORT, 'an Entry Version has a recurrence ID exactly when its Event Entry is an Exception');
+    END;
+    -- ADR 0023, as above, until ticket 272: one current Exception per
+    -- Calendar, UID and recurrence ID. It is checked at each insert, so a
+    -- write ends Entry Versions before it begins others. No update makes an
+    -- Entry Version current (`entry_version_end_only_from_empty`).
+    CREATE TRIGGER entry_version_one_current_exception
+        BEFORE INSERT ON entry_version
+        WHEN NEW.\"end\" IS NULL AND NEW.recurrence_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM event_entry AS own
+            JOIN event_entry AS other ON other.calendar_id = own.calendar_id AND other.uid = own.uid
+            JOIN entry_version ON entry_version.event_entry = other.id AND entry_version.\"end\" IS NULL
+            WHERE own.id = NEW.event_entry AND entry_version.recurrence_id = NEW.recurrence_id)
+    BEGIN
+        SELECT RAISE(ABORT, 'one current Exception per Occurrence');
     END;
     CREATE VIEW current_entry_version AS
         SELECT entry_version.id, event_entry, calendar_id, uid, title,
@@ -399,13 +425,14 @@ mod tests {
     }
 
     /// The SQL that inserts an Entry Version of Calendar 1 beginning in
-    /// Snapshot 1, with each column of `set` set to its value, `uid` and
-    /// `recurrence_id` naming its Event, added where there is none.
+    /// Snapshot 1, with each column of `set` set to its value, with a new
+    /// Event Entry for an Exception, one with a `recurrence_id`, and
+    /// otherwise the Event Entry of `uid`, added where there is none.
     fn entry_version(set: &[(&str, &str)]) -> String {
         let mut values = vec![
             ("uid", "'u'"),
-            ("recurrence_id", "NULL"),
             ("title", "'Dentist'"),
+            ("recurrence_id", "NULL"),
             ("all_day", "1"),
             ("start_at", "'2026-10-05'"),
             ("end_at", "'2026-10-06'"),
@@ -423,13 +450,15 @@ mod tests {
                 None => values.push((column, value)),
             }
         }
-        let (uid, recurrence_id) = (values.remove(0).1, values.remove(0).1);
+        let uid = values.remove(0).1;
+        let recurrence_id = values[1].1;
         let (names, values): (Vec<&str>, Vec<&str>) = values.into_iter().unzip();
         format!(
-            "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, {uid}, {recurrence_id}) \
-               ON CONFLICT DO NOTHING; \
-             INSERT INTO entry_version (event_entry, {}) VALUES ((SELECT id FROM event_entry \
-               WHERE calendar_id = 1 AND uid = {uid} AND recurrence_id IS {recurrence_id}), {})",
+            "INSERT INTO event_entry (calendar_id, uid, is_exception) \
+               VALUES (1, {uid}, {recurrence_id} IS NOT NULL) ON CONFLICT DO NOTHING; \
+             INSERT INTO entry_version (event_entry, {}) VALUES ((SELECT max(id) FROM event_entry \
+               WHERE calendar_id = 1 AND uid = {uid} \
+                 AND is_exception = ({recurrence_id} IS NOT NULL)), {})",
             names.join(", "),
             values.join(", ")
         )
@@ -477,9 +506,10 @@ mod tests {
         }
     }
 
-    /// Ticket 256 (ADR 0022): a recurrence ID has one stored form, so the
-    /// unique index refuses a second current Exception of one Occurrence,
-    /// and keeps an ended one and one of another Occurrence.
+    /// Tickets 256 and 277 (ADR 0022, ADR 0023): a recurrence ID has one
+    /// stored form, so a trigger refuses a second current Exception of one
+    /// Occurrence, another Event Entry, and allows one beside a deleted one,
+    /// one of another Occurrence and one of another Calendar.
     #[test]
     fn a_second_current_exception_of_one_occurrence_is_refused() {
         let conn = with_two_snapshots();
@@ -501,7 +531,51 @@ mod tests {
             .unwrap();
 
         let refused = conn.execute_batch(&exception(berlin, "NULL")).unwrap_err();
-        assert!(refused.to_string().contains("UNIQUE"), "{refused}");
+        assert!(
+            refused
+                .to_string()
+                .contains("one current Exception per Occurrence"),
+            "{refused}"
+        );
+        conn.execute_batch(&format!(
+            "INSERT INTO event_entry (id, calendar_id, uid, is_exception) VALUES (90, 2, 'u', 1);
+             INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, start_utc, \
+               end_utc, location, description, recurrence_id, \"begin\") \
+             VALUES (90, '', 1, '2026-10-05', '2026-10-06', 0, 86400, '', '', {berlin}, 1)"
+        ))
+        .unwrap();
+    }
+
+    /// Ticket 277 (ADR 0023): an Entry Version, current or ended, has a
+    /// recurrence ID exactly when its Event Entry is an Exception.
+    #[test]
+    fn a_recurrence_id_that_disagrees_with_its_event_entry_is_refused() {
+        let conn = with_two_snapshots();
+        conn.execute_batch(
+            "INSERT INTO event_entry (id, calendar_id, uid, is_exception) VALUES (1, 1, 'u', 0);
+             INSERT INTO event_entry (id, calendar_id, uid, is_exception) VALUES (2, 1, 'u', 1);",
+        )
+        .unwrap();
+        let insert = |event_entry: i64, recurrence_id: &str, end: &str| {
+            conn.execute_batch(&format!(
+                "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
+                   start_utc, end_utc, location, description, recurrence_id, \"begin\", \"end\") \
+                 VALUES ({event_entry}, '', 1, '2026-10-05', '2026-10-06', 0, 86400, '', '', \
+                   {recurrence_id}, 1, {end})"
+            ))
+        };
+
+        for end in ["NULL", "2"] {
+            for (event_entry, recurrence_id) in [(1, "'2026-10-05'"), (2, "NULL")] {
+                let refused = insert(event_entry, recurrence_id, end).unwrap_err();
+                assert!(
+                    refused.to_string().contains("a recurrence ID exactly when"),
+                    "{refused}"
+                );
+            }
+        }
+        insert(1, "NULL", "NULL").unwrap();
+        insert(2, "'2026-10-05'", "NULL").unwrap();
     }
 
     /// Ticket 179, ADR 0018 ("Who may write"): the triggers refuse every
@@ -528,6 +602,7 @@ mod tests {
             ("zone_pinned", "1"),
             ("rrule", "'FREQ=DAILY'"),
             ("exdates", "'20261006'"),
+            ("recurrence_id", "'2026-10-06'"),
             ("\"begin\"", "2"),
         ];
         // A column added to `entry_version` is refused here, or allowed
@@ -625,36 +700,31 @@ mod tests {
         assert!(insert() > dropped);
     }
 
-    /// Ticket 270 (ADR 0023, "Event Entries, Entry Versions and Version Spans"):
-    /// a Calendar has one Event Entry per UID and recurrence ID and one per
-    /// UID that isn't an Exception, and an Event Entry changes only its
-    /// recurrence ID, an Exception's, which never goes empty.
+    /// Tickets 270 and 277 (ADR 0023, "Event Entries, Entry Versions and
+    /// Version Spans"): a Calendar has one Event Entry per UID that isn't an
+    /// Exception and any number that are, and an Event Entry never changes.
     #[test]
-    fn an_event_entry_is_unique_and_changes_only_its_recurrence_id() {
+    fn an_event_entry_that_isnt_an_exception_is_unique_and_none_ever_changes() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         conn.execute_batch(
-            "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, 'u', NULL);
-             INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, 'u', '20261005');
-             INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (2, 'u', NULL);",
+            "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (1, 'u', 0);
+             INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (1, 'u', 1);
+             INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (1, 'u', 1);
+             INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (2, 'u', 0);",
         )
         .unwrap();
 
         for refused in [
-            "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, 'u', NULL)",
-            "INSERT INTO event_entry (calendar_id, uid, recurrence_id) VALUES (1, 'u', '20261005')",
+            "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (1, 'u', 0)",
+            "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (1, 'other', 2)",
             "UPDATE event_entry SET id = 7 WHERE id = 1",
             "UPDATE event_entry SET calendar_id = 3 WHERE id = 1",
             "UPDATE event_entry SET uid = 'other' WHERE id = 1",
-            "UPDATE event_entry SET recurrence_id = '20261012' WHERE id = 1",
-            "UPDATE event_entry SET recurrence_id = NULL WHERE id = 2",
+            "UPDATE event_entry SET is_exception = 1 WHERE id = 1",
+            "UPDATE event_entry SET is_exception = 0 WHERE id = 2",
         ] {
             assert!(conn.execute(refused, []).is_err(), "{refused}");
         }
-        conn.execute(
-            "UPDATE event_entry SET recurrence_id = '20261005T090000' WHERE id = 2",
-            [],
-        )
-        .unwrap();
     }
 }

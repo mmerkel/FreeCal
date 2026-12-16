@@ -34,8 +34,8 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::{
-    CombinedEventKey, EntryVersionId, EventEntryId, KeptUnsentChange, RangeEvent, Store,
-    StoredEvent, UidEvent, WriteOrder,
+    CombinedEventKey, EntryVersionId, EventEntryId, KeptUnsentChange, RangeEvent, Store, UidEvent,
+    WriteOrder,
 };
 use crate::event::{
     EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
@@ -203,8 +203,8 @@ impl StoredRow {
     }
 }
 
-/// The two Stored Rows an Event is read from: one Entry Version's, and the
-/// Event Entry's, which holds its Calendar, UID and recurrence ID.
+/// The two Stored Rows an Event is read from: one Entry Version's, which
+/// holds its fields, and the Event Entry's, which holds its Calendar and UID.
 /// Each value that doesn't read is named at the row that holds it.
 #[derive(Clone, Copy)]
 struct EventRows {
@@ -233,13 +233,6 @@ impl EventRows {
             event_entry: named(self.event_entry),
         }
     }
-}
-
-/// The first field of an Event that doesn't read, and the Stored Row that
-/// holds it ([`read_event_fields`]).
-pub(in crate::store) struct UnreadField {
-    pub at: StoredRow,
-    pub field: String,
 }
 
 /// The value in column `index` of the Stored Row `at`, untrusted like every
@@ -294,51 +287,41 @@ fn column_name<'row>(row: &'row Row, index: usize) -> &'row str {
         .unwrap_or("a column past the query")
 }
 
-/// Reads [`EVENT_FIELDS`] starting at column `first` of the Event `at`
-/// ([`read_event_fields`]). A value that doesn't read is a Local Store
+/// Reads [`EVENT_FIELDS`] starting at column `first` of the Entry Version
+/// `at` ([`read_event_fields`]). A value that doesn't read is a Local Store
 /// Malfunction: FreeCal stops ([`malfunction`]).
-fn event_fields(row: &Row, first: usize, at: EventRows) -> EventFields {
-    read_event_fields(row, first, at).unwrap_or_else(|unread| malfunction(unread.at, &unread.field))
+fn event_fields(row: &Row, first: usize, at: StoredRow) -> EventFields {
+    read_event_fields(row, first).unwrap_or_else(|field| malfunction(at, &field))
 }
 
 /// Reads [`EVENT_FIELDS`] starting at column `first` of `row`, parsing its
 /// times once ([`EventTimes::read`]) and building its rule and excluded
 /// dates at them ([`EventSchedule::read`]); the first field that doesn't
-/// read, as its column's type or as FreeCal stores it, if one doesn't, with
-/// the row of `at` that holds it: the recurrence ID is the Event Entry's, every
-/// other field the Entry Version's. The one reader of an Event's fields: the
+/// read, as its column's type or as FreeCal stores it, if one doesn't; all
+/// are the Entry Version's own. The one reader of an Event's fields: the
 /// Local Store's readers stop FreeCal on that field ([`event_fields`]), the
 /// Store Check reports it ([`entry_versions`]).
-fn read_event_fields(
-    row: &Row,
-    first: usize,
-    at: EventRows,
-) -> std::result::Result<EventFields, UnreadField> {
-    let unread = |at| move |field| UnreadField { at, field };
-    let recurrence_id = read_field(row, first + 12).map_err(unread(at.event_entry))?;
-    let read = || {
-        let times_text = EventTimesText {
-            all_day: read_field(row, first + 1)?,
-            start: read_field(row, first + 2)?,
-            end: read_field(row, first + 3)?,
-            start_zone: read_field(row, first + 4)?,
-            end_zone: read_field(row, first + 5)?,
-        };
-        let times = EventTimes::read(&times_text).map_err(str::to_owned)?;
-        let rule = read_field(row, first + 10)?;
-        let excluded: String = read_field(row, first + 11)?;
-        let schedule = EventSchedule::read(times, rule, &excluded).map_err(str::to_owned)?;
-        Ok::<_, String>(EventFields {
-            title: read_field(row, first)?,
-            schedule,
-            location: read_field(row, first + 6)?,
-            description: read_field(row, first + 7)?,
-            description_html: read_field(row, first + 8)?,
-            zone_pinned: read_field(row, first + 9)?,
-            recurrence_id,
-        })
+fn read_event_fields(row: &Row, first: usize) -> std::result::Result<EventFields, String> {
+    let times_text = EventTimesText {
+        all_day: read_field(row, first + 1)?,
+        start: read_field(row, first + 2)?,
+        end: read_field(row, first + 3)?,
+        start_zone: read_field(row, first + 4)?,
+        end_zone: read_field(row, first + 5)?,
     };
-    read().map_err(unread(at.version))
+    let times = EventTimes::read(&times_text).map_err(str::to_owned)?;
+    let rule = read_field(row, first + 10)?;
+    let excluded: String = read_field(row, first + 11)?;
+    let schedule = EventSchedule::read(times, rule, &excluded).map_err(str::to_owned)?;
+    Ok(EventFields {
+        title: read_field(row, first)?,
+        schedule,
+        location: read_field(row, first + 6)?,
+        description: read_field(row, first + 7)?,
+        description_html: read_field(row, first + 8)?,
+        zone_pinned: read_field(row, first + 9)?,
+        recurrence_id: read_field(row, first + 12)?,
+    })
 }
 
 /// The value in column `index` of `row`, or the column's name if it
@@ -361,18 +344,13 @@ fn read_column<T: FromSql>(row: &Row, index: usize) -> rusqlite::Result<T> {
 
 /// Every Entry Version, current or not, read as every Event is
 /// ([`read_event_fields`]), for the Store Check: its row ID, and its
-/// fields or the first that doesn't read, with the row holding it.
+/// fields or the first that doesn't read.
 pub(in crate::store) fn entry_versions(
     sql: &rusqlite::Connection,
-) -> Result<Vec<(i64, std::result::Result<EventFields, UnreadField>)>> {
-    let mut statement = sql.prepare(&format!(
-        "SELECT id, event_entry, {EVENT_FIELDS} FROM {ENTRY_VERSIONS}"
-    ))?;
+) -> Result<Vec<(i64, std::result::Result<EventFields, String>)>> {
+    let mut statement = sql.prepare(&format!("SELECT id, {EVENT_FIELDS} FROM entry_version"))?;
     let versions = statement
-        .query_map([], |row| {
-            let at = EventRows::read(row, 0)?;
-            Ok((at.version.id, read_event_fields(row, 2, at)))
-        })?
+        .query_map([], |row| Ok((row_id(row, 0)?, read_event_fields(row, 1))))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(versions)
 }
@@ -383,11 +361,7 @@ type RowFields = (i64, EventFields);
 /// A current Entry Version as [`current_instants`] reads it: its row ID,
 /// its derived instants (`start_utc`, `end_utc`), and its fields or the
 /// first that doesn't read.
-type VersionInstants = (
-    i64,
-    (i64, i64),
-    std::result::Result<EventFields, UnreadField>,
-);
+type VersionInstants = (i64, (i64, i64), std::result::Result<EventFields, String>);
 
 /// A current Entry Version's ID, its fields and its derived instants
 /// (`start_utc`, `end_utc`), for the open's recompute.
@@ -402,14 +376,14 @@ pub(in crate::store) fn current_instants(
     sql: &rusqlite::Connection,
 ) -> Result<Vec<VersionInstants>> {
     let mut statement = sql.prepare(&format!(
-        "SELECT id, event_entry, start_utc, end_utc, {EVENT_FIELDS} FROM {ENTRY_VERSIONS} \
+        "SELECT id, start_utc, end_utc, {EVENT_FIELDS} FROM entry_version \
          WHERE \"end\" IS NULL ORDER BY id"
     ))?;
     let versions = statement
         .query_map([], |row| {
-            let at = EventRows::read(row, 0)?;
-            let instants = (stored(row, 2, at.version), stored(row, 3, at.version));
-            Ok((at.version.id, instants, read_event_fields(row, 4, at)))
+            let at = StoredRow::of("entry_version", row_id(row, 0)?);
+            let instants = (stored(row, 1, at), stored(row, 2, at));
+            Ok((at.id, instants, read_event_fields(row, 3)))
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(versions)
@@ -430,7 +404,7 @@ pub(in crate::store) fn current_entry_versions_by_uid(
     let rows = statement.query_map([], |row| {
         let at = EventRows::read(row, 0)?;
         let key = calendar_and_uid(row, 2, at.event_entry.id);
-        Ok((key, at.version.id, read_event_fields(row, 4, at)))
+        Ok((key, at.version.id, read_event_fields(row, 4)))
     })?;
     // Each UID with its versions, and whether all of them read.
     let mut by_uid: Vec<((CalendarId, String), Vec<RowFields>, bool)> = Vec::new();
@@ -466,12 +440,12 @@ pub(crate) fn malfunction(at: StoredRow, field: &str) -> ! {
     panic!("{}", malfunction_line(at, field))
 }
 
-/// The Event Entry `id` in the Calendar `calendar_id`, whose Entry Version is a
-/// second one for its Occurrence among those of its UID current at one
-/// time, their recurrence IDs in one start's form: a Local Store
-/// Malfunction at its recurrence ID.
-pub(crate) fn second_version_of_an_occurrence(id: EventEntryId, calendar_id: CalendarId) -> ! {
-    let at = StoredRow::in_calendar("event_entry", id.0, calendar_id.0);
+/// The Entry Version `id` in the Calendar `calendar_id` is a second one for
+/// its Occurrence among those of its UID current at one time, their
+/// recurrence IDs in one start's form: a Local Store Malfunction at its
+/// recurrence ID.
+pub(crate) fn second_version_of_an_occurrence(id: EntryVersionId, calendar_id: CalendarId) -> ! {
+    let at = StoredRow::in_calendar("entry_version", id.0, calendar_id.0);
     malfunction(at, "recurrence_id")
 }
 
@@ -492,12 +466,10 @@ fn malfunction_line(at: StoredRow, field: &str) -> String {
 /// [`read_uid_event`].
 const UID_EVENT: &str = "id, event_entry, calendar_id, uid";
 
-/// Every Entry Version, ended ones too, with its Event Entry's Calendar, UID
-/// and recurrence ID, read as if they were its own columns: what the Calendar
-/// History's readers read where `current_entry_version` shows only current
-/// ones. An Exception's older versions read its recurrence ID in today's
-/// form (ADR 0023, "Event Entries, Entry Versions and Version Spans").
-const ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid, recurrence_id \
+/// Every Entry Version, ended ones too, with its Event Entry's Calendar and
+/// UID, read as if they were its own columns: what the Calendar History's
+/// readers read where `current_entry_version` shows only current ones.
+const ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid \
      FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry)";
 
 /// An Event read as [`UID_EVENT`], with [`EVENT_FIELDS`] from column
@@ -510,7 +482,7 @@ fn read_uid_event(row: &Row, fields: usize) -> rusqlite::Result<UidEvent> {
         event_entry: EventEntryId(at.event_entry.id),
         calendar_id,
         uid,
-        fields: event_fields(row, fields, at.in_calendar(calendar_id.0)),
+        fields: event_fields(row, fields, at.in_calendar(calendar_id.0).version),
     })
 }
 
@@ -559,10 +531,10 @@ fn stored_snapshot(row: &Row) -> rusqlite::Result<StoredSnapshot> {
     })
 }
 
-/// An Entry Version of one key with the Snapshots it began and ended with:
+/// An Entry Version of one Event Entry with the Snapshots it began and ended with:
 /// none for `begin` where its Snapshot was dropped, none for `end` while it
 /// is current.
-pub(crate) struct KeyVersion {
+pub(crate) struct EntryVersion {
     pub begin: Option<StoredSnapshot>,
     pub end: Option<StoredSnapshot>,
     pub version: UidEvent,
@@ -581,25 +553,22 @@ impl Store {
         Ok(snapshots)
     }
 
-    /// The Entry Versions of the key `key`, but the zero-length ones
+    /// The Entry Versions of the Event Entry `id`, but the zero-length ones
     /// (ticket 179, until ticket 272), in the order of their rows,
     /// each with the Snapshots it began and ended with, as an Event's
     /// History reads them. A Snapshot that was dropped leaves `begin`
     /// empty (ADR 0018, "Keeping and dropping").
-    pub(crate) fn key_versions(&self, key: &CombinedEventKey) -> Result<Vec<KeyVersion>> {
+    pub(crate) fn entry_versions_of(&self, id: EventEntryId) -> Result<Vec<EntryVersion>> {
         // Zero-length is `begin` equal to `end`: a current version whose
         // Snapshot was dropped has both empty, and isn't.
-        let condition = "calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
-                         AND (\"begin\" IS NULL OR \"begin\" IS NOT \"end\")";
-        let recurrence_id = key.recurrence_id.as_ref().map(RecurrenceId::to_text);
-        let params = params![key.calendar_id.0, key.uid, recurrence_id];
+        let condition = "event_entry = ?1 AND (\"begin\" IS NULL OR \"begin\" IS NOT \"end\")";
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {SNAPSHOT} FROM snapshot WHERE id IN \
-             (SELECT \"begin\" FROM {ENTRY_VERSIONS} WHERE {condition} \
-              UNION SELECT \"end\" FROM {ENTRY_VERSIONS} WHERE {condition})"
+             (SELECT \"begin\" FROM entry_version WHERE {condition} \
+              UNION SELECT \"end\" FROM entry_version WHERE {condition})"
         ))?;
         let snapshots: HashMap<SnapshotId, StoredSnapshot> = stmt
-            .query_map(params, |row| {
+            .query_map([id.0], |row| {
                 stored_snapshot(row).map(|snapshot| (snapshot.id, snapshot))
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -608,7 +577,7 @@ impl Store {
              WHERE {condition} ORDER BY id"
         ))?;
         let versions = stmt
-            .query_map(params, |row| {
+            .query_map([id.0], |row| {
                 let version = read_uid_event(row, 4)?;
                 let at =
                     StoredRow::in_calendar("entry_version", version.id.0, version.calendar_id.0);
@@ -618,7 +587,7 @@ impl Store {
                     let column = row.as_ref().column_index(name)?;
                     Ok(stored::<Option<i64>>(row, column, at).map(|id| snapshots[&SnapshotId(id)]))
                 };
-                Ok(KeyVersion {
+                Ok(EntryVersion {
                     begin: snapshot("begin")?,
                     end: snapshot("end")?,
                     version,
@@ -1025,7 +994,7 @@ impl Store {
         while let Some(row) = rows.next()? {
             let at = EventRows::read(row, 0)?.in_calendar(calendar_id.0);
             let uid: String = stored(row, 2, at.event_entry);
-            if let Some(zone) = event_fields(row, 3, at).pinned_zone() {
+            if let Some(zone) = event_fields(row, 3, at.version).pinned_zone() {
                 zones.entry(uid).or_insert(zone);
             }
         }
@@ -1099,16 +1068,41 @@ impl Store {
         )?)
     }
 
-    /// The Event Entry `key` names, current or not; none when there is none.
-    /// Its recurrence ID is compared as text, in its one form (ADR 0022).
-    pub(crate) fn event_entry_of(&self, key: &CombinedEventKey) -> Result<Option<EventEntryId>> {
+    /// The Event Entry that isn't an Exception of the UID `uid` in a
+    /// Calendar, with a current Entry Version or deleted; none when there is
+    /// none.
+    pub(crate) fn event_entry_not_exception(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+    ) -> Result<Option<EventEntryId>> {
         // Prepared once, as each write of the Snapshot Writer reads it.
         Ok(self
             .conn
             .prepare_cached(
                 "SELECT id FROM event_entry \
-                 WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3",
+                 WHERE calendar_id = ?1 AND uid = ?2 AND NOT is_exception",
             )?
+            .query_row(params![calendar_id.0, uid], |row| {
+                Ok(EventEntryId(row_id(row, 0)?))
+            })
+            .optional()?)
+    }
+
+    /// The Event Entry `key` names, current or not; none when there is none.
+    /// Its recurrence ID is compared as text, in its one form (ADR 0022).
+    /// An Exception deleted and made again is another Event Entry (ADR
+    /// 0023), so of several the key names the one with a current Entry
+    /// Version, else the one whose Entry Version with that recurrence ID was
+    /// written last.
+    pub(crate) fn event_entry_of(&self, key: &CombinedEventKey) -> Result<Option<EventEntryId>> {
+        Ok(self
+            .conn
+            .prepare_cached(&format!(
+                "SELECT event_entry FROM {ENTRY_VERSIONS} \
+                 WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
+                 ORDER BY \"end\" IS NULL DESC, id DESC LIMIT 1"
+            ))?
             .query_row(
                 params![
                     key.calendar_id.0,
@@ -1120,15 +1114,11 @@ impl Store {
             .optional()?)
     }
 
-    /// The current Entry Version of the Event `key`, with its row ID; none
-    /// when the key names none. Its recurrence ID is compared as text, in
-    /// its one form (ADR 0022). It is one row: `event_entry`'s unique indexes
-    /// keep one Event Entry per key, `entry_version_current` one current Entry
-    /// Version per Event Entry.
-    pub(crate) fn current_version(
-        &self,
-        key: &CombinedEventKey,
-    ) -> Result<Option<(EntryVersionId, StoredEvent)>> {
+    /// The current Entry Version of the Event `key`; none when the key names
+    /// none. Its recurrence ID is compared as text, in its one form (ADR
+    /// 0022). It is one row, as the schema's `event_entry_not_exception`,
+    /// `entry_version_current` and `entry_version_one_current_exception` keep it.
+    pub(crate) fn current_version(&self, key: &CombinedEventKey) -> Result<Option<UidEvent>> {
         // Prepared once, as each write of the Snapshot Writer reads it.
         Ok(self
             .conn
@@ -1142,31 +1132,34 @@ impl Store {
                     key.uid,
                     key.recurrence_id.as_ref().map(RecurrenceId::to_text)
                 ],
-                |row| {
-                    let event = uid_event(row)?;
-                    Ok((event.id, event.stored()))
-                },
+                uid_event,
             )
             .optional()?)
     }
 
-    /// The Combined Event Key of the Event Entry `id`, with a current Entry
-    /// Version or deleted; none when there is none.
-    pub(crate) fn key_of_event_entry(&self, id: EventEntryId) -> Result<Option<CombinedEventKey>> {
+    /// The current Entry Version of the Event Entry `id`; none for one
+    /// deleted, or when there is no Event Entry `id`.
+    pub(crate) fn current_version_of(&self, id: EventEntryId) -> Result<Option<UidEvent>> {
         Ok(self
             .conn
-            .prepare_cached(
-                "SELECT calendar_id, uid, recurrence_id FROM event_entry WHERE id = ?1",
-            )?
-            .query_row([id.0], |row| {
-                let (calendar_id, uid) = calendar_and_uid(row, 0, id.0);
-                let at = StoredRow::in_calendar("event_entry", id.0, calendar_id.0);
-                Ok(CombinedEventKey {
-                    calendar_id,
-                    uid,
-                    recurrence_id: stored(row, 2, at),
-                })
-            })
+            .prepare_cached(&format!(
+                "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM current_entry_version \
+                 WHERE event_entry = ?1"
+            ))?
+            .query_row([id.0], uid_event)
+            .optional()?)
+    }
+
+    /// The Calendar and UID of the Event Entry `id`, with a current Entry
+    /// Version or deleted; none when there is none.
+    pub(crate) fn calendar_and_uid_of(
+        &self,
+        id: EventEntryId,
+    ) -> Result<Option<(CalendarId, String)>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT calendar_id, uid FROM event_entry WHERE id = ?1")?
+            .query_row([id.0], |row| Ok(calendar_and_uid(row, 0, id.0)))
             .optional()?)
     }
 
@@ -1188,9 +1181,11 @@ impl Store {
         Ok(uids)
     }
 
-    /// The Unsent Changes of the UID `uid` in a Calendar, whatever their
-    /// recurrence IDs, as the Local Store keeps them, untrusted, in the
-    /// order they were added.
+    /// The Unsent Changes of the Events of the UID `uid` in a Calendar, each
+    /// with the recurrence ID of its Event's current Entry Version, as the
+    /// Local Store keeps them, untrusted, in the order they were added. One
+    /// of a deleted Event Entry isn't among them: no Event shows it, and an
+    /// Exception made again for its Occurrence has its own.
     pub(crate) fn unsent_changes_of(
         &self,
         calendar_id: CalendarId,
@@ -1199,16 +1194,17 @@ impl Store {
         let kept = self
             .conn
             .prepare_cached(
-                "SELECT recurrence_id, since, send_failure, unsent_change.rowid, event_entry.id \
-                 FROM unsent_change JOIN event_entry ON event_entry.id = unsent_change.event_entry \
+                "SELECT recurrence_id, since, send_failure, unsent_change.rowid, version.id \
+                 FROM unsent_change JOIN current_entry_version AS version \
+                   ON version.event_entry = unsent_change.event_entry \
                  WHERE calendar_id = ?1 AND uid = ?2 ORDER BY unsent_change.rowid",
             )?
             .query_map(params![calendar_id.0, uid], |row| {
                 let at = StoredRow::in_calendar("unsent_change", row_id(row, 3)?, calendar_id.0);
-                let event_entry =
-                    StoredRow::in_calendar("event_entry", row_id(row, 4)?, calendar_id.0);
+                let version =
+                    StoredRow::in_calendar("entry_version", row_id(row, 4)?, calendar_id.0);
                 Ok(KeptUnsentChange {
-                    recurrence_id: stored(row, 0, event_entry),
+                    recurrence_id: stored(row, 0, version),
                     since: stored_instant(row, 1, at)
                         .unwrap_or_else(|| malfunction(at, column_name(row, 1))),
                     send_failure: stored(row, 2, at),
@@ -1261,7 +1257,8 @@ impl Store {
         Ok(current_instants(&self.conn)?
             .into_iter()
             .map(|(id, instants, fields)| {
-                let fields = fields.unwrap_or_else(|unread| malfunction(unread.at, &unread.field));
+                let at = StoredRow::of("entry_version", id);
+                let fields = fields.unwrap_or_else(|field| malfunction(at, &field));
                 (EntryVersionId(id), fields, instants)
             })
             .collect())
@@ -1511,21 +1508,21 @@ mod tests {
         assert_eq!(stop, expected);
     }
 
-    /// A recurrence ID that doesn't read stops each reader at the Event
-    /// Entry's row, which holds it, not at the Entry Version or the Unsent
-    /// Change read with it (ticket 270, decision 5).
+    /// A recurrence ID that doesn't read stops each reader at the Entry
+    /// Version's row, which holds it, not at the Event Entry or the Unsent
+    /// Change read with it (tickets 270, decision 5, and 277).
     #[test]
-    fn every_reader_of_a_recurrence_id_names_the_event_entrys_row() {
+    fn every_reader_of_a_recurrence_id_names_the_entry_versions_row() {
         let d = damaged(
             "INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
-             INSERT INTO event_entry (id, calendar_id, uid, recurrence_id) \
-             SELECT 3, MAX(id), 'u', 'not a time' FROM calendar; \
+             INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
+             SELECT 3, MAX(id), 'u', 1 FROM calendar; \
              INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
-                 start_utc, end_utc, location, description, \"begin\") \
-             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', '', 1); \
+                 start_utc, end_utc, location, description, recurrence_id, \"begin\") \
+             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', '', 'not a time', 1); \
              INSERT INTO unsent_change (event_entry, since) VALUES (3, 0)",
         );
-        let at = StoredRow::in_calendar("event_entry", 3, d.calendar.0);
+        let at = StoredRow::in_calendar("entry_version", 7, d.calendar.0);
         let expected = malfunction_line(at, "recurrence_id");
 
         let stop = stop_of(|| drop(d.store.events_with_uid(d.calendar, "u")));

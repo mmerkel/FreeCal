@@ -1,5 +1,5 @@
 //! An Event's History (ADR 0018, "An Event's History"; US-148): the
-//! Entry Versions of one Combined Event Key in the order of their `begin`,
+//! Entry Versions of one Event Entry in the order of their `begin`,
 //! newest first, each with the time and origin of the Snapshot it began
 //! with and the Field Groups that differ from the version before. A
 //! Snapshot that ended the Event without beginning another version of it
@@ -14,7 +14,7 @@ use serde::Serialize;
 use super::{SnapshotId, SnapshotOrigin};
 use crate::comparison::{EntryVersionContent, FieldGroup};
 use crate::event::{EventFields, Repeat, ShownTimes, rule};
-use crate::store::{CombinedEventKey, KeyVersion, Store, StoredSnapshot};
+use crate::store::{CombinedEventKey, EntryVersion, EventEntryId, Store, StoredSnapshot};
 use crate::unimplemented::UnimplementedFields;
 use crate::{CoreError, Result};
 
@@ -125,7 +125,8 @@ impl ScheduleShown {
     }
 }
 
-/// The History of the Event `key`, its times in the Display Time Zone
+/// The History of the Event `key`, its Event Entry's
+/// ([`Store::event_entry_of`]), its times in the Display Time Zone
 /// `zone`: for an Exception its own lines, then its Recurring Event's from
 /// before its oldest version began. An Exception's first version is
 /// compared with its Occurrence as the Recurring Event gave it then
@@ -137,14 +138,19 @@ pub(crate) fn event_history(
     key: &CombinedEventKey,
     zone: Tz,
 ) -> Result<Vec<EventHistoryLine>> {
-    let own = store.key_versions(key)?;
+    let versions_of = |id: Option<EventEntryId>| match id {
+        Some(id) => store.entry_versions_of(id),
+        None => Ok(Vec::new()),
+    };
+    let own = versions_of(store.event_entry_of(key)?)?;
     let Some(oldest) = own.first() else {
         return Err(CoreError::EventNotFound);
     };
-    let (mut lines, occurrence) = match (&key.recurrence_id, oldest.begin) {
+    let (mut lines, occurrence) = match (&oldest.version.fields.recurrence_id, oldest.begin) {
+        // The recurrence ID of the oldest version is in the form of the
+        // Recurring Event it began beside.
         (Some(recurrence_id), Some(began)) => {
-            let recurring = CombinedEventKey::without_recurrence_id(key.calendar_id, &key.uid);
-            let series = store.key_versions(&recurring)?;
+            let series = versions_of(store.event_entry_not_exception(key.calendar_id, &key.uid)?)?;
             let occurrence = current_at(&series, began.id)
                 .and_then(|fields| rule::occurrence_fields(fields, recurrence_id));
             let lines = lines_of(&series, zone, true, Some(began.id), None);
@@ -163,7 +169,7 @@ pub(crate) fn event_history(
 /// The fields of the version of `versions` current just before the
 /// Snapshot `snapshot`: begun before it, or by a Snapshot since dropped,
 /// and not ended before it.
-fn current_at(versions: &[KeyVersion], snapshot: SnapshotId) -> Option<&EventFields> {
+fn current_at(versions: &[EntryVersion], snapshot: SnapshotId) -> Option<&EventFields> {
     versions
         .iter()
         .find(|version| {
@@ -173,12 +179,14 @@ fn current_at(versions: &[KeyVersion], snapshot: SnapshotId) -> Option<&EventFie
         .map(|version| &version.version.fields)
 }
 
-/// The lines of the versions `versions` of one key, oldest first, those of
-/// Snapshots before `before` where given. A version whose Snapshot was
+/// The lines of the versions `versions` of one Event Entry, oldest first,
+/// those of Snapshots before `before` where given. A version that differs from
+/// the one before only in the form of its recurrence ID has none, as it names
+/// the same Occurrence (ADR 0022). A version whose Snapshot was
 /// dropped (`begin` empty) is the one before the first line, else
 /// `earlier` where given: what the first version is compared with.
 fn lines_of(
-    versions: &[KeyVersion],
+    versions: &[EntryVersion],
     zone: Tz,
     of_recurring_event: bool,
     before: Option<SnapshotId>,
@@ -207,7 +215,9 @@ fn lines_of(
         if before.is_some_and(|before| id >= before) {
             break;
         }
-        let change = match (current, begun) {
+        let previous = std::mem::replace(&mut current, begun);
+        let change = match (previous, begun) {
+            (Some(previous), Some(fields)) if only_re_formed(previous, fields) => continue,
             (_, None) => EventHistoryChange::Deleted,
             (None, Some(fields)) => EventHistoryChange::Appeared {
                 title: fields.title.clone(),
@@ -222,24 +232,43 @@ fn lines_of(
             of_recurring_event,
             change,
         });
-        current = begun;
     }
     lines
 }
 
-/// The Field Groups in which `after` differs from `before`, with both
-/// values, or [`FieldGroupChange::Unshown`] where they are equal.
+/// Whether `after` differs from `before` in its recurrence ID alone: an
+/// Exception's, in another form, as every version of one Event Entry is of
+/// one Occurrence (ADR 0022).
+fn only_re_formed(before: &EventFields, after: &EventFields) -> bool {
+    before.recurrence_id != after.recurrence_id
+        && content_in_form_of(before, after).canonical()
+            == content_in_form_of(after, after).canonical()
+}
+
+/// The content of `fields` with the recurrence ID in the form `other` has
+/// it, a version of the same Occurrence, so that the form counts as no
+/// change. Without Unimplemented Fields, as the rows hold none until
+/// ticket 186.
+fn content_in_form_of(fields: &EventFields, other: &EventFields) -> EntryVersionContent {
+    EntryVersionContent {
+        fields: EventFields {
+            recurrence_id: other.recurrence_id.clone(),
+            ..fields.clone()
+        },
+        unimplemented: UnimplementedFields::default(),
+    }
+}
+
+/// The Field Groups in which `after` differs from `before`, the form of the
+/// recurrence ID aside, with both values, or [`FieldGroupChange::Unshown`]
+/// where they are equal.
 fn field_group_changes(
     before: &EventFields,
     after: &EventFields,
     zone: Tz,
 ) -> Vec<FieldGroupChange> {
-    let content = |fields: &EventFields| EntryVersionContent {
-        fields: fields.clone(),
-        unimplemented: UnimplementedFields::default(),
-    };
-    content(before)
-        .changed_groups(&content(after))
+    content_in_form_of(before, after)
+        .changed_groups(&content_in_form_of(after, after))
         .into_iter()
         .filter_map(|group| match group {
             FieldGroup::Times => Some(shown_change(

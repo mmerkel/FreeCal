@@ -296,18 +296,6 @@ impl Loaded {
         self.event.as_ref().map(|fields| &fields.schedule)
     }
 
-    /// `event` with its recurrence ID, if it is an Exception's, in the form
-    /// the start of these Events' Event that isn't an Exception gives it
-    /// (ADR 0022).
-    pub(crate) fn in_form(&self, mut event: StoredEvent) -> StoredEvent {
-        if let Some(recurrence_id) = &event.fields.recurrence_id {
-            let conformed =
-                RecurrenceId::conforming_among(&[recurrence_id], self.schedule())(recurrence_id);
-            event.fields.recurrence_id = Some(conformed);
-        }
-        event
-    }
-
     /// The Combined Event Key of the one of these Events with `fields`.
     fn key_of(&self, fields: &EventFields) -> CombinedEventKey {
         CombinedEventKey::of(self.calendar_id, &self.uid, fields)
@@ -373,7 +361,6 @@ impl Loaded {
     ) -> Result<usize> {
         let start = Some(&incoming.schedule);
         let pairing = self.pair(std::iter::once(incoming).chain(&incoming.exceptions), start);
-        self.write_paired(snapshot_writer, &pairing.paired)?;
         let kept: BTreeSet<_> = (pairing.paired.iter())
             .filter_map(|(_, occurrence, _)| occurrence.as_ref())
             .collect();
@@ -388,6 +375,9 @@ impl Loaded {
                 removed.insert(occurrence);
             }
         }
+        // After the deletions, as one written may take the recurrence ID of
+        // one deleted.
+        self.write_paired(snapshot_writer, &pairing.paired)?;
         Ok(removed.len())
     }
 
@@ -480,7 +470,7 @@ impl Loaded {
     /// of their recurrence IDs, with its recurrence ID in the form the Event
     /// Schedule `schedule` of the Event that isn't an Exception gives it
     /// (ADR 0022); none for one whose form an earlier one took, as two on
-    /// one day take one date when an import, a server or an Undo makes a
+    /// one day take one date when an import or a server makes a
     /// timed start all-day: the Occurrence it names is the earlier one's.
     fn conformed_exceptions<'a>(
         exceptions: impl IntoIterator<Item = &'a Exception>,
@@ -500,38 +490,6 @@ impl Loaded {
                 (exception, free.then_some(conformed))
             })
             .collect()
-    }
-
-    /// Puts these Events' Exceptions into the form the start of their Event
-    /// that isn't an Exception gives them (ADR 0022), these Events being as
-    /// stored after that Event was written: rewrites each whose stored
-    /// recurrence ID differs. One whose form an earlier one took
-    /// ([`Loaded::conformed_exceptions`]) stops FreeCal as a Local Store
-    /// Malfunction: two Exceptions would name one Occurrence, which no
-    /// Undo's writes leave, as the Event Comparison makes an Exception taken
-    /// back beside a later change of the Recurring Event a Conflict of the
-    /// UID (`compare_event`).
-    pub(crate) fn conform_exceptions(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
-        let conformed = Self::conformed_exceptions(&self.exceptions, self.schedule());
-        let event = |fields| StoredEvent {
-            calendar_id: self.calendar_id,
-            fields,
-        };
-        for (exception, form) in conformed {
-            let Some(form) = form else {
-                let key = self.key_of(&exception.fields);
-                match snapshot_writer.second_version_of_an_occurrence(&key)? {}
-            };
-            if form == exception.recurrence_id {
-                continue;
-            }
-            let fields = EventFields {
-                recurrence_id: Some(form),
-                ..exception.fields.clone()
-            };
-            snapshot_writer.replace(&self.key_of(&exception.fields), &event(fields))?;
-        }
-        Ok(())
     }
 
     /// The Recurring Event's time, none when the Event doesn't repeat or is
@@ -1111,73 +1069,7 @@ fn fields_over(incoming: &ImportedEvent, recurrence_id: Option<RecurrenceId>) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{EventFields, EventSchedule, EventTimes, Loaded, RecurrenceId, split_uid};
-    use crate::history::{SnapshotOrigin, write_snapshot};
-    use crate::store::{Store, StoredEvent};
-
-    /// Ticket 267: a weekly series at 18:00 with Exceptions at 18:00 and
-    /// 20:00 on 12 October, made all-day as an Undo's writes could: both
-    /// take the date 12 October. No Undo's writes leave this (see
-    /// `conform_exceptions`), so conforming them stops FreeCal and keeps neither as a single Event.
-    #[test]
-    #[should_panic(expected = "Local Store Malfunction: the field recurrence_id of event_entry ")]
-    fn conforming_two_exceptions_into_one_form_stops_freecal() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();
-        let calendar_id = store.writable_server_calendar();
-        let event = |schedule, recurrence_id: Option<&str>| StoredEvent {
-            calendar_id,
-            fields: EventFields {
-                title: "Yoga".to_owned(),
-                schedule,
-                location: String::new(),
-                description: String::new(),
-                description_html: false,
-                zone_pinned: false,
-                recurrence_id: recurrence_id.map(|text| RecurrenceId::read(text).unwrap()),
-            },
-        };
-        let series = |times| {
-            let schedule = EventSchedule::repeating(times, "FREQ=WEEKLY;COUNT=3".to_owned());
-            event(schedule.unwrap(), None)
-        };
-        let exception = |at: &str| {
-            let times = EventTimes::timed_in(
-                &format!("2026-10-12T{at}:00"),
-                "2026-10-12T21:00:00",
-                "Europe/Berlin",
-            );
-            event(
-                EventSchedule::once(times),
-                Some(&format!("2026-10-12T{at}:00[Europe/Berlin]")),
-            )
-        };
-        let timed = EventTimes::timed_in(
-            "2026-10-05T18:00:00",
-            "2026-10-05T19:00:00",
-            "Europe/Berlin",
-        );
-        let key = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            let key = snapshot_writer.create("yoga", &series(timed))?;
-            snapshot_writer.create("yoga", &exception("18:00"))?;
-            snapshot_writer.create("yoga", &exception("20:00"))?;
-            Ok(key)
-        })
-        .unwrap()
-        .value;
-
-        let all_day = EventTimes::all_day("2026-10-05", "2026-10-06");
-        drop(write_snapshot(
-            &store,
-            SnapshotOrigin::EDITED,
-            0,
-            |snapshot_writer| {
-                snapshot_writer.replace(&key, &series(all_day))?;
-                Loaded::of_uid(snapshot_writer, calendar_id, "yoga")?
-                    .conform_exceptions(snapshot_writer)
-            },
-        ));
-    }
+    use super::{RecurrenceId, split_uid};
 
     /// A split Event's UID must stay the same in every version of FreeCal,
     /// or importing the file again makes a second Event: the namespace and

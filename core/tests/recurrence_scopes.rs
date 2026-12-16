@@ -3144,9 +3144,9 @@ fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
     harness.break_local_store(
         "entry_version_reads",
         &format!(
-            "UPDATE event_entry SET recurrence_id = 'not a time' \
+            "UPDATE entry_version SET recurrence_id = 'not a time' \
              WHERE {}",
-            harness.event_entry(&moved.combined_event_key)
+            harness.current_entry_version(&moved.combined_event_key)
         ),
     );
 
@@ -3468,10 +3468,8 @@ fn a_new_time_zone_keeps_the_exceptions_whose_instant_the_series_still_has() {
     yoga_with_a_tuesday(&core, home.id);
     let before = described(&core);
     // The Exception's Event keeps its row (ADR 0023).
-    let exceptions = || {
-        harness
-            .read_local_store::<i64>("SELECT id FROM event_entry WHERE recurrence_id IS NOT NULL")
-    };
+    let exceptions =
+        || harness.read_local_store::<i64>("SELECT id FROM event_entry WHERE is_exception");
     let exception = exceptions();
     assert_eq!(exception.len(), 1);
     let in_utc = support::import(

@@ -119,7 +119,7 @@ _Avoid_: Connection state, health
 ## Safety
 
 **Entry Version**:
-One Event Entry at one moment: the fields FreeCal manages and its Unimplemented Fields and, for an Exception, its recurrence ID (from ticket 277). Once stored it never changes; a change to the Event Entry makes a new one. Until the code follows ADR 0017, an Entry Version holds the Managed Fields only.
+One Event Entry at one moment: the fields FreeCal manages and its Unimplemented Fields and, for an Exception, its recurrence ID. Once stored it never changes; a change to the Event Entry makes a new one. Until the code follows ADR 0017, an Entry Version holds the Managed Fields only.
 _Avoid_: Event Version, Version (on its own), revision, snapshot (a Snapshot is a whole Calendar's state)
 
 **Undo**:
@@ -307,7 +307,7 @@ Names the Occurrence an Exception changes, by its original start: a date for an 
 _Avoid_: Recurrence ID as obtained, recurrence ID as given, raw recurrence ID, normalised recurrence ID
 
 **Re-form**:
-To put an Exception's recurrence ID into another form because its Recurring Event's start changes zone or kind, such as from a time to a date (ADR 0022). It makes a new Entry Version of the same Event Entry (from ticket 277). The code says conform.
+To put an Exception's recurrence ID into another form because its Recurring Event's start changes zone or kind, such as from a time to a date (ADR 0022). It makes a new Entry Version of the same Event Entry. The code says conform.
 
 **Original start**:
 The start an Occurrence has by its Recurring Event's Repeat Rule, before any change moves it; what its recurrence ID names.
