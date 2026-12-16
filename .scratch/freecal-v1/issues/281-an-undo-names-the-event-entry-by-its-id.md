@@ -31,3 +31,4 @@ Spec: "Calendar History". ADRs 0020, 0023. Layout: "By phase", P2, 281.
   - Tests: `core/tests/undo.rs`, `brings_back_the_same_event_entry`; unit tests of `make_current` in `history/mod.rs`. The existing tests of the Undo are unchanged.
   - New terms: none.
   - Conformance Breaches: none
+- 2026-12-16 (with the user): both decisions approved, as 277 makes them obsolete. The first goes with the recurrence ID on the Event Entry's row. The second, corrected: from 277 on an Undo asks where another Exception took the Occurrence, so what it combines always belongs to one Event Entry, and there is none to choose.
