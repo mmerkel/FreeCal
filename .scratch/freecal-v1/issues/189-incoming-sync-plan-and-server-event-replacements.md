@@ -27,10 +27,11 @@ Spec: US-73 to US-76; "Sync engine"; "Calendar History". ADRs 0017 ("Part of the
 - [ ] After an Undo, an Incoming Sync takes the server's changes in at once, as after any change
 - [ ] The tests listed above; the tests above switched off with their notes and the pull group rewritten
 - [ ] Propagate is gone from the code; `GLOSSARY.md` follows (Propagate a Server Object goes; Incoming Sync and Server Event Replacement checked against the code)
-- [ ] An Exception the user deleted and made again on one Occurrence, changed on the server meanwhile: a Conflict of the UID, the server's version current on the first Event Entry, the user's second one ended before it
+- [ ] An Exception the user deleted and made again on one Occurrence, its title changed on the server meanwhile and different in the user's second one: a Conflict of the UID, the server's version current on the first Event Entry, the user's second one ended before it
 
 ## Comments
 
 - 2026-11-30, from the grilling on the first P2 `/simplify` (with the user): the grid builds each shown Recurring Event's rule twice per range read: once as `shown_events_in` (`store/sql/mod.rs`) reads it, again as `Loaded::of_uid` reads the UID only to list its Exceptions (`occurrences`, `event/mod.rs`). As this ticket reshapes `Loaded`, let the grid get a UID's Exceptions without building the rule again, through `Loaded` rather than a second reader beside it. Not measured; the grid isn't slow today.
 - 2026-12-08 (with the user, from ticket 193's change): the plan and the `IncomingSyncWriter` run inside a Database Transaction their caller opens: the Incoming Sync's own, and an Outgoing Sync's closing one, where 193 compares the read-back of a write with the sent versions as `Base` (ADR 0019, "An Outgoing Sync"). Build them to take the caller's transaction rather than open one; "one Database Transaction that no code may split" is then kept by the two callers, each with a test.
 - 2026-12-15 (with the user, from the discussion of 277): which Event Entry an incoming Exception is comes from 282 (ADR 0019), not from the recurrence ID alone.
+- 2026-12-16 (with the user): an Exception deleted and made again follows the usual rules (ADR 0019), so from 198 changes to different Field Groups are combined there too. The test here has both sides change the title, so it stays a Conflict after 198.
