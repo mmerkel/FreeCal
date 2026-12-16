@@ -202,7 +202,7 @@ const MIGRATIONS: &[&str] = &[
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
         uid TEXT NOT NULL,
-        is_exception INTEGER NOT NULL DEFAULT 0 CHECK (is_exception IN (0, 1))
+        is_exception INTEGER NOT NULL CHECK (is_exception IN (0, 1))
     ) STRICT;
     -- ADR 0023, \"Where the invariants are recorded\": one Event Entry per
     -- Calendar and UID that isn't an Exception, a deleted one included, so
@@ -688,7 +688,7 @@ mod tests {
         migrate(&conn).unwrap();
         let insert = || {
             conn.execute(
-                "INSERT INTO event_entry (calendar_id, uid) VALUES (1, 'u')",
+                "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (1, 'u', 0)",
                 [],
             )
             .unwrap();
@@ -718,6 +718,7 @@ mod tests {
         for refused in [
             "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (1, 'u', 0)",
             "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (1, 'other', 2)",
+            "INSERT INTO event_entry (calendar_id, uid) VALUES (1, 'other')",
             "UPDATE event_entry SET id = 7 WHERE id = 1",
             "UPDATE event_entry SET calendar_id = 3 WHERE id = 1",
             "UPDATE event_entry SET uid = 'other' WHERE id = 1",

@@ -53,3 +53,10 @@ Spec: "Calendar History". ADRs 0019, 0020, 0022, 0023. Layout: "By phase", P2, 2
   - **Found on the way:** the Store Check panicked in the iCalendar writer on two current Exceptions of one Occurrence instead of reporting them; it now reports them and doesn't write that Event.
   - Switched-off tests: none turned off or on.
   - Conformance Breaches: none
+- 2026-12-16 (with the user): the five decisions above.
+  1. Approved: the Event Entry counts as part of a version, so "the Undo asks" has no exception for equal content.
+  2. Approved, until 271.
+  3. Approved. A Calendar's count of Unsent Changes is then 2 for an Exception deleted and made again before a sync, one per Event Entry; that is fine and gets no rule of its own. The query goes with 192, whose "since when" gives the same time.
+  4. Changed: `is_exception` has no default, so the Local Store refuses an Event Entry's row without it.
+  5. Approved as a safety net: no test reaches it and no case is known that would. That a later Exception goes when the whole Event goes back is the Event Comparison's rule already (`compare_event`: one side changed the Recurring Event, the other an Exception), not this decision's.
+  - Conformance Breaches: none

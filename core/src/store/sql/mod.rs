@@ -1480,8 +1480,8 @@ mod tests {
         let d = damaged(
             "INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
              INSERT INTO snapshot (id, made_at, origin, undoes) VALUES (2, 0, 'undo', 1); \
-             INSERT INTO event_entry (id, calendar_id, uid) \
-             SELECT 3, MAX(id), CAST(X'FF' AS TEXT) FROM calendar; \
+             INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
+             SELECT 3, MAX(id), CAST(X'FF' AS TEXT), 0 FROM calendar; \
              INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
                  start_utc, end_utc, location, description, \"begin\") \
              VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', '', 2)",
@@ -1549,7 +1549,8 @@ mod tests {
         ] {
             let d = damaged(&format!(
                 "INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
-                 INSERT INTO event_entry (id, calendar_id, uid) SELECT 3, MAX(id), 'u' FROM calendar; \
+                 INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
+                 SELECT 3, MAX(id), 'u', 0 FROM calendar; \
                  INSERT INTO entry_version (id, event_entry, title, all_day, start_at, \
                      end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
                      rrule, exdates, \"begin\") \

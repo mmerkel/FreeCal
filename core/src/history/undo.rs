@@ -837,8 +837,10 @@ fn compared(
     let left = match in_one_form(left) {
         Ok(left) => left,
         Err(_) if reports => return Compared::Conflict,
-        // What the Snapshot ended was current at one time, so it fits
-        // together.
+        // A safety net: no known case gets here, as the Event Comparison
+        // makes a Conflict of the whole Event where one side changed the
+        // Recurring Event and the other an Exception. What the Snapshot
+        // ended was current at one time, so it fits together.
         Err(_) => {
             won = true;
             in_one_form(theirs.to_vec()).unwrap_or_else(|second| {
