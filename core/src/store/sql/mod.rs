@@ -531,10 +531,10 @@ fn stored_snapshot(row: &Row) -> rusqlite::Result<StoredSnapshot> {
     })
 }
 
-/// An Entry Version of one Event Entry with the Snapshots it began and ended with:
+/// (new term) An Entry Version with the Snapshots it began and ended with:
 /// none for `begin` where its Snapshot was dropped, none for `end` while it
 /// is current.
-pub(crate) struct EntryVersion {
+pub(crate) struct EntryVersionWithSnapshots {
     pub begin: Option<StoredSnapshot>,
     pub end: Option<StoredSnapshot>,
     pub version: UidEvent,
@@ -558,7 +558,10 @@ impl Store {
     /// each with the Snapshots it began and ended with, as an Event's
     /// History reads them. A Snapshot that was dropped leaves `begin`
     /// empty (ADR 0018, "Keeping and dropping").
-    pub(crate) fn entry_versions_of(&self, id: EventEntryId) -> Result<Vec<EntryVersion>> {
+    pub(crate) fn entry_versions_of(
+        &self,
+        id: EventEntryId,
+    ) -> Result<Vec<EntryVersionWithSnapshots>> {
         // Zero-length is `begin` equal to `end`: a current version whose
         // Snapshot was dropped has both empty, and isn't.
         let condition = "event_entry = ?1 AND (\"begin\" IS NULL OR \"begin\" IS NOT \"end\")";
@@ -587,7 +590,7 @@ impl Store {
                     let column = row.as_ref().column_index(name)?;
                     Ok(stored::<Option<i64>>(row, column, at).map(|id| snapshots[&SnapshotId(id)]))
                 };
-                Ok(EntryVersion {
+                Ok(EntryVersionWithSnapshots {
                     begin: snapshot("begin")?,
                     end: snapshot("end")?,
                     version,
@@ -1099,7 +1102,7 @@ impl Store {
         Ok(self
             .conn
             .prepare_cached(&format!(
-                "SELECT event_entry FROM {ENTRY_VERSIONS} \
+                "SELECT id, event_entry FROM {ENTRY_VERSIONS} \
                  WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
                  ORDER BY \"end\" IS NULL DESC, id DESC LIMIT 1"
             ))?
@@ -1109,7 +1112,11 @@ impl Store {
                     key.uid,
                     key.recurrence_id.as_ref().map(RecurrenceId::to_text)
                 ],
-                |row| Ok(EventEntryId(row_id(row, 0)?)),
+                |row| {
+                    let at =
+                        StoredRow::in_calendar("entry_version", row_id(row, 0)?, key.calendar_id.0);
+                    Ok(EventEntryId(stored(row, 1, at)))
+                },
             )
             .optional()?)
     }

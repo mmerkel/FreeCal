@@ -168,6 +168,10 @@ impl SnapshotOrigin {
 #[serde(transparent)]
 pub struct SnapshotId(pub i64);
 
+/// (new term) The content each of some Event Entries has after a write of the
+/// Snapshot Writer, none for one deleted ([`SnapshotWriter::write_contents`]).
+pub(crate) type ContentsAfterwards = BTreeMap<EventEntryId, Option<EventFields>>;
+
 /// The Snapshot Writer: the handle through which one Database Transaction
 /// makes one Snapshot. Entry Versions begin and end through it, and the
 /// Snapshot row is written with its first change, never for a step that
@@ -269,18 +273,14 @@ impl<'a> SnapshotWriter<'a> {
         Ok(key)
     }
 
-    /// (new term) Writes `contents`, the content each of some Event Entries has
-    /// afterwards, none for one deleted: how an Undo leaves the Event Entries
+    /// (new term) Writes `contents`: how an Undo leaves the Event Entries
     /// it knows (ADR 0020), deleted ones brought back. Content equal to the
     /// current Entry Version's writes nothing. Every Entry Version that ends
     /// does so before any begins, so that an Exception may take the
     /// recurrence ID another gives up, in any order. `EventNotFound` when
     /// there is no Event Entry of an ID. The Local Store refuses content
     /// with a recurrence ID for one that isn't an Exception, and the reverse.
-    pub(crate) fn write_contents(
-        &mut self,
-        contents: &BTreeMap<EventEntryId, Option<EventFields>>,
-    ) -> Result<()> {
+    pub(crate) fn write_contents(&mut self, contents: &ContentsAfterwards) -> Result<()> {
         let mut begun = Vec::new();
         for (&id, fields) in contents {
             let (calendar_id, uid) = self
@@ -366,9 +366,9 @@ impl<'a> SnapshotWriter<'a> {
         self.changed(Some((previous.event_entry, previous.calendar_id)), None)
     }
 
-    /// (new term) The Event Entry an Event with the key `key` is added to: the one of
-    /// its Calendar and UID for one that isn't an Exception, where there is
-    /// one, else a new one.
+    /// (new term) The Event Entry an Event with the key `key` is added to: the
+    /// one of its Calendar and UID for one that isn't an Exception, where
+    /// there is one, else a new one.
     fn event_entry_to_add_to(&self, key: &CombinedEventKey) -> Result<EventEntryId> {
         let existing = match key.recurrence_id {
             None => self

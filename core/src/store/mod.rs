@@ -17,7 +17,7 @@ mod sql;
 
 pub use check::{StoreCheckViolation, check_local_store};
 pub(crate) use sql::{
-    CalendarToSync, EntryVersion, ServerCalendarState, StoredSnapshot,
+    CalendarToSync, EntryVersionWithSnapshots, ServerCalendarState, StoredSnapshot,
     second_version_of_an_occurrence,
 };
 

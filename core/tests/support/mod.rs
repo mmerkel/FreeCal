@@ -96,7 +96,8 @@ impl Harness {
     /// directly on its file. Only for putting the file into a state the
     /// interface can't produce; tests verify through the interface, never here.
     /// It runs past the triggers on `entry_version` and `event_entry`, which
-    /// refuse a change to an Entry Version's content or to an Event Entry, as a Local Store written by something else, or damaged, would be.
+    /// refuse a change to an Entry Version's content or to an Event Entry, as
+    /// a Local Store written by something else, or damaged, would be.
     #[allow(
         clippy::disallowed_methods,
         reason = "test code may read the Local Store directly"

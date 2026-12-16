@@ -456,8 +456,7 @@ mod tests {
     }
 
     /// Each kind of stored field that doesn't read as FreeCal stores it,
-    /// in an Entry Version of its own; one that does read beside them. The
-    /// recurrence ID is reported at its Event Entry's row, which holds it.
+    /// in an Entry Version of its own; one that does read beside them.
     #[test]
     fn an_entry_version_whose_fields_dont_read_is_reported() {
         let sql = keeping_every_invariant();

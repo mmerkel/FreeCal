@@ -1,9 +1,10 @@
 //! An Event's History (ADR 0018, "An Event's History"; US-148): the
 //! Entry Versions of one Event Entry in the order of their `begin`,
 //! newest first, each with the time and origin of the Snapshot it began
-//! with and the Field Groups that differ from the version before. A
-//! Snapshot that ended the Event without beginning another version of it
-//! is a line of its own. It has no undo (ADR 0020, "Consequences").
+//! with and the Field Groups that differ from the version before; one that
+//! differs only in the form of its recurrence ID is left out. A Snapshot
+//! that ended the Event without beginning another version of it is a line
+//! of its own. It has no undo (ADR 0020, "Consequences").
 
 use std::collections::BTreeMap;
 
@@ -14,7 +15,9 @@ use serde::Serialize;
 use super::{SnapshotId, SnapshotOrigin};
 use crate::comparison::{EntryVersionContent, FieldGroup};
 use crate::event::{EventFields, Repeat, ShownTimes, rule};
-use crate::store::{CombinedEventKey, EntryVersion, EventEntryId, Store, StoredSnapshot};
+use crate::store::{
+    CombinedEventKey, EntryVersionWithSnapshots, EventEntryId, Store, StoredSnapshot,
+};
 use crate::unimplemented::UnimplementedFields;
 use crate::{CoreError, Result};
 
@@ -169,7 +172,10 @@ pub(crate) fn event_history(
 /// The fields of the version of `versions` current just before the
 /// Snapshot `snapshot`: begun before it, or by a Snapshot since dropped,
 /// and not ended before it.
-fn current_at(versions: &[EntryVersion], snapshot: SnapshotId) -> Option<&EventFields> {
+fn current_at(
+    versions: &[EntryVersionWithSnapshots],
+    snapshot: SnapshotId,
+) -> Option<&EventFields> {
     versions
         .iter()
         .find(|version| {
@@ -186,7 +192,7 @@ fn current_at(versions: &[EntryVersion], snapshot: SnapshotId) -> Option<&EventF
 /// dropped (`begin` empty) is the one before the first line, else
 /// `earlier` where given: what the first version is compared with.
 fn lines_of(
-    versions: &[EntryVersion],
+    versions: &[EntryVersionWithSnapshots],
     zone: Tz,
     of_recurring_event: bool,
     before: Option<SnapshotId>,
@@ -237,8 +243,12 @@ fn lines_of(
 }
 
 /// Whether `after` differs from `before` in its recurrence ID alone: an
-/// Exception's, in another form, as every version of one Event Entry is of
-/// one Occurrence (ADR 0022).
+/// Exception's, in another form (ADR 0022). That both name one Occurrence is
+/// kept by the callers of the Snapshot Writer, which change a recurrence ID
+/// only to re-form it, and by review: neither a type nor the schema can
+/// hold it, as whether two forms name one Occurrence depends on the
+/// Recurring Event's rule and the time zone rules at the time, which no
+/// later check has.
 fn only_re_formed(before: &EventFields, after: &EventFields) -> bool {
     before.recurrence_id != after.recurrence_id
         && content_in_form_of(before, after).canonical()

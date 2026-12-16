@@ -628,6 +628,142 @@ mod an_exceptions_event_entry {
         }
     }
 
+    /// "Yoga", weekly from 11 October 2026, its start and its Exceptions
+    /// `exceptions` written with `zone`: each Exception the date or time of
+    /// its recurrence ID, with its parameters, and its title. Their own times
+    /// are the same whatever the zone.
+    fn around_the_clock_change(start: Option<&str>, exceptions: &[(&str, &str)]) -> Vec<u8> {
+        let series = start.map_or_else(String::new, |start| {
+            format!(
+                "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nDTSTART{start}\nDURATION:PT1H\n\
+                 RRULE:FREQ=WEEKLY;COUNT=4\nEND:VEVENT\n"
+            )
+        });
+        let exceptions: String = exceptions
+            .iter()
+            .map(|(recurrence_id, title)| {
+                format!(
+                    "BEGIN:VEVENT\nUID:yoga\nSUMMARY:{title}\nRECURRENCE-ID{recurrence_id}\n\
+                     DTSTART:20261026T100000Z\nDTEND:20261026T110000Z\nEND:VEVENT\n"
+                )
+            })
+            .collect();
+        ics(&format!("{series}{exceptions}"))
+    }
+
+    /// Found in the review of ticket 277: an Undo takes the recurrence ID it
+    /// gives back from the Entry Version that has it, as the form can't be
+    /// computed back (ADR 0022): not in the hour a clock change repeats, nor
+    /// for a date or a floating time stored without a Recurring Event. That
+    /// holds where the Exception's other fields never changed.
+    #[test]
+    fn has_its_stored_recurrence_id_again_where_the_form_cant_be_computed_back() {
+        const UTC: Option<&str> = Some(":20261011T013000Z");
+        const BERLIN: &str = ";TZID=Europe/Berlin:20261011T";
+        for (start, recurrence_id, stored, berlin) in [
+            (
+                UTC,
+                ":20261025T013000Z",
+                "2026-10-25T01:30:00[UTC]",
+                "023000",
+            ),
+            (None, ";VALUE=DATE:20261025", "2026-10-25", "180000"),
+            (None, ":20261025T180000", "2026-10-25T18:00:00", "180000"),
+        ] {
+            let harness = Harness::new();
+            let core = harness.open_without_starting_calendars();
+            let home = calendar(&core, "Home");
+            let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+            import(around_the_clock_change(
+                start,
+                &[(recurrence_id, "Yoga outside")],
+            ));
+            let before = current(&harness);
+            assert!(
+                before.last().unwrap().contains(&format!(" {stored} ")),
+                "{before:?}"
+            );
+            import(around_the_clock_change(
+                Some(&format!("{BERLIN}{berlin}")),
+                &[(
+                    &format!(";TZID=Europe/Berlin:20261025T{berlin}"),
+                    "Yoga outside",
+                )],
+            ));
+            let in_berlin = current(&harness);
+            assert!(in_berlin[0] != before[0] && in_berlin.len() == 2);
+
+            ctrl_z(&core);
+            assert_eq!(current(&harness), before);
+
+            redo(&core);
+            assert_eq!(current(&harness), in_berlin);
+        }
+    }
+
+    /// Found in the review of ticket 277: two Exceptions in the hour a clock
+    /// change repeats have one form in the zone with the change. Both are
+    /// valid, so the Undo restores both, and doesn't stop FreeCal.
+    #[test]
+    fn is_as_before_beside_another_in_the_hour_a_clock_change_repeats() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+        import(around_the_clock_change(
+            Some(":20261011T003000Z"),
+            &[
+                (":20261025T003000Z", "Yoga outside"),
+                (":20261025T013000Z", "Yoga in the hall"),
+            ],
+        ));
+        let before = current(&harness);
+        assert_eq!(before.len(), 3, "{before:?}");
+        import(around_the_clock_change(
+            Some(";TZID=Europe/Berlin:20261011T023000"),
+            &[(";TZID=Europe/Berlin:20261025T023000", "Yoga outside")],
+        ));
+        let in_berlin = current(&harness);
+        assert_eq!(in_berlin.len(), 2, "{in_berlin:?}");
+
+        ctrl_z(&core);
+        assert_eq!(current(&harness), before);
+
+        redo(&core);
+        assert_eq!(current(&harness), in_berlin);
+    }
+
+    /// Found in the review of ticket 277: the question names the later
+    /// changes by comparing the states between too, of which a timed one may
+    /// have two Exceptions on a day where all that is compared is all-day.
+    #[test]
+    fn is_asked_about_where_a_state_between_had_two_on_its_day() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+        let all_day = |title: &str| {
+            let file = String::from_utf8(weekly_all_day()).unwrap();
+            file.replace("Yoga outside", title).into_bytes()
+        };
+        import(all_day("Yoga outside"));
+        let before = current(&harness);
+        import(all_day("Yoga inside"));
+        let edit = newest(&harness);
+        import(weekly("", &[AT_8, AT_18]));
+        import(all_day("Yoga in the garden"));
+
+        let asked = asks(core.undo_snapshot(edit, None, None).unwrap());
+        let LeftOutReason::Conflict { later_changes } = &asked.left_out[0].reason else {
+            panic!("a Conflict: {asked:?}");
+        };
+        assert!(!later_changes.is_empty());
+
+        let all = Some(UndoAnswer::AllOverTheLaterChanges);
+        undone(core.undo_snapshot(edit, None, all).unwrap());
+        assert_eq!(current(&harness), before);
+    }
+
     /// The file `yoga`, with a Dentist titled `dentist` in it.
     fn with_dentist(yoga: &[u8], dentist: &str) -> Vec<u8> {
         let yoga = String::from_utf8(yoga.to_vec()).unwrap();
