@@ -278,6 +278,10 @@ impl<'a> SnapshotWriter<'a> {
     /// the current Entry Version's writes nothing. `EventNotFound` when there
     /// is no Event Entry `id`.
     ///
+    /// Stops FreeCal, with nothing written, where only one of the Event Entry
+    /// and `fields` is an Exception's: a bug of the caller, which the schema
+    /// can't refuse until ticket 277, as an Entry Version's row doesn't say it.
+    ///
     /// An Exception's recurrence ID in another form (ADR 0022) is put on its
     /// Event Entry's row. Until ticket 277 that row holds it for every Entry
     /// Version, and only one Event Entry, deleted ones too, can have each:
@@ -287,7 +291,7 @@ impl<'a> SnapshotWriter<'a> {
             .database_transaction
             .key_of_event_entry(id)?
             .ok_or(CoreError::EventNotFound)?;
-        debug_assert_eq!(
+        assert_eq!(
             key.recurrence_id.is_some(),
             fields.recurrence_id.is_some(),
             "an Event Entry stays an Exception, or none"
@@ -769,6 +773,28 @@ mod tests {
                 (other.0, 2, Some("Yoga outside".into()))
             ]
         );
+    }
+
+    /// Content that isn't an Exception's is refused for an Exception's Event
+    /// Entry, in every build: it would be stored as the Exception's.
+    #[test]
+    #[should_panic(expected = "an Event Entry stays an Exception, or none")]
+    fn content_without_a_recurrence_id_is_not_made_current_for_an_exception() {
+        let (_directory, store, key) = with_dentist();
+        let mut exception = dentist(key.calendar_id, "Yoga outside");
+        exception.fields.recurrence_id =
+            Some(RecurrenceId::read("2026-10-12T16:00:00[UTC]").unwrap());
+        let exception = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.create("yoga", &exception)
+        })
+        .unwrap()
+        .value;
+        let id = store.event_entry_of(&exception).unwrap().unwrap();
+
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.make_current(id, dentist(key.calendar_id, "Yoga").fields)
+        })
+        .unwrap();
     }
 
     /// Ticket 222: a write naming a key with no current Entry Version, an

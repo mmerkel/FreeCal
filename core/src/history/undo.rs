@@ -487,27 +487,30 @@ fn taken_back(
 
 /// One write of an Undo, to one Occurrence of the UID `uid` in the Calendar
 /// `calendar`, or to its Event that isn't an Exception: the Event with the key
-/// `ended` is deleted, and the Event Entry `current` comes to hold its content,
-/// each where there is one. An Event Entry that only changes is in `current`.
+/// `ended` is deleted, and the content in `made_current` becomes current for the
+/// Event Entry beside it, each where there is one. An Event Entry that only
+/// changes is in `made_current` alone.
 struct Write {
     calendar: CalendarId,
     uid: String,
     ended: Option<CombinedEventKey>,
-    current: Option<(EventEntryId, EventFields)>,
+    made_current: Option<(EventEntryId, EventFields)>,
 }
 
 impl Write {
     /// The Events that aren't Exceptions first, so that each Exception is
     /// written in the form the Event the Undo leaves gives it (ADR 0022);
-    /// in each, deletions first, so that no write meets a current Entry
-    /// Version that another write ends.
+    /// in each, the writes that only delete first, so that no other write
+    /// meets a current Entry Version one of them ends. The others need no
+    /// order: each is about another Occurrence, and deletes before it makes
+    /// content current.
     fn order(&self) -> (bool, bool) {
-        let exception = match (&self.ended, &self.current) {
+        let exception = match (&self.ended, &self.made_current) {
             (_, Some((_, fields))) => fields.recurrence_id.is_some(),
             (Some(ended), None) => ended.recurrence_id.is_some(),
             (None, None) => false,
         };
-        (exception, self.current.is_some())
+        (exception, self.made_current.is_some())
     }
 }
 
@@ -729,7 +732,7 @@ fn write(
         // An Exception's Entry Versions read its recurrence ID in today's
         // form (ADR 0023), which the Event the Undo leaves may give
         // another.
-        if let Some((event_entry, fields)) = write.current {
+        if let Some((event_entry, fields)) = write.made_current {
             let event = StoredEvent {
                 calendar_id: write.calendar,
                 fields,
@@ -827,11 +830,11 @@ fn compared(
     let mut writes = Vec::new();
     for (occurrence, outcome) in outcome {
         let ours = our_versions.get(&occurrence);
-        let current = match outcome {
+        let made_current = match outcome {
             OccurrenceOutcome::Unchanged | OccurrenceOutcome::Ours | OccurrenceOutcome::Agreed => {
                 continue;
             }
-            // The Event Entry the version belonged to comes back, whichever
+            // The Entry Version brought back names its Event Entry, whichever
             // is current for the Occurrence now.
             OccurrenceOutcome::Theirs => their_versions
                 .remove(&occurrence)
@@ -842,14 +845,15 @@ fn compared(
                 Some((ours.event_entry, content.fields))
             }
         };
-        let stays = |ours: &UidEvent| matches!(&current, Some((id, _)) if *id == ours.event_entry);
+        let stays =
+            |ours: &UidEvent| matches!(&made_current, Some((id, _)) if *id == ours.event_entry);
         writes.push(Write {
             calendar,
             uid: uid.to_owned(),
             ended: ours
                 .filter(|ours| !stays(ours))
                 .map(|ours| CombinedEventKey::of(calendar, uid, &ours.fields)),
-            current,
+            made_current,
         });
     }
     Compared::Writes { writes, won }
