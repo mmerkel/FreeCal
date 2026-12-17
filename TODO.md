@@ -2,6 +2,15 @@ Human adds items here. Remove when a ticket was created or otherwise the work is
 
 # Global
 - [ ] work on new branch
+- [ ] find simple, clean solutions for all the complicated cases related to:
+  - changes of recurrence ids
+  - de-duplication
+  - import/sync of single events with exceptions
+  - import/sync of recurring events with exceptions that do not fit occurrences
+    - maybe even on top of existing lone exceptions for that recurring event
+  - the concrete order of steps for updating a recurring event with exceptions
+    - and what is done in case of conflicts
+  - and the related counts shown to the user
 - [ ] ideas:
   - [ ] in v 2.0
     - [ ] shared calendars - something can be done in the app? Or it has to be done per web?
