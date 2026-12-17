@@ -203,7 +203,7 @@ fn read_server_read_only(
 
 /// Why the Sender's last try to send the Unsent Changes of a UID didn't
 /// send them (new term: Send Failure), kept with them until a send
-/// succeeds, for "Not yet synced: <reason>" (spec: "Event details"). It
+/// succeeds, for "Not yet synced: …" with its reason (spec: "Event details"). It
 /// covers only what is about the UID itself. What is about
 /// its Account or Calendar is that one's Sync Status instead, and stores
 /// none: the Account Offline, the Calendar's Sync Error (the server

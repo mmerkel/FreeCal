@@ -249,8 +249,14 @@ fn stored<T: FromSql>(row: &Row, index: usize, at: StoredRow) -> T {
 /// column `index`: what a reader returns as the row's ID, and what names
 /// the row [`stored`] reports. SQLite keeps it an integer, so it doesn't
 /// fail to read; none where a `LEFT JOIN` found no row. Nothing else is
-/// read through it.
+/// read through it: a debug build refuses a column not named `id` or
+/// `rowid`, such as a foreign key, which [`stored`] reads.
 pub(in crate::store) fn row_id<T: RowId>(row: &Row, index: usize) -> rusqlite::Result<T> {
+    let column = column_name(row, index);
+    debug_assert!(
+        matches!(column, "id" | "rowid"),
+        "the column {column} isn't a row's own ID: read it through `stored`"
+    );
     read_column(row, index)
 }
 

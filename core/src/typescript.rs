@@ -37,7 +37,8 @@ const TYPES: &str = "../src/core/types.generated.ts";
 const SAMPLES: &str = "../src/core/samples.generated.ts";
 
 const HEADER: &str = "// Generated from the Rust core by core/src/typescript.rs. Don't edit;\n\
-                      // run `FREECAL_WRITE_TYPES=1 cargo test -p freecal-core` instead.\n\n";
+                      // run `FREECAL_WRITE_TYPES=1 cargo test -p freecal-core` \
+                      instead.\n\n";
 
 /// Declares each visited type and every type it uses, once, by name. The
 /// derived `visit_dependencies` visits in an order that changes between

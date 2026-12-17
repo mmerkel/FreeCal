@@ -1010,7 +1010,8 @@ fn main() {
         .manage(StartupFailed::default())
         .manage(WindowShown::default())
         .setup(|app| {
-            // The XDG data directory, e.g. ~/.local/share/io.github.mmerkel.FreeCal (ADR 0004, 0006).
+            // The XDG data directory, e.g.
+            // ~/.local/share/io.github.mmerkel.FreeCal (ADR 0004, 0006).
             let data_dir = app.path().app_data_dir()?;
             // Before the core opens, so that a second launch hands off
             // rather than failing with `LocalStoreInUse`.

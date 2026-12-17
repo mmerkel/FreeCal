@@ -214,9 +214,10 @@ pub struct ImportOutcome {
     pub removed: usize,
 }
 
-/// Runs the import `preview` as the Snapshot `snapshot_writer`. Whether an Event exists is looked up again
-/// rather than taken from the preview, once per UID, as an Exception without
-/// its Recurring Event is an Event of its own with its Recurring Event's UID.
+/// Runs the import `preview` as the Snapshot `snapshot_writer`. Whether an
+/// Event exists is looked up again rather than taken from the preview, once
+/// per UID, as an Exception without its Recurring Event is an Event of its
+/// own with its Recurring Event's UID.
 pub(crate) fn run(
     snapshot_writer: &mut SnapshotWriter,
     preview: &ImportPreview,

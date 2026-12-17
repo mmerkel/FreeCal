@@ -244,9 +244,10 @@ impl Group {
     /// Recurring Event at `recurring`, if it has one. An Exception's
     /// recurrence ID is written in its one form (ADR 0022); a wall time
     /// without a zone is given in the Event Time Zone of `recurring`, as it
-    /// names the Occurrence there, and floats without one. A rule FreeCal can't expand isn't written, nor its cancelled
-    /// Occurrences, and the Log says so: the Event is sent as its first
-    /// Occurrence rather than not at all.
+    /// names the Occurrence there, and floats without one. A rule
+    /// FreeCal can't expand isn't written, nor its cancelled Occurrences,
+    /// and the Log says so: the Event is sent as its first Occurrence rather
+    /// than not at all.
     pub fn write(
         self,
         row: &EventFields,

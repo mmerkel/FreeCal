@@ -6,9 +6,10 @@
 //! logind for a shutdown. Each watch runs on a thread of its own for as
 //! long as FreeCal runs. Without a portal or logind, the watch writes a Log
 //! line and reports nothing: the network is then taken as available, and
-//! Offline is decided by each Account's requests. It also tells whether the desktop has a system tray,
-//! which decides what closing the window does (US-103, US-104), and when
-//! one comes up, so that FreeCal's icon can go in it.
+//! Offline is decided by each Account's requests. It also tells whether the
+//! desktop has a system tray, which decides what closing the window does
+//! (US-103, US-104), and when one comes up, so that FreeCal's icon can go in
+//! it.
 
 use std::collections::HashMap;
 use std::time::Duration;

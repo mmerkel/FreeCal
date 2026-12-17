@@ -67,8 +67,9 @@ pub enum Claim {
     HandedOff,
 }
 
-/// Makes this the FreeCal that later launches in the session hand off to, calling `on_launch` for each, or hands `launch` to the one that
-/// already is.
+/// Makes this the FreeCal that later launches in the session hand off to,
+/// calling `on_launch` for each, or hands `launch` to the one that already
+/// is.
 pub fn claim(
     name: &str,
     launch: &Launch,

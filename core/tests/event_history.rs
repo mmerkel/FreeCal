@@ -220,8 +220,8 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
     );
 }
 
-/// "Yoga", weekly on Mondays at 18:00 in Berlin, with `rest` after its rule's line, and its
-/// Exception on 12 October titled `exception`, none for none.
+/// "Yoga", weekly on Mondays at 18:00 in Berlin, with `rest` after its
+/// rule's line, and its Exception on 12 October titled `exception`, none for none.
 fn yoga_file(rest: &str, exception: Option<&str>) -> Vec<u8> {
     let at = |property: &str, day: &str, hour: u32| {
         format!("{property};TZID=Europe/Berlin:{day}T{hour}0000\n")

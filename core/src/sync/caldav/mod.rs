@@ -264,8 +264,8 @@ fn unreadable_line(calendar_id: CalendarId, href: &str) -> String {
 /// Removes the Server Object of a Calendar and the UID `uid` from the
 /// Mirror, in `database_transaction`, as an Incoming Sync finds it gone
 /// from the server or no longer keeping its UID, or the Sender deleted it
-/// ([`deleted_by_sender`]). The Events of its UID stay, for the Incoming Sync to propagate the
-/// Server Object taking over to, or delete ([`delete_if_unkept`]).
+/// ([`deleted_by_sender`]). The Events of its UID stay, for the Incoming
+/// Sync to propagate the Server Object taking over to, or delete ([`delete_if_unkept`]).
 fn remove_object(
     database_transaction: &DatabaseTransaction,
     calendar_id: CalendarId,

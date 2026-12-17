@@ -103,7 +103,7 @@ pub struct Event {
     /// it read-only (spec: "Attendees"). For an Exception, whether its
     /// Recurring Event has, as they are one Event on the server.
     pub has_guests: bool,
-    /// Its Unsent Change, for "Not yet synced: <reason>" (spec: "Event
+    /// Its Unsent Change, for "Not yet synced: …" with its reason (spec: "Event
     /// details"); none when it has none.
     pub unsent_change: Option<UnsentChange>,
 }

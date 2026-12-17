@@ -30,7 +30,7 @@ Checks:
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets
-cargo doc --workspace --no-deps --document-private-items
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 cargo fmt --all --check
 cargo deny check licenses
 npm run lint

@@ -8,12 +8,12 @@
 //! `VEVENT`, only the groups of FreeCal's Properties whose fields differ
 //! from what FreeCal reads from them are written anew ([`write::Group`]),
 //! and with them `DTSTAMP`, `LAST-MODIFIED` and a higher `SEQUENCE`
-//! ([`write::Revision`]); every other content line, attendees, conference links, alarms, custom
-//! and `X-` properties and other components among them, is kept byte for
-//! byte, as are its folding and parameters. Only line ends become CRLF, as
-//! RFC 5545 requires. `VEVENT`s are paired with Events by Occurrence
-//! ([`Loaded::pair_with_server`]); one the Events no longer hold goes,
-//! and an Event no `VEVENT` holds gets a new one.
+//! ([`write::Revision`]); every other content line, attendees, conference
+//! links, alarms, custom and `X-` properties and other components among
+//! them, is kept byte for byte, as are its folding and parameters. Only line
+//! ends become CRLF, as RFC 5545 requires. `VEVENT`s are paired with Events by
+//! Occurrence ([`Loaded::pair_with_server`]); one the Events no longer hold
+//! goes, and an Event no `VEVENT` holds gets a new one.
 //!
 //! The Server Object's text and the Events are untrusted (spec:
 //! "Untrusted content"); see [`mod@write`] for how what is written stays valid

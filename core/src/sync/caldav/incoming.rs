@@ -78,7 +78,7 @@ fn first_sync(
 
 /// Asks `remote` what changed in the Calendar at `url` since `token`, given
 /// `known`, its Known Server Resources by address. The Ignored Resources
-/// that a takeover may need ([`ignored_to_fetch`](super::ignored_to_fetch))
+/// that a takeover may need ([`ignored_to_fetch`])
 /// are fetched in the same request as the rest. Runs before the
 /// Snapshot, as no network request runs inside a Database Transaction.
 fn changes(

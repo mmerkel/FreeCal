@@ -17,6 +17,8 @@ let_underscore_must_use = "warn"
 # A doc comment links only to what exists; the pre-commit hook runs `cargo doc`.
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
+# The docs are built with the private items, so a link to one works.
+private_intra_doc_links = "allow"
 
 # The import tests deflate and inflate a .zip of over 128 MiB, which takes
 # seconds unoptimised.
