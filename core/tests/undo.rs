@@ -890,6 +890,153 @@ mod an_exceptions_event_entry {
         undone(core.undo_snapshot(edit, None, all).unwrap());
         assert_eq!(current(&harness), before);
     }
+
+    /// The states of `yoga` that `is_as_before_between_every_two_states`
+    /// walks, each named, with its file: for each start, a weekly series of
+    /// 4 with no Exception, the first, the second or both, and the same
+    /// Exceptions without their series. The two in UTC are in the hour
+    /// Berlin's clock change repeats; every Exception has the same times,
+    /// so that only recurrence IDs differ.
+    fn states() -> Vec<(String, Vec<u8>)> {
+        const BERLIN: &str = ";TZID=Europe/Berlin:2026";
+        let starts = [
+            (
+                "UTC",
+                ":20261011T003000Z",
+                "PT1H",
+                [":20261025T003000Z", ":20261025T013000Z"],
+            ),
+            (
+                "Berlin",
+                &format!("{BERLIN}1011T023000"),
+                "PT1H",
+                [
+                    &format!("{BERLIN}1025T023000"),
+                    &format!("{BERLIN}1025T180000"),
+                ],
+            ),
+            (
+                "floating",
+                ":20261011T023000",
+                "PT1H",
+                [":20261025T023000", ":20261025T180000"],
+            ),
+            (
+                "all-day",
+                ";VALUE=DATE:20261011",
+                "P1D",
+                [";VALUE=DATE:20261025", ";VALUE=DATE:20261018"],
+            ),
+        ];
+        let subsets: [&[usize]; 4] = [&[], &[0], &[1], &[0, 1]];
+        let mut states = Vec::new();
+        for (zone, start, duration, recurrence_ids) in starts {
+            for with_series in [true, false] {
+                for &subset in &subsets[usize::from(!with_series)..] {
+                    let series = with_series.then(|| {
+                        format!(
+                            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nDTSTART{start}\n\
+                             DURATION:{duration}\nRRULE:FREQ=WEEKLY;COUNT=4\nEND:VEVENT\n"
+                        )
+                    });
+                    let exceptions: String = (subset.iter())
+                        .map(|&index| {
+                            format!(
+                                "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Exception {index}\n\
+                                 RECURRENCE-ID{}\nDTSTART:20261026T100000Z\n\
+                                 DTEND:20261026T110000Z\nEND:VEVENT\n",
+                                recurrence_ids[index]
+                            )
+                        })
+                        .collect();
+                    let name = format!(
+                        "{zone}, {}, Exceptions {subset:?}",
+                        if with_series { "series" } else { "no series" }
+                    );
+                    let file = ics(&format!("{}{exceptions}", series.unwrap_or_default()));
+                    states.push((name, file));
+                }
+            }
+        }
+        states
+    }
+
+    /// Each current Entry Version: its Event Entry, recurrence ID, title,
+    /// start and zone.
+    fn current_with_zone(harness: &Harness) -> Vec<String> {
+        harness.read_local_store(
+            "SELECT concat_ws(' ', event_entry, coalesce(recurrence_id, '-'), title, start_at, \
+             coalesce(start_zone, '-')) FROM current_entry_version ORDER BY event_entry",
+        )
+    }
+
+    /// Imports `first`, then `second` with "update", then Ctrl+Z and redo:
+    /// what failed, if anything. A second import that changes nothing is
+    /// passed over.
+    fn undo_and_redo(first: &[u8], second: &[u8]) -> Result<(), String> {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let import = |file: &[u8], step: &str| {
+            let file = ImportFile::new("events.ics", file.to_vec());
+            let preview = (core.preview_import(&file, home.id))
+                .map_err(|error| format!("the {step} preview: {error}"))?;
+            (core.run_import(&preview, ExistingEvents::Update))
+                .map_err(|error| format!("the {step} import: {error}"))
+        };
+        import(first, "first")?;
+        let before = current_with_zone(&harness);
+        import(second, "second")?;
+        let after = current_with_zone(&harness);
+        if after == before {
+            return Ok(());
+        }
+        let undone = |reply: Result<Option<UndoReply>, CoreError>, step: &str| match reply {
+            Ok(Some(UndoReply::Undone(_))) => Ok(()),
+            other => Err(format!("{step}: {other:?}")),
+        };
+        undone(core.ctrl_z(), "Ctrl+Z")?;
+        let undone_to = current_with_zone(&harness);
+        if undone_to != before {
+            return Err(format!("Ctrl+Z gives {undone_to:?}, not {before:?}"));
+        }
+        undone(core.redo(), "redo")?;
+        let redone_to = current_with_zone(&harness);
+        if redone_to != after {
+            return Err(format!("redo gives {redone_to:?}, not {after:?}"));
+        }
+        Ok(())
+    }
+
+    /// Ticket 284: for every two states of a UID, Ctrl+Z after an import
+    /// from the first to the second leaves the current Entry Versions as
+    /// before it, and redo as after it. Every pair that fails is named, a
+    /// panic too, as the Store Check's when the Local Store is dropped.
+    #[test]
+    fn is_as_before_between_every_two_states() {
+        let states = states();
+        let mut failures = Vec::new();
+        for (first_name, first) in &states {
+            for (second_name, second) in &states {
+                let walked = std::panic::catch_unwind(|| undo_and_redo(first, second));
+                let failure = match walked {
+                    Ok(Ok(())) => continue,
+                    Ok(Err(failure)) => failure,
+                    Err(panic) => (panic.downcast_ref::<String>().cloned())
+                        .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+                        .unwrap_or_default(),
+                };
+                failures.push(format!("{first_name} → {second_name}: {failure}"));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "{} of {} pairs fail:\n{}",
+            failures.len(),
+            states.len() * states.len(),
+            failures.join("\n")
+        );
+    }
 }
 
 /// The Undo is a Snapshot in the Local Store like any other.

@@ -250,11 +250,25 @@ struct Pairing<'a, 'b> {
     /// The stored Event that isn't an Exception, when no incoming Event
     /// paired with it.
     event_left: Option<&'a EventFields>,
-    /// The stored Exceptions no incoming Event paired with, each with its
-    /// recurrence ID in the form [`Loaded::pair`] gave it, none for one
-    /// whose form an earlier one took ([`Loaded::conformed_exceptions`]):
-    /// it names that one's Occurrence.
-    exceptions_left: Vec<(Option<RecurrenceId>, &'a Exception)>,
+    /// The stored Exceptions no incoming Event paired with, each with the
+    /// Occurrence it names, its recurrence ID in the form [`Loaded::pair`]
+    /// gave it. One whose form an earlier one took
+    /// ([`Loaded::conformed_exceptions`]) names that one's Occurrence, and
+    /// is never paired.
+    exceptions_left: Vec<(RecurrenceId, &'a Exception)>,
+}
+
+/// The Exceptions an import of one UID loses, each counted once (ADR
+/// 0021, ticket 284).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ExceptionsLost {
+    /// Stored Exceptions deleted whose Occurrence the file has no Exception
+    /// for.
+    pub removed: usize,
+    /// Exceptions that go because another changes the same Occurrence:
+    /// from the file, one not written, or from the Calendar, one deleted
+    /// beside the one the file's replaces.
+    pub left_out: usize,
 }
 
 impl Loaded {
@@ -350,51 +364,56 @@ impl Loaded {
     /// Exceptions are paired by Occurrence, in the form `incoming`'s start
     /// gives them ([`Loaded::pair`]): those `incoming` has replace them or
     /// are added. The others are deleted, those that name no Occurrence
-    /// ([`Loaded::names_no_occurrence`]) too. Returns how many
-    /// Occurrences lost their stored Exceptions, cancelled ones included:
-    /// those `incoming` has no Exception for, each once, whether `incoming`
-    /// repeats or not.
+    /// ([`Loaded::names_no_occurrence`]) too. Returns the Exceptions lost,
+    /// whether `incoming` repeats or not: each stored one deleted counts
+    /// removed, or left out where `incoming` has an Exception for its
+    /// Occurrence, and each of `incoming`'s not written counts left out.
     pub fn take(
         &self,
         snapshot_writer: &mut SnapshotWriter,
         incoming: &ImportedEvent,
-    ) -> Result<usize> {
+    ) -> Result<ExceptionsLost> {
         let start = Some(&incoming.schedule);
         let pairing = self.pair(std::iter::once(incoming).chain(&incoming.exceptions), start);
         let kept: BTreeSet<_> = (pairing.paired.iter())
             .filter_map(|(_, occurrence, _)| occurrence.as_ref())
             .collect();
-        let mut removed = BTreeSet::new();
+        let mut lost = ExceptionsLost {
+            removed: 0,
+            left_out: 1 + incoming.exceptions.len() - pairing.paired.len(),
+        };
         for (occurrence, stored) in &pairing.exceptions_left {
             snapshot_writer.delete(&self.key_of(&stored.fields))?;
-            // One without names the Occurrence of an earlier one, left too
-            // or kept.
-            if let Some(occurrence) = occurrence
-                && !kept.contains(occurrence)
-            {
-                removed.insert(occurrence);
+            if kept.contains(occurrence) {
+                lost.left_out += 1;
+            } else {
+                lost.removed += 1;
             }
         }
         // After the deletions, as one written may take the recurrence ID of
         // one deleted.
         self.write_paired(snapshot_writer, &pairing.paired)?;
-        Ok(removed.len())
+        Ok(lost)
     }
 
-    /// Makes `incoming`, an Exception from a file without its Recurring
-    /// Event, one of the Events with the UID: an Exception of their
-    /// Recurring Event if they have one, otherwise an Event of its own
-    /// (ticket 88). Its recurrence ID takes the form of the start of the
-    /// Event that isn't an Exception, if they have one (ADR 0022), and it
+    /// Makes `incoming`, the Exceptions with the UID from a file without
+    /// their Recurring Event, Events with the UID: Exceptions of their
+    /// Recurring Event if they have one, otherwise each an Event of its own
+    /// (ticket 88). Their recurrence IDs take the form of the start of the
+    /// Event that isn't an Exception, if they have one (ADR 0022), and each
     /// replaces the Exception for the same Occurrence ([`Loaded::pair`]) or
-    /// is added; the others stay.
-    pub fn take_exception(
+    /// is added; the others stay. Taken together, as one form may name one
+    /// Occurrence for several, of which the latest is written (ticket 284).
+    /// Returns how many of `incoming` weren't written, which count left
+    /// out.
+    pub fn take_exceptions(
         &self,
         snapshot_writer: &mut SnapshotWriter,
-        incoming: &ImportedEvent,
-    ) -> Result<()> {
-        let pairing = self.pair([incoming], self.schedule());
-        self.write_paired(snapshot_writer, &pairing.paired)
+        incoming: &[&ImportedEvent],
+    ) -> Result<usize> {
+        let pairing = self.pair(incoming.iter().copied(), self.schedule());
+        self.write_paired(snapshot_writer, &pairing.paired)?;
+        Ok(incoming.len() - pairing.paired.len())
     }
 
     /// Pairs `incoming`, new versions of Events with the UID, with the
@@ -412,9 +431,11 @@ impl Loaded {
         let mut event = self.event.as_ref();
         // A list, not a map: those whose form an earlier one took have
         // none.
+        // Each with its form, and whether it is the first of that form,
+        // the one an incoming Event for its Occurrence pairs with.
         let mut exceptions: Vec<_> = (Self::conformed_exceptions(&self.exceptions, schedule)
             .into_iter())
-        .map(|(stored, form)| (form, stored))
+        .map(|(stored, form, first)| (form, first, stored))
         .collect();
         let incoming: Vec<&ImportedEvent> = incoming.into_iter().collect();
         let ids: Vec<&RecurrenceId> = (incoming.iter())
@@ -429,8 +450,8 @@ impl Loaded {
                 let stored = match &occurrence {
                     None => event.take(),
                     Some(key) => (exceptions.iter())
-                        .position(|(stored, _)| stored.as_ref() == Some(key))
-                        .map(|index| &exceptions.remove(index).1.fields),
+                        .position(|(stored, first, _)| *first && stored == key)
+                        .map(|index| &exceptions.remove(index).2.fields),
                 };
                 (incoming, occurrence, stored)
             })
@@ -438,7 +459,9 @@ impl Loaded {
         Pairing {
             paired,
             event_left: event,
-            exceptions_left: exceptions,
+            exceptions_left: (exceptions.into_iter())
+                .map(|(form, _, stored)| (form, stored))
+                .collect(),
         }
     }
 
@@ -469,13 +492,14 @@ impl Loaded {
     /// Each of `exceptions`, some of these Events' Exceptions, in the order
     /// of their recurrence IDs, with its recurrence ID in the form the Event
     /// Schedule `schedule` of the Event that isn't an Exception gives it
-    /// (ADR 0022); none for one whose form an earlier one took, as two on
-    /// one day take one date when an import or a server makes a
-    /// timed start all-day: the Occurrence it names is the earlier one's.
+    /// (ADR 0022), and whether it is the first of that form: not one whose
+    /// form an earlier one took, as two on one day take one date when an
+    /// import or a server makes a timed start all-day. The Occurrence such
+    /// a one names is the earlier one's.
     fn conformed_exceptions<'a>(
         exceptions: impl IntoIterator<Item = &'a Exception>,
         schedule: Option<&EventSchedule>,
-    ) -> Vec<(&'a Exception, Option<RecurrenceId>)> {
+    ) -> Vec<(&'a Exception, RecurrenceId, bool)> {
         let mut exceptions: Vec<&Exception> = exceptions.into_iter().collect();
         exceptions.sort_by(|a, b| a.recurrence_id.cmp(&b.recurrence_id));
         let ids: Vec<&RecurrenceId> = (exceptions.iter())
@@ -486,8 +510,8 @@ impl Loaded {
         (exceptions.into_iter())
             .map(|exception| {
                 let conformed = conforming(&exception.recurrence_id);
-                let free = taken.insert(conformed.clone());
-                (exception, free.then_some(conformed))
+                let first = taken.insert(conformed.clone());
+                (exception, conformed, first)
             })
             .collect()
     }

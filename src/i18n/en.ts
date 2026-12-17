@@ -313,6 +313,8 @@ export const en = {
     '{count} event changed on its own was removed, as the file doesn’t have it.',
   'import.removed.other':
     '{count} events changed on their own were removed, as the file doesn’t have them.',
+  'import.leftOut.one': '{count} event left out: another changes the same occurrence.',
+  'import.leftOut.other': '{count} events left out: others change the same occurrences.',
   'undo.done.created': 'Event created',
   'undo.done.edited': 'Event changed',
   'undo.done.rescheduled': 'Event moved',

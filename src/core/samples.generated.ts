@@ -687,7 +687,8 @@ export const samples = {
       "imported": 40,
       "updated": 2,
       "skipped": 0,
-      "removed": 1
+      "removed": 1,
+      "leftOut": 1
     }
   ],
   SnapshotId: [

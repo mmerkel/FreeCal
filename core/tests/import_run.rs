@@ -432,6 +432,7 @@ mod a_recurring_event_replaces_its_uid {
             updated,
             skipped,
             removed,
+            left_out: 0,
         }
     }
 
@@ -1191,4 +1192,172 @@ fn an_hourly_event_with_10_000_exceptions_imports_within_seconds() {
         [Some(recurrence_id("2026-03-29T03:00:00[Europe/Berlin]"))]
     );
     assert!(took.as_secs() < 30, "the import took {took:?}");
+}
+
+/// Ticket 284: Exceptions that one form gives one Occurrence, from the file
+/// or stored: one is kept, and each other counts left out or removed, so
+/// that none is lost without a number (ADR 0021).
+mod exceptions_for_one_occurrence {
+    use super::*;
+
+    /// "Yoga", weekly from 11 October 2026, with `start` after its
+    /// `DTSTART` and `rule` after its `DURATION`.
+    fn series(start: &str, duration: &str, rule: &str) -> String {
+        format!(
+            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nDTSTART{start}\nDURATION:{duration}\n\
+             {rule}END:VEVENT\n"
+        )
+    }
+
+    const WEEKLY: &str = "RRULE:FREQ=WEEKLY;COUNT=4\n";
+
+    /// In Berlin at 02:30, the hour its clock change repeats on 25 October.
+    fn in_berlin() -> String {
+        series(";TZID=Europe/Berlin:20261011T023000", "PT1H", WEEKLY)
+    }
+
+    fn all_day() -> String {
+        series(";VALUE=DATE:20261011", "P1D", WEEKLY)
+    }
+
+    /// An Exception of "Yoga" titled `title`, for the Occurrence
+    /// `recurrence_id` names, with `SEQUENCE` `sequence`.
+    fn exception(title: &str, recurrence_id: &str, sequence: u32) -> String {
+        format!(
+            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:{title}\nRECURRENCE-ID{recurrence_id}\n\
+             SEQUENCE:{sequence}\nDTSTART:20261026T100000Z\nDTEND:20261026T110000Z\n\
+             END:VEVENT\n"
+        )
+    }
+
+    /// 00:30 and 01:30 UTC on 25 October: 02:30 in Berlin both, and one
+    /// date.
+    const FIRST: &str = ":20261025T003000Z";
+    const SECOND: &str = ":20261025T013000Z";
+
+    /// The titles of the Events stored, in order.
+    fn stored(harness: &Harness) -> Vec<String> {
+        harness.read_local_store("SELECT title FROM current_entry_version ORDER BY title")
+    }
+
+    fn outcome(imported: usize, updated: usize, removed: usize, left_out: usize) -> ImportOutcome {
+        ImportOutcome {
+            imported,
+            updated,
+            skipped: 0,
+            removed,
+            left_out,
+        }
+    }
+
+    /// Box 2: of two Exceptions without their series, which the stored
+    /// series gives one recurrence ID, the one with the higher `SEQUENCE`
+    /// is kept, the first of equals, wherever it stands in the file.
+    #[test]
+    fn alone_in_the_file_the_latest_is_kept_and_the_other_left_out() {
+        for (sequences, kept) in [((1, 2), "Second"), ((2, 1), "First"), ((0, 0), "First")] {
+            let harness = Harness::new();
+            let core = harness.open_without_starting_calendars();
+            let home = calendar(&core, "Home");
+            update(&core, &home, &in_berlin());
+
+            let first = exception("First", FIRST, sequences.0);
+            let second = exception("Second", SECOND, sequences.1);
+            let outcome_of = update(&core, &home, &format!("{first}{second}"));
+
+            assert_eq!(outcome_of, outcome(0, 1, 0, 1), "{sequences:?}");
+            assert_eq!(stored(&harness), [kept, "Yoga"], "{sequences:?}");
+        }
+    }
+
+    /// The Calendar holding the two Exceptions alone, as two Events.
+    fn with_both_alone(harness: &Harness, core: &Core) -> Calendar {
+        let home = calendar(core, "Home");
+        let both = format!(
+            "{}{}",
+            exception("First", FIRST, 0),
+            exception("Second", SECOND, 0)
+        );
+        assert_eq!(update(core, &home, &both), outcome(2, 0, 0, 0));
+        assert_eq!(stored(harness), ["First", "Second"]);
+        home
+    }
+
+    /// Box 3: an all-day series alone gives both one Occurrence and has no
+    /// Exception for it, so both count removed.
+    #[test]
+    fn stored_alone_and_given_one_occurrence_by_a_series_alone_count_removed() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = with_both_alone(&harness, &core);
+
+        assert_eq!(update(&core, &home, &all_day()), outcome(0, 1, 2, 0));
+        assert_eq!(stored(&harness), ["Yoga"]);
+    }
+
+    /// Box 3: with the file's Exceptions for the date, one replaces a
+    /// stored one, and the other stored one counts left out, as each of the
+    /// file's not written.
+    #[test]
+    fn stored_alone_and_given_one_occurrence_beside_the_files_count_left_out() {
+        for (exceptions, left_out) in [
+            (vec![exception("Outside", ";VALUE=DATE:20261025", 0)], 1),
+            (
+                vec![
+                    exception("Outside", FIRST, 0),
+                    exception("Inside", SECOND, 0),
+                ],
+                2,
+            ),
+        ] {
+            let harness = Harness::new();
+            let core = harness.open_without_starting_calendars();
+            let home = with_both_alone(&harness, &core);
+
+            let file = format!("{}{}", all_day(), exceptions.concat());
+            assert_eq!(update(&core, &home, &file), outcome(0, 1, 0, left_out));
+            assert_eq!(stored(&harness), ["Outside", "Yoga"]);
+        }
+    }
+
+    /// Box 4: an Event that doesn't repeat has no Exceptions, so both count
+    /// removed.
+    #[test]
+    fn stored_alone_beside_an_event_that_doesnt_repeat_count_removed() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = with_both_alone(&harness, &core);
+
+        let once = series(";TZID=Europe/Berlin:20261011T023000", "PT1H", "");
+        assert_eq!(update(&core, &home, &once), outcome(0, 1, 2, 0));
+        assert_eq!(stored(&harness), ["Yoga"]);
+    }
+
+    /// Box 4: beside an Event that doesn't repeat, stored or in the file,
+    /// each becomes a single Event of its own under the UID its
+    /// Occurrence gives it, one for both: the latest is kept, the other
+    /// counts left out.
+    #[test]
+    fn beside_an_event_that_doesnt_repeat_the_latest_is_kept_and_the_other_left_out() {
+        let once = series(";TZID=Europe/Berlin:20261011T023000", "PT1H", "");
+        let both = format!(
+            "{}{}",
+            exception("First", FIRST, 1),
+            exception("Second", SECOND, 2)
+        );
+        for (stored_first, file, expected) in [
+            (Some(&once), both.clone(), outcome(0, 1, 0, 1)),
+            (None, format!("{once}{both}"), outcome(2, 0, 0, 1)),
+        ] {
+            let harness = Harness::new();
+            let core = harness.open_without_starting_calendars();
+            let home = calendar(&core, "Home");
+            if let Some(stored_first) = stored_first {
+                update(&core, &home, stored_first);
+            }
+
+            assert_eq!(update(&core, &home, &file), expected, "{stored_first:?}");
+            assert_eq!(stored(&harness), ["Second", "Yoga"], "{stored_first:?}");
+        }
+    }
 }

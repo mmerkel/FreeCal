@@ -575,6 +575,7 @@ fn samples_file() -> (String, Vec<String>) {
             updated: 2,
             skipped: 0,
             removed: 1,
+            left_out: 1,
         }]),
         samples(&[SnapshotId(7)]),
         samples(&[

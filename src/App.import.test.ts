@@ -186,13 +186,14 @@ test('after an import, the toast says what it changed', async () => {
   const core = firstLaunch({ calendars: [home] });
   const { user } = await showApp(core);
   const dialog = await openImport(user, core, preview(home, { newEvents: 1, existingEvents: 1 }));
-  core.answer('runImport', { imported: 1, updated: 1, skipped: 0, removed: 0 });
+  core.answer('runImport', { imported: 1, updated: 1, skipped: 0, removed: 0, leftOut: 0 });
 
   await user.click(within(dialog).getByRole('button', { name: 'Import' }));
 
   const toast = await screen.findByRole('status');
   expect(toast).toHaveTextContent('Imported “⁨work.ics⁩”: 1 added, 1 updated, 0 skipped.');
   expect(toast).not.toHaveTextContent('removed');
+  expect(toast).not.toHaveTextContent('left out');
 
   await user.click(within(toast).getByRole('button', { name: 'Dismiss' }));
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -203,13 +204,32 @@ test('after an import that removed events changed on their own, the toast says h
   const core = firstLaunch({ calendars: [home] });
   const { user } = await showApp(core);
   const dialog = await openImport(user, core, preview(home, { newEvents: 0, existingEvents: 1 }));
-  core.answer('runImport', { imported: 0, updated: 1, skipped: 0, removed: 2 });
+  core.answer('runImport', { imported: 0, updated: 1, skipped: 0, removed: 2, leftOut: 0 });
 
   await user.click(within(dialog).getByRole('button', { name: 'Import' }));
 
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Imported “⁨work.ics⁩”: 0 added, 1 updated, 0 skipped. ' +
       '2 events changed on their own were removed, as the file doesn’t have them.',
+  );
+});
+
+test.each([
+  [1, '1 event left out: another changes the same occurrence.'],
+  [2, '2 events left out: others change the same occurrences.'],
+])('after an import that left out %i events, the toast says so', async (leftOut, text) => {
+  const home = calendar({ name: 'Home' });
+  const core = firstLaunch({ calendars: [home] });
+  const { user } = await showApp(core);
+  const dialog = await openImport(user, core, preview(home, { newEvents: 0, existingEvents: 1 }));
+  core.answer('runImport', { imported: 0, updated: 1, skipped: 0, removed: 1, leftOut });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Import' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Imported “⁨work.ics⁩”: 0 added, 1 updated, 0 skipped. ' +
+      '1 event changed on its own was removed, as the file doesn’t have it. ' +
+      text,
   );
 });
 
@@ -304,7 +324,7 @@ test('the hostile file name and zone are shown only as text', async () => {
   const home = calendar({ name: 'Home' });
   const core = firstLaunch({ calendars: [home] });
   const { user } = await showApp(core);
-  core.answer('runImport', { imported: 1, updated: 0, skipped: 0, removed: 0 });
+  core.answer('runImport', { imported: 1, updated: 0, skipped: 0, removed: 0, leftOut: 0 });
 
   const dialog = await openImport(
     user,

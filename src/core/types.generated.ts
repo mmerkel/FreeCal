@@ -254,11 +254,17 @@ export type ImportOutcome = {
  */
 imported: number, updated: number, skipped: number,
 /**
- * How many Occurrences lost their stored Exceptions, cancelled ones
- * included: those an updated Event's file has no Exception for
- * (ticket 255).
+ * How many stored Exceptions it deleted, cancelled ones included,
+ * whose Occurrence an updated Event's file has no Exception for
+ * (tickets 255 and 284).
  */
-removed: number, };
+removed: number,
+/**
+ * How many Exceptions went because another changes the same
+ * Occurrence: from the file, those not written, and from the Calendar,
+ * those deleted beside the one the file's replaces (ticket 284).
+ */
+leftOut: number, };
 
 /**
  * An import preview as the window shows it: the counts, not the Events.

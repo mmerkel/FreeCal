@@ -17,7 +17,9 @@ use std::path::Path;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use crate::event::{EventSchedule, Loaded, RecurrenceId, RepeatRule, latest, new_uid, split_uid};
+use crate::event::{
+    EventSchedule, ExceptionsLost, Loaded, RecurrenceId, RepeatRule, latest, new_uid, split_uid,
+};
 use crate::history::SnapshotWriter;
 use crate::ical::read::{PinningZones, ReadFile, log_violations, read_events};
 use crate::unimplemented::UnimplementedFields;
@@ -208,16 +210,22 @@ pub struct ImportOutcome {
     pub imported: usize,
     pub updated: usize,
     pub skipped: usize,
-    /// How many Occurrences lost their stored Exceptions, cancelled ones
-    /// included: those an updated Event's file has no Exception for
-    /// (ticket 255).
+    /// How many stored Exceptions it deleted, cancelled ones included,
+    /// whose Occurrence an updated Event's file has no Exception for
+    /// (tickets 255 and 284).
     pub removed: usize,
+    /// How many Exceptions went because another changes the same
+    /// Occurrence: from the file, those not written, and from the Calendar,
+    /// those deleted beside the one the file's replaces (ticket 284).
+    pub left_out: usize,
 }
 
 /// Runs the import `preview` as the Snapshot `snapshot_writer`. Whether an
 /// Event exists is looked up again rather than taken from the preview, once
 /// per UID, as an Exception without its Recurring Event is an Event of its
-/// own with its Recurring Event's UID.
+/// own with its Recurring Event's UID. The Exceptions of one UID without
+/// it are taken together, as one form may name one Occurrence for several
+/// of them (ticket 284); each counts added or updated, or left out.
 pub(crate) fn run(
     snapshot_writer: &mut SnapshotWriter,
     preview: &ImportPreview,
@@ -230,11 +238,27 @@ pub(crate) fn run(
         updated: 0,
         skipped: 0,
         removed: 0,
+        left_out: 0,
     };
+    // The Exceptions without their Recurring Event, by UID, in their order.
+    let mut alone: HashMap<&str, Vec<&ImportedEvent>> = HashMap::new();
+    for event in &preview.events {
+        if event.recurrence_id.is_some() {
+            alone.entry(&event.uid).or_default().push(event);
+        }
+    }
     // Each UID's: whether the Calendar has it, and the UID its Events are
     // written under, none when they are skipped.
     let mut decided: HashMap<&str, (bool, Option<String>)> = HashMap::new();
     for event in &preview.events {
+        // Those of a UID alone are taken at the first of them.
+        let events = match event.recurrence_id {
+            None => vec![event],
+            Some(_) => match alone.remove(event.uid.as_str()) {
+                Some(events) => events,
+                None => continue,
+            },
+        };
         let (exists, into) = match decided.get(event.uid.as_str()) {
             Some(decision) => decision.clone(),
             None => {
@@ -250,25 +274,44 @@ pub(crate) fn run(
             }
         };
         let Some(uid) = into else {
-            outcome.skipped += 1;
+            outcome.skipped += events.len();
             continue;
         };
-        if exists && existing == ExistingEvents::Update {
-            outcome.updated += 1;
-        } else {
-            outcome.imported += 1;
-        }
         let loaded = Loaded::of_uid(snapshot_writer, calendar_id, &uid)?;
+        let mut lost = ExceptionsLost::default();
+        // How many of `events` are written.
+        let mut written = events.len();
         match (&event.recurrence_id, loaded.single_times()) {
-            (None, _) => outcome.removed += loaded.take(snapshot_writer, event)?,
-            (Some(_), None) => loaded.take_exception(snapshot_writer, event)?,
-            // An Exception beside a stored Event that doesn't repeat.
+            (None, _) => lost = loaded.take(snapshot_writer, event)?,
+            (Some(_), None) => {
+                lost.left_out = loaded.take_exceptions(snapshot_writer, &events)?;
+                written -= lost.left_out;
+            }
+            // Exceptions beside a stored Event that doesn't repeat, each a
+            // single Event under the UID its Occurrence gives it, of which
+            // the latest of several is written.
             (Some(_), Some(beside)) => {
-                let single = event.clone().single_beside(&beside);
-                let loaded = Loaded::of_uid(snapshot_writer, calendar_id, &single.uid)?;
-                outcome.removed += loaded.take(snapshot_writer, &single)?;
+                let singles: Vec<ImportedEvent> = (events.iter())
+                    .map(|&event| event.clone().single_beside(&beside))
+                    .collect();
+                let kept = latest(singles.iter().map(|single| (single.uid.as_str(), single)));
+                lost.left_out = singles.len() - kept.len();
+                written = kept.len();
+                for (uid, single) in kept {
+                    let loaded = Loaded::of_uid(snapshot_writer, calendar_id, uid)?;
+                    let taken = loaded.take(snapshot_writer, single)?;
+                    lost.removed += taken.removed;
+                    lost.left_out += taken.left_out;
+                }
             }
         }
+        if exists && existing == ExistingEvents::Update {
+            outcome.updated += written;
+        } else {
+            outcome.imported += written;
+        }
+        outcome.removed += lost.removed;
+        outcome.left_out += lost.left_out;
     }
     Ok(outcome)
 }
@@ -316,12 +359,13 @@ pub(crate) fn preview(
 
 /// The Events of `.ics` files read together, in order and each UID once.
 /// An Exception joins its Recurring Event; several for one Occurrence all
-/// join, for [`Loaded`] to keep the latest. One beside an Event that
-/// doesn't repeat becomes a single Event of its own
-/// ([`ImportedEvent::single_beside`]). Those without the Event that isn't
-/// an Exception in the files follow, each an Event of its own (ticket 88),
-/// the latest of several for one Occurrence, their recurrence IDs counting
-/// as obtained, until [`Loaded`] gives them their one form (ADR 0022).
+/// join, for [`Loaded`] to keep the latest. Those without a Recurring Event
+/// in the files follow: each an Event of its own (ticket 88), or beside an
+/// Event that doesn't repeat a single Event of its own, which [`run`] makes
+/// it once that Event is written ([`ImportedEvent::single_beside`]).
+/// Several for one Occurrence follow too, for [`run`] to keep the latest
+/// and count the others left out (ticket 284), as only the Events stored
+/// give their recurrence IDs their one form (ADR 0022).
 fn assemble(files: impl IntoIterator<Item = ReadFile>) -> Vec<ImportedEvent> {
     let mut seen = HashMap::new();
     let mut events: Vec<ImportedEvent> = Vec::new();
@@ -339,15 +383,10 @@ fn assemble(files: impl IntoIterator<Item = ReadFile>) -> Vec<ImportedEvent> {
     for exception in exceptions {
         match seen.get(&exception.uid).map(|&index| &mut events[index]) {
             Some(recurring) if recurring.rule().is_some() => recurring.exceptions.push(exception),
-            Some(single) => without_recurring.push(exception.single_beside(single.times())),
-            None => without_recurring.push(exception),
+            _ => without_recurring.push(exception),
         }
     }
-    let alone = latest(without_recurring.iter().map(|exception| {
-        let key = exception.recurrence_id.clone();
-        ((exception.uid.as_str(), key), exception)
-    }));
-    events.extend(alone.into_iter().map(|(_, exception)| exception.clone()));
+    events.extend(without_recurring);
     events
 }
 

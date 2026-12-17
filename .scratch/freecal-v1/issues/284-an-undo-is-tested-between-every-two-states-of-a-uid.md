@@ -26,15 +26,15 @@ Spec: "Calendar History". ADRs 0020, 0021, 0022. Layout: "By phase", P2, 284.
 
 **Blocked by:** 277
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] The table test passes for every pair, and a failure names each pair that fails
-- [ ] An import of two Exceptions without their series, which the stored series gives one recurrence ID, keeps the one with the higher `SEQUENCE`, the first of equals, and counts the other left out
-- [ ] Two Exceptions stored alone that an imported series gives one Occurrence: with the series alone in the file, removed counts 2; with the series and Exceptions for both, one is updated and one left out
-- [ ] The same two beside a stored single Event that doesn't repeat: tested, and neither is lost silently
-- [ ] The message after an import shows "N events left out: …" through `t` when there are any, and nothing about it otherwise
+- [x] The table test passes for every pair, and a failure names each pair that fails
+- [x] An import of two Exceptions without their series, which the stored series gives one recurrence ID, keeps the one with the higher `SEQUENCE`, the first of equals, and counts the other left out
+- [x] Two Exceptions stored alone that an imported series gives one Occurrence: with the series alone in the file, removed counts 2; with the series and Exceptions for both, one is updated and one left out
+- [x] The same two beside a stored single Event that doesn't repeat: tested, and neither is lost silently
+- [x] The message after an import shows "N events left out: …" through `t` when there are any, and nothing about it otherwise
 
 ## Comments
 
@@ -42,3 +42,13 @@ Spec: "Calendar History". ADRs 0020, 0021, 0022. Layout: "By phase", P2, 284.
 - 2026-12-16 (with the user): the Exception left out gets a short sentence of its own. Weighed and dropped: counting it as "skipped", which means existing Events the user chose to keep. Strongest con: one more count and text for a rare case. 
 - 2026-12-17 (with the user): approved, the wording "1 event left out: another changes the same occurrence." Weighed and dropped: "the file has another version of it", untrue when the other is in the Calendar. Strongest con: "left out" fits one from the file better than one deleted from the Calendar.
 - 2026-12-17 (with the user): approved, removed and left out count Exceptions, not Occurrences, as the sentence says "events"; this replaces 255's decision of 2026-12-05. Part of 284, not a ticket of its own. Strongest con: 284 grows to M and may need most of a session's context.
+- 2026-12-17: Started from commit 7a72b94.
+- 2026-12-17 (implemented): decisions, for review:
+  1. **A file's Exceptions alone for one Occurrence all reach the import**, revisions with one `RECURRENCE-ID` too: `assemble` no longer keeps the latest of them, `run` does, so each not written counts left out. Strongest con: an older revision of one Exception counts as "another", and the preview's "N new events" counts it.
+  2. **Exceptions beside an Event that doesn't repeat in the same file become single Events in `run`**, once that Event is written, as beside a stored one, so that two the single Event gives one UID are kept to one and the other counted. Strongest con: the preview counts them under the file's UID, which may exist, not the UID each gets.
+  3. **Added and updated count only the Exceptions alone written**; one left out counts only left out. Strongest con: added + updated + skipped no longer adds up to the preview's events where any is left out.
+  4. **Box 3's "Exceptions for both"** is tested both ways: the all-day series with one Exception for the date (1 left out, the stored one) and with two whose recurrence IDs the series gives that date (2 left out, one from the file, one stored). Box 4 is tested both ways too: two Exceptions alone, then a single Event (2 removed), and a single Event, stored or in the same file, then the two (1 left out). Strongest con: a reading of the box's words, not the user's.
+- 2026-12-17: the table test (`is_as_before_between_every_two_states`, `core/tests/undo.rs`) walks 28 states, 784 pairs, in about 13 s; before the change 10 failed, all in the second import, none in the Undo or redo. `history/undo.rs` is unchanged.
+- 2026-12-17: rule "removed and left out count Exceptions": `Loaded::take` (each stored Exception deleted counts removed, or left out where the file has an Exception for its Occurrence; each of the file's not written counts left out), `Loaded::take_exceptions` (each of the file's not written), `run`'s branch for Exceptions beside an Event that doesn't repeat (each single Event not written, plus what `take` counts), `ImportOutcome`, the window's message. The Incoming Sync's `propagate_to_events` counts nothing, as it has no message: the server's whole UID replaces the stored one.
+- 2026-12-17: new terms: **`ExceptionsLost`** (new term, code only), the removed and left out of one UID's import (`event/mod.rs`). ADR 0022's sentence on the import's result amended to count Exceptions and left out.
+- Conformance Breaches: none.

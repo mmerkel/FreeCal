@@ -621,7 +621,9 @@ impl Loaded {
         let carried = (self.exceptions.iter()).filter(|exception| {
             reshape.carries(exception.recurrence_id.original_start(was.times()))
         });
-        let conformed = Self::conformed_exceptions(carried, Some(&now.schedule));
+        let conformed = (Self::conformed_exceptions(carried, Some(&now.schedule)).into_iter())
+            .map(|(exception, form, first)| (exception, first.then_some(form)))
+            .collect::<Vec<_>>();
         let original_now = |recurrence_id: &RecurrenceId| recurrence_id.original_start(now.times());
         let slots_now = reshape.slots_kept(
             (conformed.iter()).filter_map(|(_, conformed)| conformed.as_ref().map(original_now)),
