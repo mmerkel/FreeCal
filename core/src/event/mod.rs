@@ -378,6 +378,9 @@ impl Loaded {
         let kept: BTreeSet<_> = (pairing.paired.iter())
             .filter_map(|(_, occurrence, _)| occurrence.as_ref())
             .collect();
+        // `incoming` and its Exceptions, less those paired: the Event that
+        // isn't an Exception always is, as the only one without a
+        // recurrence ID.
         let mut lost = ExceptionsLost {
             removed: 0,
             left_out: 1 + incoming.exceptions.len() - pairing.paired.len(),
@@ -404,16 +407,19 @@ impl Loaded {
     /// replaces the Exception for the same Occurrence ([`Loaded::pair`]) or
     /// is added; the others stay. Taken together, as one form may name one
     /// Occurrence for several, of which the latest is written (ticket 284).
-    /// Returns how many of `incoming` weren't written, which count left
-    /// out.
+    /// Returns the Exceptions lost: none removed, as no stored one is
+    /// deleted, and each of `incoming` not written left out.
     pub fn take_exceptions(
         &self,
         snapshot_writer: &mut SnapshotWriter,
         incoming: &[&ImportedEvent],
-    ) -> Result<usize> {
+    ) -> Result<ExceptionsLost> {
         let pairing = self.pair(incoming.iter().copied(), self.schedule());
         self.write_paired(snapshot_writer, &pairing.paired)?;
-        Ok(incoming.len() - pairing.paired.len())
+        Ok(ExceptionsLost {
+            removed: 0,
+            left_out: incoming.len() - pairing.paired.len(),
+        })
     }
 
     /// Pairs `incoming`, new versions of Events with the UID, with the
@@ -429,10 +435,9 @@ impl Loaded {
         schedule: Option<&EventSchedule>,
     ) -> Pairing<'a, 'b> {
         let mut event = self.event.as_ref();
-        // A list, not a map: those whose form an earlier one took have
-        // none.
-        // Each with its form, and whether it is the first of that form,
-        // the one an incoming Event for its Occurrence pairs with.
+        // A list, not a map, as several may have one form: each with its
+        // form, and whether it is the first of that form, the one an
+        // incoming Event for its Occurrence pairs with.
         let mut exceptions: Vec<_> = (Self::conformed_exceptions(&self.exceptions, schedule)
             .into_iter())
         .map(|(stored, form, first)| (form, first, stored))

@@ -982,3 +982,37 @@ fn an_exceptions_recurrence_id_is_read_in_the_form_of_its_recurring_start() {
     assert!(floating.starts_with("2026-10-12T09:00:00["), "{floating}");
     assert_eq!(violations, []);
 }
+
+/// Beside an Event that doesn't repeat, an Exception's recurrence ID keeps
+/// the form it has without a Recurring Event (ticket 284), yet one of
+/// another kind than the Event's start still breaks RFC 5545 and is
+/// reported, as beside a Recurring Event.
+#[test]
+fn an_exceptions_recurrence_id_of_another_kind_beside_a_single_event_is_reported() {
+    let resource = |recurrence_id: &str| {
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n\
+             BEGIN:VEVENT\r\nUID:a\r\n{STAMP}DTSTART;TZID=Europe/Berlin:20261005T090000\r\n\
+             END:VEVENT\r\n\
+             BEGIN:VEVENT\r\nUID:a\r\n{STAMP}RECURRENCE-ID{recurrence_id}\r\n\
+             DTSTART;TZID=Europe/Berlin:20261012T100000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    };
+    let read_id = |text: String| {
+        let read = read(&text);
+        let id = read.exceptions[0].recurrence_id.clone().unwrap();
+        (id.to_text(), read.violations)
+    };
+
+    assert_eq!(
+        read_id(resource(";VALUE=DATE:20261012")),
+        (
+            "2026-10-12".to_owned(),
+            vec![RfcViolation::RecurrenceIdOfAnotherKind]
+        )
+    );
+    assert_eq!(
+        read_id(resource(";TZID=America/New_York:20261012T030000")).1,
+        vec![]
+    );
+}

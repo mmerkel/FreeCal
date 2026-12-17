@@ -437,9 +437,9 @@ fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
 /// UID's Recurring Event, if `read` holds it, otherwise without it, also
 /// beside an Event that doesn't repeat, which has no Occurrences to name
 /// (ticket 284). One of another kind than the start of its UID's Event that
-/// isn't an Exception breaks RFC 5545 and is
-/// reported, but a wall time without a zone beside a start that had none
-/// either and was given one (ADR 0007); one in another zone doesn't.
+/// isn't an Exception, repeating or not, breaks RFC 5545 and is reported,
+/// but a wall time without a zone beside a start that had none either and
+/// was given one (ADR 0007); one in another zone doesn't.
 fn conform_recurrence_ids(read: &mut ReadFile) {
     let mut starts: HashMap<&str, &ImportedEvent> = HashMap::new();
     for event in &read.events {
@@ -483,8 +483,14 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
             Time::Wall(_, Some(_)) => Kind::Zoned,
         };
         let was_floating = kind(&obtained) == Kind::Floating;
+        // The kind the Event's start gives: beside one that doesn't repeat
+        // `conforming` keeps the kind it had, so the start's is asked.
+        let of_start = |event: &ImportedEvent| match recurring_start(Some(&event)) {
+            Some(_) => kind(&conforming),
+            None => kind(&obtained.conforming_to(Some(&event.schedule))),
+        };
         if let Some(event) = event
-            && kind(&conforming) != kind(&obtained)
+            && of_start(event) != kind(&obtained)
             && !(was_floating && event.zone_pinned)
         {
             read.violations

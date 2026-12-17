@@ -145,8 +145,9 @@ pub struct ImportedEvent {
     /// A Recurring Event's Exceptions, which share its UID.
     pub exceptions: Vec<ImportedEvent>,
     /// For an Exception, the recurrence ID of the Occurrence it changed, in
-    /// its one form beside the Event of its UID that isn't an Exception in
-    /// the same text, or without one when the text has none (ADR 0022); the
+    /// its one form beside the Recurring Event of its UID in the same text,
+    /// or without one when the text has none or that Event doesn't repeat
+    /// (ADR 0022, ticket 284); the
     /// write puts it into the form of the start its UID has in the Local
     /// Store after it (`Loaded::pair`). None for every other Event.
     pub(crate) recurrence_id: Option<RecurrenceId>,
@@ -286,7 +287,7 @@ pub(crate) fn run(
         match (&event.recurrence_id, loaded.single_times()) {
             (None, _) => lost = loaded.take(snapshot_writer, event)?,
             (Some(_), None) => {
-                lost.left_out = loaded.take_exceptions(snapshot_writer, &events)?;
+                lost = loaded.take_exceptions(snapshot_writer, &events)?;
                 written -= lost.left_out;
             }
             // Exceptions beside a stored Event that doesn't repeat, each a
