@@ -1,0 +1,44 @@
+# 284: An Undo is tested between every two states of a UID
+
+**What to build:** Ctrl+Z leaves every Event exactly as it was before, and the redo as it was after. Tests hold that one example at a time, and the reviews of 270 and 277 each found states nobody had thought of: an Exception given another recurrence ID, and an Undo that stopped FreeCal. One table test walks the states instead.
+
+- **The states**, each a file with the UID `yoga`: a weekly series of 4 from 11 October 2026, with no Exception, the first, the second or both, and the same Exceptions without their series. With the starts and recurrence IDs:
+
+  | Start | First | Second |
+  |---|---|---|
+  | `20261011T003000Z` | `20261025T003000Z` | `20261025T013000Z` |
+  | Berlin `20261011T023000` | Berlin `20261025T023000` | Berlin `20261025T180000` |
+  | floating `20261011T023000` | `20261025T023000` | `20261025T180000` |
+  | all-day `20261011` | `20261025` | `20261018` |
+
+  The two in UTC are in the hour Berlin's clock change repeats. Every Exception starts at `20261026T100000Z` and ends at `20261026T110000Z`, so that only recurrence IDs differ.
+- **The test** (`core/tests/undo.rs`, beside `mod an_exceptions_event_entry`): for every two states, import the first, import the second with "update", Ctrl+Z, redo. After Ctrl+Z the current Entry Versions (Event Entry, recurrence ID, title, start, zone) equal those before the second import, after the redo those after it. A second import that changes nothing is passed over. It goes through all pairs and then lists every one that fails, not only the first.
+- **What it finds today:** a trial on 2026-12-16 (with a fifth start, in New York; 1,225 pairs, all in seconds) passed every Undo and redo. 16 pairs failed before, in the import: a file with two Exceptions and without their series, into a Calendar whose series gives both one recurrence ID. `import::run` takes such Exceptions one by one (`Loaded::take_exception`), so the second ends the version the first began in the same Snapshot, the trigger against zero-length Entry Versions refuses it, and the whole import fails with an error. Nothing is written.
+- **The import** (`core/src/import/mod.rs`, `core/src/event/mod.rs`): the Exceptions of one UID in a file without its series are taken together, so that `Loaded::pair` sees both and keeps one for the Occurrence, the latest, as it does for a server's (`latest`). - **The counts** (`Loaded::take` and `take_exception`, `ImportOutcome`): an import counts Exceptions, not Occurrences, so that no Exception is lost without a number (ADR 0021):
+  - **removed**: each stored Exception deleted whose Occurrence the file has no Exception for. Two stored Exceptions that the imported series gives one Occurrence count 2 (today 1, and one of them none, as it gets no form in `pair`). This replaces 255's decision of 2026-12-05 to count Occurrences.
+  - **left out** (new): each Exception that goes because another changes the same Occurrence, from the file (one not written) or from the Calendar (one deleted beside the one the file's replaces). The case found by the user: two Exceptions stored alone, with recurrence IDs at 00:30 and 01:30 UTC on 25 October, then an all-day series imported with Exceptions for that date.
+  - An Exception in the file that replaces one in the Calendar counts as updated, as today.
+- **The window** (`src/i18n/en.ts`, `src/lib/windowDialogs.svelte.ts`): the message after an import adds one sentence when left out isn't 0, as it does for `import.removed`: "1 event left out: another changes the same occurrence." / "{count} events left out: others change the same occurrences."
+
+Read for it: `mod an_exceptions_event_entry` in `core/tests/undo.rs`, the import tests of `removed`, `run` and `ImportOutcome` in `import/mod.rs`, and `take`, `take_exception`, `pair`, `conformed_exceptions`, `write_paired` and `latest` in `event/mod.rs`. `history/undo.rs` only if a pair fails in the Undo. If that needs more than a small fix, take the pair out of the table with a comment naming a new ticket for it.
+
+Spec: "Calendar History". ADRs 0020, 0021, 0022. Layout: "By phase", P2, 284.
+
+**Blocked by:** 277
+
+**Status:** ready-for-agent
+
+**Effort:** M
+
+- [ ] The table test passes for every pair, and a failure names each pair that fails
+- [ ] An import of two Exceptions without their series, which the stored series gives one recurrence ID, keeps the one with the higher `SEQUENCE`, the first of equals, and counts the other left out
+- [ ] Two Exceptions stored alone that an imported series gives one Occurrence: with the series alone in the file, removed counts 2; with the series and Exceptions for both, one is updated and one left out
+- [ ] The same two beside a stored single Event that doesn't repeat: tested, and neither is lost silently
+- [ ] The message after an import shows "N events left out: …" through `t` when there are any, and nothing about it otherwise
+
+## Comments
+
+- 2026-12-16: From the retro on 277, the table test agreed with the user. Runs before 272, which switches the tests of the Undo off until 275: the table is then known to pass before the rewrite, and checks it after. Strongest con: it covers only the states listed, and only the import as the change.
+- 2026-12-16 (with the user): the Exception left out gets a short sentence of its own. Weighed and dropped: counting it as "skipped", which means existing Events the user chose to keep. Strongest con: one more count and text for a rare case. 
+- 2026-12-17 (with the user): approved, the wording "1 event left out: another changes the same occurrence." Weighed and dropped: "the file has another version of it", untrue when the other is in the Calendar. Strongest con: "left out" fits one from the file better than one deleted from the Calendar.
+- 2026-12-17 (with the user): approved, removed and left out count Exceptions, not Occurrences, as the sentence says "events"; this replaces 255's decision of 2026-12-05. Part of 284, not a ticket of its own. Strongest con: 284 grows to M and may need most of a session's context.
