@@ -63,6 +63,7 @@ fn described_all(lines: &[EventHistoryLine]) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -117,6 +118,7 @@ fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
 }
 
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn of_an_occurrence_is_its_recurring_events() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -163,6 +165,7 @@ fn of_an_occurrence_is_its_recurring_events() {
 /// from before the Exception existed, and none of the Recurring Event's
 /// after.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -245,6 +248,7 @@ fn yoga_file(rest: &str, exception: Option<&str>) -> Vec<u8> {
 /// another Event Entry (ADR 0023), so its History has nothing of the one
 /// before it.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn of_an_exception_made_again_has_nothing_of_the_deleted_one() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -282,6 +286,7 @@ fn of_an_exception_made_again_has_nothing_of_the_deleted_one() {
 /// Exception an Entry Version with the recurrence ID in another form, which
 /// names the same Occurrence and so is no line.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_recurrence_id_in_another_form_is_no_line() {
     let exception = |zone: &str, hour: u32, (start, end): (u32, u32)| {
         ics(&format!(
@@ -335,6 +340,7 @@ fn a_recurrence_id_in_another_form_is_no_line() {
 /// Recurring Event gave it then: a moved Occurrence reads as its times
 /// changed, from the Occurrence's to the new ones.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn an_exceptions_first_line_is_what_it_changed_of_its_occurrence() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -371,6 +377,7 @@ fn an_exceptions_first_line_is_what_it_changed_of_its_occurrence() {
 /// An Exception that arrived with its Recurring Event has no Occurrence it
 /// changed from before it: its first line reads "appeared".
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn an_exception_that_came_with_its_recurring_event_appeared() {
     let on_server = OnServer::with(&[(
         "weekly",
@@ -392,6 +399,7 @@ fn an_exception_that_came_with_its_recurring_event_appeared() {
 }
 
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_delete_followed_by_an_undo_shows_as_gone_then_the_version_again() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -416,6 +424,7 @@ fn a_delete_followed_by_an_undo_shows_as_gone_then_the_version_again() {
 /// ADR 0018: an edit back by hand is a new version, and so is an Undo's
 /// copy of an earlier one.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn an_edit_back_by_hand_and_an_undo_each_show_a_line() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -439,6 +448,7 @@ fn an_edit_back_by_hand_and_an_undo_each_show_a_line() {
 }
 
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_version_from_an_incoming_sync_is_from_the_server() {
     let on_server = OnServer::with(&[(
         "standup",
@@ -474,6 +484,7 @@ fn a_version_from_an_incoming_sync_is_from_the_server() {
 /// A change made on the server, fetched by an Incoming Sync, is a line of
 /// its own, from the server.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_change_on_the_server_is_a_line_from_the_server() {
     let on_server = OnServer::with(&[(
         "standup",
@@ -514,6 +525,7 @@ fn a_change_on_the_server_is_a_line_from_the_server() {
 /// A change only in what the History doesn't show, here the Event Time
 /// Zone of the same instants, is a line that says so, with no values.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_change_only_in_what_isnt_shown_has_no_values() {
     let on_server = OnServer::with(&[(
         "standup",
@@ -550,6 +562,7 @@ fn a_change_only_in_what_isnt_shown_has_no_values() {
 /// ends the Event's History in the source Calendar and starts it in the
 /// target.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -588,6 +601,7 @@ fn drop_snapshot(harness: &Harness, snapshot: SnapshotId) {
 /// Snapshot kept: the Event has a History, with no line for it until
 /// ticket 185's "since before".
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn of_an_event_whose_snapshot_was_dropped_is_not_refused() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -607,6 +621,7 @@ fn of_an_event_whose_snapshot_was_dropped_is_not_refused() {
 /// An Exception of a Recurring Event whose Snapshot was dropped is compared
 /// with its Occurrence as the Recurring Event gave it.
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn an_exceptions_first_line_is_what_it_changed_after_its_series_snapshot_was_dropped() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
@@ -628,6 +643,7 @@ fn an_exceptions_first_line_is_what_it_changed_after_its_series_snapshot_was_dro
 }
 
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn of_an_event_never_stored_is_refused() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();

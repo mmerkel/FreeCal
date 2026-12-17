@@ -173,14 +173,15 @@ pub struct SnapshotId(pub i64);
 pub(crate) type ContentsAfterwards = BTreeMap<EventEntryId, Option<EventFields>>;
 
 /// The Snapshot Writer: the handle through which one Database Transaction
-/// makes one Snapshot. Entry Versions begin and end through it, and the
+/// makes one Snapshot. Version Spans open and end through it, and the
 /// Snapshot row is written with its first change, never for a step that
-/// changes nothing. A write never changes a row but for its `end`: it adds
-/// the new Entry Version, even when an earlier one holds the same, and ends
-/// the one it replaces. A step writes each Event once: ending an Entry
-/// Version that began in the same Snapshot is refused by the Local Store,
-/// outside an Incoming Sync Snapshot. Each write checks that its Calendar
-/// may be written, and, until ticket 192, adds the Unsent Changes.
+/// changes nothing. A write never changes a row but a Version Span's `end`:
+/// it adds the new Entry Version, even when an earlier one holds the same,
+/// ends the open Version Span of the one it replaces and opens one on the
+/// new. A step writes each Event once: ending a Version Span that began
+/// with the same Snapshot is refused by the Local Store. Each write
+/// checks that its Calendar may be written, and, until ticket 192, adds
+/// the Unsent Changes.
 pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: SnapshotOrigin,
@@ -265,10 +266,9 @@ impl<'a> SnapshotWriter<'a> {
     /// Entry, also where one of its Occurrence was deleted (ADR 0023).
     pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<CombinedEventKey> {
         self.event_writable(event.calendar_id, uid)?;
-        let snapshot = self.snapshot()?;
         let key = CombinedEventKey::of(event.calendar_id, uid, &event.fields);
         let event_entry = self.event_entry_to_add_to(&key)?;
-        versions::insert(self.sql(), snapshot, event_entry, &event.fields)?;
+        self.open_new_version(event_entry, &event.fields)?;
         self.changed(None, Some((event_entry, event.calendar_id)))?;
         Ok(key)
     }
@@ -295,16 +295,15 @@ impl<'a> SnapshotWriter<'a> {
             {
                 continue;
             }
-            if let Some(current) = &current {
+            if current.is_some() {
                 let snapshot = self.snapshot()?;
-                versions::end(self.sql(), current.id, snapshot)?;
+                versions::end(self.sql(), id, snapshot)?;
                 self.changed(Some((id, calendar_id)), None)?;
             }
             begun.extend(fields.as_ref().map(|fields| (id, calendar_id, fields)));
         }
         for (id, calendar_id, fields) in begun {
-            let snapshot = self.snapshot()?;
-            versions::insert(self.sql(), snapshot, id, fields)?;
+            self.open_new_version(id, fields)?;
             self.changed(None, Some((id, calendar_id)))?;
         }
         Ok(())
@@ -339,7 +338,7 @@ impl<'a> SnapshotWriter<'a> {
             return Ok(written);
         }
         let snapshot = self.snapshot()?;
-        versions::end(self.sql(), previous.id, snapshot)?;
+        versions::end(self.sql(), previous.event_entry, snapshot)?;
         let stays = written.calendar_id == key.calendar_id
             && written.recurrence_id.is_some() == key.recurrence_id.is_some();
         let event_entry = if stays {
@@ -347,7 +346,7 @@ impl<'a> SnapshotWriter<'a> {
         } else {
             self.event_entry_to_add_to(&written)?
         };
-        versions::insert(self.sql(), snapshot, event_entry, &event.fields)?;
+        self.open_new_version(event_entry, &event.fields)?;
         self.changed(
             Some((previous.event_entry, previous.calendar_id)),
             Some((event_entry, event.calendar_id)),
@@ -362,8 +361,22 @@ impl<'a> SnapshotWriter<'a> {
         let previous = self.current(key)?;
         self.event_writable(previous.calendar_id, &key.uid)?;
         let snapshot = self.snapshot()?;
-        versions::end(self.sql(), previous.id, snapshot)?;
+        versions::end(self.sql(), previous.event_entry, snapshot)?;
         self.changed(Some((previous.event_entry, previous.calendar_id)), None)
+    }
+
+    /// Writes `fields` as a new Entry Version of the Event Entry `event_entry`
+    /// and opens its Version Span with this Snapshot, after the old one
+    /// ended; an Incoming Sync Snapshot also records that it took it in
+    /// (ADR 0023, "What an Incoming Sync took in").
+    fn open_new_version(&mut self, event_entry: EventEntryId, fields: &EventFields) -> Result<()> {
+        let snapshot = self.snapshot()?;
+        let id = versions::insert(self.sql(), event_entry, fields)?;
+        versions::open(self.sql(), id, event_entry, snapshot)?;
+        if self.origin.is_incoming_sync() {
+            versions::take_in(self.sql(), snapshot, id)?;
+        }
+        Ok(())
     }
 
     /// (new term) The Event Entry an Event with the key `key` is added to: the
@@ -633,8 +646,10 @@ mod tests {
         let sql = database_transaction.history_sql(WRITE_PERMISSION);
         let mut stmt = sql
             .prepare(
-                "SELECT event_entry.id, count(*), \
-                 max(CASE WHEN \"end\" IS NULL THEN title END) \
+                "SELECT event_entry.id, count(*), max(CASE WHEN EXISTS \
+                   (SELECT 1 FROM entry_version_span AS open \
+                    WHERE open.entry_version = entry_version.id AND open.\"end\" IS NULL) \
+                 THEN title END) \
                  FROM event_entry JOIN entry_version ON event_entry = event_entry.id \
                  GROUP BY event_entry.id ORDER BY event_entry.id",
             )
@@ -643,6 +658,78 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap()
+    }
+
+    /// A Version Span as stored: its Entry Version, `begin` and `end`.
+    type VersionSpanRow = (i64, i64, Option<i64>);
+
+    /// Every Version Span: its Entry Version, `begin` and `end`, in the
+    /// order they were opened; and every Entry Version taken in, with the
+    /// Snapshot that took it in.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test code may read the Local Store directly"
+    )]
+    fn version_spans_and_taken_in(store: &Store) -> (Vec<VersionSpanRow>, Vec<(i64, i64)>) {
+        let database_transaction = store.begin().unwrap();
+        let sql = database_transaction.history_sql(WRITE_PERMISSION);
+        let spans = sql
+            .prepare(
+                "SELECT entry_version, \"begin\", \"end\" FROM entry_version_span ORDER BY rowid",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let taken_in = sql
+            .prepare(
+                "SELECT snapshot, entry_version FROM incoming_entry_version ORDER BY entry_version",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        (spans, taken_in)
+    }
+
+    /// Ticket 272 (ADR 0023, "Two Current-Version Marks"): each write ends
+    /// the Event's open Version Span and opens one on its new Entry
+    /// Version; only an Incoming Sync Snapshot names what it took in.
+    #[test]
+    fn a_write_ends_the_open_version_span_and_opens_another() {
+        let (_directory, store, key) = with_dentist();
+        let calendar_id = key.calendar_id;
+        write_snapshot(&store, SnapshotOrigin::IncomingSync, 0, |snapshot_writer| {
+            snapshot_writer.replace(&key, &dentist(calendar_id, "Dentist, moved"))
+        })
+        .unwrap();
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.delete(&key)
+        })
+        .unwrap();
+
+        assert_eq!(
+            version_spans_and_taken_in(&store),
+            (vec![(1, 1, Some(2)), (2, 2, Some(3))], vec![(2, 2)])
+        );
+    }
+
+    /// Ticket 272 (ADR 0023): a step writes each Event once; a Version Span
+    /// ending with the Snapshot it began with is refused by the Local Store.
+    #[test]
+    fn an_event_written_twice_in_one_snapshot_is_refused() {
+        let (_directory, store, key) = with_dentist();
+        let calendar_id = key.calendar_id;
+        for origin in [SnapshotOrigin::EDITED, SnapshotOrigin::IncomingSync] {
+            let refused = write_snapshot(&store, origin, 0, |snapshot_writer| {
+                snapshot_writer.replace(&key, &dentist(calendar_id, "Doctor"))?;
+                snapshot_writer.replace(&key, &dentist(calendar_id, "Dentist again"))
+            });
+
+            assert!(refused.is_err());
+        }
     }
 
     /// Writes `contents` in a Snapshot of its own; none where that wrote nothing.

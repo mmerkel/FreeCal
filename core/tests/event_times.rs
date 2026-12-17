@@ -207,7 +207,10 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
          INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, start_zone,
              end_zone, start_utc, end_utc, location, description)
          VALUES (last_insert_rowid(), 'Flight', 0, '2026-10-05T23:00:00', '2026-10-06T00:30:00',
-             'Europe/Berlin', 'Europe/London', {}, {}, '', '');",
+             'Europe/Berlin', 'Europe/London', {}, {}, '', '');
+         INSERT INTO entry_version_span (entry_version, event_entry, \"begin\")
+         SELECT id, event_entry, (SELECT max(id) FROM snapshot) FROM entry_version
+         WHERE id = last_insert_rowid();",
         home.0,
         seconds("2026-10-05T21:00:00Z"),
         seconds("2026-10-05T23:30:00Z"),

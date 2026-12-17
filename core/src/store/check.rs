@@ -37,29 +37,43 @@ struct Invariant {
 
 const INVARIANTS: &[Invariant] = &[
     Invariant {
-        name: "end_after_begin",
-        rule: "An Entry Version ends after it begins, or with it in an Incoming Sync Snapshot \
-               (ADR 0023, \"Event Entries, Entry Versions and Version Spans\"; ticket 179).",
-        query: "SELECT 'entry_version ' || version.id FROM entry_version AS version \
-                JOIN snapshot ON snapshot.id = version.\"end\" \
-                WHERE version.\"end\" < version.\"begin\" \
-                   OR (version.\"end\" = version.\"begin\" AND snapshot.origin <> 'incoming_sync')",
-    },
-    Invariant {
-        name: "snapshot_has_entry_version",
-        rule: "Every Snapshot has an Entry Version beginning or ending with it \
-               (ADR 0018, \"Snapshots\").",
+        name: "snapshot_has_version_span",
+        rule: "Every Snapshot has a Version Span beginning or ending with it, or an Entry \
+               Version it took in (ADR 0023, \"Snapshots\").",
         query: "SELECT 'snapshot ' || snapshot.id FROM snapshot \
-                WHERE NOT EXISTS (SELECT 1 FROM entry_version WHERE \"begin\" = snapshot.id) \
-                  AND NOT EXISTS (SELECT 1 FROM entry_version WHERE \"end\" = snapshot.id)",
+                WHERE NOT EXISTS (SELECT 1 FROM entry_version_span WHERE \"begin\" = snapshot.id) \
+                  AND NOT EXISTS (SELECT 1 FROM entry_version_span WHERE \"end\" = snapshot.id) \
+                  AND NOT EXISTS \
+                    (SELECT 1 FROM incoming_entry_version WHERE snapshot = snapshot.id)",
     },
     Invariant {
-        name: "event_entry_begun_once_per_snapshot",
-        rule: "A Snapshot begins one Entry Version per Event Entry, besides the \
-               zero-length ones of an Incoming Sync Snapshot (ADR 0018, \"Snapshots\").",
-        query: "SELECT 'entry_version ' || group_concat(id, ', ') FROM entry_version \
-                WHERE \"begin\" IS NOT NULL AND \"end\" IS NOT \"begin\" \
-                GROUP BY \"begin\", event_entry HAVING count(*) > 1",
+        name: "version_spans_dont_overlap",
+        rule: "The Version Spans of one Event Entry don't overlap, an empty `begin` before \
+               every Snapshot, an empty `end` after (ADR 0023, \"Event Entries, Entry \
+               Versions and Version Spans\").",
+        query: "SELECT 'entry_version_span ' || one.rowid || ', ' || other.rowid \
+                FROM entry_version_span AS one JOIN entry_version_span AS other \
+                  ON other.event_entry = one.event_entry AND other.rowid > one.rowid \
+                WHERE (one.\"begin\" IS NULL OR other.\"end\" IS NULL \
+                    OR one.\"begin\" < other.\"end\") \
+                  AND (other.\"begin\" IS NULL OR one.\"end\" IS NULL \
+                    OR other.\"begin\" < one.\"end\")",
+    },
+    Invariant {
+        name: "taken_in_with_its_version_span",
+        rule: "An Entry Version an Incoming Sync took in that has a Version Span became the \
+               user's version with that Incoming Sync Snapshot (ADR 0023, \"What an \
+               Incoming Sync took in\").",
+        query: "SELECT 'entry_version ' || incoming.entry_version \
+                FROM incoming_entry_version AS incoming \
+                JOIN entry_version ON entry_version.id = incoming.entry_version \
+                WHERE EXISTS (SELECT 1 FROM entry_version_span AS span \
+                    WHERE span.event_entry = entry_version.event_entry \
+                      AND span.entry_version = incoming.entry_version) \
+                  AND NOT EXISTS (SELECT 1 FROM entry_version_span AS span \
+                    WHERE span.event_entry = entry_version.event_entry \
+                      AND span.entry_version = incoming.entry_version \
+                      AND span.\"begin\" = incoming.snapshot)",
     },
     Invariant {
         name: "undo_takes_back_an_older_snapshot",
@@ -290,8 +304,9 @@ pub fn check_local_store(data_dir: &Path) -> Result<Vec<StoreCheckViolation>> {
 mod tests {
     use super::*;
 
-    /// A Local Store with Snapshot 1, a user's edit, beginning one Entry
-    /// Version, and Snapshot 2, an Incoming Sync, ending it.
+    /// A Local Store with Snapshot 1, a user's edit, opening a Version Span
+    /// of one Entry Version, and Snapshot 2, an Incoming Sync, ending it and
+    /// taking in another, current since.
     fn keeping_every_invariant() -> Connection {
         let sql = Connection::open_in_memory().unwrap();
         super::super::schema::migrate(&sql).unwrap();
@@ -302,19 +317,36 @@ mod tests {
         .unwrap();
         insert(&sql, "dentist", 1, Some(2));
         insert(&sql, "dentist", 2, None);
+        sql.execute(
+            "INSERT INTO incoming_entry_version (snapshot, entry_version) VALUES (2, 2)",
+            [],
+        )
+        .unwrap();
         sql
     }
 
-    /// Inserts an Entry Version of Calendar 1 with the UID `uid`, beginning
-    /// in `begin` and ending in `end`.
+    /// Inserts an Entry Version of Calendar 1 with the UID `uid`, with a
+    /// Version Span from `begin` to `end`.
     fn insert(sql: &Connection, uid: &str, begin: i64, end: Option<i64>) {
         let event_entry = event_entry(sql, uid, false);
         sql.execute(
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
-             start_utc, end_utc, location, description, \"begin\", \"end\") \
+             start_utc, end_utc, location, description) \
              VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 1791158400, 1791244800, \
-             '', '', ?2, ?3)",
-            rusqlite::params![event_entry, begin, end],
+             '', '')",
+            [event_entry],
+        )
+        .unwrap();
+        open_span(sql, begin, end);
+    }
+
+    /// Opens a Version Span of the Entry Version inserted last, from `begin`
+    /// to `end`.
+    fn open_span(sql: &Connection, begin: i64, end: Option<i64>) {
+        sql.execute(
+            "INSERT INTO entry_version_span (entry_version, event_entry, \"begin\", \"end\") \
+             SELECT id, event_entry, ?1, ?2 FROM entry_version WHERE id = last_insert_rowid()",
+            rusqlite::params![begin, end],
         )
         .unwrap();
     }
@@ -345,8 +377,16 @@ mod tests {
     }
 
     /// Inserts an Entry Version as [`insert_with`] does, with each column
-    /// of `set` set to its SQL literal.
+    /// of `set` set to its SQL literal, and `end` its Version Span's.
     fn insert_with_all(sql: &Connection, uid: &str, set: &[(&str, &str)]) {
+        let end = set
+            .iter()
+            .find(|(column, _)| *column == "\"end\"")
+            .map(|(_, end)| end.parse().unwrap());
+        let set: Vec<_> = set
+            .iter()
+            .filter(|(column, _)| *column != "\"end\"")
+            .collect();
         let mut columns = vec![
             ("title", "'Dentist'".to_owned()),
             ("all_day", "0".to_owned()),
@@ -359,7 +399,7 @@ mod tests {
             ("location", "''".to_owned()),
             ("description", "''".to_owned()),
         ];
-        for &(column, value) in set {
+        for &&(column, value) in &set {
             match columns.iter_mut().find(|(name, _)| *name == column) {
                 Some((_, held)) => *held = value.to_owned(),
                 None => columns.push((column, value.to_owned())),
@@ -370,13 +410,14 @@ mod tests {
         let (names, values): (Vec<&str>, Vec<String>) = columns.into_iter().unzip();
         sql.execute(
             &format!(
-                "INSERT INTO entry_version (event_entry, \"begin\", {}) VALUES (?1, 1, {})",
+                "INSERT INTO entry_version (event_entry, {}) VALUES (?1, {})",
                 names.join(", "),
                 values.join(", ")
             ),
             [event_entry],
         )
         .unwrap();
+        open_span(sql, 1, end);
     }
 
     fn broken(sql: &Connection) -> Vec<(&'static str, String)> {
@@ -393,34 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_version_ending_before_it_begins_is_reported() {
-        let sql = keeping_every_invariant();
-        insert(&sql, "lunch", 2, Some(1));
-
-        assert_eq!(
-            broken(&sql),
-            [("end_after_begin", "entry_version 3".to_owned())]
-        );
-    }
-
-    /// The trigger refuses it; the Store Check names it all the same, should
-    /// the trigger go.
-    #[test]
-    fn a_zero_length_entry_version_outside_an_incoming_sync_snapshot_is_reported() {
-        let sql = keeping_every_invariant();
-        sql.execute_batch("DROP TRIGGER entry_version_zero_length_inserted")
-            .unwrap();
-        insert(&sql, "lunch", 1, Some(1));
-        insert(&sql, "merged", 2, Some(2));
-
-        assert_eq!(
-            broken(&sql),
-            [("end_after_begin", "entry_version 3".to_owned())]
-        );
-    }
-
-    #[test]
-    fn a_snapshot_without_entry_versions_is_reported() {
+    fn a_snapshot_without_version_spans_is_reported() {
         let sql = keeping_every_invariant();
         sql.execute(
             "INSERT INTO snapshot (made_at, origin) VALUES (2, 'import')",
@@ -430,7 +444,7 @@ mod tests {
 
         assert_eq!(
             broken(&sql),
-            [("snapshot_has_entry_version", "snapshot 3".to_owned())]
+            [("snapshot_has_version_span", "snapshot 3".to_owned())]
         );
     }
 
@@ -491,7 +505,7 @@ mod tests {
     fn a_recurrence_id_that_breaks_a_triggers_rule_is_reported() {
         let sql = keeping_every_invariant();
         sql.execute_batch(
-            "DROP TRIGGER entry_version_one_current_exception;
+            "DROP TRIGGER entry_version_span_one_current_exception;
              DROP TRIGGER entry_version_recurrence_id_of_an_exception;",
         )
         .unwrap();
@@ -696,11 +710,12 @@ mod tests {
         insert_with(&sql, "ruled", "rrule", "'FREQ=DAILY;COUNT=3'");
         sql.execute(
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
-             start_utc, end_utc, location, description, \"begin\", \"end\") \
-             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '', 1, 2)",
+             start_utc, end_utc, location, description) \
+             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '')",
             [event_entry(&sql, "ended", false)],
         )
         .unwrap();
+        open_span(&sql, 1, Some(2));
 
         assert_eq!(
             broken(&sql),
@@ -715,20 +730,56 @@ mod tests {
         );
     }
 
-    /// A zero-length Entry Version beside the one of its Event Entry in the
-    /// same Incoming Sync Snapshot is no violation.
+    /// Two Version Spans of one Event Entry that share a stretch of the
+    /// line, open or ended, an empty `begin` too; one ending where the next
+    /// begins is no overlap.
     #[test]
-    fn an_event_entry_begun_twice_in_one_snapshot_is_reported() {
+    fn overlapping_version_spans_of_one_event_entry_are_reported() {
         let sql = keeping_every_invariant();
-        insert(&sql, "dentist", 2, Some(2));
-        insert(&sql, "lunch", 1, Some(2));
-        insert(&sql, "lunch", 1, None);
+        sql.execute_batch(
+            "INSERT INTO snapshot (made_at, origin, user_action) VALUES (2, 'user', 'edited');
+             INSERT INTO entry_version_span (entry_version, event_entry, \"begin\", \"end\") \
+               VALUES (1, 1, 1, 3), (1, 1, NULL, 2);",
+        )
+        .unwrap();
+        insert(&sql, "lunch", 1, Some(3));
+        insert(&sql, "lunch", 3, None);
+
+        let mut found = broken(&sql);
+        found.sort();
+        let overlapping = ["1, 3", "1, 4", "2, 3", "3, 4"].map(|rows| {
+            (
+                "version_spans_dont_overlap",
+                format!("entry_version_span {rows}"),
+            )
+        });
+        assert_eq!(found, overlapping);
+    }
+
+    /// An Entry Version taken in whose Version Span began with another
+    /// Snapshot; one taken in without a Version Span, the server's version
+    /// of a Server Event Merge, is no violation.
+    #[test]
+    fn an_entry_version_taken_in_with_another_version_span_is_reported() {
+        let sql = keeping_every_invariant();
+        sql.execute(
+            "INSERT INTO snapshot (made_at, origin) VALUES (2, 'incoming_sync')",
+            [],
+        )
+        .unwrap();
+        insert(&sql, "lunch", 2, None);
+        insert(&sql, "merged", 3, None);
+        sql.execute_batch(
+            "DELETE FROM entry_version_span WHERE entry_version = 4;
+             INSERT INTO incoming_entry_version (snapshot, entry_version) VALUES (3, 3), (3, 4);",
+        )
+        .unwrap();
 
         assert_eq!(
             broken(&sql),
             [(
-                "event_entry_begun_once_per_snapshot",
-                "entry_version 4, 5".to_owned()
+                "taken_in_with_its_version_span",
+                "entry_version 3".to_owned()
             )]
         );
     }

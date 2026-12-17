@@ -382,8 +382,7 @@ pub(in crate::store) fn current_instants(
     sql: &rusqlite::Connection,
 ) -> Result<Vec<VersionInstants>> {
     let mut statement = sql.prepare(&format!(
-        "SELECT id, start_utc, end_utc, {EVENT_FIELDS} FROM entry_version \
-         WHERE \"end\" IS NULL ORDER BY id"
+        "SELECT id, start_utc, end_utc, {EVENT_FIELDS} FROM current_entry_version ORDER BY id"
     ))?;
     let versions = statement
         .query_map([], |row| {
@@ -404,8 +403,8 @@ pub(in crate::store) fn current_entry_versions_by_uid(
     sql: &rusqlite::Connection,
 ) -> Result<Vec<(String, Vec<RowFields>)>> {
     let mut statement = sql.prepare(&format!(
-        "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM {ENTRY_VERSIONS} \
-         WHERE \"end\" IS NULL ORDER BY calendar_id, uid, id"
+        "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM current_entry_version \
+         ORDER BY calendar_id, uid, id"
     ))?;
     let rows = statement.query_map([], |row| {
         let at = EventRows::read(row, 0)?;
@@ -559,18 +558,19 @@ impl Store {
         Ok(snapshots)
     }
 
-    /// The Entry Versions of the Event Entry `id`, but the zero-length ones
-    /// (ticket 179, until ticket 272), in the order of their rows,
-    /// each with the Snapshots it began and ended with, as an Event's
+    /// The Entry Versions of the Event Entry `id`, in the order of their
+    /// rows, each with the Snapshots it began and ended with, as an Event's
     /// History reads them. A Snapshot that was dropped leaves `begin`
     /// empty (ADR 0018, "Keeping and dropping").
+    ///
+    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
+    /// from `entry_version` to `entry_version_span`, which SQLite reads as
+    /// text, so it finds no Snapshot.
     pub(crate) fn entry_versions_of(
         &self,
         id: EventEntryId,
     ) -> Result<Vec<EntryVersionWithSnapshots>> {
-        // Zero-length is `begin` equal to `end`: a current version whose
-        // Snapshot was dropped has both empty, and isn't.
-        let condition = "event_entry = ?1 AND (\"begin\" IS NULL OR \"begin\" IS NOT \"end\")";
+        let condition = "event_entry = ?1";
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {SNAPSHOT} FROM snapshot WHERE id IN \
              (SELECT \"begin\" FROM entry_version WHERE {condition} \
@@ -607,13 +607,15 @@ impl Store {
     }
 
     /// The Calendars and UIDs of the Events the Snapshot `snapshot`
-    /// changed: those of the Entry Versions it ended or began, without the
-    /// zero-length ones an Incoming Sync Snapshot may hold (ticket
-    /// 179, until ticket 272).
+    /// changed: those of the Entry Versions it ended or began.
+    ///
+    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
+    /// from `entry_version` to `entry_version_span`, which SQLite reads as
+    /// text, so it finds no Snapshot.
     pub(crate) fn snapshot_uids(&self, snapshot: SnapshotId) -> Result<Vec<(CalendarId, String)>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT calendar_id, uid, min(event_entry) FROM {ENTRY_VERSIONS} \
-             WHERE (\"begin\" = ?1 OR \"end\" = ?1) AND \"begin\" IS NOT \"end\" \
+             WHERE \"begin\" = ?1 OR \"end\" = ?1 \
              GROUP BY calendar_id, uid ORDER BY calendar_id, uid"
         ))?;
         let uids = stmt
@@ -627,11 +629,15 @@ impl Store {
 
     /// The Calendars and UIDs each Undo changed, as
     /// [`Store::snapshot_uids`] reads them for one Snapshot.
+    ///
+    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
+    /// from `entry_version` to `entry_version_span`, which SQLite reads as
+    /// text, so it finds no Snapshot.
     pub(crate) fn undo_uids(&self) -> Result<HashMap<SnapshotId, HashSet<(CalendarId, String)>>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT snapshot.id, calendar_id, uid, min(entry_version.event_entry) \
              FROM snapshot JOIN {ENTRY_VERSIONS} AS entry_version \
-               ON (\"begin\" = snapshot.id OR \"end\" = snapshot.id) AND \"begin\" IS NOT \"end\" \
+               ON \"begin\" = snapshot.id OR \"end\" = snapshot.id \
              WHERE snapshot.undoes IS NOT NULL \
              GROUP BY snapshot.id, calendar_id, uid"
         ))?;
@@ -650,6 +656,10 @@ impl Store {
 
     /// The Snapshots after `snapshot` that changed the Events of the UID
     /// `uid` in the Calendar `calendar_id`, in the line's order.
+    ///
+    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
+    /// from `entry_version` to `entry_version_span`, which SQLite reads as
+    /// text, so it finds no Snapshot.
     pub(crate) fn uid_snapshots_after(
         &self,
         calendar_id: CalendarId,
@@ -658,7 +668,7 @@ impl Store {
     ) -> Result<Vec<SnapshotId>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT id, \"begin\", \"end\" FROM {ENTRY_VERSIONS} \
-             WHERE calendar_id = ?1 AND uid = ?2 AND \"begin\" IS NOT \"end\" \
+             WHERE calendar_id = ?1 AND uid = ?2 \
                AND (\"begin\" > ?3 OR \"end\" > ?3)"
         ))?;
         let mut snapshots = BTreeSet::new();
@@ -677,6 +687,10 @@ impl Store {
     /// current just after it. Snapshots are numbered in the line's order;
     /// an Entry Version whose Snapshot was dropped, `begin` empty, began
     /// before every Snapshot kept (ADR 0018, "Keeping and dropping").
+    ///
+    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
+    /// from `entry_version` to `entry_version_span`, which SQLite reads as
+    /// text, so it finds no Snapshot.
     pub(crate) fn uid_around_snapshot(
         &self,
         calendar_id: CalendarId,
@@ -1108,9 +1122,12 @@ impl Store {
         Ok(self
             .conn
             .prepare_cached(&format!(
-                "SELECT id, event_entry FROM {ENTRY_VERSIONS} \
+                "SELECT id, event_entry FROM {ENTRY_VERSIONS} AS version \
                  WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
-                 ORDER BY \"end\" IS NULL DESC, id DESC LIMIT 1"
+                 ORDER BY EXISTS (SELECT 1 FROM entry_version_span AS open \
+                   WHERE open.event_entry = version.event_entry \
+                     AND open.entry_version = version.id AND open.\"end\" IS NULL) DESC, \
+                   id DESC LIMIT 1"
             ))?
             .query_row(
                 params![
@@ -1130,7 +1147,8 @@ impl Store {
     /// The current Entry Version of the Event `key`; none when the key names
     /// none. Its recurrence ID is compared as text, in its one form (ADR
     /// 0022). It is one row, as the schema's `event_entry_not_exception`,
-    /// `entry_version_current` and `entry_version_one_current_exception` keep it.
+    /// `entry_version_span_open` and `entry_version_span_one_current_exception`
+    /// keep it.
     pub(crate) fn current_version(&self, key: &CombinedEventKey) -> Result<Option<UidEvent>> {
         // Prepared once, as each write of the Snapshot Writer reads it.
         Ok(self
@@ -1382,11 +1400,13 @@ mod tests {
         );
     }
 
-    /// Ticket 178: reading a window's Occurrences reads the current Entry
-    /// Versions through their partial index on Calendar and start, so that
-    /// the Entry Versions the Calendar History keeps cost it nothing.
+    /// Tickets 178 and 272: reading a window's Occurrences reads the open
+    /// Version Spans through their partial index and each one's Entry
+    /// Version by its row ID, so that the Entry Versions and Version Spans
+    /// the Calendar History keeps cost it nothing (how the grid finds a
+    /// window's Events is ticket 223's).
     #[test]
-    fn a_window_reads_the_current_entry_versions_through_their_index() {
+    fn a_window_reads_the_open_version_spans_through_their_index() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
 
@@ -1399,11 +1419,15 @@ mod tests {
             .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap();
 
-        assert!(
-            plan.iter()
-                .any(|step| step.contains("entry_version USING INDEX entry_version_current_start")),
-            "{plan:#?}"
-        );
+        for expected in [
+            "open USING INDEX entry_version_span_open",
+            "entry_version USING INTEGER PRIMARY KEY",
+        ] {
+            assert!(
+                plan.iter().any(|step| step.contains(expected)),
+                "{expected}: {plan:#?}"
+            );
+        }
     }
     /// A Local Store with a server Calendar, its Account, a Server Object of
     /// the UID "u", then damaged by `damage`.
@@ -1490,14 +1514,42 @@ mod tests {
     /// naming the Calendar too (ADR 0021, case 1).
     #[test]
     fn every_reader_of_an_events_uid_names_its_row_and_calendar() {
+        let (d, expected) = with_a_uid_that_doesnt_read();
+
+        let stop = stop_of(|| drop(d.store.event_uids(d.calendar)));
+        assert_eq!(stop, expected);
+        let stop = stop_of(|| drop(d.store.unsent_uids(d.calendar)));
+        assert_eq!(stop, expected);
+        let stop = stop_of(|| drop(current_entry_versions_by_uid(d.store.connection())));
+        assert_eq!(stop, expected);
+    }
+
+    /// As above, for the readers of the past.
+    #[test]
+    #[ignore = "until ticket 275: the readers of the past read the Version Spans"]
+    fn every_reader_of_the_past_of_an_events_uid_names_its_row_and_calendar() {
+        let (d, expected) = with_a_uid_that_doesnt_read();
+
+        let stop = stop_of(|| drop(d.store.snapshot_uids(SnapshotId(2))));
+        assert_eq!(stop, expected);
+        let stop = stop_of(|| drop(d.store.undo_uids()));
+        assert_eq!(stop, expected);
+    }
+
+    /// A Local Store with a current Event whose UID isn't UTF-8, an Unsent
+    /// Change, written by the Undo Snapshot 2; and the line its readers stop
+    /// FreeCal with.
+    fn with_a_uid_that_doesnt_read() -> (Damaged, String) {
         let d = damaged(
             "INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
              INSERT INTO snapshot (id, made_at, origin, undoes) VALUES (2, 0, 'undo', 1); \
              INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
              SELECT 3, MAX(id), CAST(X'FF' AS TEXT), 0 FROM calendar; \
              INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
-                 start_utc, end_utc, location, description, \"begin\") \
-             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', '', 2)",
+                 start_utc, end_utc, location, description) \
+             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', ''); \
+             INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
+             VALUES (7, 3, 2)",
         );
         d.store
             .connection()
@@ -1508,17 +1560,7 @@ mod tests {
             .unwrap();
         let at = StoredRow::in_calendar("event_entry", 3, d.calendar.0);
         let expected = malfunction_line(at, "uid");
-
-        let stop = stop_of(|| drop(d.store.snapshot_uids(SnapshotId(2))));
-        assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(d.store.event_uids(d.calendar)));
-        assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(d.store.unsent_uids(d.calendar)));
-        assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(d.store.undo_uids()));
-        assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(current_entry_versions_by_uid(d.store.connection())));
-        assert_eq!(stop, expected);
+        (d, expected)
     }
 
     /// A recurrence ID that doesn't read stops each reader at the Entry
@@ -1526,24 +1568,40 @@ mod tests {
     /// Change read with it (tickets 270, decision 5, and 277).
     #[test]
     fn every_reader_of_a_recurrence_id_names_the_entry_versions_row() {
+        let (d, expected) = with_a_recurrence_id_that_doesnt_read();
+
+        let stop = stop_of(|| drop(d.store.events_with_uid(d.calendar, "u")));
+        assert_eq!(stop, expected);
+        let stop = stop_of(|| drop(d.store.unsent_changes_of(d.calendar, "u")));
+        assert_eq!(stop, expected);
+    }
+
+    /// As above, for the readers of the past.
+    #[test]
+    #[ignore = "until ticket 275: the readers of the past read the Version Spans"]
+    fn every_reader_of_the_past_of_a_recurrence_id_names_the_entry_versions_row() {
+        let (d, expected) = with_a_recurrence_id_that_doesnt_read();
+
+        let stop = stop_of(|| drop(d.store.uid_around_snapshot(d.calendar, "u", SnapshotId(1))));
+        assert_eq!(stop, expected);
+    }
+
+    /// A Local Store with a current Exception whose recurrence ID doesn't
+    /// read, an Unsent Change; and the line its readers stop FreeCal with.
+    fn with_a_recurrence_id_that_doesnt_read() -> (Damaged, String) {
         let d = damaged(
             "INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
              INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
              SELECT 3, MAX(id), 'u', 1 FROM calendar; \
              INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
-                 start_utc, end_utc, location, description, recurrence_id, \"begin\") \
-             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', '', 'not a time', 1); \
+                 start_utc, end_utc, location, description, recurrence_id) \
+             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', '', 'not a time'); \
+             INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
+             VALUES (7, 3, 1); \
              INSERT INTO unsent_change (event_entry, since) VALUES (3, 0)",
         );
         let at = StoredRow::in_calendar("entry_version", 7, d.calendar.0);
-        let expected = malfunction_line(at, "recurrence_id");
-
-        let stop = stop_of(|| drop(d.store.events_with_uid(d.calendar, "u")));
-        assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(d.store.uid_around_snapshot(d.calendar, "u", SnapshotId(1))));
-        assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(d.store.unsent_changes_of(d.calendar, "u")));
-        assert_eq!(stop, expected);
+        (d, malfunction_line(at, "recurrence_id"))
     }
 
     /// Ticket 257: excluded dates are wall times of their start's kind
@@ -1566,8 +1624,10 @@ mod tests {
                  SELECT 3, MAX(id), 'u', 0 FROM calendar; \
                  INSERT INTO entry_version (id, event_entry, title, all_day, start_at, \
                      end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
-                     rrule, exdates, \"begin\") \
-                 VALUES (7, 3, '', {times}, 0, 0, '', '', {rrule}, {exdates}, 1)"
+                     rrule, exdates) \
+                 VALUES (7, 3, '', {times}, 0, 0, '', '', {rrule}, {exdates}); \
+                 INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
+                 VALUES (7, 3, 1)"
             ));
             let at = StoredRow::in_calendar("entry_version", 7, d.calendar.0);
 

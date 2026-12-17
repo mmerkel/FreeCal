@@ -95,9 +95,10 @@ impl Harness {
     /// Arranges the Local Store's state before a launch by running `sql`
     /// directly on its file. Only for putting the file into a state the
     /// interface can't produce; tests verify through the interface, never here.
-    /// It runs past the triggers on `entry_version` and `event_entry`, which
-    /// refuse a change to an Entry Version's content or to an Event Entry, as
-    /// a Local Store written by something else, or damaged, would be.
+    /// It runs past the triggers on `entry_version`, `entry_version_span` and
+    /// `event_entry`, which refuse a change to an Entry Version's content, a
+    /// second current Exception or a change to an Event Entry, as a Local
+    /// Store written by something else, or damaged, would be.
     #[allow(
         clippy::disallowed_methods,
         reason = "test code may read the Local Store directly"
@@ -108,7 +109,7 @@ impl Harness {
         let triggers: Vec<(String, String)> = conn
             .prepare(
                 "SELECT name, sql FROM sqlite_master \
-                 WHERE type = 'trigger' AND tbl_name IN ('entry_version', 'event_entry')",
+                 WHERE type = 'trigger' AND tbl_name IN ('entry_version', 'entry_version_span', 'event_entry')",
             )
             .and_then(|mut statement| {
                 statement

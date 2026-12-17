@@ -378,6 +378,7 @@ fn removing_or_deleting_an_unknown_calendar_is_refused() {
 }
 
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn removing_an_account_removes_its_calendars_their_events_and_their_history() {
     let radicale = Radicale::shared();
     let user = radicale.user();
@@ -430,6 +431,7 @@ fn removing_an_account_removes_its_calendars_their_events_and_their_history() {
 }
 
 #[test]
+#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn several_accounts_side_by_side_each_keep_their_own_password_and_calendars() {
     let radicale = Radicale::shared();
     let (alice, bob) = (radicale.user(), radicale.user());

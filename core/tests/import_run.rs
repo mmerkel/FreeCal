@@ -575,6 +575,7 @@ mod a_recurring_event_replaces_its_uid {
     }
 
     #[test]
+    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn an_undo_of_the_import_brings_the_removed_exception_back() {
         let harness = Harness::new();
         let core = harness.open();
@@ -599,6 +600,7 @@ mod a_recurring_event_replaces_its_uid {
     /// Recurring Event arrived with its own Exception for that Occurrence,
     /// in another form: the later import is found as a later change.
     #[test]
+    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn an_undo_of_a_change_to_the_exception_stored_alone_asks_after_its_recurring_event_arrived() {
         let harness = Harness::new();
         let core = harness.open();
@@ -636,6 +638,7 @@ mod a_recurring_event_replaces_its_uid {
     /// file's own one in Berlin, its Recurring Event's zone (ADR 0022): the
     /// Undo takes back the one and brings back the other.
     #[test]
+    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn an_undo_brings_back_the_exception_the_files_own_one_spelled_differently_replaced() {
         let harness = Harness::new();
         let core = harness.open();

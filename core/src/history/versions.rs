@@ -1,6 +1,7 @@
-//! The SQL of the tables `event_entry`, `entry_version` and `snapshot`, which
-//! only the [`SnapshotWriter`](super::SnapshotWriter) and
-//! [`super::recompute_instants`] call (ADR 0018, "Who may write").
+//! The SQL of the tables `event_entry`, `entry_version`, `entry_version_span`,
+//! `incoming_entry_version` and `snapshot`, which only the
+//! [`SnapshotWriter`](super::SnapshotWriter) and
+//! [`super::recompute_instants`] call (ADR 0023, "Who may write").
 
 use rusqlite::{Transaction, params};
 
@@ -79,15 +80,14 @@ pub(super) fn insert_event_entry(
 }
 
 /// Inserts `fields`, and their derived UTC instants, as an Entry Version of
-/// the Event Entry `event_entry` beginning in `snapshot`. The Local Store
-/// refuses a recurrence ID for one that isn't an Exception, none for one that
-/// is, and one that another current Exception of the UID has.
+/// the Event Entry `event_entry`, with no Version Span yet. The Local Store
+/// refuses a recurrence ID for one that isn't an Exception, and none for one
+/// that is.
 pub(super) fn insert(
     sql: &Transaction,
-    snapshot: SnapshotId,
     event_entry: EventEntryId,
     fields: &EventFields,
-) -> Result<()> {
+) -> Result<EntryVersionId> {
     let (start_utc, end_utc) = rule::span(fields);
     let EntryVersionColumns {
         title,
@@ -103,8 +103,8 @@ pub(super) fn insert(
     sql.execute(
         "INSERT INTO entry_version (event_entry, title, all_day, \
          start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
-         description_html, zone_pinned, rrule, exdates, recurrence_id, \"begin\") \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+         description_html, zone_pinned, rrule, exdates, recurrence_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             event_entry.0,
             title,
@@ -122,52 +122,97 @@ pub(super) fn insert(
             rrule,
             exdates,
             recurrence_id,
-            snapshot.0,
         ],
+    )?;
+    Ok(EntryVersionId(sql.last_insert_rowid()))
+}
+
+/// Opens a Version Span of the Entry Version `id` of the Event Entry
+/// `event_entry` with `snapshot`, making it the user's version. The Local
+/// Store refuses it while the Event Entry has an open Version Span, and for
+/// an Exception whose recurrence ID another current Exception of the UID has.
+pub(super) fn open(
+    sql: &Transaction,
+    id: EntryVersionId,
+    event_entry: EventEntryId,
+    snapshot: SnapshotId,
+) -> Result<()> {
+    sql.execute(
+        "INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
+         VALUES (?1, ?2, ?3)",
+        params![id.0, event_entry.0, snapshot.0],
     )?;
     Ok(())
 }
 
-/// Ends the current Entry Version `id` in `snapshot`. One that began in
-/// `snapshot` is refused by the Local Store (a zero-length Entry Version
-/// only in an Incoming Sync Snapshot): a step writes each Event once.
-pub(super) fn end(sql: &Transaction, id: EntryVersionId, snapshot: SnapshotId) -> Result<()> {
+/// Records that the Incoming Sync Snapshot `snapshot` took in the Entry
+/// Version `id`; the Local Store refuses it for any other Snapshot.
+pub(super) fn take_in(sql: &Transaction, snapshot: SnapshotId, id: EntryVersionId) -> Result<()> {
+    sql.execute(
+        "INSERT INTO incoming_entry_version (snapshot, entry_version) VALUES (?1, ?2)",
+        params![snapshot.0, id.0],
+    )?;
+    Ok(())
+}
+
+/// Ends the open Version Span of the Event Entry `event_entry` with
+/// `snapshot`; `EventNotFound` where it has none. One that began with
+/// `snapshot` is refused by the Local Store (`end` after `begin`): a step
+/// writes each Event once.
+pub(super) fn end(
+    sql: &Transaction,
+    event_entry: EventEntryId,
+    snapshot: SnapshotId,
+) -> Result<()> {
     match sql.execute(
-        "UPDATE entry_version SET \"end\" = ?2 WHERE id = ?1 AND \"end\" IS NULL",
-        params![id.0, snapshot.0],
+        "UPDATE entry_version_span SET \"end\" = ?2 WHERE event_entry = ?1 AND \"end\" IS NULL",
+        params![event_entry.0, snapshot.0],
     )? {
         0 => Err(CoreError::EventNotFound),
         _ => Ok(()),
     }
 }
 
-/// Writes the current Entry Version `id`'s derived UTC instants.
+/// Writes the current Entry Version `id`'s derived UTC instants; the Local
+/// Store refuses it for one that isn't current.
 pub(super) fn write_instants(
     sql: &Transaction,
     id: EntryVersionId,
     (start_utc, end_utc): (i64, i64),
 ) -> Result<()> {
     sql.execute(
-        "UPDATE entry_version SET start_utc = ?2, end_utc = ?3 \
-         WHERE id = ?1 AND \"end\" IS NULL",
+        "UPDATE entry_version SET start_utc = ?2, end_utc = ?3 WHERE id = ?1",
         params![id.0, start_utc, end_utc],
     )?;
     Ok(())
 }
 
 /// Deletes the Event Entries of the Calendar `calendar` with their Entry
-/// Versions, and the Snapshots left without Entry Versions. As every other
-/// Snapshot has one (the Store Check's `snapshot_has_entry_version`), those
-/// are the ones it emptied.
+/// Versions, Version Spans and what Incoming Syncs took in of them, and the
+/// Snapshots left with none of these. As every other Snapshot has one (the
+/// Store Check's `snapshot_has_version_span`), those are the ones it emptied.
 pub(super) fn remove_calendar(sql: &Transaction, calendar: CalendarId) -> Result<()> {
+    let of_the_calendar = "(SELECT id FROM event_entry WHERE calendar_id = ?1)";
+    sql.execute(
+        &format!("DELETE FROM entry_version_span WHERE event_entry IN {of_the_calendar}"),
+        [calendar.0],
+    )?;
+    sql.execute(
+        &format!(
+            "DELETE FROM incoming_entry_version WHERE entry_version IN \
+             (SELECT id FROM entry_version WHERE event_entry IN {of_the_calendar})"
+        ),
+        [calendar.0],
+    )?;
     sql.execute(
         "DELETE FROM event_entry WHERE calendar_id = ?1",
         [calendar.0],
     )?;
     sql.execute(
         "DELETE FROM snapshot \
-         WHERE NOT EXISTS (SELECT 1 FROM entry_version WHERE \"begin\" = snapshot.id) \
-           AND NOT EXISTS (SELECT 1 FROM entry_version WHERE \"end\" = snapshot.id)",
+         WHERE NOT EXISTS (SELECT 1 FROM entry_version_span WHERE \"begin\" = snapshot.id) \
+           AND NOT EXISTS (SELECT 1 FROM entry_version_span WHERE \"end\" = snapshot.id) \
+           AND NOT EXISTS (SELECT 1 FROM incoming_entry_version WHERE snapshot = snapshot.id)",
         [],
     )?;
     Ok(())

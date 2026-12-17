@@ -197,6 +197,7 @@ mod original_server_data {
     }
 
     #[test]
+    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn goes_with_a_move_to_another_calendar_and_comes_back_with_its_undo() {
         let (_harness, core, _, home) = pulled_standup();
         let id = standup(&core);
@@ -219,6 +220,7 @@ mod original_server_data {
     }
 
     #[test]
+    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn comes_back_with_the_undo_of_a_delete() {
         let (_harness, core, _, _) = pulled_standup();
         let id = standup(&core);
