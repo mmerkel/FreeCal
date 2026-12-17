@@ -160,15 +160,17 @@ impl ImportedEvent {
     }
 
     /// This Exception as a single Event of its own, beside the Event of its
-    /// UID that isn't an Exception at `beside`, which doesn't repeat, as such
-    /// an Event has no Exceptions (RFC 5545, ADR 0022): without a recurrence
-    /// ID, under the UID [`split_uid`] makes of its UID and its recurrence ID
-    /// in the one form beside `beside`, the same however the file spells the
-    /// Occurrence.
-    pub(crate) fn single_beside(mut self, beside: &EventTimes) -> Self {
+    /// UID that isn't an Exception, which doesn't repeat, as such an Event
+    /// has no Exceptions (RFC 5545, ADR 0022): without a recurrence ID, under
+    /// the UID [`split_uid`] makes of its UID and its recurrence ID in the
+    /// form for one without a Recurring Event, the same for one instant
+    /// however the file spells its zone. Not the form beside the Event that
+    /// doesn't repeat, which has no Occurrences to name: that form gives two
+    /// recurrence IDs one, as in the hour a clock change repeats (ticket
+    /// 284).
+    pub(crate) fn single_beside(mut self) -> Self {
         if let Some(rid) = self.recurrence_id.take() {
-            let beside = EventSchedule::once(*beside);
-            self.uid = split_uid(&self.uid, &rid.conforming_to(Some(&beside)));
+            self.uid = split_uid(&self.uid, &rid.conforming_to(None));
         }
         self
     }
@@ -288,11 +290,11 @@ pub(crate) fn run(
                 written -= lost.left_out;
             }
             // Exceptions beside a stored Event that doesn't repeat, each a
-            // single Event under the UID its Occurrence gives it, of which
-            // the latest of several is written.
-            (Some(_), Some(beside)) => {
+            // single Event under the UID its recurrence ID gives it, of
+            // which the latest of several with one is written.
+            (Some(_), Some(_)) => {
                 let singles: Vec<ImportedEvent> = (events.iter())
-                    .map(|&event| event.clone().single_beside(&beside))
+                    .map(|&event| event.clone().single_beside())
                     .collect();
                 let kept = latest(singles.iter().map(|single| (single.uid.as_str(), single)));
                 lost.left_out = singles.len() - kept.len();

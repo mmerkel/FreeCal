@@ -434,8 +434,10 @@ fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
 
 /// Gives each Exception in `read` its recurrence ID in its one form
 /// (ADR 0022, [`RecurrenceId::conforming_to`]): beside the start of its
-/// UID's Event that isn't an Exception, if `read` holds it, otherwise
-/// without it. One of another kind than that start's breaks RFC 5545 and is
+/// UID's Recurring Event, if `read` holds it, otherwise without it, also
+/// beside an Event that doesn't repeat, which has no Occurrences to name
+/// (ticket 284). One of another kind than the start of its UID's Event that
+/// isn't an Exception breaks RFC 5545 and is
 /// reported, but a wall time without a zone beside a start that had none
 /// either and was given one (ADR 0007); one in another zone doesn't.
 fn conform_recurrence_ids(read: &mut ReadFile) {
@@ -454,7 +456,7 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
     }
     let conforming_by_uid: HashMap<String, _> = (ids.into_iter())
         .map(|(uid, ids)| {
-            let start = starts.get(uid).map(|event| &event.schedule);
+            let start = recurring_start(starts.get(uid));
             (uid.to_owned(), RecurrenceId::conforming_among(&ids, start))
         })
         .collect();
@@ -467,7 +469,7 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
         // rule for this one alone and gives the same form.
         let conforming = match conforming_by_uid.get(exception.uid.as_str()) {
             Some(conforming) => conforming(&obtained),
-            None => obtained.conforming_to(event.map(|event| &event.schedule)),
+            None => obtained.conforming_to(recurring_start(event)),
         };
         #[derive(PartialEq)]
         enum Kind {
@@ -490,6 +492,14 @@ fn conform_recurrence_ids(read: &mut ReadFile) {
         }
         exception.recurrence_id = Some(conforming);
     }
+}
+
+/// The Event Schedule of `event`, a UID's Event that isn't an Exception,
+/// when it repeats: what gives the UID's recurrence IDs their form.
+fn recurring_start<'a>(event: Option<&&'a ImportedEvent>) -> Option<&'a EventSchedule> {
+    event
+        .filter(|event| event.rule().is_some())
+        .map(|event| &event.schedule)
 }
 
 /// The `VEVENT` `vevent` of a `VCALENDAR` naming its zones `zones`, with

@@ -1334,20 +1334,49 @@ mod exceptions_for_one_occurrence {
     }
 
     /// Box 4: beside an Event that doesn't repeat, stored or in the file,
-    /// each becomes a single Event of its own under the UID its
-    /// Occurrence gives it, one for both: the latest is kept, the other
-    /// counts left out.
+    /// each becomes a single Event of its own under the UID its recurrence
+    /// ID gives it, in the form for one without a Recurring Event: two
+    /// recurrence IDs are two single Events, though both are 02:30 in
+    /// Berlin. Of two with one recurrence ID, the latest is kept and the
+    /// other counts left out.
     #[test]
-    fn beside_an_event_that_doesnt_repeat_the_latest_is_kept_and_the_other_left_out() {
+    fn beside_an_event_that_doesnt_repeat_each_recurrence_id_is_kept() {
         let once = series(";TZID=Europe/Berlin:20261011T023000", "PT1H", "");
         let both = format!(
             "{}{}",
             exception("First", FIRST, 1),
             exception("Second", SECOND, 2)
         );
-        for (stored_first, file, expected) in [
-            (Some(&once), both.clone(), outcome(0, 1, 0, 1)),
-            (None, format!("{once}{both}"), outcome(2, 0, 0, 1)),
+        let twice = format!(
+            "{}{}",
+            exception("First", FIRST, 1),
+            exception("Second", FIRST, 2)
+        );
+        for (stored_first, file, expected, titles) in [
+            (
+                Some(&once),
+                both.clone(),
+                outcome(0, 2, 0, 0),
+                &["First", "Second", "Yoga"][..],
+            ),
+            (
+                None,
+                format!("{once}{both}"),
+                outcome(3, 0, 0, 0),
+                &["First", "Second", "Yoga"],
+            ),
+            (
+                Some(&once),
+                twice.clone(),
+                outcome(0, 1, 0, 1),
+                &["Second", "Yoga"],
+            ),
+            (
+                None,
+                format!("{once}{twice}"),
+                outcome(2, 0, 0, 1),
+                &["Second", "Yoga"],
+            ),
         ] {
             let harness = Harness::new();
             let core = harness.open_without_starting_calendars();
@@ -1356,8 +1385,8 @@ mod exceptions_for_one_occurrence {
                 update(&core, &home, stored_first);
             }
 
-            assert_eq!(update(&core, &home, &file), expected, "{stored_first:?}");
-            assert_eq!(stored(&harness), ["Second", "Yoga"], "{stored_first:?}");
+            assert_eq!(update(&core, &home, &file), expected, "{file}");
+            assert_eq!(stored(&harness), titles, "{file}");
         }
     }
 }
