@@ -488,7 +488,7 @@ fn an_exception_deleted_and_made_again_on_the_server_is_another_event_entry() {
     assert_ne!(event_entry("Moved anew"), first);
 }
 
-/// ADR 0018, "Snapshots": Propagating a changed Server Object is one
+/// ADR 0023, "Snapshots": Propagating a changed Server Object is one
 /// Snapshot that replaces its Entry Version; a sync that changes nothing
 /// makes none.
 #[test]
@@ -767,7 +767,6 @@ mod undo {
 
     /// ADR 0015: the next write is conditional on what the server has now.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn restores_the_previous_entry_version_and_leaves_the_object_as_the_server_has_it() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.put("standup", standup("Standup moved"));
@@ -785,7 +784,6 @@ mod undo {
     }
 
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn of_a_sync_is_not_asked_about_by_a_later_sync_that_changed_only_the_object() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.put("standup", standup("Standup moved"));
@@ -813,7 +811,6 @@ mod undo {
     /// As a delete already sent would be: the Event counts as not yet on
     /// the server.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn of_a_delete_brings_back_an_event_without_the_object_the_server_removed_since() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced
@@ -831,7 +828,6 @@ mod undo {
     }
 
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn brings_back_what_the_server_deleted_and_removes_what_it_added() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.delete("standup");
@@ -878,7 +874,6 @@ mod undo {
     /// ID is in UTC; the Undo of an earlier change to it names its
     /// Occurrence alike on every side and finds that as a later change.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn of_a_change_to_an_exception_finds_its_recurring_event_going_later() {
         let synced = OnServer::writable_with(&[("daily", daily_and_moved(true, "Moved"))]);
         synced.put("daily", daily_and_moved(true, "Renamed"));
@@ -902,7 +897,6 @@ mod undo {
     /// A later change to the Exception after its Recurring Event went
     /// names it as it is stored, in UTC, so that the window can open it.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn of_a_change_to_an_exception_names_its_later_change_as_stored() {
         let synced = OnServer::writable_with(&[("daily", daily_and_moved(true, "Moved"))]);
         synced.put("daily", daily_and_moved(true, "Renamed"));
@@ -929,7 +923,6 @@ mod undo {
     }
 
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn of_one_event_of_a_sync_leaves_the_others() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced.delete("standup");
@@ -1353,7 +1346,6 @@ mod server_objects {
     /// with or without a sync token; the Event stays shown, with its
     /// content.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn an_ignored_object_takes_over_when_the_kept_one_goes() {
         for tokens in [true, false] {
             let synced = OnServer::writable_with(&[]);
@@ -1836,7 +1828,6 @@ mod server_objects {
         /// Undoing the Incoming Sync that brought its Recurring Event leaves
         /// it an Event of its own again.
         #[test]
-        #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
         fn undoing_the_sync_that_brought_its_recurring_event_leaves_it_alone() {
             let synced = OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
             let id = synced.event("Moved").combined_event_key;

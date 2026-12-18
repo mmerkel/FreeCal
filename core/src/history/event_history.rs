@@ -1,13 +1,11 @@
-//! An Event's History (ADR 0018, "An Event's History"; US-148): the
-//! Entry Versions of one Event Entry in the order of their `begin`,
+//! An Event's History (ADR 0023, "An Event's History"; US-148): one line
+//! per Version Span of one Event Entry in the order of their `begin`,
 //! newest first, each with the time and origin of the Snapshot it began
-//! with and the Field Groups that differ from the version before; one that
-//! differs only in the form of its recurrence ID is left out. A Snapshot
-//! that ended the Event without beginning another version of it is a line
-//! of its own. It has no undo (ADR 0020, "Consequences").
-//! Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
-//! from `entry_version` to its Version Spans, so it doesn't work, and its
-//! tests are switched off.
+//! with and the Field Groups in which its Entry Version differs from the
+//! one before; one that differs only in the form of its recurrence ID is
+//! left out. A Snapshot that ended the Event's Version Span without
+//! beginning another is a line of its own. It has no undo (ADR 0020,
+//! "Consequences").
 
 use std::collections::BTreeMap;
 
@@ -18,9 +16,7 @@ use serde::Serialize;
 use super::{SnapshotId, SnapshotOrigin};
 use crate::comparison::{EntryVersionContent, FieldGroup};
 use crate::event::{EventFields, Repeat, ShownTimes, rule};
-use crate::store::{
-    CombinedEventKey, EntryVersionWithSnapshots, EventEntryId, Store, StoredSnapshot,
-};
+use crate::store::{CombinedEventKey, EventEntryId, Store, StoredSnapshot, StoredVersionSpan};
 use crate::unimplemented::UnimplementedFields;
 use crate::{CoreError, Result};
 
@@ -144,25 +140,25 @@ pub(crate) fn event_history(
     key: &CombinedEventKey,
     zone: Tz,
 ) -> Result<Vec<EventHistoryLine>> {
-    let versions_of = |id: Option<EventEntryId>| match id {
-        Some(id) => store.entry_versions_of(id),
+    let spans_of = |id: Option<EventEntryId>| match id {
+        Some(id) => store.version_spans_of(id),
         None => Ok(Vec::new()),
     };
-    let own = versions_of(store.event_entry_of(key)?)?;
+    let own = spans_of(store.event_entry_of(key)?)?;
     let Some(oldest) = own.first() else {
         return Err(CoreError::EventNotFound);
     };
     let (mut lines, occurrence) = match (&oldest.version.fields.recurrence_id, oldest.begin) {
-        // The recurrence ID of the oldest version is in the form of the
-        // Recurring Event it began beside.
+        // The recurrence ID of the oldest Version Span's Entry Version is
+        // in the form of the Recurring Event it began beside.
         (Some(recurrence_id), Some(began)) => {
-            let series = versions_of(store.event_entry_not_exception(key.calendar_id, &key.uid)?)?;
+            let series = spans_of(store.event_entry_not_exception(key.calendar_id, &key.uid)?)?;
             let occurrence = current_at(&series, began.id)
                 .and_then(|fields| rule::occurrence_fields(fields, recurrence_id));
             let lines = lines_of(&series, zone, true, Some(began.id), None);
             (lines, occurrence)
         }
-        // No failure: an Exception whose oldest version's Snapshot was
+        // No failure: an Exception whose oldest Version Span's Snapshot was
         // dropped existed before every Snapshot kept, so none of its
         // Recurring Event's is from before it (ticket 185 says so).
         (Some(_), None) | (None, _) => (Vec::new(), None),
@@ -172,52 +168,50 @@ pub(crate) fn event_history(
     Ok(lines)
 }
 
-/// The fields of the version of `versions` current just before the
-/// Snapshot `snapshot`: begun before it, or by a Snapshot since dropped,
-/// and not ended before it.
-fn current_at(
-    versions: &[EntryVersionWithSnapshots],
-    snapshot: SnapshotId,
-) -> Option<&EventFields> {
-    versions
+/// The fields of the Entry Version whose Version Span of `spans` was open
+/// just before the Snapshot `snapshot`: begun before it, or by a Snapshot
+/// since dropped, and not ended before it.
+fn current_at(spans: &[StoredVersionSpan], snapshot: SnapshotId) -> Option<&EventFields> {
+    spans
         .iter()
-        .find(|version| {
-            version.begin.is_none_or(|begin| begin.id < snapshot)
-                && version.end.is_none_or(|end| end.id >= snapshot)
+        .find(|span| {
+            span.begin.is_none_or(|begin| begin.id < snapshot)
+                && span.end.is_none_or(|end| end.id >= snapshot)
         })
-        .map(|version| &version.version.fields)
+        .map(|span| &span.version.fields)
 }
 
-/// The lines of the versions `versions` of one Event Entry, oldest first,
-/// those of Snapshots before `before` where given. A version that differs from
-/// the one before only in the form of its recurrence ID has none, as it names
-/// the same Occurrence (ADR 0022). A version whose Snapshot was
-/// dropped (`begin` empty) is the one before the first line, else
-/// `earlier` where given: what the first version is compared with.
+/// The lines of the Version Spans `spans` of one Event Entry, oldest first,
+/// those of Snapshots before `before` where given. One whose Entry Version
+/// differs from the one before only in the form of its recurrence ID has
+/// none, as it names the same Occurrence (ADR 0022). The Entry Version of
+/// one whose Snapshot was dropped (`begin` empty) is the one before the
+/// first line, else `earlier` where given: what the first line compares with.
 fn lines_of(
-    versions: &[EntryVersionWithSnapshots],
+    spans: &[StoredVersionSpan],
     zone: Tz,
     of_recurring_event: bool,
     before: Option<SnapshotId>,
     earlier: Option<&EventFields>,
 ) -> Vec<EventHistoryLine> {
-    // Each Snapshot that ended or began a version, with the one it began.
+    // Each Snapshot that ended or began a Version Span, with the Entry
+    // Version of the one it began.
     let mut snapshots: BTreeMap<SnapshotId, (StoredSnapshot, Option<&EventFields>)> =
         BTreeMap::new();
-    for version in versions {
-        if let Some(end) = version.end {
+    for span in spans {
+        if let Some(end) = span.end {
             snapshots.entry(end.id).or_insert((end, None));
         }
     }
-    for version in versions {
-        if let Some(begin) = version.begin {
-            snapshots.insert(begin.id, (begin, Some(&version.version.fields)));
+    for span in spans {
+        if let Some(begin) = span.begin {
+            snapshots.insert(begin.id, (begin, Some(&span.version.fields)));
         }
     }
-    let mut current = versions
+    let mut current = spans
         .iter()
-        .find(|version| version.begin.is_none())
-        .map(|version| &version.version.fields)
+        .find(|span| span.begin.is_none())
+        .map(|span| &span.version.fields)
         .or(earlier);
     let mut lines = Vec::new();
     for (id, (snapshot, begun)) in snapshots {

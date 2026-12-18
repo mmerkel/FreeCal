@@ -9,7 +9,7 @@
 //! doesn't repeat is changed as one Occurrence alone would be (`scope.rs`).
 //!
 //! Loading from the Local Store serves reads; changes load from a Snapshot
-//! Writer and write through it, never the Store (ADR 0018).
+//! Writer and write through it, never the Store (ADR 0023).
 
 mod excluded_dates;
 mod recurrence_id;
@@ -25,7 +25,7 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use crate::history::SnapshotWriter;
+use crate::history::{SnapshotId, SnapshotWriter};
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
 use crate::store::{
@@ -106,6 +106,10 @@ pub struct Event {
     /// Its Unsent Change, for "Not yet synced: …" with its reason (spec: "Event
     /// details"); none when it has none.
     pub unsent_change: Option<UnsentChange>,
+    /// The Snapshot that made it as it is now, the `begin` of its open
+    /// Version Span (ADR 0023); none where that Snapshot was dropped. A
+    /// shown History is read again when it changes.
+    pub made_by: Option<SnapshotId>,
 }
 
 /// The Unsent Change of an Event as the window gets it: since when it
@@ -804,6 +808,7 @@ impl Opened {
                 .map(|exception| exception.recurrence_id.clone()),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
+            made_by: store.made_by(&self.combined_event_key())?,
         })
     }
 

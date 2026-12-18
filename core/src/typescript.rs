@@ -198,6 +198,7 @@ fn samples_file() -> (String, Vec<String>) {
         recurrence_id: None,
         has_guests: false,
         unsent_change: None,
+        made_by: Some(SnapshotId(6)),
     };
     let unsent_since = date(5).and_hms_opt(7, 45, 0).unwrap().and_utc();
     let unsent_change = UnsentChange {

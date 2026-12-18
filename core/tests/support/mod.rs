@@ -24,7 +24,7 @@ use tempfile::TempDir;
 use radicale::{NewCalendar, Radicale, RewritingProxy, User};
 
 /// Runs the Store Check on its Local Store when dropped, failing the test
-/// on a violation (ADR 0018, "Where the invariants are recorded").
+/// on a violation (ADR 0023, "Where the invariants are recorded").
 pub struct Harness {
     data_dir: TempDir,
     /// Whether the Store Check runs on drop: once the core opened the

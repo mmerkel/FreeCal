@@ -42,3 +42,14 @@ Spec: "Local Store". Layout: "By phase", 178.
   | Read of the week around today right after an edit in it | 69.3 ms |
 
   The two weeks have about as many Occurrences, so the gap between them is what reading further back costs, not fewer Occurrences. 275 runs it again, and once against a throwaway `event.user_version`. (Rewritten in the review of 274: the first numbers, on data starting 2023-09-04, read a week 3 years back that was 3 weeks into the data, with 141 Occurrences.)
+- 2026-12-18, ticket 275's runs of 274's benchmark (same command, data and machine as above: Intel Core i7-7500U, 2 cores, 4 threads, 2.70 GHz, 23 GB RAM, Linux, rustc 1.99.1, release build), on 275's code (the commit "Ticket 275: …" on top of 3fe95a0): once on the Version Spans as committed, twice, and once on a throwaway change that wasn't committed, option C of ADR 0023's Considered Options ("A copy of the user's mark on the Event's row"): a column `event_entry.user_version`, set by a trigger on each insert of an open Version Span and emptied by one on its end, `event_entry_never_changes` narrowed to the other columns, and `current_entry_version` read as `event_entry JOIN entry_version ON entry_version.id = event_entry.user_version` (no foreign key on the copy). Each read the median of 21 runs; same data (21,563 Events, 219,630 Entry Versions):
+
+  | What | Before 270 (above) | Version Spans (two runs) | `event_entry.user_version` |
+  |---|---|---|---|
+  | Import of the file (20,000 UIDs) | 2.2 to 2.8 s | 3.72 s, 3.68 s | 3.88 s |
+  | Adding the Entry Versions (7 imports more, Ctrl+Z, redo, 4,000 edits) | 40.6 s | 162.6 s, 164.8 s | 134.9 s |
+  | Read of the week around today (703 Occurrences) | 69.2 ms | 48.9 ms, 49.2 ms | 46.7 ms |
+  | Read of a week 3 years back (634 Occurrences) | 53.9 ms | 35.9 ms, 36.0 ms | 33.7 ms |
+  | Read of the week around today right after an edit in it | 69.3 ms | 49.1 ms, 48.9 ms | 46.6 ms |
+
+  Verdict: the copy makes the read after an edit about 5% faster (49.0 to 46.6 ms), not more than 20%, and that read takes 49 ms without it, under 50 ms, so neither condition of 275 holds: the Version Spans alone stay. Seen beside it, for this ticket: adding the Entry Versions takes four times as long as before 270 (the writes, not the read; the copy's run took 17% less), and the import half as long again; no ticket measured where between 270 and 275 that came.

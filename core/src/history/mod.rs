@@ -1,4 +1,4 @@
-//! The Calendar History (ADR 0018): the Entry Versions of the user's side,
+//! The Calendar History (ADR 0023): the Entry Versions of the user's side,
 //! the Version Spans in which each was the user's version, and the
 //! Snapshots those open and end in (ADR 0023). It is the only writer of the
 //! tables `event_entry`, `entry_version`, `entry_version_span`,
@@ -42,7 +42,7 @@ pub(crate) struct HistoryWritePermission(());
 /// The [`HistoryWritePermission`] this module's writes pass.
 const WRITE_PERMISSION: &HistoryWritePermission = &HistoryWritePermission(());
 
-/// Where a Snapshot's changes came from (ADR 0018, "Snapshots"), which
+/// Where a Snapshot's changes came from (ADR 0023, "Snapshots"), which
 /// also decides where they may write. A Backup restore comes with
 /// ticket 11, "Stop waiting and mark read-only" with ticket 200.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -160,7 +160,7 @@ impl SnapshotOrigin {
     }
 }
 
-/// A Snapshot (ADR 0018, "Snapshots"), by its place in the line.
+/// A Snapshot (ADR 0023, "Snapshots"), by its place in the line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(
     test,
@@ -521,7 +521,7 @@ fn instants_recomputed(recorded: &str, changed: usize) -> String {
 }
 
 /// Deletes the Calendar `calendar` in `database_transaction` with its part
-/// of the Calendar History (ADR 0018, "Removing a Calendar"): its Entry
+/// of the Calendar History (ADR 0023, "Removing a Calendar"): its Entry
 /// Versions, and the Snapshots left without Entry Versions; a Snapshot
 /// that spanned another Calendar too keeps that one's. It isn't a
 /// Snapshot, and can't be undone. Its Server Objects go with the Calendar
@@ -929,7 +929,7 @@ mod tests {
         assert!(matches!(deleted_again, Err(CoreError::EventNotFound)));
     }
 
-    /// Ticket 179 (ADR 0018, "Where the invariants are recorded"): a debug
+    /// Ticket 179 (ADR 0023, "Where the invariants are recorded"): a debug
     /// build runs the Store Check when a Database Transaction that wrote the
     /// Calendar History commits, and panics on a violation, here a Snapshot
     /// without Entry Versions.

@@ -20,7 +20,7 @@ const MIGRATIONS: &[&str] = &[
     // the keyring under `keyring_key`.
     //
     // A Snapshot is one Database Transaction's changes to the user's side
-    // (ADR 0018, "Snapshots"): `id` is its place in the line, never given
+    // (ADR 0023, "Snapshots"): `id` is its place in the line, never given
     // out again, `made_at` when it was made, in Unix seconds, and `origin`
     // where its changes came from (`SnapshotOrigin`), with the kind of
     // a user action in `user_action`, which only a user action has.

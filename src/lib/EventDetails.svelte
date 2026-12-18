@@ -118,9 +118,16 @@
     void readHistory();
   }
 
+  /**
+   * The Event and the Snapshot that made it as it is now: a change to either
+   * changes its History. Derived, so that a Signal that reads the Event again
+   * unchanged doesn't read the History again.
+   */
+  const historyOf = $derived(`${event.combinedEventKey} ${event.madeBy ?? ''}`);
+
   // A shown History follows the Event: a change to it is a new line.
   $effect(() => {
-    void event;
+    void historyOf;
     // No failure: `readHistory` shows its own.
     if (untrack(() => history) !== undefined) void readHistory();
   });

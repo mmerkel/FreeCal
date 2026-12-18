@@ -158,7 +158,13 @@ hasGuests: boolean,
  * Its Unsent Change, for "Not yet synced: …" with its reason (spec: "Event
  * details"); none when it has none.
  */
-unsentChange: UnsentChange | null, };
+unsentChange: UnsentChange | null,
+/**
+ * The Snapshot that made it as it is now, the `begin` of its open
+ * Version Span (ADR 0023); none where that Snapshot was dropped. A
+ * shown History is read again when it changes.
+ */
+madeBy: SnapshotId | null, };
 
 /**
  * What the user gives an Event when creating or editing it.
@@ -525,12 +531,12 @@ export type SidebarState = { shown: boolean, width: number | null, };
 export type Signal = { "kind": "calendarsChanged" } | { "kind": "occurrencesChanged", calendarIds: Array<CalendarId>, } | { "kind": "dateChanged", date: string, } | { "kind": "accountSyncStatusChanged" } & AccountSyncStatus | { "kind": "calendarSyncStatusChanged" } & CalendarSyncStatus;
 
 /**
- * A Snapshot (ADR 0018, "Snapshots"), by its place in the line.
+ * A Snapshot (ADR 0023, "Snapshots"), by its place in the line.
  */
 export type SnapshotId = number & { readonly __brand: "SnapshotId" };
 
 /**
- * Where a Snapshot's changes came from (ADR 0018, "Snapshots"), which
+ * Where a Snapshot's changes came from (ADR 0023, "Snapshots"), which
  * also decides where they may write. A Backup restore comes with
  * ticket 11, "Stop waiting and mark read-only" with ticket 200.
  */

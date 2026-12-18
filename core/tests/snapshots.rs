@@ -1,4 +1,4 @@
-//! The Snapshots behind the core interface (ticket 179, ADR 0018,
+//! The Snapshots behind the core interface (ticket 179, ADR 0023,
 //! "Snapshots", "Calendars" and "Removing a Calendar"): each write makes
 //! one Snapshot recording its origin, a step changing several Calendars
 //! too, and removing a Calendar takes its part of the Calendar History.
@@ -64,7 +64,6 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
 }
 
 #[test]
-#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn an_import_and_its_undo_make_one_snapshot_each_with_their_origin() {
     let harness = Harness::new();
     let core = harness.open();
@@ -106,7 +105,7 @@ fn a_move_between_calendars_is_one_snapshot_spanning_both() {
     assert_eq!(spanned(&harness, 2), both);
 }
 
-/// ADR 0018, "Removing a Calendar": a Snapshot that spanned the removed
+/// ADR 0023, "Removing a Calendar": a Snapshot that spanned the removed
 /// Calendar and another keeps only the other's Entry Versions.
 #[test]
 fn removing_a_calendar_removes_its_entry_versions_and_the_snapshots_left_empty() {

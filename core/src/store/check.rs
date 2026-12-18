@@ -1,4 +1,4 @@
-//! The Store Check (ADR 0018, "Where the invariants are recorded"): the
+//! The Store Check (ADR 0023, "Where the invariants are recorded"): the
 //! invariants of the Local Store that a stored state can be asked for and
 //! the schema can't enforce, each a named query with the rule it checks,
 //! or, where SQL can't read a value, a check in Rust, which reads every Entry

@@ -1,10 +1,10 @@
 //! The Local Store: one SQLite database (ADR 0004).
 //!
 //! Code changes an Event only through a
-//! [`SnapshotWriter`](crate::history::SnapshotWriter) (ADR 0018, "Who may
+//! [`SnapshotWriter`](crate::history::SnapshotWriter) (ADR 0023, "Who may
 //! write"). The Local Store's SQL lives in this module: [`schema`] holds the schema and
 //! its migrations, [`sql`] every query and write, but the Calendar
-//! History's writes, which [`crate::history`] holds (ADR 0018, "Who may
+//! History's writes, which [`crate::history`] holds (ADR 0023, "Who may
 //! write"). Every write runs in a [`DatabaseTransaction`], so none runs
 //! outside one. The Guards that
 //! alone write a set of tables, the Calendar History ([`crate::history`])
@@ -17,7 +17,7 @@ mod sql;
 
 pub use check::{StoreCheckViolation, check_local_store};
 pub(crate) use sql::{
-    CalendarToSync, EntryVersionWithSnapshots, ServerCalendarState, StoredSnapshot,
+    CalendarToSync, ServerCalendarState, StoredSnapshot, StoredVersionSpan,
     second_version_of_an_occurrence,
 };
 
@@ -279,7 +279,7 @@ pub struct DatabaseTransaction<'a> {
 impl<'a> DatabaseTransaction<'a> {
     /// Keeps everything written in it, all or nothing. In a debug build,
     /// one that wrote the Calendar History runs the Store Check first and
-    /// panics on a violation (ADR 0018, "Where the invariants are
+    /// panics on a violation (ADR 0023, "Where the invariants are
     /// recorded").
     pub fn commit(self) -> Result<()> {
         if cfg!(debug_assertions) && self.wrote_history.get() {
@@ -294,7 +294,7 @@ impl<'a> DatabaseTransaction<'a> {
     }
 
     /// Its SQL, for the Calendar History's writes, which only
-    /// [`crate::history`] makes (ADR 0018, "Who may write").
+    /// [`crate::history`] makes (ADR 0023, "Who may write").
     pub(crate) fn history_sql(&self, _: &HistoryWritePermission) -> &Transaction<'a> {
         self.wrote_history.set(true);
         &self.tx

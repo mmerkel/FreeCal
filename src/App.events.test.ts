@@ -436,7 +436,7 @@ test('a Recurring Event’s History says where single Occurrences’ changes are
   expect(history).toHaveTextContent('Changes to single occurrences are in their own History.');
 });
 
-test('a shown History is read again when its Event changes, and stays hidden once hidden', async () => {
+test('a shown History is read again when the Snapshot that made its Event changes, and stays hidden once hidden', async () => {
   const user = userEvent.setup();
   const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });
   const core = firstLaunch({ calendars: [home], events: [dentist] });
@@ -446,6 +446,13 @@ test('a shown History is read again when its Event changes, and stays hidden onc
   await user.click(button);
   await within(details).findByRole('region');
 
+  core.answer('event', { ...dentist });
+  occurrencesChanged(core, [home], [dentist]);
+  await waitFor(() => expect(core.callsOf('event')).toHaveLength(2));
+  await settled();
+  expect(core.callsOf('eventHistory')).toHaveLength(1);
+
+  core.answer('event', { ...dentist, title: 'Dentist at 9', madeBy: snapshotId(2) });
   occurrencesChanged(core, [home], [{ ...dentist, title: 'Dentist at 9' }]);
   await waitFor(() => expect(core.callsOf('eventHistory')).toHaveLength(2));
 

@@ -849,7 +849,7 @@ impl Core {
         self.store().server_object_of_event(key)
     }
 
-    /// An Event's History (ADR 0018, "An Event's History"): its versions,
+    /// An Event's History (ADR 0023, "An Event's History"): its versions,
     /// newest first, each with when and how its Snapshot was made and what
     /// differs from the version before, the times in the Display Time
     /// Zone. For an Exception, its Recurring Event's from before it

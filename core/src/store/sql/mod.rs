@@ -477,6 +477,19 @@ const UID_EVENT: &str = "id, event_entry, calendar_id, uid";
 const ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid \
      FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry)";
 
+/// Every Version Span, open and ended, with its own row ID as `rowid`, its
+/// `begin` and `end`, and its Entry Version's columns and Event Entry's
+/// Calendar and UID as if they were its own (ADR 0023, "Event Entries, Entry
+/// Versions and Version Spans"): the one shape the readers of the past
+/// (Undo, redo, An Event's History) read. An Entry Version an Incoming Sync
+/// took in without making it the user's has no Version Span, so they don't
+/// see it.
+const VERSION_SPANS: &str = "(SELECT entry_version.*, calendar_id, uid, \
+       span.rowid AS rowid, span.\"begin\", span.\"end\" \
+     FROM entry_version_span AS span \
+     JOIN entry_version ON entry_version.id = span.entry_version \
+     JOIN event_entry ON event_entry.id = span.event_entry)";
+
 /// An Event read as [`UID_EVENT`], with [`EVENT_FIELDS`] from column
 /// `fields`: the one reader of an Event with its IDs, Calendar and UID.
 fn read_uid_event(row: &Row, fields: usize) -> rusqlite::Result<UidEvent> {
@@ -516,6 +529,18 @@ pub(crate) struct StoredSnapshot {
     pub undoes: Option<SnapshotId>,
 }
 
+/// The Snapshots a Version Span read from [`VERSION_SPANS`] begins and
+/// ends with, from its `rowid` in column `rowid` and its `begin` and `end`
+/// in the next two, in the Calendar `calendar_id`.
+fn span_snapshots(
+    row: &Row,
+    rowid: usize,
+    calendar_id: CalendarId,
+) -> rusqlite::Result<[Option<SnapshotId>; 2]> {
+    let at = StoredRow::in_calendar("entry_version_span", row_id(row, rowid)?, calendar_id.0);
+    Ok([rowid + 1, rowid + 2].map(|column| stored::<Option<i64>>(row, column, at).map(SnapshotId)))
+}
+
 /// The columns of a Snapshot, read by [`stored_snapshot`].
 const SNAPSHOT: &str = "id, made_at, origin, user_action, undoes";
 
@@ -536,10 +561,10 @@ fn stored_snapshot(row: &Row) -> rusqlite::Result<StoredSnapshot> {
     })
 }
 
-/// (new term) An Entry Version with the Snapshots it began and ended with:
-/// none for `begin` where its Snapshot was dropped, none for `end` while it
-/// is current.
-pub(crate) struct EntryVersionWithSnapshots {
+/// (new term) A Version Span as the readers of the past read it: its Entry
+/// Version with the Snapshots it began and ended with; none for `begin`
+/// where its Snapshot was dropped, none for `end` while it is open.
+pub(crate) struct StoredVersionSpan {
     pub begin: Option<StoredSnapshot>,
     pub end: Option<StoredSnapshot>,
     pub version: UidEvent,
@@ -558,64 +583,48 @@ impl Store {
         Ok(snapshots)
     }
 
-    /// The Entry Versions of the Event Entry `id`, in the order of their
-    /// rows, each with the Snapshots it began and ended with, as an Event's
-    /// History reads them. A Snapshot that was dropped leaves `begin`
-    /// empty (ADR 0018, "Keeping and dropping").
-    ///
-    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
-    /// from `entry_version` to `entry_version_span`, which SQLite reads as
-    /// the texts `'begin'` and `'end'`: it reads `'begin'` as a Snapshot and
-    /// stops FreeCal with a Local Store Malfunction.
-    pub(crate) fn entry_versions_of(
-        &self,
-        id: EventEntryId,
-    ) -> Result<Vec<EntryVersionWithSnapshots>> {
-        let condition = "event_entry = ?1";
-        let mut stmt = self.conn.prepare(&format!(
+    /// The Version Spans of the Event Entry `id`, in the order of their
+    /// `begin`, as an Event's History reads them. A Snapshot that was
+    /// dropped leaves `begin` empty (ADR 0023, "Keeping and dropping"); that
+    /// Version Span comes first, as it began before every Snapshot kept.
+    pub(crate) fn version_spans_of(&self, id: EventEntryId) -> Result<Vec<StoredVersionSpan>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {SNAPSHOT} FROM snapshot WHERE id IN \
-             (SELECT \"begin\" FROM entry_version WHERE {condition} \
-              UNION SELECT \"end\" FROM entry_version WHERE {condition})"
+             (SELECT \"begin\" FROM entry_version_span WHERE event_entry = ?1 \
+              UNION SELECT \"end\" FROM entry_version_span WHERE event_entry = ?1)"
         ))?;
         let snapshots: HashMap<SnapshotId, StoredSnapshot> = stmt
             .query_map([id.0], |row| {
                 stored_snapshot(row).map(|snapshot| (snapshot.id, snapshot))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {UID_EVENT}, {EVENT_FIELDS}, \"begin\", \"end\" FROM {ENTRY_VERSIONS} \
-             WHERE {condition} ORDER BY id"
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {UID_EVENT}, {EVENT_FIELDS}, rowid, \"begin\", \"end\" FROM {VERSION_SPANS} \
+             WHERE event_entry = ?1 ORDER BY \"begin\""
         ))?;
-        let versions = stmt
+        let spans = stmt
             .query_map([id.0], |row| {
                 let version = read_uid_event(row, 4)?;
-                let at =
-                    StoredRow::in_calendar("entry_version", version.id.0, version.calendar_id.0);
+                let rowid = row.as_ref().column_index("rowid")?;
+                let [begin, end] = span_snapshots(row, rowid, version.calendar_id)?;
                 // No failure: the query read each Snapshot `begin` and `end`
                 // name, and their foreign keys keep them.
-                let snapshot = |name: &str| -> rusqlite::Result<Option<StoredSnapshot>> {
-                    let column = row.as_ref().column_index(name)?;
-                    Ok(stored::<Option<i64>>(row, column, at).map(|id| snapshots[&SnapshotId(id)]))
-                };
-                Ok(EntryVersionWithSnapshots {
-                    begin: snapshot("begin")?,
-                    end: snapshot("end")?,
+                let snapshot = |id: Option<SnapshotId>| id.map(|id| snapshots[&id]);
+                Ok(StoredVersionSpan {
+                    begin: snapshot(begin),
+                    end: snapshot(end),
                     version,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(versions)
+        Ok(spans)
     }
 
     /// The Calendars and UIDs of the Events the Snapshot `snapshot`
-    /// changed: those of the Entry Versions it ended or began.
-    ///
-    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
-    /// from `entry_version` to `entry_version_span`, which SQLite reads as
-    /// text, so it finds no Snapshot.
+    /// changed: those of the Version Spans it ended or began.
     pub(crate) fn snapshot_uids(&self, snapshot: SnapshotId) -> Result<Vec<(CalendarId, String)>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT calendar_id, uid, min(event_entry) FROM {ENTRY_VERSIONS} \
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT calendar_id, uid, min(event_entry) FROM {VERSION_SPANS} \
              WHERE \"begin\" = ?1 OR \"end\" = ?1 \
              GROUP BY calendar_id, uid ORDER BY calendar_id, uid"
         ))?;
@@ -630,15 +639,11 @@ impl Store {
 
     /// The Calendars and UIDs each Undo changed, as
     /// [`Store::snapshot_uids`] reads them for one Snapshot.
-    ///
-    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
-    /// from `entry_version` to `entry_version_span`, which SQLite reads as
-    /// text, so it finds no Snapshot.
     pub(crate) fn undo_uids(&self) -> Result<HashMap<SnapshotId, HashSet<(CalendarId, String)>>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT snapshot.id, calendar_id, uid, min(entry_version.event_entry) \
-             FROM snapshot JOIN {ENTRY_VERSIONS} AS entry_version \
-               ON \"begin\" = snapshot.id OR \"end\" = snapshot.id \
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT snapshot.id, calendar_id, uid, min(span.event_entry) \
+             FROM snapshot JOIN {VERSION_SPANS} AS span \
+               ON span.\"begin\" = snapshot.id OR span.\"end\" = snapshot.id \
              WHERE snapshot.undoes IS NOT NULL \
              GROUP BY snapshot.id, calendar_id, uid"
         ))?;
@@ -655,44 +660,35 @@ impl Store {
         Ok(uids)
     }
 
-    /// The Snapshots after `snapshot` that changed the Events of the UID
-    /// `uid` in the Calendar `calendar_id`, in the line's order.
-    ///
-    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
-    /// from `entry_version` to `entry_version_span`, which SQLite reads as
-    /// the texts `'begin'` and `'end'`: it reads `'begin'` as a Snapshot and
-    /// stops FreeCal with a Local Store Malfunction.
+    /// The Snapshots after `snapshot` that began or ended a Version Span of
+    /// the UID `uid` in the Calendar `calendar_id`, in the line's order.
     pub(crate) fn uid_snapshots_after(
         &self,
         calendar_id: CalendarId,
         uid: &str,
         snapshot: SnapshotId,
     ) -> Result<Vec<SnapshotId>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT id, \"begin\", \"end\" FROM {ENTRY_VERSIONS} \
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT rowid, \"begin\", \"end\" FROM {VERSION_SPANS} \
              WHERE calendar_id = ?1 AND uid = ?2 \
                AND (\"begin\" > ?3 OR \"end\" > ?3)"
         ))?;
         let mut snapshots = BTreeSet::new();
         let rows = stmt.query_map(rusqlite::params![calendar_id.0, uid, snapshot.0], |row| {
-            let at = StoredRow::in_calendar("entry_version", row_id(row, 0)?, calendar_id.0);
-            Ok([stored::<Option<i64>>(row, 1, at), stored(row, 2, at)])
+            span_snapshots(row, 0, calendar_id)
         })?;
         for row in rows {
-            snapshots.extend(row?.into_iter().flatten().filter(|id| *id > snapshot.0));
+            snapshots.extend(row?.into_iter().flatten().filter(|id| *id > snapshot));
         }
-        Ok(snapshots.into_iter().map(SnapshotId).collect())
+        Ok(snapshots.into_iter().collect())
     }
 
     /// The Entry Versions of the UID `uid` in the Calendar `calendar_id`
     /// that were current just before the Snapshot `snapshot`, and those
-    /// current just after it. Snapshots are numbered in the line's order;
-    /// an Entry Version whose Snapshot was dropped, `begin` empty, began
-    /// before every Snapshot kept (ADR 0018, "Keeping and dropping").
-    ///
-    /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
-    /// from `entry_version` to `entry_version_span`, which SQLite reads as
-    /// text, so it finds no Snapshot.
+    /// current just after it: those of the Version Spans open then.
+    /// Snapshots are numbered in the line's order; a Version Span whose
+    /// Snapshot was dropped, `begin` empty, began before every Snapshot kept
+    /// (ADR 0023, "Keeping and dropping").
     pub(crate) fn uid_around_snapshot(
         &self,
         calendar_id: CalendarId,
@@ -700,8 +696,8 @@ impl Store {
         snapshot: SnapshotId,
     ) -> Result<(Vec<UidEvent>, Vec<UidEvent>)> {
         let current = |condition: &str| -> Result<Vec<UidEvent>> {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM {ENTRY_VERSIONS} \
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM {VERSION_SPANS} \
                  WHERE calendar_id = ?1 AND uid = ?2 AND {condition} ORDER BY id"
             ))?;
             let versions = stmt
@@ -718,7 +714,6 @@ impl Store {
             )?,
         ))
     }
-
     pub fn list_accounts(&self) -> Result<Vec<Account>> {
         let mut stmt = self
             .conn
@@ -1146,6 +1141,28 @@ impl Store {
             .optional()?)
     }
 
+    /// The Snapshot that made the current Event `key` as it is now: the
+    /// `begin` of its open Version Span, none where that Snapshot was dropped
+    /// (ADR 0023, "Keeping and dropping"). A key that names no current Event
+    /// is an error, as its caller read the Event first.
+    pub(crate) fn made_by(&self, key: &CombinedEventKey) -> Result<Option<SnapshotId>> {
+        Ok(self
+            .conn
+            .prepare_cached(&format!(
+                "SELECT rowid, \"begin\", \"end\" FROM {VERSION_SPANS} \
+                 WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
+                   AND \"end\" IS NULL"
+            ))?
+            .query_row(
+                params![
+                    key.calendar_id.0,
+                    key.uid,
+                    key.recurrence_id.as_ref().map(RecurrenceId::to_text)
+                ],
+                |row| Ok(span_snapshots(row, 0, key.calendar_id)?[0]),
+            )?)
+    }
+
     /// The current Entry Version of the Event `key`; none when the key names
     /// none. Its recurrence ID is compared as text, in its one form (ADR
     /// 0022). It is one row, as the schema's `event_entry_not_exception`,
@@ -1528,7 +1545,6 @@ mod tests {
 
     /// As above, for the readers of the past.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn every_reader_of_the_past_of_an_events_uid_names_its_row_and_calendar() {
         let (d, expected) = with_a_uid_that_doesnt_read();
 
@@ -1580,7 +1596,6 @@ mod tests {
 
     /// As above, for the readers of the past.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn every_reader_of_the_past_of_a_recurrence_id_names_the_entry_versions_row() {
         let (d, expected) = with_a_recurrence_id_that_doesnt_read();
 

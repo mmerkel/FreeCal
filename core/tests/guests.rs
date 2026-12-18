@@ -183,7 +183,6 @@ fn an_attendee_with_an_address_the_server_gives_for_the_user_is_no_guest() {
 
 /// ADR 0020: an Undo takes back an Event with guests like any other.
 #[test]
-#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn undoing_a_sync_takes_back_an_event_with_guests() {
     let server = OnServer::writable_with(&[("meeting", meeting("meeting", ""))]);
     let renamed = String::from_utf8(meeting("meeting", GUEST))

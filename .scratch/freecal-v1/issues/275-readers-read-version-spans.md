@@ -13,13 +13,25 @@ Spec: "Calendar History"; "Local Store". ADRs 0020 ("An Undo"), 0023 ("Event Ent
 
 **Blocked by:** 272
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] Undo, redo and `taken_back` read the Version Spans; An Event's History one line per Version Span
-- [ ] No test notes `until ticket 275`; the tests of 178 to 184 pass
-- [ ] `Event.made_by` from the open Version Span's `begin`; a shown History is read again only when it changed
-- [ ] 274's benchmark run on the Version Spans and on the throwaway `event.user_version`; both sets of numbers in 223, with the verdict
-- [ ] The readers of the past read Version Spans through one shape, a view or a constant like 270's `ENTRY_VERSIONS` subquery (`store/sql/mod.rs`), chosen here and named in the report (270's decision 4, accepted 2026-12-13)
-- [ ] `core/tests/undo.rs`'s `leaves_out_its_zero_length_entry_versions`, which arranges a zero-length Entry Version that 272 made impossible, is rewritten as a version taken in without a Version Span, or deleted (272's review, 2026-12-18)
+- [x] Undo, redo and `taken_back` read the Version Spans; An Event's History one line per Version Span
+- [x] No test notes `until ticket 275`; the tests of 178 to 184 pass
+- [x] `Event.made_by` from the open Version Span's `begin`; a shown History is read again only when it changed
+- [x] 274's benchmark run on the Version Spans and on the throwaway `event.user_version`; both sets of numbers in 223, with the verdict
+- [x] The readers of the past read Version Spans through one shape, a view or a constant like 270's `ENTRY_VERSIONS` subquery (`store/sql/mod.rs`), chosen here and named in the report (270's decision 4, accepted 2026-12-13)
+- [x] `core/tests/undo.rs`'s `leaves_out_its_zero_length_entry_versions`, which arranges a zero-length Entry Version that 272 made impossible, is rewritten as a version taken in without a Version Span, or deleted (272's review, 2026-12-18)
+
+## Comments
+
+- 2026-12-18, implementation: Started from commit 3fe95a0.
+  - **decision, for review:** the one shape is a constant, `VERSION_SPANS` (`store/sql/mod.rs`), beside 270's `ENTRY_VERSIONS`, not a view: each Version Span with its own `rowid`, `begin` and `end`, its Entry Version's columns and its Event Entry's Calendar and UID. The five readers of the past (`snapshot_uids`, `undo_uids`, `uid_snapshots_after`, `uid_around_snapshot`, and `version_spans_of`, which was `entry_versions_of`) and `made_by` read through it; a Snapshot read from it names the Version Span's row when it doesn't read (`span_snapshots`). Strongest con: a constant is spliced into each query as a subquery, so the schema doesn't show it and SQL outside `store/sql/` (tests, the Store Check) can't use it, where a view could; chosen as the same form as `ENTRY_VERSIONS`, without a second schema object that only `store/sql/` reads.
+  - **decision, for review:** `Event.made_by` is read by a query of its own (`Store::made_by`, `store/sql/mod.rs`, called from `Opened::to_event`, `event/mod.rs`), not as a column added to `current_entry_version`. A key that names no current Event is an error there, not an empty `made_by`, as its caller read the Event first. Strongest con: one query more for each read of an Event's details.
+  - **decision, for review:** the window reads a shown History again when the text of the Event's key and `madeBy` changes (`historyOf`, a `$derived` in `src/lib/EventDetails.svelte`), not on each new `Event` object: a derived value that stays equal doesn't rerun the effect. The key is in it as the details may show another Event. Strongest con: what changes an Event's History without a new Version Span of its own doesn't read it again: 185's drop of older Snapshots leaves a shown History with its dropped lines until it is shown again.
+  - **decision, for review:** every code comment naming ADR 0018 names ADR 0023, also in `history/undo.rs`, `lib.rs` and `src/lib/historyTexts.ts`, which 272 didn't touch: they speak of the readers of the past and An Event's History, and ADR 0018 is superseded whole. Strongest con: a wider diff than the files 272 and this ticket changed otherwise.
+  - Built: the five readers of the past read the Version Spans; An Event's History is one line per Version Span (`lines_of`, `history/event_history.rs`, unchanged in logic, renamed from versions to spans); Undo, redo and `taken_back` read them through those readers, unchanged. `Event.made_by` and the window's History read again only when it changes. 119 tests with `until ticket 275` switched on; rewritten only where they named the old columns (`drop_snapshot` in `event_history.rs`, the drop and `uid_begun_by` and two reads in `undo.rs`); `leaves_out_its_zero_length_entry_versions` is `leaves_out_the_versions_it_took_in_without_a_version_span`, an Entry Version taken in by the Incoming Sync Snapshot (`incoming_entry_version`) with no Version Span. New tests: `an_event_names_the_snapshot_that_made_it_as_it_is`, `an_event_whose_snapshot_was_dropped_names_none_as_made_by` (`core/tests/event_history.rs`); the window's test of a shown History read again now checks that a Signal reading the Event unchanged doesn't (`src/App.events.test.ts`).
+  - New terms (code only), for approval: `VERSION_SPANS`, `StoredVersionSpan` (in place of 272's new term `EntryVersionWithSnapshots`), `version_spans_of`, `span_snapshots`, `Store::made_by` (`store/sql/mod.rs`); `historyOf` (`EventDetails.svelte`).
+  - Conformance Breaches: none. The diff reads `begin` and `end` back through `stored`, as before, and stores nothing new.
+  - 274's benchmark, run on the Version Spans twice and once on the throwaway `event_entry.user_version`: numbers in 223. The read after an edit is 49 ms on the Version Spans and 46.6 ms with the copy, 5% faster: the Version Spans alone stay. Adding the Entry Versions takes about four times as long as before 270 (163 s, was 40.6 s), noted in 223.

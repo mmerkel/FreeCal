@@ -435,7 +435,7 @@ impl Undos {
 
     /// The move between Calendars that `snapshot` is, or is an Undo of,
     /// however many Undos down; none for any other Snapshot. A move records
-    /// it (ADR 0018), so one whose other Calendar was removed with its Entry
+    /// it (ADR 0023), so one whose other Calendar was removed with its Entry
     /// Versions isn't taken for a creation or a deletion.
     fn move_of(&self, snapshot: &StoredSnapshot) -> Option<SnapshotId> {
         self.down_the_undos(snapshot)
@@ -471,7 +471,7 @@ fn taken_back(
             continue;
         };
         // No failure: an Undo with no Entry Versions left, all removed with
-        // their Calendars (ADR 0018), takes back nothing that remains.
+        // their Calendars (ADR 0023), takes back nothing that remains.
         let Some(events) = undo_events.get(&snapshot.id) else {
             continue;
         };
@@ -765,8 +765,8 @@ enum Compared {
 }
 
 /// What takes back a Snapshot's change to one Event: compared with what it
-/// left behind, `base`, the current versions `ours` and the versions it
-/// ended, `theirs`. A Conflict is reported, or won by `theirs`, as
+/// left behind, `base`, the current versions `ours` and the versions whose
+/// Version Spans it ended, `theirs`. A Conflict is reported, or won by `theirs`, as
 /// `on_conflict` says.
 ///
 /// The Event Comparison pairs versions by Occurrence, and an Exception
@@ -868,7 +868,8 @@ fn compared(
 
 /// (new term) What an Undo leaves of one Event where the versions the
 /// comparison leaves don't fit together: the whole Event as `theirs`, the
-/// versions the Snapshot ended, which were current at one time and so fit.
+/// versions whose Version Spans the Snapshot ended, which were current at
+/// one time and so fit.
 /// A safety net: no known case gets here, as the Event Comparison makes a
 /// Conflict of the whole Event where one side changed the Recurring Event
 /// and the other an Exception.

@@ -429,7 +429,6 @@ fn unsent_changes_made_before_the_user_marked_the_calendar_read_only_are_sent() 
 /// Ticket 69: every change is in the Calendar History as it is made,
 /// before it is sent; sending it makes no Snapshot.
 #[test]
-#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_sent_change_is_in_the_calendar_history_and_sending_makes_no_snapshot() {
     let on_server = OnServer::writable_with(&[]);
     on_server
@@ -461,7 +460,6 @@ fn a_sent_change_is_in_the_calendar_history_and_sending_makes_no_snapshot() {
 /// Event's earlier Entry Version, so undoing a sent change gives it back,
 /// and the Undo is sent like any change.
 #[test]
-#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_sent_edit_and_delete_are_in_the_calendar_history() {
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
     on_server
@@ -963,7 +961,6 @@ mod recurrence {
 
     /// Ticket 122 tests the text; this, that it survives the round trip.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn unknown_fields_survive_scope_edits_on_the_server() {
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
 
@@ -1035,7 +1032,6 @@ mod undo {
     use super::*;
 
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn undoing_and_redoing_this_and_following_events_is_sent_under_the_original_identity() {
         let (on_server, _) = OnServer::with_yoga(4);
         let original = on_server.names(&on_server.url);
@@ -1060,7 +1056,6 @@ mod undo {
     }
 
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn undoing_a_cancelled_occurrence_is_sent() {
         let (on_server, _) = OnServer::with_yoga(3);
         let second = on_server.on("2026-10-12");
@@ -1089,7 +1084,6 @@ mod undo {
     /// stored Events alone; keeping its href and what FreeCal doesn't show is
     /// ticket 129.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn undoing_a_sent_delete_puts_the_event_back_under_its_uid() {
         let on_server = OnServer::writable_with(&[("from-elsewhere", standup("Standup"))]);
         on_server
@@ -1113,7 +1107,6 @@ mod undo {
     /// The undo leaves the Calendar's sync token alone, so only sending it
     /// keeps the server's version from coming back.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn an_undone_sync_is_sent_and_stays_undone() {
         let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
         on_server.radicale.put_event(
@@ -1144,7 +1137,6 @@ mod undo {
     /// sending the undo writes them into it, so that no later sync drops
     /// them.
     #[test]
-    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn an_undone_sync_with_a_takeover_writes_the_events_back_into_the_resource_that_took_over() {
         let on_server = OnServer::writable_with_files(&[
             ("a-standup", standup("Standup A")),

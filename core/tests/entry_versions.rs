@@ -133,7 +133,7 @@ fn yoga_draft(calendar_id: freecal_core::CalendarId) -> EventDraft {
     support::yoga_draft(calendar_id, RepeatEnd::Count { count: 3 })
 }
 
-/// ADR 0018, "Snapshots": the Entry Versions current at Snapshot `N` are
+/// ADR 0023, "Snapshots": the Entry Versions current at Snapshot `N` are
 /// those whose Version Span began at or before it and didn't end by it.
 #[test]
 fn a_calendar_reads_as_it_was_at_each_snapshot() {
@@ -233,7 +233,6 @@ fn an_import_makes_one_snapshot_with_an_entry_version_per_event() {
 }
 
 #[test]
-#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() {
     let harness = Harness::new();
     let core = harness.open();
@@ -267,7 +266,6 @@ fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() 
 /// create, so each side is an Event of its own, and its Undo and redo put
 /// the Entry Versions back on those two, adding no third.
 #[test]
-#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn a_move_its_undo_and_its_redo_write_to_the_same_two_events() {
     let harness = Harness::new();
     let core = harness.open();

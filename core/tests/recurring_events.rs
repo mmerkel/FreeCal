@@ -421,7 +421,6 @@ fn a_repeat_rule_without_any_occurrence_is_refused() {
 }
 
 #[test]
-#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn deleting_one_occurrence_cancels_it_and_leaves_the_rest_and_can_be_undone() {
     let harness = Harness::new();
     let core = harness.open();
@@ -701,7 +700,6 @@ fn deleting_the_whole_recurring_event_from_a_changed_occurrence_deletes_it_all()
 }
 
 #[test]
-#[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
 fn an_import_update_replaces_the_changed_occurrences_and_the_undo_restores_them() {
     let harness = Harness::new();
     let core = harness.open();

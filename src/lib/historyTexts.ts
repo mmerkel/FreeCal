@@ -1,5 +1,5 @@
 /**
- * How the window words an Event's History (ADR 0018, "An Event's
+ * How the window words an Event's History (ADR 0023, "An Event's
  * History"): what made each line, from its Snapshot's origin, which the
  * Calendar History window (ticket 207) reuses, and each Field Group's old
  * and new value. Titles, Locations and descriptions are stored fields:

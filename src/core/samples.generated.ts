@@ -176,7 +176,8 @@ export const samples = {
       "customRepeat": true,
       "recurrenceId": null,
       "hasGuests": false,
-      "unsentChange": null
+      "unsentChange": null,
+      "madeBy": 6
     },
     {
       "combinedEventKey": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
@@ -231,7 +232,8 @@ export const samples = {
         "sendFailure": {
           "kind": "serverChanged"
         }
-      }
+      },
+      "madeBy": 6
     }
   ],
   Occurrence: [

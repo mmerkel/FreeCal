@@ -13,7 +13,7 @@ import type {
   SyncStatuses,
 } from '../core/types';
 import { DEFAULT_SETTINGS } from '../lib/settings';
-import { accountId, calendarId, combinedEventKey } from './ids';
+import { accountId, calendarId, combinedEventKey, snapshotId } from './ids';
 import { FakeCore } from './fakeCore';
 
 /** The Local Account, as every Local Store has it. */
@@ -97,6 +97,7 @@ export function event(
     recurrenceId: null,
     hasGuests: false,
     unsentChange: null,
+    madeBy: snapshotId(1),
     ...rest,
     location: typeof location === 'string' ? plainText(location) : location,
     description: typeof description === 'string' ? plainText(description) : description,
