@@ -43,11 +43,11 @@ const MIGRATIONS: &[&str] = &[
     // ADR 0023, "Keeping and dropping"). An Incoming Sync Snapshot names each
     // Entry Version it took in, in `incoming_entry_version` (ADR 0023, "What
     // an Incoming Sync took in"). An Entry Version keeps wall times with an
-    // Event Time Zone each for start
-    // and end, with the UTC instants derived (ADR 0007); its flags are 0 or 1
+    // Event Time Zone each for start and
+    // end, with the UTC instants derived (ADR 0007); its flags are 0 or 1
     // (their `CHECK`s, `CODING_STANDARDS.md`, "Conformance"). AUTOINCREMENT
-    // keeps a row ID from being given out again. The three tables are
-    // `STRICT`, so a value of the wrong type is refused when written
+    // keeps a row ID from being given out again. The Calendar History's
+    // tables are `STRICT`, so a value of the wrong type is refused when written
     // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
     // SQL can't check.
     //

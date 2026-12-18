@@ -5,6 +5,9 @@
 //! differs only in the form of its recurrence ID is left out. A Snapshot
 //! that ended the Event without beginning another version of it is a line
 //! of its own. It has no undo (ADR 0020, "Consequences").
+//! Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
+//! from `entry_version` to its Version Spans, so it doesn't work, and its
+//! tests are switched off.
 
 use std::collections::BTreeMap;
 

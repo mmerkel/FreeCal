@@ -173,7 +173,7 @@ The hourglass on an Event, and on its Calendar's line in the sidebar, while the 
 _Avoid_: Pending icon, dashed outline, unsent count
 
 **Entry Version Span**, or **Version Span** for short:
-A stretch of the line during which an Entry Version was the user's version, from the Snapshot with which it became it to the Snapshot with which it stopped, or still open. An Entry Version can have several, as when an Undo brings it back. Goes with the Snapshot that ends it (table `entry_version_span`, once the code follows ADR 0023).
+A stretch of the line during which an Entry Version was the user's version, from the Snapshot with which it became it to the Snapshot with which it stopped, or still open. An Entry Version can have several, as when an Undo brings it back. Goes with the Snapshot that ends it (table `entry_version_span`).
 _Avoid_: Stretch, lifetime, interval
 
 **Loaded Event**:
@@ -228,11 +228,11 @@ One of the parts an Event is compared by where both sides changed it: the times 
 _Avoid_: Part (on its own), field set, section
 
 **Current-Version Mark**:
-One of two marks saying which Entry Version is the current version of its Event on that side. The user's is the Event's open Version Span; the server's, on the Event's row (`server_version`), is FreeCal's record of what the server holds. An Entry Version that both sides agree on is named by both. Until the code follows ADR 0023's Version Spans, the marks are on the Entry Version, the user's being that it hasn't ended.
+One of two marks saying which Entry Version is the current version of its Event on that side. The user's is the Event's open Version Span; the server's, on the Event's row (`server_version`), is FreeCal's record of what the server holds. An Entry Version that both sides agree on is named by both.
 _Avoid_: Mark (on its own: a Status Mark is a badge, an Unsent Mark an hourglass), current flag, head
 
 **Snapshot Writer**:
-The handle through which one Database Transaction makes one Snapshot: Entry Versions begin and end through it (their Version Spans, once the code follows ADR 0023), and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Entry Versions and Snapshots, through it.
+The handle through which one Database Transaction makes one Snapshot: Entry Versions are written and their Version Spans opened and ended through it, and the Snapshot is written with its first change, never for a step that changes nothing. Only the Calendar History's module writes Entry Versions and Snapshots, through it.
 _Avoid_: History writer, version store
 
 **Snapshot ID**:

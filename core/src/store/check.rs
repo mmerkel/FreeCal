@@ -328,6 +328,14 @@ mod tests {
     /// Inserts an Entry Version of Calendar 1 with the UID `uid`, with a
     /// Version Span from `begin` to `end`.
     fn insert(sql: &Connection, uid: &str, begin: i64, end: Option<i64>) {
+        insert_without_span(sql, uid);
+        open_span(sql, begin, end);
+    }
+
+    /// Inserts an Entry Version of Calendar 1 with the UID `uid` that has no
+    /// Version Span, as one an Incoming Sync takes in without making it
+    /// the user's version.
+    fn insert_without_span(sql: &Connection, uid: &str) {
         let event_entry = event_entry(sql, uid, false);
         sql.execute(
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
@@ -337,7 +345,6 @@ mod tests {
             [event_entry],
         )
         .unwrap();
-        open_span(sql, begin, end);
     }
 
     /// Opens a Version Span of the Entry Version inserted last, from `begin`
@@ -433,11 +440,24 @@ mod tests {
         assert_eq!(broken(&keeping_every_invariant()), []);
     }
 
+    /// An Incoming Sync Snapshot that only took in an Entry Version,
+    /// without making it the user's version, is no violation.
     #[test]
     fn a_snapshot_without_version_spans_is_reported() {
         let sql = keeping_every_invariant();
         sql.execute(
             "INSERT INTO snapshot (made_at, origin) VALUES (2, 'import')",
+            [],
+        )
+        .unwrap();
+        sql.execute(
+            "INSERT INTO snapshot (made_at, origin) VALUES (3, 'incoming_sync')",
+            [],
+        )
+        .unwrap();
+        insert_without_span(&sql, "dentist");
+        sql.execute(
+            "INSERT INTO incoming_entry_version (snapshot, entry_version) VALUES (4, 3)",
             [],
         )
         .unwrap();

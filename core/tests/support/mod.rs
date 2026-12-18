@@ -97,7 +97,8 @@ impl Harness {
     /// interface can't produce; tests verify through the interface, never here.
     /// It runs past the triggers on `entry_version`, `entry_version_span` and
     /// `event_entry`, which refuse a change to an Entry Version's content, a
-    /// second current Exception or a change to an Event Entry, as a Local
+    /// second current Exception, a change to a Version Span but its ending,
+    /// or a change to an Event Entry, as a Local
     /// Store written by something else, or damaged, would be.
     #[allow(
         clippy::disallowed_methods,

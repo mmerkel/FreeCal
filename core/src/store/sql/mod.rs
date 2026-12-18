@@ -565,7 +565,8 @@ impl Store {
     ///
     /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
     /// from `entry_version` to `entry_version_span`, which SQLite reads as
-    /// text, so it finds no Snapshot.
+    /// the texts `'begin'` and `'end'`: it reads `'begin'` as a Snapshot and
+    /// stops FreeCal with a Local Store Malfunction.
     pub(crate) fn entry_versions_of(
         &self,
         id: EventEntryId,
@@ -659,7 +660,8 @@ impl Store {
     ///
     /// Until ticket 275 it reads the `begin` and `end` that ticket 272 moved
     /// from `entry_version` to `entry_version_span`, which SQLite reads as
-    /// text, so it finds no Snapshot.
+    /// the texts `'begin'` and `'end'`: it reads `'begin'` as a Snapshot and
+    /// stops FreeCal with a Local Store Malfunction.
     pub(crate) fn uid_snapshots_after(
         &self,
         calendar_id: CalendarId,
@@ -1526,7 +1528,7 @@ mod tests {
 
     /// As above, for the readers of the past.
     #[test]
-    #[ignore = "until ticket 275: the readers of the past read the Version Spans"]
+    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn every_reader_of_the_past_of_an_events_uid_names_its_row_and_calendar() {
         let (d, expected) = with_a_uid_that_doesnt_read();
 
@@ -1578,7 +1580,7 @@ mod tests {
 
     /// As above, for the readers of the past.
     #[test]
-    #[ignore = "until ticket 275: the readers of the past read the Version Spans"]
+    #[ignore = "until ticket 275: Undo, redo and An Event's History read the Version Spans"]
     fn every_reader_of_the_past_of_a_recurrence_id_names_the_entry_versions_row() {
         let (d, expected) = with_a_recurrence_id_that_doesnt_read();
 

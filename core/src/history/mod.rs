@@ -1,8 +1,10 @@
-//! The Calendar History (ADR 0018): the Entry Versions of the user's side
-//! and the Snapshots they begin and end in. It is the only writer of the
-//! tables `event_entry`, `entry_version` and `snapshot` (ADR 0018, "Who may
-//! write"): their SQL lives in [`versions`], which only this module calls,
-//! through the [`SnapshotWriter`].
+//! The Calendar History (ADR 0018): the Entry Versions of the user's side,
+//! the Version Spans in which each was the user's version, and the
+//! Snapshots those open and end in (ADR 0023). It is the only writer of the
+//! tables `event_entry`, `entry_version`, `entry_version_span`,
+//! `incoming_entry_version` and `snapshot` (ADR 0023, "Who may write"):
+//! their SQL lives in [`versions`], which only this module calls, through
+//! the [`SnapshotWriter`].
 //! Every write of an Event runs as one step through a [`SnapshotWriter`]
 //! ([`write_snapshot`]), which makes one Snapshot.
 
@@ -275,13 +277,13 @@ impl<'a> SnapshotWriter<'a> {
 
     /// (new term) Writes `contents`: how an Undo leaves the Event Entries
     /// it knows (ADR 0020), deleted ones brought back. Content equal to the
-    /// current Entry Version's writes nothing. Every Entry Version that ends
-    /// does so before any begins, so that an Exception may take the
+    /// current Entry Version's writes nothing. Every open Version Span that
+    /// ends does so before any opens, so that an Exception may take the
     /// recurrence ID another gives up, in any order. `EventNotFound` when
     /// there is no Event Entry of an ID. The Local Store refuses content
     /// with a recurrence ID for one that isn't an Exception, and the reverse.
     pub(crate) fn write_contents(&mut self, contents: &ContentsAfterwards) -> Result<()> {
-        let mut begun = Vec::new();
+        let mut opened = Vec::new();
         for (&id, fields) in contents {
             let (calendar_id, uid) = self
                 .database_transaction
@@ -300,9 +302,9 @@ impl<'a> SnapshotWriter<'a> {
                 versions::end(self.sql(), id, snapshot)?;
                 self.changed(Some((id, calendar_id)), None)?;
             }
-            begun.extend(fields.as_ref().map(|fields| (id, calendar_id, fields)));
+            opened.extend(fields.as_ref().map(|fields| (id, calendar_id, fields)));
         }
-        for (id, calendar_id, fields) in begun {
+        for (id, calendar_id, fields) in opened {
             self.open_new_version(id, fields)?;
             self.changed(None, Some((id, calendar_id)))?;
         }
@@ -716,6 +718,33 @@ mod tests {
         );
     }
 
+    /// Ticket 272 (ADR 0023, "What an Incoming Sync took in"): every
+    /// Incoming Sync Snapshot, the First Sync's too, names the Entry Version
+    /// it took in; no other Snapshot does.
+    #[test]
+    fn only_an_incoming_sync_snapshot_names_what_it_took_in() {
+        for (origin, takes_in) in [
+            (SnapshotOrigin::EDITED, false),
+            (SnapshotOrigin::Import, false),
+            (SnapshotOrigin::FirstSync, true),
+            (SnapshotOrigin::IncomingSync, true),
+        ] {
+            let (_directory, store, key) = with_dentist();
+            let calendar_id = key.calendar_id;
+            write_snapshot(&store, origin, 0, |snapshot_writer| {
+                snapshot_writer.replace(&key, &dentist(calendar_id, "Dentist, moved"))
+            })
+            .unwrap();
+
+            let taken_in = version_spans_and_taken_in(&store).1;
+            assert_eq!(
+                taken_in,
+                if takes_in { vec![(2, 2)] } else { vec![] },
+                "{origin:?}"
+            );
+        }
+    }
+
     /// Ticket 272 (ADR 0023): a step writes each Event once; a Version Span
     /// ending with the Snapshot it began with is refused by the Local Store.
     #[test]
@@ -807,7 +836,7 @@ mod tests {
 
     /// Ticket 277: the Local Store refuses a second current Exception on an
     /// Occurrence at once, so two that swap their recurrence IDs need both
-    /// Entry Versions ended first.
+    /// open Version Spans ended first.
     #[test]
     fn two_exceptions_may_swap_their_recurrence_ids() {
         let (_directory, store, key) = with_dentist();
