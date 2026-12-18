@@ -20,6 +20,7 @@ Spec: US-73 to US-77, US-153; "Core application interface"; "Sync engine"; "Cale
 **Effort:** M
 
 - [ ] "Keep" for one Conflict and "Keep all" for a Calendar set `resolved_at` without a Snapshot
+- [ ] A shown History is read again after a "Keep" (added 2026-12-18, review of 275): "Keep" makes no Snapshot, so `madeBy` stays and `historyOf` (`src/lib/EventDetails.svelte`) doesn't change; through 190's way of reading it again when a Conflict ends, tested so that "replaced by the server's version" leaves a shown History
 - [ ] An Undo of the Incoming Sync Snapshot, limited to the UID or whole, restores the User's Version, a Recurring Event's whole UID included, and the restore reaches the server at the next sync
 - [ ] Every Snapshot of the user's own or Undo that changes an Event with an open Conflict resolves it in its Database Transaction; a change to another Event doesn't
 - [ ] A redo of a restore leaves the Conflict resolved

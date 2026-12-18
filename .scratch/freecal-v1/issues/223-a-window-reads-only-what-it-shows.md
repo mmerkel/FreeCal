@@ -53,3 +53,14 @@ Spec: "Local Store". Layout: "By phase", 178.
   | Read of the week around today right after an edit in it | 69.3 ms | 49.1 ms, 48.9 ms | 46.6 ms |
 
   Verdict: the copy makes the read after an edit about 5% faster (49.0 to 46.6 ms), not more than 20%, and that read takes 49 ms without it, under 50 ms, so neither condition of 275 holds: the Version Spans alone stay. Seen beside it, for this ticket: adding the Entry Versions takes four times as long as before 270 (the writes, not the read; the copy's run took 17% less), and the import half as long again; no ticket measured where between 270 and 275 that came.
+- 2026-12-18, after 275's review: where the fourfold time of adding the Entry Versions came from. Timed step by step (same command, data and machine): each of the 7 imports 5.0 s, the Ctrl+Z of the last 50.3 s, its redo 77.1 s, the 4,000 edits 2.2 s. A write reads the current Entry Version of each Event it changes (`current_version_of`, `store/sql/mod.rs`, from `history/mod.rs`), filtering `current_entry_version` by Event Entry; 272 rebuilt that view on the Version Spans but kept its `event_entry` from `entry_version`, so SQLite scanned every open Version Span per Event instead of searching `entry_version_span_open`: a Ctrl+Z or redo of an import grew with the square of its Events. Unseen until 275, as 272 switched Undo off (before 272, ticket 284's code, the quarter-size Ctrl+Z took 1.8 s; at 275, 3.7 s). Fixed by the view taking `event_entry` from the open Version Span, with a query-plan test (`a_write_finds_an_events_current_version_through_the_index`). Rerun with the fix:
+
+  | What | Before 270 | 275 | 275 with the fix |
+  |---|---|---|---|
+  | Import of the file (20,000 UIDs) | 2.2 to 2.8 s | 3.72 s | 3.64 s |
+  | Adding the Entry Versions | 40.6 s | 162.6 s | 47.1 s (Ctrl+Z 5.0 s, redo 5.0 s) |
+  | Read of the week around today | 69.2 ms | 48.9 ms | 50.3 ms |
+  | Read of a week 3 years back | 53.9 ms | 35.9 ms | 36.8 ms |
+  | Read of the week around today right after an edit in it | 69.3 ms | 49.1 ms | 49.9 ms |
+
+  The reads don't use the changed column's lookup; their 1 to 3% is taken as noise between runs. Left unexplained: each import about 25% slower than before 270 (quarter size 1.25 s against 1.0 s) and the first import 3.6 s against 2.2 to 2.8 s, likely the Version Span written and ended per Event and the one-current-Exception trigger; not measured.

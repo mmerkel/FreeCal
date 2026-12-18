@@ -1192,10 +1192,7 @@ impl Store {
     pub(crate) fn current_version_of(&self, id: EventEntryId) -> Result<Option<UidEvent>> {
         Ok(self
             .conn
-            .prepare_cached(&format!(
-                "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM current_entry_version \
-                 WHERE event_entry = ?1"
-            ))?
+            .prepare_cached(&current_version_of_sql())?
             .query_row([id.0], uid_event)
             .optional()?)
     }
@@ -1360,6 +1357,12 @@ impl FromSql for SidebarWidth {
 /// `?1` and `?2` and instants `?3` and `?4`.
 /// It reads every current Entry Version of the shown Calendars, as a start
 /// can't be bounded from below; ticket 223 holds the options.
+/// The query of [`Store::current_version_of`], which each write runs for
+/// every Event it changes.
+fn current_version_of_sql() -> String {
+    format!("SELECT {UID_EVENT}, {EVENT_FIELDS} FROM current_entry_version WHERE event_entry = ?1")
+}
+
 fn shown_events_sql() -> String {
     format!(
         "SELECT version.id, version.event_entry, version.calendar_id, version.uid, \
@@ -1387,7 +1390,10 @@ fn shown_events_sql() -> String {
 mod tests {
     use rusqlite::Connection;
 
-    use super::{StoredRow, current_entry_versions_by_uid, malfunction_line, shown_events_sql};
+    use super::{
+        StoredRow, current_entry_versions_by_uid, current_version_of_sql, malfunction_line,
+        shown_events_sql,
+    };
     use crate::store::CombinedEventKey;
     use crate::store::Store;
     use crate::store::schema::migrate;
@@ -1448,6 +1454,36 @@ mod tests {
             );
         }
     }
+
+    /// Ticket 275's benchmark: a write reads the current Entry Version of
+    /// each Event it changes through the open Version Spans' index, one
+    /// lookup, not a scan of every open Version Span, which made a Ctrl+Z
+    /// of a large import grow with the square of its Events.
+    #[test]
+    fn a_write_finds_an_events_current_version_through_the_index() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", current_version_of_sql()))
+            .unwrap();
+        let plan = stmt
+            .query_map([0], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+
+        assert!(
+            plan.iter().any(|step| step
+                .contains("SEARCH open USING INDEX entry_version_span_open (event_entry=?)")),
+            "{plan:#?}"
+        );
+        assert!(
+            !plan.iter().any(|step| step.starts_with("SCAN")),
+            "{plan:#?}"
+        );
+    }
+
     /// A Local Store with a server Calendar, its Account, a Server Object of
     /// the UID "u", then damaged by `damage`.
     pub(super) struct Damaged {

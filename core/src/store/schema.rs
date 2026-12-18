@@ -360,8 +360,10 @@ const MIGRATIONS: &[&str] = &[
     BEGIN
         SELECT RAISE(ABORT, 'only an Incoming Sync Snapshot takes in an Entry Version');
     END;
+    -- Its `event_entry` is the open Version Span's, so that a read of one
+    -- Event Entry's finds it through `entry_version_span_open`.
     CREATE VIEW current_entry_version AS
-        SELECT entry_version.id, entry_version.event_entry, calendar_id, uid, title,
+        SELECT entry_version.id, open.event_entry, calendar_id, uid, title,
             all_day, start_at, end_at, start_zone, end_zone, start_utc, end_utc, location,
             description, description_html, zone_pinned, rrule, exdates, recurrence_id
         FROM entry_version_span AS open

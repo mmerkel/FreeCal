@@ -23,6 +23,7 @@ Spec: US-83, US-84, US-148; "Calendar History". ADRs 0023 ("Keeping and dropping
 - [ ] The drop runs at start and once a day
 - [ ] An Undo whose taken-back Snapshot was dropped can't be undone: redo stops at it and an Undo of it is refused; an Undo of a move whose original move was dropped neither deletes nor splits the Event
 - [ ] An Event's History reads "since before <date>" after a drop, with no "deleted" line
+- [ ] A shown History is read again after a drop that changes it (added 2026-12-18, review of 275): the window reads it again only when the Event's key or `madeBy` changes (`historyOf`, `src/lib/EventDetails.svelte`), and a drop leaves `madeBy` as it is unless the Snapshot that made the current version goes; widen `historyOf` or read it again on a Signal the drop sends, and test that the dropped lines leave a shown History
 - [ ] The drop's list of references is one entry each, ready for 188 and 190; the Store Check passes after every scenario
 
 ## Comments
