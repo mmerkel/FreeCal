@@ -332,6 +332,18 @@ const MIGRATIONS: &[&str] = &[
     BEGIN
         SELECT RAISE(ABORT, 'one current Exception per Occurrence');
     END;
+    -- ADR 0023, \"Who may write\": a Version Span changes only in `end`,
+    -- from empty to a Snapshot, and in `begin`, to empty (the drop's
+    -- `ON DELETE SET NULL`).
+    CREATE TRIGGER entry_version_span_only_ends
+        BEFORE UPDATE ON entry_version_span
+        WHEN NEW.rowid IS NOT OLD.rowid
+            OR NEW.entry_version IS NOT OLD.entry_version OR NEW.event_entry IS NOT OLD.event_entry
+            OR (NEW.\"begin\" IS NOT OLD.\"begin\" AND NEW.\"begin\" IS NOT NULL)
+            OR (NEW.\"end\" IS NOT OLD.\"end\" AND OLD.\"end\" IS NOT NULL)
+    BEGIN
+        SELECT RAISE(ABORT, 'a Version Span changes only by ending, or by losing its begin to the drop');
+    END;
     -- ADR 0023, \"What an Incoming Sync took in\": each Entry Version an
     -- Incoming Sync took in, once, with its Incoming Sync Snapshot.
     CREATE TABLE incoming_entry_version (
@@ -703,6 +715,59 @@ mod tests {
         assert!(refused.to_string().contains("FOREIGN KEY"), "{refused}");
         open("1", "u", "1", "2").unwrap();
         open("1", "u", "NULL", "2").unwrap();
+    }
+
+    /// Ticket 272's review (ADR 0023, "Who may write"): a Version Span
+    /// changes only in `end`, from empty to a Snapshot, and in `begin`, to
+    /// empty, as the drop of its Snapshot does.
+    #[test]
+    fn a_version_span_changes_only_by_ending_or_losing_its_begin() {
+        let conn = with_two_snapshots();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        // Version Span 1 of 'u' ends with Snapshot 2, which opens its
+        // Version Span 2; Version Span 3, of 'other', is open from 1.
+        conn.execute_batch(&format!(
+            "INSERT INTO snapshot (made_at, origin, user_action) VALUES (2, 'user', 'edited');
+             {}; UPDATE entry_version_span SET \"end\" = 2; {}; {};",
+            entry_version(&[("uid", "'u'")]),
+            entry_version(&[("uid", "'u'"), ("title", "'Later'"), ("\"begin\"", "2")]),
+            entry_version(&[("uid", "'other'")])
+        ))
+        .unwrap();
+
+        for refused in [
+            "UPDATE entry_version_span SET rowid = 9 WHERE rowid = 1",
+            "UPDATE entry_version_span SET entry_version = 2 WHERE rowid = 1",
+            "UPDATE entry_version_span SET event_entry = 2 WHERE rowid = 1",
+            "UPDATE entry_version_span SET \"begin\" = 2 WHERE rowid = 1",
+            "UPDATE entry_version_span SET \"begin\" = 1 WHERE rowid = 2",
+            "UPDATE entry_version_span SET \"end\" = 3 WHERE rowid = 1",
+            "UPDATE entry_version_span SET \"end\" = NULL WHERE rowid = 1",
+        ] {
+            let error = conn.execute(refused, []).unwrap_err();
+            assert!(
+                error.to_string().contains("changes only by ending"),
+                "{refused}: {error}"
+            );
+        }
+
+        conn.execute(
+            "UPDATE entry_version_span SET \"end\" = 3 WHERE rowid = 2",
+            [],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM snapshot WHERE id = 1", [])
+            .unwrap();
+        assert_eq!(
+            conn.query_row(
+                "SELECT count(*) FROM entry_version_span WHERE \"begin\" IS NULL",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+            2,
+            "the drop empties the begin of Version Spans 1 and 3"
+        );
     }
 
     /// Ticket 272 (ADR 0023, "Who may write"): only an Incoming Sync

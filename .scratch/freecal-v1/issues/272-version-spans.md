@@ -23,7 +23,7 @@ Spec: "Calendar History"; "Local Store". ADR 0023 ("Event Entries, Entry Version
 - [x] `current_entry_version`, the grid and what to send read through the open Version Span; no `"begin" IS NOT "end"` left
 - [x] The tests of Undo, redo and An Event's History switched off, naming 275; every other existing test passes, rewritten only where it names the old columns
 - [x] The Store Check's new and moved queries, each with a test that breaks it by hand
-- [x] The trigger for one current Exception per Occurrence (277) is on the insert of an `entry_version_span`, with a test; it is the one trigger there
+- [x] The trigger for one current Exception per Occurrence (277) is on the insert of an `entry_version_span`, with a test; it is the one trigger there (changed in 272's review, 2026-12-18: beside it, `entry_version_span_only_ends`, decision 6)
 
 ## Comments
 - 2026-12-15 (with the user, from the discussion of 277): the table is `entry_version_span`. Opening a Version Span is the only way an Entry Version becomes current, so the trigger there covers every write.
@@ -42,4 +42,19 @@ Spec: "Calendar History"; "Local Store". ADR 0023 ("Event Entries, Entry Version
   - New terms (code only): `SnapshotWriter::open_new_version`; `versions::open` and `versions::take_in` (`history/versions.rs`); the Store Check's `snapshot_has_version_span`, `version_spans_dont_overlap`, `taken_in_with_its_version_span`.
   - Departures from the layout plan: noted as `(changed in ticket 272: …)` on `entry_version`, `entry_version_span` and `incoming_entry_version`.
   - Left for 275: `core/tests/undo.rs`'s `leaves_out_its_zero_length_entry_versions` arranges a zero-length Entry Version, which no longer exists; 275 rewrites it as a version taken in without a Version Span, or deletes it.
+  - Conformance Breaches: none.
+- 2026-12-18 (review, with the user): every decision for review is decided.
+  - Decided: decision 1 (46 more tests switched off, naming 275) is accepted.
+  - Decided: decision 2 (`entry_versions.rs` rewritten onto `entry_version_span`, not switched off) is accepted.
+  - Decided: decision 3 (the readers of the past keep their SQL until 275) is accepted as it stands, as 275 replaces them. Found in the review: their docs' "finds no Snapshot" holds for `snapshot_uids`, `undo_uids` and `uid_around_snapshot` only; `entry_versions_of` and `uid_snapshots_after` read the text `'begin'` as a Snapshot and stop FreeCal with a Local Store Malfunction (`"begin" > ?` is true in SQLite, text sorting after numbers). No real Local Store exists; 275 rewrites all five.
+  - Decided: decision 4 (`end_after_begin` and `event_entry_begun_once_per_snapshot` dropped) is accepted, as the schema holds them.
+  - Decided: decision 5 (the 2026-11-29 rule its own trigger, `entry_version_instants_only_while_current`) is accepted. A column added to `entry_version` is already forced into `entry_version_content_never_changes` by the test `an_entry_version_refuses_every_update_but_the_allowed_ones`, which compares its list with the table's columns.
+  - Decided: decision 6 is reversed. ADR 0023, "Who may write", puts "a Version Span changes only in `end` … and in `begin`, to empty" among the rules the Local Store keeps, so the review adds the trigger `entry_version_span_only_ends`: it refuses any update of a Version Span but `end` from empty and `begin` to empty (the drop's `ON DELETE SET NULL`), with the test `a_version_span_changes_only_by_ending_or_losing_its_begin`. The layout plan's `entry_version_span` row notes it.
+  - Decided: decision 7 (`entry_version_span_event_entry` added, `entry_version_current_start` removed) is accepted; 223 chooses the grid's index.
+  - Decided: decision 8 (a Calendar's removal deletes its Version Spans and taken-in rows itself) is accepted, as ADR 0023 keeps references to an Entry Version from cascading.
+  - Decided: decision 9 (no zero-length Version Span, for any origin) is accepted, as ADR 0023 replaces the zero-length Entry Version with one taken in without a Version Span (198).
+  - Decided: decision 10 (`incoming_entry_version`'s foreign keys deferred) is accepted, as ADR 0023 has every reference to an Entry Version checked at commit.
+  - Code-only names approved: `SnapshotWriter::open_new_version`, `versions::open`, `versions::take_in`, the Store Check's `snapshot_has_version_span`, `version_spans_dont_overlap` and `taken_in_with_its_version_span`, and the trigger `entry_version_span_only_ends`. "start" and "begin" were weighed for `open` and kept out: "start" is an Event's start, `begin` reads as SQL's `BEGIN`.
+  - The departures from the layout plan are accepted.
+  - Left for 275: its new box for `leaves_out_its_zero_length_entry_versions`.
   - Conformance Breaches: none.

@@ -22,3 +22,4 @@ Spec: "Calendar History"; "Local Store". ADRs 0020 ("An Undo"), 0023 ("Event Ent
 - [ ] `Event.made_by` from the open Version Span's `begin`; a shown History is read again only when it changed
 - [ ] 274's benchmark run on the Version Spans and on the throwaway `event.user_version`; both sets of numbers in 223, with the verdict
 - [ ] The readers of the past read Version Spans through one shape, a view or a constant like 270's `ENTRY_VERSIONS` subquery (`store/sql/mod.rs`), chosen here and named in the report (270's decision 4, accepted 2026-12-13)
+- [ ] `core/tests/undo.rs`'s `leaves_out_its_zero_length_entry_versions`, which arranges a zero-length Entry Version that 272 made impossible, is rewritten as a version taken in without a Version Span, or deleted (272's review, 2026-12-18)
