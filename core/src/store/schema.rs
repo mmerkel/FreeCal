@@ -334,19 +334,17 @@ const MIGRATIONS: &[&str] = &[
     -- them. As every `derived_` table (ADR 0023, \"Where the invariants are
     -- recorded\"), it holds no content and no Snapshot records it. The
     -- Store Check holds that a row exists exactly for each open Version
-    -- Span, with its Entry Version. It copies the version's `all_day`, held
-    -- equal by the foreign key, so that the range query compares an
+    -- Span, with its Entry Version and that version's `all_day`, copied so
+    -- that the range query compares an
     -- all-day Event's instants with the range's dates and a timed one's
     -- with its instants reading this table alone.
-    CREATE UNIQUE INDEX entry_version_all_day ON entry_version (id, event_entry, all_day);
     CREATE TABLE derived_utc_instants (
         event_entry INTEGER PRIMARY KEY REFERENCES event_entry (id),
         entry_version INTEGER NOT NULL,
-        all_day INTEGER NOT NULL,
+        all_day INTEGER NOT NULL CHECK (all_day IN (0, 1)),
         start_utc INTEGER NOT NULL,
         end_utc INTEGER NOT NULL,
-        FOREIGN KEY (entry_version, event_entry, all_day)
-            REFERENCES entry_version (id, event_entry, all_day)
+        FOREIGN KEY (entry_version, event_entry) REFERENCES entry_version (id, event_entry)
     ) STRICT;
     -- ADR 0023, \"What an Incoming Sync took in\": each Entry Version an
     -- Incoming Sync took in, once, with its Incoming Sync Snapshot.
@@ -656,8 +654,8 @@ mod tests {
     }
 
     /// Ticket 285 (ADR 0023): the derived UTC instants name an Entry
-    /// Version of their own Event Entry with its `all_day`, and an Event
-    /// Entry has one row of them.
+    /// Version of their own Event Entry, and an Event Entry has one row of
+    /// them.
     #[test]
     fn derived_utc_instants_of_another_event_entry_s_version_are_refused() {
         let conn = with_two_snapshots();
@@ -677,10 +675,6 @@ mod tests {
         };
 
         assert!(insert(1, 2, 1).is_err(), "another Event Entry's version");
-        assert!(
-            insert(1, 1, 0).is_err(),
-            "another all_day than the version's"
-        );
         insert(1, 1, 1).unwrap();
         assert!(insert(1, 1, 1).is_err(), "a second row of one Event Entry");
     }

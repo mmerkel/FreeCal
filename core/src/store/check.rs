@@ -111,6 +111,15 @@ const INVARIANTS: &[Invariant] = &[
                 WHERE open.entry_version IS NOT instants.entry_version",
     },
     Invariant {
+        name: "instants_all_day_of_their_version",
+        rule: "An Event Entry's derived UTC instants hold the `all_day` of their Entry \
+               Version (ADR 0023, \"Where the invariants are recorded\").",
+        query: "SELECT 'event_entry ' || instants.event_entry \
+                FROM derived_utc_instants AS instants \
+                JOIN entry_version ON entry_version.id = instants.entry_version \
+                WHERE instants.all_day IS NOT entry_version.all_day",
+    },
+    Invariant {
         name: "one_current_exception",
         rule: "A Calendar has one current Exception per UID and recurrence ID \
                (ADR 0023, \"Where the invariants are recorded\").",
@@ -805,6 +814,22 @@ mod tests {
                 "event_entry 3: missing",
                 "event_entry 4: extra",
             ]
+        );
+    }
+
+    /// Ticket 285's review: derived instants with another `all_day` than
+    /// their Entry Version's are reported.
+    #[test]
+    fn instants_of_another_all_day_are_reported() {
+        let sql = keeping_every_invariant();
+        sql.execute_batch(
+            "UPDATE derived_utc_instants SET all_day = 1 - all_day WHERE event_entry = 1;",
+        )
+        .unwrap();
+
+        assert_eq!(
+            found_of(&sql, "instants_all_day_of_their_version"),
+            ["event_entry 1"]
         );
     }
 
