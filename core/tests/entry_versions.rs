@@ -1,7 +1,8 @@
 //! The Entry Versions and Snapshots behind the core interface (ticket 178,
 //! ADR 0023, "Event Entries, Entry Versions and Version Spans" and
 //! "Snapshots"): a write adds Entry Versions and ends the ones they replace,
-//! in one Snapshot, and never changes a row.
+//! in one Snapshot, and never changes their content; an Undo brings back
+//! earlier ones (ADR 0020).
 
 mod support;
 
@@ -273,6 +274,81 @@ fn an_undo_and_its_redo_bring_back_the_same_entry_versions() {
         )),
         [1, 3]
     );
+}
+
+/// The current Entry Versions' row IDs, and how many Entry Versions there are.
+fn current_rows(harness: &Harness) -> (Vec<i64>, i64) {
+    let current = harness.read_local_store("SELECT id FROM current_entry_version ORDER BY id");
+    let all = harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version");
+    (current, all[0])
+}
+
+/// Runs `write`, then its Undo and its redo, and checks that each brings
+/// back the current Entry Versions of before it as rows, writing none.
+fn undo_and_redo_bring_back_rows(harness: &Harness, core: &freecal_core::Core, write: impl Fn()) {
+    let before = current_rows(harness);
+    write();
+    let after = current_rows(harness);
+    assert_ne!(after.0, before.0, "the write changed what is current");
+
+    ctrl_z(core);
+    assert_eq!(current_rows(harness), (before.0, after.1), "the Undo");
+    redo(core);
+    assert_eq!(current_rows(harness), after, "the redo");
+}
+
+/// ADR 0020, "An Undo": the same for a delete, whose Undo brings the
+/// deleted Entry Version back, and for a create, whose redo does.
+#[test]
+fn a_delete_and_a_create_are_undone_and_redone_with_the_same_entry_versions() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let created = core.create_event(dentist(home.id)).unwrap();
+
+    undo_and_redo_bring_back_rows(&harness, &core, || {
+        core.delete_event(&created.combined_event_key).unwrap();
+    });
+    ctrl_z(&core);
+    undo_and_redo_bring_back_rows(&harness, &core, || {
+        core.create_event(dentist(home.id)).unwrap();
+    });
+}
+
+/// ADR 0020, "An Undo": the same for a move to another Calendar, and for
+/// an edit of a Recurring Event and its Exception.
+#[test]
+fn a_move_and_an_edit_of_an_exception_are_undone_and_redone_with_the_same_entry_versions() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let work = calendar(&core, "Work");
+    let created = core.create_event(dentist(home.id)).unwrap();
+    undo_and_redo_bring_back_rows(&harness, &core, || {
+        core.edit_event(&created.combined_event_key, dentist(work.id))
+            .unwrap();
+    });
+
+    let key = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+    let second = on(&core, "2026-10-12");
+    let edit = |scope, title: &str, location: &str| {
+        core.edit_occurrence(
+            &key,
+            support::rid(&second),
+            crate::support::choice(scope, scope == Scope::All),
+            EventDraft {
+                title: title.into(),
+                location: location.into(),
+                shown_times: second.shown_times,
+                ..yoga_draft(home.id)
+            },
+        )
+        .unwrap();
+    };
+    undo_and_redo_bring_back_rows(&harness, &core, || edit(Scope::This, "Yoga", "Park"));
+    undo_and_redo_bring_back_rows(&harness, &core, || {
+        edit(Scope::All, "Yoga, renamed", "Park");
+    });
 }
 
 /// ADR 0023, "Consequences": a move to another Calendar is a delete and a

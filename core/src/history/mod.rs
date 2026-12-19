@@ -204,7 +204,8 @@ impl ContentAfterwards {
 /// and a current Entry Version's derived UTC instants: it adds the new
 /// Entry Version, even when an earlier one holds the same, ends the open
 /// Version Span of the one it replaces and opens one on the new; only an
-/// Undo opens one on an Entry Version it brings back (ADR 0023). A step
+/// Undo opens one on an Entry Version it brings back (ADR 0023), as
+/// [`Self::bring_back`] asserts. A step
 /// writes each Event once: ending a Version Span that began with the same
 /// Snapshot is refused by the Local Store. Each write
 /// checks that its Calendar may be written, and, until ticket 192, adds
@@ -303,7 +304,8 @@ impl<'a> SnapshotWriter<'a> {
     /// (new term) Writes `contents`: how an Undo leaves the Event Entries
     /// it knows (ADR 0020), deleted ones brought back. Content equal to the
     /// current Entry Version's writes nothing. An Entry Version brought back
-    /// gets a new Version Span, and only an Undo brings one back (ADR 0023);
+    /// gets a new Version Span, and only an Undo brings one back (ADR 0023,
+    /// asserted by [`Self::bring_back`]);
     /// other content is a new Entry Version. Every open Version Span that
     /// ends does so before any opens, so that an Exception may take the
     /// recurrence ID another gives up, in any order. `EventNotFound` when
@@ -542,8 +544,9 @@ const TIME_ZONE_RULES: &str = chrono_tz::IANA_TZDB_VERSION;
 /// build's, while it opens, in its Database Transaction
 /// `database_transaction`. They are computed from the fields, and so no
 /// part of what an Entry Version holds: no Snapshot records the change,
-/// and one that isn't current keeps those of the rules it was written
-/// under, until an Undo brings it back ([`SnapshotWriter::write_contents`]).
+/// and one that isn't current keeps those it had when it was last current;
+/// an Undo that brings it back computes them anew
+/// ([`SnapshotWriter::write_contents`]).
 /// A change is no failure: one info Log line says how many changed.
 pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> Result<()> {
     let recorded = database_transaction.time_zone_rules()?;

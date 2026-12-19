@@ -119,7 +119,7 @@ _Avoid_: Connection state, health
 ## Safety
 
 **Entry Version**:
-One Event Entry at one moment: the fields FreeCal manages and its Unimplemented Fields and, for an Exception, its recurrence ID. Once stored it never changes; a change to the Event Entry makes a new one. Until the code follows ADR 0017, an Entry Version holds the Managed Fields only.
+One Event Entry at one moment: the fields FreeCal manages and its Unimplemented Fields and, for an Exception, its recurrence ID. Once stored it never changes; a change to the Event Entry makes a new one, and an Undo brings back an earlier one (ADR 0020). Until the code follows ADR 0017, an Entry Version holds the Managed Fields only.
 _Avoid_: Event Version, Version (on its own), revision, snapshot (a Snapshot is a whole Calendar's state)
 
 **Undo**:

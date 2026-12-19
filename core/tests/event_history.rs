@@ -278,6 +278,35 @@ fn of_an_exception_made_again_has_nothing_of_the_deleted_one() {
     );
 }
 
+/// Of several deleted Exceptions of one Occurrence, the key names the one
+/// current last, also when an Undo brought back an older Entry Version
+/// (ADR 0020), whose row comes before the other's.
+#[test]
+fn of_deleted_exceptions_is_of_the_one_current_last() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
+    let exdate = "EXDATE;TZID=Europe/Berlin:20261012T180000\n";
+    import(yoga_file("", Some("Yoga outside")));
+    let key = on(&core, "2026-10-12").combined_event_key;
+    import(yoga_file(exdate, None));
+    import(yoga_file("", Some("Yoga in the hall")));
+    import(yoga_file(exdate, None));
+    for _ in 0..3 {
+        ctrl_z(&core);
+    }
+    assert_eq!(on(&core, "2026-10-12").title, "Yoga outside");
+    support::redo(&core);
+
+    let history = described_all(&core.event_history(&key).unwrap());
+    assert!(
+        history.iter().any(|line| line.contains("outside"))
+            && history.iter().all(|line| !line.contains("hall")),
+        "{history:?}"
+    );
+}
+
 /// Ticket 277: a change of the Recurring Event's time zone gives its
 /// Exception an Entry Version with the recurrence ID in another form, which
 /// names the same Occurrence and so is no line.

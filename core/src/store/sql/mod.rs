@@ -1117,7 +1117,8 @@ impl Store {
     /// An Exception deleted and made again is another Event Entry (ADR
     /// 0023), so of several the key names the one with a current Entry
     /// Version, else the one whose Entry Version with that recurrence ID was
-    /// written last.
+    /// current last: its latest Version Span began last, as an Undo may
+    /// bring back an Entry Version older than another's (ADR 0020).
     pub(crate) fn event_entry_of(&self, key: &CombinedEventKey) -> Result<Option<EventEntryId>> {
         Ok(self
             .conn
@@ -1127,7 +1128,9 @@ impl Store {
                  ORDER BY EXISTS (SELECT 1 FROM entry_version_span AS open \
                    WHERE open.event_entry = version.event_entry \
                      AND open.entry_version = version.id AND open.\"end\" IS NULL) DESC, \
-                   id DESC LIMIT 1"
+                   (SELECT MAX(span.\"begin\") FROM entry_version_span AS span \
+                     WHERE span.event_entry = version.event_entry \
+                       AND span.entry_version = version.id) DESC LIMIT 1"
             ))?
             .query_row(
                 params![

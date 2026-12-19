@@ -882,8 +882,9 @@ fn as_before(theirs: &[UidEvent]) -> Vec<UidEvent> {
 /// (new term) What is written so that the versions `left` are all that is
 /// current of one Event, whose current versions are `ours`, and the
 /// versions whose Version Spans the Snapshot taken back ended `theirs`: a
-/// version left as its row holds it is brought back, one the comparison
-/// changed is a new Entry Version (ADR 0020).
+/// version of `theirs` left as its row holds it is brought back, any other
+/// is new content, which writes nothing where it equals the current Entry
+/// Version's (ADR 0020).
 fn contents_afterwards(
     ours: &[UidEvent],
     theirs: &[UidEvent],
@@ -892,7 +893,7 @@ fn contents_afterwards(
     let mut contents: ContentsAfterwards =
         ours.iter().map(|ours| (ours.event_entry, None)).collect();
     contents.extend(left.into_iter().map(|version| {
-        let as_stored = ours.iter().chain(theirs).any(|stored| {
+        let as_stored = theirs.iter().any(|stored| {
             stored.id == version.id
                 && EntryVersionColumns::of(&stored.fields)
                     == EntryVersionColumns::of(&version.fields)

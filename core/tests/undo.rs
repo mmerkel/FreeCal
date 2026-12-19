@@ -1687,8 +1687,9 @@ mod limited_to_one_uid {
 
         undone(core.undo_snapshot(moved, Some(&uid), None).unwrap());
 
-        // Both at one time, in the order of their rows: Dentist's Entry
-        // Version is brought back (ADR 0020), so it is the older row.
+        // Both at one time, in the order their Entry Versions were first
+        // written (`WriteOrder`): Dentist's is brought back (ADR 0020), so
+        // it comes first, as before the move.
         assert_eq!(titles(&core, home.id), ["Dentist", "Lunch"]);
         assert!(titles(&core, work.id).is_empty());
     }

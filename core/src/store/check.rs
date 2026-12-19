@@ -161,7 +161,7 @@ const EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT: (&str, &str) = (
 /// That a current Entry Version's derived instants are the span of its
 /// fields under the build's time zone rules, which opening the Local Store
 /// recomputes them with (`history::recompute_instants`). One that isn't
-/// current keeps those of the rules it was written under.
+/// current keeps those it had when it was last current.
 const INSTANTS_ARE_SPANS: (&str, &str) = (
     "instants_are_spans",
     "A current Entry Version's start_utc and end_utc are the span of its fields under the \
@@ -721,7 +721,7 @@ mod tests {
 
     /// A current Entry Version whose derived instants aren't the span of its
     /// fields is reported by column, a rule's last Occurrence included; one
-    /// that isn't current keeps those of the rules it was written under.
+    /// that isn't current keeps those it had when it was last current.
     #[test]
     fn instants_that_arent_the_span_of_the_fields_are_reported() {
         let sql = keeping_every_invariant();

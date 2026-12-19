@@ -264,9 +264,10 @@ const MIGRATIONS: &[&str] = &[
         SELECT RAISE(ABORT, 'an Entry Version''s content never changes');
     END;
     -- Decided 2026-11-29 (ticket 178's review): the derived UTC instants are
-    -- recomputed in place when the time zone rules change, on current
-    -- Entry Versions only, those with an open Version Span; no Snapshot
-    -- records them (ADR 0023, ADR 0007).
+    -- recomputed in place when the time zone rules change and when an Undo
+    -- brings an Entry Version back, on current Entry Versions only, those
+    -- with an open Version Span; no Snapshot records them (ADR 0023, ADR
+    -- 0007, ADR 0020).
     CREATE TRIGGER entry_version_instants_only_while_current
         BEFORE UPDATE OF start_utc, end_utc ON entry_version
         WHEN (NEW.start_utc IS NOT OLD.start_utc OR NEW.end_utc IS NOT OLD.end_utc)

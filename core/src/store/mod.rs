@@ -44,8 +44,9 @@ pub struct StoredEvent {
     pub fields: EventFields,
 }
 
-/// An Entry Version's row ID. Every write makes a new Entry Version (ADR
-/// 0023, "Event Entries, Entry Versions and Version Spans"), so its ID stays
+/// An Entry Version's row ID. Every write but an Undo makes a new Entry
+/// Version (ADR 0023, "Event Entries, Entry Versions and Version Spans"),
+/// and an Undo brings back an earlier one (ADR 0020), so its ID stays
 /// inside the Local Store and the Calendar History: everything else names an
 /// Event by its [`CombinedEventKey`], as Clippy's `disallowed-types` holds
 /// (`core/clippy.toml`).
@@ -62,13 +63,15 @@ pub(crate) struct EventEntryId(pub i64);
 
 /// Which Entry Versions of a Calendar's UID are current, by row ID, for
 /// telling whether they changed between two reads: an Entry Version never
-/// changes, so a write gives other rows. Goes with the Unsent Changes in
+/// changes, so other content gives other rows, and an Undo may give back
+/// the rows of an earlier read with their content. Goes with the Unsent Changes in
 /// ticket 192.
 #[derive(PartialEq, Eq)]
 pub(crate) struct CurrentVersions(Vec<EntryVersionId>);
 
-/// When an Entry Version was written, beside others: a later write comes
-/// after. It only compares, so it can't name an Event (see [`EntryVersionId`]).
+/// When an Entry Version was first written, beside others: a later new
+/// Entry Version comes after, and one an Undo brings back keeps its place
+/// (ADR 0020). It only compares, so it can't name an Event (see [`EntryVersionId`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WriteOrder(EntryVersionId);
 
