@@ -1190,9 +1190,9 @@ mod tests {
         RepeatEnd, Scope, ScopeChoice, ShownTimes, Signal, SignalSink,
     };
 
-    struct Fixed;
+    struct FixedClock;
 
-    impl Clock for Fixed {
+    impl Clock for FixedClock {
         fn now(&self) -> DateTime<FixedOffset> {
             DateTime::parse_from_rfc3339("2026-10-03T12:00:00+02:00").unwrap()
         }
@@ -1228,7 +1228,7 @@ mod tests {
     fn open(directory: &tempfile::TempDir) -> Core {
         Core::open(
             directory.path(),
-            Arc::new(Fixed),
+            Arc::new(FixedClock),
             Arc::new(NoSignals),
             Arc::new(NoKeyring),
         )
@@ -1363,5 +1363,86 @@ mod tests {
 
         assert_eq!(on(&core, "2026-10-12").combined_event_key, series);
         assert_eq!(answered.unwrap(), id_of(&core, &series));
+    }
+
+    /// Changes the Occurrence on 12 October 2026 to `change`, in `scope`,
+    /// and asserts that the edit answered the Event Entry of the Event that
+    /// Occurrence belongs to afterwards.
+    fn answers_the_occurrences_event(core: &Core, scope: ScopeChoice, change: EventDraft) {
+        let occurrence = on(core, "2026-10-12");
+        let answered = core
+            .edit_in_scope(
+                &occurrence.combined_event_key,
+                &occurrence.recurrence_id.unwrap(),
+                scope,
+                Edit::Draft(change),
+            )
+            .unwrap();
+        let afterwards = on(core, "2026-10-12").combined_event_key;
+        assert_eq!(answered, id_of(core, &afterwards));
+    }
+
+    /// From the review: "this event only" on an Exception answers the
+    /// Exception, which stays in its Event Entry.
+    #[test]
+    fn this_event_only_on_an_exception_answers_the_exception() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = open(&directory);
+        let home = calendar(&core, "Home");
+        let (_, retitled) = yoga(&core, &home);
+        answers_the_occurrences_event(&core, scope(Scope::This), retitled.clone());
+        let exception = id_of(&core, &on(&core, "2026-10-12").combined_event_key);
+
+        let again = EventDraft {
+            title: "Yoga in the park".to_owned(),
+            ..retitled
+        };
+        answers_the_occurrences_event(&core, scope(Scope::This), again);
+
+        let afterwards = on(&core, "2026-10-12").combined_event_key;
+        assert_eq!(id_of(&core, &afterwards), exception);
+    }
+
+    /// From the review: "this event only" into another Calendar answers the
+    /// Event the Occurrence became there.
+    #[test]
+    fn this_event_only_into_another_calendar_answers_the_new_event() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = open(&directory);
+        let [home, work] = ["Home", "Work"].map(|name| calendar(&core, name));
+        let (_, retitled) = yoga(&core, &home);
+
+        let moved = EventDraft {
+            calendar_id: work.id,
+            ..retitled
+        };
+        answers_the_occurrences_event(&core, scope(Scope::This), moved);
+
+        assert_eq!(on(&core, "2026-10-12").calendar_id, work.id);
+    }
+
+    /// From the review: "all events" from an Exception answers the Event its
+    /// Occurrence belongs to afterwards, and "all events" into another
+    /// Calendar the Recurring Event there.
+    #[test]
+    fn all_events_answers_the_occurrences_event_afterwards() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = open(&directory);
+        let [home, work] = ["Home", "Work"].map(|name| calendar(&core, name));
+        let (_, retitled) = yoga(&core, &home);
+        answers_the_occurrences_event(&core, scope(Scope::This), retitled.clone());
+
+        let renamed = EventDraft {
+            title: "Yoga in the park".to_owned(),
+            ..retitled.clone()
+        };
+        answers_the_occurrences_event(&core, scope(Scope::All), renamed);
+        let moved = EventDraft {
+            calendar_id: work.id,
+            ..retitled
+        };
+        answers_the_occurrences_event(&core, scope(Scope::All), moved);
+
+        assert_eq!(on(&core, "2026-10-12").calendar_id, work.id);
     }
 }

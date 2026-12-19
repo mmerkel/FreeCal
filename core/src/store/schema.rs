@@ -65,8 +65,10 @@ const MIGRATIONS: &[&str] = &[
     // Version (how the grid finds them is ticket 223's). Dropping a
     // Snapshot, removing a Calendar and the Store Check find Version Spans
     // by the Snapshot they begin or end with: the indexes on `begin` and
-    // `end`. Finding an Event Entry by its key reads its Entry Versions,
-    // ended ones too: the index `entry_version_event_entry`. The readers of
+    // `end`. Removing a Calendar deletes its Event Entries, and the foreign
+    // key from an Entry Version to its Event Entry then finds their Entry
+    // Versions, as does the Store Check: the index
+    // `entry_version_event_entry`. The readers of
     // the past (Undo, redo, An Event's History) read the Version Spans of an
     // Event Entry, as do the foreign key from a Version Span to its Entry
     // Version and the Store Check: the index `entry_version_span_event_entry`.

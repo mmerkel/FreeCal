@@ -792,8 +792,8 @@ impl Opened {
         self.loaded.key_of(self.fields())
     }
 
-    /// Its Event Entry, the ID it is found by inside the core (ADR 0023,
-    /// "Consequences").
+    /// Its Event Entry, the ID the core reads its "made by", Server Object
+    /// and History by (ADR 0023, "Consequences").
     pub fn event_entry(&self) -> EventEntryId {
         match self.exception() {
             Some(exception) => exception.event_entry,

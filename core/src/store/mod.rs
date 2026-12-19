@@ -47,17 +47,20 @@ pub struct StoredEvent {
 /// An Entry Version's row ID. Every write but an Undo makes a new Entry
 /// Version (ADR 0023, "Event Entries, Entry Versions and Version Spans"),
 /// and an Undo brings back an earlier one (ADR 0020), so its ID stays
-/// inside the Local Store and the Calendar History: the rest of the core
-/// names an Event by its [`EventEntryId`], as Clippy's `disallowed-types`
-/// holds (`core/clippy.toml`).
+/// inside the Local Store and the Calendar History, as Clippy's
+/// `disallowed-types` holds (`core/clippy.toml`): the rest of the core names
+/// an Event by its [`EventEntryId`], or until tickets 290 and 271 by its
+/// [`CombinedEventKey`].
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
 pub(crate) struct EntryVersionId(pub i64);
 
 /// The ID of an Event Entry, a row of `event_entry`: it stays for its whole
 /// life, through edits and its recurrence ID changing form, and is never given
 /// out again (ADR 0023, "Event Entries, Entry Versions and Version Spans").
-/// The core finds an Event by it; until ticket 271 the core interface names
-/// an Event by its [`CombinedEventKey`] instead, as `pub(crate)` holds.
+/// The core reads an Event's details, "made by", Server Object and History
+/// by it. Until ticket 290 the Snapshot Writer finds the Event it replaces or
+/// deletes by its [`CombinedEventKey`], and until ticket 271 the core
+/// interface names an Event by its key, as `pub(crate)` holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct EventEntryId(pub i64);
 
@@ -79,6 +82,7 @@ pub struct WriteOrder(EntryVersionId);
 pub struct RangeEvent {
     /// Orders Occurrences that start at the same time.
     pub write_order: WriteOrder,
+    /// The Event Entry it is the current Event of.
     pub event_entry: EventEntryId,
     pub calendar_id: CalendarId,
     pub uid: String,

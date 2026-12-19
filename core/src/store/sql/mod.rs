@@ -1147,11 +1147,11 @@ impl Store {
         Ok(self
             .conn
             .prepare_cached(&format!(
-                "SELECT rowid, \"begin\", \"end\", calendar_id, uid FROM {VERSION_SPANS} \
+                "SELECT rowid, \"begin\", \"end\", calendar_id FROM {VERSION_SPANS} \
                  WHERE event_entry = ?1 AND \"end\" IS NULL"
             ))?
             .query_row([id.0], |row| {
-                let (calendar_id, _) = calendar_and_uid(row, 3, id.0);
+                let calendar_id = CalendarId(stored(row, 3, StoredRow::of("event_entry", id.0)));
                 let [begin, _] = span_snapshots(row, 0, calendar_id)?;
                 Ok(begin)
             })?)
