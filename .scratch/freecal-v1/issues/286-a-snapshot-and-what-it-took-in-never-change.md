@@ -11,13 +11,31 @@ Spec: "Local Store". ADRs 0020 (Snapshots), 0023 ("Who may write", "Where the in
 
 **Blocked by:** 285
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
-- [ ] An update of any column of `snapshot` is refused, except `undoes` from a Snapshot to empty
-- [ ] An update of any column of `incoming_entry_version` is refused
-- [ ] Deleting a Snapshot still deletes its `incoming_entry_version` rows, and removing a Calendar still works; the existing tests pass, `undo.rs`'s arrange rewritten
-- [ ] ADR 0023 ("Where the invariants are recorded" or "Who may write") names both triggers' rules
+- [x] An update of any column of `snapshot` is refused, except `undoes` from a Snapshot to empty
+- [x] An update of any column of `incoming_entry_version` is refused
+- [x] Deleting a Snapshot still deletes its `incoming_entry_version` rows, and removing a Calendar still works; the existing tests pass, `undo.rs`'s arrange rewritten
+- [x] ADR 0023 ("Where the invariants are recorded" or "Who may write") names both triggers' rules
 
 ## Comments
+
+Started from commit 871be55.
+
+**Decisions, for review:**
+
+1. **The test of `undoes` to empty ignores `CHECK`s.** Until 185 loosens `CHECK ((origin = 'undo') = (undoes IS NOT NULL))`, emptying an Undo's `undoes` is refused by the `CHECK`, so `a_snapshot_refuses_every_update_but_losing_what_it_undoes` (`store/schema.rs`) sets `PRAGMA ignore_check_constraints` to test the trigger alone. Strongest con: it tests a plain update, not the `ON DELETE SET NULL` that the exception is for; 185 must test the drop of an Undo's taken-back Snapshot end to end.
+2. **`snapshot_never_changes` names every other column of `snapshot`** (they must stay equal when `undoes` empties), as `entry_version_span_only_ends` does. Strongest con: a column added later must be added to the trigger by hand; the test catches one left out, as it changes each column of `pragma_table_info` together with emptying `undoes`.
+3. **`from_ctrl_z` (`core/tests/undo.rs`) uses a real Incoming Sync** through Radicale: the user creates the Event, it is sent, the server renames it, the next sync takes that in. Strongest con: the test needs Radicale and is slower than inserting an Incoming Sync Snapshot whole, but the inserted one would have needed hand-written Entry Versions, Version Spans and `incoming_entry_version` rows that the Store Check would hold to.
+
+**Built:** the triggers `snapshot_never_changes` and `incoming_entry_version_never_changes` (`store/schema.rs`, the baseline); schema tests for each and for a Snapshot's delete taking its `incoming_entry_version` rows; ADR 0023 "Who may write" names both; the layout plan's table rows note them.
+
+**Where the rule applies:** no code updates `snapshot` or `incoming_entry_version` (`grep -rn "UPDATE snapshot\|UPDATE incoming_entry_version"`): the Snapshot Writer (`history/versions.rs`) and the Incoming Sync insert only; a Calendar's removal (`history::delete_calendar`) deletes; the one update, `undo.rs`'s arrange, is rewritten. The Store Check doesn't touch updates.
+
+Switched-off tests: none turned off, none named this ticket.
+
+New terms: none.
+
+Conformance Breaches: none.

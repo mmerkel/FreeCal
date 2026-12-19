@@ -1459,28 +1459,34 @@ mod asking_first {
         ));
     }
 
-    /// Ctrl+Z asks as an Undo from the Calendar History does.
+    /// Ctrl+Z asks as an Undo from the Calendar History does, here over the
+    /// server's later change, which isn't the user's own.
     #[test]
     fn from_ctrl_z() {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let home = calendar(&core, "Home");
-        let created = core.create_event(dentist(home.id)).unwrap();
-        let creation = newest(&harness);
-        // The edit, a Snapshot of the server's, isn't the user's own.
-        harness.arrange_local_store(&format!(
-            "UPDATE snapshot SET origin = 'incoming_sync', user_action = NULL WHERE id = {}",
-            core.edit_event(
-                &created.combined_event_key,
-                draft(home.id, "Doctor", created.shown_times),
-            )
-            .map(|_| newest(&harness).0)
-            .unwrap()
-        ));
+        let on_server = OnServer::with(&[]).writable();
+        let sync = || {
+            on_server
+                .core
+                .sync_account(on_server.account, StartedBy::FreeCal)
+                .unwrap();
+        };
+        on_server
+            .core
+            .create_event(dentist(on_server.work))
+            .unwrap();
+        let creation = newest(&on_server.harness);
+        sync();
+        let (radicale, user, url) = (on_server.radicale, &on_server.user, &on_server.url);
+        let name = &radicale.event_names(url)[0];
+        let (_, sent) = radicale.get_event(user, url, name);
+        let renamed = sent.replace("SUMMARY:Dentist", "SUMMARY:Doctor");
+        assert_ne!(renamed, sent);
+        radicale.put_event(user, url, name, renamed.into_bytes());
+        sync();
 
-        let asked = asks(core.ctrl_z().unwrap().unwrap());
+        let asked = asks(on_server.core.ctrl_z().unwrap().unwrap());
         assert_eq!(asked.taken_back, creation);
-        assert_eq!(titles(&core, home.id), ["Doctor"]);
+        assert_eq!(on_server.titles(), ["Doctor"]);
     }
 
     /// An Event in a Calendar marked read-only is left out, naming it.

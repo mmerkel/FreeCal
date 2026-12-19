@@ -207,6 +207,18 @@ const MIGRATIONS: &[&str] = &[
         CHECK (undo_over_later_change = 0 OR origin = 'undo')
     ) STRICT;
     CREATE INDEX snapshot_undoes ON snapshot (undoes) WHERE undoes IS NOT NULL;
+    -- ADR 0023, \"Who may write\": a Snapshot never changes, but for
+    -- `undoes`, from a Snapshot to empty alone: the drop's `ON DELETE SET
+    -- NULL` (ticket 185), which SQLite runs as an update.
+    CREATE TRIGGER snapshot_never_changes
+        BEFORE UPDATE ON snapshot
+        WHEN NOT (OLD.undoes IS NOT NULL AND NEW.undoes IS NULL
+            AND NEW.id IS OLD.id AND NEW.made_at IS OLD.made_at
+            AND NEW.origin IS OLD.origin AND NEW.user_action IS OLD.user_action
+            AND NEW.undo_over_later_change IS OLD.undo_over_later_change)
+    BEGIN
+        SELECT RAISE(ABORT, 'a Snapshot never changes, but for losing the Snapshot it undoes to the drop');
+    END;
     CREATE TABLE event_entry (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
@@ -361,6 +373,13 @@ const MIGRATIONS: &[&str] = &[
         WHEN (SELECT origin FROM snapshot WHERE id = NEW.snapshot) IS NOT 'incoming_sync'
     BEGIN
         SELECT RAISE(ABORT, 'only an Incoming Sync Snapshot takes in an Entry Version');
+    END;
+    -- ADR 0023, \"Who may write\": what an Incoming Sync took in never
+    -- changes.
+    CREATE TRIGGER incoming_entry_version_never_changes
+        BEFORE UPDATE ON incoming_entry_version
+    BEGIN
+        SELECT RAISE(ABORT, 'what an Incoming Sync took in never changes');
     END;
     -- Its `event_entry` is the open Version Span's, so that a read of one
     -- Event Entry's finds it through `entry_version_span_open`. It holds
@@ -633,15 +652,8 @@ mod tests {
         let conn = with_two_snapshots();
         conn.execute_batch(&entry_version(&[("uid", "'u'")]))
             .unwrap();
-        let columns: Vec<String> = conn
-            .prepare("SELECT name FROM pragma_table_info('entry_version')")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
 
-        for column in columns {
+        for column in columns_of(&conn, "entry_version") {
             let update = format!("UPDATE entry_version SET {column} = {column}");
             let refused = conn.execute(&update, []).unwrap_err();
             assert!(
@@ -651,6 +663,97 @@ mod tests {
                 "{update}: {refused}"
             );
         }
+    }
+
+    /// The names of `table`'s columns.
+    fn columns_of(conn: &Connection, table: &str) -> Vec<String> {
+        conn.prepare("SELECT name FROM pragma_table_info(?1)")
+            .unwrap()
+            .query_map([table], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// Ticket 286, ADR 0023 ("Who may write"): a Snapshot refuses every
+    /// update, of each of its columns, but that of `undoes` from a Snapshot
+    /// to empty alone, which is what the drop's `ON DELETE SET NULL` does
+    /// (ticket 185). Until 185 loosens the `CHECK` that an Undo names a
+    /// Snapshot, only the trigger is tested here, with `CHECK`s ignored.
+    #[test]
+    fn a_snapshot_refuses_every_update_but_losing_what_it_undoes() {
+        let conn = with_two_snapshots();
+        conn.execute_batch("INSERT INTO snapshot (made_at, origin, undoes) VALUES (2, 'undo', 1)")
+            .unwrap();
+        conn.pragma_update(None, "ignore_check_constraints", true)
+            .unwrap();
+        let refused = |update: &str| {
+            let refused = conn.execute(update, []).unwrap_err();
+            assert!(
+                refused.to_string().contains("a Snapshot never changes"),
+                "{update}: {refused}"
+            );
+        };
+
+        for column in columns_of(&conn, "snapshot") {
+            refused(&format!("UPDATE snapshot SET {column} = {column}"));
+            if column != "undoes" {
+                refused(&format!(
+                    "UPDATE snapshot SET undoes = NULL, {column} = coalesce({column} + 1, 'other') \
+                     WHERE id = 3"
+                ));
+            }
+        }
+        refused("UPDATE snapshot SET undoes = 2 WHERE id = 3");
+        refused("UPDATE snapshot SET undoes = 2 WHERE id = 1");
+        conn.execute("UPDATE snapshot SET undoes = NULL WHERE id = 3", [])
+            .unwrap();
+    }
+
+    /// Ticket 286, ADR 0023 ("Who may write"): what an Incoming Sync took
+    /// in refuses every update, of each of its columns.
+    #[test]
+    fn what_an_incoming_sync_took_in_refuses_every_update() {
+        let conn = with_two_snapshots();
+        conn.execute_batch(&format!(
+            "{}; INSERT INTO incoming_entry_version (snapshot, entry_version) VALUES (2, 1);",
+            entry_version(&[("uid", "'u'")])
+        ))
+        .unwrap();
+
+        for column in columns_of(&conn, "incoming_entry_version") {
+            let update = format!("UPDATE incoming_entry_version SET {column} = {column}");
+            let refused = conn.execute(&update, []).unwrap_err();
+            assert!(
+                refused
+                    .to_string()
+                    .contains("what an Incoming Sync took in never changes"),
+                "{update}: {refused}"
+            );
+        }
+    }
+
+    /// Ticket 286: deleting a Snapshot, as the drop will (ticket 185),
+    /// deletes what it took in.
+    #[test]
+    fn what_a_snapshot_took_in_goes_with_it() {
+        let conn = with_two_snapshots();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        conn.execute_batch(&format!(
+            "{}; INSERT INTO incoming_entry_version (snapshot, entry_version) VALUES (2, 1);",
+            entry_version(&[("uid", "'u'")])
+        ))
+        .unwrap();
+
+        conn.execute("DELETE FROM snapshot WHERE id = 2", [])
+            .unwrap();
+
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM incoming_entry_version", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     /// Ticket 285 (ADR 0023): the derived UTC instants name an Entry
