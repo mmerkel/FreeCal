@@ -11,13 +11,13 @@ Spec: "Event details". ADR 0022. Layout: "By phase", 289.
 
 **Blocked by:** 288
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
 - [x] The details of an Event of its own and of an Exception that names no Occurrence each show their note; no other Event's details show one
 - [x] The note follows a change between reads, as when a sync deletes the Recurring Event
-- [ ] The spec's "Event details" holds both notes; their texts are approved by the user (recorded in a comment)
+- [x] The spec's "Event details" holds both notes; their texts are approved by the user (recorded in a comment)
 
 ## Comments
 
@@ -40,3 +40,5 @@ Switched-off tests: none switched off or on.
 Conformance Breaches: none.
 
 2026-12-19: Decision approved by the user: `Apart::OfItsOwn`'s doc leaves out a Recurring Event whose rule FreeCal can't read, as a stored rule that doesn't read stops FreeCal, so the case can't arise (as `EventKind::Single`'s after 288's review). Strongest con: the doc is narrower than `GLOSSARY.md`'s "Event of its own".
+
+2026-12-19: Both note texts approved by the user as drafted, and written into the spec's "Event details" (`spec.md`, the line on the Unsent Mark).
