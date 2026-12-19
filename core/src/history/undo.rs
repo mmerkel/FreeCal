@@ -20,7 +20,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::SnapshotWriter;
-use super::{ContentsAfterwards, SnapshotId, SnapshotOrigin, UserAction};
+use super::versions::EntryVersionColumns;
+use super::{ContentAfterwards, ContentsAfterwards, SnapshotId, SnapshotOrigin, UserAction};
 use crate::comparison::{
     EntryVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
     compare_event,
@@ -861,7 +862,7 @@ fn compared(
         }
     };
     Compared::Decided {
-        contents: Some(contents_afterwards(ours, left)),
+        contents: Some(contents_afterwards(ours, theirs, left)),
         won,
     }
 }
@@ -879,14 +880,32 @@ fn as_before(theirs: &[UidEvent]) -> Vec<UidEvent> {
 }
 
 /// (new term) What is written so that the versions `left` are all that is
-/// current of one Event, whose current versions are `ours`.
-fn contents_afterwards(ours: &[UidEvent], left: Vec<UidEvent>) -> ContentsAfterwards {
+/// current of one Event, whose current versions are `ours`, and the
+/// versions whose Version Spans the Snapshot taken back ended `theirs`: a
+/// version left as its row holds it is brought back, one the comparison
+/// changed is a new Entry Version (ADR 0020).
+fn contents_afterwards(
+    ours: &[UidEvent],
+    theirs: &[UidEvent],
+    left: Vec<UidEvent>,
+) -> ContentsAfterwards {
     let mut contents: ContentsAfterwards =
         ours.iter().map(|ours| (ours.event_entry, None)).collect();
-    contents.extend(
-        left.into_iter()
-            .map(|version| (version.event_entry, Some(version.fields))),
-    );
+    contents.extend(left.into_iter().map(|version| {
+        let as_stored = ours.iter().chain(theirs).any(|stored| {
+            stored.id == version.id
+                && EntryVersionColumns::of(&stored.fields)
+                    == EntryVersionColumns::of(&version.fields)
+        });
+        let content = match as_stored {
+            true => ContentAfterwards::BroughtBack {
+                id: version.id,
+                fields: version.fields,
+            },
+            false => ContentAfterwards::New(version.fields),
+        };
+        (version.event_entry, Some(content))
+    }));
     contents
 }
 

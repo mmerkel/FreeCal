@@ -30,7 +30,8 @@ use serde::{Deserialize, Serialize};
 use crate::event::{EventFields, Source, rule};
 use crate::logged::logged;
 use crate::store::{
-    CombinedEventKey, DatabaseTransaction, EventEntryId, Store, StoredEvent, UidEvent,
+    CombinedEventKey, DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent,
+    UidEvent,
 };
 use crate::{AccountId, CalendarId, CoreError, Result};
 
@@ -172,16 +173,40 @@ pub struct SnapshotId(pub i64);
 
 /// (new term) The content each of some Event Entries has after a write of the
 /// Snapshot Writer, none for one deleted ([`SnapshotWriter::write_contents`]).
-pub(crate) type ContentsAfterwards = BTreeMap<EventEntryId, Option<EventFields>>;
+pub(crate) type ContentsAfterwards = BTreeMap<EventEntryId, Option<ContentAfterwards>>;
+
+/// (new term) The content one Event Entry has after
+/// [`SnapshotWriter::write_contents`].
+pub(crate) enum ContentAfterwards {
+    /// An Entry Version of the Event Entry, brought back with a new Version
+    /// Span: what an Undo does where nothing changed since (ADR 0020). `fields`
+    /// are the Entry Version's own.
+    BroughtBack {
+        id: EntryVersionId,
+        fields: EventFields,
+    },
+    /// Content written as a new Entry Version.
+    New(EventFields),
+}
+
+impl ContentAfterwards {
+    fn fields(&self) -> &EventFields {
+        match self {
+            Self::BroughtBack { fields, .. } | Self::New(fields) => fields,
+        }
+    }
+}
 
 /// The Snapshot Writer: the handle through which one Database Transaction
 /// makes one Snapshot. Version Spans open and end through it, and the
 /// Snapshot row is written with its first change, never for a step that
-/// changes nothing. A write never changes a row but a Version Span's `end`:
-/// it adds the new Entry Version, even when an earlier one holds the same,
-/// ends the open Version Span of the one it replaces and opens one on the
-/// new. A step writes each Event once: ending a Version Span that began
-/// with the same Snapshot is refused by the Local Store. Each write
+/// changes nothing. A write never changes a row but a Version Span's `end`
+/// and a current Entry Version's derived UTC instants: it adds the new
+/// Entry Version, even when an earlier one holds the same, ends the open
+/// Version Span of the one it replaces and opens one on the new; only an
+/// Undo opens one on an Entry Version it brings back (ADR 0023). A step
+/// writes each Event once: ending a Version Span that began with the same
+/// Snapshot is refused by the Local Store. Each write
 /// checks that its Calendar may be written, and, until ticket 192, adds
 /// the Unsent Changes.
 pub(crate) struct SnapshotWriter<'a> {
@@ -277,7 +302,9 @@ impl<'a> SnapshotWriter<'a> {
 
     /// (new term) Writes `contents`: how an Undo leaves the Event Entries
     /// it knows (ADR 0020), deleted ones brought back. Content equal to the
-    /// current Entry Version's writes nothing. Every open Version Span that
+    /// current Entry Version's writes nothing. An Entry Version brought back
+    /// gets a new Version Span, and only an Undo brings one back (ADR 0023);
+    /// other content is a new Entry Version. Every open Version Span that
     /// ends does so before any opens, so that an Exception may take the
     /// recurrence ID another gives up, in any order. `EventNotFound` when
     /// there is no Event Entry of an ID. The Local Store refuses content
@@ -293,7 +320,8 @@ impl<'a> SnapshotWriter<'a> {
             let current = self.database_transaction.current_version_of(id)?;
             let held = current.as_ref().map(|version| &version.fields);
             if held.map(versions::EntryVersionColumns::of)
-                == fields.as_ref().map(versions::EntryVersionColumns::of)
+                == (fields.as_ref())
+                    .map(|content| versions::EntryVersionColumns::of(content.fields()))
             {
                 continue;
             }
@@ -304,8 +332,14 @@ impl<'a> SnapshotWriter<'a> {
             }
             opened.extend(fields.as_ref().map(|fields| (id, calendar_id, fields)));
         }
-        for (id, calendar_id, fields) in opened {
-            self.open_new_version(id, fields)?;
+        for (id, calendar_id, content) in opened {
+            match content {
+                ContentAfterwards::BroughtBack {
+                    id: version,
+                    fields,
+                } => self.bring_back(id, *version, fields)?,
+                ContentAfterwards::New(fields) => self.open_new_version(id, fields)?,
+            }
             self.changed(None, Some((id, calendar_id)))?;
         }
         Ok(())
@@ -379,6 +413,27 @@ impl<'a> SnapshotWriter<'a> {
             versions::take_in(self.sql(), snapshot, id)?;
         }
         Ok(())
+    }
+
+    /// Opens a new Version Span of the Entry Version `version`, whose fields
+    /// are `fields`, of the Event Entry `event_entry` with this Snapshot,
+    /// after the old one ended, and computes its derived UTC instants
+    /// anew, as the time zone rules may have changed while it wasn't
+    /// current ([`recompute_instants`]). The Local Store refuses an Entry
+    /// Version of another Event Entry.
+    fn bring_back(
+        &mut self,
+        event_entry: EventEntryId,
+        version: EntryVersionId,
+        fields: &EventFields,
+    ) -> Result<()> {
+        assert!(
+            self.undo.is_some(),
+            "only an Undo brings back an Entry Version (ADR 0023)"
+        );
+        let snapshot = self.snapshot()?;
+        versions::open(self.sql(), version, event_entry, snapshot)?;
+        versions::write_instants(self.sql(), version, rule::span(fields))
     }
 
     /// (new term) The Event Entry an Event with the key `key` is added to: the
@@ -488,7 +543,8 @@ const TIME_ZONE_RULES: &str = chrono_tz::IANA_TZDB_VERSION;
 /// `database_transaction`. They are computed from the fields, and so no
 /// part of what an Entry Version holds: no Snapshot records the change,
 /// and one that isn't current keeps those of the rules it was written
-/// under. A change is no failure: one info Log line says how many changed.
+/// under, until an Undo brings it back ([`SnapshotWriter::write_contents`]).
+/// A change is no failure: one info Log line says how many changed.
 pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> Result<()> {
     let recorded = database_transaction.time_zone_rules()?;
     if recorded == TIME_ZONE_RULES {
@@ -550,10 +606,12 @@ pub(crate) fn delete_account(store: &Store, id: AccountId) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SnapshotId, Written, write_snapshot};
+    use std::collections::BTreeMap;
+
+    use super::{ContentAfterwards, SnapshotId, Written, write_snapshot};
     use super::{SnapshotOrigin, TIME_ZONE_RULES, WRITE_PERMISSION, instants_recomputed};
     use crate::event::{EventFields, EventSchedule, EventTimes, RecurrenceId};
-    use crate::store::{CombinedEventKey, EventEntryId, Store, StoredEvent};
+    use crate::store::{CombinedEventKey, EntryVersionId, EventEntryId, Store, StoredEvent};
     use crate::{CalendarId, CoreError, Result};
 
     fn dentist(calendar_id: CalendarId, title: &str) -> StoredEvent {
@@ -766,7 +824,9 @@ mod tests {
         store: &Store,
         contents: impl IntoIterator<Item = (EventEntryId, Option<EventFields>)>,
     ) -> Result<Option<SnapshotId>> {
-        let contents = contents.into_iter().collect();
+        let contents = (contents.into_iter())
+            .map(|(id, fields)| (id, fields.map(ContentAfterwards::New)))
+            .collect();
         write_snapshot(store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
             snapshot_writer.write_contents(&contents)?;
             Ok(snapshot_writer.made())
@@ -796,6 +856,24 @@ mod tests {
 
         assert!(write(Some("Dentist")).is_some());
         assert_eq!(event_entries(&store), [(id.0, 3, Some("Dentist".into()))]);
+    }
+
+    /// ADR 0023: only an Undo brings back an Entry Version; every other
+    /// write makes a new one.
+    #[test]
+    #[should_panic(expected = "only an Undo brings back an Entry Version")]
+    fn an_entry_version_is_brought_back_only_by_an_undo() {
+        let (_directory, store, key) = with_dentist();
+        let id = store.event_entry_of(&key).unwrap().unwrap();
+        let brought_back = ContentAfterwards::BroughtBack {
+            id: EntryVersionId(1),
+            fields: dentist(key.calendar_id, "Dentist").fields,
+        };
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            snapshot_writer.write_contents(&BTreeMap::from([(id, None)]))?;
+            snapshot_writer.write_contents(&BTreeMap::from([(id, Some(brought_back))]))
+        })
+        .unwrap();
     }
 
     /// As every write, it checks that the Calendar may be written.

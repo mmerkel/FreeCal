@@ -232,8 +232,11 @@ fn an_import_makes_one_snapshot_with_an_entry_version_per_event() {
     assert_eq!(newest_snapshot_wrote(&harness), (2, 0));
 }
 
+/// ADR 0020, "An Undo": where nothing changed since, an Undo and its redo
+/// bring back the Entry Versions themselves, each with a new Version Span,
+/// and write none.
 #[test]
-fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() {
+fn an_undo_and_its_redo_bring_back_the_same_entry_versions() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -247,18 +250,28 @@ fn an_undo_makes_one_snapshot_that_puts_the_earlier_content_back_in_a_new_row() 
         },
     )
     .unwrap();
+    let second = current_row(&harness, &created.combined_event_key);
+    let entry_versions = || harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version");
 
     support::ctrl_z(&core);
 
     assert_eq!(snapshots(&harness).len(), 3);
     assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
-    let now = current_row(&harness, &created.combined_event_key);
-    assert_ne!(now, first, "a copy, not the earlier row");
+    assert_eq!(current_row(&harness, &created.combined_event_key), first);
+    assert_eq!(entry_versions(), [2]);
+
+    redo(&core);
+
+    assert_eq!(snapshots(&harness).len(), 4);
+    assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
+    assert_eq!(current_row(&harness, &created.combined_event_key), second);
+    assert_eq!(entry_versions(), [2]);
     assert_eq!(
-        harness.read_local_store::<String>(&format!(
-            "SELECT title FROM entry_version WHERE id = {now}"
+        harness.read_local_store::<i64>(&format!(
+            "SELECT \"begin\" FROM entry_version_span WHERE entry_version = {first} \
+             ORDER BY \"begin\""
         )),
-        ["Dentist"]
+        [1, 3]
     );
 }
 
