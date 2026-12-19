@@ -2,7 +2,13 @@
  * What FullCalendar reports when the user drops or resizes an Occurrence, as
  * the Occurrence and the `ShownTimes` to reschedule it to.
  */
-import type { CombinedEventKey, Occurrence, RecurrenceId, ShownTimes } from '../core/types';
+import type {
+  CombinedEventKey,
+  EventKind,
+  Occurrence,
+  RecurrenceId,
+  ShownTimes,
+} from '../core/types';
 import { shownTimesAfterDrag, type Shift } from './shownTimes';
 
 /** The parts of FullCalendar's `EventApi` that a drop or resize needs. */
@@ -11,14 +17,16 @@ export interface GridEvent {
   allDay: boolean;
   start: Date | null;
   end: Date | null;
-  /** The grid gives each Occurrence its Combined Event Key, `recurrenceId` and `shownTimes` here. */
+  /** The grid gives each Occurrence its Combined Event Key, `recurrenceId`, `kind` and `shownTimes` here. */
   extendedProps: Record<string, unknown>;
 }
 
 export interface Reschedule {
   combinedEventKey: CombinedEventKey;
-  /** Which Occurrence of a Recurring Event it is; `null` for a single Event. */
+  /** Which Occurrence of a Recurring Event it is, as its Occurrence has it. */
   recurrenceId: RecurrenceId | null;
+  /** Its Event Kind, which says whether the move asks the Scope Prompt. */
+  kind: EventKind;
   shownTimes: ShownTimes;
 }
 
@@ -41,6 +49,11 @@ export function combinedEventKeyOf(event: Pick<GridEvent, 'extendedProps'>): Com
 export function recurrenceIdOf(event: Pick<GridEvent, 'extendedProps'>): RecurrenceId | null {
   const id = event.extendedProps.recurrenceId;
   return typeof id === 'string' ? (id as RecurrenceId) : null;
+}
+
+/** The Event Kind of an Occurrence; the grid gives it in `extendedProps`. */
+export function kindOf(event: Pick<GridEvent, 'extendedProps'>): EventKind {
+  return event.extendedProps.kind as EventKind;
 }
 
 export function rescheduleOfDrop(dropped: {
@@ -78,6 +91,7 @@ function reschedule(event: GridEvent, oldEvent: GridEvent, startBy: Shift, endBy
   return {
     combinedEventKey: combinedEventKeyOf(event),
     recurrenceId: recurrenceIdOf(event),
+    kind: kindOf(event),
     shownTimes,
   };
 }

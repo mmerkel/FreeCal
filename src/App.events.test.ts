@@ -907,7 +907,7 @@ test('dragging an Event to another time reschedules it through the core', async 
   const core = firstLaunch({ calendars: [home], events: [dentist] });
   await showApp(core);
 
-  await stubGrid.props!.onreschedule!(dentist.combinedEventKey, null, later);
+  await stubGrid.props!.onreschedule!(dentist.combinedEventKey, null, 'single', later);
 
   expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.combinedEventKey, later]]);
   occurrencesChanged(core, [home], [{ ...dentist, shownTimes: later }]);
@@ -921,7 +921,7 @@ test('a refused drag says why and tells the grid to put the Event back', async (
   core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
 
   await expect(
-    stubGrid.props!.onreschedule!(dentist.combinedEventKey, null, later),
+    stubGrid.props!.onreschedule!(dentist.combinedEventKey, null, 'single', later),
   ).rejects.toBeDefined();
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -1161,6 +1161,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
   const dropped = stubGrid.props!.onreschedule!(
     yoga.combinedEventKey,
     recurrenceId('2026-10-12T09:00:00'),
+    'recurringEvent',
     moved,
   );
   const prompt = await screen.findByRole('dialog', { name: 'Change a recurring event' });
@@ -1181,23 +1182,94 @@ test('dropping an Occurrence asks which events to move, and moves them through t
   expect(core.callsOf('rescheduleEvent')).toEqual([]);
 });
 
-test('an Exception edits without a repeat, and Delete still asks', async () => {
+test('a Recurring Event whose rule the editor can’t show still asks which Occurrences Delete deletes', async () => {
   const user = userEvent.setup();
-  const exception = event({
+  const hourly = event({
     calendarId: home.id,
-    title: 'Moved',
+    title: 'Hourly',
     shownTimes: monday,
-    recurrenceId: recurrenceId('2026-10-05T08:00:00'),
+    kind: 'recurringEvent',
   });
-  const core = firstLaunch({ calendars: [home], events: [exception] });
+  const shown = occurrence(hourly, { recurrenceId: recurrenceId('2026-10-05T09:00:00') });
+  const core = firstLaunch({ calendars: [home], events: [shown] });
   await showApp(core);
-  const details = await openOccurrence(user, core, exception);
+  const details = await openOccurrence(user, core, hourly);
 
   await user.click(within(details).getByRole('button', { name: 'Delete' }));
   const ask = screen.getByRole('alertdialog', { name: 'Delete a repeating event' });
   expect(within(ask).getByRole('button', { name: 'This event' })).toBeInTheDocument();
-  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
-  await user.click(within(details).getByRole('button', { name: 'Edit' }));
+});
 
-  expect(screen.queryByRole('combobox', { name: 'Repeat' })).toBeNull();
+/**
+ * Yoga's Occurrences with Tuesday's Exception, which names no Occurrence
+ * of Yoga's rule: an Event of the kind single.
+ */
+const tuesday = event({
+  calendarId: home.id,
+  title: 'Yoga on Tuesday',
+  shownTimes: { kind: 'timed', start: '2026-10-13T09:00:00', end: '2026-10-13T10:30:00' },
+  kind: 'single',
+  repeatEditable: false,
+});
+const withTuesday = [
+  ...yogaOccurrences,
+  occurrence(tuesday, { recurrenceId: recurrenceId('2026-10-13T09:00:00') }),
+];
+
+test('an Exception naming no Occurrence edits alone, without a repeat and without asking', async () => {
+  const user = userEvent.setup();
+  const core = firstLaunch({ calendars: [home], events: withTuesday });
+  await showApp(core);
+  const details = await openOccurrence(user, core, tuesday);
+
+  await user.click(within(details).getByRole('button', { name: 'Edit' }));
+  const editor = screen.getByRole('dialog', { name: 'Edit event' });
+  expect(within(editor).queryByRole('combobox', { name: 'Repeat' })).toBeNull();
+  const title = within(editor).getByRole('textbox', { name: 'Title' });
+  await user.clear(title);
+  await user.type(title, 'Pilates');
+  await user.click(within(editor).getByRole('button', { name: 'Save' }));
+
+  await waitFor(() =>
+    expect(core.callsOf('editEvent')).toEqual([
+      [tuesday.combinedEventKey, expect.objectContaining({ title: 'Pilates' })],
+    ]),
+  );
+  expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
+  expect(core.callsOf('exceptionCounts')).toEqual([]);
+  expect(core.callsOf('editOccurrence')).toEqual([]);
+});
+
+test('an Exception naming no Occurrence is deleted alone without asking', async () => {
+  const user = userEvent.setup();
+  const core = firstLaunch({ calendars: [home], events: withTuesday });
+  await showApp(core);
+  const details = await openOccurrence(user, core, tuesday);
+
+  await user.click(within(details).getByRole('button', { name: 'Delete' }));
+
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await waitFor(() => expect(core.callsOf('deleteEvent')).toEqual([[tuesday.combinedEventKey]]));
+  expect(core.callsOf('deleteOccurrence')).toEqual([]);
+});
+
+test('an Exception naming no Occurrence moves alone when dropped, without asking', async () => {
+  const core = firstLaunch({ calendars: [home], events: withTuesday });
+  await showApp(core);
+  const moved: ShownTimes = {
+    kind: 'timed',
+    start: '2026-10-13T14:00:00',
+    end: '2026-10-13T15:30:00',
+  };
+
+  await stubGrid.props!.onreschedule!(
+    tuesday.combinedEventKey,
+    recurrenceId('2026-10-13T09:00:00'),
+    'single',
+    moved,
+  );
+
+  expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
+  expect(core.callsOf('rescheduleEvent')).toEqual([[tuesday.combinedEventKey, moved]]);
+  expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
 });

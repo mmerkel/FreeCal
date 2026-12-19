@@ -407,6 +407,17 @@ pub fn rid(occurrence: &Occurrence) -> &RecurrenceId {
     (occurrence.recurrence_id.as_ref()).expect("an Occurrence of a Recurring Event")
 }
 
+/// The recurrence ID the Local Store keeps for the Exception `key` names;
+/// none for an Event that isn't an Exception. The core interface doesn't
+/// show it, so it is read from the key's serialized form, which holds it
+/// as stored (until ticket 271).
+pub fn stored_recurrence_id(key: &CombinedEventKey) -> Option<RecurrenceId> {
+    let text = serde_json::to_value(key).unwrap();
+    let (_, _, recurrence_id): (i64, String, Option<String>) =
+        serde_json::from_str(text.as_str().unwrap()).unwrap();
+    recurrence_id.as_deref().map(self::recurrence_id)
+}
+
 /// The text the window gets for `recurrence_id`, if there is one, for
 /// assertions on the stored form.
 pub fn rid_text(recurrence_id: Option<&RecurrenceId>) -> Option<String> {

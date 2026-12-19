@@ -19,6 +19,7 @@
     AccountId,
     Calendar,
     CombinedEventKey,
+    EventKind,
     Occurrence,
     RecurrenceId,
     View,
@@ -66,12 +67,13 @@
     onopenday?: (date: Temporal.PlainDate) => void;
     /**
      * The user dragged an Occurrence to another time or dragged its edge:
-     * its Event, its `recurrenceId` and its new time. If the promise
-     * rejects, the Occurrence goes back to where it was.
+     * its Event, its `recurrenceId`, its Event Kind and its new time. If the
+     * promise rejects, the Occurrence goes back to where it was.
      */
     onreschedule?: (
       key: CombinedEventKey,
       recurrenceId: RecurrenceId | null,
+      kind: EventKind,
       shownTimes: ShownTimes,
     ) => Promise<void>;
     /**
@@ -195,11 +197,11 @@
   /** Counts drags the owner refused, so that the Occurrences are drawn again. */
   let redraws = $state(0);
 
-  function reschedule({ combinedEventKey, recurrenceId, shownTimes }: Reschedule) {
+  function reschedule({ combinedEventKey, recurrenceId, kind, shownTimes }: Reschedule) {
     // The grid may be a new one by the time the core answers, so the
     // Occurrences are drawn again rather than the drag reverted. The owner
     // shows why it refused, unless a dialog it opened is why.
-    onreschedule?.(combinedEventKey, recurrenceId, shownTimes).catch(() => redraws++);
+    onreschedule?.(combinedEventKey, recurrenceId, kind, shownTimes).catch(() => redraws++);
   }
 
   // FullCalendar reads `now` only when it is created, so a new today, once a
@@ -347,6 +349,7 @@
           combinedEventKey: occurrence.combinedEventKey,
           shownTimes: occurrence.shownTimes,
           recurrenceId: occurrence.recurrenceId,
+          kind: occurrence.kind,
         },
         color: colour,
         contrastColor: colour && textColourOn(colour),

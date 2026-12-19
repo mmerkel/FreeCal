@@ -78,8 +78,9 @@ export function caldavAccount(username: string, id: AccountId = accountId(nextId
 }
 
 /**
- * A single Event with `fields`. Its location and description are one line of
- * plain text unless the test gives the structured text the core would build.
+ * A single Event with `fields`, or a Recurring Event when they give a
+ * `repeat`. Its location and description are one line of plain text unless
+ * the test gives the structured text the core would build.
  */
 export function event(
   fields: Partial<Omit<Event, 'location' | 'description'>> &
@@ -94,7 +95,8 @@ export function event(
     pinnedZone: null,
     repeat: null,
     customRepeat: false,
-    recurrenceId: null,
+    kind: rest.repeat ? 'recurringEvent' : 'single',
+    repeatEditable: true,
     hasGuests: false,
     unsentChange: null,
     madeBy: snapshotId(1),
@@ -125,7 +127,8 @@ export function occurrence(of: Event, fields: Partial<Occurrence> = {}): Occurre
     calendarId: of.calendarId,
     title: of.title,
     shownTimes: of.shownTimes,
-    recurrenceId: of.recurrenceId,
+    recurrenceId: null,
+    kind: of.kind,
     hasGuests: of.hasGuests,
     unsentSince: of.unsentChange?.since ?? null,
     ...fields,

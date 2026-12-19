@@ -223,8 +223,8 @@
         onselectslot={(shownTimes) => dialogs.startCreating(shownTimes)}
         onopenevent={(key, recurrenceId) => dialogs.openDetails(key, recurrenceId)}
         onopenday={(date) => model.navigate(openDay(date))}
-        onreschedule={(key, recurrenceId, shownTimes) =>
-          dialogs.reschedule(key, recurrenceId, shownTimes)}
+        onreschedule={(key, recurrenceId, kind, shownTimes) =>
+          dialogs.reschedule(key, recurrenceId, kind, shownTimes)}
         onrefusedrag={(key, recurrenceId) => dialogs.refuseDrag(key, recurrenceId)}
         {oninteract}
         held={dialogs.dropHeld}

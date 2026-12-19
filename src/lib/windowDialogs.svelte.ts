@@ -4,6 +4,7 @@ import type {
   Calendar,
   CalendarId,
   EventDraft,
+  EventKind,
   CombinedEventKey,
   ExceptionCounts,
   LaterChange,
@@ -34,6 +35,8 @@ type Open =
       draft: EventDraft;
       customRepeat: boolean;
       repeatable: boolean;
+      /** The Event Kind of the Event edited, which says whether Save asks the Scope Prompt. */
+      eventKind: EventKind;
     }
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
@@ -272,8 +275,8 @@ export class WindowDialogs {
         repeat: event.repeat,
       },
       customRepeat: event.customRepeat,
-      // An Exception repeats with its Recurring Event, if that is still there.
-      repeatable: event.recurrenceId === null || event.repeat !== null,
+      repeatable: event.repeatEditable,
+      eventKind: event.kind,
     });
   }
 
@@ -282,7 +285,8 @@ export class WindowDialogs {
    * the details again: the grid shows the change. For an Occurrence of a
    * Recurring Event it asks which Occurrences the change is for first, and
    * cancelling that leaves the editor open. Rejects when the core does, for
-   * the editor to say why.
+   * the editor to say why. An Event of the kind single, an Occurrence of
+   * one too, is changed alone and asks none.
    */
   async save(draft: EventDraft) {
     const editor = this.#open;
@@ -295,7 +299,7 @@ export class WindowDialogs {
     const selectionKey = this.#selectionKey;
     if (editor?.kind !== 'editing' || !selectionKey) return;
     const { combinedEventKey, recurrenceId } = selectionKey;
-    if (recurrenceId === null) {
+    if (recurrenceId === null || editor.eventKind === 'single') {
       await this.#core.editEvent(combinedEventKey, draft);
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
@@ -323,20 +327,21 @@ export class WindowDialogs {
   }
 
   /**
-   * A drag or resize in the grid; for an Occurrence of a Recurring Event it
-   * asks which Occurrences move first. Rejects when a dialog is open, as
+   * A drag or resize in the grid of an Occurrence of the Event Kind `kind`;
+   * unless it is single, it asks which Occurrences move first. Rejects when a dialog is open, as
    * when a shortcut opened one during the drag, when the user cancels or
    * when the core fails, and the grid puts the Occurrence back.
    */
   async reschedule(
     combinedEventKey: CombinedEventKey,
     recurrenceId: RecurrenceId | null,
+    kind: EventKind,
     shownTimes: ShownTimes,
   ) {
     // Every dialog is modal, so only a drag under way when one opened drops here.
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<void>;
-    if (recurrenceId === null) {
+    if (recurrenceId === null || kind === 'single') {
       write = () => this.#core.rescheduleEvent(combinedEventKey, shownTimes);
     } else {
       const choice = await this.#askScope('move', () =>

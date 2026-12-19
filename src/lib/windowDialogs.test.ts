@@ -246,7 +246,12 @@ describe('the Scope Prompt of a drop', () => {
   test('asks which Occurrences move, and moves those chosen', async () => {
     const { core, dialogs } = await started();
 
-    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes);
+    const moved = dialogs.reschedule(
+      combinedEventKey('event-3'),
+      recurrenceId,
+      'recurringEvent',
+      shownTimes,
+    );
     await settled();
 
     expect(dialogs.scopePrompt?.change).toBe('move');
@@ -269,7 +274,12 @@ describe('the Scope Prompt of a drop', () => {
   test('Cancel rejects, so that the grid puts the Occurrence back, and moves nothing', async () => {
     const { core, dialogs } = await started();
 
-    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes);
+    const moved = dialogs.reschedule(
+      combinedEventKey('event-3'),
+      recurrenceId,
+      'recurringEvent',
+      shownTimes,
+    );
     await settled();
     dialogs.chooseScope(null);
 
@@ -282,7 +292,12 @@ describe('the Scope Prompt of a drop', () => {
     const { core, model, dialogs } = await started();
     const counts = core.pending('rescheduleExceptionCounts');
 
-    const moved = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes);
+    const moved = dialogs.reschedule(
+      combinedEventKey('event-3'),
+      recurrenceId,
+      'recurringEvent',
+      shownTimes,
+    );
     dateChanged(core, '2026-10-06');
     counts.resolve();
     await settled();
@@ -298,7 +313,7 @@ describe('the Scope Prompt of a drop', () => {
   test('a single Event moves without asking', async () => {
     const { core, dialogs } = await started();
 
-    await dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes);
+    await dialogs.reschedule(combinedEventKey('event-3'), null, 'single', shownTimes);
 
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
     expect(core.callsOf('rescheduleEvent')).toEqual([[combinedEventKey('event-3'), shownTimes]]);
@@ -309,13 +324,13 @@ describe('the Scope Prompt of a drop', () => {
     core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
 
     await expect(
-      dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes),
+      dialogs.reschedule(combinedEventKey('event-3'), null, 'single', shownTimes),
     ).rejects.toBeDefined();
 
     expect(dialogs.rescheduleFailure).toBeTruthy();
 
     core.answer('rescheduleEvent', undefined);
-    await dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes);
+    await dialogs.reschedule(combinedEventKey('event-3'), null, 'single', shownTimes);
 
     expect(dialogs.rescheduleFailure).toBeUndefined();
   });
@@ -386,7 +401,9 @@ describe('one dialog at a time', () => {
 
     const importing = dialogs.startImport();
     await settled();
-    void dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes).catch(() => {});
+    void dialogs
+      .reschedule(combinedEventKey('event-3'), recurrenceId, 'recurringEvent', shownTimes)
+      .catch(() => {});
     await settled();
     picked.resolve(file);
     await importing;
@@ -403,10 +420,10 @@ describe('one dialog at a time', () => {
     await settled();
 
     await expect(
-      dialogs.reschedule(sampleEvent.combinedEventKey, recurrenceId, shownTimes),
+      dialogs.reschedule(sampleEvent.combinedEventKey, recurrenceId, 'recurringEvent', shownTimes),
     ).rejects.toThrow();
     await expect(
-      dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes),
+      dialogs.reschedule(combinedEventKey('event-3'), null, 'single', shownTimes),
     ).rejects.toThrow();
 
     expect(dialogs.scopePrompt).toBeUndefined();
@@ -418,11 +435,16 @@ describe('one dialog at a time', () => {
 
   test('a drop while another drop’s Scope Prompt is open is refused', async () => {
     const { core, dialogs } = await started();
-    const earlier = dialogs.reschedule(combinedEventKey('event-3'), recurrenceId, shownTimes);
+    const earlier = dialogs.reschedule(
+      combinedEventKey('event-3'),
+      recurrenceId,
+      'recurringEvent',
+      shownTimes,
+    );
     await settled();
 
     await expect(
-      dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes),
+      dialogs.reschedule(combinedEventKey('event-3'), null, 'single', shownTimes),
     ).rejects.toThrow();
 
     expect(core.callsOf('rescheduleEvent')).toEqual([]);
@@ -450,7 +472,7 @@ describe('one dialog at a time', () => {
     expect(dialogs.working).toBeDefined();
 
     await expect(
-      dialogs.reschedule(combinedEventKey('event-3'), null, shownTimes),
+      dialogs.reschedule(combinedEventKey('event-3'), null, 'single', shownTimes),
     ).rejects.toThrow();
 
     expect(core.callsOf('rescheduleEvent')).toEqual([]);

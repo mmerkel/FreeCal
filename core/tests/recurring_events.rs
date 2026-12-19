@@ -3,11 +3,12 @@ mod support;
 use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
-    CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes, Signal,
+    CalendarId, CombinedEventKey, Core, CoreError, EventDraft, EventKind, ExistingEvents,
+    Frequency, ImportFile, ImportOutcome, Occurrence, Repeat, RepeatEnd, Scope, ShownTimes, Signal,
 };
 use support::{
-    Harness, all_day, calendar, date, draft, event, ics, recurrence_id, rid_text, timed,
+    Harness, all_day, calendar, date, draft, event, ics, recurrence_id, rid_text,
+    stored_recurrence_id, timed,
 };
 
 fn repeat(frequency: Frequency, interval: u16, end: RepeatEnd) -> Repeat {
@@ -312,7 +313,7 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
         .unwrap();
     assert_eq!(created.repeat, Some(rule));
     assert!(!created.custom_repeat);
-    assert_eq!(created.recurrence_id, None);
+    assert_eq!(created.kind, EventKind::RecurringEvent);
 
     core.edit_event(
         &created.combined_event_key,
@@ -593,8 +594,11 @@ fn an_import_carries_the_rule_the_cancelled_occurrences_and_the_changed_ones() {
         moved.repeat,
         Some(repeat(Frequency::Weekly, 1, until("2026-11-02")))
     );
-    assert_eq!(moved.recurrence_id, found[2].recurrence_id);
-    assert!(moved.recurrence_id.is_some());
+    assert_eq!(
+        stored_recurrence_id(&moved.combined_event_key),
+        found[2].recurrence_id
+    );
+    assert_eq!(moved.kind, EventKind::Exception);
     assert_eq!(
         core.event(&found[0].combined_event_key).unwrap().repeat,
         Some(repeat(Frequency::Weekly, 1, until("2026-11-02")))
@@ -783,7 +787,8 @@ fn an_imported_exception_is_stored_in_its_recurring_events_zone() {
         .into_iter()
         .map(|occurrence| {
             let event = core.event(&occurrence.combined_event_key).unwrap();
-            (event.title, rid_text(event.recurrence_id.as_ref()).unwrap())
+            let stored = stored_recurrence_id(&event.combined_event_key);
+            (event.title, rid_text(stored.as_ref()).unwrap())
         })
         .collect();
     assert_eq!(
@@ -1177,7 +1182,7 @@ mod exceptions_alone {
         // With no Recurring Event to take the zone from, it is in UTC
         // (ADR 0022).
         assert_eq!(
-            invited.recurrence_id,
+            stored_recurrence_id(&invited.combined_event_key),
             Some(recurrence_id("2026-10-12T07:00:00[UTC]"))
         );
         assert_eq!(invited.repeat, None);
@@ -1265,7 +1270,8 @@ mod exceptions_alone {
             .into_iter()
             .map(|occurrence| {
                 let event = core.event(&occurrence.combined_event_key).unwrap();
-                (event.title, rid_text(event.recurrence_id.as_ref()))
+                let stored = stored_recurrence_id(&event.combined_event_key);
+                (event.title, rid_text(stored.as_ref()))
             })
             .collect();
         stored.sort();
@@ -1299,7 +1305,7 @@ mod exceptions_alone {
         );
         let alone = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
         assert_eq!(
-            core.event(&alone.combined_event_key).unwrap().recurrence_id,
+            stored_recurrence_id(&alone.combined_event_key),
             Some(recurrence_id("2026-10-26T08:00:00[UTC]"))
         );
 

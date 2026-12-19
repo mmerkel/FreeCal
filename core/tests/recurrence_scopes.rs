@@ -6,9 +6,9 @@ mod support;
 use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
-    CalendarId, CombinedEventKey, Core, CoreError, EventDraft, ExceptionCounts, ExistingEvents,
-    Frequency, LeftOutReason, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
-    ScopeExceptions, ShownTimes, TakenFields, UndoAnswer,
+    CalendarId, CombinedEventKey, Core, CoreError, EventDraft, EventKind, ExceptionCounts,
+    ExistingEvents, Frequency, LeftOutReason, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope,
+    ScopeChoice, ScopeExceptions, ShownTimes, TakenFields, UndoAnswer,
 };
 use support::{
     Harness, all_day, asks, calendar, choice, ctrl_z, date, draft, ics, newest_snapshot, on,
@@ -64,10 +64,8 @@ fn moving_this_event_changes_only_that_occurrence() {
     let exception = on(&core, "2026-10-13");
     assert_ne!(exception.combined_event_key, id);
     assert_eq!(
-        core.event(&exception.combined_event_key)
-            .unwrap()
-            .recurrence_id,
-        second.recurrence_id
+        (exception.recurrence_id.as_ref(), exception.kind),
+        (second.recurrence_id.as_ref(), EventKind::Exception)
     );
 
     core.ctrl_z().unwrap().unwrap();
@@ -207,7 +205,7 @@ fn this_event_in_another_calendar_leaves_the_recurring_event() {
         (work.id, None)
     );
     let single = core.event(&moved.combined_event_key).unwrap();
-    assert_eq!((single.repeat, single.recurrence_id), (None, None));
+    assert_eq!((single.repeat, single.kind), (None, EventKind::Single));
     assert_eq!(shown(&core).len(), 3);
 }
 
@@ -672,7 +670,7 @@ fn located(core: &Core) -> Vec<(String, ShownTimes, String, bool)> {
                 occurrence.title,
                 occurrence.shown_times,
                 event.location.text,
-                event.recurrence_id.is_some(),
+                event.kind == EventKind::Exception,
             )
         })
         .collect()
@@ -2285,6 +2283,75 @@ fn yoga_with_a_tuesday(core: &Core, calendar_id: CalendarId) {
          RECURRENCE-ID;TZID=Europe/Berlin:20261013T180000\n\
          DTSTART;TZID=Europe/Berlin:20261013T180000\nDTEND;TZID=Europe/Berlin:20261013T190000\n\
          END:VEVENT\n",
+    );
+}
+
+/// Ticket 288: each Event and Occurrence says its Event Kind, and an Event
+/// whether the editor may change its repeat rule. An Exception that names
+/// no Occurrence of its rule, or whose Recurring Event is gone, is single
+/// and keeps no repeat rule of its own; an Exception with its Recurring
+/// Event repeats with it, also where the editor can't show the rule.
+#[test]
+fn each_event_says_its_kind_and_whether_its_repeat_rule_can_change() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_a_tuesday(&core, home.id);
+    import(
+        &core,
+        home.id,
+        "BEGIN:VEVENT\nUID:lunch\nSUMMARY:Lunch\n\
+         DTSTART;TZID=Europe/Berlin:20261014T120000\nDTEND;TZID=Europe/Berlin:20261014T130000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:orphan\nSUMMARY:Orphan\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261015T090000\n\
+         DTSTART;TZID=Europe/Berlin:20261015T090000\nDTEND;TZID=Europe/Berlin:20261015T100000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:pulse\nSUMMARY:Pulse\n\
+         DTSTART;TZID=Europe/Berlin:20261016T080000\nDTEND;TZID=Europe/Berlin:20261016T081000\n\
+         RRULE:FREQ=HOURLY;COUNT=2\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:pulse\nSUMMARY:Pulse moved\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261016T090000\n\
+         DTSTART;TZID=Europe/Berlin:20261016T093000\nDTEND;TZID=Europe/Berlin:20261016T094000\n\
+         END:VEVENT\n",
+    );
+    let moved = on(&core, "2026-10-12");
+    core.reschedule_occurrence(
+        &moved.combined_event_key,
+        rid(&moved),
+        choice(Scope::This, false),
+        timed("2026-10-12T19:00:00", "2026-10-12T20:00:00"),
+    )
+    .unwrap();
+
+    let kinds: Vec<_> = occurrences(&core, "2026-10-01", "2026-10-20")
+        .into_iter()
+        .map(|occurrence| {
+            let event = core.event(&occurrence.combined_event_key).unwrap();
+            (
+                occurrence.title,
+                occurrence.kind,
+                event.kind,
+                event.repeat_editable,
+            )
+        })
+        .collect();
+    let of = |title: &str, occurrence, event, repeat_editable| {
+        (title.to_owned(), occurrence, event, repeat_editable)
+    };
+    use EventKind::{Exception, RecurringEvent, Single};
+    assert_eq!(
+        kinds,
+        [
+            of("Yoga", RecurringEvent, RecurringEvent, true),
+            of("Yoga", Exception, Exception, true),
+            of("Yoga on Tuesday", Single, Single, false),
+            of("Lunch", Single, Single, true),
+            of("Orphan", Single, Single, false),
+            of("Pulse", RecurringEvent, RecurringEvent, true),
+            of("Pulse moved", Exception, Exception, true),
+            of("Yoga", RecurringEvent, RecurringEvent, true),
+        ]
     );
 }
 

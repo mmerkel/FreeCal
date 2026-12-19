@@ -96,10 +96,12 @@ pub struct Event {
     /// Whether the repeat rule has more than `repeat` shows, such as the
     /// weekdays of a weekly rule. Those are kept while the frequency stays.
     pub custom_repeat: bool,
-    /// For an Exception, the recurrence ID of the Occurrence of its Recurring
-    /// Event that it changed, in its one form (ADR 0022); none for every
-    /// other Event.
-    pub recurrence_id: Option<RecurrenceId>,
+    pub kind: EventKind,
+    /// Whether the editor may change the repeat rule: a single Event's, a
+    /// Recurring Event's, and an Exception's, which is its Recurring
+    /// Event's; never a single-kind Exception's, as an Exception never
+    /// becomes another kind of Event Entry (ticket 277).
+    pub repeat_editable: bool,
     /// Whether it has guests, attendees other than the user, which makes
     /// it read-only (spec: "Attendees"). For an Exception, whether its
     /// Recurring Event has, as they are one Event on the server.
@@ -111,6 +113,23 @@ pub struct Event {
     /// Version Span (ADR 0023); none where that Snapshot was dropped. A
     /// shown History is read again when it changes.
     pub made_by: Option<SnapshotId>,
+}
+
+/// What kind of Event an Event or an Occurrence is, which says whether a
+/// change to it asks the Scope Prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum EventKind {
+    /// An Event that is changed and deleted alone: one that doesn't repeat,
+    /// or an Exception that is an Event of its own (without its Recurring
+    /// Event, or with one whose rule FreeCal can't read) or names no
+    /// Occurrence of its rule (ADR 0022).
+    Single,
+    /// An Event with a Repeat Rule, or one of the Occurrences the rule gives.
+    RecurringEvent,
+    /// An Exception of a Recurring Event that names one of its Occurrences.
+    Exception,
 }
 
 /// The Unsent Change of an Event as the window gets it: since when it
@@ -162,9 +181,11 @@ pub struct Occurrence {
     /// hands back. The commands that take it compare it with the stored ones
     /// as it is.
     /// None for a single Event, and for an
-    /// Exception that is an Event of its own: without its Recurring Event,
-    /// or changing none of its Occurrences.
+    /// Exception without its Recurring Event.
     pub recurrence_id: Option<RecurrenceId>,
+    /// The Event Kind of its Event: an Occurrence the rule gives is the
+    /// Recurring Event's.
+    pub kind: EventKind,
     /// Whether its Event has guests, which makes it read-only (spec:
     /// "Attendees"), as [`Event::has_guests`] says.
     pub has_guests: bool,
@@ -586,6 +607,25 @@ impl Loaded {
         self.slot_of(exception).is_none()
     }
 
+    /// The Event Kind of `exception`, one of these Exceptions: single when
+    /// it names no Occurrence ([`Loaded::names_no_occurrence`]).
+    fn kind_of_exception(&self, exception: &Exception) -> EventKind {
+        self.kind_among(exception, &self.slots_of([exception]))
+    }
+
+    /// [`Loaded::kind_of_exception`] of `exception`, looked up in `slots`,
+    /// those [`Loaded::slots_of`] gave for it among others.
+    fn kind_among(
+        &self,
+        exception: &Exception,
+        slots: &BTreeMap<NaiveDateTime, EventTimes>,
+    ) -> EventKind {
+        match self.slot_among(exception, slots) {
+            Some(_) => EventKind::Exception,
+            None => EventKind::Single,
+        }
+    }
+
     /// The time the rule of the Recurring Event gives the Occurrence that
     /// `exception`, one of these Exceptions, changed; none when it names no
     /// Occurrence ([`Loaded::names_no_occurrence`]).
@@ -778,12 +818,12 @@ impl Opened {
         self.exception.is_some()
     }
 
-    /// Whether it is an Exception that names no Occurrence
-    /// ([`Loaded::names_no_occurrence`]).
-    fn names_no_occurrence(&self) -> bool {
+    /// Its Event Kind.
+    fn kind(&self) -> EventKind {
         match self.exception() {
-            Some(exception) => self.loaded.names_no_occurrence(exception),
-            None => false,
+            Some(exception) => self.loaded.kind_of_exception(exception),
+            None if self.loaded.recurring().is_some() => EventKind::RecurringEvent,
+            None => EventKind::Single,
         }
     }
 
@@ -815,13 +855,14 @@ impl Opened {
     }
 
     /// The Event as the window shows it, in the Display Time Zone `zone`,
-    /// with whether `store` finds guests for its UID. An Exception repeats
-    /// with its Recurring Event, which the editor can change from it, unless
-    /// it is an Event of its own.
+    /// with whether `store` finds guests for its UID. An Exception of the
+    /// kind Exception repeats with its Recurring Event, which the editor can
+    /// change from it.
     pub fn to_event(&self, store: &Store, zone: Tz) -> Result<Event> {
         let fields = self.fields();
-        let repeats = match self.loaded.event_fields() {
-            Some(recurring) if self.is_exception() && !self.names_no_occurrence() => recurring,
+        let kind = self.kind();
+        let repeats = match self.loaded.recurring() {
+            Some(recurring) if kind == EventKind::Exception => recurring,
             _ => fields,
         };
         let (repeat, custom_repeat) = rule::repeat_of(repeats);
@@ -835,9 +876,8 @@ impl Opened {
             pinned_zone: fields.pinned_zone().map(|zone| zone.name().to_owned()),
             repeat,
             custom_repeat,
-            recurrence_id: self
-                .exception()
-                .map(|exception| exception.recurrence_id.clone()),
+            kind,
+            repeat_editable: !self.is_exception() || kind == EventKind::Exception,
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
             made_by: store.made_by(self.event_entry())?,
@@ -853,11 +893,14 @@ impl Opened {
 
     /// Deletes the Event, and with a Recurring Event or one of its
     /// Exceptions, the whole Recurring Event with all its Exceptions. An
-    /// Exception that names no Occurrence goes alone.
+    /// Event of the kind single, an Exception that names no Occurrence too,
+    /// goes alone.
     pub fn delete(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
-        match self.loaded.recurring() {
-            Some(_) if !self.names_no_occurrence() => self.loaded.delete_all(snapshot_writer),
-            _ => snapshot_writer.delete(&self.combined_event_key()),
+        match self.kind() {
+            EventKind::RecurringEvent | EventKind::Exception => {
+                self.loaded.delete_all(snapshot_writer)
+            }
+            EventKind::Single => snapshot_writer.delete(&self.combined_event_key()),
         }
     }
 }
@@ -946,6 +989,8 @@ pub(crate) fn occurrences(
     let mut occurrences = Vec::new();
     // The Events with each UID, loaded once.
     let mut loaded = HashMap::new();
+    // The Occurrences the Exceptions of each UID name, found once.
+    let mut slots = HashMap::new();
     // The Unsent Changes of each UID, read once, only for the UIDs shown,
     // so that one that doesn't read fails only the ranges that show it.
     let mut unsent = HashMap::new();
@@ -960,11 +1005,16 @@ pub(crate) fn occurrences(
         };
         let kept: &[KeptUnsentChange] = kept;
         let mut unsent_since = None;
+        let mut kind = EventKind::Single;
         if event.fields.recurrence_id.is_some() {
             let with_uid = with_uid_of(&mut loaded, store, &event)?;
             let own = (with_uid.exceptions.iter())
                 .find(|exception| exception.event_entry == event.event_entry);
             if let Some(own) = own {
+                let named = slots
+                    .entry((event.calendar_id, event.uid.clone()))
+                    .or_insert_with(|| with_uid.slots_of(&with_uid.exceptions));
+                kind = with_uid.kind_among(own, named);
                 unsent_since = UnsentChange::of_event(kept, Some(own));
                 // One naming no Occurrence of its rule is still its
                 // Recurring Event's (ADR 0022).
@@ -987,7 +1037,7 @@ pub(crate) fn occurrences(
                 rule::occurrences_in(&event.fields, &changed, &range)
             }
         };
-        let occurrence = |times: &EventTimes, recurrence_id| -> Result<Occurrence> {
+        let occurrence = |times: &EventTimes, recurrence_id, kind| -> Result<Occurrence> {
             Ok(Occurrence {
                 combined_event_key: CombinedEventKey::of(
                     event.calendar_id,
@@ -998,6 +1048,7 @@ pub(crate) fn occurrences(
                 title: event.fields.title.clone(),
                 shown_times: times.to_shown(zone),
                 recurrence_id,
+                kind,
                 has_guests: event.has_guests,
                 unsent_since,
             })
@@ -1012,14 +1063,14 @@ pub(crate) fn occurrences(
                     occurrences.push((
                         start_utc,
                         written,
-                        occurrence(&times, Some(recurrence_id))?,
+                        occurrence(&times, Some(recurrence_id), EventKind::RecurringEvent)?,
                     ));
                 }
             }
             None => occurrences.push((
                 event.start_utc,
                 written,
-                occurrence(event.fields.times(), recurrence_id)?,
+                occurrence(event.fields.times(), recurrence_id, kind)?,
             )),
         }
     }

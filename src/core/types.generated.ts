@@ -141,13 +141,14 @@ repeat: Repeat | null,
  * Whether the repeat rule has more than `repeat` shows, such as the
  * weekdays of a weekly rule. Those are kept while the frequency stays.
  */
-customRepeat: boolean,
+customRepeat: boolean, kind: EventKind,
 /**
- * For an Exception, the recurrence ID of the Occurrence of its Recurring
- * Event that it changed, in its one form (ADR 0022); none for every
- * other Event.
+ * Whether the editor may change the repeat rule: a single Event's, a
+ * Recurring Event's, and an Exception's, which is its Recurring
+ * Event's; never a single-kind Exception's, as an Exception never
+ * becomes another kind of Event Entry (ticket 277).
  */
-recurrenceId: RecurrenceId | null,
+repeatEditable: boolean,
 /**
  * Whether it has guests, attendees other than the user, which makes
  * it read-only (spec: "Attendees"). For an Exception, whether its
@@ -199,6 +200,12 @@ madeAt: string, origin: SnapshotOrigin,
  * of its Exceptions, from before the Exception existed.
  */
 ofRecurringEvent: boolean, change: EventHistoryChange, };
+
+/**
+ * What kind of Event an Event or an Occurrence is, which says whether a
+ * change to it asks the Scope Prompt.
+ */
+export type EventKind = "single" | "recurringEvent" | "exception";
 
 /**
  * The Exceptions that a change to an Occurrence reaches in each scope,
@@ -334,10 +341,14 @@ combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, shown
  * hands back. The commands that take it compare it with the stored ones
  * as it is.
  * None for a single Event, and for an
- * Exception that is an Event of its own: without its Recurring Event,
- * or changing none of its Occurrences.
+ * Exception without its Recurring Event.
  */
 recurrenceId: RecurrenceId | null,
+/**
+ * The Event Kind of its Event: an Occurrence the rule gives is the
+ * Recurring Event's.
+ */
+kind: EventKind,
 /**
  * Whether its Event has guests, which makes it read-only (spec:
  * "Attendees"), as [`Event::has_guests`] says.

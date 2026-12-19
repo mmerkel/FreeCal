@@ -34,6 +34,7 @@ function occurrence(fields: Partial<Occurrence> & Pick<Occurrence, 'title'>): Oc
     calendarId: home.id,
     shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
     recurrenceId: null,
+    kind: 'single',
     hasGuests: false,
     unsentSince: null,
     ...fields,

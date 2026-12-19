@@ -17,10 +17,11 @@ use crate::event::RecurrenceId;
 
 use crate::{
     Account, AccountId, AddedAccount, Appearance, AvailableCalendar, Calendar, CalendarId, Colour,
-    CombinedEventKey, ErrorCode, Event, EventDraft, ExceptionCounts, ExistingEvents, Frequency,
-    ImportOutcome, ImportSummary, Occurrence, Piece, PinnedZone, Provider, Repeat, RepeatEnd,
-    Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate,
-    ShownTimes, SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View,
+    CombinedEventKey, ErrorCode, Event, EventDraft, EventKind, ExceptionCounts, ExistingEvents,
+    Frequency, ImportOutcome, ImportSummary, Occurrence, Piece, PinnedZone, Provider, Repeat,
+    RepeatEnd, Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings,
+    SettingsUpdate, ShownTimes, SidebarState, Signal, StructuredText, TakenFields, UnsentChange,
+    View,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -195,7 +196,8 @@ fn samples_file() -> (String, Vec<String>) {
         pinned_zone: Some("Europe/Berlin".to_owned()),
         repeat: Some(repeat),
         custom_repeat: true,
-        recurrence_id: None,
+        kind: EventKind::RecurringEvent,
+        repeat_editable: true,
         has_guests: false,
         unsent_change: None,
         made_by: Some(SnapshotId(6)),
@@ -207,7 +209,7 @@ fn samples_file() -> (String, Vec<String>) {
     };
     let exception = Event {
         combined_event_key: exception_key.clone(),
-        recurrence_id: exception_key.recurrence_id.clone(),
+        kind: EventKind::Exception,
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
         ..event.clone()
@@ -389,6 +391,7 @@ fn samples_file() -> (String, Vec<String>) {
                 title: "Holiday".to_owned(),
                 shown_times: all_day,
                 recurrence_id: None,
+                kind: EventKind::Single,
                 has_guests: false,
                 unsent_since: None,
             },
@@ -400,6 +403,7 @@ fn samples_file() -> (String, Vec<String>) {
                 recurrence_id: Some(
                     RecurrenceId::read("2026-10-05T09:30:00[Europe/Berlin]").unwrap(),
                 ),
+                kind: EventKind::Exception,
                 has_guests: true,
                 unsent_since: Some(unsent_since),
             },
@@ -427,6 +431,11 @@ fn samples_file() -> (String, Vec<String>) {
             RepeatEnd::Count { count: 10 },
         ]),
         samples(&[Scope::This, Scope::ThisAndFollowing, Scope::All]),
+        samples(&[
+            EventKind::Single,
+            EventKind::RecurringEvent,
+            EventKind::Exception,
+        ]),
         samples(&[
             ExceptionCounts {
                 this_and_following: ScopeExceptions {

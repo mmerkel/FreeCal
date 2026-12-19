@@ -5,8 +5,8 @@ use freecal_core::{
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, date, event, ics, newest_snapshot, put_events, recurrence_id, undo, undone,
-    write_files,
+    Harness, OnServer, date, event, ics, newest_snapshot, put_events, recurrence_id,
+    stored_recurrence_id, undo, undone, write_files,
 };
 
 impl OnServer {
@@ -298,7 +298,7 @@ fn a_synced_exception_is_stored_in_its_recurring_events_zone() {
         ("Date", "26"),
     ] {
         assert_eq!(
-            synced.event(title).recurrence_id,
+            stored_recurrence_id(&synced.event(title).combined_event_key),
             Some(recurrence_id(&format!(
                 "2026-10-{day}T09:00:00[Europe/Berlin]"
             ))),
@@ -1769,8 +1769,8 @@ mod server_objects {
             // With no Recurring Event to take the zone from, it is in UTC
             // (ADR 0022).
             assert_eq!(
-                moved.recurrence_id.as_ref(),
-                Some(&recurrence_id("2026-10-12T08:00:00[UTC]"))
+                stored_recurrence_id(&moved.combined_event_key),
+                Some(recurrence_id("2026-10-12T08:00:00[UTC]"))
             );
             assert!(synced.href("Moved").ends_with("/weekly-moved.ics"));
         }
@@ -1794,8 +1794,8 @@ mod server_objects {
             // As if it had come alone, so that its next version pairs with it.
             let moved = synced.event("Moved");
             assert_eq!(
-                moved.recurrence_id.as_ref(),
-                Some(&recurrence_id("2026-10-12T08:00:00[UTC]"))
+                stored_recurrence_id(&moved.combined_event_key),
+                Some(recurrence_id("2026-10-12T08:00:00[UTC]"))
             );
             synced.write("weekly-moved", ics(&moved_in_new_york("Moved again")));
             synced.sync();
@@ -1821,8 +1821,8 @@ mod server_objects {
                 let joined = synced.event("Moved again");
                 assert_eq!(synced.core.event(&id).unwrap(), joined);
                 assert_eq!(
-                    joined.recurrence_id.as_ref(),
-                    Some(&recurrence_id("2026-10-12T08:00:00[UTC]"))
+                    stored_recurrence_id(&joined.combined_event_key),
+                    Some(recurrence_id("2026-10-12T08:00:00[UTC]"))
                 );
             }
         }
@@ -1925,8 +1925,8 @@ mod server_objects {
                 );
                 let moved = synced.event("Moved");
                 assert_eq!(
-                    moved.recurrence_id.as_ref(),
-                    Some(&support::recurrence_id(recurrence_id))
+                    stored_recurrence_id(&moved.combined_event_key),
+                    Some(support::recurrence_id(recurrence_id))
                 );
             }
         }

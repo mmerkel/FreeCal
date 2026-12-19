@@ -53,8 +53,8 @@ pub use calendar::{AvailableCalendar, Calendar, CalendarId, Colour};
 pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
-    Event, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, RecurrenceId, Repeat,
-    RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, TakenFields,
+    Event, EventDraft, EventKind, EventTimes, ExceptionCounts, Frequency, Occurrence, RecurrenceId,
+    Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, TakenFields,
     UnsentChange,
 };
 pub use history::{
@@ -985,8 +985,9 @@ impl Core {
     }
 
     /// Deletes an Event from a writable Calendar. For a Recurring Event or
-    /// one of its Exceptions, that is the whole Recurring Event with all its
-    /// Exceptions.
+    /// an Exception of the [`EventKind`] Exception, that is the whole
+    /// Recurring Event with all its Exceptions; an Event of the kind single,
+    /// also an Exception, goes alone.
     pub fn delete_event(&self, key: &CombinedEventKey) -> Result<()> {
         self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
             Opened::load(snapshot_writer, key)?.delete(snapshot_writer)

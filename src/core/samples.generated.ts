@@ -174,7 +174,8 @@ export const samples = {
         }
       },
       "customRepeat": true,
-      "recurrenceId": null,
+      "kind": "recurringEvent",
+      "repeatEditable": true,
       "hasGuests": false,
       "unsentChange": null,
       "madeBy": 6
@@ -225,7 +226,8 @@ export const samples = {
         }
       },
       "customRepeat": true,
-      "recurrenceId": "2026-10-19T09:30:00[Europe/Berlin]",
+      "kind": "exception",
+      "repeatEditable": true,
       "hasGuests": true,
       "unsentChange": {
         "since": "2026-10-05T07:45:00Z",
@@ -247,6 +249,7 @@ export const samples = {
         "end": "2026-10-06"
       },
       "recurrenceId": null,
+      "kind": "single",
       "hasGuests": false,
       "unsentSince": null
     },
@@ -260,6 +263,7 @@ export const samples = {
         "end": "2026-10-05T10:00:00"
       },
       "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]",
+      "kind": "exception",
       "hasGuests": true,
       "unsentSince": "2026-10-05T07:45:00Z"
     }
@@ -325,6 +329,11 @@ export const samples = {
     "this",
     "thisAndFollowing",
     "all"
+  ],
+  EventKind: [
+    "single",
+    "recurringEvent",
+    "exception"
   ],
   ExceptionCounts: [
     {
@@ -1407,6 +1416,7 @@ type Samples = {
   Frequency: Unbranded<T.Frequency>[];
   RepeatEnd: Unbranded<T.RepeatEnd>[];
   Scope: Unbranded<T.Scope>[];
+  EventKind: Unbranded<T.EventKind>[];
   ExceptionCounts: Unbranded<T.ExceptionCounts>[];
   ScopeExceptions: Unbranded<T.ScopeExceptions>[];
   TakenFields: Unbranded<T.TakenFields>[];

@@ -188,8 +188,8 @@ export interface CoreApi {
     shownTimes: ShownTimes,
   ): Promise<ExceptionCounts | null>;
   /**
-   * Deletes an Event; for a Recurring Event or one of its Exceptions, the
-   * whole Recurring Event.
+   * Deletes an Event; for a Recurring Event or an Exception of the kind
+   * Exception, the whole Recurring Event. One of the kind single goes alone.
    */
   deleteEvent(combinedEventKey: CombinedEventKey): Promise<void>;
   /**
