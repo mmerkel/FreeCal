@@ -31,7 +31,7 @@ Built (2026-12-19):
 
 Departure from the layout plan, recorded there: the kind of a dropped Occurrence comes from the grid (`gridDrag.ts`, `CalendarGrid.svelte`, `App.svelte`), and the editor's state keeps the kind for Save.
 
-Decision, for review: an Exception of a Recurring Event whose rule the editor can't show (hourly) is now `repeatEditable`, as the ticket's rule says, so its editor shows the Repeat field as the Recurring Event's own editor already did; before, it showed none. Strongest con: a user who picks a rule there replaces the hourly rule of the whole Recurring Event from an Exception, where before the field was hidden.
+Decision, approved by the user 2026-12-19: an Exception of a Recurring Event whose rule the editor can't show (hourly) is now `repeatEditable`, as the ticket's rule says, so its editor shows the Repeat field as the Recurring Event's own editor already did; before, it showed none. Strongest con: a user who picks a rule there replaces the hourly rule of the whole Recurring Event from an Exception, where before the field was hidden.
 
 New terms (code only): `EventKind` and `repeat_editable` as the ticket has them; `Opened::kind`, `Loaded::kind_of_exception`, `Loaded::kind_among`; `kindOf` (`gridDrag.ts`); the editor state's `eventKind`; the test helper `stored_recurrence_id`.
 
