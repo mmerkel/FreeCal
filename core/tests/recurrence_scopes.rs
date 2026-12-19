@@ -2291,6 +2291,8 @@ fn yoga_with_a_tuesday(core: &Core, calendar_id: CalendarId) {
 /// no Occurrence of its rule, or whose Recurring Event is gone, is single
 /// and keeps no repeat rule of its own; an Exception with its Recurring
 /// Event repeats with it, also where the editor can't show the rule.
+/// Ticket 289: a single-kind Exception says why it stands apart, an Event
+/// of its own or one that names no Occurrence; no other Event says so.
 #[test]
 fn each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands_apart() {
     let harness = Harness::new();

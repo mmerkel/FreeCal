@@ -130,8 +130,9 @@ pub struct Event {
 pub enum EventKind {
     /// An Event that is changed and deleted alone: one that doesn't repeat,
     /// or an Exception that is an Event of its own (without its Recurring
-    /// Event, or with one whose rule FreeCal can't read) or names no
-    /// Occurrence of its rule (ADR 0022).
+    /// Event) or names no Occurrence of its rule (ADR 0022). A Recurring
+    /// Event whose stored rule doesn't read stops FreeCal, so its Exceptions
+    /// are none of these.
     Single,
     /// An Event with a Repeat Rule, or one of the Occurrences the rule gives.
     RecurringEvent,
@@ -851,16 +852,16 @@ impl Opened {
         }
     }
 
-    /// Why it stands apart from its series ([`Apart`]), none unless it is
-    /// a single-kind Exception.
-    fn apart(&self) -> Option<Apart> {
-        let exception = self.exception()?;
-        if self.loaded.recurring().is_none() {
-            Some(Apart::OfItsOwn)
-        } else if self.loaded.names_no_occurrence(exception) {
-            Some(Apart::NamesNoOccurrence)
-        } else {
+    /// Why it stands apart from its series ([`Apart`]), given its Event Kind
+    /// `kind`: none unless it is a single-kind Exception, so the reason and
+    /// the kind follow one rule.
+    fn apart(&self, kind: EventKind) -> Option<Apart> {
+        if !self.is_exception() || kind != EventKind::Single {
             None
+        } else if self.loaded.recurring().is_none() {
+            Some(Apart::OfItsOwn)
+        } else {
+            Some(Apart::NamesNoOccurrence)
         }
     }
 
@@ -915,7 +916,7 @@ impl Opened {
             custom_repeat,
             kind,
             repeat_editable: !self.is_exception() || kind == EventKind::Exception,
-            apart: self.apart(),
+            apart: self.apart(kind),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
             made_by: store.made_by(self.event_entry())?,

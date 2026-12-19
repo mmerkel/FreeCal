@@ -1279,10 +1279,25 @@ test('the details of a single-kind Exception say why it stands apart, and follow
 test('no other Event’s details say it stands apart', async () => {
   const user = userEvent.setup();
   const lunch = event({ calendarId: home.id, title: 'Lunch', shownTimes: monday });
-  const core = firstLaunch({ calendars: [home], events: [...yogaOccurrences.slice(0, 1), lunch] });
+  // An Exception of the kind Exception: it repeats with Yoga.
+  const later = event({
+    calendarId: home.id,
+    title: 'Yoga, later',
+    shownTimes: { kind: 'timed', start: '2026-10-12T11:00:00', end: '2026-10-12T12:30:00' },
+    repeat: weeklyThreeTimes,
+    kind: 'exception',
+  });
+  const core = firstLaunch({
+    calendars: [home],
+    events: [
+      ...yogaOccurrences.slice(0, 1),
+      occurrence(later, { recurrenceId: recurrenceId('2026-10-12T09:00:00') }),
+      lunch,
+    ],
+  });
   await showApp(core);
 
-  for (const opened of [yoga, lunch]) {
+  for (const opened of [yoga, later, lunch]) {
     const details = await openOccurrence(user, core, opened);
     expect(details).not.toHaveTextContent(namesNoOccurrenceNote);
     expect(details).not.toHaveTextContent(ofItsOwnNote);

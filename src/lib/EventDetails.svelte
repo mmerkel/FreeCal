@@ -5,7 +5,8 @@
   read-only and why: a Read-only Calendar, or guests, with where to edit it
   instead. The History lists the Event's versions, newest first, with when
   and how each came and the old and new value of each Field Group that
-  changed; it shows old values as text only and offers no undo. An Event with an
+  changed; it shows old values as text only and offers no undo. A single-kind
+  Exception says, where a repeat would be, why it changes alone. An Event with an
   Unsent Change says "Not yet synced", and why. Delete deletes at once, as it
   can be undone; for an Event not of the kind single, a Recurring Event or an
   Exception that names one of its Occurrences, it asks whether to delete the
