@@ -215,8 +215,8 @@ _Avoid_: Resync, consistency check, audit
 What an Incoming Sync Snapshot does to one Event in Conflict: the Server Version takes the place of the User's Version, and the Conflict is recorded. Undoing the Incoming Sync Snapshot for that Event restores the User's Version.
 _Avoid_: Override (an Exception's name elsewhere), merge, auto-merge, resolution (the Resolution is the user's)
 
-**Conflict Event**:
-One single Event of a Conflict, the Recurring Event or one Exception, found on either side or in the Last Agreed Version, with that Last Agreed Version, if there is one: a row of `conflict_event`. A Conflict on a Recurring Event has one per Event of its UID.
+**Conflict Event Entry**:
+One Event Entry of a Conflict, found on either side or in the Last Agreed Version, with that Last Agreed Version, if there is one: a row of `conflict_event_entry`. A Conflict on a Recurring Event has one per Event Entry of its UID.
 _Avoid_: Conflict row, conflict entry
 
 **Server Event Merge**:
