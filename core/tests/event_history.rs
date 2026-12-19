@@ -1,7 +1,7 @@
-//! An Event's History (ADR 0023, "An Event's History"; US-148): its
-//! versions read from the Calendar History, newest first, each with the
-//! time and origin of the Snapshot it began with and the Field Groups that
-//! differ from the version before. It has no undo of its own.
+//! An Event's History (ADR 0023, "An Event's History"; US-148): one line
+//! per Version Span read from the Calendar History, newest first, each with
+//! the time and origin of the Snapshot it began with and the Field Groups
+//! that differ from the line before. It has no undo of its own.
 
 mod support;
 
@@ -413,8 +413,8 @@ fn a_delete_followed_by_an_undo_shows_as_gone_then_the_version_again() {
     );
 }
 
-/// ADR 0023: an edit back by hand is a new version, and so is an Undo's
-/// copy of an earlier one.
+/// ADR 0023, "Consequences": an edit back by hand is a line of its own, and
+/// so is a version an Undo brings back.
 #[test]
 fn an_edit_back_by_hand_and_an_undo_each_show_a_line() {
     let harness = Harness::new();

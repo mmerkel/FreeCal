@@ -203,8 +203,8 @@ pub struct LaterChange {
 
 /// What the Snapshot an Undo makes records of it: the Snapshot it takes
 /// back, and whether it was made over a later change (ADR 0020). Which
-/// Events it took back, and so whether it was limited to one UID, its
-/// Entry Versions say.
+/// Events it took back, and so whether it was limited to one UID, the
+/// Version Spans that end and begin with it say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UndoOf {
     pub undoes: SnapshotId,

@@ -128,9 +128,9 @@ export interface CoreApi {
   /** An Event with everything its details and editor show. */
   event(combinedEventKey: CombinedEventKey): Promise<Event>;
   /**
-   * An Event's History: its versions, newest first, each with when and how
-   * its Snapshot was made and the Field Groups that differ from the
-   * version before; for an Exception, its Recurring Event's from before it
+   * An Event's History: one line per Version Span, newest first, each with
+   * when and how its Snapshot was made and the Field Groups that differ
+   * from the line before; for an Exception, its Recurring Event's from before it
    * follow. It has no undo.
    */
   eventHistory(combinedEventKey: CombinedEventKey): Promise<EventHistoryLine[]>;

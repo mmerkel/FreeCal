@@ -2,7 +2,6 @@ Human adds items here. Remove when a ticket was created or otherwise the work is
 
 # Global
 - [ ] work on new branch
-  - [ ] /doctor prompt-audit 
 - [ ] find simple, clean solutions for all the complicated cases related to:
   - changes of recurrence ids
   - de-duplication

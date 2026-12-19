@@ -471,9 +471,10 @@ fn malfunction_line(at: StoredRow, field: &str) -> String {
 /// [`read_uid_event`].
 const UID_EVENT: &str = "id, event_entry, calendar_id, uid";
 
-/// Every Entry Version, ended ones too, with its Event Entry's Calendar and
-/// UID, read as if they were its own columns: what the Calendar History's
-/// readers read where `current_entry_version` shows only current ones.
+/// Every Entry Version, ended ones and those taken in too, with its Event
+/// Entry's Calendar and UID, read as if they were its own columns: what
+/// [`Store::event_entry_of`] reads to find an Event Entry by its key, current
+/// or not, where `current_entry_version` shows only current ones.
 const ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid \
      FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry)";
 
@@ -530,15 +531,16 @@ pub(crate) struct StoredSnapshot {
 }
 
 /// The Snapshots a Version Span read from [`VERSION_SPANS`] begins and
-/// ends with, from its `rowid` in column `rowid` and its `begin` and `end`
-/// in the next two, in the Calendar `calendar_id`.
+/// ends with, `[begin, end]`, from its `rowid` in column `column` and its
+/// `begin` and `end` in the next two, in the Calendar `calendar_id`.
 fn span_snapshots(
     row: &Row,
-    rowid: usize,
+    column: usize,
     calendar_id: CalendarId,
 ) -> rusqlite::Result<[Option<SnapshotId>; 2]> {
-    let at = StoredRow::in_calendar("entry_version_span", row_id(row, rowid)?, calendar_id.0);
-    Ok([rowid + 1, rowid + 2].map(|column| stored::<Option<i64>>(row, column, at).map(SnapshotId)))
+    let at = StoredRow::in_calendar("entry_version_span", row_id(row, column)?, calendar_id.0);
+    Ok([column + 1, column + 2]
+        .map(|at_column| stored::<Option<i64>>(row, at_column, at).map(SnapshotId)))
 }
 
 /// The columns of a Snapshot, read by [`stored_snapshot`].
@@ -714,6 +716,7 @@ impl Store {
             )?,
         ))
     }
+
     pub fn list_accounts(&self) -> Result<Vec<Account>> {
         let mut stmt = self
             .conn
@@ -1159,7 +1162,10 @@ impl Store {
                     key.uid,
                     key.recurrence_id.as_ref().map(RecurrenceId::to_text)
                 ],
-                |row| Ok(span_snapshots(row, 0, key.calendar_id)?[0]),
+                |row| {
+                    let [begin, _] = span_snapshots(row, 0, key.calendar_id)?;
+                    Ok(begin)
+                },
             )?)
     }
 
@@ -1353,16 +1359,16 @@ impl FromSql for SidebarWidth {
     }
 }
 
-/// The query of [`Store::shown_events_in`], given the range's day seconds
-/// `?1` and `?2` and instants `?3` and `?4`.
-/// It reads every current Entry Version of the shown Calendars, as a start
-/// can't be bounded from below; ticket 223 holds the options.
-/// The query of [`Store::current_version_of`], which each write runs for
-/// every Event it changes.
+/// The query of [`Store::current_version_of`], which an Undo's write runs
+/// for every Event Entry it writes (`SnapshotWriter::write_contents`).
 fn current_version_of_sql() -> String {
     format!("SELECT {UID_EVENT}, {EVENT_FIELDS} FROM current_entry_version WHERE event_entry = ?1")
 }
 
+/// The query of [`Store::shown_events_in`], given the range's day seconds
+/// `?1` and `?2` and instants `?3` and `?4`.
+/// It reads every current Entry Version of the shown Calendars, as a start
+/// can't be bounded from below; ticket 223 holds the options.
 fn shown_events_sql() -> String {
     format!(
         "SELECT version.id, version.event_entry, version.calendar_id, version.uid, \

@@ -341,9 +341,9 @@ mod what_it_reports {
     }
 }
 
-/// An Entry Version whose Snapshot was dropped (ADR 0023, "Keeping and
-/// dropping") began before every Snapshot kept: it is the version an
-/// Undo of a later change brings back.
+/// A Version Span whose Snapshot was dropped (ADR 0023, "Keeping and
+/// dropping") began before every Snapshot kept: its Entry Version is the
+/// one an Undo of a later change brings back.
 #[test]
 fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     let harness = Harness::new();
@@ -1182,7 +1182,7 @@ mod an_incoming_sync_snapshot {
                        zone_pinned, rrule, exdates";
         on_server.harness.arrange_local_store(&format!(
             "INSERT INTO entry_version (title, {columns}) \
-             SELECT 'On the server', {columns} FROM entry_version; \
+             SELECT 'On the server', {columns} FROM entry_version LIMIT 1; \
              INSERT INTO incoming_entry_version (snapshot, entry_version) \
              VALUES ({}, last_insert_rowid())",
             sync.0

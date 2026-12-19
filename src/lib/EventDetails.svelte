@@ -123,11 +123,11 @@
    * changes its History. Derived, so that a Signal that reads the Event again
    * unchanged doesn't read the History again.
    */
-  const historyOf = $derived(`${event.combinedEventKey} ${event.madeBy ?? ''}`);
+  const historyKey = $derived(`${event.combinedEventKey} ${event.madeBy ?? ''}`);
 
   // A shown History follows the Event: a change to it is a new line.
   $effect(() => {
-    void historyOf;
+    void historyKey;
     // No failure: `readHistory` shows its own.
     if (untrack(() => history) !== undefined) void readHistory();
   });

@@ -130,7 +130,7 @@ impl ScheduleShown {
 /// The History of the Event `key`, its Event Entry's
 /// ([`Store::event_entry_of`]), its times in the Display Time Zone
 /// `zone`: for an Exception its own lines, then its Recurring Event's from
-/// before its oldest version began. An Exception's first version is
+/// before its oldest Version Span began. An Exception's first version is
 /// compared with its Occurrence as the Recurring Event gave it then
 /// ([`rule::occurrence_fields`]), and reads "appeared" only where there was
 /// none. An Occurrence that isn't an Exception has its Recurring Event's
