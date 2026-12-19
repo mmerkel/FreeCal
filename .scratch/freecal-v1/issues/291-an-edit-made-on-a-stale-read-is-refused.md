@@ -22,3 +22,13 @@ Spec: "Creating and editing Events" and "Sync" (no new behaviour beyond the refu
 - [ ] The window shows the refusal and reads again; a drag of an Event that got a repeat rule since the grid's read asks again instead of moving the whole series (a window test)
 - [ ] `Event` and `Occurrence` carry their Entry Version ID, branded in TypeScript (`src/test/ids.ts` makes it)
 - [ ] The questions above decided and recorded here
+
+## Comments
+
+**2026-12-19, ideas from the user, not yet discussed:** recorded to take up when the ticket is grilled; nothing here is decided, and the body above stands until then.
+
+1. **Name Events by their Entry Version instead of their Event Entry.** The grid, and perhaps the window more widely, could name an Event by the Entry Version ID it read in place of the Event Entry ID, and an Occurrence by its Entry Version ID (with the recurrence ID for an Occurrence no Exception changed) in place of today's Occurrence Name. The Event Entry ID can still be reached through the Entry Version when it is needed, and every name the window hands back would then show whether what it read has gone stale. To discuss: go through the elements of the window one by one (the grid, the editor, the sidebar, the Conflict list and the others) and decide which ID each would better use, and whether this can be done cleanly on everything the window touches.
+2. **What can make a read stale.** Whether an Entry Version the window read can stop being current only through an Incoming Sync, or also in other ways. To discuss.
+3. **A stale read starts a Conflict.** At least if (2) finds that only an Incoming Sync makes a read stale: instead of only refusing the edit, start a Conflict, perhaps going right away to the dialog that shows the server's version beside the user's, with an explanatory text of its own for this case. Options to discuss:
+   - (a) The edit the user tried (the drag, or the editor's draft) is stored as the User's Version of a new Conflict, kept like that of any other Conflict, Conflict Expiry included.
+   - (b) The dialog only shows what the user tried beside what is there now, and nothing is stored until the user picks.
