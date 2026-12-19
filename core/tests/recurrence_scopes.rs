@@ -2197,32 +2197,7 @@ fn each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    yoga_with_a_tuesday(&core, home.id);
-    import(
-        &core,
-        home.id,
-        "BEGIN:VEVENT\nUID:lunch\nSUMMARY:Lunch\n\
-         DTSTART;TZID=Europe/Berlin:20261014T120000\nDTEND;TZID=Europe/Berlin:20261014T130000\n\
-         END:VEVENT\n\
-         BEGIN:VEVENT\nUID:orphan\nSUMMARY:Orphan\n\
-         RECURRENCE-ID;TZID=Europe/Berlin:20261015T090000\n\
-         DTSTART;TZID=Europe/Berlin:20261015T090000\nDTEND;TZID=Europe/Berlin:20261015T100000\n\
-         END:VEVENT\n\
-         BEGIN:VEVENT\nUID:pulse\nSUMMARY:Pulse\n\
-         DTSTART;TZID=Europe/Berlin:20261016T080000\nDTEND;TZID=Europe/Berlin:20261016T081000\n\
-         RRULE:FREQ=HOURLY;COUNT=2\nEND:VEVENT\n\
-         BEGIN:VEVENT\nUID:pulse\nSUMMARY:Pulse moved\n\
-         RECURRENCE-ID;TZID=Europe/Berlin:20261016T090000\n\
-         DTSTART;TZID=Europe/Berlin:20261016T093000\nDTEND;TZID=Europe/Berlin:20261016T094000\n\
-         END:VEVENT\n",
-    );
-    let moved = on(&core, "2026-10-12");
-    core.reschedule_occurrence(
-        &moved.name,
-        choice(Scope::This, false),
-        timed("2026-10-12T19:00:00", "2026-10-12T20:00:00"),
-    )
-    .unwrap();
+    every_kind(&core, home.id);
 
     let kinds: Vec<_> = occurrences(&core, "2026-10-01", "2026-10-20")
         .into_iter()
@@ -2261,6 +2236,167 @@ fn each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands
             of("Yoga", RecurringEvent, RecurringEvent, true, None),
         ]
     );
+}
+
+/// The ID of the Event an Occurrence opens agrees with its Occurrence Name
+/// for every Event Kind: an Occurrence of a Recurring Event no Exception
+/// changed opens the Recurring Event its name names, any other Occurrence
+/// the one Event its name names, so the window can take either.
+#[test]
+fn the_event_an_occurrence_opens_is_the_one_its_name_names() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    every_kind(&core, home.id);
+
+    let found = occurrences(&core, "2026-10-01", "2026-10-20");
+    for kind in [
+        EventKind::Single,
+        EventKind::RecurringEvent,
+        EventKind::Exception,
+    ] {
+        assert!(found.iter().any(|occurrence| occurrence.kind == kind));
+    }
+    for occurrence in found {
+        let named = match occurrence.name {
+            OccurrenceName::Event { event } => {
+                assert_ne!(occurrence.kind, EventKind::RecurringEvent);
+                event
+            }
+            OccurrenceName::RecurringEvent {
+                recurring_event, ..
+            } => {
+                assert_eq!(occurrence.kind, EventKind::RecurringEvent);
+                recurring_event
+            }
+        };
+        assert_eq!(occurrence.event, named, "{}", occurrence.title);
+    }
+}
+
+/// A drop the window asks by an Event Kind that changed since the grid's
+/// read: an Event read as single that is an Exception now moves alone, as
+/// "this event" would move it (decision of ticket 271's review).
+#[test]
+fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_a_tuesday(&core, home.id);
+    let apart = on(&core, "2026-10-13");
+    assert_eq!(apart.kind, EventKind::Single);
+    let first = on(&core, "2026-10-05");
+    let tuesdays = timed("2026-10-06T18:00:00", "2026-10-06T19:00:00");
+    (core.reschedule_occurrence(&first.name, choice(Scope::All, false), tuesdays)).unwrap();
+    assert_eq!(core.event(apart.event).unwrap().kind, EventKind::Exception);
+
+    let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
+    core.reschedule_event(apart.event, later).unwrap();
+
+    let shown: Vec<_> = occurrences(&core, "2026-10-01", "2026-11-01")
+        .into_iter()
+        .map(|occurrence| (occurrence.kind, occurrence.shown_times))
+        .collect();
+    use EventKind::{Exception, RecurringEvent};
+    assert_eq!(
+        shown,
+        [
+            (RecurringEvent, tuesdays),
+            (Exception, later),
+            (
+                RecurringEvent,
+                timed("2026-10-20T18:00:00", "2026-10-20T19:00:00")
+            ),
+        ]
+    );
+}
+
+/// An Exception read as one that names no Occurrence of its rule now gets
+/// no Scope Prompt, as the core counts nothing, and moves alone (decision
+/// of ticket 271's review).
+#[test]
+fn a_drop_on_an_exception_that_stands_apart_now_moves_it_alone() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_a_tuesday(&core, home.id);
+    let first = on(&core, "2026-10-05");
+    let tuesdays = timed("2026-10-06T18:00:00", "2026-10-06T19:00:00");
+    (core.reschedule_occurrence(&first.name, choice(Scope::All, false), tuesdays)).unwrap();
+    let exception = (occurrences(&core, "2026-10-13", "2026-10-14").into_iter())
+        .find(|occurrence| occurrence.title == "Yoga on Tuesday")
+        .unwrap();
+    assert_eq!(exception.kind, EventKind::Exception);
+    ctrl_z(&core);
+    assert_eq!(core.event(exception.event).unwrap().kind, EventKind::Single);
+
+    let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
+    let counted = core.reschedule_exception_counts(&exception.name, later);
+    assert!(matches!(counted, Ok(None)));
+    (core.reschedule_occurrence(&exception.name, choice(Scope::This, false), later)).unwrap();
+
+    assert_eq!(
+        titles(&core, home.id),
+        ["Yoga", "Yoga", "Yoga on Tuesday", "Yoga"]
+    );
+    assert_eq!(core.event(exception.event).unwrap().shown_times, later);
+}
+
+/// An Occurrence read from a Recurring Event whose rule is gone now is not
+/// found, for the counts and the move alike: the window shows the failure
+/// (decision of ticket 271's review).
+#[test]
+fn a_drop_on_an_occurrence_whose_rule_is_gone_now_is_not_found() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+    let second = on(&core, "2026-10-12");
+    let single = EventDraft {
+        repeat: None,
+        ..draft_of(&core, &on(&core, "2026-10-05"))
+    };
+    core.edit_event(id, single).unwrap();
+
+    let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
+    let counted = core.reschedule_exception_counts(&second.name, later);
+    assert!(matches!(counted, Err(CoreError::OccurrenceNotFound)));
+    let moved = core.reschedule_occurrence(&second.name, choice(Scope::This, false), later);
+    assert!(matches!(moved, Err(CoreError::OccurrenceNotFound)));
+    assert_eq!(titles(&core, home.id), ["Yoga"]);
+}
+
+/// Every Event Kind in October 2026: Yoga, a Recurring Event with an
+/// Exception that changed one of its Occurrences and one that names none;
+/// Lunch, a single Event; Orphan, an Exception whose Recurring Event isn't
+/// there; Pulse, a Recurring Event with an imported Exception.
+fn every_kind(core: &Core, calendar_id: CalendarId) {
+    yoga_with_a_tuesday(core, calendar_id);
+    import(
+        core,
+        calendar_id,
+        "BEGIN:VEVENT\nUID:lunch\nSUMMARY:Lunch\n\
+         DTSTART;TZID=Europe/Berlin:20261014T120000\nDTEND;TZID=Europe/Berlin:20261014T130000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:orphan\nSUMMARY:Orphan\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261015T090000\n\
+         DTSTART;TZID=Europe/Berlin:20261015T090000\nDTEND;TZID=Europe/Berlin:20261015T100000\n\
+         END:VEVENT\n\
+         BEGIN:VEVENT\nUID:pulse\nSUMMARY:Pulse\n\
+         DTSTART;TZID=Europe/Berlin:20261016T080000\nDTEND;TZID=Europe/Berlin:20261016T081000\n\
+         RRULE:FREQ=HOURLY;COUNT=2\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:pulse\nSUMMARY:Pulse moved\n\
+         RECURRENCE-ID;TZID=Europe/Berlin:20261016T090000\n\
+         DTSTART;TZID=Europe/Berlin:20261016T093000\nDTEND;TZID=Europe/Berlin:20261016T094000\n\
+         END:VEVENT\n",
+    );
+    let moved = on(core, "2026-10-12");
+    core.reschedule_occurrence(
+        &moved.name,
+        choice(Scope::This, false),
+        timed("2026-10-12T19:00:00", "2026-10-12T20:00:00"),
+    )
+    .unwrap();
 }
 
 #[test]

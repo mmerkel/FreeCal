@@ -7,7 +7,9 @@ import type { OccurrenceName } from '../core/types';
 
 /**
  * `name` as a string, its fields in a fixed order, equal for equal names.
- * Nothing reads it back.
+ * Nothing reads it back. Only the top-level fields are sorted, which is
+ * enough while each holds a plain value; a nested field would need sorting
+ * too.
  */
 export function nameText(name: OccurrenceName): string {
   return JSON.stringify(Object.entries(name).sort(([a], [b]) => (a < b ? -1 : 1)));

@@ -902,7 +902,9 @@ impl Core {
     }
 
     /// The Calendar of the Event Entry `id`, for the origin of a change to
-    /// it; [`CoreError::EventNotFound`] for an ID that names none.
+    /// it; [`CoreError::EventNotFound`] for an ID that names none. Read
+    /// outside the change's Database Transaction, which is safe as an Event
+    /// Entry never changes its Calendar (ADR 0023).
     fn calendar_of(&self, id: EventEntryId) -> Result<CalendarId> {
         let found = self.store().calendar_and_uid_of(id)?;
         Ok(found.ok_or(CoreError::EventNotFound)?.0)
