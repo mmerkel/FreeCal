@@ -1,9 +1,9 @@
 # 288: The core says what kind of Event it is
 
-**What to build:** Split from 271 on 2026-12-19 (with the user). The core says of each Event and Occurrence what kind it is, its **Event Kind** (new term, code only, `EventKind`): single, Recurring Event or Exception, and the window asks it where it now works the kind out from a recurrence ID being empty or from `repeat`. Names stay Combined Event Keys until 271.
+**What to build:** Split from 271 on 2026-12-19 (with the user). The core says of each Event and Occurrence what kind it is, its **Event Kind** (`EventKind`): single, Recurring Event or Exception, and the window asks it where it now works the kind out from a recurrence ID being empty or from `repeat`. Names stay Combined Event Keys until 271.
 
 - **The kinds:** an Exception that changes alone and asks no Scope Prompt has the kind single: an Event of its own (`GLOSSARY.md`) and one that names no Occurrence of its rule (ADR 0022). The core already changes and deletes both alone and gives no `ExceptionCounts` for them; the window stops offering a choice of Occurrences whose answers don't differ. Deleting a Recurring Event still deletes an Exception that names none of its Occurrences (ADR 0022).
-- **The interface:** `Event` and `Occurrence` get `kind: EventKind`; `Event::recurrence_id` goes, which the window only compared with null. `Event` gets (new term, code only) `repeat_editable: bool`, whether the editor may change the repeat rule: a Recurring Event's or a single Event's, and an Exception's of its Recurring Event, but never a single-kind Exception's, as an Exception never becomes another kind of Event Entry (277). Regenerate the types.
+- **The interface:** `Event` and `Occurrence` get `kind: EventKind`; `Event::recurrence_id` goes, which the window only compared with null. `Event` gets `repeat_editable: bool`, whether the editor may change the repeat rule: a Recurring Event's or a single Event's, and an Exception's of its Recurring Event, but never a single-kind Exception's, as an Exception never becomes another kind of Event Entry (277). Regenerate the types.
 - **The window:** Delete's choice of Occurrences (`EventDetails.svelte`, `recurring`), the History's note on single Occurrences, the editor's `repeatable` (`windowDialogs.svelte.ts`, `startEditing`), and whether Save, a drop and Delete ask the Scope Prompt follow the Event Kind. An Occurrence of a single-kind Exception asks none, also with its Recurring Event in view.
 
 Spec: "Recurring Events", "Event details". ADR 0022. Layout: "By phase", 288.
@@ -57,3 +57,5 @@ Conformance Breaches: none.
 - New terms: **Event Kind**, put to the user as glossary rather than the ticket's code only, since comments in the core, the grid, the dialogs and the layout plan speak of it as a concept; **single-kind Exception** (glossary, under Event Kind); the code-only ones the build listed (`EventKind`, `repeat_editable`, `Opened::kind`, `Loaded::kind_of_exception`, `Loaded::kind_among`, `kindOf`, `eventKind`, `stored_recurrence_id`), all still to be approved.
 
 Conformance Breaches: none.
+
+2026-12-19: New terms approved by the user: **Event Kind** with **single-kind Exception** (glossary, Internals, added to `GLOSSARY.md`), and code only `EventKind`, `repeat_editable`, `Opened::kind`, `Loaded::kind_of_exception`, `Loaded::kind_among`, `kindOf`, `eventKind`, `stored_recurrence_id`.
