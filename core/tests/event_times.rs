@@ -211,8 +211,9 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
          INSERT INTO entry_version_span (entry_version, event_entry, \"begin\")
          SELECT id, event_entry, (SELECT max(id) FROM snapshot) FROM entry_version
          WHERE id = last_insert_rowid();
-         INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, end_utc)
-         SELECT event_entry, id, {}, {} FROM entry_version
+         INSERT INTO derived_utc_instants (event_entry, entry_version, all_day, start_utc,
+             end_utc)
+         SELECT event_entry, id, all_day, {}, {} FROM entry_version
          WHERE id = (SELECT max(id) FROM entry_version);",
         home.0,
         seconds("2026-10-05T21:00:00Z"),

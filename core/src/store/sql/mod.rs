@@ -390,8 +390,12 @@ pub(in crate::store) fn current_instants(
     sql: &rusqlite::Connection,
 ) -> Result<Vec<VersionInstants>> {
     let mut statement = sql.prepare(&format!(
-        "SELECT id, event_entry, start_utc, end_utc, {EVENT_FIELDS} FROM current_entry_version \
-         WHERE start_utc IS NOT NULL ORDER BY event_entry"
+        "SELECT version.id, version.event_entry, instants.start_utc, instants.end_utc, {} \
+         FROM derived_utc_instants AS instants \
+         JOIN current_entry_version AS version \
+           ON version.event_entry = instants.event_entry AND version.id = instants.entry_version \
+         ORDER BY instants.event_entry",
+        event_fields_of("version")
     ))?;
     let versions = statement
         .query_map([], |row| {
@@ -1379,30 +1383,39 @@ fn current_version_of_sql() -> String {
     format!("SELECT {UID_EVENT}, {EVENT_FIELDS} FROM current_entry_version WHERE event_entry = ?1")
 }
 
+/// [`EVENT_FIELDS`] as the columns of the table or view named `table` in a
+/// query that joins another with the same column names.
+fn event_fields_of(table: &str) -> String {
+    EVENT_FIELDS
+        .split(", ")
+        .map(|column| format!("{table}.{}", column.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The query of [`Store::shown_events_in`], given the range's day seconds
-/// `?1` and `?2` and instants `?3` and `?4`.
-/// It reads every current Entry Version of the shown Calendars, as a start
-/// can't be bounded from below; ticket 223 holds the options.
+/// `?1` and `?2` and instants `?3` and `?4`. Its condition reads only
+/// `derived_utc_instants`, which holds `all_day` for it.
+/// It reads every current Event Entry's instants, as a start can't be
+/// bounded from below; ticket 223 holds the options.
 fn shown_events_sql() -> String {
     format!(
         "SELECT version.id, version.event_entry, version.calendar_id, version.uid, \
-         version.start_utc, {GUESTS_COLUMNS}, {} \
-         FROM current_entry_version AS version \
+         instants.start_utc, {GUESTS_COLUMNS}, {} \
+         FROM derived_utc_instants AS instants \
+         JOIN current_entry_version AS version \
+           ON version.event_entry = instants.event_entry AND version.id = instants.entry_version \
          JOIN calendar ON calendar.id = version.calendar_id \
          JOIN account ON account.id = calendar.account_id \
          LEFT JOIN caldav_server_object \
            ON caldav_server_object.calendar_id = version.calendar_id \
            AND caldav_server_object.uid = version.uid \
-         WHERE calendar.shown AND CASE version.all_day \
-           WHEN 1 THEN version.start_utc < ?2 AND version.end_utc > ?1 \
-           ELSE version.start_utc < ?4 AND (version.end_utc > ?3 \
-             OR (version.end_utc = version.start_utc AND version.start_utc >= ?3)) \
+         WHERE calendar.shown AND CASE instants.all_day \
+           WHEN 1 THEN instants.start_utc < ?2 AND instants.end_utc > ?1 \
+           ELSE instants.start_utc < ?4 AND (instants.end_utc > ?3 \
+             OR (instants.end_utc = instants.start_utc AND instants.start_utc >= ?3)) \
          END",
-        EVENT_FIELDS
-            .split(", ")
-            .map(|column| format!("version.{}", column.trim()))
-            .collect::<Vec<_>>()
-            .join(", ")
+        event_fields_of("version")
     )
 }
 

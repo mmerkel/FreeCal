@@ -144,9 +144,15 @@ pub(super) fn open(
     )?;
     let (start_utc, end_utc) = rule::span(fields);
     sql.execute(
-        "INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, end_utc) \
-         VALUES (?1, ?2, ?3, ?4)",
-        params![event_entry.0, id.0, start_utc, end_utc],
+        "INSERT INTO derived_utc_instants (event_entry, entry_version, all_day, start_utc, \
+         end_utc) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            event_entry.0,
+            id.0,
+            fields.times().is_all_day(),
+            start_utc,
+            end_utc
+        ],
     )?;
     Ok(())
 }

@@ -334,13 +334,19 @@ const MIGRATIONS: &[&str] = &[
     -- them. As every `derived_` table (ADR 0023, \"Where the invariants are
     -- recorded\"), it holds no content and no Snapshot records it. The
     -- Store Check holds that a row exists exactly for each open Version
-    -- Span, with its Entry Version.
+    -- Span, with its Entry Version. It copies the version's `all_day`, held
+    -- equal by the foreign key, so that the range query compares an
+    -- all-day Event's instants with the range's dates and a timed one's
+    -- with its instants reading this table alone.
+    CREATE UNIQUE INDEX entry_version_all_day ON entry_version (id, event_entry, all_day);
     CREATE TABLE derived_utc_instants (
         event_entry INTEGER PRIMARY KEY REFERENCES event_entry (id),
         entry_version INTEGER NOT NULL,
+        all_day INTEGER NOT NULL,
         start_utc INTEGER NOT NULL,
         end_utc INTEGER NOT NULL,
-        FOREIGN KEY (entry_version, event_entry) REFERENCES entry_version (id, event_entry)
+        FOREIGN KEY (entry_version, event_entry, all_day)
+            REFERENCES entry_version (id, event_entry, all_day)
     ) STRICT;
     -- ADR 0023, \"What an Incoming Sync took in\": each Entry Version an
     -- Incoming Sync took in, once, with its Incoming Sync Snapshot.
@@ -359,20 +365,15 @@ const MIGRATIONS: &[&str] = &[
         SELECT RAISE(ABORT, 'only an Incoming Sync Snapshot takes in an Entry Version');
     END;
     -- Its `event_entry` is the open Version Span's, so that a read of one
-    -- Event Entry's finds it through `entry_version_span_open`. The
-    -- instants are a left join, so that a missing row leaves them empty,
-    -- which their reader refuses, rather than hiding the Event from every
-    -- read.
+    -- Event Entry's finds it through `entry_version_span_open`. It holds
+    -- no instants: their readers join `derived_utc_instants` themselves.
     CREATE VIEW current_entry_version AS
         SELECT entry_version.id, open.event_entry, calendar_id, uid, title,
-            all_day, start_at, end_at, start_zone, end_zone, instants.start_utc,
-            instants.end_utc, location, description, description_html, zone_pinned, rrule,
-            exdates, recurrence_id
+            all_day, start_at, end_at, start_zone, end_zone, location, description,
+            description_html, zone_pinned, rrule, exdates, recurrence_id
         FROM entry_version_span AS open
         JOIN entry_version ON entry_version.id = open.entry_version
         JOIN event_entry ON event_entry.id = open.event_entry
-        LEFT JOIN derived_utc_instants AS instants
-            ON instants.event_entry = open.event_entry AND instants.entry_version = open.entry_version
         WHERE open.\"end\" IS NULL;
     CREATE TABLE app_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -541,8 +542,8 @@ mod tests {
                 .to_owned(),
             "INSERT INTO snapshot (made_at, origin, user_action) VALUES (0, 'import', 'edited')"
                 .to_owned(),
-            "INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, end_utc) \
-             VALUES (1, 1, 'soon', 0)"
+            "INSERT INTO derived_utc_instants (event_entry, entry_version, all_day, start_utc, \
+             end_utc) VALUES (1, 1, 0, 'soon', 0)"
                 .to_owned(),
             entry_version(&[("title", "x'00'")]),
             entry_version(&[("all_day", "2")]),
@@ -655,8 +656,8 @@ mod tests {
     }
 
     /// Ticket 285 (ADR 0023): the derived UTC instants name an Entry
-    /// Version of their own Event Entry, and an Event Entry has one row of
-    /// them.
+    /// Version of their own Event Entry with its `all_day`, and an Event
+    /// Entry has one row of them.
     #[test]
     fn derived_utc_instants_of_another_event_entry_s_version_are_refused() {
         let conn = with_two_snapshots();
@@ -667,17 +668,21 @@ mod tests {
             entry_version(&[("uid", "'other'")])
         ))
         .unwrap();
-        let insert = |event_entry: i64, entry_version: i64| {
+        let insert = |event_entry: i64, entry_version: i64, all_day: i64| {
             conn.execute(
-                "INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, \
-                 end_utc) VALUES (?1, ?2, 0, 86400)",
-                [event_entry, entry_version],
+                "INSERT INTO derived_utc_instants (event_entry, entry_version, all_day, \
+                 start_utc, end_utc) VALUES (?1, ?2, ?3, 0, 86400)",
+                [event_entry, entry_version, all_day],
             )
         };
 
-        assert!(insert(1, 2).is_err(), "another Event Entry's version");
-        insert(1, 1).unwrap();
-        assert!(insert(1, 1).is_err(), "a second row of one Event Entry");
+        assert!(insert(1, 2, 1).is_err(), "another Event Entry's version");
+        assert!(
+            insert(1, 1, 0).is_err(),
+            "another all_day than the version's"
+        );
+        insert(1, 1, 1).unwrap();
+        assert!(insert(1, 1, 1).is_err(), "a second row of one Event Entry");
     }
 
     /// Ticket 272 (ADR 0023, "Two Current-Version Marks"): an Event Entry

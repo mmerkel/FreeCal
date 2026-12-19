@@ -381,8 +381,8 @@ mod tests {
     /// inserted last, as opening its Version Span does.
     fn derive(sql: &Connection, (start_utc, end_utc): (i64, i64)) {
         sql.execute(
-            "INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, end_utc) \
-             SELECT event_entry, id, ?1, ?2 FROM entry_version \
+            "INSERT INTO derived_utc_instants (event_entry, entry_version, all_day, start_utc, \
+             end_utc) SELECT event_entry, id, all_day, ?1, ?2 FROM entry_version \
              WHERE id = (SELECT max(id) FROM entry_version)",
             [start_utc, end_utc],
         )
