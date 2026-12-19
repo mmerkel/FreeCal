@@ -13,9 +13,9 @@ fn snapshots(harness: &Harness) -> Vec<i64> {
     harness.read_local_store("SELECT id FROM snapshot ORDER BY id")
 }
 
-/// The row ID of the current Entry Version that `key` names.
-fn current_row(harness: &Harness, key: EventEntryId) -> i64 {
-    let condition = harness.current_entry_version(key);
+/// The row ID of the current Entry Version of the Event `id`.
+fn current_row(harness: &Harness, id: EventEntryId) -> i64 {
+    let condition = harness.current_entry_version(id);
     condition.strip_prefix("id = ").unwrap().parse().unwrap()
 }
 

@@ -1,6 +1,6 @@
 import type { AccountId, CalendarId, EventEntryId, RecurrenceId, SnapshotId } from '../core/types';
 
-// Only the core makes IDs and keys; tests make them up with these.
+// Only the core makes IDs and recurrence IDs; tests make them up with these.
 export const accountId = (id: number) => id as AccountId;
 export const calendarId = (id: number) => id as CalendarId;
 export const eventEntryId = (id: number) => id as EventEntryId;

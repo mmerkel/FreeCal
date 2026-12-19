@@ -904,7 +904,8 @@ impl Core {
     /// The Calendar of the Event Entry `id`, for the origin of a change to
     /// it; [`CoreError::EventNotFound`] for an ID that names none. Read
     /// outside the change's Database Transaction, which is safe as an Event
-    /// Entry never changes its Calendar (ADR 0023).
+    /// Entry never changes its Calendar (ADR 0023), which the trigger
+    /// `event_entry_never_changes` holds.
     fn calendar_of(&self, id: EventEntryId) -> Result<CalendarId> {
         let found = self.store().calendar_and_uid_of(id)?;
         Ok(found.ok_or(CoreError::EventNotFound)?.0)
@@ -981,7 +982,7 @@ impl Core {
         edit: Edit,
     ) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        let origin = edit.user_action(self.calendar_of(name.parts().0)?);
+        let origin = edit.user_action(self.calendar_of(name.event())?);
         self.write_snapshot(origin, |snapshot_writer| {
             event::edit_occurrence(snapshot_writer, zone, name, choice, edit)
         })
@@ -1002,8 +1003,10 @@ impl Core {
     /// Recurring Event in place: the Occurrence becomes a cancelled
     /// Exception, and an Exception that changed it is deleted. The only
     /// Occurrence of an Exception whose Recurring Event is gone is the
-    /// Exception, which goes; a single Event has no Occurrence to name
-    /// (`OccurrenceNotFound`).
+    /// Exception, which goes. `OccurrenceNotFound` for a name with no
+    /// Occurrence of a Recurring Event to cancel: a single Event's, a
+    /// Recurring Event's as a whole, or a recurrence ID the rule no longer
+    /// gives, as after its start changed.
     pub fn delete_occurrence(&self, name: &OccurrenceName) -> Result<()> {
         self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
             event::cancel_occurrence(snapshot_writer, name)
@@ -1427,9 +1430,10 @@ mod tests {
         assert_eq!(on(&core, "2026-10-12").calendar_id, work.id);
     }
 
-    /// Box 4: the ID of a deleted Event names no Event, as IDs aren't
-    /// given out again, so every operation gives the not-found error; its
-    /// History is still read by it.
+    /// Box 4: the ID of a deleted Event names no current Event, so every
+    /// operation gives the not-found error; its History is still read by it.
+    /// (A single Event made again with its UID is the same Event Entry, so
+    /// its ID names it again: `core/tests/events.rs`.)
     #[test]
     fn the_id_of_a_deleted_event_is_not_found() {
         let directory = tempfile::tempdir().unwrap();
@@ -1452,6 +1456,40 @@ mod tests {
         assert!(not_found(core.delete_event(gone)));
         assert!(!core.event_history(gone).unwrap().is_empty());
         assert_eq!(on(&core, "2026-10-05").title, "Doctor");
+    }
+
+    /// From the review, box 4: an Exception the user makes again for an
+    /// Occurrence whose Exception was removed is a new Event Entry (ADR
+    /// 0023), of the same Calendar, UID and recurrence ID; the removed
+    /// Exception's ID never names it.
+    #[test]
+    fn the_id_of_a_removed_exception_never_names_the_one_made_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = open(&directory);
+        let home = calendar(&core, "Home");
+        let (_, retitled) = yoga(&core, &home);
+        let this = scope(Scope::This);
+        let removed =
+            (core.edit_occurrence(&on(&core, "2026-10-12").name, this, retitled.clone())).unwrap();
+        let first = on(&core, "2026-10-05").name;
+        let later = timed("2026-10-05T19:00:00", "2026-10-05T20:00:00");
+        core.reschedule_occurrence(&first, scope(Scope::All), later)
+            .unwrap();
+        assert_eq!(
+            on(&core, "2026-10-12").title,
+            "Yoga",
+            "the Exception was removed"
+        );
+        let back = timed("2026-10-05T18:00:00", "2026-10-05T19:00:00");
+        let first = on(&core, "2026-10-05").name;
+        core.reschedule_occurrence(&first, scope(Scope::All), back)
+            .unwrap();
+        let made_again =
+            (core.edit_occurrence(&on(&core, "2026-10-12").name, this, retitled)).unwrap();
+
+        assert_ne!(made_again, removed);
+        assert_eq!(core.event(made_again).unwrap().title, "Yoga outside");
+        assert!(matches!(core.event(removed), Err(CoreError::EventNotFound)));
     }
 
     /// Box 8: an Occurrence Name whose recurrence ID the Recurring Event's

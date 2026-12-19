@@ -411,7 +411,7 @@ mod brings_back_the_same_event_entry {
     }
 
     /// Yoga in `home`, its Occurrence on 12 October an Exception, "Yoga
-    /// outside"; the Recurring Event's key.
+    /// outside"; the Recurring Event's ID.
     fn yoga_outside(core: &Core, home: CalendarId) -> EventEntryId {
         let yoga = yoga(core, home, RepeatEnd::Count { count: 3 });
         let second = on(core, "2026-10-12");
@@ -1271,9 +1271,9 @@ fn import_a_and_b(harness: &Harness, core: &Core, calendar: CalendarId) -> Snaps
     newest(harness)
 }
 
-/// The key of the Event of the UID `uid` in `calendar` that isn't an
-/// Exception, as an Undo names one it leaves out.
-fn key_of(core: &Core, calendar: CalendarId, date: &str) -> EventEntryId {
+/// The ID of the Event shown on `date`, in `calendar`, as an Undo names one
+/// it leaves out.
+fn id_of(core: &Core, calendar: CalendarId, date: &str) -> EventEntryId {
     let occurrence = on(core, date);
     let event = core.event(occurrence.event).unwrap();
     assert_eq!(event.calendar_id, calendar);
@@ -1372,7 +1372,7 @@ mod asking_first {
         core.edit_event(a.event, draft(home.id, "Renamed", a.shown_times))
             .unwrap();
         let renamed = newest(&harness);
-        let a = key_of(&core, home.id, "2026-10-05");
+        let a = id_of(&core, home.id, "2026-10-05");
 
         let asked = asks(core.undo_snapshot(imported, None, None).unwrap());
         assert_eq!(
@@ -1475,7 +1475,7 @@ mod asking_first {
         assert_eq!(
             asked.left_out,
             [LeftOut {
-                event: key_of(&core, home.id, "2026-10-05"),
+                event: id_of(&core, home.id, "2026-10-05"),
                 calendar: home.id,
                 uid: uid_begun_by(&harness, created),
                 title: "Dentist".to_owned(),
@@ -1532,7 +1532,7 @@ mod a_move_with_one_side_unwritable {
         assert_eq!(
             asked.left_out,
             [LeftOut {
-                event: key_of(&core, work, "2026-10-05"),
+                event: id_of(&core, work, "2026-10-05"),
                 calendar: work,
                 uid: uid_begun_by(&harness, moved),
                 title: "Dentist".to_owned(),
@@ -1610,7 +1610,7 @@ mod a_move_with_one_side_unwritable {
         assert_eq!(
             asked.left_out,
             [LeftOut {
-                event: key_of(&core, home, "2026-10-05"),
+                event: id_of(&core, home, "2026-10-05"),
                 calendar: home,
                 uid: uid_begun_by(&harness, undo),
                 title: "Dentist".to_owned(),

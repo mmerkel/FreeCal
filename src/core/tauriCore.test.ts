@@ -181,6 +181,33 @@ test('the Event commands pass their arguments under the names the shell expects'
   ]);
 });
 
+test('the edits hand back the ID of the Event the shell answers', async () => {
+  // As after a move to another Calendar, or "this event only": another Event.
+  const answered = eventEntryId(9);
+  mockIPC(() => answered);
+  const id = eventEntryId(7);
+  const name = { recurringEvent: id, recurrenceId: recurrenceId('2026-10-12T09:00:00') };
+  const choice = { scope: 'this', exceptionsToo: false, removeDropped: true } as const;
+  const shownTimes = {
+    kind: 'timed',
+    start: '2026-10-05T09:00:00',
+    end: '2026-10-05T10:00:00',
+  } as const;
+  const draft = {
+    calendarId: calendarId(2),
+    title: 'Dentist',
+    shownTimes,
+    location: '',
+    description: '',
+    repeat: null,
+  } as const;
+
+  expect(await tauriCore.editEvent(id, draft)).toBe(answered);
+  expect(await tauriCore.rescheduleEvent(id, shownTimes)).toBe(answered);
+  expect(await tauriCore.editOccurrence(name, choice, draft)).toBe(answered);
+  expect(await tauriCore.rescheduleOccurrence(name, choice, shownTimes)).toBe(answered);
+});
+
 test('the import commands pass their arguments under the names the shell expects', async () => {
   const invoked: [string, unknown][] = [];
   mockIPC((command, args) => {

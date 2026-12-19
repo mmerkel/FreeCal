@@ -190,8 +190,8 @@ impl RecurrenceId {
     /// at `recurring`, as [`Self::original_start`], when it is the
     /// recurrence ID FreeCal gives that Occurrence ([`Self::of_start`]);
     /// `OccurrenceNotFound` for one in another form, such as another zone
-    /// for the same instant, so that the window's recurrence ID is compared
-    /// as it is, as a key's is (ticket 221).
+    /// for the same instant, so that the recurrence ID of an Occurrence Name
+    /// is compared as it is (ticket 221).
     pub(crate) fn original_start_named(&self, recurring: &EventTimes) -> Result<NaiveDateTime> {
         let start = self.original_start(recurring);
         if Self::of_start(start, recurring) == *self {

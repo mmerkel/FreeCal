@@ -216,13 +216,14 @@ pub struct Occurrence {
 }
 
 /// An Occurrence Name: how the window names an Occurrence it shows and
-/// hands back to the core, which it only compares whole. A single Event, an
-/// Exception and a Recurring Event as a whole are named by their Event
-/// Entry's ID alone, which stays when an Exception's Event Kind changes, as
-/// when its Recurring Event goes; any other Occurrence by its Recurring
-/// Event's ID and its recurrence ID in its one form (ADR 0022), compared
-/// with the stored ones as it is. The Event Kind stands beside it, never in
-/// it.
+/// hands back to the core, which it only compares whole (held by review:
+/// `src/lib/occurrenceName.ts` is the one place the window turns a name into
+/// anything). A single Event, an Exception and a Recurring Event as a whole
+/// are named by their Event Entry's ID alone, which stays when an
+/// Exception's Event Kind changes, as when its Recurring Event goes; any
+/// other Occurrence by its Recurring Event's ID and its recurrence ID in its
+/// one form (ADR 0022), compared with the stored ones as it is. The Event
+/// Kind stands beside it, never in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(untagged, deny_unknown_fields)]
@@ -237,14 +238,22 @@ pub enum OccurrenceName {
 }
 
 impl OccurrenceName {
-    /// The ID of the Event it names, and its recurrence ID if it has one.
-    pub(crate) fn parts(&self) -> (EventEntryId, Option<&RecurrenceId>) {
+    /// The ID of the Event it names: the Event itself, or the Recurring
+    /// Event of the Occurrence.
+    pub(crate) fn event(&self) -> EventEntryId {
         match self {
-            Self::Event { event } => (*event, None),
+            Self::Event { event } => *event,
             Self::RecurringEvent {
-                recurring_event,
-                recurrence_id,
-            } => (*recurring_event, Some(recurrence_id)),
+                recurring_event, ..
+            } => *recurring_event,
+        }
+    }
+
+    /// Its recurrence ID, none when it names an Event by its ID alone.
+    pub(crate) fn recurrence_id(&self) -> Option<&RecurrenceId> {
+        match self {
+            Self::Event { .. } => None,
+            Self::RecurringEvent { recurrence_id, .. } => Some(recurrence_id),
         }
     }
 }
@@ -260,13 +269,13 @@ impl Occurrence {
                 a.shown_times.start_date(),
                 a_utc,
                 a_written,
-                a.name.parts().1,
+                a.name.recurrence_id(),
             )
                 .cmp(&(
                     b.shown_times.start_date(),
                     b_utc,
                     b_written,
-                    b.name.parts().1,
+                    b.name.recurrence_id(),
                 ))
         });
         occurrences
@@ -832,8 +841,9 @@ impl Opened {
     /// The current Event of the Event Entry `id`, as the window gives it,
     /// among the Events of its Calendar and UID. An ID that names no Event
     /// Entry, or one without a current Event, deleted or dropped, is
-    /// [`CoreError::EventNotFound`]: IDs aren't given out again, so it
-    /// never names another Event.
+    /// [`CoreError::EventNotFound`]: IDs aren't given out again
+    /// (`AUTOINCREMENT`), and the Event is found by its ID among its UID's,
+    /// so it never names another Event.
     pub fn load(source: &impl Source, id: EventEntryId) -> Result<Self> {
         let (calendar_id, uid) = source
             .calendar_and_uid_of(id)?
@@ -860,9 +870,8 @@ impl Opened {
         source: &impl Source,
         name: &OccurrenceName,
     ) -> Result<(Self, RecurrenceId)> {
-        let (id, named) = name.parts();
-        let opened = Self::load(source, id)?;
-        let recurrence_id = match (opened.exception(), named) {
+        let opened = Self::load(source, name.event())?;
+        let recurrence_id = match (opened.exception(), name.recurrence_id()) {
             (Some(own), None) => own.recurrence_id.clone(),
             (None, Some(named)) if opened.loaded.recurring().is_some() => named.clone(),
             _ => return Err(CoreError::OccurrenceNotFound),

@@ -57,7 +57,7 @@
     onedit: () => void;
     /** Deletes the Event; for a Recurring Event, all its Occurrences. */
     ondelete: () => void;
-    /** Deletes only the Occurrence that was opened, if it has a recurrence ID; offered where Delete asks. */
+    /** Deletes only the Occurrence that was opened, when one was rather than the whole Event; offered where Delete asks. */
     ondeleteoccurrence?: () => void;
     onclose: () => void;
     onopenlink: (url: string) => void;

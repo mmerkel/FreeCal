@@ -419,10 +419,10 @@ fn an_event_is_edited_twice_through_the_key_it_got_at_creation() {
     assert_eq!(core.event(key).unwrap().title, "Second");
 }
 
-/// The key is the Event's identity: an Event deleted and made again with
-/// its UID is the one its key names.
+/// An Event deleted and made again with its UID, not an Exception, is the
+/// same Event Entry (ADR 0023), so its ID names it again.
 #[test]
-fn a_key_whose_event_was_deleted_and_made_again_names_the_new_event() {
+fn an_id_whose_event_was_deleted_and_made_again_names_it_again() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -436,19 +436,19 @@ fn a_key_whose_event_was_deleted_and_made_again_names_the_new_event() {
     );
     let preview = core.preview_import(&file, home.id).unwrap();
     core.run_import(&preview, ExistingEvents::Skip).unwrap();
-    let key = support::on(&core, "2026-10-05").event;
-    core.delete_event(key).unwrap();
+    let id = support::on(&core, "2026-10-05").event;
+    core.delete_event(id).unwrap();
 
     let preview = core.preview_import(&file, home.id).unwrap();
     core.run_import(&preview, ExistingEvents::Skip).unwrap();
 
     assert_eq!(
-        core.event(key).unwrap(),
+        core.event(id).unwrap(),
         core.event(support::on(&core, "2026-10-05").event).unwrap()
     );
 }
 
-/// The key of an Event that was deleted.
+/// The ID of an Event that was deleted.
 fn gone(core: &Core, calendar_id: CalendarId) -> EventEntryId {
     let gone = core
         .create_event(draft(
@@ -620,13 +620,13 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
 
 /// Arranges an Event whose description came in as HTML, as from Google or an
 /// import, which the interface can't create yet.
-/// Stores `html` as the description of the Event `key`, HTML, as the reader
+/// Stores `html` as the description of the Event `id`, HTML, as the reader
 /// takes it: each line break a line feed.
-fn arrange_html_description(harness: &Harness, key: EventEntryId, html: &str) {
+fn arrange_html_description(harness: &Harness, id: EventEntryId, html: &str) {
     harness.arrange_local_store(&format!(
         "UPDATE entry_version SET description = '{}', description_html = 1 WHERE {}",
         html.replace("\r\n", "\n").replace('\'', "''"),
-        harness.current_entry_version(key)
+        harness.current_entry_version(id)
     ));
 }
 

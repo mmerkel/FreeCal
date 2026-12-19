@@ -195,14 +195,13 @@ repeat: Repeat | null, };
 /**
  * The ID of an Event Entry, a row of `event_entry`: it stays for its whole
  * life, through edits and its recurrence ID changing form, and is never given
- * out again (ADR 0023, "Event Entries, Entry Versions and Version Spans").
+ * out again, by `AUTOINCREMENT` (ADR 0023, "Event Entries, Entry Versions
+ * and Version Spans").
  * The core interface and the window name an Event by it, as the core reads
  * its details, "made by", Server Object and History by it; the window gets
  * it as a number, branded in TypeScript, and hands it back, and one that
  * names no current Event is [`crate::CoreError::EventNotFound`], but for
- * its History. Until
- * ticket 290 the Snapshot Writer finds the Event it replaces or deletes by
- * its [`CombinedEventKey`].
+ * its History.
  */
 export type EventEntryId = number & { readonly __brand: "EventEntryId" };
 
@@ -384,13 +383,14 @@ unsentSince: string | null, };
 
 /**
  * An Occurrence Name: how the window names an Occurrence it shows and
- * hands back to the core, which it only compares whole. A single Event, an
- * Exception and a Recurring Event as a whole are named by their Event
- * Entry's ID alone, which stays when an Exception's Event Kind changes, as
- * when its Recurring Event goes; any other Occurrence by its Recurring
- * Event's ID and its recurrence ID in its one form (ADR 0022), compared
- * with the stored ones as it is. The Event Kind stands beside it, never in
- * it.
+ * hands back to the core, which it only compares whole (held by review:
+ * `src/lib/occurrenceName.ts` is the one place the window turns a name into
+ * anything). A single Event, an Exception and a Recurring Event as a whole
+ * are named by their Event Entry's ID alone, which stays when an
+ * Exception's Event Kind changes, as when its Recurring Event goes; any
+ * other Occurrence by its Recurring Event's ID and its recurrence ID in its
+ * one form (ADR 0022), compared with the stored ones as it is. The Event
+ * Kind stands beside it, never in it.
  */
 export type OccurrenceName = { event: EventEntryId, } | { recurringEvent: EventEntryId, recurrenceId: RecurrenceId, };
 

@@ -1335,6 +1335,26 @@ test('an Exception whose Event Kind changes between two reads stays open and mar
   expect(marked('Yoga, later')).toEqual(['true']);
 });
 
+test('an Exception that names an Occurrence again stays open and marked', async () => {
+  const user = userEvent.setup();
+  // Yoga's rule no longer has the date the Exception changed: it stands
+  // apart, of the kind single.
+  const apart = { ...yogaLater, kind: 'single', repeat: null, apart: 'namesNoOccurrence' } as const;
+  const core = firstLaunch({ calendars: [home], events: [yogaOccurrences[0], occurrence(apart)] });
+  await showApp(core);
+  const details = await openOccurrence(user, core, apart);
+  expect(details).toHaveTextContent(namesNoOccurrenceNote);
+
+  // A sync changes Yoga's start so that its rule has the date again: the
+  // Exception is of the kind Exception, with the same ID.
+  core.answer('event', yogaLater);
+  occurrencesChanged(core, [home], withLater);
+
+  await waitFor(() => expect(details).not.toHaveTextContent(namesNoOccurrenceNote));
+  expect(screen.getByRole('dialog', { name: 'Yoga, later' })).toBe(details);
+  expect(marked('Yoga, later')).toEqual(['true']);
+});
+
 test('no other Event’s details say it stands apart', async () => {
   const user = userEvent.setup();
   const lunch = event({ calendarId: home.id, title: 'Lunch', shownTimes: monday });

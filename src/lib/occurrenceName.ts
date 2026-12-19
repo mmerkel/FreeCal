@@ -2,6 +2,7 @@
  * The window's two uses of an Occurrence Name, which it otherwise only
  * hands back to the core: a string to tell Occurrences apart by, and
  * comparing two whole by it. Neither looks at which Occurrence a name names.
+ * Review holds that no other module of the window does.
  */
 import type { OccurrenceName } from '../core/types';
 

@@ -181,11 +181,11 @@ fn samples_file() -> (String, Vec<String>) {
         interval: 2,
         end: RepeatEnd::Until { date: date(31) },
     };
-    let key = EventEntryId(7);
-    let exception_key = EventEntryId(8);
+    let event_id = EventEntryId(7);
+    let exception_id = EventEntryId(8);
     let recurrence_id = RecurrenceId::read("2026-10-05T09:30:00[Europe/Berlin]").unwrap();
     let event = Event {
-        id: key,
+        id: event_id,
         calendar_id: CalendarId(2),
         title: "Dentist".to_owned(),
         shown_times: timed,
@@ -207,14 +207,14 @@ fn samples_file() -> (String, Vec<String>) {
         send_failure: Some(SendFailure::ServerChanged),
     };
     let exception = Event {
-        id: exception_key,
+        id: exception_id,
         kind: EventKind::Exception,
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
         ..event.clone()
     };
     let apart = Event {
-        id: exception_key,
+        id: exception_id,
         repeat: None,
         custom_repeat: false,
         kind: EventKind::Single,
@@ -247,7 +247,7 @@ fn samples_file() -> (String, Vec<String>) {
         }],
     };
     let later_change = LaterChange {
-        event: exception_key,
+        event: exception_id,
         snapshot: SnapshotId(9),
         origin: SnapshotOrigin::UserAction {
             action: UserAction::Rescheduled,
@@ -283,7 +283,7 @@ fn samples_file() -> (String, Vec<String>) {
         left_out: left_out_reasons
             .iter()
             .map(|reason| LeftOut {
-                event: key,
+                event: event_id,
                 calendar: CalendarId(3),
                 uid: "dentist@example.org".to_owned(),
                 title: "Dentist".to_owned(),
@@ -376,11 +376,11 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[CalendarId(2)]),
         samples(std::slice::from_ref(&calendar.colour)),
         samples(&[calendar]),
-        samples(&[key, exception_key]),
+        samples(&[event_id, exception_id]),
         samples(&[
-            OccurrenceName::Event { event: key },
+            OccurrenceName::Event { event: event_id },
             OccurrenceName::RecurringEvent {
-                recurring_event: key,
+                recurring_event: event_id,
                 recurrence_id: recurrence_id.clone(),
             },
         ]),
@@ -413,9 +413,9 @@ fn samples_file() -> (String, Vec<String>) {
                 unsent_since: None,
             },
             Occurrence {
-                event: exception_key,
+                event: exception_id,
                 name: OccurrenceName::Event {
-                    event: exception_key,
+                    event: exception_id,
                 },
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
@@ -425,9 +425,9 @@ fn samples_file() -> (String, Vec<String>) {
                 unsent_since: Some(unsent_since),
             },
             Occurrence {
-                event: key,
+                event: event_id,
                 name: OccurrenceName::RecurringEvent {
-                    recurring_event: key,
+                    recurring_event: event_id,
                     recurrence_id,
                 },
                 calendar_id: CalendarId(2),

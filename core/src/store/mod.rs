@@ -56,14 +56,16 @@ pub(crate) struct EntryVersionId(pub i64);
 
 /// The ID of an Event Entry, a row of `event_entry`: it stays for its whole
 /// life, through edits and its recurrence ID changing form, and is never given
-/// out again (ADR 0023, "Event Entries, Entry Versions and Version Spans").
+/// out again, by `AUTOINCREMENT` (ADR 0023, "Event Entries, Entry Versions
+/// and Version Spans").
 /// The core interface and the window name an Event by it, as the core reads
 /// its details, "made by", Server Object and History by it; the window gets
 /// it as a number, branded in TypeScript, and hands it back, and one that
 /// names no current Event is [`crate::CoreError::EventNotFound`], but for
-/// its History. Until
-/// ticket 290 the Snapshot Writer finds the Event it replaces or deletes by
-/// its [`CombinedEventKey`].
+/// its History.
+// Not in the doc, which the window's types copy: until ticket 290 the
+// Snapshot Writer finds the Event it replaces or deletes by its
+// `CombinedEventKey`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(
     test,
@@ -323,6 +325,30 @@ mod tests {
             serde_json::to_string(&read).unwrap(),
             "\"2026-10-05T09:00:00[Europe/Berlin]\""
         );
+    }
+
+    /// From the review of ticket 271: an Occurrence Name of neither shape,
+    /// as one mixing both or with a field of its own, is refused when
+    /// deserialized, never read as the shape it partly matches.
+    #[test]
+    fn a_name_of_neither_shape_is_refused() {
+        let recurrence_id = "2026-10-05T09:00:00[Europe/Berlin]";
+        for name in [
+            serde_json::json!({ "event": 2, "recurrenceId": recurrence_id }),
+            serde_json::json!({ "event": 2, "recurringEvent": 2 }),
+            serde_json::json!({ "event": 2, "extra": true }),
+            serde_json::json!({ "recurringEvent": 2 }),
+            serde_json::json!({ "recurrenceId": recurrence_id }),
+            serde_json::json!({ "event": "2" }),
+            serde_json::json!({}),
+        ] {
+            assert!(
+                serde_json::from_value::<crate::OccurrenceName>(name.clone()).is_err(),
+                "{name}"
+            );
+        }
+        let whole = serde_json::json!({ "event": 2 });
+        assert!(serde_json::from_value::<crate::OccurrenceName>(whole).is_ok());
     }
 
     use std::fs;
