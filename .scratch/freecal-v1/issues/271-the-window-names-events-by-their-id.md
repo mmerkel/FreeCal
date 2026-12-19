@@ -9,7 +9,7 @@
 
 Spec: "Core application interface"; "Untrusted content". ADRs 0023 ("Event Entries, Entry Versions and Version Spans", Consequences), 0022. Layout: "By phase", 271.
 
-**Blocked by:** 277, 287
+**Blocked by:** 287, 288
 
 **Status:** ready-for-agent
 
@@ -17,13 +17,13 @@ Spec: "Core application interface"; "Untrusted content". ADRs 0023 ("Event Entri
 
 - [ ] No type of the core interface names an Event by Combined Event Key; `EventEntryId` in `src/core/types.generated.ts` is the Event's ID
 - [ ] With an Exception open in the details and selected in the grid, changing its Recurring Event's start zone leaves both naming it, with no refresh of keys in the window
-- [ ] Moving an Event answers the new Event's ID; undoing the move brings back the old one
+- [ ] Moving an Event answers the new Event's ID; undoing the move brings back the old one (the core's answer is 287's; here it crosses the interface)
 - [ ] An ID whose Event was dropped gives the not-found error, never another Event
 - [ ] 221's refresh of keys is gone
-- [ ] An Exception is named by its ID alone; any other Occurrence by its Recurring Event's ID and its recurrence ID, which the window only compares and hands back
-- [ ] Changing an Occurrence that becomes an Exception answers the new ID, and the open details and the selection follow it
+- [ ] An Occurrence's name (new term, below) is its Event Entry's ID alone for a single Event, an Exception or a whole Recurring Event, and its Recurring Event's ID with its recurrence ID for any other Occurrence; the window only compares it whole and hands it back, and it holds no Event Kind
+- [ ] Changing an Occurrence that becomes an Exception answers the new ID across the interface; the window has nothing open to follow it with (Save closes the editor and drops the Selection Key, a drop needs every dialog closed), and a test says so
 - [ ] A recurrence ID that names no Occurrence any more, as after a sync changed its Recurring Event's start, is treated as an Occurrence that is gone
-- [ ] The core says whether an Event Entry is an Exception; the window no longer asks whether its recurrence ID is empty (`src/lib/EventDetails.svelte:276`)
+- [ ] An Exception whose Event Kind changes between two reads (its Recurring Event deleted on the server, or its series' start changed so that it names an Occurrence again) stays open in the details and selected in the grid
 
 ## Comments
 
@@ -38,3 +38,9 @@ Spec: "Core application interface"; "Untrusted content". ADRs 0023 ("Event Entri
   - `EventEntryId` (`store/mod.rs`) becomes `pub`, serialized as its number and branded `number & { readonly __brand: "EventEntryId" }`, with a maker in `src/test/ids.ts`; its entry in `core/clippy.toml`'s `disallowed-types` goes. `CombinedEventKey` loses `Serialize`, `Deserialize`, its TS type and `pub use` in `lib.rs`, with its two serialization tests (`store/mod.rs`); `LaterChange::key` and `LeftOut::key` (`history/undo.rs`) become `EventEntryId`. `Opened::load` takes an `EventEntryId`: `Store::calendar_and_uid_of`, then the current Event Entry with that ID among `Loaded::of_uid`'s, else `EventNotFound` (a dropped or deleted Event Entry's ID names nothing else, as IDs aren't given out again); `Source` gains `calendar_and_uid_of`.
   - Switched-off tests: none turned off or on. New terms: `of_recurring_event` (code only), proposed above. Conformance Breaches: none.
 - 2026-12-19 (with the user): the split approved, the inside is ticket 287, which 271 now waits for. Decision 3 (the edit operations answer an `EventEntryId`) approved; it is built in 287. Decisions 1 and 2 open, options given to the user.
+- 2026-12-19 (with the user): decisions 1 and 2 settled, and 271 split once more, so that each ticket fits one session (the design below is too much for one):
+  - **Ticket 287** (core inside, interface unchanged), then **288** (the Event Kind: the core says what kind of Event or Occurrence it is and whether its repeat rule may change; the window asks it instead of testing recurrence IDs and `repeat`; keys unchanged), then **289** (the details say when an Exception stands apart from its series), and **271** (names by ID) last. 271 is blocked by 287 and 288; 289 only by 288, so it may come before or after 271.
+  - **Decision 1, decided:** (new term, code only) **Event Kind**, `EventKind`: single, Recurring Event or Exception, on `Event` and `Occurrence`, in place of `Event::recurrence_id` (288). An Exception that changes alone and asks no Scope Prompt has the kind single: an Event of its own (`GLOSSARY.md`) and one that names no Occurrence of its rule (ADR 0022). The core already treats both so (edit alone, `exception_counts` none, delete alone); the window stops offering choices whose answers don't differ. Strongest con: an Event Entry stored as an Exception shows as single, so "the core says whether an Event Entry is an Exception" means an Exception of a Recurring Event, as the reworded box in 288 says.
+  - Also 288: (new term, code only) `Event::repeat_editable`, whether the editor may change the repeat rule (today `repeatable`, worked out in `windowDialogs.svelte.ts` from the recurrence ID and `repeat`), so that a single-kind Exception isn't offered a rule the core must refuse, as an Exception never becomes another kind of Event Entry (277).
+  - **Decision 2, decided:** (new term, glossary, Internals) **Occurrence Name**, `OccurrenceName`: how the window names what it shows and hands back, one of `{ event: EventEntryId }` (a single Event, an Exception, a Recurring Event as a whole) and `{ recurringEvent: EventEntryId, recurrenceId }` (an Occurrence no Exception changed). The Event Kind stands beside it, never in it: a kind may change between reads while the name stays, as an Exception's does when its Recurring Event goes. The Selection Key holds an Occurrence Name and is compared whole (the grid's string, `gridDrag.ts`'s `occurrenceId`, serves). The operations of one Occurrence take an Occurrence Name; the core answers `OccurrenceNotFound` for a recurrence ID that names no Occurrence any more. Strongest con: more churn in the grid's `extendedProps` and the fixtures than two fields would cost.
+  - The boxes on the answered ID and the Exception's kind follow; the box on the core saying whether an Event Entry is an Exception moved to 288.

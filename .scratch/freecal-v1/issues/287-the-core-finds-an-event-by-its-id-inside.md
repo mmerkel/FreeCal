@@ -1,6 +1,6 @@
 # 287: The core finds an Event by its ID inside
 
-**What to build:** The inside of ticket 271, split from it on 2026-12-19 (with the user) so that each fits one session: the core loads, reads and writes Events by their Event Entry ID (`EventEntryId`, ADR 0023, "Consequences"), while its interface still names them by Combined Event Key until 271 switches the interface, the shell and the window. Nothing changes for the user.
+**What to build:** The inside of ticket 271 (with 288 and 289 the others split from it), split from it on 2026-12-19 (with the user) so that each fits one session: the core loads, reads and writes Events by their Event Entry ID (`EventEntryId`, ADR 0023, "Consequences"), while its interface still names them by Combined Event Key until 271 switches the interface, the shell and the window. Nothing changes for the user.
 
 - **Loading:** `Loaded` and `Exception` (`core/src/event/mod.rs`) carry each Event Entry's `EventEntryId`, from `UidEvent::event_entry`; `Opened` says the ID of the Event it opened.
 - **Writes answer the ID:** `SnapshotWriter::create` and `replace` (`core/src/history/mod.rs`) answer the Event Entry they wrote, which `became` (`core/src/event/scope.rs`) needs for its `Loaded`. `edit_event` and `edit_occurrence` (`event/scope.rs`) answer the ID of the Event the changed Occurrence belongs to afterwards: the new Event's after a move to another Calendar, the new Exception's after "this event only" (decision 3 of 271, approved 2026-12-19). `Core`'s edit and reschedule operations pass it on.
