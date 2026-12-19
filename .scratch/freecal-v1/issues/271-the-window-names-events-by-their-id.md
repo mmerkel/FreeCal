@@ -9,7 +9,7 @@
 
 Spec: "Core application interface"; "Untrusted content". ADRs 0023 ("Event Entries, Entry Versions and Version Spans", Consequences), 0022. Layout: "By phase", 271.
 
-**Blocked by:** 277
+**Blocked by:** 277, 287
 
 **Status:** ready-for-agent
 
@@ -37,3 +37,4 @@ Spec: "Core application interface"; "Untrusted content". ADRs 0023 ("Event Entri
   - Decision, for review: `edit_event`, `reschedule_event`, `edit_occurrence` and `reschedule_occurrence` answer an `EventEntryId` (the Event's after a move, the new Exception's after "this event only"). The window needs no following today: Save closes the editor and drops the Selection Key (`WindowDialogs::#show`), and a drop needs every dialog closed (`reschedule`), so the box "the open details and the selection follow it" holds with nothing open to follow; its test checks the answer at the core. Strongest con: an answer the window ignores, kept for the box and for a later window that keeps the details open.
   - `EventEntryId` (`store/mod.rs`) becomes `pub`, serialized as its number and branded `number & { readonly __brand: "EventEntryId" }`, with a maker in `src/test/ids.ts`; its entry in `core/clippy.toml`'s `disallowed-types` goes. `CombinedEventKey` loses `Serialize`, `Deserialize`, its TS type and `pub use` in `lib.rs`, with its two serialization tests (`store/mod.rs`); `LaterChange::key` and `LeftOut::key` (`history/undo.rs`) become `EventEntryId`. `Opened::load` takes an `EventEntryId`: `Store::calendar_and_uid_of`, then the current Event Entry with that ID among `Loaded::of_uid`'s, else `EventNotFound` (a dropped or deleted Event Entry's ID names nothing else, as IDs aren't given out again); `Source` gains `calendar_and_uid_of`.
   - Switched-off tests: none turned off or on. New terms: `of_recurring_event` (code only), proposed above. Conformance Breaches: none.
+- 2026-12-19 (with the user): the split approved, the inside is ticket 287, which 271 now waits for. Decision 3 (the edit operations answer an `EventEntryId`) approved; it is built in 287. Decisions 1 and 2 open, options given to the user.
