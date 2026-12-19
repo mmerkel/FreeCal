@@ -24,7 +24,7 @@ Spec: "Local Store". ADRs 0020 (Snapshots), 0023 ("Who may write", "Where the in
 
 Started from commit 871be55.
 
-**Decisions, for review:**
+**Decisions** (approved by the user 2026-12-19, all three):
 
 1. **The test of `undoes` to empty ignores `CHECK`s.** Until 185 loosens `CHECK ((origin = 'undo') = (undoes IS NOT NULL))`, emptying an Undo's `undoes` is refused by the `CHECK`, so `a_snapshot_refuses_every_update_but_losing_what_it_undoes` (`store/schema.rs`) sets `PRAGMA ignore_check_constraints` to test the trigger alone. Strongest con: it tests a plain update, not the `ON DELETE SET NULL` that the exception is for; 185 must test the drop of an Undo's taken-back Snapshot end to end.
 2. **`snapshot_never_changes` names every other column of `snapshot`** (they must stay equal when `undoes` empties), as `entry_version_span_only_ends` does. Strongest con: a column added later must be added to the trigger by hand; the test catches one left out, as it changes each column of `pragma_table_info` together with emptying `undoes`.
