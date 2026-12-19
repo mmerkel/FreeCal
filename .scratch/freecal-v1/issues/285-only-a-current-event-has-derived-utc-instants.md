@@ -60,3 +60,4 @@ Spec: "Local Store". ADRs 0023 ("Event Entries, Entry Versions and Version Spans
   - New terms (code only): `CurrentInstants`, an Event Entry's derived UTC instants beside the current Entry Version they were derived from, as `current_instants` reads them; `INSTANTS_OF_THE_CURRENT_VERSION`, the join of `derived_utc_instants` to that version; `write_instants_of_last`, the Store Check tests' helper; `event_fields_of` (`store/sql/mod.rs`), `EVENT_FIELDS` qualified by a table alias, from the implementation but not listed there. Still open from the implementation: `instants_of_the_open_version_span`, `instants_all_day_of_their_version`, `Harness::derived_utc_instants`.
   - Conformance Breaches: none.
   - Follow-up tickets: none.
+- 2026-12-19 (with the user, going over the review's decision): ADR 0023's "rebuilt" for a `derived_` table is amended to "recomputed", decided by the user, and the layout plan's `derived_utc_instants` row follows.
