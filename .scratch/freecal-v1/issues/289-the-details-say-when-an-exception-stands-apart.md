@@ -38,3 +38,5 @@ Layout plan: no departure.
 Switched-off tests: none switched off or on.
 
 Conformance Breaches: none.
+
+2026-12-19: Decision approved by the user: `Apart::OfItsOwn`'s doc leaves out a Recurring Event whose rule FreeCal can't read, as a stored rule that doesn't read stops FreeCal, so the case can't arise (as `EventKind::Single`'s after 288's review). Strongest con: the doc is narrower than `GLOSSARY.md`'s "Event of its own".
