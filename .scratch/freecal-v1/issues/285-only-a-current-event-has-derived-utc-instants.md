@@ -14,15 +14,23 @@ Spec: "Local Store". ADRs 0023 ("Event Entries, Entry Versions and Version Spans
 
 **Blocked by:** 273
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `entry_version` has no instants and no row of it changes; a `derived_utc_instants` row exists exactly for each open Version Span, with its Entry Version, and the Store Check reports one missing, extra or on another version
-- [ ] Opening a Version Span, an Undo's bring-back included, writes the instants from the version's fields; `SnapshotWriter::bring_back` has no step of its own for them
-- [ ] Opening the Local Store under other time zone rules recomputes the `derived_utc_instants` rows; the existing tests of the recompute, the range query and the Undo pass
-- [ ] ADR 0023 says where the instants live and states the `derived_` prefix
-- [ ] `GLOSSARY.md` follows
+- [x] `entry_version` has no instants and no row of it changes; a `derived_utc_instants` row exists exactly for each open Version Span, with its Entry Version, and the Store Check reports one missing, extra or on another version
+- [x] Opening a Version Span, an Undo's bring-back included, writes the instants from the version's fields; `SnapshotWriter::bring_back` has no step of its own for them
+- [x] Opening the Local Store under other time zone rules recomputes the `derived_utc_instants` rows; the existing tests of the recompute, the range query and the Undo pass
+- [x] ADR 0023 says where the instants live and states the `derived_` prefix
+- [x] `GLOSSARY.md` follows
 
 ## Comments
 - 2026-12-19 (with the user): the table's name `derived_utc_instants` (code only, after the GLOSSARY's "Derived UTC instants") and the `derived_` prefix for tables of computed data, approved by the user; `current_instants`, `cache_` and `window_` rejected.
+- 2026-12-19 (implementation): Started from commit 6dca105.
+  - **decision, for review:** `current_entry_version` takes the instants by a left join on the Event Entry and the open span's Entry Version, so that a missing row, or one of another version, leaves them empty: their reader (`stored`) then stops FreeCal, the grid's range query leaves the Event out, and the Store Check reports it, while every other read (a write's `current_version_of`, the Undo) still finds the Event. Strongest con: in a release build, where the Store Check doesn't run, a missing row hides the Event from the grid alone without a word; an inner join would hide it from every read, which a write would then meet as a refused second open Version Span.
+  - **decision, for review:** the trigger `entry_version_content_never_changes` is `entry_version_never_changes` and refuses every update without listing columns, as `event_entry_never_changes` does; its test updates each column of `pragma_table_info` and expects the refusal. Strongest con: a renamed trigger beside the layout plan's and the earlier tickets' name for it (the layout plan notes it).
+  - **decision, for review:** the speed the ticket measured isn't reached, and nothing here tries to: the range query's condition (`shown_events_sql`, `store/sql/mod.rs`) reads `all_day` from `entry_version`, so SQLite reads every current Entry Version before it can filter on the narrow rows, whichever table leads the plan (tried with a `CROSS JOIN` from `derived_utc_instants`: same work). 274's benchmark, same machine: before (6dca105) 59.3 / 38.4 / 56.9 ms; after, two runs, 50.4 / 39.4 / 68.9 ms and 52.0 / 38.1 / 74.0 ms (the week around today, 3 years back, around today after an edit). The read after an edit looks 20 to 30% slower, unexplained (the edit writes one more row and deletes one); left for 223, whose comment has the numbers. Strongest con: the ticket's speed reason is unmet until 223 changes the condition (for example `all_day` beside the instants on the new table).
+  - Rules from the replaced decision of 2026-11-29 (instants on current Entry Versions, recomputed in place): the writer `open` (`history/versions.rs`) writes the row for every Version Span it opens, a new version or one an Undo brings back (`SnapshotWriter::bring_back` has no step of its own); `end` deletes it; `insert` writes none; the recompute (`recompute_instants`, `history/mod.rs`) reads them by Event Entry (`Store::current_event_instants`) and updates them (`write_instants`); a Calendar's removal (`versions::remove_calendar`) deletes them before the Event Entries; the readers (`shown_events_sql` and `current_instants`, `store/sql/mod.rs`) read them through `current_entry_version`; the Store Check holds a row exactly for each open Version Span with its version (`instants_of_the_open_version_span`) and its span (`instants_are_spans`); the schema refuses every update of `entry_version`. Tests that arranged instants on `entry_version` (`event_times.rs`, `undo.rs`, `caldav_sync.rs`, the Store Check's and the schema's) arrange the new table.
+  - New terms (code only): `instants_of_the_open_version_span`, the Store Check's invariant; `Harness::derived_utc_instants` (`core/tests/support/mod.rs`), the SQL condition picking an Event's row; `entry_version_never_changes`, the trigger.
+  - Switched-off tests: none turned off or on.
+  - Conformance Breaches: none.

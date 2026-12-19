@@ -93,6 +93,24 @@ const INVARIANTS: &[Invariant] = &[
                 WHERE (recurrence_id IS NOT NULL) <> is_exception",
     },
     Invariant {
+        name: "instants_of_the_open_version_span",
+        rule: "An Event Entry has derived UTC instants exactly when it has an open Version \
+               Span, of that span's Entry Version (ADR 0023, \"Where the invariants are \
+               recorded\").",
+        query: "SELECT 'event_entry ' || open.event_entry || ': missing' \
+                FROM entry_version_span AS open \
+                WHERE open.\"end\" IS NULL AND NOT EXISTS \
+                  (SELECT 1 FROM derived_utc_instants WHERE event_entry = open.event_entry) \
+                UNION ALL \
+                SELECT 'event_entry ' || instants.event_entry || ': ' || \
+                  CASE WHEN open.entry_version IS NULL THEN 'extra' \
+                    ELSE 'entry_version ' || instants.entry_version END \
+                FROM derived_utc_instants AS instants \
+                LEFT JOIN entry_version_span AS open \
+                  ON open.event_entry = instants.event_entry AND open.\"end\" IS NULL \
+                WHERE open.entry_version IS NOT instants.entry_version",
+    },
+    Invariant {
         name: "one_current_exception",
         rule: "A Calendar has one current Exception per UID and recurrence ID \
                (ADR 0023, \"Where the invariants are recorded\").",
@@ -158,15 +176,14 @@ const EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT: (&str, &str) = (
      (ADR 0022, RFC 5545).",
 );
 
-/// That a current Entry Version's derived instants are the span of its
-/// fields under the build's time zone rules, which opening the Local Store
-/// recomputes them with (`history::recompute_instants`). One that isn't
-/// current keeps those it had when it was last current.
+/// That an Event Entry's derived UTC instants are the span of its current
+/// Entry Version's fields under the build's time zone rules, which opening
+/// the Local Store recomputes them with (`history::recompute_instants`).
 const INSTANTS_ARE_SPANS: (&str, &str) = (
     "instants_are_spans",
-    "A current Entry Version's start_utc and end_utc are the span of its fields under the \
-     build's time zone rules, so that the window's range query finds its Occurrences \
-     (ADR 0007; CODING_STANDARDS.md, \"Conformance\").",
+    "An Event Entry's derived start_utc and end_utc are the span of its current Entry \
+     Version's fields under the build's time zone rules, so that the window's range query \
+     finds its Occurrences (ADR 0007; CODING_STANDARDS.md, \"Conformance\").",
 );
 
 /// Runs every invariant's query on `sql`, then the checks of every Entry
@@ -191,7 +208,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
             ),
         }
     }
-    for (id, (start_utc, end_utc), fields) in super::sql::current_instants(sql)? {
+    for (event_entry, (start_utc, end_utc), _, fields) in super::sql::current_instants(sql)? {
         // Not a failure: `entry_versions` gives it to the check above.
         let Ok(fields) = fields else { continue };
         let (start, end) = span(&fields);
@@ -205,7 +222,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         if !columns.is_empty() {
             violations.push(violation(
                 INSTANTS_ARE_SPANS,
-                format!("entry_version {id}: {}", columns.join(", ")),
+                format!("event_entry {event_entry}: {}", columns.join(", ")),
             ));
         }
     }
@@ -330,6 +347,9 @@ mod tests {
     fn insert(sql: &Connection, uid: &str, begin: i64, end: Option<i64>) {
         insert_without_span(sql, uid);
         open_span(sql, begin, end);
+        if end.is_none() {
+            derive(sql, (1_791_158_400, 1_791_244_800));
+        }
     }
 
     /// Inserts an Entry Version of Calendar 1 with the UID `uid` that has no
@@ -339,9 +359,8 @@ mod tests {
         let event_entry = event_entry(sql, uid, false);
         sql.execute(
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
-             start_utc, end_utc, location, description) \
-             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 1791158400, 1791244800, \
-             '', '')",
+             location, description) \
+             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', '', '')",
             [event_entry],
         )
         .unwrap();
@@ -354,6 +373,18 @@ mod tests {
             "INSERT INTO entry_version_span (entry_version, event_entry, \"begin\", \"end\") \
              SELECT id, event_entry, ?1, ?2 FROM entry_version WHERE id = last_insert_rowid()",
             rusqlite::params![begin, end],
+        )
+        .unwrap();
+    }
+
+    /// Writes `instants` as the derived UTC instants of the Entry Version
+    /// inserted last, as opening its Version Span does.
+    fn derive(sql: &Connection, (start_utc, end_utc): (i64, i64)) {
+        sql.execute(
+            "INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, end_utc) \
+             SELECT event_entry, id, ?1, ?2 FROM entry_version \
+             WHERE id = (SELECT max(id) FROM entry_version)",
+            [start_utc, end_utc],
         )
         .unwrap();
     }
@@ -378,7 +409,8 @@ mod tests {
 
     /// Inserts an Entry Version of Calendar 1 with the UID `uid`, current
     /// since Snapshot 1, with `column` set to the SQL literal `value`; its
-    /// instants are those of its times without a rule.
+    /// derived instants (`start_utc`, `end_utc`) are those of its times
+    /// without a rule.
     fn insert_with(sql: &Connection, uid: &str, column: &str, value: &str) {
         insert_with_all(sql, uid, &[(column, value)]);
     }
@@ -390,9 +422,18 @@ mod tests {
             .iter()
             .find(|(column, _)| *column == "\"end\"")
             .map(|(_, end)| end.parse().unwrap());
+        let instant = |name: &str, default: i64| {
+            set.iter()
+                .find(|(column, _)| *column == name)
+                .map_or(default, |(_, value)| value.parse().unwrap())
+        };
+        let instants = (
+            instant("start_utc", 1_791_183_600),
+            instant("end_utc", 1_791_187_200),
+        );
         let set: Vec<_> = set
             .iter()
-            .filter(|(column, _)| *column != "\"end\"")
+            .filter(|(column, _)| !["\"end\"", "start_utc", "end_utc"].contains(column))
             .collect();
         let mut columns = vec![
             ("title", "'Dentist'".to_owned()),
@@ -401,8 +442,6 @@ mod tests {
             ("end_at", "'2026-10-05T10:00:00'".to_owned()),
             ("start_zone", "'Europe/Berlin'".to_owned()),
             ("end_zone", "'Europe/Berlin'".to_owned()),
-            ("start_utc", "1791183600".to_owned()),
-            ("end_utc", "1791187200".to_owned()),
             ("location", "''".to_owned()),
             ("description", "''".to_owned()),
         ];
@@ -425,6 +464,9 @@ mod tests {
         )
         .unwrap();
         open_span(sql, 1, end);
+        if end.is_none() {
+            derive(sql, instants);
+        }
     }
 
     fn broken(sql: &Connection) -> Vec<(&'static str, String)> {
@@ -719,33 +761,49 @@ mod tests {
         );
     }
 
-    /// A current Entry Version whose derived instants aren't the span of its
-    /// fields is reported by column, a rule's last Occurrence included; one
-    /// that isn't current keeps those it had when it was last current.
+    /// Derived instants that aren't the span of the current Entry
+    /// Version's fields are reported by column, a rule's last Occurrence
+    /// included.
     #[test]
     fn instants_that_arent_the_span_of_the_fields_are_reported() {
         let sql = keeping_every_invariant();
         insert_with(&sql, "start", "start_utc", "0");
         insert_with(&sql, "end", "end_utc", "0");
         insert_with(&sql, "ruled", "rrule", "'FREQ=DAILY;COUNT=3'");
-        sql.execute(
-            "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
-             start_utc, end_utc, location, description) \
-             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', 0, 0, '', '')",
-            [event_entry(&sql, "ended", false)],
-        )
-        .unwrap();
-        open_span(&sql, 1, Some(2));
 
         assert_eq!(
             broken(&sql),
             [
-                (
-                    "instants_are_spans",
-                    "entry_version 3: start_utc".to_owned()
-                ),
-                ("instants_are_spans", "entry_version 4: end_utc".to_owned()),
-                ("instants_are_spans", "entry_version 5: end_utc".to_owned()),
+                ("instants_are_spans", "event_entry 3: start_utc".to_owned()),
+                ("instants_are_spans", "event_entry 4: end_utc".to_owned()),
+                ("instants_are_spans", "event_entry 5: end_utc".to_owned()),
+            ]
+        );
+    }
+
+    /// Ticket 285: derived instants missing for an open Version Span, kept
+    /// for an Event Entry without one, and of an Entry Version that isn't
+    /// the open span's are reported.
+    #[test]
+    fn instants_not_of_the_open_version_span_are_reported() {
+        let sql = keeping_every_invariant();
+        insert_with(&sql, "missing", "title", "'Missing'");
+        insert_with_all(&sql, "extra", &[("\"end\"", "2")]);
+        derive(&sql, (1_791_183_600, 1_791_187_200));
+        sql.execute_batch(
+            "DELETE FROM derived_utc_instants WHERE event_entry = 3;
+             UPDATE derived_utc_instants SET entry_version = 1 WHERE event_entry = 1;",
+        )
+        .unwrap();
+
+        let mut found = found_of(&sql, "instants_of_the_open_version_span");
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                "event_entry 1: entry_version 1",
+                "event_entry 3: missing",
+                "event_entry 4: extra",
             ]
         );
     }
@@ -791,6 +849,7 @@ mod tests {
         insert(&sql, "merged", 3, None);
         sql.execute_batch(
             "DELETE FROM entry_version_span WHERE entry_version = 4;
+             DELETE FROM derived_utc_instants WHERE entry_version = 4;
              INSERT INTO incoming_entry_version (snapshot, entry_version) VALUES (3, 3), (3, 4);",
         )
         .unwrap();

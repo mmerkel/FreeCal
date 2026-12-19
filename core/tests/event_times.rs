@@ -87,8 +87,8 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
     drop(core);
     harness.arrange_local_store(&format!(
         "UPDATE app_state SET time_zone_rules = '2020a';
-         UPDATE entry_version SET start_utc = 0, end_utc = 60 WHERE {};",
-        harness.current_entry_version(&call.combined_event_key)
+         UPDATE derived_utc_instants SET start_utc = 0, end_utc = 60 WHERE {};",
+        harness.derived_utc_instants(&call.combined_event_key)
     ));
 
     let core = harness.open();
@@ -205,12 +205,15 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     harness.arrange_local_store(&format!(
         "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES ({}, 'x', 0);
          INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, start_zone,
-             end_zone, start_utc, end_utc, location, description)
+             end_zone, location, description)
          VALUES (last_insert_rowid(), 'Flight', 0, '2026-10-05T23:00:00', '2026-10-06T00:30:00',
-             'Europe/Berlin', 'Europe/London', {}, {}, '', '');
+             'Europe/Berlin', 'Europe/London', '', '');
          INSERT INTO entry_version_span (entry_version, event_entry, \"begin\")
          SELECT id, event_entry, (SELECT max(id) FROM snapshot) FROM entry_version
-         WHERE id = last_insert_rowid();",
+         WHERE id = last_insert_rowid();
+         INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, end_utc)
+         SELECT event_entry, id, {}, {} FROM entry_version
+         WHERE id = (SELECT max(id) FROM entry_version);",
         home.0,
         seconds("2026-10-05T21:00:00Z"),
         seconds("2026-10-05T23:30:00Z"),

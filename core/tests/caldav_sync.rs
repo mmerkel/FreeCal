@@ -1099,6 +1099,8 @@ fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it() {
         "UPDATE calendar SET synced = 0, sync_token = NULL WHERE id = {0};
          DELETE FROM entry_version_span WHERE event_entry IN
              (SELECT id FROM event_entry WHERE calendar_id = {0} AND uid = 'review');
+         DELETE FROM derived_utc_instants WHERE event_entry IN
+             (SELECT id FROM event_entry WHERE calendar_id = {0} AND uid = 'review');
          DELETE FROM incoming_entry_version WHERE entry_version IN
              (SELECT entry_version.id FROM entry_version JOIN event_entry
                 ON event_entry.id = entry_version.event_entry

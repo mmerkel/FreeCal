@@ -259,7 +259,7 @@ An Event's Event Times with, for a Recurring Event, its Repeat Rule built at the
 _Avoid_: Schedule (on its own: the Sync Scheduler decides when FreeCal syncs)
 
 **Derived UTC instants**:
-An Entry Version's start and end as UTC instants, computed from its wall times and Event Time Zones with the build's time zone rules. They are no part of what the Entry Version holds, so no Snapshot records them, and opening the Local Store recomputes them in place.
+The start and end of an Event Entry's current Entry Version as UTC instants, computed from its wall times and Event Time Zones with the build's time zone rules and kept beside it while it is current. They are no part of what the Entry Version holds, so no Snapshot records them; making a version current computes them, and opening the Local Store under other time zone rules recomputes them in place.
 _Avoid_: UTC times (on their own), cached times
 
 **Store Check**:

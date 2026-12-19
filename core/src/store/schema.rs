@@ -44,7 +44,8 @@ const MIGRATIONS: &[&str] = &[
     // Entry Version it took in, in `incoming_entry_version` (ADR 0023, "What
     // an Incoming Sync took in"). An Entry Version keeps wall times with an
     // Event Time Zone each for start and
-    // end, with the UTC instants derived (ADR 0007); its flags are 0 or 1
+    // end, the current one's UTC instants derived in `derived_utc_instants`
+    // (ADR 0007); its flags are 0 or 1
     // (their `CHECK`s, `CODING_STANDARDS.md`, "Conformance"). AUTOINCREMENT
     // keeps a row ID from being given out again. The Calendar History's
     // tables are `STRICT`, so a value of the wrong type is refused when written
@@ -234,8 +235,6 @@ const MIGRATIONS: &[&str] = &[
         end_at TEXT NOT NULL,
         start_zone TEXT,
         end_zone TEXT,
-        start_utc INTEGER NOT NULL,
-        end_utc INTEGER NOT NULL,
         location TEXT NOT NULL,
         description TEXT NOT NULL,
         description_html INTEGER NOT NULL DEFAULT 0 CHECK (description_html IN (0, 1)),
@@ -252,29 +251,11 @@ const MIGRATIONS: &[&str] = &[
     -- composite foreign key to this index.
     CREATE UNIQUE INDEX entry_version_of_event_entry ON entry_version (id, event_entry);
     CREATE INDEX entry_version_event_entry ON entry_version (event_entry);
-    -- ADR 0023, \"Who may write\": an Entry Version's content never changes.
-    CREATE TRIGGER entry_version_content_never_changes
+    -- ADR 0023, \"Who may write\": an Entry Version never changes.
+    CREATE TRIGGER entry_version_never_changes
         BEFORE UPDATE ON entry_version
-        WHEN NEW.id IS NOT OLD.id OR NEW.event_entry IS NOT OLD.event_entry OR NEW.title IS NOT OLD.title OR NEW.all_day IS NOT OLD.all_day
-            OR NEW.start_at IS NOT OLD.start_at OR NEW.end_at IS NOT OLD.end_at OR NEW.start_zone IS NOT OLD.start_zone
-            OR NEW.end_zone IS NOT OLD.end_zone OR NEW.location IS NOT OLD.location OR NEW.description IS NOT OLD.description
-            OR NEW.description_html IS NOT OLD.description_html OR NEW.zone_pinned IS NOT OLD.zone_pinned OR NEW.rrule IS NOT OLD.rrule
-            OR NEW.exdates IS NOT OLD.exdates OR NEW.recurrence_id IS NOT OLD.recurrence_id
     BEGIN
-        SELECT RAISE(ABORT, 'an Entry Version''s content never changes');
-    END;
-    -- Decided 2026-11-29 (ticket 178's review): the derived UTC instants are
-    -- recomputed in place when the time zone rules change and when an Undo
-    -- brings an Entry Version back, on current Entry Versions only, those
-    -- with an open Version Span; no Snapshot records them (ADR 0023, ADR
-    -- 0007, ADR 0020).
-    CREATE TRIGGER entry_version_instants_only_while_current
-        BEFORE UPDATE OF start_utc, end_utc ON entry_version
-        WHEN (NEW.start_utc IS NOT OLD.start_utc OR NEW.end_utc IS NOT OLD.end_utc)
-            AND NOT EXISTS (SELECT 1 FROM entry_version_span
-                WHERE event_entry = OLD.event_entry AND entry_version = OLD.id AND \"end\" IS NULL)
-    BEGIN
-        SELECT RAISE(ABORT, 'only a current Entry Version''s UTC instants change');
+        SELECT RAISE(ABORT, 'an Entry Version never changes');
     END;
     -- ADR 0023, \"Where the invariants are recorded\" (ticket 277): an Entry
     -- Version, an ended one too, has a recurrence ID exactly when its Event
@@ -346,6 +327,21 @@ const MIGRATIONS: &[&str] = &[
     BEGIN
         SELECT RAISE(ABORT, 'a Version Span changes only by ending, or by losing its begin to the drop');
     END;
+    -- The derived UTC instants (ADR 0007) of each Event Entry's current
+    -- Entry Version, that of its open Version Span: opening a Version Span
+    -- writes them from the Entry Version's fields, ending it deletes them,
+    -- and opening the Local Store under other time zone rules recomputes
+    -- them. As every `derived_` table (ADR 0023, \"Where the invariants are
+    -- recorded\"), it holds no content and no Snapshot records it. The
+    -- Store Check holds that a row exists exactly for each open Version
+    -- Span, with its Entry Version.
+    CREATE TABLE derived_utc_instants (
+        event_entry INTEGER PRIMARY KEY REFERENCES event_entry (id),
+        entry_version INTEGER NOT NULL,
+        start_utc INTEGER NOT NULL,
+        end_utc INTEGER NOT NULL,
+        FOREIGN KEY (entry_version, event_entry) REFERENCES entry_version (id, event_entry)
+    ) STRICT;
     -- ADR 0023, \"What an Incoming Sync took in\": each Entry Version an
     -- Incoming Sync took in, once, with its Incoming Sync Snapshot.
     CREATE TABLE incoming_entry_version (
@@ -363,14 +359,20 @@ const MIGRATIONS: &[&str] = &[
         SELECT RAISE(ABORT, 'only an Incoming Sync Snapshot takes in an Entry Version');
     END;
     -- Its `event_entry` is the open Version Span's, so that a read of one
-    -- Event Entry's finds it through `entry_version_span_open`.
+    -- Event Entry's finds it through `entry_version_span_open`. The
+    -- instants are a left join, so that a missing row leaves them empty,
+    -- which their reader refuses, rather than hiding the Event from every
+    -- read.
     CREATE VIEW current_entry_version AS
         SELECT entry_version.id, open.event_entry, calendar_id, uid, title,
-            all_day, start_at, end_at, start_zone, end_zone, start_utc, end_utc, location,
-            description, description_html, zone_pinned, rrule, exdates, recurrence_id
+            all_day, start_at, end_at, start_zone, end_zone, instants.start_utc,
+            instants.end_utc, location, description, description_html, zone_pinned, rrule,
+            exdates, recurrence_id
         FROM entry_version_span AS open
         JOIN entry_version ON entry_version.id = open.entry_version
         JOIN event_entry ON event_entry.id = open.event_entry
+        LEFT JOIN derived_utc_instants AS instants
+            ON instants.event_entry = open.event_entry AND instants.entry_version = open.entry_version
         WHERE open.\"end\" IS NULL;
     CREATE TABLE app_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -474,8 +476,6 @@ mod tests {
             ("all_day", "1"),
             ("start_at", "'2026-10-05'"),
             ("end_at", "'2026-10-06'"),
-            ("start_utc", "0"),
-            ("end_utc", "86400"),
             ("location", "''"),
             ("description", "''"),
             ("description_html", "0"),
@@ -541,7 +541,9 @@ mod tests {
                 .to_owned(),
             "INSERT INTO snapshot (made_at, origin, user_action) VALUES (0, 'import', 'edited')"
                 .to_owned(),
-            entry_version(&[("start_utc", "'soon'")]),
+            "INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, end_utc) \
+             VALUES (1, 1, 'soon', 0)"
+                .to_owned(),
             entry_version(&[("title", "x'00'")]),
             entry_version(&[("all_day", "2")]),
             entry_version(&[("description_html", "2")]),
@@ -586,8 +588,8 @@ mod tests {
         conn.execute_batch(&format!(
             "INSERT INTO event_entry (id, calendar_id, uid, is_exception) VALUES (90, 2, 'u', 1);
              INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
-               start_utc, end_utc, location, description, recurrence_id) \
-             VALUES (90, 90, '', 1, '2026-10-05', '2026-10-06', 0, 86400, '', '', {berlin});
+               location, description, recurrence_id) \
+             VALUES (90, 90, '', 1, '2026-10-05', '2026-10-06', '', '', {berlin});
              INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
              VALUES (90, 90, 1)"
         ))
@@ -607,8 +609,8 @@ mod tests {
         let insert = |event_entry: i64, recurrence_id: &str| {
             conn.execute_batch(&format!(
                 "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
-                   start_utc, end_utc, location, description, recurrence_id) \
-                 VALUES ({event_entry}, '', 1, '2026-10-05', '2026-10-06', 0, 86400, '', '', \
+                   location, description, recurrence_id) \
+                 VALUES ({event_entry}, '', 1, '2026-10-05', '2026-10-06', '', '', \
                    {recurrence_id})"
             ))
         };
@@ -624,69 +626,58 @@ mod tests {
         insert(2, "'2026-10-05'").unwrap();
     }
 
-    /// Tickets 179 and 272, ADR 0023 ("Who may write"): the triggers refuse
-    /// every update of an Entry Version but, on a current one, its derived
-    /// UTC instants.
+    /// Tickets 179, 272 and 285, ADR 0023 ("Who may write"): an Entry
+    /// Version refuses every update, of each of its columns, current or
+    /// not.
     #[test]
-    fn an_entry_version_refuses_every_update_but_the_allowed_ones() {
+    fn an_entry_version_refuses_every_update() {
         let conn = with_two_snapshots();
         conn.execute_batch(&entry_version(&[("uid", "'u'")]))
             .unwrap();
-
-        let refused_columns = [
-            ("id", "7"),
-            ("event_entry", "2"),
-            ("title", "'Other'"),
-            ("all_day", "0"),
-            ("start_at", "'2026-10-06'"),
-            ("end_at", "'2026-10-07'"),
-            ("start_zone", "'Europe/Berlin'"),
-            ("end_zone", "'Europe/Berlin'"),
-            ("location", "'Elsewhere'"),
-            ("description", "'More'"),
-            ("description_html", "1"),
-            ("zone_pinned", "1"),
-            ("rrule", "'FREQ=DAILY'"),
-            ("exdates", "'20261006'"),
-            ("recurrence_id", "'2026-10-06'"),
-        ];
-        // A column added to `entry_version` is refused here, or allowed
-        // below, by name.
-        let mut tested: Vec<String> = refused_columns
-            .iter()
-            .map(|(column, _)| column.trim_matches('"').to_owned())
-            .chain(["start_utc", "end_utc"].map(str::to_owned))
-            .collect();
-        let mut columns: Vec<String> = conn
+        let columns: Vec<String> = conn
             .prepare("SELECT name FROM pragma_table_info('entry_version')")
             .unwrap()
             .query_map([], |row| row.get(0))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
-        tested.sort();
-        columns.sort();
-        assert_eq!(tested, columns);
 
-        for (column, value) in refused_columns {
-            let update = format!("UPDATE entry_version SET {column} = {value}");
-            assert!(conn.execute(&update, []).is_err(), "{update}");
+        for column in columns {
+            let update = format!("UPDATE entry_version SET {column} = {column}");
+            let refused = conn.execute(&update, []).unwrap_err();
+            assert!(
+                refused
+                    .to_string()
+                    .contains("an Entry Version never changes"),
+                "{update}: {refused}"
+            );
         }
+    }
 
-        conn.execute(
-            "UPDATE entry_version SET start_utc = 3600, end_utc = 90000",
-            [],
-        )
+    /// Ticket 285 (ADR 0023): the derived UTC instants name an Entry
+    /// Version of their own Event Entry, and an Event Entry has one row of
+    /// them.
+    #[test]
+    fn derived_utc_instants_of_another_event_entry_s_version_are_refused() {
+        let conn = with_two_snapshots();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        conn.execute_batch(&format!(
+            "{}; {};",
+            entry_version(&[("uid", "'one'")]),
+            entry_version(&[("uid", "'other'")])
+        ))
         .unwrap();
+        let insert = |event_entry: i64, entry_version: i64| {
+            conn.execute(
+                "INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, \
+                 end_utc) VALUES (?1, ?2, 0, 86400)",
+                [event_entry, entry_version],
+            )
+        };
 
-        conn.execute("UPDATE entry_version_span SET \"end\" = 2", [])
-            .unwrap();
-        for refused in [
-            "UPDATE entry_version SET start_utc = 0",
-            "UPDATE entry_version SET end_utc = 0",
-        ] {
-            assert!(conn.execute(refused, []).is_err(), "{refused}");
-        }
+        assert!(insert(1, 2).is_err(), "another Event Entry's version");
+        insert(1, 1).unwrap();
+        assert!(insert(1, 1).is_err(), "a second row of one Event Entry");
     }
 
     /// Ticket 272 (ADR 0023, "Two Current-Version Marks"): an Event Entry

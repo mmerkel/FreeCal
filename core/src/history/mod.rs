@@ -201,7 +201,8 @@ impl ContentAfterwards {
 /// makes one Snapshot. Version Spans open and end through it, and the
 /// Snapshot row is written with its first change, never for a step that
 /// changes nothing. A write never changes a row but a Version Span's `end`
-/// and a current Entry Version's derived UTC instants: it adds the new
+/// and the derived UTC instants it writes and deletes with each Version
+/// Span that opens or ends: it adds the new
 /// Entry Version, even when an earlier one holds the same, ends the open
 /// Version Span of the one it replaces and opens one on the new; only an
 /// Undo opens one on an Entry Version it brings back (ADR 0023), as
@@ -410,7 +411,7 @@ impl<'a> SnapshotWriter<'a> {
     fn open_new_version(&mut self, event_entry: EventEntryId, fields: &EventFields) -> Result<()> {
         let snapshot = self.snapshot()?;
         let id = versions::insert(self.sql(), event_entry, fields)?;
-        versions::open(self.sql(), id, event_entry, snapshot)?;
+        versions::open(self.sql(), id, event_entry, fields, snapshot)?;
         if self.origin.is_incoming_sync() {
             versions::take_in(self.sql(), snapshot, id)?;
         }
@@ -419,10 +420,8 @@ impl<'a> SnapshotWriter<'a> {
 
     /// Opens a new Version Span of the Entry Version `version`, whose fields
     /// are `fields`, of the Event Entry `event_entry` with this Snapshot,
-    /// after the old one ended, and computes its derived UTC instants
-    /// anew, as the time zone rules may have changed while it wasn't
-    /// current ([`recompute_instants`]). The Local Store refuses an Entry
-    /// Version of another Event Entry.
+    /// after the old one ended. The Local Store refuses an Entry Version of
+    /// another Event Entry.
     fn bring_back(
         &mut self,
         event_entry: EventEntryId,
@@ -434,8 +433,7 @@ impl<'a> SnapshotWriter<'a> {
             "only an Undo brings back an Entry Version (ADR 0023)"
         );
         let snapshot = self.snapshot()?;
-        versions::open(self.sql(), version, event_entry, snapshot)?;
-        versions::write_instants(self.sql(), version, rule::span(fields))
+        versions::open(self.sql(), version, event_entry, fields, snapshot)
     }
 
     /// (new term) The Event Entry an Event with the key `key` is added to: the
@@ -539,14 +537,13 @@ impl Source for SnapshotWriter<'_> {
 /// instants are computed with.
 const TIME_ZONE_RULES: &str = chrono_tz::IANA_TZDB_VERSION;
 
-/// Recomputes the current Entry Versions' derived UTC instants when the
-/// Local Store's were computed with other time zone rules than this
+/// Recomputes the derived UTC instants of the current Entry Versions when
+/// the Local Store's were computed with other time zone rules than this
 /// build's, while it opens, in its Database Transaction
 /// `database_transaction`. They are computed from the fields, and so no
-/// part of what an Entry Version holds: no Snapshot records the change,
-/// and one that isn't current keeps those it had when it was last current;
-/// an Undo that brings it back computes them anew
-/// ([`SnapshotWriter::write_contents`]).
+/// part of what an Entry Version holds: no Snapshot records the change.
+/// Only current Entry Versions have them; opening a Version Span computes
+/// them under this build's rules.
 /// A change is no failure: one info Log line says how many changed.
 pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> Result<()> {
     let recorded = database_transaction.time_zone_rules()?;

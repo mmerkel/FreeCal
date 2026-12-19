@@ -364,31 +364,42 @@ pub(in crate::store) fn entry_versions(
 /// An Entry Version's row ID and its fields.
 type RowFields = (i64, EventFields);
 
-/// A current Entry Version as [`current_instants`] reads it: its row ID,
-/// its derived instants (`start_utc`, `end_utc`), and its fields or the
-/// first that doesn't read.
-type VersionInstants = (i64, (i64, i64), std::result::Result<EventFields, String>);
+/// An Event Entry's derived instants as [`current_instants`] reads them:
+/// its row ID, the instants (`start_utc`, `end_utc`), and its current Entry
+/// Version's row ID and fields or the first that doesn't read.
+type VersionInstants = (
+    i64,
+    (i64, i64),
+    i64,
+    std::result::Result<EventFields, String>,
+);
 
-/// A current Entry Version's ID, its fields and its derived instants
-/// (`start_utc`, `end_utc`), for the open's recompute.
-pub(crate) type EventInstants = (EntryVersionId, EventFields, (i64, i64));
+/// An Event Entry's ID, its current Entry Version's fields and its derived
+/// instants (`start_utc`, `end_utc`), for the open's recompute.
+pub(crate) type EventInstants = (EventEntryId, EventFields, (i64, i64));
 
-/// Every current Entry Version with its derived instants, read as every
-/// Event is ([`read_event_fields`]): the one reader of the instants
-/// beside the fields. The Store Check skips one whose fields don't read, as
-/// [`entry_versions`] reports it; the open's recompute stops FreeCal on it
+/// Every Event Entry's derived instants with its current Entry Version's
+/// fields, read as every Event is ([`read_event_fields`]): the one reader
+/// of the instants beside the fields. It leaves out an open Version Span
+/// without them, and instants of another Entry Version, which the Store
+/// Check's `instants_of_the_open_version_span` reports. The Store Check
+/// skips one whose fields don't read, as [`entry_versions`] reports it;
+/// the open's recompute stops FreeCal on it
 /// ([`Store::current_event_instants`]).
 pub(in crate::store) fn current_instants(
     sql: &rusqlite::Connection,
 ) -> Result<Vec<VersionInstants>> {
     let mut statement = sql.prepare(&format!(
-        "SELECT id, start_utc, end_utc, {EVENT_FIELDS} FROM current_entry_version ORDER BY id"
+        "SELECT id, event_entry, start_utc, end_utc, {EVENT_FIELDS} FROM current_entry_version \
+         WHERE start_utc IS NOT NULL ORDER BY event_entry"
     ))?;
     let versions = statement
         .query_map([], |row| {
-            let at = StoredRow::of("entry_version", row_id(row, 0)?);
-            let instants = (stored(row, 1, at), stored(row, 2, at));
-            Ok((at.id, instants, read_event_fields(row, 3)))
+            let version = StoredRow::of("entry_version", row_id(row, 0)?);
+            let event_entry: i64 = stored(row, 1, version);
+            let at = StoredRow::of("derived_utc_instants", event_entry);
+            let instants = (stored(row, 2, at), stored(row, 3, at));
+            Ok((event_entry, instants, version.id, read_event_fields(row, 4)))
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(versions)
@@ -1306,16 +1317,16 @@ impl Store {
             })?)
     }
 
-    /// Every current Entry Version's fields and derived instants
-    /// ([`current_instants`]); one whose fields don't read is a Local Store
-    /// Malfunction, and FreeCal stops ([`malfunction`]).
+    /// Every Event Entry's derived instants with its current Entry
+    /// Version's fields ([`current_instants`]); fields that don't read are
+    /// a Local Store Malfunction, and FreeCal stops ([`malfunction`]).
     pub(crate) fn current_event_instants(&self) -> Result<Vec<EventInstants>> {
         Ok(current_instants(&self.conn)?
             .into_iter()
-            .map(|(id, instants, fields)| {
-                let at = StoredRow::of("entry_version", id);
+            .map(|(event_entry, instants, version, fields)| {
+                let at = StoredRow::of("entry_version", version);
                 let fields = fields.unwrap_or_else(|field| malfunction(at, &field));
-                (EntryVersionId(id), fields, instants)
+                (EventEntryId(event_entry), fields, instants)
             })
             .collect())
     }
@@ -1609,8 +1620,8 @@ mod tests {
              INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
              SELECT 3, MAX(id), CAST(X'FF' AS TEXT), 0 FROM calendar; \
              INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
-                 start_utc, end_utc, location, description) \
-             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', ''); \
+                 location, description) \
+             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', '', ''); \
              INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
              VALUES (7, 3, 2)",
         );
@@ -1656,8 +1667,8 @@ mod tests {
              INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
              SELECT 3, MAX(id), 'u', 1 FROM calendar; \
              INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
-                 start_utc, end_utc, location, description, recurrence_id) \
-             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', 0, 0, '', '', 'not a time'); \
+                 location, description, recurrence_id) \
+             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', '', '', 'not a time'); \
              INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
              VALUES (7, 3, 1); \
              INSERT INTO unsent_change (event_entry, since) VALUES (3, 0)",
@@ -1685,9 +1696,8 @@ mod tests {
                  INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
                  SELECT 3, MAX(id), 'u', 0 FROM calendar; \
                  INSERT INTO entry_version (id, event_entry, title, all_day, start_at, \
-                     end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
-                     rrule, exdates) \
-                 VALUES (7, 3, '', {times}, 0, 0, '', '', {rrule}, {exdates}); \
+                     end_at, start_zone, end_zone, location, description, rrule, exdates) \
+                 VALUES (7, 3, '', {times}, '', '', {rrule}, {exdates}); \
                  INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
                  VALUES (7, 3, 1)"
             ));

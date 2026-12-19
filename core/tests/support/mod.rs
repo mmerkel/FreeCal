@@ -134,6 +134,13 @@ impl Harness {
         format!("id = {}", self.row_ids(combined_event_key).0)
     }
 
+    /// An SQL condition on `derived_utc_instants` that picks the row of the
+    /// Event `combined_event_key` names, by its Event Entry's ID, for
+    /// arranging the Local Store.
+    pub fn derived_utc_instants(&self, combined_event_key: &CombinedEventKey) -> String {
+        format!("event_entry = {}", self.row_ids(combined_event_key).1)
+    }
+
     /// An SQL condition on `event_entry` that picks the Event Entry
     /// `combined_event_key` names, by its ID, which holds its Calendar and
     /// UID, for arranging the Local Store.

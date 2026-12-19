@@ -1,5 +1,5 @@
 //! The SQL of the tables `event_entry`, `entry_version`, `entry_version_span`,
-//! `incoming_entry_version` and `snapshot`, which only the
+//! `incoming_entry_version`, `snapshot` and `derived_utc_instants`, which only the
 //! [`SnapshotWriter`](super::SnapshotWriter) and
 //! [`super::recompute_instants`] call (ADR 0023, "Who may write").
 
@@ -79,8 +79,8 @@ pub(super) fn insert_event_entry(
     Ok(EventEntryId(sql.last_insert_rowid()))
 }
 
-/// Inserts `fields`, and their derived UTC instants, as an Entry Version of
-/// the Event Entry `event_entry`, with no Version Span yet. The Local Store
+/// Inserts `fields` as an Entry Version of the Event Entry `event_entry`,
+/// with no Version Span yet. The Local Store
 /// refuses a recurrence ID for one that isn't an Exception, and none for one
 /// that is.
 pub(super) fn insert(
@@ -88,7 +88,6 @@ pub(super) fn insert(
     event_entry: EventEntryId,
     fields: &EventFields,
 ) -> Result<EntryVersionId> {
-    let (start_utc, end_utc) = rule::span(fields);
     let EntryVersionColumns {
         title,
         times,
@@ -102,9 +101,9 @@ pub(super) fn insert(
     } = EntryVersionColumns::of(fields);
     sql.execute(
         "INSERT INTO entry_version (event_entry, title, all_day, \
-         start_at, end_at, start_zone, end_zone, start_utc, end_utc, location, description, \
+         start_at, end_at, start_zone, end_zone, location, description, \
          description_html, zone_pinned, rrule, exdates, recurrence_id) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             event_entry.0,
             title,
@@ -113,8 +112,6 @@ pub(super) fn insert(
             times.end,
             times.start_zone,
             times.end_zone,
-            start_utc,
-            end_utc,
             location,
             description,
             description_html,
@@ -128,19 +125,28 @@ pub(super) fn insert(
 }
 
 /// Opens a Version Span of the Entry Version `id` of the Event Entry
-/// `event_entry` with `snapshot`, making it the user's version. The Local
-/// Store refuses it while the Event Entry has an open Version Span, and for
-/// an Exception whose recurrence ID another current Exception of the UID has.
+/// `event_entry` with `snapshot`, making it the user's version, and writes
+/// the derived UTC instants of its fields `fields` under this build's time
+/// zone rules, for every write alike. The Local Store refuses it while the
+/// Event Entry has an open Version Span, and for an Exception whose
+/// recurrence ID another current Exception of the UID has.
 pub(super) fn open(
     sql: &Transaction,
     id: EntryVersionId,
     event_entry: EventEntryId,
+    fields: &EventFields,
     snapshot: SnapshotId,
 ) -> Result<()> {
     sql.execute(
         "INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
          VALUES (?1, ?2, ?3)",
         params![id.0, event_entry.0, snapshot.0],
+    )?;
+    let (start_utc, end_utc) = rule::span(fields);
+    sql.execute(
+        "INSERT INTO derived_utc_instants (event_entry, entry_version, start_utc, end_utc) \
+         VALUES (?1, ?2, ?3, ?4)",
+        params![event_entry.0, id.0, start_utc, end_utc],
     )?;
     Ok(())
 }
@@ -156,43 +162,53 @@ pub(super) fn take_in(sql: &Transaction, snapshot: SnapshotId, id: EntryVersionI
 }
 
 /// Ends the open Version Span of the Event Entry `event_entry` with
-/// `snapshot`; `EventNotFound` where it has none. One that began with
-/// `snapshot` is refused by the Local Store (`end` after `begin`): a step
-/// writes each Event once.
+/// `snapshot`, and deletes its derived UTC instants; `EventNotFound` where
+/// it has none. One that began with `snapshot` is refused by the Local
+/// Store (`end` after `begin`): a step writes each Event once.
 pub(super) fn end(
     sql: &Transaction,
     event_entry: EventEntryId,
     snapshot: SnapshotId,
 ) -> Result<()> {
-    match sql.execute(
+    let ended = sql.execute(
         "UPDATE entry_version_span SET \"end\" = ?2 WHERE event_entry = ?1 AND \"end\" IS NULL",
         params![event_entry.0, snapshot.0],
-    )? {
-        0 => Err(CoreError::EventNotFound),
-        _ => Ok(()),
+    )?;
+    if ended == 0 {
+        return Err(CoreError::EventNotFound);
     }
+    sql.execute(
+        "DELETE FROM derived_utc_instants WHERE event_entry = ?1",
+        [event_entry.0],
+    )?;
+    Ok(())
 }
 
-/// Writes the current Entry Version `id`'s derived UTC instants; the Local
-/// Store refuses it for one that isn't current.
+/// Writes the derived UTC instants of the Event Entry `event_entry`'s
+/// current Entry Version, recomputed under other time zone rules.
 pub(super) fn write_instants(
     sql: &Transaction,
-    id: EntryVersionId,
+    event_entry: EventEntryId,
     (start_utc, end_utc): (i64, i64),
 ) -> Result<()> {
     sql.execute(
-        "UPDATE entry_version SET start_utc = ?2, end_utc = ?3 WHERE id = ?1",
-        params![id.0, start_utc, end_utc],
+        "UPDATE derived_utc_instants SET start_utc = ?2, end_utc = ?3 WHERE event_entry = ?1",
+        params![event_entry.0, start_utc, end_utc],
     )?;
     Ok(())
 }
 
 /// Deletes the Event Entries of the Calendar `calendar` with their Entry
-/// Versions, Version Spans and what Incoming Syncs took in of them, and the
+/// Versions, Version Spans, derived UTC instants and what Incoming Syncs
+/// took in of them, and the
 /// Snapshots left with none of these. As every other Snapshot has one (the
 /// Store Check's `snapshot_has_version_span`), those are the ones it emptied.
 pub(super) fn remove_calendar(sql: &Transaction, calendar: CalendarId) -> Result<()> {
     let of_the_calendar = "(SELECT id FROM event_entry WHERE calendar_id = ?1)";
+    sql.execute(
+        &format!("DELETE FROM derived_utc_instants WHERE event_entry IN {of_the_calendar}"),
+        [calendar.0],
+    )?;
     sql.execute(
         &format!("DELETE FROM entry_version_span WHERE event_entry IN {of_the_calendar}"),
         [calendar.0],

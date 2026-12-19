@@ -1178,8 +1178,7 @@ mod an_incoming_sync_snapshot {
         let on_server = synced();
         let sync = newest(&on_server.harness);
         let columns = "event_entry, all_day, start_at, end_at, start_zone, end_zone, \
-                       start_utc, end_utc, location, description, description_html, \
-                       zone_pinned, rrule, exdates";
+                       location, description, description_html, zone_pinned, rrule, exdates";
         on_server.harness.arrange_local_store(&format!(
             "INSERT INTO entry_version (title, {columns}) \
              SELECT 'On the server', {columns} FROM entry_version LIMIT 1; \
