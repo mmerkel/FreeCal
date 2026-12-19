@@ -361,18 +361,27 @@ pub(in crate::store) fn entry_versions(
     Ok(versions)
 }
 
+/// (new term) `derived_utc_instants` as `instants`, joined to the
+/// current Entry Version they were derived from as `version`, by an inner
+/// join: the readers of the instants start from them.
+const INSTANTS_OF_THE_CURRENT_VERSION: &str = "derived_utc_instants AS instants \
+     JOIN current_entry_version AS version \
+       ON version.event_entry = instants.event_entry AND version.id = instants.entry_version";
+
 /// An Entry Version's row ID and its fields.
 type RowFields = (i64, EventFields);
 
-/// An Event Entry's derived instants as [`current_instants`] reads them:
-/// its row ID, the instants (`start_utc`, `end_utc`), and its current Entry
-/// Version's row ID and fields or the first that doesn't read.
-type VersionInstants = (
-    i64,
-    (i64, i64),
-    i64,
-    std::result::Result<EventFields, String>,
-);
+/// (new term) An Event Entry's derived UTC instants as
+/// [`current_instants`] reads them, beside the current Entry Version they
+/// were derived from.
+pub(in crate::store) struct CurrentInstants {
+    pub(in crate::store) event_entry: EventEntryId,
+    /// `start_utc` and `end_utc`.
+    pub(in crate::store) instants: (i64, i64),
+    pub(in crate::store) version: EntryVersionId,
+    /// The version's fields, or the first that doesn't read.
+    pub(in crate::store) fields: std::result::Result<EventFields, String>,
+}
 
 /// An Event Entry's ID, its current Entry Version's fields and its derived
 /// instants (`start_utc`, `end_utc`), for the open's recompute.
@@ -388,12 +397,10 @@ pub(crate) type EventInstants = (EventEntryId, EventFields, (i64, i64));
 /// ([`Store::current_event_instants`]).
 pub(in crate::store) fn current_instants(
     sql: &rusqlite::Connection,
-) -> Result<Vec<VersionInstants>> {
+) -> Result<Vec<CurrentInstants>> {
     let mut statement = sql.prepare(&format!(
         "SELECT version.id, version.event_entry, instants.start_utc, instants.end_utc, {} \
-         FROM derived_utc_instants AS instants \
-         JOIN current_entry_version AS version \
-           ON version.event_entry = instants.event_entry AND version.id = instants.entry_version \
+         FROM {INSTANTS_OF_THE_CURRENT_VERSION} \
          ORDER BY instants.event_entry",
         event_fields_of("version")
     ))?;
@@ -403,7 +410,12 @@ pub(in crate::store) fn current_instants(
             let event_entry: i64 = stored(row, 1, version);
             let at = StoredRow::of("derived_utc_instants", event_entry);
             let instants = (stored(row, 2, at), stored(row, 3, at));
-            Ok((event_entry, instants, version.id, read_event_fields(row, 4)))
+            Ok(CurrentInstants {
+                event_entry: EventEntryId(event_entry),
+                instants,
+                version: EntryVersionId(version.id),
+                fields: read_event_fields(row, 4),
+            })
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(versions)
@@ -1043,8 +1055,8 @@ impl Store {
     /// derived UTC instants alone, which for a Recurring Event span all its
     /// Occurrences, with whether they have guests. An Event of no length
     /// counts when it starts inside the range (see
-    /// [`StoredRange::overlaps`]). In the order their Entry Versions were
-    /// written.
+    /// [`StoredRange::overlaps`]). In no order: each one's `write_order`
+    /// gives the order their Entry Versions were written.
     pub fn shown_events_in(&self, range: &StoredRange) -> Result<Vec<RangeEvent>> {
         let mut stmt = self.conn.prepare(&shown_events_sql())?;
         let events = stmt
@@ -1057,8 +1069,11 @@ impl Store {
                 ],
                 |row| {
                     let event = read_uid_event(row, 9)?;
-                    let at =
-                        StoredRow::in_calendar("entry_version", event.id.0, event.calendar_id.0);
+                    let at = StoredRow::in_calendar(
+                        "derived_utc_instants",
+                        event.event_entry.0,
+                        event.calendar_id.0,
+                    );
                     Ok(RangeEvent {
                         write_order: WriteOrder(event.id),
                         start_utc: stored(row, 4, at),
@@ -1327,10 +1342,12 @@ impl Store {
     pub(crate) fn current_event_instants(&self) -> Result<Vec<EventInstants>> {
         Ok(current_instants(&self.conn)?
             .into_iter()
-            .map(|(event_entry, instants, version, fields)| {
-                let at = StoredRow::of("entry_version", version);
-                let fields = fields.unwrap_or_else(|field| malfunction(at, &field));
-                (EventEntryId(event_entry), fields, instants)
+            .map(|current| {
+                let at = StoredRow::of("entry_version", current.version.0);
+                let fields = current
+                    .fields
+                    .unwrap_or_else(|field| malfunction(at, &field));
+                (current.event_entry, fields, current.instants)
             })
             .collect())
     }
@@ -1394,17 +1411,15 @@ fn event_fields_of(table: &str) -> String {
 }
 
 /// The query of [`Store::shown_events_in`], given the range's day seconds
-/// `?1` and `?2` and instants `?3` and `?4`. Its condition reads only
-/// `derived_utc_instants`, which holds `all_day` for it.
+/// `?1` and `?2` and instants `?3` and `?4`. Its condition on the times
+/// reads only `derived_utc_instants`, which holds `all_day` for it.
 /// It reads every current Event Entry's instants, as a start can't be
 /// bounded from below; ticket 223 holds the options.
 fn shown_events_sql() -> String {
     format!(
         "SELECT version.id, version.event_entry, version.calendar_id, version.uid, \
          instants.start_utc, {GUESTS_COLUMNS}, {} \
-         FROM derived_utc_instants AS instants \
-         JOIN current_entry_version AS version \
-           ON version.event_entry = instants.event_entry AND version.id = instants.entry_version \
+         FROM {INSTANTS_OF_THE_CURRENT_VERSION} \
          JOIN calendar ON calendar.id = version.calendar_id \
          JOIN account ON account.id = calendar.account_id \
          LEFT JOIN caldav_server_object \

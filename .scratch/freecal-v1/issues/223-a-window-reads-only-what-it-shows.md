@@ -27,7 +27,7 @@ Spec: "Local Store". Layout: "By phase", 178.
 
 - [ ] A measurement on a large Calendar shows the window's read is worth changing, and names the option chosen
 - [ ] A query-plan test shows a window reads only the Entry Versions that can overlap it
-- [ ] The measurement has several Calendars, few of them shown, and says whether the planner starts at `event_entry` by Calendar: since 270 `entry_version_current_start` is on `start_utc` alone, as the Calendar is on `event_entry` (decision 3 of 270, accepted 2026-12-13)
+- [ ] The measurement has several Calendars, few of them shown, and says whether the planner starts at `event_entry` by Calendar: since 270 `entry_version_current_start` is on `start_utc` alone, as the Calendar is on `event_entry` (decision 3 of 270, accepted 2026-12-13) (changed in 285's review: that index went in 272, and the instants are on `derived_utc_instants`, which has no Calendar either; the question is whether the planner starts there or at `event_entry` by Calendar)
 
 ## Comments
 

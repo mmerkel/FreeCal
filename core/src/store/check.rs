@@ -217,9 +217,10 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
             ),
         }
     }
-    for (event_entry, (start_utc, end_utc), _, fields) in super::sql::current_instants(sql)? {
+    for current in super::sql::current_instants(sql)? {
+        let (start_utc, end_utc) = current.instants;
         // Not a failure: `entry_versions` gives it to the check above.
-        let Ok(fields) = fields else { continue };
+        let Ok(fields) = current.fields else { continue };
         let (start, end) = span(&fields);
         let columns: Vec<&str> = [
             ("start_utc", start_utc != start),
@@ -231,7 +232,11 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         if !columns.is_empty() {
             violations.push(violation(
                 INSTANTS_ARE_SPANS,
-                format!("event_entry {event_entry}: {}", columns.join(", ")),
+                format!(
+                    "event_entry {}: {}",
+                    current.event_entry.0,
+                    columns.join(", ")
+                ),
             ));
         }
     }
@@ -357,7 +362,7 @@ mod tests {
         insert_without_span(sql, uid);
         open_span(sql, begin, end);
         if end.is_none() {
-            derive(sql, (1_791_158_400, 1_791_244_800));
+            write_instants_of_last(sql, (1_791_158_400, 1_791_244_800));
         }
     }
 
@@ -388,7 +393,7 @@ mod tests {
 
     /// Writes `instants` as the derived UTC instants of the Entry Version
     /// inserted last, as opening its Version Span does.
-    fn derive(sql: &Connection, (start_utc, end_utc): (i64, i64)) {
+    fn write_instants_of_last(sql: &Connection, (start_utc, end_utc): (i64, i64)) {
         sql.execute(
             "INSERT INTO derived_utc_instants (event_entry, entry_version, all_day, start_utc, \
              end_utc) SELECT event_entry, id, all_day, ?1, ?2 FROM entry_version \
@@ -474,7 +479,7 @@ mod tests {
         .unwrap();
         open_span(sql, 1, end);
         if end.is_none() {
-            derive(sql, instants);
+            write_instants_of_last(sql, instants);
         }
     }
 
@@ -798,7 +803,7 @@ mod tests {
         let sql = keeping_every_invariant();
         insert_with(&sql, "missing", "title", "'Missing'");
         insert_with_all(&sql, "extra", &[("\"end\"", "2")]);
-        derive(&sql, (1_791_183_600, 1_791_187_200));
+        write_instants_of_last(&sql, (1_791_183_600, 1_791_187_200));
         sql.execute_batch(
             "DELETE FROM derived_utc_instants WHERE event_entry = 3;
              UPDATE derived_utc_instants SET entry_version = 1 WHERE event_entry = 1;",

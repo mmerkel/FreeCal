@@ -33,7 +33,7 @@ const MIGRATIONS: &[&str] = &[
     // Occurrence it changed is each Entry Version's own, as it changes form
     // with the Recurring Event's start (ADR 0022).
     //
-    // An Entry Version is a row of one Event Entry whose content never changes
+    // An Entry Version is a row of one Event Entry that never changes
     // (ADR 0023, as above; the triggers below, each naming its rule). Where
     // in the line it was the user's version is recorded apart, as its
     // Version Spans: each with the Snapshot it `begin`s with and the one it
@@ -334,10 +334,10 @@ const MIGRATIONS: &[&str] = &[
     -- them. As every `derived_` table (ADR 0023, \"Where the invariants are
     -- recorded\"), it holds no content and no Snapshot records it. The
     -- Store Check holds that a row exists exactly for each open Version
-    -- Span, with its Entry Version and that version's `all_day`, copied so
-    -- that the range query compares an
-    -- all-day Event's instants with the range's dates and a timed one's
-    -- with its instants reading this table alone.
+    -- Span, with its Entry Version and that version's `all_day`. The copy
+    -- of `all_day` lets the range query's condition on the times read this
+    -- table alone: an all-day Event's instants are compared with the
+    -- range's dates, a timed one's with the range's instants.
     CREATE TABLE derived_utc_instants (
         event_entry INTEGER PRIMARY KEY REFERENCES event_entry (id),
         entry_version INTEGER NOT NULL,

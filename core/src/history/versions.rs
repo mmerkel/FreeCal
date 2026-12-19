@@ -191,16 +191,22 @@ pub(super) fn end(
 }
 
 /// Writes the derived UTC instants of the Event Entry `event_entry`'s
-/// current Entry Version, recomputed under other time zone rules.
+/// current Entry Version, recomputed under other time zone rules. The
+/// recompute read them in the same Database Transaction, so FreeCal stops
+/// where they are gone.
 pub(super) fn write_instants(
     sql: &Transaction,
     event_entry: EventEntryId,
     (start_utc, end_utc): (i64, i64),
 ) -> Result<()> {
-    sql.execute(
+    let written = sql.execute(
         "UPDATE derived_utc_instants SET start_utc = ?2, end_utc = ?3 WHERE event_entry = ?1",
         params![event_entry.0, start_utc, end_utc],
     )?;
+    assert_eq!(
+        written, 1,
+        "the recompute writes only derived UTC instants it read"
+    );
     Ok(())
 }
 

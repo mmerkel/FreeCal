@@ -200,17 +200,15 @@ impl ContentAfterwards {
 /// The Snapshot Writer: the handle through which one Database Transaction
 /// makes one Snapshot. Version Spans open and end through it, and the
 /// Snapshot row is written with its first change, never for a step that
-/// changes nothing. A write never changes a row but a Version Span's `end`
-/// and the derived UTC instants it writes and deletes with each Version
-/// Span that opens or ends: it adds the new
-/// Entry Version, even when an earlier one holds the same, ends the open
-/// Version Span of the one it replaces and opens one on the new; only an
-/// Undo opens one on an Entry Version it brings back (ADR 0023), as
-/// [`Self::bring_back`] asserts. A step
-/// writes each Event once: ending a Version Span that began with the same
-/// Snapshot is refused by the Local Store. Each write
-/// checks that its Calendar may be written, and, until ticket 192, adds
-/// the Unsent Changes.
+/// changes nothing. A write changes no row but a Version Span's `end`; it
+/// adds the derived UTC instants of each Version Span it opens and deletes
+/// those of each one it ends. It adds the new Entry Version, even when an
+/// earlier one holds the same, ends the open Version Span of the one it
+/// replaces and opens one on the new; only an Undo opens one on an Entry
+/// Version it brings back (ADR 0023), as [`Self::bring_back`] asserts. A
+/// step writes each Event once: ending a Version Span that began with the
+/// same Snapshot is refused by the Local Store. Each write checks that its
+/// Calendar may be written, and, until ticket 192, adds the Unsent Changes.
 pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: SnapshotOrigin,
