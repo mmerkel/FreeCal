@@ -4,20 +4,21 @@ import type {
   Calendar,
   CalendarId,
   EventDraft,
+  EventEntryId,
   EventKind,
-  CombinedEventKey,
   ExceptionCounts,
   LaterChange,
   LeftOut,
   ScopeChoice,
   ExistingEvents,
-  RecurrenceId,
+  OccurrenceName,
   ShownTimes,
   UndoAnswer,
   UndoReply,
 } from '../core/types';
 import { errorText, t, tCount, titleText } from '../i18n';
 import { logFailure } from './logFailure';
+import { sameName } from './occurrenceName';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
 import { undoneText } from './undoTexts';
@@ -188,27 +189,23 @@ export class WindowDialogs {
   get #detailsKey() {
     return this.#open?.kind === 'details' ? this.#selectionKey : undefined;
   }
-  /** The Event whose details or editor are open, which the grid marks. */
-  get selectedEventKey() {
-    return this.#selectionKey?.combinedEventKey;
+  /** What the details or the editor are open on, which the grid marks; none when neither is. */
+  get selected() {
+    return this.#selectionKey;
   }
-  /** The Occurrence of a Recurring Event whose details or editor are open, none for a whole Event. */
-  get selectedRecurrenceId() {
-    return this.#selectionKey?.recurrenceId ?? undefined;
+  /** Whether the details or the editor are open on an Occurrence rather than a whole Event. */
+  get occurrenceOpen() {
+    return this.#selectionKey !== undefined && this.#selectionKey.name !== null;
   }
-  /** The Occurrence of a Recurring Event whose details are open, as the grid shows it. */
+  /** The Occurrence whose details are open, as the grid shows it. */
   get openedOccurrence() {
     const detailsKey = this.#detailsKey;
-    if (!detailsKey || detailsKey.recurrenceId === null) return undefined;
-    return this.#occurrence(detailsKey.combinedEventKey, detailsKey.recurrenceId);
+    if (!detailsKey || detailsKey.name === null) return undefined;
+    return this.#occurrence(detailsKey.name);
   }
-  /** The Occurrence in view of the Event with key `combinedEventKey` with `recurrenceId`. */
-  #occurrence(combinedEventKey: CombinedEventKey, recurrenceId: RecurrenceId | null) {
-    return this.#model.occurrences.find(
-      (occurrence) =>
-        occurrence.combinedEventKey === combinedEventKey &&
-        occurrence.recurrenceId === recurrenceId,
-    );
+  /** The Occurrence in view with the Occurrence Name `name`. */
+  #occurrence(name: OccurrenceName) {
+    return this.#model.occurrences.find((occurrence) => sameName(occurrence.name, name));
   }
   /**
    * Whether the grid holds back a new today for a dropped Occurrence while
@@ -248,11 +245,14 @@ export class WindowDialogs {
     });
   }
 
-  /** Opens the details of the Event with key `combinedEventKey`, or of its Occurrence `recurrenceId`. */
-  openDetails(combinedEventKey: CombinedEventKey, recurrenceId: RecurrenceId | null = null) {
+  /**
+   * Opens the details of the Event with ID `event`: of its Occurrence with
+   * the Occurrence Name `name`, or with `null` of the whole Event.
+   */
+  openDetails(event: EventEntryId, name: OccurrenceName | null = null) {
     this.#failure = undefined;
     this.#show({ kind: 'details' });
-    this.#model.openDetails({ combinedEventKey, recurrenceId }, () => this.close());
+    this.#model.openDetails({ event, name }, () => this.close());
   }
 
   /**
@@ -298,16 +298,16 @@ export class WindowDialogs {
     }
     const selectionKey = this.#selectionKey;
     if (editor?.kind !== 'editing' || !selectionKey) return;
-    const { combinedEventKey, recurrenceId } = selectionKey;
-    if (recurrenceId === null || editor.eventKind === 'single') {
-      await this.#core.editEvent(combinedEventKey, draft);
+    const { event, name } = selectionKey;
+    // The ID the edit answers is dropped: the editor closes, and nothing
+    // stays open to follow the Event.
+    if (name === null || editor.eventKind === 'single') {
+      await this.#core.editEvent(event, draft);
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
-      const choice = await this.#askScope(change, () =>
-        this.#core.exceptionCounts(combinedEventKey, recurrenceId, draft),
-      );
+      const choice = await this.#askScope(change, () => this.#core.exceptionCounts(name, draft));
       if (choice === null) return;
-      await this.#core.editOccurrence(combinedEventKey, recurrenceId, choice, draft);
+      await this.#core.editOccurrence(name, choice, draft);
     }
     this.close();
     this.#confirm(t('undo.done.edited'));
@@ -317,7 +317,7 @@ export class WindowDialogs {
   cancelEditing() {
     const selectionKey = this.#selectionKey;
     if (this.#open?.kind === 'editing' && selectionKey)
-      this.openDetails(selectionKey.combinedEventKey, selectionKey.recurrenceId);
+      this.openDetails(selectionKey.event, selectionKey.name);
     else this.close();
   }
 
@@ -327,30 +327,29 @@ export class WindowDialogs {
   }
 
   /**
-   * A drag or resize in the grid of an Occurrence of the Event Kind `kind`;
-   * unless it is single or has no recurrence ID, it asks which Occurrences
-   * move first. Rejects when a dialog is open, as
+   * A drag or resize in the grid of the Occurrence with the Occurrence Name
+   * `name` of the Event with ID `event` and the Event Kind `kind`; unless it
+   * is single, it asks which Occurrences move first. Rejects when a dialog is open, as
    * when a shortcut opened one during the drag, when the user cancels or
    * when the core fails, and the grid puts the Occurrence back.
    */
   async reschedule(
-    combinedEventKey: CombinedEventKey,
-    recurrenceId: RecurrenceId | null,
+    event: EventEntryId,
+    name: OccurrenceName,
     kind: EventKind,
     shownTimes: ShownTimes,
   ) {
     // Every dialog is modal, so only a drag under way when one opened drops here.
     if (this.isOpen) throw new Error('A dialog opened during the move.');
-    let write: () => Promise<void>;
-    if (recurrenceId === null || kind === 'single') {
-      write = () => this.#core.rescheduleEvent(combinedEventKey, shownTimes);
+    let write: () => Promise<unknown>;
+    if (kind === 'single') {
+      write = () => this.#core.rescheduleEvent(event, shownTimes);
     } else {
       const choice = await this.#askScope('move', () =>
-        this.#core.rescheduleExceptionCounts(combinedEventKey, recurrenceId, shownTimes),
+        this.#core.rescheduleExceptionCounts(name, shownTimes),
       );
       if (choice === null) throw new Error('The move was cancelled.');
-      write = () =>
-        this.#core.rescheduleOccurrence(combinedEventKey, recurrenceId, choice, shownTimes);
+      write = () => this.#core.rescheduleOccurrence(name, choice, shownTimes);
     }
     try {
       await write();
@@ -364,10 +363,11 @@ export class WindowDialogs {
 
   /**
    * A drag the grid refused, because the Occurrence's Calendar is read-only
-   * or its Event has guests, as `whyReadOnly` says.
+   * or its Event has guests, as `whyReadOnly` says: of the Occurrence with
+   * the Occurrence Name `name`.
    */
-  refuseDrag(combinedEventKey: CombinedEventKey, recurrenceId: RecurrenceId | null) {
-    const dragged = this.#occurrence(combinedEventKey, recurrenceId);
+  refuseDrag(name: OccurrenceName) {
+    const dragged = this.#occurrence(name);
     const calendar = this.#model.directory?.calendars.find(
       (found) => found.id === dragged?.calendarId,
     );
@@ -388,16 +388,16 @@ export class WindowDialogs {
   async remove() {
     const detailsKey = this.#detailsKey;
     if (!detailsKey) return;
-    const { combinedEventKey } = detailsKey;
-    await this.#deleting(() => this.#core.deleteEvent(combinedEventKey));
+    const { event } = detailsKey;
+    await this.#deleting(() => this.#core.deleteEvent(event));
   }
 
-  /** Deletes the Occurrence of a Recurring Event whose details are open. */
+  /** Deletes the Occurrence whose details are open. */
   async removeOccurrence() {
     const detailsKey = this.#detailsKey;
-    if (!detailsKey || detailsKey.recurrenceId === null) return;
-    const { combinedEventKey, recurrenceId } = detailsKey;
-    await this.#deleting(() => this.#core.deleteOccurrence(combinedEventKey, recurrenceId));
+    if (!detailsKey || detailsKey.name === null) return;
+    const { name } = detailsKey;
+    await this.#deleting(() => this.#core.deleteOccurrence(name));
   }
 
   /** Opens a link of the open details or About in the system browser. */

@@ -11,19 +11,19 @@ Spec: "Core application interface"; "Untrusted content". ADRs 0023 ("Event Entri
 
 **Blocked by:** 287, 288
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] No type of the core interface names an Event by Combined Event Key; `EventEntryId` in `src/core/types.generated.ts` is the Event's ID
-- [ ] With an Exception open in the details and selected in the grid, changing its Recurring Event's start zone leaves both naming it, with no refresh of keys in the window
-- [ ] Moving an Event answers the new Event's ID; undoing the move brings back the old one (the core's answer is 287's; here it crosses the interface)
-- [ ] An ID whose Event was dropped gives the not-found error, never another Event
-- [ ] 221's refresh of keys is gone
-- [ ] An Occurrence's name (new term, below) is its Event Entry's ID alone for a single Event, an Exception or a whole Recurring Event, and its Recurring Event's ID with its recurrence ID for any other Occurrence; the window only compares it whole and hands it back, and it holds no Event Kind
-- [ ] Changing an Occurrence that becomes an Exception answers the new ID across the interface; the window has nothing open to follow it with (Save closes the editor and drops the Selection Key, a drop needs every dialog closed), and a test says so
-- [ ] A recurrence ID that names no Occurrence any more, as after a sync changed its Recurring Event's start, is treated as an Occurrence that is gone
-- [ ] An Exception whose Event Kind changes between two reads (its Recurring Event deleted on the server, or its series' start changed so that it names an Occurrence again) stays open in the details and selected in the grid
+- [x] No type of the core interface names an Event by Combined Event Key; `EventEntryId` in `src/core/types.generated.ts` is the Event's ID
+- [x] With an Exception open in the details and selected in the grid, changing its Recurring Event's start zone leaves both naming it, with no refresh of keys in the window
+- [x] Moving an Event answers the new Event's ID; undoing the move brings back the old one (the core's answer is 287's; here it crosses the interface)
+- [x] An ID whose Event was dropped gives the not-found error, never another Event
+- [x] 221's refresh of keys is gone
+- [x] An Occurrence's name (new term, below) is its Event Entry's ID alone for a single Event, an Exception or a whole Recurring Event, and its Recurring Event's ID with its recurrence ID for any other Occurrence; the window only compares it whole and hands it back, and it holds no Event Kind
+- [x] Changing an Occurrence that becomes an Exception answers the new ID across the interface; the window has nothing open to follow it with (Save closes the editor and drops the Selection Key, a drop needs every dialog closed), and a test says so
+- [x] A recurrence ID that names no Occurrence any more, as after a sync changed its Recurring Event's start, is treated as an Occurrence that is gone
+- [x] An Exception whose Event Kind changes between two reads (its Recurring Event deleted on the server, or its series' start changed so that it names an Occurrence again) stays open in the details and selected in the grid
 
 ## Comments
 
@@ -44,3 +44,24 @@ Spec: "Core application interface"; "Untrusted content". ADRs 0023 ("Event Entri
   - Also 288: `Event::repeat_editable` (code only, approved in 288's review), whether the editor may change the repeat rule (today `repeatable`, worked out in `windowDialogs.svelte.ts` from the recurrence ID and `repeat`), so that a single-kind Exception isn't offered a rule the core must refuse, as an Exception never becomes another kind of Event Entry (277).
   - **Decision 2, decided:** (new term, glossary, Internals) **Occurrence Name**, `OccurrenceName`: how the window names what it shows and hands back, one of `{ event: EventEntryId }` (a single Event, an Exception, a Recurring Event as a whole) and `{ recurringEvent: EventEntryId, recurrenceId }` (an Occurrence no Exception changed). The Event Kind stands beside it, never in it: a kind may change between reads while the name stays, as an Exception's does when its Recurring Event goes. The Selection Key holds an Occurrence Name and is compared whole (the grid's string, `gridDrag.ts`'s `occurrenceId`, serves). The operations of one Occurrence take an Occurrence Name; the core answers `OccurrenceNotFound` for a recurrence ID that names no Occurrence any more. Strongest con: more churn in the grid's `extendedProps` and the fixtures than two fields would cost.
   - The boxes on the answered ID and the Exception's kind follow; the box on the core saying whether an Event Entry is an Exception moved to 288.
+- 2026-12-19: Started from commit 00c3b613ca5ade64b6afc9de9e6b2ef40a65a46b.
+- 2026-12-19: Built. Every operation of `Core` that names an Event takes its `EventEntryId`, every one of one Occurrence its `OccurrenceName`; the Combined Event Key is `pub(crate)`, for the Sender, the Incoming Sync and the Snapshot Writer until 290. The window holds IDs and names; 221's refresh of keys was gone already. Each box's test:
+  - box 1: `src/core/types.generated.ts` (the generated types' test);
+  - boxes 2 and 9: the window, `an Exception stays open and marked while its Recurring Event’s start changes zone` and `an Exception whose Event Kind changes between two reads stays open and marked` (`src/App.events.test.ts`); at the core, the ID stays through the re-formed recurrence ID (`event_history.rs`, `a_recurrence_id_in_another_form_is_no_line`) and through a sync that deletes the Recurring Event (`caldav_sync.rs`);
+  - box 3: `a_move_answers_the_new_events_id_and_its_undo_the_old_ones` (`lib.rs`), and across the shell `edit_event` and the others answer `EventEntryId`;
+  - box 4: `the_id_of_a_deleted_event_is_not_found` (`lib.rs`);
+  - box 6: `gridDrag.test.ts` (the grid's string tells names apart and ignores the order of their fields), `src/lib/occurrenceName.ts` the only place the window turns a name into anything;
+  - box 7: `a Save that makes an Exception leaves nothing open to follow its new ID` (`windowDialogs.test.ts`);
+  - box 8: `a_name_whose_occurrence_the_rule_no_longer_gives_is_gone` (`lib.rs`).
+  - Decision, for review: `Occurrence` carries `event`, the ID of the Event its details open (its Recurring Event, or the Exception), beside its `name`, so the window never looks inside a name to read the details. Strongest con: the ID is held twice in an Occurrence of a single Event.
+  - Decision, for review: the Selection Key is `{ event: EventEntryId, name: OccurrenceName | null }`, not an Occurrence Name alone as decision 2 above says: `null` when the whole Event is opened (from the Asks First dialog), so the grid marks all its Occurrences and Delete offers no "this event". Strongest con: two fields where the decision named one.
+  - Decision, for review: names are compared whole by their string, its fields sorted (`nameText`, `src/lib/occurrenceName.ts`), which is also the grid's ID (`gridId`, `gridDrag.ts`), one rule for both. Strongest con: a JSON string compared where a typed comparison would say what it compares.
+  - Decision, for review: a drop asks the Scope Prompt by the Event Kind alone (`WindowDialogs::reschedule`); before, a missing recurrence ID also meant "alone". Strongest con: none known; an Occurrence of a Recurring Event always has a kind not single.
+  - Decision, for review: `Core::event_history` reads by ID without loading the Event, so a deleted Event's ID reads its History: 287's three History tests in `core/tests/event_history.rs` are on again, two rewritten for IDs (an Exception made again is another Event Entry; one made and deleted again reads its own History). Strongest con: the one Event operation that takes a dropped ID without `EventNotFound`.
+  - Decision, for review: `delete_occurrence` refuses with `OccurrenceNotFound` an Occurrence the rule no longer gives (box 8); before, it wrote an Excluded Date that excluded nothing. Strongest con: a Delete the user saw on a stale grid fails where it did nothing harmful before.
+  - Decision, for review: the edit's origin Calendar for the Snapshot is read before the write (`Core::calendar_of`, `lib.rs`), as the ID may name a dropped Event afterwards. Strongest con: one read more per edit.
+  - Decision, for review: `LeftOut::event` (was `key`) is the ID of the version its title comes from (`named_by`, `history/undo.rs`), found with an `expect`; `LaterChange::key` is `event` too. Strongest con: a panic if neither side holds a version, which the Undo's planning rules out.
+  - Departures from the layout plan: in its 271 line.
+  - New terms (code only): `OccurrenceName::parts`, `Opened::load_occurrence`, `Core::calendar_of`, `PlannedEvent::named_by`, `named_by`, `Source::calendar_and_uid_of`, `Occurrence::event`, `WindowDialogs::selected` and `occurrenceOpen`, `marks` (`windowModel.svelte.ts`), `nameText` and `sameName` (`occurrenceName.ts`), `eventOf` and `nameOf` (`gridDrag.ts`); in tests `eventEntryId` (`src/test/ids.ts`), `seriesName` (`src/test/answers.ts`), `rid_of`, `number`, `named` and `Harness::recurrence_id_of` (`core/tests/support/mod.rs`). Occurrence Name added to `GLOSSARY.md` (Internals), as decided above; the Combined Event Key's entry no longer says the window names Events by it.
+  - Switched-off tests: none turned off; the three in `core/tests/event_history.rs` that 287 turned off are on.
+  - Conformance Breaches: none.

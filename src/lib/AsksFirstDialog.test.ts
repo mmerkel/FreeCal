@@ -6,7 +6,7 @@ import { expect, test, vi } from 'vitest';
 import type { AsksFirst, LaterChange, LeftOut, LeftOutReason, SnapshotOrigin } from '../core/types';
 import hostile from '../../fixtures/hostile-event.json';
 import { calendar, localAccount } from '../test/answers';
-import { calendarId, combinedEventKey, snapshotId } from '../test/ids';
+import { calendarId, eventEntryId, snapshotId } from '../test/ids';
 import AsksFirstDialog from './AsksFirstDialog.svelte';
 
 const home = calendar({ id: calendarId(1), name: 'Home' });
@@ -17,14 +17,15 @@ const now = new Date(2026, 9, 3, 18, 0);
 const resize: SnapshotOrigin = { kind: 'userAction', action: 'rescheduled' };
 
 const later = (origin: SnapshotOrigin, replaced = false): LaterChange => ({
-  key: combinedEventKey('standup'),
+  event: eventEntryId(1),
   snapshot: snapshotId(9),
   origin,
   replaced,
 });
 
+let nextId = 100;
 const leftOut = (reason: LeftOutReason, title = 'Standup'): LeftOut => ({
-  key: combinedEventKey(`key of ${title}`),
+  event: eventEntryId(nextId++),
   calendar: home.id,
   uid: `${title}@example.org`,
   title,
@@ -163,7 +164,7 @@ test('each line opens its Event, and a replaced one restores the user’s versio
   await user.click(within(second).getByRole('button', { name: 'Open' }));
   await user.click(within(first).getByRole('button', { name: 'Restore my version' }));
 
-  expect(props.onopen).toHaveBeenCalledExactlyOnceWith(readOnly.key);
+  expect(props.onopen).toHaveBeenCalledExactlyOnceWith(readOnly.event);
   expect(props.onrestore).toHaveBeenCalledExactlyOnceWith(replaced, replacement);
 });
 

@@ -15,7 +15,7 @@ use std::io::Write;
 use std::time::{Duration, Instant};
 
 use chrono::{Days, NaiveDate};
-use freecal_core::{CalendarId, Core, ExistingEvents, Occurrence};
+use freecal_core::{CalendarId, Core, EventKind, ExistingEvents, Occurrence};
 use support::{Harness, calendar, ctrl_z, date, draft, ics, import, redo};
 
 /// The single Events and the Recurring Events of the file.
@@ -131,7 +131,7 @@ fn add_entry_versions(core: &Core, calendar_id: CalendarId) {
 fn single_events(occurrences: &[Occurrence]) -> Vec<&Occurrence> {
     occurrences
         .iter()
-        .filter(|occurrence| occurrence.recurrence_id.is_none())
+        .filter(|occurrence| occurrence.kind == EventKind::Single)
         .collect()
 }
 
@@ -139,7 +139,7 @@ fn single_events(occurrences: &[Occurrence]) -> Vec<&Occurrence> {
 /// title "Edited `n`", its times as they are.
 fn edit(core: &Core, occurrence: &Occurrence, calendar_id: CalendarId, n: usize) {
     core.edit_event(
-        &occurrence.combined_event_key,
+        occurrence.event,
         draft(calendar_id, &format!("Edited {n}"), occurrence.shown_times),
     )
     .expect("edit an Event");

@@ -1,7 +1,7 @@
 mod support;
 
 use freecal_core::{
-    Calendar, CalendarId, CombinedEventKey, Core, CoreError, Event, ExistingEvents, ImportFile,
+    Calendar, CalendarId, Core, CoreError, Event, EventEntryId, ExistingEvents, ImportFile,
     ImportOutcome, ImportPreview, Signal, link_allowed,
 };
 use support::{Harness, calendar, date, event, ics, import, recurrence_id, timed};
@@ -22,7 +22,7 @@ fn contents(core: &Core) -> Vec<Event> {
     core.occurrences(date("2000-01-01"), date("2100-01-01"))
         .unwrap()
         .into_iter()
-        .map(|occurrence| core.event(&occurrence.combined_event_key).unwrap())
+        .map(|occurrence| core.event(occurrence.event).unwrap())
         .collect()
 }
 
@@ -127,7 +127,7 @@ fn update_changes_events_the_calendar_has_and_adds_the_others() {
         (1, 1, 0)
     );
     let updated = the_one(&core, "kept");
-    assert_eq!(updated.combined_event_key, kept.combined_event_key);
+    assert_eq!(updated.id, kept.id);
     assert_eq!(
         updated.shown_times,
         timed("2026-10-06T09:00:00", "2026-10-06T10:00:00")
@@ -168,11 +168,8 @@ fn copy_adds_events_the_calendar_has_as_new_events_beside_them() {
     let both = titled(&core, "kept");
     assert_eq!(both.len(), 2);
     assert!(both.contains(&kept));
-    assert!(
-        both.iter()
-            .any(|copy| copy.combined_event_key != kept.combined_event_key
-                && copy.shown_times == timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"))
-    );
+    assert!(both.iter().any(|copy| copy.id != kept.id
+        && copy.shown_times == timed("2026-10-06T09:00:00", "2026-10-06T10:00:00")));
 }
 
 #[test]
@@ -259,7 +256,7 @@ mod pinned_zones {
 
     const FLOATING: (&str, &str) = ("DTSTART:20261005T090000", "DTEND:20261005T100000");
 
-    fn pinned_event(core: &Core) -> (Calendar, CombinedEventKey) {
+    fn pinned_event(core: &Core) -> (Calendar, EventEntryId) {
         let home = calendar(core, "Home");
         import(
             core,
@@ -267,7 +264,7 @@ mod pinned_zones {
             ics(&event("floating", FLOATING.0, FLOATING.1)),
             ExistingEvents::Skip,
         );
-        (home, the_one(core, "floating").combined_event_key)
+        (home, the_one(core, "floating").id)
     }
 
     #[test]
@@ -277,7 +274,7 @@ mod pinned_zones {
 
         let (_, id) = pinned_event(&core);
 
-        let event = core.event(&id).unwrap();
+        let event = core.event(id).unwrap();
         assert_eq!(event.pinned_zone.as_deref(), Some("Europe/Berlin"));
         assert_eq!(
             event.shown_times,
@@ -297,22 +294,22 @@ mod pinned_zones {
             ExistingEvents::Skip,
         );
         assert_eq!(other.imported, 1);
-        let rescheduled = the_one(&core, "rescheduled").combined_event_key;
-        let shown_times = core.event(&renamed).unwrap().shown_times;
+        let rescheduled = the_one(&core, "rescheduled").id;
+        let shown_times = core.event(renamed).unwrap().shown_times;
 
-        core.edit_event(&renamed, support::draft(home.id, "Renamed", shown_times))
+        core.edit_event(renamed, support::draft(home.id, "Renamed", shown_times))
             .unwrap();
         core.reschedule_event(
-            &rescheduled,
+            rescheduled,
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
         .unwrap();
 
         assert_eq!(
-            core.event(&renamed).unwrap().pinned_zone.as_deref(),
+            core.event(renamed).unwrap().pinned_zone.as_deref(),
             Some("Europe/Berlin")
         );
-        assert_eq!(core.event(&rescheduled).unwrap().pinned_zone, None);
+        assert_eq!(core.event(rescheduled).unwrap().pinned_zone, None);
     }
 
     #[test]
@@ -333,7 +330,7 @@ mod pinned_zones {
             ExistingEvents::Update,
         );
 
-        let event = core.event(&id).unwrap();
+        let event = core.event(id).unwrap();
         assert_eq!(event.pinned_zone.as_deref(), Some("Europe/Berlin"));
         // 11:00 in Berlin is 5:00 in New York.
         assert_eq!(
@@ -360,7 +357,7 @@ mod pinned_zones {
             ExistingEvents::Update,
         );
 
-        let event = core.event(&id).unwrap();
+        let event = core.event(id).unwrap();
         assert_eq!(event.pinned_zone.as_deref(), Some("America/New_York"));
         assert_eq!(
             event.shown_times,
@@ -385,7 +382,7 @@ mod pinned_zones {
             ExistingEvents::Update,
         );
 
-        let event = core.event(&id).unwrap();
+        let event = core.event(id).unwrap();
         assert_eq!(event.pinned_zone, None);
         assert_eq!(
             event.shown_times,
@@ -608,7 +605,7 @@ mod a_recurring_event_replaces_its_uid {
             .unwrap()
             .remove(0);
         core.edit_event(
-            &alone.combined_event_key,
+            alone.event,
             draft(home.id, "Moved, renamed", alone.shown_times),
         )
         .unwrap();
@@ -1185,7 +1182,7 @@ fn an_hourly_event_with_10_000_exceptions_imports_within_seconds() {
         .unwrap())
     .into_iter()
     .filter(|occurrence| occurrence.title == "Changed")
-    .map(|occurrence| occurrence.recurrence_id)
+    .map(|occurrence| harness.stored_recurrence_id(occurrence.event))
     .collect();
     assert_eq!(
         changed,

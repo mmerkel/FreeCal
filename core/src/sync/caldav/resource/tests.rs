@@ -20,6 +20,14 @@ impl Source for Rows {
     fn events_with_uid(&self, _: CalendarId, _: &str) -> crate::Result<Vec<UidEvent>> {
         Ok(self.0.clone())
     }
+
+    fn calendar_and_uid_of(
+        &self,
+        id: crate::EventEntryId,
+    ) -> crate::Result<Option<(CalendarId, String)>> {
+        let found = self.0.iter().find(|event| event.event_entry == id);
+        Ok(found.map(|event| (event.calendar_id, event.uid.clone())))
+    }
 }
 
 /// The Events that reading `text` gives, as an import or an Incoming

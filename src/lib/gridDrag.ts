@@ -3,12 +3,13 @@
  * the Occurrence and the `ShownTimes` to reschedule it to.
  */
 import type {
-  CombinedEventKey,
+  EventEntryId,
   EventKind,
   Occurrence,
-  RecurrenceId,
+  OccurrenceName,
   ShownTimes,
 } from '../core/types';
+import { nameText } from './occurrenceName';
 import { shownTimesAfterDrag, type Shift } from './shownTimes';
 
 /** The parts of FullCalendar's `EventApi` that a drop or resize needs. */
@@ -17,38 +18,36 @@ export interface GridEvent {
   allDay: boolean;
   start: Date | null;
   end: Date | null;
-  /** The grid gives each Occurrence its Combined Event Key, `recurrenceId`, `kind` and `shownTimes` here. */
+  /** The grid gives each Occurrence its `event`, `name`, `kind` and `shownTimes` here. */
   extendedProps: Record<string, unknown>;
 }
 
 export interface Reschedule {
-  combinedEventKey: CombinedEventKey;
-  /** Which Occurrence of a Recurring Event it is, as its Occurrence has it. */
-  recurrenceId: RecurrenceId | null;
+  /** The ID of the Event it belongs to, as its Occurrence has it. */
+  event: EventEntryId;
+  /** Its Occurrence Name, as its Occurrence has it. */
+  name: OccurrenceName;
   /** Its Event Kind, which says whether the move asks the Scope Prompt. */
   kind: EventKind;
   shownTimes: ShownTimes;
 }
 
 /**
- * The ID FullCalendar keeps for an Occurrence: its Event's Combined Event
- * Key with its recurrence ID, so that each Occurrence is told apart. The
- * only place the window makes a string of a Combined Event Key; nothing
- * reads it back.
+ * The ID FullCalendar keeps for an Occurrence: its Occurrence Name as a
+ * string, which tells each Occurrence apart.
  */
 export function gridId(occurrence: Occurrence): string {
-  return JSON.stringify([occurrence.combinedEventKey, occurrence.recurrenceId]);
+  return nameText(occurrence.name);
 }
 
-/** The Combined Event Key of an Occurrence's Event; the grid gives it in `extendedProps`. */
-export function combinedEventKeyOf(event: Pick<GridEvent, 'extendedProps'>): CombinedEventKey {
-  return event.extendedProps.combinedEventKey as CombinedEventKey;
+/** The ID of the Event an Occurrence belongs to; the grid gives it in `extendedProps`. */
+export function eventOf(event: Pick<GridEvent, 'extendedProps'>): EventEntryId {
+  return event.extendedProps.event as EventEntryId;
 }
 
-/** Which Occurrence of a Recurring Event this is; the grid gives it in `extendedProps`. */
-export function recurrenceIdOf(event: Pick<GridEvent, 'extendedProps'>): RecurrenceId | null {
-  const id = event.extendedProps.recurrenceId;
-  return typeof id === 'string' ? (id as RecurrenceId) : null;
+/** The Occurrence Name of an Occurrence; the grid gives it in `extendedProps`. */
+export function nameOf(event: Pick<GridEvent, 'extendedProps'>): OccurrenceName {
+  return event.extendedProps.name as OccurrenceName;
 }
 
 /** The Event Kind of an Occurrence; the grid gives it in `extendedProps`. */
@@ -89,8 +88,8 @@ function reschedule(event: GridEvent, oldEvent: GridEvent, startBy: Shift, endBy
     },
   );
   return {
-    combinedEventKey: combinedEventKeyOf(event),
-    recurrenceId: recurrenceIdOf(event),
+    event: eventOf(event),
+    name: nameOf(event),
     kind: kindOf(event),
     shownTimes,
   };

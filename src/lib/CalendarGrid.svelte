@@ -18,10 +18,10 @@
   import type {
     AccountId,
     Calendar,
-    CombinedEventKey,
+    EventEntryId,
     EventKind,
     Occurrence,
-    RecurrenceId,
+    OccurrenceName,
     View,
     ShownTimes,
   } from '../core/types';
@@ -30,11 +30,11 @@
   import { textColourOn } from './palette';
   import { outlineDue } from './unsent';
   import { firstWeekdayNumber } from './week.svelte';
-  import { canEdit, whyReadOnly } from './windowModel.svelte';
+  import { canEdit, marks, whyReadOnly, type SelectionKey } from './windowModel.svelte';
   import {
     gridId,
-    combinedEventKeyOf,
-    recurrenceIdOf,
+    eventOf,
+    nameOf,
     rescheduleOfDrop,
     rescheduleOfResize,
     type Reschedule,
@@ -50,38 +50,36 @@
     occurrences: Occurrence[];
     /** For the colours of the Occurrences. */
     calendars: Calendar[];
-    /** The Event that is open, which the grid marks. */
-    selectedEventKey?: CombinedEventKey;
     /**
-     * Which Occurrence of the open Event is open, if it is one of a Recurring
-     * Event; without it, all its Occurrences are marked.
+     * What is open, which the grid marks: the Occurrence opened, or all
+     * Occurrences of an Event opened whole.
      */
-    selectedRecurrenceId?: RecurrenceId | null;
+    selected?: SelectionKey;
     /** The view now shows these dates. */
     onrangechange?: (range: VisibleRange) => void;
     /** The user clicked an empty slot or dragged across a range. */
     onselectslot?: (shownTimes: ShownTimes) => void;
-    /** The user clicked an Occurrence: its Event and its `recurrenceId`. */
-    onopenevent?: (key: CombinedEventKey, recurrenceId: RecurrenceId | null) => void;
+    /** The user clicked an Occurrence: the ID of its Event and its Occurrence Name. */
+    onopenevent?: (event: EventEntryId, name: OccurrenceName) => void;
     /** The user clicked a day number or a day's heading. */
     onopenday?: (date: Temporal.PlainDate) => void;
     /**
      * The user dragged an Occurrence to another time or dragged its edge:
-     * its Event, its `recurrenceId`, its Event Kind and its new time. If the
-     * promise rejects, the Occurrence goes back to where it was.
+     * the ID of its Event, its Occurrence Name, its Event Kind and its new
+     * time. If the promise rejects, the Occurrence goes back to where it was.
      */
     onreschedule?: (
-      key: CombinedEventKey,
-      recurrenceId: RecurrenceId | null,
+      event: EventEntryId,
+      name: OccurrenceName,
       kind: EventKind,
       shownTimes: ShownTimes,
     ) => Promise<void>;
     /**
      * The user tried to drag an Occurrence, or its edge, that the grid
-     * doesn't offer to move: its Event and its `recurrenceId`. It is
-     * reported once per press, and the press doesn't open it.
+     * doesn't offer to move: its Occurrence Name. It is reported once per
+     * press, and the press doesn't open it.
      */
-    onrefusedrag?: (key: CombinedEventKey, recurrenceId: RecurrenceId | null) => void;
+    onrefusedrag?: (name: OccurrenceName) => void;
     /**
      * The user started (`true`) or ended (`false`) pressing on the grid, as
      * for a drag, a resize or a drag-to-create. Meanwhile the grid holds back
@@ -110,8 +108,7 @@
     today,
     occurrences,
     calendars,
-    selectedEventKey,
-    selectedRecurrenceId,
+    selected,
     onrangechange,
     onselectslot,
     onopenevent,
@@ -186,7 +183,7 @@
     const occurrence = occurrences.find((occurrence) => gridId(occurrence) === pressedId);
     fixedPress = undefined;
     refused = true;
-    if (occurrence) onrefusedrag?.(occurrence.combinedEventKey, occurrence.recurrenceId);
+    if (occurrence) onrefusedrag?.(occurrence.name);
   }
 
   function release() {
@@ -197,11 +194,11 @@
   /** Counts drags the owner refused, so that the Occurrences are drawn again. */
   let redraws = $state(0);
 
-  function reschedule({ combinedEventKey, recurrenceId, kind, shownTimes }: Reschedule) {
+  function reschedule({ event, name, kind, shownTimes }: Reschedule) {
     // The grid may be a new one by the time the core answers, so the
     // Occurrences are drawn again rather than the drag reverted. The owner
     // shows why it refused, unless a dialog it opened is why.
-    onreschedule?.(combinedEventKey, recurrenceId, kind, shownTimes).catch(() => redraws++);
+    onreschedule?.(event, name, kind, shownTimes).catch(() => redraws++);
   }
 
   // FullCalendar reads `now` only when it is created, so a new today, once a
@@ -251,7 +248,7 @@
       eventClick: (clicked) => {
         clicked.jsEvent.preventDefault();
         if (refused) return;
-        onopenevent?.(combinedEventKeyOf(clicked.event), recurrenceIdOf(clicked.event));
+        onopenevent?.(eventOf(clicked.event), nameOf(clicked.event));
       },
       // For a refused drag, which FullCalendar doesn't report.
       eventDidMount: (mounted) => (mounted.el.dataset.occurrence = mounted.event.id),
@@ -331,9 +328,7 @@
       // A timed Occurrence of a day or more goes to the all-day area, so that
       // it doesn't cover the time grid.
       const span = timeGrid ? allDaySpan(occurrence.shownTimes) : undefined;
-      const selected =
-        occurrence.combinedEventKey === selectedEventKey &&
-        (selectedRecurrenceId === undefined || occurrence.recurrenceId === selectedRecurrenceId);
+      const marked = marks(selected, occurrence);
       const editable = movable && canEdit(calendar, occurrence.hasGuests);
       // Dragging it says why it can't move (spec: "Event details").
       const fixed = movable && whyReadOnly(calendar, occurrence.hasGuests) !== undefined;
@@ -346,14 +341,14 @@
         allDay: span !== undefined || occurrence.shownTimes.kind === 'allDay',
         editable,
         extendedProps: {
-          combinedEventKey: occurrence.combinedEventKey,
+          event: occurrence.event,
+          name: occurrence.name,
           shownTimes: occurrence.shownTimes,
-          recurrenceId: occurrence.recurrenceId,
           kind: occurrence.kind,
         },
         color: colour,
         contrastColor: colour && textColourOn(colour),
-        className: [selected && 'selected-event', fixed && 'fixed-event', unsent && 'unsent-event']
+        className: [marked && 'selected-event', fixed && 'fixed-event', unsent && 'unsent-event']
           .filter(Boolean)
           .join(' '),
       };

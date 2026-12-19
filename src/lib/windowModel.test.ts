@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { samples } from '../core/samples.generated';
 import type { Account, Event, Occurrence, Signal, SyncStatuses } from '../core/types';
 import { calendar, dateChanged } from '../test/answers';
-import { combinedEventKey } from '../test/ids';
+import { eventEntryId } from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
 import { DEFAULT_SETTINGS } from './settings';
 import { canEdit, whyReadOnly, WindowModel } from './windowModel.svelte';
@@ -164,10 +164,7 @@ describe('an older read never overwrites a newer one', () => {
     const { core, model } = await started();
     const older = core.pending('event');
     const newer = core.pending('event');
-    model.openDetails(
-      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
-      () => {},
-    );
+    model.openDetails({ event: eventEntryId(3), name: null }, () => {});
     core.emit(signal('occurrencesChanged'));
 
     newer.resolve({ ...sampleEvent, title: 'Newer' });
@@ -222,10 +219,7 @@ describe('Signals', () => {
   ] as const)('$kind re-reads $reads', async ({ kind, reads }) => {
     const { core, model } = await started();
     model.showRange(range);
-    model.openDetails(
-      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
-      () => {},
-    );
+    model.openDetails({ event: eventEntryId(3), name: null }, () => {});
     await settled();
     core.calls.splice(0);
 
@@ -237,10 +231,7 @@ describe('Signals', () => {
 
   test('the Event of closed details is not read again', async () => {
     const { core, model } = await started();
-    model.openDetails(
-      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
-      () => {},
-    );
+    model.openDetails({ event: eventEntryId(3), name: null }, () => {});
     model.closeDetails();
     await settled();
     core.calls.splice(0);
@@ -255,10 +246,7 @@ describe('Signals', () => {
   test('an Event that cannot be read any more says its details are gone', async () => {
     const { core, model } = await started();
     const ongone = vi.fn();
-    model.openDetails(
-      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
-      ongone,
-    );
+    model.openDetails({ event: eventEntryId(3), name: null }, ongone);
     await settled();
 
     core.answer('event', failure({ code: 'eventNotFound' }));
@@ -271,10 +259,7 @@ describe('Signals', () => {
   test('an Event that fails to be read for another reason stays open, and the failure shows', async () => {
     const { core, model } = await started();
     const ongone = vi.fn();
-    model.openDetails(
-      { combinedEventKey: combinedEventKey('event-3'), recurrenceId: null },
-      ongone,
-    );
+    model.openDetails({ event: eventEntryId(3), name: null }, ongone);
     await settled();
 
     core.answer('event', failure({ code: 'localStoreFailed' }));

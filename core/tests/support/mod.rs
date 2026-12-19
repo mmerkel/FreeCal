@@ -14,9 +14,10 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
-    Colour, CombinedEventKey, Core, CoreError, Event, EventDraft, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, RecurrenceId, Repeat, RepeatEnd,
-    Scope, ScopeChoice, ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus,
+    Colour, Core, CoreError, Event, EventDraft, EventEntryId, ExistingEvents, Frequency,
+    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceName, RecurrenceId,
+    Repeat, RepeatEnd, Scope, ScopeChoice, ServerObject, ShownTimes, Signal, SignalSink,
+    SnapshotId, SyncStatus,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
 use tempfile::TempDir;
@@ -128,49 +129,55 @@ impl Harness {
     }
 
     /// An SQL condition on `entry_version` that picks the current Entry
-    /// Version of the Event `combined_event_key` names, by its ID, for
+    /// Version of the Event `id` names, by its ID, for
     /// arranging the Local Store.
-    pub fn current_entry_version(&self, combined_event_key: &CombinedEventKey) -> String {
-        format!("id = {}", self.row_ids(combined_event_key).0)
+    pub fn current_entry_version(&self, id: EventEntryId) -> String {
+        format!("id = {}", self.row_ids(id).0)
     }
 
     /// An SQL condition on `derived_utc_instants` that picks the row of the
-    /// Event `combined_event_key` names, by its Event Entry's ID, for
+    /// Event `id` names, by its Event Entry's ID, for
     /// arranging the Local Store.
-    pub fn derived_utc_instants(&self, combined_event_key: &CombinedEventKey) -> String {
-        format!("event_entry = {}", self.row_ids(combined_event_key).1)
+    pub fn derived_utc_instants(&self, id: EventEntryId) -> String {
+        format!("event_entry = {}", self.row_ids(id).1)
     }
 
     /// An SQL condition on `event_entry` that picks the Event Entry
-    /// `combined_event_key` names, by its ID, which holds its Calendar and
+    /// `id` names, by its ID, which holds its Calendar and
     /// UID, for arranging the Local Store.
-    pub fn event_entry(&self, combined_event_key: &CombinedEventKey) -> String {
-        format!("id = {}", self.row_ids(combined_event_key).1)
+    pub fn event_entry(&self, id: EventEntryId) -> String {
+        format!("id = {}", self.row_ids(id).1)
     }
 
-    /// The IDs of the current Entry Version of the Event
-    /// `combined_event_key` names, and of its Event Entry.
-    /// Only test support reads a key's parts, from its serialized form; the
-    /// window treats it as opaque.
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "test code may read the Local Store directly"
-    )]
-    fn row_ids(&self, combined_event_key: &CombinedEventKey) -> (i64, i64) {
-        let text = serde_json::to_value(combined_event_key).unwrap();
-        let (calendar_id, uid, recurrence_id): (i64, String, Option<String>) =
-            serde_json::from_str(text.as_str().unwrap()).unwrap();
-        let path = self.data_dir.path().join("freecal.sqlite3");
-        rusqlite::Connection::open(path)
-            .and_then(|conn| {
-                conn.query_row(
-                    "SELECT id, event_entry FROM current_entry_version
-                     WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3",
-                    rusqlite::params![calendar_id, uid, recurrence_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-            })
-            .expect("find the Event's current Entry Version")
+    /// The IDs of the current Entry Version of the Event `id` names, and
+    /// of its Event Entry.
+    fn row_ids(&self, id: EventEntryId) -> (i64, i64) {
+        let version: Vec<i64> = self.read_local_store(&format!(
+            "SELECT id FROM current_entry_version WHERE event_entry = {}",
+            number(id)
+        ));
+        let version = version.first().expect("the Event's current Entry Version");
+        (*version, number(id))
+    }
+
+    /// The recurrence ID the Local Store keeps for the current Event `id`
+    /// names; none for an Event that isn't an Exception. The core interface
+    /// doesn't show it, so it is read from the Local Store.
+    pub fn stored_recurrence_id(&self, id: EventEntryId) -> Option<RecurrenceId> {
+        let found: Vec<String> = self.read_local_store(&format!(
+            "SELECT COALESCE(recurrence_id, '') FROM current_entry_version WHERE event_entry = {}",
+            number(id)
+        ));
+        let stored = found.first().expect("the Event's current Entry Version");
+        (!stored.is_empty()).then(|| recurrence_id(stored))
+    }
+
+    /// The recurrence ID of `occurrence`: its Occurrence Name's, or else the
+    /// one its Event stores, an Exception's.
+    pub fn recurrence_id_of(&self, occurrence: &Occurrence) -> Option<RecurrenceId> {
+        rid_of(occurrence)
+            .cloned()
+            .or_else(|| self.stored_recurrence_id(occurrence.event))
     }
 
     /// The first column of what the query `sql` reads from the Local Store,
@@ -402,20 +409,34 @@ pub fn recurrence_id(text: &str) -> RecurrenceId {
     serde_json::from_value(serde_json::Value::from(text)).expect("a recurrence ID that reads")
 }
 
-/// The recurrence ID of `occurrence`, an Occurrence of a Recurring Event.
-pub fn rid(occurrence: &Occurrence) -> &RecurrenceId {
-    (occurrence.recurrence_id.as_ref()).expect("an Occurrence of a Recurring Event")
+/// The recurrence ID in the Occurrence Name of `occurrence`, none for one
+/// named by its Event's ID alone.
+pub fn rid_of(occurrence: &Occurrence) -> Option<&RecurrenceId> {
+    match &occurrence.name {
+        OccurrenceName::RecurringEvent { recurrence_id, .. } => Some(recurrence_id),
+        OccurrenceName::Event { .. } => None,
+    }
 }
 
-/// The recurrence ID the Local Store keeps for the Exception `key` names;
-/// none for an Event that isn't an Exception. The core interface doesn't
-/// show it, so it is read from the key's serialized form, which holds it
-/// as stored (until ticket 271).
-pub fn stored_recurrence_id(key: &CombinedEventKey) -> Option<RecurrenceId> {
-    let text = serde_json::to_value(key).unwrap();
-    let (_, _, recurrence_id): (i64, String, Option<String>) =
-        serde_json::from_str(text.as_str().unwrap()).unwrap();
-    recurrence_id.as_deref().map(self::recurrence_id)
+/// The recurrence ID of `occurrence`, an Occurrence its Recurring Event's
+/// rule gives.
+pub fn rid(occurrence: &Occurrence) -> &RecurrenceId {
+    rid_of(occurrence).expect("an Occurrence of a Recurring Event")
+}
+
+/// The number of the Event Entry ID `id`, for SQL in tests: the window
+/// gets it as that number.
+pub fn number(id: EventEntryId) -> i64 {
+    serde_json::to_value(id).unwrap().as_i64().unwrap()
+}
+
+/// The Occurrence Name of the Occurrence of the Recurring Event `id` with
+/// the recurrence ID `text`, as the window hands one back.
+pub fn named(id: EventEntryId, text: &str) -> OccurrenceName {
+    OccurrenceName::RecurringEvent {
+        recurring_event: id,
+        recurrence_id: recurrence_id(text),
+    }
 }
 
 /// The text the window gets for `recurrence_id`, if there is one, for
@@ -486,10 +507,8 @@ pub fn weekly(end: RepeatEnd) -> Repeat {
 }
 
 /// Yoga on Mondays from 5 October 2026, 18:00 to 19:00 in Berlin.
-pub fn yoga(core: &Core, calendar_id: CalendarId, end: RepeatEnd) -> CombinedEventKey {
-    core.create_event(yoga_draft(calendar_id, end))
-        .unwrap()
-        .combined_event_key
+pub fn yoga(core: &Core, calendar_id: CalendarId, end: RepeatEnd) -> EventEntryId {
+    core.create_event(yoga_draft(calendar_id, end)).unwrap().id
 }
 
 /// The draft [`yoga`] creates.
@@ -764,13 +783,13 @@ impl OnServer {
             .into_iter()
             .find(|occurrence| occurrence.title == title)
             .unwrap_or_else(|| panic!("an Event titled {title:?}"));
-        self.core.event(&occurrence.combined_event_key).unwrap()
+        self.core.event(occurrence.event).unwrap()
     }
 
     /// The Server Object the Event titled `title` is in, as FreeCal holds it.
     pub fn held(&self, title: &str) -> Option<ServerObject> {
         self.core
-            .original_server_data(&self.event(title).combined_event_key)
+            .original_server_data(self.event(title).id)
             .unwrap()
     }
 

@@ -10,6 +10,7 @@
   import { untrack } from 'svelte';
   import type CalendarGrid from '../lib/CalendarGrid.svelte';
   import { gridId } from '../lib/gridDrag';
+  import { marks } from '../lib/windowModel.svelte';
   import { stubGrid } from './stubGrid';
 
   let props: ComponentProps<typeof CalendarGrid> = $props();
@@ -32,10 +33,8 @@
     <li>
       <button
         type="button"
-        aria-current={occurrence.combinedEventKey === props.selectedEventKey &&
-          (props.selectedRecurrenceId === undefined ||
-            occurrence.recurrenceId === props.selectedRecurrenceId)}
-        onclick={() => props.onopenevent?.(occurrence.combinedEventKey, occurrence.recurrenceId)}
+        aria-current={marks(props.selected, occurrence)}
+        onclick={() => props.onopenevent?.(occurrence.event, occurrence.name)}
       >
         {occurrence.title}
       </button>

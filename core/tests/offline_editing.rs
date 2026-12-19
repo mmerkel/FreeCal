@@ -98,7 +98,7 @@ fn an_occurrence_says_since_when_it_has_unsent_changes() {
     on_server
         .core
         .reschedule_event(
-            &dentist.combined_event_key,
+            dentist.event,
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
         .unwrap();
@@ -152,16 +152,11 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
     on_server
         .core
         .edit_occurrence(
-            &second.combined_event_key,
-            support::rid(&second),
+            &second.name,
             crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".to_owned(),
-                repeat: on_server
-                    .core
-                    .event(&second.combined_event_key)
-                    .unwrap()
-                    .repeat,
+                repeat: on_server.core.event(second.event).unwrap().repeat,
                 ..draft(on_server.work, "", second.shown_times)
             },
         )
@@ -204,7 +199,7 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
     on_server
         .core
         .edit_event(
-            &standup.combined_event_key,
+            standup.id,
             EventDraft {
                 title: "Standup moved".to_owned(),
                 ..draft(on_server.work, "", standup.shown_times)
@@ -229,9 +224,9 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
         .unwrap();
 
     // The Incoming Sync after it may bring in the server's version.
-    let event_id = on(&on_server.core, "2026-10-05").combined_event_key;
+    let event_id = on(&on_server.core, "2026-10-05").event;
     assert_eq!(
-        on_server.core.event(&event_id).unwrap().unsent_change,
+        on_server.core.event(event_id).unwrap().unsent_change,
         Some(UnsentChange {
             since: at(LAUNCH),
             send_failure: Some(SendFailure::WaitingForServerVersion),

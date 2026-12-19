@@ -28,8 +28,7 @@ use crate::comparison::{
 };
 use crate::event::{EventFields, EventSchedule, RecurrenceId};
 use crate::store::{
-    CombinedEventKey, DatabaseTransaction, EventEntryId, StoredSnapshot, UidEvent,
-    second_version_of_an_occurrence,
+    DatabaseTransaction, EventEntryId, StoredSnapshot, UidEvent, second_version_of_an_occurrence,
 };
 use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, Result};
@@ -117,16 +116,16 @@ pub enum UndoAnswer {
     AllOverTheLaterChanges,
 }
 
-/// An Event an Undo leaves out, by the key of its Event in its Calendar
-/// that isn't an Exception, with that Calendar, its UID, which an Undo
-/// limited to it takes ("Restore my version"), and its title
-/// ([`title_of`]), and why. For one side of a move, they are the side the
+/// An Event an Undo leaves out, by the ID of the Event it is named by
+/// ([`named_by`]), whose details the dialog opens, with its Calendar, its
+/// UID, which an Undo limited to it takes ("Restore my version"), and that
+/// Event's title, and why. For one side of a move, they are the side the
 /// Undo takes back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LeftOut {
-    pub key: CombinedEventKey,
+    pub event: EventEntryId,
     pub calendar: CalendarId,
     pub uid: String,
     pub title: String,
@@ -134,12 +133,12 @@ pub struct LeftOut {
 }
 
 impl LeftOut {
-    fn new((calendar, uid): &EventOf, title: &str, reason: LeftOutReason) -> Self {
+    fn new((calendar, uid): &EventOf, event: &PlannedEvent, reason: LeftOutReason) -> Self {
         Self {
-            key: CombinedEventKey::without_recurrence_id(*calendar, uid),
+            event: event.named_by,
             calendar: *calendar,
             uid: uid.clone(),
-            title: title.to_owned(),
+            title: event.title.clone(),
             reason,
         }
     }
@@ -188,7 +187,7 @@ pub enum MoveSideTakenBack {
 }
 
 /// The first Snapshot after the one taken back that changed the Occurrence
-/// `key`, and its origin, which names what the user did for one of their
+/// of the Event `event`, and its origin, which names what the user did for one of their
 /// own; `replaced` where it put the server's version in place of the
 /// user's (a Server Event Replacement, ADR 0019), which the dialog offers
 /// to restore. None is recorded before ticket 190, which sets it.
@@ -196,7 +195,7 @@ pub enum MoveSideTakenBack {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LaterChange {
-    pub key: CombinedEventKey,
+    pub event: EventEntryId,
     pub snapshot: SnapshotId,
     pub origin: SnapshotOrigin,
     pub replaced: bool,
@@ -521,6 +520,9 @@ enum EventPlan {
 struct PlannedEvent {
     plan: EventPlan,
     restores: bool,
+    /// The Event Entry of the Event it is named by ([`named_by`]).
+    named_by: EventEntryId,
+    /// That Event's title.
     title: String,
 }
 
@@ -552,7 +554,8 @@ impl Plan {
             let (before, after) = store.uid_around_snapshot(*calendar, uid, target.id)?;
             let restores = after.is_empty();
             let current = store.events_with_uid(*calendar, uid)?;
-            let title = title_of([&current, &after, &before]);
+            let named_by = named_by([&current, &after, &before])
+                .expect("a Snapshot changes an Event of each UID it holds");
             let plan = if store.read_only(*calendar)?.calendar_read_only() {
                 EventPlan::LeftOut(LeftOutReason::ReadOnly)
             } else {
@@ -576,7 +579,8 @@ impl Plan {
                 PlannedEvent {
                     plan,
                     restores,
-                    title,
+                    named_by: named_by.event_entry,
+                    title: named_by.fields.title.clone(),
                 },
             );
         }
@@ -636,7 +640,7 @@ impl Plan {
                     if other_side_removed {
                         left_out.push(LeftOut::new(
                             event_of,
-                            &event.title,
+                            event,
                             LeftOutReason::MoveSide {
                                 other_side: Unwritable::Removed,
                                 then: MoveSideTakenBack::of(event.restores),
@@ -652,7 +656,7 @@ impl Plan {
                     left_out.push(match other {
                         Some((other, other_event)) => LeftOut::new(
                             other,
-                            &other_event.title,
+                            other_event,
                             LeftOutReason::MoveSide {
                                 other_side: Unwritable::ReadOnly {
                                     calendar: *calendar,
@@ -660,11 +664,11 @@ impl Plan {
                                 then: MoveSideTakenBack::of(other_event.restores),
                             },
                         ),
-                        None => LeftOut::new(event_of, &event.title, LeftOutReason::ReadOnly),
+                        None => LeftOut::new(event_of, event, LeftOutReason::ReadOnly),
                     });
                 }
                 EventPlan::LeftOut(reason) => {
-                    left_out.push(LeftOut::new(event_of, &event.title, reason.clone()));
+                    left_out.push(LeftOut::new(event_of, event, reason.clone()));
                 }
             }
         }
@@ -728,23 +732,19 @@ fn write(
     }))
 }
 
-/// The title of an Event, a UID in one Calendar: that of its Event that
-/// isn't an Exception, else of its first Exception, in the first of
-/// `sides` holding a version, newest first (as it is now, as the Snapshot
-/// left it, as it was before). No failure where none holds one: the
-/// Snapshot changed the UID, so it held a version before or after it, and
-/// the empty title is never reached.
-fn title_of(sides: [&[UidEvent]; 3]) -> String {
-    sides
-        .into_iter()
-        .find_map(|versions| {
-            versions
-                .iter()
-                .find(|version| version.fields.recurrence_id.is_none())
-                .or(versions.first())
-        })
-        .map(|version| version.fields.title.clone())
-        .unwrap_or_default()
+/// The version an Event, a UID in one Calendar, is named by, with its ID
+/// and title: its Event that isn't an Exception, else its first Exception,
+/// in the first of `sides` holding a version, newest first (as it is now,
+/// as the Snapshot left it, as it was before). None where none holds one,
+/// which an Undo never meets: the Snapshot changed the UID, so it held a
+/// version before or after it.
+fn named_by(sides: [&[UidEvent]; 3]) -> Option<&UidEvent> {
+    sides.into_iter().find_map(|versions| {
+        versions
+            .iter()
+            .find(|version| version.fields.recurrence_id.is_none())
+            .or(versions.first())
+    })
 }
 
 /// The title every one of `titles` is, none where they differ or there are
@@ -987,7 +987,7 @@ fn later_changes(
             if unfound.remove(&occurrence) {
                 later.push(LaterChange {
                     // An Occurrence changed since is in `base` or `ours`.
-                    key: CombinedEventKey::of(calendar, uid, &stored[&occurrence].fields),
+                    event: stored[&occurrence].event_entry,
                     snapshot,
                     origin: undos.origin(snapshot).expect("a Snapshot of the line"),
                     replaced: false,

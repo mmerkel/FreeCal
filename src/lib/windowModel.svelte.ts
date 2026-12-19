@@ -4,11 +4,11 @@ import { isErrorCode } from '../core/types';
 import type {
   Account,
   Calendar,
-  CombinedEventKey,
   ErrorCode,
   Event,
+  EventEntryId,
   Occurrence,
-  RecurrenceId,
+  OccurrenceName,
   Settings,
   SettingsUpdate,
   SidebarState,
@@ -18,6 +18,7 @@ import type {
 import { errorText, startupText, t } from '../i18n';
 import { dateChanged, opening, type Navigation } from './navigation';
 import { NewestRead } from './newestRead';
+import { sameName } from './occurrenceName';
 import { logFailure } from './logFailure';
 import { DEFAULT_SETTINGS } from './settings';
 import { SyncingDelay } from './syncDisplay.svelte';
@@ -67,15 +68,25 @@ export interface Directory {
 
 /**
  * What the details or the editor are open on, which the grid marks
- * (Selection Key): an Event's Combined Event Key and, for an
- * Occurrence of a Recurring Event, its recurrence ID, which a single-kind
- * Exception with its Recurring Event keeps too until ticket 271. The Window Model holds
- * it, and the details, the editor and the grid read it from there
+ * (Selection Key): the ID of the Event the details show and, when an
+ * Occurrence was opened, its Occurrence Name; `null` when the whole Event
+ * was, as from the Asks First dialog. Both stay as they are while the Event
+ * changes, so nothing refreshes them. The Window Model holds it, and the
+ * details, the editor and the grid read it from there
  * (`WindowModel::selectionKey`); `WindowDialogs` keeps no copy.
  */
 export interface SelectionKey {
-  combinedEventKey: CombinedEventKey;
-  recurrenceId: RecurrenceId | null;
+  event: EventEntryId;
+  name: OccurrenceName | null;
+}
+
+/**
+ * Whether the grid marks `occurrence` for the Selection Key `key`: the
+ * Occurrence opened, or every Occurrence of the Event opened whole.
+ */
+export function marks(key: SelectionKey | undefined, occurrence: Occurrence): boolean {
+  if (key === undefined || occurrence.event !== key.event) return false;
+  return key.name === null || sameName(key.name, occurrence.name);
 }
 
 /** The details of the Selection Key are open, as the window told the model (Open Details). */
@@ -442,7 +453,7 @@ export class WindowModel {
     const current = () => this.#details === details && this.#selectionKey === selectionKey;
     try {
       await this.#eventRead.run(
-        () => this.#core.event(selectionKey.combinedEventKey),
+        () => this.#core.event(selectionKey.event),
         (event) => {
           if (current()) this.#opened = event;
         },

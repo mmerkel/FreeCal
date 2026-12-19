@@ -299,7 +299,7 @@ The Server Objects FreeCal holds and the Ignored Resources it remembers in a Cal
 _Avoid_: Known set, known objects
 
 **Combined Event Key**:
-A Calendar, a UID and a recurrence ID, equal when all three are: what finds the current Event Entry of an Occurrence, and how the window names an Event Entry until ticket 271. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
+A Calendar, a UID and a recurrence ID, equal when all three are: what finds the current Event Entry of an Occurrence inside the core; the window names Events by their Event Entry's ID and Occurrences by their Occurrence Name. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
 _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Entry's ID)
 
 **Recurrence ID**:
@@ -395,6 +395,10 @@ _Avoid_: Scope question, recurrence dialog
 **Event Kind**:
 What the core says an Event or an Occurrence is, which decides whether a change to it asks the Scope Prompt: single, Recurring Event, or Exception, one that changes an Occurrence of its Recurring Event. A **single-kind Exception** is an Exception that changes alone: an Event of its own, or one that names no Occurrence of its rule and still belongs to its Recurring Event (ADR 0022).
 _Avoid_: Event type, recurrence kind, is-exception
+
+**Occurrence Name**:
+How the window names an Occurrence it shows and hands back to the core: the ID of its Event Entry alone for a single Event, an Exception or a whole Recurring Event, and its Recurring Event's ID with its recurrence ID for an Occurrence no Exception changed. The window only compares it whole. It holds no Event Kind, which may change between two reads while the name stays. A recurrence ID that names no Occurrence any more names one that is gone.
+_Avoid_: Occurrence ID, occurrence key
 
 **Window Shown**:
 Whether the window has been shown since FreeCal started. Once it has, the shell no longer shows the window by itself when the frontend is slow to start, since the user may have closed it to the tray.

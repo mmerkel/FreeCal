@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { samples } from '../core/samples.generated';
 import { tauriCore } from '../core/tauriCore';
 import type { Calendar, Event, EventDraft, Signal } from '../core/types';
-import { accountId, calendarId, combinedEventKey } from './ids';
+import { accountId, calendarId, eventEntryId } from './ids';
 import { failure, FakeCore, first, settled } from './fakeCore';
 
 const draft = first<EventDraft>(samples.EventDraft);
@@ -12,7 +12,7 @@ describe('a call nobody scripted', () => {
     const core = new FakeCore();
 
     expect(await core.listCalendars()).toEqual(samples.Calendar);
-    expect(await core.event(combinedEventKey('event-3'))).toEqual(samples.Event[0]);
+    expect(await core.event(eventEntryId(3))).toEqual(samples.Event[0]);
     expect(await core.settings()).toEqual(samples.Settings[0]);
     expect(await core.createEvent(draft)).toEqual(samples.Event[0]);
   });
@@ -66,7 +66,7 @@ describe('a scripted answer', () => {
     const core = new FakeCore();
     core.answer('event', failure({ code: 'eventNotFound' }));
 
-    await expect(core.event(combinedEventKey('event-3'))).rejects.toEqual({
+    await expect(core.event(eventEntryId(3))).rejects.toEqual({
       code: 'eventNotFound',
     });
   });
@@ -217,9 +217,9 @@ describe('the recorded calls', () => {
     const core = new FakeCore();
     core.pending('event');
 
-    void core.event(combinedEventKey('event-3'));
+    void core.event(eventEntryId(3));
 
-    expect(core.callsOf('event')).toEqual([[combinedEventKey('event-3')]]);
+    expect(core.callsOf('event')).toEqual([[eventEntryId(3)]]);
   });
 });
 

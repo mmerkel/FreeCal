@@ -7,12 +7,12 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, CombinedEventKey, Core, ErrorCode, EventDraft, Occurrence, RepeatEnd, Scope,
+    CalendarId, Core, ErrorCode, EventDraft, EventEntryId, Occurrence, RepeatEnd, Scope,
     ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, add_account, date, dentist, draft, ics, on, put_events, rid, timed, yoga,
+    Harness, OnServer, add_account, date, dentist, draft, ics, on, put_events, timed, yoga,
 };
 
 impl OnServer {
@@ -84,7 +84,7 @@ impl OnServer {
         let event = self.event(title);
         self.core
             .edit_event(
-                &event.combined_event_key,
+                event.id,
                 EventDraft {
                     title: new_title.to_owned(),
                     ..draft(calendar_id, "", event.shown_times)
@@ -168,7 +168,7 @@ impl OnServer {
     }
 
     /// Yoga as [`yoga`] with `count` Occurrences, created in "Work" and sent.
-    fn with_yoga(count: u32) -> (Self, CombinedEventKey) {
+    fn with_yoga(count: u32) -> (Self, EventEntryId) {
         let on_server = Self::writable_with(&[]);
         let id = yoga(&on_server.core, on_server.work, RepeatEnd::Count { count });
         on_server.sync();
@@ -179,11 +179,10 @@ impl OnServer {
     /// Renames the Occurrence on `date` to `title`, in `scope`.
     fn rename(&self, date: &str, scope: Scope, title: &str) {
         let occurrence = self.on(date);
-        let event = self.core.event(&occurrence.combined_event_key).unwrap();
+        let event = self.core.event(occurrence.event).unwrap();
         self.core
             .edit_occurrence(
-                &occurrence.combined_event_key,
-                rid(&occurrence),
+                &occurrence.name,
                 crate::support::choice(scope, false),
                 EventDraft {
                     title: title.to_owned(),
@@ -199,8 +198,7 @@ impl OnServer {
         let occurrence = self.on(date);
         self.core
             .reschedule_occurrence(
-                &occurrence.combined_event_key,
-                rid(&occurrence),
+                &occurrence.name,
                 crate::support::choice(scope, false),
                 shown_times,
             )
@@ -268,7 +266,7 @@ fn a_deleted_event_is_deleted_on_the_server() {
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
     on_server
         .core
-        .delete_event(&on_server.event("Standup").combined_event_key)
+        .delete_event(on_server.event("Standup").id)
         .unwrap();
 
     on_server.sync();
@@ -349,7 +347,7 @@ fn a_delete_without_a_stored_etag_waits() {
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
     on_server
         .core
-        .delete_event(&on_server.event("Standup").combined_event_key)
+        .delete_event(on_server.event("Standup").id)
         .unwrap();
     on_server
         .harness
@@ -391,10 +389,7 @@ fn an_unsent_change_matching_nothing_is_dropped() {
         .core
         .create_event(dentist(on_server.work))
         .unwrap();
-    on_server
-        .core
-        .delete_event(&created.combined_event_key)
-        .unwrap();
+    on_server.core.delete_event(created.id).unwrap();
     assert_eq!(on_server.unsent(on_server.work), 1);
 
     on_server.sync();
@@ -407,7 +402,7 @@ fn unsent_changes_made_before_the_user_marked_the_calendar_read_only_are_sent() 
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
     on_server
         .core
-        .delete_event(&on_server.event("Standup").combined_event_key)
+        .delete_event(on_server.event("Standup").id)
         .unwrap();
     on_server
         .core
@@ -465,7 +460,7 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
     on_server
         .core
         .edit_event(
-            &on_server.event("Standup").combined_event_key,
+            on_server.event("Standup").id,
             EventDraft {
                 title: "Standup moved".to_owned(),
                 ..draft(on_server.work, "", on_server.event("Standup").shown_times)
@@ -490,7 +485,7 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
 
     on_server
         .core
-        .delete_event(&on_server.event("Standup").combined_event_key)
+        .delete_event(on_server.event("Standup").id)
         .unwrap();
     let deleted = on_server.newest();
     assert_eq!(on_server.sync(), []);
@@ -518,7 +513,7 @@ fn a_delete_hands_its_uid_on_to_the_first_ignored_resource_holding_it() {
     assert_eq!(on_server.titles(), ["Standup A"]);
     on_server
         .core
-        .delete_event(&on_server.event("Standup A").combined_event_key)
+        .delete_event(on_server.event("Standup A").id)
         .unwrap();
 
     on_server.sync();
@@ -571,7 +566,7 @@ fn a_delete_with_no_readable_ignored_resource_holding_its_uid_leaves_no_events()
     assert_eq!(on_server.titles(), ["Standup A"]);
     on_server
         .core
-        .delete_event(&on_server.event("Standup A").combined_event_key)
+        .delete_event(on_server.event("Standup A").id)
         .unwrap();
 
     on_server.sync();
@@ -687,7 +682,7 @@ mod sent_as_made {
         on_server.launched();
         on_server
             .core
-            .delete_event(&on_server.event("Standup A").combined_event_key)
+            .delete_event(on_server.event("Standup A").id)
             .unwrap();
 
         on_server.run_scheduled_syncs();
@@ -812,10 +807,7 @@ mod recurrence {
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         );
         let third = on_server.on("2026-10-19");
-        on_server
-            .core
-            .delete_occurrence(&third.combined_event_key, rid(&third))
-            .unwrap();
+        on_server.core.delete_occurrence(&third.name).unwrap();
         on_server.sync();
 
         assert_eq!(on_server.shows(on_server.work).len(), 3);
@@ -830,10 +822,7 @@ mod recurrence {
         on_server.sync();
 
         let exception = on_server.on("2026-10-12");
-        on_server
-            .core
-            .delete_occurrence(&exception.combined_event_key, rid(&exception))
-            .unwrap();
+        on_server.core.delete_occurrence(&exception.name).unwrap();
         on_server.sync();
 
         assert_eq!(on_server.shows(on_server.work).len(), 2);
@@ -881,12 +870,11 @@ mod recurrence {
         on_server.sync();
 
         let first = on_server.on("2026-10-05");
-        let event = on_server.core.event(&first.combined_event_key).unwrap();
+        let event = on_server.core.event(first.event).unwrap();
         on_server
             .core
             .edit_occurrence(
-                &first.combined_event_key,
-                rid(&first),
+                &first.name,
                 crate::support::choice(Scope::All, false),
                 EventDraft {
                     repeat: event.repeat,
@@ -909,7 +897,7 @@ mod recurrence {
         on_server.rename("2026-10-12", Scope::This, "Yoga outside");
         on_server.sync();
 
-        on_server.core.delete_event(&id).unwrap();
+        on_server.core.delete_event(id).unwrap();
         on_server.sync();
 
         assert_eq!(on_server.names(&on_server.url), Vec::<String>::new());
@@ -1005,15 +993,9 @@ mod recurrence {
         // Cancelling an Exception and another Occurrence leaves the other
         // VEVENTs as they were.
         let late = on_server.on("2026-10-19");
-        on_server
-            .core
-            .delete_occurrence(&late.combined_event_key, rid(&late))
-            .unwrap();
+        on_server.core.delete_occurrence(&late.name).unwrap();
         let last = on_server.on("2026-10-26");
-        on_server
-            .core
-            .delete_occurrence(&last.combined_event_key, rid(&last))
-            .unwrap();
+        on_server.core.delete_occurrence(&last.name).unwrap();
         on_server.sync();
         let text = on_server.on_server("yoga");
         for kept in &kept[..4] {
@@ -1059,10 +1041,7 @@ mod undo {
     fn undoing_a_cancelled_occurrence_is_sent() {
         let (on_server, _) = OnServer::with_yoga(3);
         let second = on_server.on("2026-10-12");
-        on_server
-            .core
-            .delete_occurrence(&second.combined_event_key, rid(&second))
-            .unwrap();
+        on_server.core.delete_occurrence(&second.name).unwrap();
         let cancelled = on_server.newest();
         on_server.sync();
         assert_eq!(on_server.another_client_shows(&on_server.url).len(), 2);
@@ -1088,7 +1067,7 @@ mod undo {
         let on_server = OnServer::writable_with(&[("from-elsewhere", standup("Standup"))]);
         on_server
             .core
-            .delete_event(&on_server.event("Standup").combined_event_key)
+            .delete_event(on_server.event("Standup").id)
             .unwrap();
         let deleted = on_server.newest();
         on_server.sync();

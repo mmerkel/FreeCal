@@ -43,23 +43,19 @@ export const tauriCore: CoreApi = {
   showOnlyCalendar: (id) => invoke('show_only_calendar', { id }),
   listOccurrences: (from, to) =>
     invoke('list_occurrences', { from: from.toString(), to: to.toString() }),
-  event: (combinedEventKey) => invoke('event', { combinedEventKey }),
-  eventHistory: (combinedEventKey) => invoke('event_history', { combinedEventKey }),
+  event: (id) => invoke('event', { id }),
+  eventHistory: (id) => invoke('event_history', { id }),
   createEvent: (draft) => invoke('create_event', { draft }),
-  editEvent: (combinedEventKey, draft) => invoke('edit_event', { combinedEventKey, draft }),
-  rescheduleEvent: (combinedEventKey, shownTimes) =>
-    invoke('reschedule_event', { combinedEventKey, shownTimes }),
-  editOccurrence: (combinedEventKey, recurrenceId, choice, draft) =>
-    invoke('edit_occurrence', { combinedEventKey, recurrenceId, choice, draft }),
-  rescheduleOccurrence: (combinedEventKey, recurrenceId, choice, shownTimes) =>
-    invoke('reschedule_occurrence', { combinedEventKey, recurrenceId, choice, shownTimes }),
-  exceptionCounts: (combinedEventKey, recurrenceId, draft) =>
-    invoke('exception_counts', { combinedEventKey, recurrenceId, draft }),
-  rescheduleExceptionCounts: (combinedEventKey, recurrenceId, shownTimes) =>
-    invoke('reschedule_exception_counts', { combinedEventKey, recurrenceId, shownTimes }),
-  deleteEvent: (combinedEventKey) => invoke('delete_event', { combinedEventKey }),
-  deleteOccurrence: (combinedEventKey, recurrenceId) =>
-    invoke('delete_occurrence', { combinedEventKey, recurrenceId }),
+  editEvent: (id, draft) => invoke('edit_event', { id, draft }),
+  rescheduleEvent: (id, shownTimes) => invoke('reschedule_event', { id, shownTimes }),
+  editOccurrence: (name, choice, draft) => invoke('edit_occurrence', { name, choice, draft }),
+  rescheduleOccurrence: (name, choice, shownTimes) =>
+    invoke('reschedule_occurrence', { name, choice, shownTimes }),
+  exceptionCounts: (name, draft) => invoke('exception_counts', { name, draft }),
+  rescheduleExceptionCounts: (name, shownTimes) =>
+    invoke('reschedule_exception_counts', { name, shownTimes }),
+  deleteEvent: (id) => invoke('delete_event', { id }),
+  deleteOccurrence: (name) => invoke('delete_occurrence', { name }),
   pickImportFile: (title, filter) => invoke('pick_import_file', { title, filter }),
   previewImport: (calendarId) => invoke('preview_import', { calendarId }),
   runImport: (calendarId, existing) => invoke('run_import', { calendarId, existing }),

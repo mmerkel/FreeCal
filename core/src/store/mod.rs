@@ -27,7 +27,7 @@ use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::event::{EventFields, RecurrenceId};
 use crate::history::HistoryWritePermission;
@@ -49,7 +49,7 @@ pub struct StoredEvent {
 /// and an Undo brings back an earlier one (ADR 0020), so its ID stays
 /// inside the Local Store and the Calendar History, as Clippy's
 /// `disallowed-types` holds (`core/clippy.toml`): the rest of the core names
-/// an Event by its [`EventEntryId`], or until tickets 290 and 271 by its
+/// an Event by its [`EventEntryId`], or until ticket 290 by its
 /// [`CombinedEventKey`].
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
 pub(crate) struct EntryVersionId(pub i64);
@@ -57,12 +57,21 @@ pub(crate) struct EntryVersionId(pub i64);
 /// The ID of an Event Entry, a row of `event_entry`: it stays for its whole
 /// life, through edits and its recurrence ID changing form, and is never given
 /// out again (ADR 0023, "Event Entries, Entry Versions and Version Spans").
-/// The core reads an Event's details, "made by", Server Object and History
-/// by it. Until ticket 290 the Snapshot Writer finds the Event it replaces or
-/// deletes by its [`CombinedEventKey`], and until ticket 271 the core
-/// interface names an Event by its key, as `pub(crate)` holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct EventEntryId(pub i64);
+/// The core interface and the window name an Event by it, as the core reads
+/// its details, "made by", Server Object and History by it; the window gets
+/// it as a number, branded in TypeScript, and hands it back, and one that
+/// names no current Event is [`crate::CoreError::EventNotFound`], but for
+/// its History. Until
+/// ticket 290 the Snapshot Writer finds the Event it replaces or deletes by
+/// its [`CombinedEventKey`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(type = "number & { readonly __brand: \"EventEntryId\" }")
+)]
+#[serde(transparent)]
+pub struct EventEntryId(pub(crate) i64);
 
 /// Which Entry Versions of a Calendar's UID are current, by row ID, for
 /// telling whether they changed between two reads: an Entry Version never
@@ -103,18 +112,11 @@ pub struct KeptUnsentChange {
 
 /// A Combined Event Key: a Calendar, a UID and a recurrence ID in its
 /// one form (ADR 0015, ADR 0022), the first two from the Event Entry's row and
-/// the last from its Entry Version's, and how the core interface names an
-/// Event until ticket 271.
-/// The window gets it as one opaque string, branded in TypeScript, and only
-/// compares it whole; the core reads it back untrusted, its UID being server
-/// data, and finds its Event by its text ([`crate::event::Opened::load`]).
+/// the last from its Entry Version's. It stays inside the core, where the
+/// Sender and the Incoming Sync need it; the core interface names an Event
+/// by its [`EventEntryId`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    test,
-    derive(ts_rs::TS),
-    ts(type = "string & { readonly __brand: \"CombinedEventKey\" }")
-)]
-pub struct CombinedEventKey {
+pub(crate) struct CombinedEventKey {
     pub(crate) calendar_id: CalendarId,
     pub(crate) uid: String,
     /// In its one form (ADR 0022), so two keys name the same Event when
@@ -134,40 +136,13 @@ impl CombinedEventKey {
 
     /// The key of the Event with `uid` in `calendar_id` that isn't an
     /// Exception, whether or not such an Event is there.
+    #[cfg(test)]
     pub(crate) fn without_recurrence_id(calendar_id: CalendarId, uid: &str) -> Self {
         Self {
             calendar_id,
             uid: uid.to_owned(),
             recurrence_id: None,
         }
-    }
-
-    /// Its parts as the window's string holds them.
-    fn parts(&self) -> (i64, &str, &Option<RecurrenceId>) {
-        (self.calendar_id.0, &self.uid, &self.recurrence_id)
-    }
-}
-
-impl Serialize for CombinedEventKey {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        let text = serde_json::to_string(&self.parts()).map_err(serde::ser::Error::custom)?;
-        serializer.serialize_str(&text)
-    }
-}
-
-/// The window's key, untrusted: one whose recurrence ID doesn't read is
-/// refused, as a malformed key is (ticket 215), by [`RecurrenceId`]'s own
-/// reading.
-impl<'de> Deserialize<'de> for CombinedEventKey {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        let (calendar_id, uid, recurrence_id): (i64, String, Option<RecurrenceId>) =
-            serde_json::from_str(&text).map_err(serde::de::Error::custom)?;
-        Ok(Self {
-            calendar_id: CalendarId(calendar_id),
-            uid,
-            recurrence_id,
-        })
     }
 }
 
@@ -319,29 +294,12 @@ impl Deref for DatabaseTransaction<'_> {
 
 #[cfg(test)]
 mod tests {
-    /// The UID is server data: the key's string carries any text whole and
-    /// reads back as it was.
-    #[test]
-    fn a_combined_event_key_reads_back_from_its_string_whatever_its_uid() {
-        let key = super::CombinedEventKey {
-            calendar_id: crate::CalendarId(2),
-            uid: "a\"],[1,\"b\u{0}\n<script>".to_owned(),
-            recurrence_id: Some(crate::event::RecurrenceId::read("2026-10-05T09:00:00").unwrap()),
-        };
-
-        let text = serde_json::to_string(&key).unwrap();
-        let back: super::CombinedEventKey = serde_json::from_str(&text).unwrap();
-
-        assert_eq!(back, key);
-        assert!(serde_json::from_str::<super::CombinedEventKey>("\"[2,\\\"a\\\"]\"").is_err());
-    }
-
     /// The window's recurrence ID is untrusted: one that doesn't read, or
     /// isn't in the text FreeCal writes, is refused when deserialized, alone
-    /// as an Occurrence's (ticket 221) and in a key, as a malformed key is
+    /// (ticket 221) and in an Occurrence Name, as a malformed name is
     /// (ticket 215).
     #[test]
-    fn a_recurrence_id_that_does_not_read_is_refused_alone_and_in_a_key() {
+    fn a_recurrence_id_that_does_not_read_is_refused_alone_and_in_a_name() {
         for recurrence_id in [
             "not a time",
             "2026-10-05T09:00:00[Nowhere/Else]",
@@ -353,10 +311,9 @@ mod tests {
                 serde_json::from_str::<crate::RecurrenceId>(&alone).is_err(),
                 "{recurrence_id}"
             );
-            let text = serde_json::to_string(&(2, "a", recurrence_id)).unwrap();
-            let key = serde_json::to_string(&text).unwrap();
+            let name = serde_json::json!({ "recurringEvent": 2, "recurrenceId": recurrence_id });
             assert!(
-                serde_json::from_str::<super::CombinedEventKey>(&key).is_err(),
+                serde_json::from_value::<crate::OccurrenceName>(name).is_err(),
                 "{recurrence_id}"
             );
         }

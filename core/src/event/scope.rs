@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::{EndDate, RepeatRule};
 use super::{
-    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, Opened, RecurrenceId,
-    Source, new_uid, rule,
+    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, OccurrenceName, Opened,
+    RecurrenceId, Source, new_uid, rule,
 };
 use crate::history::SnapshotWriter;
 use crate::history::{SnapshotOrigin, UserAction};
@@ -141,11 +141,11 @@ pub struct ScopeExceptions {
 pub(crate) fn exception_counts(
     source: &impl Source,
     zone: Tz,
-    key: &CombinedEventKey,
-    named: &RecurrenceId,
+    name: &OccurrenceName,
     change: &Edit,
 ) -> Result<Option<ExceptionCounts>> {
-    let opened = Opened::load(source, key)?;
+    let (opened, named) = Opened::load_occurrence(source, name)?;
+    let named = &named;
     let loaded = &opened.loaded;
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {
         return Ok(None);
@@ -232,29 +232,28 @@ impl Edit {
     }
 }
 
-/// Changes the Occurrence of the Event `key` with the recurrence ID
-/// `recurrence_id`, as its [`crate::Occurrence`] has them, in the scope and
-/// with the Exceptions as `choice` says (see [`ExceptionCounts`]): compared
-/// with the stored ones as it is, so one in another form than the stored
-/// one names no Occurrence (`OccurrenceNotFound`), as a stale key names no
-/// Event. Times in `change` are in the Display Time Zone `zone`. Gives back
-/// the Event Entry of the Event the Occurrence belongs to afterwards: the
-/// Exception it became or that changed it, else its Recurring Event, or the
-/// Event it became in another Calendar (decision 3 of ticket 271).
+/// Changes the Occurrence `name`, as its [`crate::Occurrence`] has it, in
+/// the scope and with the Exceptions as `choice` says (see
+/// [`ExceptionCounts`]): its recurrence ID compared with the stored ones as
+/// it is, so one in another form than the stored one names no Occurrence
+/// (`OccurrenceNotFound`), as an ID that names no Event names none. Times
+/// in `change` are in the Display Time Zone `zone`. Gives back the Event
+/// Entry of the Event the Occurrence belongs to afterwards: the Exception it
+/// became or that changed it, else its Recurring Event, or the Event it
+/// became in another Calendar.
 pub(crate) fn edit_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    key: &CombinedEventKey,
-    recurrence_id: &RecurrenceId,
+    name: &OccurrenceName,
     choice: ScopeChoice,
     change: Edit,
 ) -> Result<EventEntryId> {
-    let opened = Opened::load(snapshot_writer, key)?;
+    let (opened, recurrence_id) = Opened::load_occurrence(snapshot_writer, name)?;
     edit_opened(
         snapshot_writer,
         zone,
         &opened,
-        recurrence_id,
+        &recurrence_id,
         choice,
         change,
     )
@@ -343,10 +342,10 @@ impl Target {
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    key: &CombinedEventKey,
+    id: EventEntryId,
     change: Edit,
 ) -> Result<EventEntryId> {
-    let opened = Opened::load(snapshot_writer, key)?;
+    let opened = Opened::load(snapshot_writer, id)?;
     if let Some(own) = opened.exception() {
         return edit_opened(
             snapshot_writer,

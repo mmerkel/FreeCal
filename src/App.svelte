@@ -217,15 +217,14 @@
         {today}
         occurrences={model.occurrences}
         calendars={directory.calendars}
-        selectedEventKey={dialogs.selectedEventKey}
-        selectedRecurrenceId={dialogs.selectedRecurrenceId}
+        selected={dialogs.selected}
         onrangechange={(range) => model.showRange(range)}
         onselectslot={(shownTimes) => dialogs.startCreating(shownTimes)}
-        onopenevent={(key, recurrenceId) => dialogs.openDetails(key, recurrenceId)}
+        onopenevent={(event, name) => dialogs.openDetails(event, name)}
         onopenday={(date) => model.navigate(openDay(date))}
-        onreschedule={(key, recurrenceId, kind, shownTimes) =>
-          dialogs.reschedule(key, recurrenceId, kind, shownTimes)}
-        onrefusedrag={(key, recurrenceId) => dialogs.refuseDrag(key, recurrenceId)}
+        onreschedule={(event, name, kind, shownTimes) =>
+          dialogs.reschedule(event, name, kind, shownTimes)}
+        onrefusedrag={(name) => dialogs.refuseDrag(name)}
         {oninteract}
         held={dialogs.dropHeld}
         offlineAccounts={offline}
@@ -243,12 +242,10 @@
       failure={dialogs.failure}
       onedit={() => dialogs.startEditing()}
       ondelete={() => dialogs.remove()}
-      ondeleteoccurrence={dialogs.selectedRecurrenceId === undefined
-        ? undefined
-        : () => dialogs.removeOccurrence()}
+      ondeleteoccurrence={!dialogs.occurrenceOpen ? undefined : () => dialogs.removeOccurrence()}
       onclose={() => dialogs.close()}
       onopenlink={(url) => dialogs.openLink(url)}
-      onhistory={() => core.eventHistory(event.combinedEventKey)}
+      onhistory={() => core.eventHistory(event.id)}
     />
   {:else if dialogs.open?.kind === 'creating' || dialogs.open?.kind === 'editing'}
     {@const editing = dialogs.open}
@@ -296,7 +293,7 @@
       names={directory}
       now={new Date()}
       onanswer={(answer) => dialogs.answerAsksFirst(answer)}
-      onopen={(key) => dialogs.openDetails(key)}
+      onopen={(id) => dialogs.openDetails(id)}
       onrestore={(leftOut, replacement) => dialogs.restoreMyVersion(leftOut, replacement)}
       oncancel={() => dialogs.close()}
     />

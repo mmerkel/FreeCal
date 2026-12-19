@@ -20,9 +20,9 @@ use std::time::Duration;
 use chrono::NaiveDate;
 use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
-    CombinedEventKey, Core, ErrorCode, Event, EventDraft, EventHistoryLine, ExceptionCounts,
+    Core, ErrorCode, Event, EventDraft, EventEntryId, EventHistoryLine, ExceptionCounts,
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence,
-    RecurrenceId, ScopeChoice, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
+    OccurrenceName, ScopeChoice, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
     SignalSink, SnapshotId, SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View,
     link_allowed,
 };
@@ -369,17 +369,13 @@ fn list_occurrences(
 }
 
 #[tauri::command]
-fn event(core: State<Core>, combined_event_key: CombinedEventKey) -> CommandResult<Event> {
-    core.event(&combined_event_key).map_err(ErrorCode::from)
+fn event(core: State<Core>, id: EventEntryId) -> CommandResult<Event> {
+    core.event(id).map_err(ErrorCode::from)
 }
 
 #[tauri::command]
-fn event_history(
-    core: State<Core>,
-    combined_event_key: CombinedEventKey,
-) -> CommandResult<Vec<EventHistoryLine>> {
-    core.event_history(&combined_event_key)
-        .map_err(ErrorCode::from)
+fn event_history(core: State<Core>, id: EventEntryId) -> CommandResult<Vec<EventHistoryLine>> {
+    core.event_history(id).map_err(ErrorCode::from)
 }
 
 #[tauri::command]
@@ -390,83 +386,71 @@ fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<Event> {
 #[tauri::command]
 fn edit_event(
     core: State<Core>,
-    combined_event_key: CombinedEventKey,
+    id: EventEntryId,
     draft: EventDraft,
-) -> CommandResult<()> {
-    core.edit_event(&combined_event_key, draft)
-        .map_err(ErrorCode::from)
+) -> CommandResult<EventEntryId> {
+    core.edit_event(id, draft).map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_event(
     core: State<Core>,
-    combined_event_key: CombinedEventKey,
+    id: EventEntryId,
     shown_times: ShownTimes,
-) -> CommandResult<()> {
-    core.reschedule_event(&combined_event_key, shown_times)
+) -> CommandResult<EventEntryId> {
+    core.reschedule_event(id, shown_times)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn edit_occurrence(
     core: State<Core>,
-    combined_event_key: CombinedEventKey,
-    recurrence_id: RecurrenceId,
+    name: OccurrenceName,
     choice: ScopeChoice,
     draft: EventDraft,
-) -> CommandResult<()> {
-    core.edit_occurrence(&combined_event_key, &recurrence_id, choice, draft)
+) -> CommandResult<EventEntryId> {
+    core.edit_occurrence(&name, choice, draft)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_occurrence(
     core: State<Core>,
-    combined_event_key: CombinedEventKey,
-    recurrence_id: RecurrenceId,
+    name: OccurrenceName,
     choice: ScopeChoice,
     shown_times: ShownTimes,
-) -> CommandResult<()> {
-    core.reschedule_occurrence(&combined_event_key, &recurrence_id, choice, shown_times)
+) -> CommandResult<EventEntryId> {
+    core.reschedule_occurrence(&name, choice, shown_times)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn exception_counts(
     core: State<Core>,
-    combined_event_key: CombinedEventKey,
-    recurrence_id: RecurrenceId,
+    name: OccurrenceName,
     draft: EventDraft,
 ) -> CommandResult<Option<ExceptionCounts>> {
-    core.exception_counts(&combined_event_key, &recurrence_id, draft)
-        .map_err(ErrorCode::from)
+    core.exception_counts(&name, draft).map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_exception_counts(
     core: State<Core>,
-    combined_event_key: CombinedEventKey,
-    recurrence_id: RecurrenceId,
+    name: OccurrenceName,
     shown_times: ShownTimes,
 ) -> CommandResult<Option<ExceptionCounts>> {
-    core.reschedule_exception_counts(&combined_event_key, &recurrence_id, shown_times)
+    core.reschedule_exception_counts(&name, shown_times)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
-fn delete_event(core: State<Core>, combined_event_key: CombinedEventKey) -> CommandResult<()> {
-    core.delete_event(&combined_event_key)
-        .map_err(ErrorCode::from)
+fn delete_event(core: State<Core>, id: EventEntryId) -> CommandResult<()> {
+    core.delete_event(id).map_err(ErrorCode::from)
 }
 
 #[tauri::command]
-fn delete_occurrence(
-    core: State<Core>,
-    combined_event_key: CombinedEventKey,
-    recurrence_id: RecurrenceId,
-) -> CommandResult<()> {
-    core.delete_occurrence(&combined_event_key, &recurrence_id)
-        .map_err(ErrorCode::from)
+fn delete_occurrence(core: State<Core>, name: OccurrenceName) -> CommandResult<()> {
+    core.delete_occurrence(&name).map_err(ErrorCode::from)
 }
 
 /// Asks the user for an `.ics` or `.zip` file to import through the system's

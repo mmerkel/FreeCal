@@ -9,11 +9,12 @@ import type {
   Calendar,
   Event,
   Occurrence,
+  OccurrenceName,
   StructuredText,
   SyncStatuses,
 } from '../core/types';
 import { DEFAULT_SETTINGS } from '../lib/settings';
-import { accountId, calendarId, combinedEventKey, snapshotId } from './ids';
+import { accountId, calendarId, eventEntryId, recurrenceId, snapshotId } from './ids';
 import { FakeCore } from './fakeCore';
 
 /** The Local Account, as every Local Store has it. */
@@ -91,7 +92,7 @@ export function event(
 ): Event {
   const { location = '', description = '', ...rest } = fields;
   return {
-    combinedEventKey: combinedEventKey(`event-${nextId++}`),
+    id: eventEntryId(nextId++),
     pinnedZone: null,
     repeat: null,
     customRepeat: false,
@@ -118,17 +119,23 @@ export function plainText(text: string): StructuredText {
   };
 }
 
+/** The Occurrence Name of the Occurrence of the Recurring Event `of` with the recurrence ID `id`. */
+export function seriesName(of: Event, id: string): OccurrenceName {
+  return { recurringEvent: of.id, recurrenceId: recurrenceId(id) };
+}
+
 /**
- * The Occurrence of `of` at its own time, or at `fields.shownTimes` with the
- * recurrence ID the test gives for an Occurrence of a Recurring Event.
+ * The Occurrence of `of` at its own time, named by `of`'s ID, or at
+ * `fields.shownTimes` with the `fields.name` the test gives for an
+ * Occurrence of a Recurring Event (`seriesName`).
  */
 export function occurrence(of: Event, fields: Partial<Occurrence> = {}): Occurrence {
   return {
-    combinedEventKey: of.combinedEventKey,
+    event: of.id,
+    name: { event: of.id },
     calendarId: of.calendarId,
     title: of.title,
     shownTimes: of.shownTimes,
-    recurrenceId: null,
     kind: of.kind,
     hasGuests: of.hasGuests,
     unsentSince: of.unsentChange?.since ?? null,

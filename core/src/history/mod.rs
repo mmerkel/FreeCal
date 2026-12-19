@@ -531,6 +531,10 @@ impl Source for SnapshotWriter<'_> {
     fn events_with_uid(&self, calendar_id: CalendarId, uid: &str) -> Result<Vec<UidEvent>> {
         self.database_transaction.events_with_uid(calendar_id, uid)
     }
+
+    fn calendar_and_uid_of(&self, id: EventEntryId) -> Result<Option<(CalendarId, String)>> {
+        self.database_transaction.calendar_and_uid_of(id)
+    }
 }
 
 /// The time zone rules FreeCal was built with, which the derived UTC

@@ -6,10 +6,10 @@
 mod support;
 
 use freecal_core::{
-    AsksFirst, CalendarId, ChangedIn, CombinedEventKey, Core, CoreError, EventDraft,
-    ExistingEvents, ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack,
-    NamedChange, RepeatEnd, Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer,
-    UndoReply, Unwritable, UserAction,
+    AsksFirst, CalendarId, ChangedIn, Core, CoreError, EventDraft, EventEntryId, ExistingEvents,
+    ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange, RepeatEnd,
+    Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, UndoReply, Unwritable,
+    UserAction,
 };
 use support::{
     Harness, OnServer, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
@@ -23,11 +23,8 @@ fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId)
     let home = calendar(core, "Home");
     let work = calendar(core, "Work");
     let created = core.create_event(dentist(home.id)).unwrap();
-    core.edit_event(
-        &created.combined_event_key,
-        draft(work.id, "Dentist", created.shown_times),
-    )
-    .unwrap();
+    core.edit_event(created.id, draft(work.id, "Dentist", created.shown_times))
+        .unwrap();
     (home.id, work.id, newest(harness))
 }
 
@@ -61,11 +58,8 @@ mod each_kind_of_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
-        core.edit_event(
-            &created.combined_event_key,
-            draft(home.id, "Doctor", created.shown_times),
-        )
-        .unwrap();
+        core.edit_event(created.id, draft(home.id, "Doctor", created.shown_times))
+            .unwrap();
 
         assert_eq!(
             ctrl_z(&core).named_change.origin,
@@ -86,7 +80,7 @@ mod each_kind_of_change {
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
         core.reschedule_event(
-            &created.combined_event_key,
+            created.id,
             timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
         )
         .unwrap();
@@ -115,7 +109,7 @@ mod each_kind_of_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
-        core.delete_event(&created.combined_event_key).unwrap();
+        core.delete_event(created.id).unwrap();
 
         ctrl_z(&core);
         assert_eq!(titles(&core, home.id), ["Dentist"]);
@@ -330,11 +324,8 @@ mod what_it_reports {
         let home = calendar(&core, "Home");
         let imported = import_a_and_b(&harness, &core, home.id);
         let a = on(&core, "2026-10-05");
-        core.edit_event(
-            &a.combined_event_key,
-            draft(home.id, "Renamed", a.shown_times),
-        )
-        .unwrap();
+        core.edit_event(a.event, draft(home.id, "Renamed", a.shown_times))
+            .unwrap();
         let asked = asks(core.undo_snapshot(imported, None, None).unwrap());
         assert_eq!(asked.title, None);
         assert_eq!(asked.left_out[0].title, "Renamed");
@@ -351,11 +342,8 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
     let creation = newest(&harness);
-    core.edit_event(
-        &created.combined_event_key,
-        draft(home.id, "Doctor", created.shown_times),
-    )
-    .unwrap();
+    core.edit_event(created.id, draft(home.id, "Doctor", created.shown_times))
+        .unwrap();
     drop(core);
     harness.arrange_local_store(&format!(
         "UPDATE entry_version_span SET \"begin\" = NULL WHERE \"begin\" = {0};
@@ -383,23 +371,18 @@ mod brings_back_the_same_event_entry {
     /// Ctrl+Z of its creation, and redo: each time it comes back as the same
     /// Event Entry.
     #[track_caller]
-    fn assert_kept(
-        harness: &Harness,
-        core: &Core,
-        date: &str,
-        delete: impl FnOnce(&CombinedEventKey),
-    ) {
-        let key = on(core, date).combined_event_key;
-        let event_entry = harness.event_entry(&key);
+    fn assert_kept(harness: &Harness, core: &Core, date: &str, delete: impl FnOnce(&EventEntryId)) {
+        let key = on(core, date).event;
+        let event_entry = harness.event_entry(key);
         let count = event_entries(harness);
 
         delete(&key);
         ctrl_z(core);
-        assert_eq!(harness.event_entry(&key), event_entry);
+        assert_eq!(harness.event_entry(key), event_entry);
 
         ctrl_z(core);
         redo(core);
-        assert_eq!(harness.event_entry(&key), event_entry);
+        assert_eq!(harness.event_entry(key), event_entry);
         assert_eq!(event_entries(harness), count);
     }
 
@@ -411,7 +394,7 @@ mod brings_back_the_same_event_entry {
         core.create_event(dentist(home.id)).unwrap();
 
         assert_kept(&harness, &core, "2026-10-05", |key| {
-            core.delete_event(key).unwrap();
+            core.delete_event(*key).unwrap();
         });
     }
 
@@ -423,18 +406,17 @@ mod brings_back_the_same_event_entry {
         yoga(&core, home.id, RepeatEnd::Count { count: 3 });
 
         assert_kept(&harness, &core, "2026-10-05", |key| {
-            core.delete_event(key).unwrap();
+            core.delete_event(*key).unwrap();
         });
     }
 
     /// Yoga in `home`, its Occurrence on 12 October an Exception, "Yoga
     /// outside"; the Recurring Event's key.
-    fn yoga_outside(core: &Core, home: CalendarId) -> CombinedEventKey {
+    fn yoga_outside(core: &Core, home: CalendarId) -> EventEntryId {
         let yoga = yoga(core, home, RepeatEnd::Count { count: 3 });
         let second = on(core, "2026-10-12");
         core.edit_occurrence(
-            &yoga,
-            support::rid(&second),
+            &second.name,
             support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".into(),
@@ -451,12 +433,11 @@ mod brings_back_the_same_event_entry {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
-        let yoga = yoga_outside(&core, home.id);
+        yoga_outside(&core, home.id);
         let exception = on(&core, "2026-10-12");
 
         assert_kept(&harness, &core, "2026-10-12", |_| {
-            core.delete_occurrence(&yoga, support::rid(&exception))
-                .unwrap();
+            core.delete_occurrence(&exception.name).unwrap();
         });
     }
 
@@ -467,9 +448,9 @@ mod brings_back_the_same_event_entry {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
-        let yoga = yoga_outside(&core, home.id);
-        let in_berlin = on(&core, "2026-10-12").combined_event_key;
-        let event_entry = harness.event_entry(&in_berlin);
+        yoga_outside(&core, home.id);
+        let in_berlin = on(&core, "2026-10-12").event;
+        let event_entry = harness.event_entry(in_berlin);
         support::import(
             &core,
             home.id,
@@ -485,7 +466,7 @@ mod brings_back_the_same_event_entry {
             ExistingEvents::Update,
         );
         let in_utc = newest(&harness);
-        core.delete_occurrence(&yoga, support::rid(&on(&core, "2026-10-12")))
+        core.delete_occurrence(&on(&core, "2026-10-12").name)
             .unwrap();
         let count = event_entries(&harness);
 
@@ -495,7 +476,7 @@ mod brings_back_the_same_event_entry {
         );
 
         assert_eq!(on(&core, "2026-10-12").title, "Yoga outside");
-        assert_eq!(harness.event_entry(&in_berlin), event_entry);
+        assert_eq!(harness.event_entry(in_berlin), event_entry);
         assert_eq!(event_entries(&harness), count);
     }
 
@@ -508,20 +489,20 @@ mod brings_back_the_same_event_entry {
         let home = calendar(&core, "Home");
         let work = calendar(&core, "Work");
         let created = core.create_event(dentist(home.id)).unwrap();
-        let in_home = created.combined_event_key;
-        let origin = harness.event_entry(&in_home);
-        core.edit_event(&in_home, draft(work.id, "Dentist", created.shown_times))
+        let in_home = created.id;
+        let origin = harness.event_entry(in_home);
+        core.edit_event(in_home, draft(work.id, "Dentist", created.shown_times))
             .unwrap();
-        let in_work = on(&core, "2026-10-05").combined_event_key;
-        let target = harness.event_entry(&in_work);
+        let in_work = on(&core, "2026-10-05").event;
+        let target = harness.event_entry(in_work);
 
         ctrl_z(&core);
-        assert_eq!(on(&core, "2026-10-05").combined_event_key, in_home);
-        assert_eq!(harness.event_entry(&in_home), origin);
+        assert_eq!(on(&core, "2026-10-05").event, in_home);
+        assert_eq!(harness.event_entry(in_home), origin);
 
         redo(&core);
-        assert_eq!(on(&core, "2026-10-05").combined_event_key, in_work);
-        assert_eq!(harness.event_entry(&in_work), target);
+        assert_eq!(on(&core, "2026-10-05").event, in_work);
+        assert_eq!(harness.event_entry(in_work), target);
         assert_eq!(event_entries(&harness), 2);
     }
 }
@@ -1067,11 +1048,8 @@ fn ctrl_z_passes_over_undos() {
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    core.edit_event(
-        &created.combined_event_key,
-        draft(home.id, "Doctor", created.shown_times),
-    )
-    .unwrap();
+    core.edit_event(created.id, draft(home.id, "Doctor", created.shown_times))
+        .unwrap();
 
     ctrl_z(&core);
     assert_eq!(titles(&core, home.id), ["Dentist"]);
@@ -1203,12 +1181,12 @@ mod a_later_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
-        let key = created.combined_event_key;
-        core.edit_event(&key, draft(home.id, "Doctor", created.shown_times))
+        let key = created.id;
+        core.edit_event(key, draft(home.id, "Doctor", created.shown_times))
             .unwrap();
         let retitled = newest(&harness);
         core.edit_event(
-            &key,
+            key,
             freecal_core::EventDraft {
                 location: "Room 2".to_owned(),
                 ..draft(home.id, "Doctor", created.shown_times)
@@ -1218,9 +1196,7 @@ mod a_later_change {
 
         core.undo_snapshot(retitled, None, None).unwrap();
 
-        let event = core
-            .event(&on(&core, "2026-10-05").combined_event_key)
-            .unwrap();
+        let event = core.event(on(&core, "2026-10-05").event).unwrap();
         assert_eq!(event.title, "Dentist");
         assert_eq!(event.location.text, "Room 2");
     }
@@ -1264,7 +1240,7 @@ mod refused {
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
         let creation = newest(&harness);
-        core.delete_event(&created.combined_event_key).unwrap();
+        core.delete_event(created.id).unwrap();
         let deletion = newest(&harness);
 
         assert!(matches!(
@@ -1297,11 +1273,11 @@ fn import_a_and_b(harness: &Harness, core: &Core, calendar: CalendarId) -> Snaps
 
 /// The key of the Event of the UID `uid` in `calendar` that isn't an
 /// Exception, as an Undo names one it leaves out.
-fn key_of(core: &Core, calendar: CalendarId, date: &str) -> CombinedEventKey {
+fn key_of(core: &Core, calendar: CalendarId, date: &str) -> EventEntryId {
     let occurrence = on(core, date);
-    let event = core.event(&occurrence.combined_event_key).unwrap();
+    let event = core.event(occurrence.event).unwrap();
     assert_eq!(event.calendar_id, calendar);
-    occurrence.combined_event_key
+    occurrence.event
 }
 
 /// The UID of the Version Spans the Snapshot `snapshot` began, all of one UID.
@@ -1336,11 +1312,10 @@ mod asking_first {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home");
-        let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+        yoga(&core, home.id, RepeatEnd::Count { count: 3 });
         let second = on(&core, "2026-10-12");
         core.edit_occurrence(
-            &id,
-            support::rid(&second),
+            &second.name,
             crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".into(),
@@ -1368,7 +1343,7 @@ mod asking_first {
         let outside = on(&core, "2026-10-12");
         assert_eq!(outside.title, "Yoga outside");
         assert_eq!(
-            outside.recurrence_id,
+            harness.stored_recurrence_id(outside.event),
             Some(recurrence_id("2026-10-12T16:00:00[UTC]"))
         );
 
@@ -1394,11 +1369,8 @@ mod asking_first {
         let home = calendar(&core, "Home");
         let imported = import_a_and_b(&harness, &core, home.id);
         let a = on(&core, "2026-10-05");
-        core.edit_event(
-            &a.combined_event_key,
-            draft(home.id, "Renamed", a.shown_times),
-        )
-        .unwrap();
+        core.edit_event(a.event, draft(home.id, "Renamed", a.shown_times))
+            .unwrap();
         let renamed = newest(&harness);
         let a = key_of(&core, home.id, "2026-10-05");
 
@@ -1414,13 +1386,13 @@ mod asking_first {
                 title: None,
                 uid: None,
                 left_out: vec![LeftOut {
-                    key: a.clone(),
+                    event: a,
                     calendar: home.id,
                     uid: uid_begun_by(&harness, renamed),
                     title: "Renamed".to_owned(),
                     reason: LeftOutReason::Conflict {
                         later_changes: vec![LaterChange {
-                            key: a.clone(),
+                            event: a,
                             snapshot: renamed,
                             origin: SnapshotOrigin::UserAction {
                                 action: UserAction::Edited,
@@ -1503,7 +1475,7 @@ mod asking_first {
         assert_eq!(
             asked.left_out,
             [LeftOut {
-                key: key_of(&core, home.id, "2026-10-05"),
+                event: key_of(&core, home.id, "2026-10-05"),
                 calendar: home.id,
                 uid: uid_begun_by(&harness, created),
                 title: "Dentist".to_owned(),
@@ -1560,7 +1532,7 @@ mod a_move_with_one_side_unwritable {
         assert_eq!(
             asked.left_out,
             [LeftOut {
-                key: key_of(&core, work, "2026-10-05"),
+                event: key_of(&core, work, "2026-10-05"),
                 calendar: work,
                 uid: uid_begun_by(&harness, moved),
                 title: "Dentist".to_owned(),
@@ -1638,7 +1610,7 @@ mod a_move_with_one_side_unwritable {
         assert_eq!(
             asked.left_out,
             [LeftOut {
-                key: key_of(&core, home, "2026-10-05"),
+                event: key_of(&core, home, "2026-10-05"),
                 calendar: home,
                 uid: uid_begun_by(&harness, undo),
                 title: "Dentist".to_owned(),
@@ -1678,11 +1650,8 @@ mod limited_to_one_uid {
         let created = core.create_event(dentist(home.id)).unwrap();
         core.create_event(draft(home.id, "Lunch", created.shown_times))
             .unwrap();
-        core.edit_event(
-            &created.combined_event_key,
-            draft(work.id, "Dentist", created.shown_times),
-        )
-        .unwrap();
+        core.edit_event(created.id, draft(work.id, "Dentist", created.shown_times))
+            .unwrap();
         let moved = newest(&harness);
         let uid = harness.read_local_store::<String>(&format!(
             "SELECT uid FROM entry_version_span JOIN event_entry ON event_entry.id = entry_version_span.event_entry WHERE \"begin\" = {}",
@@ -1717,11 +1686,8 @@ mod limited_to_one_uid {
                 .into_iter()
                 .find(|occurrence| occurrence.calendar_id == home.id)
                 .unwrap();
-            core.edit_event(
-                &a_at_home.combined_event_key,
-                draft(work.id, "a", a_at_home.shown_times),
-            )
-            .unwrap();
+            core.edit_event(a_at_home.event, draft(work.id, "a", a_at_home.shown_times))
+                .unwrap();
             let moved = newest(&harness);
             let new_uid = harness.read_local_store::<String>(&format!(
                 "SELECT uid FROM entry_version_span JOIN event_entry ON event_entry.id = entry_version_span.event_entry WHERE \"begin\" = {} AND calendar_id = {}",
@@ -1828,7 +1794,7 @@ mod passing_over {
         let home = calendar(core, "Home");
         let standup = on_server.event("standup");
         core.edit_event(
-            &standup.combined_event_key,
+            standup.id,
             draft(on_server.work, "Retro", standup.shown_times),
         )
         .unwrap();

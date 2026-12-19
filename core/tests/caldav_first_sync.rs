@@ -3,7 +3,7 @@ mod support;
 use std::sync::{Arc, Mutex, Weak};
 
 use freecal_core::{
-    CalendarId, Colour, CombinedEventKey, Core, FIRST_SYNC_PAGE, Piece, Signal, SyncStatus,
+    CalendarId, Colour, Core, EventEntryId, FIRST_SYNC_PAGE, Piece, Signal, SyncStatus,
     link_allowed,
 };
 use support::radicale::{NewCalendar, Radicale, User};
@@ -68,14 +68,14 @@ fn adding_a_calendar_pulls_its_events() {
         .occurrences(date("2026-10-01"), date("2026-11-01"))
         .unwrap();
     assert_eq!(occurrences.len(), 2);
-    let standup = core.event(&occurrences[0].combined_event_key).unwrap();
+    let standup = core.event(occurrences[0].event).unwrap();
     assert_eq!(standup.calendar_id, added[0].id);
     assert_eq!(standup.title, "standup");
     assert_eq!(
         standup.shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T09:30:00")
     );
-    let offsite = core.event(&occurrences[1].combined_event_key).unwrap();
+    let offsite = core.event(occurrences[1].event).unwrap();
     assert_eq!(offsite.shown_times, all_day("2026-10-07", "2026-10-09"));
 }
 
@@ -110,7 +110,7 @@ fn a_recurring_event_comes_with_its_exceptions() {
         .unwrap();
     let (_, served) = radicale.get_event(&user, &work, "weekly");
     let held = |occurrence: usize| {
-        core.original_server_data(&occurrences[occurrence].combined_event_key)
+        core.original_server_data(occurrences[occurrence].event)
             .unwrap()
             .map(|server| server.data)
     };
@@ -150,11 +150,10 @@ fn pulled_standup() -> (Harness, Core, CalendarId, CalendarId) {
 mod original_server_data {
     use super::*;
 
-    fn standup(core: &Core) -> CombinedEventKey {
+    fn standup(core: &Core) -> EventEntryId {
         core.occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap()[0]
-            .combined_event_key
-            .clone()
+            .event
     }
 
     #[test]
@@ -169,10 +168,7 @@ mod original_server_data {
                     timed("2026-10-06T12:00:00", "2026-10-06T13:00:00"),
                 ))
                 .unwrap();
-            assert_eq!(
-                core.original_server_data(&made.combined_event_key).unwrap(),
-                None
-            );
+            assert_eq!(core.original_server_data(made.id).unwrap(), None);
         }
     }
 
@@ -180,10 +176,10 @@ mod original_server_data {
     fn stays_through_an_edit() {
         let (_harness, core, work, _) = pulled_standup();
         let id = standup(&core);
-        let pulled = core.original_server_data(&id).unwrap();
+        let pulled = core.original_server_data(id).unwrap();
 
         core.edit_event(
-            &id,
+            id,
             draft(
                 work,
                 "Standup, longer",
@@ -193,17 +189,17 @@ mod original_server_data {
         .unwrap();
 
         assert!(pulled.is_some());
-        assert_eq!(core.original_server_data(&id).unwrap(), pulled);
+        assert_eq!(core.original_server_data(id).unwrap(), pulled);
     }
 
     #[test]
     fn goes_with_a_move_to_another_calendar_and_comes_back_with_its_undo() {
         let (_harness, core, _, home) = pulled_standup();
         let id = standup(&core);
-        let pulled = core.original_server_data(&id).unwrap();
+        let pulled = core.original_server_data(id).unwrap();
 
         core.edit_event(
-            &id,
+            id,
             draft(
                 home,
                 "standup",
@@ -211,24 +207,24 @@ mod original_server_data {
             ),
         )
         .unwrap();
-        assert_eq!(core.original_server_data(&standup(&core)).unwrap(), None);
+        assert_eq!(core.original_server_data(standup(&core)).unwrap(), None);
         ctrl_z(&core);
 
         assert!(pulled.is_some());
-        assert_eq!(core.original_server_data(&standup(&core)).unwrap(), pulled);
+        assert_eq!(core.original_server_data(standup(&core)).unwrap(), pulled);
     }
 
     #[test]
     fn comes_back_with_the_undo_of_a_delete() {
         let (_harness, core, _, _) = pulled_standup();
         let id = standup(&core);
-        let pulled = core.original_server_data(&id).unwrap();
+        let pulled = core.original_server_data(id).unwrap();
 
-        core.delete_event(&id).unwrap();
+        core.delete_event(id).unwrap();
         ctrl_z(&core);
 
         assert!(pulled.is_some());
-        assert_eq!(core.original_server_data(&standup(&core)).unwrap(), pulled);
+        assert_eq!(core.original_server_data(standup(&core)).unwrap(), pulled);
     }
 }
 
@@ -453,7 +449,7 @@ mod floating_times {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let standup = core.event(&occurrences[0].combined_event_key).unwrap();
+        let standup = core.event(occurrences[0].event).unwrap();
         assert_eq!(standup.pinned_zone.as_deref(), Some("America/New_York"));
         assert_eq!(
             standup.shown_times,
@@ -477,7 +473,7 @@ mod floating_times {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let standup = core.event(&occurrences[0].combined_event_key).unwrap();
+        let standup = core.event(occurrences[0].event).unwrap();
         assert_eq!(standup.pinned_zone.as_deref(), Some("Asia/Tokyo"));
         assert_eq!(
             standup.shown_times,
@@ -535,7 +531,7 @@ mod hostile {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let event = core.event(&occurrences[0].combined_event_key).unwrap();
+        let event = core.event(occurrences[0].event).unwrap();
         // CalDAV's XML turns line breaks into `\n` (XML 1.0, 2.11).
         assert_eq!(event.title, field("title").replace("\r\n", "\n"));
         assert_eq!(event.location.text, field("location"));
@@ -575,7 +571,7 @@ mod hostile {
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
         let stored = core
-            .original_server_data(&occurrences[0].combined_event_key)
+            .original_server_data(occurrences[0].event)
             .unwrap()
             .unwrap();
         let (etag, served) = radicale.get_event(&user, &work, "hostile");

@@ -5,8 +5,8 @@ import type {
   AvailableCalendar,
   Calendar,
   CalendarId,
-  CombinedEventKey,
   Event,
+  EventEntryId,
   EventHistoryLine,
   ErrorCode,
   EventDraft,
@@ -15,7 +15,7 @@ import type {
   ImportOutcome,
   ImportSummary,
   Occurrence,
-  RecurrenceId,
+  OccurrenceName,
   ScopeChoice,
   Settings,
   SettingsUpdate,
@@ -125,50 +125,50 @@ export interface CoreApi {
    * (exclusive), in the Display Time Zone and ordered by start.
    */
   listOccurrences(from: Temporal.PlainDate, to: Temporal.PlainDate): Promise<Occurrence[]>;
-  /** An Event with everything its details and editor show. */
-  event(combinedEventKey: CombinedEventKey): Promise<Event>;
+  /** An Event, by its ID, with everything its details and editor show. */
+  event(id: EventEntryId): Promise<Event>;
   /**
    * An Event's History: one line per Version Span, newest first, each with
    * when and how its Snapshot was made and the Field Groups that differ
    * from the line before; for an Exception, its Recurring Event's from before it
-   * follow. It has no undo.
+   * follow. It has no undo. A deleted Event's ID reads its History too.
    */
-  eventHistory(combinedEventKey: CombinedEventKey): Promise<EventHistoryLine[]>;
+  eventHistory(id: EventEntryId): Promise<EventHistoryLine[]>;
   /** Creates an Event in a writable Calendar. */
   createEvent(draft: EventDraft): Promise<Event>;
   /**
    * Changes an Event, possibly moving it to another writable Calendar. A
    * repeat rule left as the Event's `repeat` keeps its stored rule. A
-   * Recurring Event changes as a whole, an Exception alone.
+   * Recurring Event changes as a whole, an Exception alone. Answers the
+   * Event's ID afterwards: a new one after a move to another Calendar.
    */
-  editEvent(combinedEventKey: CombinedEventKey, draft: EventDraft): Promise<void>;
+  editEvent(id: EventEntryId, draft: EventDraft): Promise<EventEntryId>;
   /**
    * Moves an Event to another time, as a drag or a resize in the grid does,
-   * and leaves everything else as it is.
+   * and leaves everything else as it is. Answers the Event's ID afterwards.
    */
-  rescheduleEvent(combinedEventKey: CombinedEventKey, shownTimes: ShownTimes): Promise<void>;
+  rescheduleEvent(id: EventEntryId, shownTimes: ShownTimes): Promise<EventEntryId>;
   /**
-   * Changes one Occurrence of a Recurring Event, given by its Event's Combined Event Key and
-   * `recurrenceId`, in the scope `choice` names: alone, with every later one,
+   * Changes one Occurrence of a Recurring Event, given by the Occurrence
+   * Name its `Occurrence` has, in the scope `choice` names: alone, with every later one,
    * or with all of them. What the user changed is what differs from the
    * Occurrence as it was. Exceptions in the scope keep what they changed on
    * their own, unless `choice` asks for them to take the change as well, and
    * those whose Occurrence the change drops are removed or kept as single
-   * Events as it says.
+   * Events as it says. Answers the ID of the Event the Occurrence belongs
+   * to afterwards, such as the Exception it became.
    */
   editOccurrence(
-    combinedEventKey: CombinedEventKey,
-    recurrenceId: RecurrenceId,
+    name: OccurrenceName,
     choice: ScopeChoice,
     draft: EventDraft,
-  ): Promise<void>;
+  ): Promise<EventEntryId>;
   /** Moves one Occurrence of a Recurring Event to another time as `choice` says, as a drag or a resize does. */
   rescheduleOccurrence(
-    combinedEventKey: CombinedEventKey,
-    recurrenceId: RecurrenceId,
+    name: OccurrenceName,
     choice: ScopeChoice,
     shownTimes: ShownTimes,
-  ): Promise<void>;
+  ): Promise<EventEntryId>;
   /**
    * The Exceptions with values of their own the edit `draft` of one
    * Occurrence, given as for `editOccurrence`, reaches in each scope besides
@@ -176,27 +176,23 @@ export interface CoreApi {
    * drops. `null` when the edit can only be to the Occurrence alone, with no
    * Scope Prompt, as for an Exception that names no Occurrence of its rule.
    */
-  exceptionCounts(
-    combinedEventKey: CombinedEventKey,
-    recurrenceId: RecurrenceId,
-    draft: EventDraft,
-  ): Promise<ExceptionCounts | null>;
+  exceptionCounts(name: OccurrenceName, draft: EventDraft): Promise<ExceptionCounts | null>;
   /** The `exceptionCounts` of a move of one Occurrence, as `rescheduleOccurrence` would make it. */
   rescheduleExceptionCounts(
-    combinedEventKey: CombinedEventKey,
-    recurrenceId: RecurrenceId,
+    name: OccurrenceName,
     shownTimes: ShownTimes,
   ): Promise<ExceptionCounts | null>;
   /**
    * Deletes an Event; for a Recurring Event or an Exception of the kind
    * Exception, the whole Recurring Event. One of the kind single goes alone.
    */
-  deleteEvent(combinedEventKey: CombinedEventKey): Promise<void>;
+  deleteEvent(id: EventEntryId): Promise<void>;
   /**
-   * Deletes one Occurrence of a Recurring Event, given by its Event's Combined Event Key and
-   * `recurrenceId`, and leaves the rest of the Recurring Event in place.
+   * Deletes one Occurrence of a Recurring Event, given by the Occurrence
+   * Name its `Occurrence` has, and leaves the rest of the Recurring Event in
+   * place.
    */
-  deleteOccurrence(combinedEventKey: CombinedEventKey, recurrenceId: RecurrenceId): Promise<void>;
+  deleteOccurrence(name: OccurrenceName): Promise<void>;
   /**
    * Asks the user for an `.ics` or `.zip` file to import through the system's
    * file dialog, with the dialog's `title` and the name of its file `filter`,

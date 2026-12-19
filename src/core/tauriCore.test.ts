@@ -1,7 +1,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, test } from 'vitest';
-import { accountId, calendarId, combinedEventKey, recurrenceId, snapshotId } from '../test/ids';
+import { accountId, calendarId, eventEntryId, recurrenceId, snapshotId } from '../test/ids';
 import { tauriCore } from './tauriCore';
 
 afterEach(() => clearMocks());
@@ -110,60 +110,45 @@ test('the Event commands pass their arguments under the names the shell expects'
     description: '',
     repeat: null,
   } as const;
+  const id = eventEntryId(7);
+  const name = { recurringEvent: id, recurrenceId: recurrenceId('2026-10-12T09:00:00') };
 
   await tauriCore.listOccurrences(
     Temporal.PlainDate.from('2026-09-28'),
     Temporal.PlainDate.from('2026-11-09'),
   );
-  await tauriCore.event(combinedEventKey('event-7'));
-  await tauriCore.eventHistory(combinedEventKey('event-7'));
+  await tauriCore.event(id);
+  await tauriCore.eventHistory(id);
   await tauriCore.createEvent(draft);
-  await tauriCore.editEvent(combinedEventKey('event-7'), draft);
-  await tauriCore.rescheduleEvent(combinedEventKey('event-7'), draft.shownTimes);
+  await tauriCore.editEvent(id, draft);
+  await tauriCore.rescheduleEvent(id, draft.shownTimes);
   await tauriCore.editOccurrence(
-    combinedEventKey('event-7'),
-    recurrenceId('2026-10-12T09:00:00'),
+    name,
     { scope: 'all', exceptionsToo: true, removeDropped: false },
     draft,
   );
   await tauriCore.rescheduleOccurrence(
-    combinedEventKey('event-7'),
-    recurrenceId('2026-10-12T09:00:00'),
+    name,
     { scope: 'this', exceptionsToo: false, removeDropped: true },
     draft.shownTimes,
   );
-  await tauriCore.exceptionCounts(
-    combinedEventKey('event-7'),
-    recurrenceId('2026-10-12T09:00:00'),
-    draft,
-  );
-  await tauriCore.rescheduleExceptionCounts(
-    combinedEventKey('event-7'),
-    recurrenceId('2026-10-12T09:00:00'),
-    draft.shownTimes,
-  );
-  await tauriCore.deleteEvent(combinedEventKey('event-7'));
-  await tauriCore.deleteOccurrence(
-    combinedEventKey('event-7'),
-    recurrenceId('2026-10-12T09:00:00'),
-  );
+  await tauriCore.exceptionCounts(name, draft);
+  await tauriCore.rescheduleExceptionCounts(name, draft.shownTimes);
+  await tauriCore.deleteEvent(id);
+  await tauriCore.deleteOccurrence(name);
   await tauriCore.openLink('https://example.com');
 
   expect(invoked).toEqual([
     ['list_occurrences', { from: '2026-09-28', to: '2026-11-09' }],
-    ['event', { combinedEventKey: combinedEventKey('event-7') }],
-    ['event_history', { combinedEventKey: combinedEventKey('event-7') }],
+    ['event', { id }],
+    ['event_history', { id }],
     ['create_event', { draft }],
-    ['edit_event', { combinedEventKey: combinedEventKey('event-7'), draft }],
-    [
-      'reschedule_event',
-      { combinedEventKey: combinedEventKey('event-7'), shownTimes: draft.shownTimes },
-    ],
+    ['edit_event', { id, draft }],
+    ['reschedule_event', { id, shownTimes: draft.shownTimes }],
     [
       'edit_occurrence',
       {
-        combinedEventKey: combinedEventKey('event-7'),
-        recurrenceId: '2026-10-12T09:00:00',
+        name,
         choice: { scope: 'all', exceptionsToo: true, removeDropped: false },
         draft,
       },
@@ -171,8 +156,7 @@ test('the Event commands pass their arguments under the names the shell expects'
     [
       'reschedule_occurrence',
       {
-        combinedEventKey: combinedEventKey('event-7'),
-        recurrenceId: '2026-10-12T09:00:00',
+        name,
         choice: { scope: 'this', exceptionsToo: false, removeDropped: true },
         shownTimes: draft.shownTimes,
       },
@@ -180,24 +164,19 @@ test('the Event commands pass their arguments under the names the shell expects'
     [
       'exception_counts',
       {
-        combinedEventKey: combinedEventKey('event-7'),
-        recurrenceId: '2026-10-12T09:00:00',
+        name,
         draft,
       },
     ],
     [
       'reschedule_exception_counts',
       {
-        combinedEventKey: combinedEventKey('event-7'),
-        recurrenceId: '2026-10-12T09:00:00',
+        name,
         shownTimes: draft.shownTimes,
       },
     ],
-    ['delete_event', { combinedEventKey: combinedEventKey('event-7') }],
-    [
-      'delete_occurrence',
-      { combinedEventKey: combinedEventKey('event-7'), recurrenceId: '2026-10-12T09:00:00' },
-    ],
+    ['delete_event', { id }],
+    ['delete_occurrence', { name }],
     ['open_link', { url: 'https://example.com' }],
   ]);
 });

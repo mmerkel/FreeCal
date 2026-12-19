@@ -85,9 +85,18 @@ export const samples = {
       "serverReadOnly": false
     }
   ],
-  CombinedEventKey: [
-    "[2,\"dentist@example.org\",null]",
-    "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]"
+  EventEntryId: [
+    7,
+    8
+  ],
+  OccurrenceName: [
+    {
+      "event": 7
+    },
+    {
+      "recurringEvent": 7,
+      "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
+    }
   ],
   RecurrenceId: [
     "2026-10-19T09:30:00[Europe/Berlin]",
@@ -129,7 +138,7 @@ export const samples = {
   ],
   Event: [
     {
-      "combinedEventKey": "[2,\"dentist@example.org\",null]",
+      "id": 7,
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -182,7 +191,7 @@ export const samples = {
       "madeBy": 6
     },
     {
-      "combinedEventKey": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+      "id": 8,
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -240,7 +249,7 @@ export const samples = {
       "madeBy": 6
     },
     {
-      "combinedEventKey": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+      "id": 8,
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -288,7 +297,10 @@ export const samples = {
   ],
   Occurrence: [
     {
-      "combinedEventKey": "[2,\"dentist@example.org\",null]",
+      "event": 9,
+      "name": {
+        "event": 9
+      },
       "calendarId": 2,
       "title": "Holiday",
       "shownTimes": {
@@ -296,13 +308,15 @@ export const samples = {
         "start": "2026-10-05",
         "end": "2026-10-06"
       },
-      "recurrenceId": null,
       "kind": "single",
       "hasGuests": false,
       "unsentSince": null
     },
     {
-      "combinedEventKey": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+      "event": 8,
+      "name": {
+        "event": 8
+      },
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -310,10 +324,26 @@ export const samples = {
         "start": "2026-10-05T09:30:00",
         "end": "2026-10-05T10:00:00"
       },
-      "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]",
       "kind": "exception",
       "hasGuests": true,
       "unsentSince": "2026-10-05T07:45:00Z"
+    },
+    {
+      "event": 7,
+      "name": {
+        "recurringEvent": 7,
+        "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
+      },
+      "calendarId": 2,
+      "title": "Dentist",
+      "shownTimes": {
+        "kind": "timed",
+        "start": "2026-10-05T09:30:00",
+        "end": "2026-10-05T10:00:00"
+      },
+      "kind": "recurringEvent",
+      "hasGuests": false,
+      "unsentSince": null
     }
   ],
   UnsentChange: [
@@ -790,7 +820,7 @@ export const samples = {
       "uid": "dentist@example.org",
       "leftOut": [
         {
-          "key": "[2,\"dentist@example.org\",null]",
+          "event": 7,
           "calendar": 3,
           "uid": "dentist@example.org",
           "title": "Dentist",
@@ -798,7 +828,7 @@ export const samples = {
             "kind": "conflict",
             "later_changes": [
               {
-                "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+                "event": 8,
                 "snapshot": 9,
                 "origin": {
                   "kind": "userAction",
@@ -810,7 +840,7 @@ export const samples = {
           }
         },
         {
-          "key": "[2,\"dentist@example.org\",null]",
+          "event": 7,
           "calendar": 3,
           "uid": "dentist@example.org",
           "title": "Dentist",
@@ -819,7 +849,7 @@ export const samples = {
           }
         },
         {
-          "key": "[2,\"dentist@example.org\",null]",
+          "event": 7,
           "calendar": 3,
           "uid": "dentist@example.org",
           "title": "Dentist",
@@ -833,7 +863,7 @@ export const samples = {
           }
         },
         {
-          "key": "[2,\"dentist@example.org\",null]",
+          "event": 7,
           "calendar": 3,
           "uid": "dentist@example.org",
           "title": "Dentist",
@@ -903,7 +933,7 @@ export const samples = {
       "uid": "dentist@example.org",
       "leftOut": [
         {
-          "key": "[2,\"dentist@example.org\",null]",
+          "event": 7,
           "calendar": 3,
           "uid": "dentist@example.org",
           "title": "Dentist",
@@ -911,7 +941,7 @@ export const samples = {
             "kind": "conflict",
             "later_changes": [
               {
-                "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+                "event": 8,
                 "snapshot": 9,
                 "origin": {
                   "kind": "userAction",
@@ -923,7 +953,7 @@ export const samples = {
           }
         },
         {
-          "key": "[2,\"dentist@example.org\",null]",
+          "event": 7,
           "calendar": 3,
           "uid": "dentist@example.org",
           "title": "Dentist",
@@ -932,7 +962,7 @@ export const samples = {
           }
         },
         {
-          "key": "[2,\"dentist@example.org\",null]",
+          "event": 7,
           "calendar": 3,
           "uid": "dentist@example.org",
           "title": "Dentist",
@@ -946,7 +976,7 @@ export const samples = {
           }
         },
         {
-          "key": "[2,\"dentist@example.org\",null]",
+          "event": 7,
           "calendar": 3,
           "uid": "dentist@example.org",
           "title": "Dentist",
@@ -964,7 +994,7 @@ export const samples = {
   ],
   LeftOut: [
     {
-      "key": "[2,\"dentist@example.org\",null]",
+      "event": 7,
       "calendar": 3,
       "uid": "dentist@example.org",
       "title": "Dentist",
@@ -972,7 +1002,7 @@ export const samples = {
         "kind": "conflict",
         "later_changes": [
           {
-            "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+            "event": 8,
             "snapshot": 9,
             "origin": {
               "kind": "userAction",
@@ -984,7 +1014,7 @@ export const samples = {
       }
     },
     {
-      "key": "[2,\"dentist@example.org\",null]",
+      "event": 7,
       "calendar": 3,
       "uid": "dentist@example.org",
       "title": "Dentist",
@@ -993,7 +1023,7 @@ export const samples = {
       }
     },
     {
-      "key": "[2,\"dentist@example.org\",null]",
+      "event": 7,
       "calendar": 3,
       "uid": "dentist@example.org",
       "title": "Dentist",
@@ -1007,7 +1037,7 @@ export const samples = {
       }
     },
     {
-      "key": "[2,\"dentist@example.org\",null]",
+      "event": 7,
       "calendar": 3,
       "uid": "dentist@example.org",
       "title": "Dentist",
@@ -1025,7 +1055,7 @@ export const samples = {
       "kind": "conflict",
       "later_changes": [
         {
-          "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+          "event": 8,
           "snapshot": 9,
           "origin": {
             "kind": "userAction",
@@ -1056,7 +1086,7 @@ export const samples = {
   ],
   LaterChange: [
     {
-      "key": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+      "event": 8,
       "snapshot": 9,
       "origin": {
         "kind": "userAction",
@@ -1456,7 +1486,8 @@ type Samples = {
   CalendarId: Unbranded<T.CalendarId>[];
   Colour: Unbranded<T.Colour>[];
   Calendar: Unbranded<T.Calendar>[];
-  CombinedEventKey: Unbranded<T.CombinedEventKey>[];
+  EventEntryId: Unbranded<T.EventEntryId>[];
+  OccurrenceName: Unbranded<T.OccurrenceName>[];
   RecurrenceId: Unbranded<T.RecurrenceId>[];
   ShownTimes: Unbranded<T.ShownTimes>[];
   EventDraft: Unbranded<T.EventDraft>[];

@@ -17,8 +17,8 @@ use crate::event::RecurrenceId;
 
 use crate::{
     Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
-    Colour, CombinedEventKey, ErrorCode, Event, EventDraft, EventKind, ExceptionCounts,
-    ExistingEvents, Frequency, ImportOutcome, ImportSummary, Occurrence, Piece, PinnedZone,
+    Colour, ErrorCode, Event, EventDraft, EventEntryId, EventKind, ExceptionCounts, ExistingEvents,
+    Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceName, Piece, PinnedZone,
     Provider, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin,
     Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, StructuredText, TakenFields,
     UnsentChange, View,
@@ -181,13 +181,11 @@ fn samples_file() -> (String, Vec<String>) {
         interval: 2,
         end: RepeatEnd::Until { date: date(31) },
     };
-    let key = CombinedEventKey::without_recurrence_id(CalendarId(2), "dentist@example.org");
-    let exception_key = CombinedEventKey {
-        recurrence_id: Some(RecurrenceId::read("2026-10-19T09:30:00[Europe/Berlin]").unwrap()),
-        ..key.clone()
-    };
+    let key = EventEntryId(7);
+    let exception_key = EventEntryId(8);
+    let recurrence_id = RecurrenceId::read("2026-10-05T09:30:00[Europe/Berlin]").unwrap();
     let event = Event {
-        combined_event_key: key.clone(),
+        id: key,
         calendar_id: CalendarId(2),
         title: "Dentist".to_owned(),
         shown_times: timed,
@@ -209,14 +207,14 @@ fn samples_file() -> (String, Vec<String>) {
         send_failure: Some(SendFailure::ServerChanged),
     };
     let exception = Event {
-        combined_event_key: exception_key.clone(),
+        id: exception_key,
         kind: EventKind::Exception,
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
         ..event.clone()
     };
     let apart = Event {
-        combined_event_key: exception_key.clone(),
+        id: exception_key,
         repeat: None,
         custom_repeat: false,
         kind: EventKind::Single,
@@ -249,7 +247,7 @@ fn samples_file() -> (String, Vec<String>) {
         }],
     };
     let later_change = LaterChange {
-        key: exception_key.clone(),
+        event: exception_key,
         snapshot: SnapshotId(9),
         origin: SnapshotOrigin::UserAction {
             action: UserAction::Rescheduled,
@@ -285,7 +283,7 @@ fn samples_file() -> (String, Vec<String>) {
         left_out: left_out_reasons
             .iter()
             .map(|reason| LeftOut {
-                key: key.clone(),
+                event: key,
                 calendar: CalendarId(3),
                 uid: "dentist@example.org".to_owned(),
                 title: "Dentist".to_owned(),
@@ -378,7 +376,14 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[CalendarId(2)]),
         samples(std::slice::from_ref(&calendar.colour)),
         samples(&[calendar]),
-        samples(&[key.clone(), exception_key.clone()]),
+        samples(&[key, exception_key]),
+        samples(&[
+            OccurrenceName::Event { event: key },
+            OccurrenceName::RecurringEvent {
+                recurring_event: key,
+                recurrence_id: recurrence_id.clone(),
+            },
+        ]),
         samples(&[
             RecurrenceId::read("2026-10-19T09:30:00[Europe/Berlin]").unwrap(),
             RecurrenceId::read("2026-10-19T09:30:00").unwrap(),
@@ -396,26 +401,41 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[event.clone(), exception, apart]),
         samples(&[
             Occurrence {
-                combined_event_key: key.clone(),
+                event: EventEntryId(9),
+                name: OccurrenceName::Event {
+                    event: EventEntryId(9),
+                },
                 calendar_id: CalendarId(2),
                 title: "Holiday".to_owned(),
                 shown_times: all_day,
-                recurrence_id: None,
                 kind: EventKind::Single,
                 has_guests: false,
                 unsent_since: None,
             },
             Occurrence {
-                combined_event_key: exception_key.clone(),
+                event: exception_key,
+                name: OccurrenceName::Event {
+                    event: exception_key,
+                },
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
                 shown_times: timed,
-                recurrence_id: Some(
-                    RecurrenceId::read("2026-10-05T09:30:00[Europe/Berlin]").unwrap(),
-                ),
                 kind: EventKind::Exception,
                 has_guests: true,
                 unsent_since: Some(unsent_since),
+            },
+            Occurrence {
+                event: key,
+                name: OccurrenceName::RecurringEvent {
+                    recurring_event: key,
+                    recurrence_id,
+                },
+                calendar_id: CalendarId(2),
+                title: "Dentist".to_owned(),
+                shown_times: timed,
+                kind: EventKind::RecurringEvent,
+                has_guests: false,
+                unsent_since: None,
             },
         ]),
         samples(&[unsent_change]),

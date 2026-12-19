@@ -80,7 +80,8 @@ impl EventDraft {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
-    pub combined_event_key: CombinedEventKey,
+    /// Its Event Entry's ID, which names it in the core interface.
+    pub id: EventEntryId,
     pub calendar_id: CalendarId,
     pub title: String,
     pub shown_times: ShownTimes,
@@ -191,20 +192,14 @@ impl UnsentChange {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Occurrence {
-    /// The key of the Event it belongs to: its Recurring Event, or the
-    /// Exception that changed it.
-    pub combined_event_key: CombinedEventKey,
+    /// The ID of the Event it belongs to: its Recurring Event, or the
+    /// Exception that changed it, which its details open.
+    pub event: EventEntryId,
+    /// Its Occurrence Name, which the commands of one Occurrence take.
+    pub name: OccurrenceName,
     pub calendar_id: CalendarId,
     pub title: String,
     pub shown_times: ShownTimes,
-    /// Which Occurrence of a Recurring Event this is: its recurrence ID in
-    /// its one form (ADR 0022), which the window gets as branded text and
-    /// hands back. The commands that take it compare it with the stored ones
-    /// as it is.
-    /// None for an Event that doesn't repeat, and for an Exception without
-    /// its Recurring Event; an Exception that names no Occurrence of its
-    /// rule keeps its own, until ticket 271 names it by its ID.
-    pub recurrence_id: Option<RecurrenceId>,
     /// The Event Kind of its Event: an Occurrence the rule gives is the
     /// Recurring Event's.
     pub kind: EventKind,
@@ -220,6 +215,40 @@ pub struct Occurrence {
     pub unsent_since: Option<DateTime<Utc>>,
 }
 
+/// An Occurrence Name: how the window names an Occurrence it shows and
+/// hands back to the core, which it only compares whole. A single Event, an
+/// Exception and a Recurring Event as a whole are named by their Event
+/// Entry's ID alone, which stays when an Exception's Event Kind changes, as
+/// when its Recurring Event goes; any other Occurrence by its Recurring
+/// Event's ID and its recurrence ID in its one form (ADR 0022), compared
+/// with the stored ones as it is. The Event Kind stands beside it, never in
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(untagged, deny_unknown_fields)]
+pub enum OccurrenceName {
+    #[serde(rename_all = "camelCase")]
+    Event { event: EventEntryId },
+    #[serde(rename_all = "camelCase")]
+    RecurringEvent {
+        recurring_event: EventEntryId,
+        recurrence_id: RecurrenceId,
+    },
+}
+
+impl OccurrenceName {
+    /// The ID of the Event it names, and its recurrence ID if it has one.
+    pub(crate) fn parts(&self) -> (EventEntryId, Option<&RecurrenceId>) {
+        match self {
+            Self::Event { event } => (*event, None),
+            Self::RecurringEvent {
+                recurring_event,
+                recurrence_id,
+            } => (*recurring_event, Some(recurrence_id)),
+        }
+    }
+}
+
 impl Occurrence {
     /// Orders Occurrences, each given with its derived UTC start, by the
     /// date they start on in the Display Time Zone and then by when they
@@ -231,13 +260,13 @@ impl Occurrence {
                 a.shown_times.start_date(),
                 a_utc,
                 a_written,
-                &a.recurrence_id,
+                a.name.parts().1,
             )
                 .cmp(&(
                     b.shown_times.start_date(),
                     b_utc,
                     b_written,
-                    &b.recurrence_id,
+                    b.name.parts().1,
                 ))
         });
         occurrences
@@ -251,11 +280,18 @@ impl Occurrence {
 /// Writer for changes.
 pub(crate) trait Source {
     fn events_with_uid(&self, calendar_id: CalendarId, uid: &str) -> Result<Vec<UidEvent>>;
+    /// The Calendar and UID of the Event Entry `id`, none for an ID that
+    /// names no Event Entry.
+    fn calendar_and_uid_of(&self, id: EventEntryId) -> Result<Option<(CalendarId, String)>>;
 }
 
 impl Source for Store {
     fn events_with_uid(&self, calendar_id: CalendarId, uid: &str) -> Result<Vec<UidEvent>> {
         Store::events_with_uid(self, calendar_id, uid)
+    }
+
+    fn calendar_and_uid_of(&self, id: EventEntryId) -> Result<Option<(CalendarId, String)>> {
+        Store::calendar_and_uid_of(self, id)
     }
 }
 
@@ -588,12 +624,6 @@ impl Loaded {
             .collect()
     }
 
-    /// The Recurring Event's time, none when the Event doesn't repeat or is
-    /// gone.
-    pub fn recurring_times(&self) -> Option<EventTimes> {
-        self.recurring().map(|fields| *fields.times())
-    }
-
     /// Writes `fields` as an Exception of `into`, these Events or those they
     /// became, in place of `previous`, one of these Exceptions. Gives back
     /// the Event Entry it wrote: `previous`'s, or a new one under `into`'s
@@ -799,27 +829,45 @@ pub(crate) struct Opened {
 }
 
 impl Opened {
-    /// The Event `key` names, as the window gives it: among the Events of its
-    /// Calendar and UID, the one that isn't an Exception, or the Exception
-    /// whose recurrence ID is the one the key holds, which the window got
-    /// in its one form (ADR 0022).
-    /// An Event deleted and created again under the key is the new one.
-    pub fn load(source: &impl Source, key: &CombinedEventKey) -> Result<Self> {
-        let loaded = Loaded::of_uid(source, key.calendar_id, &key.uid)?;
-        let exception = match &key.recurrence_id {
-            None => {
-                loaded.event_fields().ok_or(CoreError::EventNotFound)?;
-                None
-            }
-            Some(named) => {
-                let found = loaded
-                    .exceptions
-                    .iter()
-                    .position(|exception| exception.recurrence_id == *named);
-                Some(found.ok_or(CoreError::EventNotFound)?)
-            }
+    /// The current Event of the Event Entry `id`, as the window gives it,
+    /// among the Events of its Calendar and UID. An ID that names no Event
+    /// Entry, or one without a current Event, deleted or dropped, is
+    /// [`CoreError::EventNotFound`]: IDs aren't given out again, so it
+    /// never names another Event.
+    pub fn load(source: &impl Source, id: EventEntryId) -> Result<Self> {
+        let (calendar_id, uid) = source
+            .calendar_and_uid_of(id)?
+            .ok_or(CoreError::EventNotFound)?;
+        let loaded = Loaded::of_uid(source, calendar_id, &uid)?;
+        let exception = if loaded.event_entry() == Some(id) {
+            None
+        } else {
+            let found =
+                (loaded.exceptions.iter()).position(|exception| exception.event_entry == id);
+            Some(found.ok_or(CoreError::EventNotFound)?)
         };
         Ok(Self { loaded, exception })
+    }
+
+    /// The Event the Occurrence `name` belongs to, and the recurrence ID
+    /// of that Occurrence: an Exception's own for an Exception's ID, the
+    /// name's for a Recurring Event's ID with a recurrence ID.
+    /// [`CoreError::OccurrenceNotFound`] for an ID that names an Event
+    /// that isn't an Exception, or a recurrence ID with an Exception's ID;
+    /// whether a recurrence ID names an Occurrence of the rule is for the
+    /// caller to find.
+    pub fn load_occurrence(
+        source: &impl Source,
+        name: &OccurrenceName,
+    ) -> Result<(Self, RecurrenceId)> {
+        let (id, named) = name.parts();
+        let opened = Self::load(source, id)?;
+        let recurrence_id = match (opened.exception(), named) {
+            (Some(own), None) => own.recurrence_id.clone(),
+            (None, Some(named)) if opened.loaded.recurring().is_some() => named.clone(),
+            _ => return Err(CoreError::OccurrenceNotFound),
+        };
+        Ok((opened, recurrence_id))
     }
 
     /// The opened Exception, none when it isn't one.
@@ -830,7 +878,7 @@ impl Opened {
     /// The Exception that changed the Occurrence with the recurrence ID
     /// `named`, compared as it is, none when no Exception did. An opened
     /// Exception names its own Occurrence only: another recurrence ID names
-    /// no Occurrence (`OccurrenceNotFound`), as a stale key names no Event.
+    /// no Occurrence (`OccurrenceNotFound`), as an ID that names no Event names none.
     fn exception_named(&self, named: &RecurrenceId) -> Result<Option<&Exception>> {
         match self.exception() {
             Some(own) if own.recurrence_id != *named => Err(CoreError::OccurrenceNotFound),
@@ -865,13 +913,14 @@ impl Opened {
         }
     }
 
-    /// The Combined Event Key the window names it by.
-    pub fn combined_event_key(&self) -> CombinedEventKey {
+    /// Its Combined Event Key, which the Snapshot Writer deletes it by
+    /// until ticket 290.
+    fn combined_event_key(&self) -> CombinedEventKey {
         self.loaded.key_of(self.fields())
     }
 
-    /// Its Event Entry, the ID the core reads its "made by", Server Object
-    /// and History by (ADR 0023, "Consequences").
+    /// Its Event Entry, the ID the window names it by and the core reads its
+    /// "made by", Server Object and History by (ADR 0023, "Consequences").
     pub fn event_entry(&self) -> EventEntryId {
         match self.exception() {
             Some(exception) => exception.event_entry,
@@ -905,7 +954,7 @@ impl Opened {
         };
         let (repeat, custom_repeat) = rule::repeat_of(repeats);
         Ok(Event {
-            combined_event_key: self.combined_event_key(),
+            id: self.event_entry(),
             calendar_id: self.loaded.calendar_id,
             title: fields.title.clone(),
             shown_times: fields.times().to_shown(zone),
@@ -944,45 +993,49 @@ impl Opened {
     }
 }
 
-/// Cancels the Occurrence of the Event `key` with the recurrence ID
-/// `cancelled`, as its [`Occurrence`] has them and compared as
-/// [`Opened::exception_named`] and [`RecurrenceId::original_start_named`]
-/// compare it, and leaves the rest of the Recurring Event in place: the
-/// Occurrence becomes a cancelled Exception, and an Exception that changed
-/// it is deleted. The only Occurrence of an Exception that names no
-/// Occurrence ([`Loaded::names_no_occurrence`]) is the Exception, which
-/// goes with no Excluded Date, as no Occurrence comes back (ADR 0022).
+/// Cancels the Occurrence `name`, as its [`Occurrence`] has it, its
+/// recurrence ID compared as [`Opened::exception_named`] and
+/// [`RecurrenceId::original_start_named`] compare it, and leaves the rest of
+/// the Recurring Event in place: the Occurrence becomes a cancelled
+/// Exception, and an Exception that changed it is deleted. The only
+/// Occurrence of an Exception that names no Occurrence
+/// ([`Loaded::names_no_occurrence`]) is the Exception, which goes with no
+/// Excluded Date, as no Occurrence comes back (ADR 0022).
+/// `OccurrenceNotFound` for one the rule doesn't give.
 pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
-    key: &CombinedEventKey,
-    cancelled: &RecurrenceId,
+    name: &OccurrenceName,
 ) -> Result<()> {
-    let opened = Opened::load(snapshot_writer, key)?;
+    let (opened, cancelled) = Opened::load_occurrence(snapshot_writer, name)?;
+    let cancelled = &cancelled;
     let exception = opened.exception_named(cancelled)?;
     if let Some(own) = exception
         && opened.loaded.names_no_occurrence(own)
     {
         return snapshot_writer.delete(&opened.loaded.key_of(&own.fields));
     }
-    match opened.loaded.recurring_times() {
-        Some(recurring) => {
-            let original = cancelled.original_start_named(&recurring)?;
-            opened.loaded.cancel(snapshot_writer, original)
-        }
-        // Without a Recurring Event, an Occurrence is only one an Exception
-        // names, handled above.
-        None => Err(CoreError::OccurrenceNotFound),
+    // Without a Recurring Event, an Occurrence is only one an Exception
+    // names, handled above.
+    let recurring = opened
+        .loaded
+        .recurring()
+        .ok_or(CoreError::OccurrenceNotFound)?;
+    let original = cancelled.original_start_named(recurring.times())?;
+    // One the rule no longer gives, as after its start changed, is gone.
+    if exception.is_none() && rule::occurrence_at(recurring, original).is_none() {
+        return Err(CoreError::OccurrenceNotFound);
     }
+    opened.loaded.cancel(snapshot_writer, original)
 }
 
 /// Creates an Event from the editor's `draft`, with times in the Display
 /// Time Zone `zone`: a Recurring Event when the draft repeats. Returns its
-/// Combined Event Key.
+/// Event Entry's ID.
 pub(crate) fn create_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     draft: EventDraft,
-) -> Result<CombinedEventKey> {
+) -> Result<EventEntryId> {
     let draft = draft.into_managed_text();
     let times = EventTimes::new(draft.shown_times, zone)?;
     let schedule = match draft.repeat {
@@ -1002,9 +1055,7 @@ pub(crate) fn create_event(
             recurrence_id: None,
         },
     };
-    let uid = new_uid();
-    snapshot_writer.create(&uid, &event)?;
-    Ok(CombinedEventKey::of(event.calendar_id, &uid, &event.fields))
+    snapshot_writer.create(&new_uid(), &event)
 }
 
 /// The Occurrences of shown Calendars on the dates `from` up to `to`
@@ -1012,11 +1063,10 @@ pub(crate) fn create_event(
 /// Recurring Events are expanded here, in wall time in their Event Time
 /// Zone, and their Exceptions stand in for the Occurrences they changed:
 /// of several for one Occurrence, as another program may have written, the
-/// first by ID, paired by Occurrence. An Occurrence's recurrence ID is its
-/// original start in the form of its Recurring Event's start (ADR 0022);
-/// an Exception whose Recurring Event is gone has none, and one that names
-/// no Occurrence of its rule has its own, as it is still its Recurring
-/// Event's (ADR 0022). Each says since when its Event has an
+/// first by ID, paired by Occurrence. An Occurrence of the rule is named by
+/// its Recurring Event's ID and its original start in the form of its
+/// Recurring Event's start (ADR 0022), any other by its Event's ID alone
+/// ([`OccurrenceName`]). Each says since when its Event has an
 /// Unsent Change, if it has one.
 pub(crate) fn occurrences(
     store: &Store,
@@ -1035,7 +1085,6 @@ pub(crate) fn occurrences(
     let mut unsent = HashMap::new();
     for event in store.shown_events_in(&range)? {
         let written = event.write_order;
-        let mut recurrence_id = None;
         let kept = match unsent.entry((event.calendar_id, event.uid.clone())) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
@@ -1055,11 +1104,6 @@ pub(crate) fn occurrences(
                     .or_insert_with(|| with_uid.slots_of(&with_uid.exceptions));
                 kind = with_uid.kind_among(own, named);
                 unsent_since = UnsentChange::of_event(kept, Some(own));
-                // One naming no Occurrence of its rule is still its
-                // Recurring Event's (ADR 0022).
-                if with_uid.recurring().is_some() {
-                    recurrence_id = Some(own.recurrence_id.clone());
-                }
             }
         } else {
             unsent_since = UnsentChange::of_event(kept, None);
@@ -1076,17 +1120,13 @@ pub(crate) fn occurrences(
                 rule::occurrences_in(&event.fields, &changed, &range)
             }
         };
-        let occurrence = |times: &EventTimes, recurrence_id, kind| -> Result<Occurrence> {
+        let occurrence = |times: &EventTimes, name, kind| -> Result<Occurrence> {
             Ok(Occurrence {
-                combined_event_key: CombinedEventKey::of(
-                    event.calendar_id,
-                    &event.uid,
-                    &event.fields,
-                ),
+                event: event.event_entry,
+                name,
                 calendar_id: event.calendar_id,
                 title: event.fields.title.clone(),
                 shown_times: times.to_shown(zone),
-                recurrence_id,
                 kind,
                 has_guests: event.has_guests,
                 unsent_since,
@@ -1098,18 +1138,27 @@ pub(crate) fn occurrences(
                     let start_utc = times.instants().0;
                     // The window gets the recurrence ID in its one form
                     // (ADR 0022).
-                    let recurrence_id = RecurrenceId::of_start(original, event.fields.times());
+                    let name = OccurrenceName::RecurringEvent {
+                        recurring_event: event.event_entry,
+                        recurrence_id: RecurrenceId::of_start(original, event.fields.times()),
+                    };
                     occurrences.push((
                         start_utc,
                         written,
-                        occurrence(&times, Some(recurrence_id), EventKind::RecurringEvent)?,
+                        occurrence(&times, name, EventKind::RecurringEvent)?,
                     ));
                 }
             }
             None => occurrences.push((
                 event.start_utc,
                 written,
-                occurrence(event.fields.times(), recurrence_id, kind)?,
+                occurrence(
+                    event.fields.times(),
+                    OccurrenceName::Event {
+                        event: event.event_entry,
+                    },
+                    kind,
+                )?,
             )),
         }
     }

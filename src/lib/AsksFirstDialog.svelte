@@ -8,13 +8,7 @@
   redo's says "Redo" in their place. The list scrolls for a large import.
 -->
 <script lang="ts">
-  import type {
-    AsksFirst,
-    CombinedEventKey,
-    LaterChange,
-    LeftOut,
-    UndoAnswer,
-  } from '../core/types';
+  import type { AsksFirst, EventEntryId, LaterChange, LeftOut, UndoAnswer } from '../core/types';
   import { t } from '../i18n';
   import Dialog from './Dialog.svelte';
   import { askingTitle, leftOutText, replacement } from './undoTexts';
@@ -27,7 +21,7 @@
     /** Now, for the Snapshot's time: without its date when it is today. */
     now: Date;
     onanswer: (answer: UndoAnswer) => void;
-    onopen: (key: CombinedEventKey) => void;
+    onopen: (id: EventEntryId) => void;
     onrestore: (leftOut: LeftOut, replacement: LaterChange) => void;
     oncancel: () => void;
   }
@@ -54,7 +48,7 @@
               {t('undo.ask.restore')}
             </button>
           {/if}
-          <button type="button" class="button outline" onclick={() => onopen(leftOut.key)}>
+          <button type="button" class="button outline" onclick={() => onopen(leftOut.event)}>
             {t('undo.ask.open')}
           </button>
         </span>

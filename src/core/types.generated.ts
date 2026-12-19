@@ -109,17 +109,6 @@ export type ChangedIn = { calendar: CalendarId, events: number, };
 export type Colour = string;
 
 /**
- * A Combined Event Key: a Calendar, a UID and a recurrence ID in its
- * one form (ADR 0015, ADR 0022), the first two from the Event Entry's row and
- * the last from its Entry Version's, and how the core interface names an
- * Event until ticket 271.
- * The window gets it as one opaque string, branded in TypeScript, and only
- * compares it whole; the core reads it back untrusted, its UID being server
- * data, and finds its Event by its text ([`crate::event::Opened::load`]).
- */
-export type CombinedEventKey = string & { readonly __brand: "CombinedEventKey" };
-
-/**
  * A failure as it crosses the application interface: a code the frontend
  * translates through its i18n layer, with the names of files it is about.
  * Most codes stand for a [`CoreError`]; the last ones are failures of the
@@ -130,7 +119,11 @@ export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirector
 /**
  * An Event with everything its details and editor show.
  */
-export type Event = { combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, shownTimes: ShownTimes, location: StructuredText, description: StructuredText,
+export type Event = {
+/**
+ * Its Event Entry's ID, which names it in the core interface.
+ */
+id: EventEntryId, calendarId: CalendarId, title: string, shownTimes: ShownTimes, location: StructuredText, description: StructuredText,
 /**
  * The zone FreeCal gave the Event when it arrived with a time of day but
  * no time zone (ADR 0007), which its details mention.
@@ -198,6 +191,20 @@ description: string,
  * equals an Event's `repeat`, its stored rule is kept as it is.
  */
 repeat: Repeat | null, };
+
+/**
+ * The ID of an Event Entry, a row of `event_entry`: it stays for its whole
+ * life, through edits and its recurrence ID changing form, and is never given
+ * out again (ADR 0023, "Event Entries, Entry Versions and Version Spans").
+ * The core interface and the window name an Event by it, as the core reads
+ * its details, "made by", Server Object and History by it; the window gets
+ * it as a number, branded in TypeScript, and hands it back, and one that
+ * names no current Event is [`crate::CoreError::EventNotFound`], but for
+ * its History. Until
+ * ticket 290 the Snapshot Writer finds the Event it replaces or deletes by
+ * its [`CombinedEventKey`].
+ */
+export type EventEntryId = number & { readonly __brand: "EventEntryId" };
 
 /**
  * What the Snapshot of an [`EventHistoryLine`] did to the Event.
@@ -303,21 +310,21 @@ export type ImportSummary = { calendarId: CalendarId, newEvents: number, existin
 
 /**
  * The first Snapshot after the one taken back that changed the Occurrence
- * `key`, and its origin, which names what the user did for one of their
+ * of the Event `event`, and its origin, which names what the user did for one of their
  * own; `replaced` where it put the server's version in place of the
  * user's (a Server Event Replacement, ADR 0019), which the dialog offers
  * to restore. None is recorded before ticket 190, which sets it.
  */
-export type LaterChange = { key: CombinedEventKey, snapshot: SnapshotId, origin: SnapshotOrigin, replaced: boolean, };
+export type LaterChange = { event: EventEntryId, snapshot: SnapshotId, origin: SnapshotOrigin, replaced: boolean, };
 
 /**
- * An Event an Undo leaves out, by the key of its Event in its Calendar
- * that isn't an Exception, with that Calendar, its UID, which an Undo
- * limited to it takes ("Restore my version"), and its title
- * ([`title_of`]), and why. For one side of a move, they are the side the
+ * An Event an Undo leaves out, by the ID of the Event it is named by
+ * ([`named_by`]), whose details the dialog opens, with its Calendar, its
+ * UID, which an Undo limited to it takes ("Restore my version"), and that
+ * Event's title, and why. For one side of a move, they are the side the
  * Undo takes back.
  */
-export type LeftOut = { key: CombinedEventKey, calendar: CalendarId, uid: string, title: string, reason: LeftOutReason, };
+export type LeftOut = { event: EventEntryId, calendar: CalendarId, uid: string, title: string, reason: LeftOutReason, };
 
 /**
  * Why an Undo leaves out an Event.
@@ -348,20 +355,14 @@ madeAt: string, };
  */
 export type Occurrence = {
 /**
- * The key of the Event it belongs to: its Recurring Event, or the
- * Exception that changed it.
+ * The ID of the Event it belongs to: its Recurring Event, or the
+ * Exception that changed it, which its details open.
  */
-combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
+event: EventEntryId,
 /**
- * Which Occurrence of a Recurring Event this is: its recurrence ID in
- * its one form (ADR 0022), which the window gets as branded text and
- * hands back. The commands that take it compare it with the stored ones
- * as it is.
- * None for an Event that doesn't repeat, and for an Exception without
- * its Recurring Event; an Exception that names no Occurrence of its
- * rule keeps its own, until ticket 271 names it by its ID.
+ * Its Occurrence Name, which the commands of one Occurrence take.
  */
-recurrenceId: RecurrenceId | null,
+name: OccurrenceName, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
 /**
  * The Event Kind of its Event: an Occurrence the rule gives is the
  * Recurring Event's.
@@ -380,6 +381,18 @@ hasGuests: boolean,
  * Occurrence of a Recurring Event the Recurring Event's.
  */
 unsentSince: string | null, };
+
+/**
+ * An Occurrence Name: how the window names an Occurrence it shows and
+ * hands back to the core, which it only compares whole. A single Event, an
+ * Exception and a Recurring Event as a whole are named by their Event
+ * Entry's ID alone, which stays when an Exception's Event Kind changes, as
+ * when its Recurring Event goes; any other Occurrence by its Recurring
+ * Event's ID and its recurrence ID in its one form (ADR 0022), compared
+ * with the stored ones as it is. The Event Kind stands beside it, never in
+ * it.
+ */
+export type OccurrenceName = { event: EventEntryId, } | { recurringEvent: EventEntryId, recurrenceId: RecurrenceId, };
 
 /**
  * The most important state of all server Accounts and Calendars, as the
@@ -426,7 +439,7 @@ export type Provider = "local" | "caldav";
  * The window gets it as its text, branded in TypeScript so that the window
  * can't make one; the core reads it back untrusted, as the Local Store's
  * ([`Self::read`]), and refuses one that doesn't read when it is
- * deserialized, as it refuses such a [`crate::CombinedEventKey`].
+ * deserialized, as it refuses an [`crate::OccurrenceName`] with one.
  */
 export type RecurrenceId = string & { readonly __brand: "RecurrenceId" };
 

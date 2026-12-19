@@ -29,7 +29,7 @@ use crate::{CoreError, EventTimes, Result};
 /// The window gets it as its text, branded in TypeScript so that the window
 /// can't make one; the core reads it back untrusted, as the Local Store's
 /// ([`Self::read`]), and refuses one that doesn't read when it is
-/// deserialized, as it refuses such a [`crate::CombinedEventKey`].
+/// deserialized, as it refuses an [`crate::OccurrenceName`] with one.
 #[derive(Debug, Clone)]
 #[cfg_attr(
     test,

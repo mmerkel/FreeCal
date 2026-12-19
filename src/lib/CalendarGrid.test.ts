@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import hostile from '../../fixtures/hostile-event.json';
 import type { Calendar, Occurrence } from '../core/types';
-import { accountId, calendarId, combinedEventKey, recurrenceId } from '../test/ids';
+import { accountId, calendarId, eventEntryId, recurrenceId } from '../test/ids';
 import CalendarGrid from './CalendarGrid.svelte';
 import { setClockHours } from './clock.svelte';
 import { OUTLINE_DELAY_MS } from './unsent';
@@ -28,12 +28,16 @@ const home: Calendar = {
   serverReadOnly: false,
 };
 
-function occurrence(fields: Partial<Occurrence> & Pick<Occurrence, 'title'>): Occurrence {
+/** An Occurrence of the Event with the ID `id`, named by it unless `fields` name it otherwise. */
+function occurrence({
+  id = 1,
+  ...fields
+}: Partial<Occurrence> & Pick<Occurrence, 'title'> & { id?: number }): Occurrence {
   return {
-    combinedEventKey: combinedEventKey('event-1'),
+    event: eventEntryId(id),
+    name: { event: eventEntryId(id) },
     calendarId: home.id,
     shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
-    recurrenceId: null,
     kind: 'single',
     hasGuests: false,
     unsentSince: null,
@@ -44,10 +48,14 @@ function occurrence(fields: Partial<Occurrence> & Pick<Occurrence, 'title'>): Oc
 /** Occurrences of one Recurring Event on Monday and Tuesday at 9:00, titled after their day. */
 const recurring = ['05', '06'].map((day) =>
   occurrence({
-    combinedEventKey: combinedEventKey('event-7'),
+    id: 7,
     title: `Yoga ${day}`,
     shownTimes: { kind: 'timed', start: `2026-10-${day}T09:00:00`, end: `2026-10-${day}T10:00:00` },
-    recurrenceId: recurrenceId(`2026-10-${day}T09:00:00`),
+    name: {
+      recurringEvent: eventEntryId(7),
+      recurrenceId: recurrenceId(`2026-10-${day}T09:00:00`),
+    },
+    kind: 'recurringEvent',
   }),
 );
 
@@ -173,13 +181,13 @@ test('shows the Occurrences it is given in their Calendar’s colour', async () 
   render(CalendarGrid, {
     ...thisMonth,
     occurrences: [
-      occurrence({ combinedEventKey: combinedEventKey('event-1'), title: 'Dentist' }),
+      occurrence({ id: 1, title: 'Dentist' }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-2'),
+        id: 2,
         title: 'Holiday',
         shownTimes: { kind: 'allDay', start: '2026-10-07', end: '2026-10-08' },
       }),
-      occurrence({ combinedEventKey: combinedEventKey('event-3'), title: '' }),
+      occurrence({ id: 3, title: '' }),
     ],
     calendars: [home],
   });
@@ -200,9 +208,9 @@ test('marks timed Events with a dot in their Calendar’s colour and fills all-d
   const shown = render(CalendarGrid, {
     ...thisMonth,
     occurrences: [
-      occurrence({ combinedEventKey: combinedEventKey('event-1'), title: 'Dentist' }),
+      occurrence({ id: 1, title: 'Dentist' }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-2'),
+        id: 2,
         title: 'Holiday',
         shownTimes: { kind: 'allDay', start: '2026-10-07', end: '2026-10-08' },
       }),
@@ -231,13 +239,13 @@ test('writes on a filled Event in whichever of dark or white is easier to read',
     ...thisMonth,
     occurrences: [
       occurrence({
-        combinedEventKey: combinedEventKey('event-1'),
+        id: 1,
         title: 'Yellow',
         calendarId: work.id,
         shownTimes: allDay,
       }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-2'),
+        id: 2,
         title: 'Blue',
         shownTimes: allDay,
       }),
@@ -283,7 +291,7 @@ test('reports a click on an Occurrence, also with the keyboard', async () => {
   const onopenevent = vi.fn();
   render(CalendarGrid, {
     ...thisMonth,
-    occurrences: [occurrence({ combinedEventKey: combinedEventKey('event-7'), title: 'Dentist' })],
+    occurrences: [occurrence({ id: 7, title: 'Dentist' })],
     calendars: [home],
     onopenevent,
   });
@@ -294,8 +302,8 @@ test('reports a click on an Occurrence, also with the keyboard', async () => {
   await user.keyboard('{Enter}');
 
   expect(onopenevent.mock.calls).toEqual([
-    [combinedEventKey('event-7'), null],
-    [combinedEventKey('event-7'), null],
+    [eventEntryId(7), { event: eventEntryId(7) }],
+    [eventEntryId(7), { event: eventEntryId(7) }],
   ]);
 });
 
@@ -307,7 +315,7 @@ test('reports which Occurrence of a Recurring Event was clicked', async () => {
 
   await user.click(chip('Yoga 06'));
 
-  expect(onopenevent.mock.calls).toEqual([[combinedEventKey('event-7'), '2026-10-06T09:00:00']]);
+  expect(onopenevent.mock.calls).toEqual([[eventEntryId(7), recurring[1].name]]);
 });
 
 test('marks only the open Occurrence of a Recurring Event', async () => {
@@ -315,8 +323,7 @@ test('marks only the open Occurrence of a Recurring Event', async () => {
     ...thisMonth,
     occurrences: recurring,
     calendars: [home],
-    selectedEventKey: combinedEventKey('event-7'),
-    selectedRecurrenceId: recurrenceId('2026-10-06T09:00:00'),
+    selected: { event: eventEntryId(7), name: recurring[1].name },
   });
 
   await waitFor(() => expect(chip('Yoga 06')).toHaveClass('selected-event'));
@@ -326,12 +333,9 @@ test('marks only the open Occurrence of a Recurring Event', async () => {
 test('marks the selected Event', async () => {
   render(CalendarGrid, {
     ...thisMonth,
-    occurrences: [
-      occurrence({ combinedEventKey: combinedEventKey('event-1'), title: 'Chosen' }),
-      occurrence({ combinedEventKey: combinedEventKey('event-2'), title: 'Other' }),
-    ],
+    occurrences: [occurrence({ id: 1, title: 'Chosen' }), occurrence({ id: 2, title: 'Other' })],
     calendars: [home],
-    selectedEventKey: combinedEventKey('event-1'),
+    selected: { event: eventEntryId(1), name: null },
   });
 
   await waitFor(() => expect(chip('Chosen')).toHaveClass('selected-event'));
@@ -340,14 +344,14 @@ test('marks the selected Event', async () => {
 
 test('marks the chips filled with their Calendar colour, for their hover effect', async () => {
   const occurrences = [
-    occurrence({ combinedEventKey: combinedEventKey('event-1'), title: 'Meeting' }),
+    occurrence({ id: 1, title: 'Meeting' }),
     occurrence({
-      combinedEventKey: combinedEventKey('event-2'),
+      id: 2,
       title: 'Holiday',
       shownTimes: { kind: 'allDay', start: '2026-10-06', end: '2026-10-07' },
     }),
     occurrence({
-      combinedEventKey: combinedEventKey('event-3'),
+      id: 3,
       title: 'Trip',
       shownTimes: { kind: 'timed', start: '2026-10-07T09:00:00', end: '2026-10-09T18:00:00' },
     }),
@@ -396,9 +400,9 @@ test('lays out overlapping Events side by side in the week view', async () => {
   render(CalendarGrid, {
     ...thatWeek,
     occurrences: [
-      occurrence({ combinedEventKey: combinedEventKey('event-1'), title: 'First' }),
+      occurrence({ id: 1, title: 'First' }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-2'),
+        id: 2,
         title: 'Second',
         shownTimes: { kind: 'timed', start: '2026-10-05T09:30:00', end: '2026-10-05T10:30:00' },
       }),
@@ -417,14 +421,14 @@ test('shows all-day Events and timed Events of a day or more in the all-day area
   render(CalendarGrid, {
     ...thatWeek,
     occurrences: [
-      occurrence({ combinedEventKey: combinedEventKey('event-1'), title: 'Meeting' }),
+      occurrence({ id: 1, title: 'Meeting' }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-2'),
+        id: 2,
         title: 'Holiday',
         shownTimes: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
       }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-3'),
+        id: 3,
         title: 'Conference',
         shownTimes: { kind: 'timed', start: '2026-10-07T18:00:00', end: '2026-10-09T12:00:00' },
       }),
@@ -449,24 +453,24 @@ test('offers a resize on both edges for Events of writable Calendars without gue
   render(CalendarGrid, {
     ...thatWeek,
     occurrences: [
-      occurrence({ combinedEventKey: combinedEventKey('event-1'), title: 'Mine' }),
+      occurrence({ id: 1, title: 'Mine' }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-5'),
+        id: 5,
         title: 'Meeting',
         hasGuests: true,
       }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-2'),
+        id: 2,
         title: 'Theirs',
         calendarId: shared.id,
       }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-3'),
+        id: 3,
         title: 'Holiday',
         shownTimes: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
       }),
       occurrence({
-        combinedEventKey: combinedEventKey('event-4'),
+        id: 4,
         title: 'Their holiday',
         calendarId: shared.id,
         shownTimes: { kind: 'allDay', start: '2026-10-06', end: '2026-10-09' },
@@ -501,9 +505,7 @@ test('reports a drag of an Occurrence with guests in a writable Calendar', async
   fireEvent.mouseMove(window, { clientX: 100, clientY: 140 });
   fireEvent.mouseUp(window);
 
-  expect(onrefusedrag.mock.calls).toEqual([
-    [combinedEventKey('event-7'), recurring[0].recurrenceId],
-  ]);
+  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].name]]);
 });
 
 test('reports a drag of an Occurrence it doesn’t offer to move, once, without opening it', async () => {
@@ -513,7 +515,7 @@ test('reports a drag of an Occurrence it doesn’t offer to move, once, without 
   render(CalendarGrid, {
     ...thatWeek,
     occurrences: [
-      occurrence({ combinedEventKey: combinedEventKey('event-1'), title: 'Mine' }),
+      occurrence({ id: 1, title: 'Mine' }),
       occurrence({ ...recurring[0], title: 'Theirs', calendarId: shared.id }),
     ],
     calendars: [home, shared],
@@ -535,9 +537,7 @@ test('reports a drag of an Occurrence it doesn’t offer to move, once, without 
   fireEvent.mouseUp(chip('Theirs'));
   fireEvent.click(chip('Theirs'));
 
-  expect(onrefusedrag.mock.calls).toEqual([
-    [combinedEventKey('event-7'), recurring[0].recurrenceId],
-  ]);
+  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].name]]);
   expect(onopenevent).not.toHaveBeenCalled();
 
   // The next click opens it again.

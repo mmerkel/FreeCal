@@ -32,13 +32,10 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    let key = core
-        .create_event(dentist(home.id))
-        .unwrap()
-        .combined_event_key;
+    let key = core.create_event(dentist(home.id)).unwrap().id;
 
     core.edit_event(
-        &key,
+        key,
         EventDraft {
             title: "Dentist, again".into(),
             ..dentist(home.id)
@@ -46,11 +43,11 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
     )
     .unwrap();
     core.reschedule_event(
-        &key,
+        key,
         support::timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
     )
     .unwrap();
-    core.delete_event(&key).unwrap();
+    core.delete_event(key).unwrap();
 
     assert_eq!(
         origins(&harness),
@@ -89,12 +86,9 @@ fn a_move_between_calendars_is_one_snapshot_spanning_both() {
     let harness = Harness::new();
     let core = harness.open();
     let (home, work) = (calendar(&core, "Home"), calendar(&core, "Work"));
-    let key = core
-        .create_event(dentist(home.id))
-        .unwrap()
-        .combined_event_key;
+    let key = core.create_event(dentist(home.id)).unwrap().id;
 
-    core.edit_event(&key, dentist(work.id)).unwrap();
+    core.edit_event(key, dentist(work.id)).unwrap();
 
     assert_eq!(
         origins(&harness),
@@ -117,11 +111,8 @@ fn removing_a_calendar_removes_its_entry_versions_and_the_snapshots_left_empty()
         ..dentist(home.id)
     })
     .unwrap();
-    let key = core
-        .create_event(dentist(home.id))
-        .unwrap()
-        .combined_event_key;
-    core.edit_event(&key, dentist(work.id)).unwrap();
+    let key = core.create_event(dentist(home.id)).unwrap().id;
+    core.edit_event(key, dentist(work.id)).unwrap();
 
     core.delete_calendar(home.id).unwrap();
 

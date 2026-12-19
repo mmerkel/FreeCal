@@ -88,7 +88,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
     harness.arrange_local_store(&format!(
         "UPDATE app_state SET time_zone_rules = '2020a';
          UPDATE derived_utc_instants SET start_utc = 0, end_utc = 60 WHERE {};",
-        harness.derived_utc_instants(&call.combined_event_key)
+        harness.derived_utc_instants(call.id)
     ));
 
     let core = harness.open();
@@ -128,7 +128,7 @@ fn a_time_the_clocks_skip_happens_shifted_by_the_gap() {
     harness.clock.set_time_zone("UTC");
 
     assert_eq!(
-        core.event(&gap.combined_event_key).unwrap().shown_times,
+        core.event(gap.id).unwrap().shown_times,
         timed("2026-03-29T01:30:00", "2026-03-29T02:00:00")
     );
 }
@@ -144,23 +144,13 @@ fn a_time_the_clocks_repeat_is_the_first_one_and_round_trips() {
     let repeated = core
         .create_event(draft(home, "Twice", shown_times))
         .unwrap();
-    core.edit_event(
-        &repeated.combined_event_key,
-        draft(home, "Twice, renamed", shown_times),
-    )
-    .unwrap();
+    core.edit_event(repeated.id, draft(home, "Twice, renamed", shown_times))
+        .unwrap();
 
-    assert_eq!(
-        core.event(&repeated.combined_event_key)
-            .unwrap()
-            .shown_times,
-        shown_times
-    );
+    assert_eq!(core.event(repeated.id).unwrap().shown_times, shown_times);
     harness.clock.set_time_zone("UTC");
     assert_eq!(
-        core.event(&repeated.combined_event_key)
-            .unwrap()
-            .shown_times,
+        core.event(repeated.id).unwrap().shown_times,
         timed("2026-10-25T00:30:00", "2026-10-25T02:30:00")
     );
 }
@@ -231,10 +221,10 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     );
     assert!(shown(&core, "2026-10-07", "2026-10-08").is_empty());
 
-    let id = &core
+    let id = core
         .occurrences(date("2026-10-05"), date("2026-10-06"))
         .unwrap()[0]
-        .combined_event_key;
+        .event;
     let later = timed("2026-10-05T23:00:00", "2026-10-06T02:30:00");
     core.edit_event(id, draft(home, "Flight", later)).unwrap();
     harness.clock.set_time_zone("Europe/London");
