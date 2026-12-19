@@ -208,8 +208,9 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX snapshot_undoes ON snapshot (undoes) WHERE undoes IS NOT NULL;
     -- ADR 0023, \"Who may write\": a Snapshot never changes, but for
-    -- `undoes`, from a Snapshot to empty alone: the drop's `ON DELETE SET
-    -- NULL` (ticket 185), which SQLite runs as an update.
+    -- `undoes`, from a Snapshot to empty alone, which the drop's `ON DELETE
+    -- SET NULL` will do (ticket 185; SQLite runs it as an update). Until
+    -- 185 the `CHECK` that an Undo names a Snapshot refuses that too.
     CREATE TRIGGER snapshot_never_changes
         BEFORE UPDATE ON snapshot
         WHEN NOT (OLD.undoes IS NOT NULL AND NEW.undoes IS NULL
@@ -687,7 +688,7 @@ mod tests {
             .unwrap();
         conn.pragma_update(None, "ignore_check_constraints", true)
             .unwrap();
-        let refused = |update: &str| {
+        let assert_refused = |update: &str| {
             let refused = conn.execute(update, []).unwrap_err();
             assert!(
                 refused.to_string().contains("a Snapshot never changes"),
@@ -696,16 +697,17 @@ mod tests {
         };
 
         for column in columns_of(&conn, "snapshot") {
-            refused(&format!("UPDATE snapshot SET {column} = {column}"));
+            assert_refused(&format!("UPDATE snapshot SET {column} = {column}"));
             if column != "undoes" {
-                refused(&format!(
+                assert_refused(&format!(
                     "UPDATE snapshot SET undoes = NULL, {column} = coalesce({column} + 1, 'other') \
                      WHERE id = 3"
                 ));
             }
         }
-        refused("UPDATE snapshot SET undoes = 2 WHERE id = 3");
-        refused("UPDATE snapshot SET undoes = 2 WHERE id = 1");
+        assert_refused("UPDATE snapshot SET undoes = 2 WHERE id = 3");
+        assert_refused("UPDATE snapshot SET undoes = 2 WHERE id = 1");
+        assert_refused("UPDATE snapshot SET undoes = NULL WHERE id = 1");
         conn.execute("UPDATE snapshot SET undoes = NULL WHERE id = 3", [])
             .unwrap();
     }

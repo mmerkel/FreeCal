@@ -25,6 +25,7 @@ Spec: US-83, US-84, US-148; "Calendar History". ADRs 0023 ("Keeping and dropping
 - [ ] An Event's History reads "since before <date>" after a drop, with no "deleted" line
 - [ ] A shown History is read again after a drop that changes it (added 2026-12-18, review of 275): the window reads it again only when the Event's key or `madeBy` changes (`historyKey`, `src/lib/EventDetails.svelte`), and a drop leaves `madeBy` as it is unless the Snapshot that made the current version goes; widen `historyKey` or read it again on a Signal the drop sends, and test that the dropped lines leave a shown History
 - [ ] The drop's list of references is one entry each, ready for 188 and 190; the Store Check passes after every scenario
+- [ ] (added 2026-12-19, review of 286) The drop's emptying of an Undo's `undoes` is the one update the trigger `snapshot_never_changes` (`store/schema.rs`) lets through, `undoes` from a Snapshot to empty with every other column unchanged: a test drops an Undo's taken-back Snapshot end to end, and the `ignore_check_constraints` in `a_snapshot_refuses_every_update_but_losing_what_it_undoes` goes with the loosened `CHECK`
 
 ## Comments
 

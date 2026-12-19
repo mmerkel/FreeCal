@@ -39,3 +39,21 @@ Switched-off tests: none turned off, none named this ticket.
 New terms: none.
 
 Conformance Breaches: none.
+
+2026-12-19: Review of 871be55..e50a8f1.
+
+- Fixed: no test held that emptying an `undoes` that is already empty is refused (the trigger requires `OLD.undoes IS NOT NULL`, but every update in the test that tried it also hit a row refused for another reason); `a_snapshot_refuses_every_update_but_losing_what_it_undoes` refuses it on a Snapshot without `undoes`, and fails with that condition taken out of the trigger.
+- Fixed: the comment on `snapshot_never_changes` (`store/schema.rs`) spoke of the drop's `ON DELETE SET NULL` as if it were there; it says 185 will add it, and that until then the `CHECK` refuses that update too.
+- Fixed: the test's closure `refused` held a variable `refused`; the closure is `assert_refused`.
+- Fixed: 185 didn't know of the trigger's exception or of the end-to-end test decision 1 leaves it; 185 gets a box for both, and the layout plan's 185 entry a note.
+- Fixed: the layout plan's two notes are in the form `(changed in ticket 286: …)`.
+- Fixed: ADR 0023's Consequences listed only the Entry Version as complete at insert; they name what an Incoming Sync took in and the Snapshot, but for an Undo's `undoes`.
+- Declined: the trigger names each other column by hand (Shotgun Surgery). That's decision 2, and the test that walks `pragma_table_info` catches a column left out. Strongest con: a new column means editing the trigger.
+- Declined: code that empties an Undo's `undoes` by hand isn't refused once 185 loosens the `CHECK`. The ticket's strongest con and ADR 0023's sentence already name it, and no trigger can tell the cascade from code doing it. Strongest con: until a reviewer sees it, nothing catches such a write.
+- Declined: a shared `OnServer::sync` in `core/tests/support/` instead of a third `let sync = || …` closure in `undo.rs`. The per-file `sync` methods differ in what they return and assert, so one shared method is a change for the P2 `/simplify`, not this ticket. Strongest con: one more copy until then.
+- Declined: having `arrange_local_store` (`core/tests/support/mod.rs`) also switch off the triggers of `snapshot` and `incoming_entry_version`. Its doc names the tables it switches off, which stays true, and an arrange that inserts a Snapshot whole stays possible. Strongest con: a test that needs a changed Snapshot must insert it, as `from_ctrl_z` now syncs for real.
+- Declined: commit e50a8f1 has no body. Rewriting a commit already made isn't worth it, and this commit's body carries the line. Strongest con: that commit alone doesn't say what changed.
+
+New terms: none.
+
+Conformance Breaches: none.
