@@ -1210,6 +1210,7 @@ const tuesday = event({
   shownTimes: { kind: 'timed', start: '2026-10-13T09:00:00', end: '2026-10-13T10:30:00' },
   kind: 'single',
   repeatEditable: false,
+  apart: 'namesNoOccurrence',
 });
 const withTuesday = [
   ...yogaOccurrences,
@@ -1251,6 +1252,41 @@ test('an Exception naming no Occurrence is deleted alone without asking', async 
   expect(screen.queryByRole('alertdialog')).toBeNull();
   await waitFor(() => expect(core.callsOf('deleteEvent')).toEqual([[tuesday.combinedEventKey]]));
   expect(core.callsOf('deleteOccurrence')).toEqual([]);
+});
+
+const namesNoOccurrenceNote =
+  'Its repeating event no longer has this date, so it changes on its own. Deleting the repeating event deletes it too.';
+const ofItsOwnNote =
+  'Changed from a repeating event that FreeCal doesn’t have or can’t read, so it stands on its own.';
+
+test('the details of a single-kind Exception say why it stands apart, and follow a sync', async () => {
+  const user = userEvent.setup();
+  const core = firstLaunch({ calendars: [home], events: withTuesday });
+  await showApp(core);
+  const details = await openOccurrence(user, core, tuesday);
+  expect(details).toHaveTextContent(namesNoOccurrenceNote);
+  expect(details).not.toHaveTextContent(ofItsOwnNote);
+
+  // A sync deletes Yoga: Tuesday's Exception is now an Event of its own.
+  const ofItsOwn = { ...tuesday, apart: 'ofItsOwn' } as const;
+  core.answer('event', ofItsOwn);
+  occurrencesChanged(core, [home], [ofItsOwn]);
+
+  await waitFor(() => expect(details).toHaveTextContent(ofItsOwnNote));
+  expect(details).not.toHaveTextContent(namesNoOccurrenceNote);
+});
+
+test('no other Event’s details say it stands apart', async () => {
+  const user = userEvent.setup();
+  const lunch = event({ calendarId: home.id, title: 'Lunch', shownTimes: monday });
+  const core = firstLaunch({ calendars: [home], events: [...yogaOccurrences.slice(0, 1), lunch] });
+  await showApp(core);
+
+  for (const opened of [yoga, lunch]) {
+    const details = await openOccurrence(user, core, opened);
+    expect(details).not.toHaveTextContent(namesNoOccurrenceNote);
+    expect(details).not.toHaveTextContent(ofItsOwnNote);
+  }
 });
 
 test('an Exception naming no Occurrence moves alone when dropped, without asking', async () => {

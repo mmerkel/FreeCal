@@ -97,6 +97,7 @@ export function event(
     customRepeat: false,
     kind: rest.repeat ? 'recurringEvent' : 'single',
     repeatEditable: true,
+    apart: null,
     hasGuests: false,
     unsentChange: null,
     madeBy: snapshotId(1),

@@ -172,6 +172,10 @@ export const en = {
   'event.readOnlyDrag':
     '“\u2068{title}\u2069” can’t be changed: its calendar “\u2068{calendar}\u2069” is read-only.',
   'event.pinnedZone': 'The original has no time zone, so FreeCal uses {zone}.',
+  'event.apart.ofItsOwn':
+    'Changed from a repeating event that FreeCal doesn’t have or can’t read, so it stands on its own.',
+  'event.apart.namesNoOccurrence':
+    'Its repeating event no longer has this date, so it changes on its own. Deleting the repeating event deletes it too.',
   'event.save': 'Save',
   'event.discardTitle': 'Discard changes?',
   'event.discardBody': 'What you changed in this event will be lost.',

@@ -1,7 +1,7 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, ErrorCode, ExistingEvents, Signal, SnapshotId, StartedBy, SyncStatus,
+    Apart, CalendarId, ErrorCode, ExistingEvents, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
@@ -260,6 +260,26 @@ fn a_sync_deletes_an_event_deleted_on_the_server_with_its_exceptions() {
     synced.sync();
 
     assert_eq!(synced.titles(), ["Standup"]);
+}
+
+#[test]
+fn why_an_exception_stands_apart_follows_a_sync_that_deletes_its_recurring_event() {
+    let weekly = "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\nDTSTART:20261005T080000Z\n\
+                  DTEND:20261005T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n";
+    let tuesday = "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Tuesday\nRECURRENCE-ID:20261013T080000Z\n\
+                   DTSTART:20261013T090000Z\nDTEND:20261013T100000Z\nEND:VEVENT\n";
+    let synced = OnServer::with(&[("weekly", ics(&format!("{weekly}{tuesday}")))]);
+    assert_eq!(
+        synced.event("Tuesday").apart,
+        Some(Apart::NamesNoOccurrence)
+    );
+    assert_eq!(synced.event("Weekly").apart, None);
+
+    synced.put("weekly", ics(tuesday));
+    synced.sync();
+
+    assert_eq!(synced.titles(), ["Tuesday"]);
+    assert_eq!(synced.event("Tuesday").apart, Some(Apart::OfItsOwn));
 }
 
 /// ADR 0022: beside its Recurring Event, a synced Exception's recurrence ID

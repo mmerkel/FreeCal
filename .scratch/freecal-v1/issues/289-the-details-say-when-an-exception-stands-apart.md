@@ -15,6 +15,26 @@ Spec: "Event details". ADR 0022. Layout: "By phase", 289.
 
 **Effort:** S
 
-- [ ] The details of an Event of its own and of an Exception that names no Occurrence each show their note; no other Event's details show one
-- [ ] The note follows a change between reads, as when a sync deletes the Recurring Event
+- [x] The details of an Event of its own and of an Exception that names no Occurrence each show their note; no other Event's details show one
+- [x] The note follows a change between reads, as when a sync deletes the Recurring Event
 - [ ] The spec's "Event details" holds both notes; their texts are approved by the user (recorded in a comment)
+
+## Comments
+
+Started from commit 2fdfeb2.
+
+Built (2026-12-19):
+
+- Core (`core/src/event/mod.rs`): `Event::apart`, an `Option<Apart>`, `ofItsOwn` or `namesNoOccurrence`, given by `Opened::apart`: none for an Event that isn't an Exception or for an Exception of the kind Exception; `ofItsOwn` when the UID has no Recurring Event (`Loaded::recurring` is none: gone, not arrived, doesn't repeat); else `namesNoOccurrence` when the Exception names no Occurrence (`Loaded::names_no_occurrence`). A Recurring Event whose stored rule doesn't read stops FreeCal, so `Apart::OfItsOwn`'s doc doesn't claim that case (as 288's review found for `EventKind::Single`). Types and samples regenerated.
+- Window (`src/lib/EventDetails.svelte`): where a repeat rule would be, the note `event.apart.ofItsOwn` or `event.apart.namesNoOccurrence` (`src/i18n/en.ts`), with the draft texts of this ticket.
+- Tests: core, `each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands_apart` (`recurrence_scopes.rs`, renamed from `…_and_whether_its_repeat_rule_can_change`), and `why_an_exception_stands_apart_follows_a_sync_that_deletes_its_recurring_event` (`caldav_sync.rs`); window, `the details of a single-kind Exception say why it stands apart, and follow a sync` and `no other Event’s details say it stands apart` (`App.events.test.ts`).
+
+Left open: the third box. The draft texts are in `en.ts` and the tests, but not yet in the spec's "Event details", which takes them once the user approves them (or changes them: then `en.ts` and the two test constants follow).
+
+New terms (code only): `Apart` with `OfItsOwn` and `NamesNoOccurrence`, and `Event::apart`, as the ticket has them; `Opened::apart`; the i18n keys `event.apart.ofItsOwn` and `event.apart.namesNoOccurrence`.
+
+Layout plan: no departure.
+
+Switched-off tests: none switched off or on.
+
+Conformance Breaches: none.

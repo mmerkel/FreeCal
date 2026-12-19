@@ -53,9 +53,9 @@ pub use calendar::{AvailableCalendar, Calendar, CalendarId, Colour};
 pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
-    Event, EventDraft, EventKind, EventTimes, ExceptionCounts, Frequency, Occurrence, RecurrenceId,
-    Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, TakenFields,
-    UnsentChange,
+    Apart, Event, EventDraft, EventKind, EventTimes, ExceptionCounts, Frequency, Occurrence,
+    RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes,
+    TakenFields, UnsentChange,
 };
 pub use history::{
     AsksFirst, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, LaterChange,

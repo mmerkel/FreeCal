@@ -16,12 +16,12 @@ use ts_rs::{Config, TS, TypeVisitor};
 use crate::event::RecurrenceId;
 
 use crate::{
-    Account, AccountId, AddedAccount, Appearance, AvailableCalendar, Calendar, CalendarId, Colour,
-    CombinedEventKey, ErrorCode, Event, EventDraft, EventKind, ExceptionCounts, ExistingEvents,
-    Frequency, ImportOutcome, ImportSummary, Occurrence, Piece, PinnedZone, Provider, Repeat,
-    RepeatEnd, Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings,
-    SettingsUpdate, ShownTimes, SidebarState, Signal, StructuredText, TakenFields, UnsentChange,
-    View,
+    Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
+    Colour, CombinedEventKey, ErrorCode, Event, EventDraft, EventKind, ExceptionCounts,
+    ExistingEvents, Frequency, ImportOutcome, ImportSummary, Occurrence, Piece, PinnedZone,
+    Provider, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin,
+    Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, StructuredText, TakenFields,
+    UnsentChange, View,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -198,6 +198,7 @@ fn samples_file() -> (String, Vec<String>) {
         custom_repeat: true,
         kind: EventKind::RecurringEvent,
         repeat_editable: true,
+        apart: None,
         has_guests: false,
         unsent_change: None,
         made_by: Some(SnapshotId(6)),
@@ -212,6 +213,15 @@ fn samples_file() -> (String, Vec<String>) {
         kind: EventKind::Exception,
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
+        ..event.clone()
+    };
+    let apart = Event {
+        combined_event_key: exception_key.clone(),
+        repeat: None,
+        custom_repeat: false,
+        kind: EventKind::Single,
+        repeat_editable: false,
+        apart: Some(Apart::NamesNoOccurrence),
         ..event.clone()
     };
     let server = ServerLogin {
@@ -383,7 +393,7 @@ fn samples_file() -> (String, Vec<String>) {
             description: description.text.clone(),
             repeat: Some(repeat),
         }]),
-        samples(&[event.clone(), exception]),
+        samples(&[event.clone(), exception, apart]),
         samples(&[
             Occurrence {
                 combined_event_key: key.clone(),
@@ -436,6 +446,7 @@ fn samples_file() -> (String, Vec<String>) {
             EventKind::RecurringEvent,
             EventKind::Exception,
         ]),
+        samples(&[Apart::OfItsOwn, Apart::NamesNoOccurrence]),
         samples(&[
             ExceptionCounts {
                 this_and_following: ScopeExceptions {

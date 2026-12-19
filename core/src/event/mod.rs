@@ -106,6 +106,9 @@ pub struct Event {
     /// becomes another kind of Event Entry (ticket 277: the trigger
     /// `event_entry_never_changes` keeps its `is_exception`).
     pub repeat_editable: bool,
+    /// Why it stands apart from its series, for a single-kind Exception,
+    /// which its details say; none for any other Event.
+    pub apart: Option<Apart>,
     /// Whether it has guests, attendees other than the user, which makes
     /// it read-only (spec: "Attendees"). For an Exception, whether its
     /// Recurring Event has, as they are one Event on the server.
@@ -134,6 +137,19 @@ pub enum EventKind {
     RecurringEvent,
     /// An Exception of a Recurring Event that names one of its Occurrences.
     Exception,
+}
+
+/// Why a single-kind Exception changes alone, which its details say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum Apart {
+    /// An Event of its own: the UID has no Recurring Event, as it is gone,
+    /// hasn't arrived or doesn't repeat.
+    OfItsOwn,
+    /// It names no Occurrence of its Recurring Event's rule and still
+    /// belongs to it, so deleting the Recurring Event deletes it (ADR 0022).
+    NamesNoOccurrence,
 }
 
 /// The Unsent Change of an Event as the window gets it: since when it
@@ -835,6 +851,19 @@ impl Opened {
         }
     }
 
+    /// Why it stands apart from its series ([`Apart`]), none unless it is
+    /// a single-kind Exception.
+    fn apart(&self) -> Option<Apart> {
+        let exception = self.exception()?;
+        if self.loaded.recurring().is_none() {
+            Some(Apart::OfItsOwn)
+        } else if self.loaded.names_no_occurrence(exception) {
+            Some(Apart::NamesNoOccurrence)
+        } else {
+            None
+        }
+    }
+
     /// The Combined Event Key the window names it by.
     pub fn combined_event_key(&self) -> CombinedEventKey {
         self.loaded.key_of(self.fields())
@@ -886,6 +915,7 @@ impl Opened {
             custom_repeat,
             kind,
             repeat_editable: !self.is_exception() || kind == EventKind::Exception,
+            apart: self.apart(),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
             made_by: store.made_by(self.event_entry())?,

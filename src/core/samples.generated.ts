@@ -176,6 +176,7 @@ export const samples = {
       "customRepeat": true,
       "kind": "recurringEvent",
       "repeatEditable": true,
+      "apart": null,
       "hasGuests": false,
       "unsentChange": null,
       "madeBy": 6
@@ -228,6 +229,7 @@ export const samples = {
       "customRepeat": true,
       "kind": "exception",
       "repeatEditable": true,
+      "apart": null,
       "hasGuests": true,
       "unsentChange": {
         "since": "2026-10-05T07:45:00Z",
@@ -235,6 +237,52 @@ export const samples = {
           "kind": "serverChanged"
         }
       },
+      "madeBy": 6
+    },
+    {
+      "combinedEventKey": "[2,\"dentist@example.org\",\"2026-10-19T09:30:00[Europe/Berlin]\"]",
+      "calendarId": 2,
+      "title": "Dentist",
+      "shownTimes": {
+        "kind": "timed",
+        "start": "2026-10-05T09:30:00",
+        "end": "2026-10-05T10:00:00"
+      },
+      "location": {
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "Main Street 1"
+            }
+          ]
+        ],
+        "text": "Main Street 1"
+      },
+      "description": {
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "Agenda: "
+            },
+            {
+              "kind": "link",
+              "text": "notes",
+              "url": "https://example.org/notes"
+            }
+          ]
+        ],
+        "text": "Agenda: notes (https://example.org/notes)"
+      },
+      "pinnedZone": "Europe/Berlin",
+      "repeat": null,
+      "customRepeat": false,
+      "kind": "single",
+      "repeatEditable": false,
+      "apart": "namesNoOccurrence",
+      "hasGuests": false,
+      "unsentChange": null,
       "madeBy": 6
     }
   ],
@@ -334,6 +382,10 @@ export const samples = {
     "single",
     "recurringEvent",
     "exception"
+  ],
+  Apart: [
+    "ofItsOwn",
+    "namesNoOccurrence"
   ],
   ExceptionCounts: [
     {
@@ -1417,6 +1469,7 @@ type Samples = {
   RepeatEnd: Unbranded<T.RepeatEnd>[];
   Scope: Unbranded<T.Scope>[];
   EventKind: Unbranded<T.EventKind>[];
+  Apart: Unbranded<T.Apart>[];
   ExceptionCounts: Unbranded<T.ExceptionCounts>[];
   ScopeExceptions: Unbranded<T.ScopeExceptions>[];
   TakenFields: Unbranded<T.TakenFields>[];

@@ -21,6 +21,11 @@ export type AccountSyncStatus = { accountId: AccountId, report: SyncStatusReport
 export type AddedAccount = { account: Account, available: Array<AvailableCalendar>, };
 
 /**
+ * Why a single-kind Exception changes alone, which its details say.
+ */
+export type Apart = "ofItsOwn" | "namesNoOccurrence";
+
+/**
  * Whether the window is light or dark.
  */
 export type Appearance = "system" | "light" | "dark";
@@ -156,6 +161,11 @@ kind: EventKind,
  * `event_entry_never_changes` keeps its `is_exception`).
  */
 repeatEditable: boolean,
+/**
+ * Why it stands apart from its series, for a single-kind Exception,
+ * which its details say; none for any other Event.
+ */
+apart: Apart | null,
 /**
  * Whether it has guests, attendees other than the user, which makes
  * it read-only (spec: "Attendees"). For an Exception, whether its

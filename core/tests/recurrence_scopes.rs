@@ -6,7 +6,7 @@ mod support;
 use support::{assert_malfunction, panic_message};
 
 use freecal_core::{
-    CalendarId, CombinedEventKey, Core, CoreError, EventDraft, EventKind, ExceptionCounts,
+    Apart, CalendarId, CombinedEventKey, Core, CoreError, EventDraft, EventKind, ExceptionCounts,
     ExistingEvents, Frequency, LeftOutReason, Occurrence, RecurrenceId, Repeat, RepeatEnd, Scope,
     ScopeChoice, ScopeExceptions, ShownTimes, TakenFields, UndoAnswer,
 };
@@ -2292,7 +2292,7 @@ fn yoga_with_a_tuesday(core: &Core, calendar_id: CalendarId) {
 /// and keeps no repeat rule of its own; an Exception with its Recurring
 /// Event repeats with it, also where the editor can't show the rule.
 #[test]
-fn each_event_says_its_kind_and_whether_its_repeat_rule_can_change() {
+fn each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands_apart() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -2333,24 +2333,32 @@ fn each_event_says_its_kind_and_whether_its_repeat_rule_can_change() {
                 occurrence.kind,
                 event.kind,
                 event.repeat_editable,
+                event.apart,
             )
         })
         .collect();
-    let of = |title: &str, occurrence, event, repeat_editable| {
-        (title.to_owned(), occurrence, event, repeat_editable)
+    let of = |title: &str, occurrence, event, repeat_editable, apart| {
+        (title.to_owned(), occurrence, event, repeat_editable, apart)
     };
+    use Apart::{NamesNoOccurrence, OfItsOwn};
     use EventKind::{Exception, RecurringEvent, Single};
     assert_eq!(
         kinds,
         [
-            of("Yoga", RecurringEvent, RecurringEvent, true),
-            of("Yoga", Exception, Exception, true),
-            of("Yoga on Tuesday", Single, Single, false),
-            of("Lunch", Single, Single, true),
-            of("Orphan", Single, Single, false),
-            of("Pulse", RecurringEvent, RecurringEvent, true),
-            of("Pulse moved", Exception, Exception, true),
-            of("Yoga", RecurringEvent, RecurringEvent, true),
+            of("Yoga", RecurringEvent, RecurringEvent, true, None),
+            of("Yoga", Exception, Exception, true, None),
+            of(
+                "Yoga on Tuesday",
+                Single,
+                Single,
+                false,
+                Some(NamesNoOccurrence)
+            ),
+            of("Lunch", Single, Single, true, None),
+            of("Orphan", Single, Single, false, Some(OfItsOwn)),
+            of("Pulse", RecurringEvent, RecurringEvent, true, None),
+            of("Pulse moved", Exception, Exception, true, None),
+            of("Yoga", RecurringEvent, RecurringEvent, true, None),
         ]
     );
 }

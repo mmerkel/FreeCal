@@ -187,6 +187,12 @@
         <dt><Repeat size={14} aria-label={t('event.repeat')} /></dt>
         <dd>{repeat}</dd>
       </div>
+    {:else if event.apart !== null}
+      <!-- A single-kind Exception: why it doesn't change with its series. -->
+      <div class="row">
+        <dt><Repeat size={14} aria-label={t('event.repeat')} /></dt>
+        <dd class="note">{t(`event.apart.${event.apart}`)}</dd>
+      </div>
     {/if}
     {#if event.location.paragraphs.length > 0}
       <div class="row">
