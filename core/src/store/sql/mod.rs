@@ -498,13 +498,6 @@ fn malfunction_line(at: StoredRow, field: &str) -> String {
 /// [`read_uid_event`].
 const UID_EVENT: &str = "id, event_entry, calendar_id, uid";
 
-/// Every Entry Version, ended ones and those taken in too, with its Event
-/// Entry's Calendar and UID, read as if they were its own columns: what
-/// [`Store::event_entry_of`] reads to find an Event Entry by its key, current
-/// or not, where `current_entry_version` shows only current ones.
-const ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid \
-     FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry)";
-
 /// Every Version Span, open and ended, with its own row ID as `rowid`, its
 /// `begin` and `end`, and its Entry Version's columns and Event Entry's
 /// Calendar and UID as if they were its own (ADR 0023, "Event Entries, Entry
@@ -964,14 +957,16 @@ impl Store {
         Ok(has.unwrap_or(false))
     }
 
-    /// The Server Object the Event `key` belongs to, as the server last
-    /// gave it: the Corresponding Server Object of its UID in its Calendar.
-    /// None for an Event no Server Object holds, such as one not on a
-    /// server yet; `EventNotFound` when `key` names no current Entry
-    /// Version.
-    pub fn server_object_of_event(&self, key: &CombinedEventKey) -> Result<Option<ServerObject>> {
-        self.current_version(key)?.ok_or(CoreError::EventNotFound)?;
-        self.server_object(key.calendar_id, &key.uid)
+    /// The Server Object the Event of the Event Entry `id` belongs to, as
+    /// the server last gave it: the Corresponding Server Object of its UID
+    /// in its Calendar. None for an Event no Server Object holds, such as
+    /// one not on a server yet; `EventNotFound` when there is no Event Entry
+    /// `id`.
+    pub(crate) fn server_object_of_event(&self, id: EventEntryId) -> Result<Option<ServerObject>> {
+        let (calendar_id, uid) = self
+            .calendar_and_uid_of(id)?
+            .ok_or(CoreError::EventNotFound)?;
+        self.server_object(calendar_id, &uid)
     }
 
     /// What decides whether the Calendar `id`'s Events may be edited, from
@@ -1076,6 +1071,7 @@ impl Store {
                     );
                     Ok(RangeEvent {
                         write_order: WriteOrder(event.id),
+                        event_entry: event.event_entry,
                         start_utc: stored(row, 4, at),
                         has_guests: has_guests(row, 5, event.calendar_id.0)?,
                         calendar_id: event.calendar_id,
@@ -1142,64 +1138,23 @@ impl Store {
             .optional()?)
     }
 
-    /// The Event Entry `key` names, current or not; none when there is none.
-    /// Its recurrence ID is compared as text, in its one form (ADR 0022).
-    /// An Exception deleted and made again is another Event Entry (ADR
-    /// 0023), so of several the key names the one with a current Entry
-    /// Version, else the one whose Entry Version with that recurrence ID was
-    /// current last: its latest Version Span began last, as an Undo may
-    /// bring back an Entry Version older than another's (ADR 0020).
-    pub(crate) fn event_entry_of(&self, key: &CombinedEventKey) -> Result<Option<EventEntryId>> {
+    /// The Snapshot that made the current Event of the Event Entry `id` as
+    /// it is now: the `begin` of its open Version Span, none where that
+    /// Snapshot was dropped (ADR 0023, "Keeping and dropping"). An Event
+    /// Entry without a current Event is an error, as its caller read the
+    /// Event first.
+    pub(crate) fn made_by(&self, id: EventEntryId) -> Result<Option<SnapshotId>> {
         Ok(self
             .conn
             .prepare_cached(&format!(
-                "SELECT id, event_entry FROM {ENTRY_VERSIONS} AS version \
-                 WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
-                 ORDER BY EXISTS (SELECT 1 FROM entry_version_span AS open \
-                   WHERE open.event_entry = version.event_entry \
-                     AND open.entry_version = version.id AND open.\"end\" IS NULL) DESC, \
-                   (SELECT MAX(span.\"begin\") FROM entry_version_span AS span \
-                     WHERE span.event_entry = version.event_entry \
-                       AND span.entry_version = version.id) DESC LIMIT 1"
+                "SELECT rowid, \"begin\", \"end\", calendar_id, uid FROM {VERSION_SPANS} \
+                 WHERE event_entry = ?1 AND \"end\" IS NULL"
             ))?
-            .query_row(
-                params![
-                    key.calendar_id.0,
-                    key.uid,
-                    key.recurrence_id.as_ref().map(RecurrenceId::to_text)
-                ],
-                |row| {
-                    let at =
-                        StoredRow::in_calendar("entry_version", row_id(row, 0)?, key.calendar_id.0);
-                    Ok(EventEntryId(stored(row, 1, at)))
-                },
-            )
-            .optional()?)
-    }
-
-    /// The Snapshot that made the current Event `key` as it is now: the
-    /// `begin` of its open Version Span, none where that Snapshot was dropped
-    /// (ADR 0023, "Keeping and dropping"). A key that names no current Event
-    /// is an error, as its caller read the Event first.
-    pub(crate) fn made_by(&self, key: &CombinedEventKey) -> Result<Option<SnapshotId>> {
-        Ok(self
-            .conn
-            .prepare_cached(&format!(
-                "SELECT rowid, \"begin\", \"end\" FROM {VERSION_SPANS} \
-                 WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3 \
-                   AND \"end\" IS NULL"
-            ))?
-            .query_row(
-                params![
-                    key.calendar_id.0,
-                    key.uid,
-                    key.recurrence_id.as_ref().map(RecurrenceId::to_text)
-                ],
-                |row| {
-                    let [begin, _] = span_snapshots(row, 0, key.calendar_id)?;
-                    Ok(begin)
-                },
-            )?)
+            .query_row([id.0], |row| {
+                let (calendar_id, _) = calendar_and_uid(row, 3, id.0);
+                let [begin, _] = span_snapshots(row, 0, calendar_id)?;
+                Ok(begin)
+            })?)
     }
 
     /// The current Entry Version of the Event `key`; none when the key names

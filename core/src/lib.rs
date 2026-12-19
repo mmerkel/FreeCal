@@ -16,10 +16,7 @@ mod comparison;
 mod error;
 mod event;
 mod guests;
-#[expect(
-    clippy::disallowed_types,
-    reason = "names Events and Entry Versions by row ID"
-)]
+#[expect(clippy::disallowed_types, reason = "names Entry Versions by row ID")]
 mod history;
 mod ical;
 mod import;
@@ -32,10 +29,7 @@ mod remote;
 mod settings;
 mod sidebar;
 mod signal;
-#[expect(
-    clippy::disallowed_types,
-    reason = "names Events and Entry Versions by row ID"
-)]
+#[expect(clippy::disallowed_types, reason = "names Entry Versions by row ID")]
 mod store;
 mod structured_text;
 mod sync;
@@ -93,7 +87,7 @@ use event::{Edit, Opened};
 use history::SnapshotWriter;
 use ical::read::PinningZones;
 use remote::Remote;
-use store::{CalendarToSync, Store};
+use store::{CalendarToSync, EventEntryId, Store};
 pub use store::{CombinedEventKey, StoreCheckViolation, check_local_store};
 use sync_scheduler::SyncScheduler;
 use sync_status::{RunningSync, RunningSyncs, SyncStatusKeeper};
@@ -846,16 +840,21 @@ impl Core {
     /// Exception too. None for an Event no object holds, such as one not on
     /// a server yet.
     pub fn original_server_data(&self, key: &CombinedEventKey) -> Result<Option<ServerObject>> {
-        self.store().server_object_of_event(key)
+        let store = self.store();
+        let event_entry = Opened::load(&*store, key)?.event_entry();
+        store.server_object_of_event(event_entry)
     }
 
     /// An Event's History (ADR 0023, "An Event's History"): one line per
     /// Version Span, newest first, each with when and how its Snapshot was
     /// made and what differs from the line before, the times in the Display
     /// Time Zone. For an Exception, its Recurring Event's from before it
-    /// follow. [`CoreError::EventNotFound`] for a key with no Version Spans.
+    /// follow. [`CoreError::EventNotFound`] for a key that names no current
+    /// Event, or one with no Version Spans.
     pub fn event_history(&self, key: &CombinedEventKey) -> Result<Vec<EventHistoryLine>> {
-        history::event_history(&self.store(), key, self.clock.time_zone())
+        let store = self.store();
+        let event_entry = Opened::load(&*store, key)?.event_entry();
+        history::event_history(&store, event_entry, self.clock.time_zone())
     }
 
     /// Creates an Event in a writable Calendar, a Recurring Event when the
@@ -876,7 +875,7 @@ impl Core {
     /// all its Occurrences, from its first date, and an Exception alone (see
     /// [`Core::edit_occurrence`]).
     pub fn edit_event(&self, key: &CombinedEventKey, draft: EventDraft) -> Result<()> {
-        self.edit_whole(key, Edit::Draft(draft))
+        self.edit_whole(key, Edit::Draft(draft)).map(drop)
     }
 
     /// Moves an Event to another time, as a drag or a resize in the grid
@@ -885,9 +884,13 @@ impl Core {
     /// moves with all its Occurrences, and an Exception alone.
     pub fn reschedule_event(&self, key: &CombinedEventKey, shown_times: ShownTimes) -> Result<()> {
         self.edit_whole(key, Edit::Reschedule(shown_times))
+            .map(drop)
     }
 
-    fn edit_whole(&self, key: &CombinedEventKey, edit: Edit) -> Result<()> {
+    /// Changes an Event as a whole, and gives back the Event Entry of the
+    /// Event afterwards ([`event::edit_event`]); until ticket 271 it stays
+    /// inside the core.
+    fn edit_whole(&self, key: &CombinedEventKey, edit: Edit) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
         self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
             event::edit_event(snapshot_writer, zone, key, edit)
@@ -912,6 +915,7 @@ impl Core {
         draft: EventDraft,
     ) -> Result<()> {
         self.edit_in_scope(key, recurrence_id, choice, Edit::Draft(draft))
+            .map(drop)
     }
 
     /// Moves one Occurrence of a Recurring Event to another time in a scope,
@@ -924,6 +928,7 @@ impl Core {
         shown_times: ShownTimes,
     ) -> Result<()> {
         self.edit_in_scope(key, recurrence_id, choice, Edit::Reschedule(shown_times))
+            .map(drop)
     }
 
     /// The Exceptions with values of their own that the edit `draft` of one
@@ -963,13 +968,16 @@ impl Core {
         event::exception_counts(&*self.store(), zone, key, recurrence_id, &edit)
     }
 
+    /// Changes one Occurrence in a scope, and gives back the Event Entry of
+    /// the Event it belongs to afterwards ([`event::edit_occurrence`]);
+    /// until ticket 271 it stays inside the core.
     fn edit_in_scope(
         &self,
         key: &CombinedEventKey,
         recurrence_id: &RecurrenceId,
         choice: ScopeChoice,
         edit: Edit,
-    ) -> Result<()> {
+    ) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
         self.write_snapshot(edit.user_action(key.calendar_id), |snapshot_writer| {
             event::edit_occurrence(snapshot_writer, zone, key, recurrence_id, choice, edit)
@@ -1162,4 +1170,198 @@ fn offered_by(remote: Option<&dyn Remote>) -> Result<Vec<AvailableCalendar>> {
 /// The Snapshot's origin of a user action of the kind `action`.
 fn user_action(action: UserAction) -> SnapshotOrigin {
     SnapshotOrigin::UserAction { action }
+}
+
+/// Ticket 287: the core's edits answer the Event Entry of the Event the
+/// changed Occurrence belongs to afterwards; until ticket 271 it stays
+/// inside the core, so it is tested here rather than through the interface.
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use chrono::{DateTime, FixedOffset, NaiveDate};
+    use chrono_tz::Tz;
+
+    use crate::event::{Edit, Opened};
+    use crate::keyring::{Keyring, KeyringError};
+    use crate::store::EventEntryId;
+    use crate::{
+        Calendar, Clock, Colour, CombinedEventKey, Core, EventDraft, Frequency, Occurrence, Repeat,
+        RepeatEnd, Scope, ScopeChoice, ShownTimes, Signal, SignalSink,
+    };
+
+    struct Fixed;
+
+    impl Clock for Fixed {
+        fn now(&self) -> DateTime<FixedOffset> {
+            DateTime::parse_from_rfc3339("2026-10-03T12:00:00+02:00").unwrap()
+        }
+
+        fn time_zone(&self) -> Tz {
+            chrono_tz::Europe::Berlin
+        }
+    }
+
+    struct NoSignals;
+
+    impl SignalSink for NoSignals {
+        fn send(&self, _signal: Signal) {}
+    }
+
+    /// No keyring: these tests use only the Local Account.
+    struct NoKeyring;
+
+    impl Keyring for NoKeyring {
+        fn store(&self, _key: &str, _label: &str, _secret: &str) -> Result<(), KeyringError> {
+            Err(KeyringError("no keyring in this test".into()))
+        }
+
+        fn secret(&self, _key: &str) -> Result<Option<String>, KeyringError> {
+            Err(KeyringError("no keyring in this test".into()))
+        }
+
+        fn delete(&self, _key: &str) -> Result<(), KeyringError> {
+            Err(KeyringError("no keyring in this test".into()))
+        }
+    }
+
+    fn open(directory: &tempfile::TempDir) -> Core {
+        Core::open(
+            directory.path(),
+            Arc::new(Fixed),
+            Arc::new(NoSignals),
+            Arc::new(NoKeyring),
+        )
+        .unwrap()
+    }
+
+    fn calendar(core: &Core, name: &str) -> Calendar {
+        let local = core.list_accounts().unwrap()[0].id;
+        core.create_calendar(local, name, Colour::parse("#3366cc").unwrap())
+            .unwrap()
+    }
+
+    fn timed(start: &str, end: &str) -> ShownTimes {
+        ShownTimes::Timed {
+            start: start.parse().unwrap(),
+            end: end.parse().unwrap(),
+        }
+    }
+
+    fn draft(calendar: &Calendar, title: &str, shown_times: ShownTimes) -> EventDraft {
+        EventDraft {
+            calendar_id: calendar.id,
+            title: title.to_owned(),
+            shown_times,
+            location: String::new(),
+            description: String::new(),
+            repeat: None,
+        }
+    }
+
+    /// The Event Entry of the current Event `key` names.
+    fn id_of(core: &Core, key: &CombinedEventKey) -> EventEntryId {
+        Opened::load(&*core.store(), key).unwrap().event_entry()
+    }
+
+    /// The one Occurrence on `date`.
+    fn on(core: &Core, date: &str) -> Occurrence {
+        let day: NaiveDate = date.parse().unwrap();
+        let mut found = core.occurrences(day, day.succ_opt().unwrap()).unwrap();
+        assert_eq!(found.len(), 1, "one Occurrence on {date}");
+        found.remove(0)
+    }
+
+    /// Yoga on Mondays from 5 October 2026, three times, with the draft
+    /// that retitles one of its Occurrences.
+    fn yoga(core: &Core, home: &Calendar) -> (CombinedEventKey, EventDraft) {
+        let repeat = Some(Repeat {
+            frequency: Frequency::Weekly,
+            interval: 1,
+            end: RepeatEnd::Count { count: 3 },
+        });
+        let times = timed("2026-10-05T18:00:00", "2026-10-05T19:00:00");
+        let created = core
+            .create_event(EventDraft {
+                repeat,
+                ..draft(home, "Yoga", times)
+            })
+            .unwrap();
+        let second = timed("2026-10-12T18:00:00", "2026-10-12T19:00:00");
+        let retitled = EventDraft {
+            repeat,
+            ..draft(home, "Yoga outside", second)
+        };
+        (created.combined_event_key, retitled)
+    }
+
+    fn scope(scope: Scope) -> ScopeChoice {
+        ScopeChoice {
+            scope,
+            exceptions_too: false,
+            remove_dropped: true,
+        }
+    }
+
+    /// Box 2: a move to another Calendar goes on in another Event Entry
+    /// (ADR 0023, "Consequences"), which the edit answers; its Undo brings
+    /// back the Event in its old one. An edit that stays answers the Event's
+    /// own.
+    #[test]
+    fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = open(&directory);
+        let [home, work] = ["Home", "Work"].map(|name| calendar(&core, name));
+        let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
+        let key = (core.create_event(draft(&home, "Dentist", times)).unwrap()).combined_event_key;
+        let old = id_of(&core, &key);
+
+        let edited = core.edit_whole(&key, Edit::Draft(draft(&home, "Doctor", times)));
+        assert_eq!(edited.unwrap(), old);
+        let moved = core.edit_whole(&key, Edit::Draft(draft(&work, "Doctor", times)));
+
+        let moved = moved.unwrap();
+        assert_ne!(moved, old);
+        assert_eq!(
+            id_of(&core, &on(&core, "2026-10-05").combined_event_key),
+            moved
+        );
+        core.ctrl_z().unwrap().expect("the move taken back");
+        assert_eq!(id_of(&core, &key), old);
+    }
+
+    /// Box 3: "this event only" answers the Exception the Occurrence became.
+    #[test]
+    fn this_event_only_answers_the_new_exceptions_id() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = open(&directory);
+        let home = calendar(&core, "Home");
+        let (series, retitled) = yoga(&core, &home);
+        let second = on(&core, "2026-10-12").recurrence_id.unwrap();
+
+        let answered =
+            core.edit_in_scope(&series, &second, scope(Scope::This), Edit::Draft(retitled));
+
+        let exception = on(&core, "2026-10-12").combined_event_key;
+        assert_ne!(exception, series);
+        assert_eq!(answered.unwrap(), id_of(&core, &exception));
+        assert_ne!(id_of(&core, &exception), id_of(&core, &series));
+    }
+
+    /// Box 3: "all events" answers the Recurring Event, whose Occurrence
+    /// it stays.
+    #[test]
+    fn all_events_answers_the_recurring_events_id() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = open(&directory);
+        let home = calendar(&core, "Home");
+        let (series, retitled) = yoga(&core, &home);
+        let second = on(&core, "2026-10-12").recurrence_id.unwrap();
+
+        let answered =
+            core.edit_in_scope(&series, &second, scope(Scope::All), Edit::Draft(retitled));
+
+        assert_eq!(on(&core, "2026-10-12").combined_event_key, series);
+        assert_eq!(answered.unwrap(), id_of(&core, &series));
+    }
 }

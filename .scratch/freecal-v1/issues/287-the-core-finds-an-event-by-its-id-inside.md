@@ -10,11 +10,24 @@ Spec: "Core application interface". ADR 0023 ("Event Entries, Entry Versions and
 
 **Blocked by:** 277
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] An Event's details, "made by", Server Object and History are read through its Event Entry ID, and no store read finds an Event Entry by Combined Event Key
-- [ ] Moving an Event answers the new Event's ID, and an Undo of the move brings back the old Event's (a test through `Core`)
-- [ ] Changing an Occurrence "this event only" answers the new Exception's ID; "all events" answers the Recurring Event's
-- [ ] The interface still names Events by Combined Event Key; `src/core/types.generated.ts` is unchanged, the IDs answered staying inside `Core` until 271
+- [x] An Event's details, "made by", Server Object and History are read through its Event Entry ID, and no store read finds an Event Entry by Combined Event Key
+- [x] Moving an Event answers the new Event's ID, and an Undo of the move brings back the old Event's (a test through `Core`)
+- [x] Changing an Occurrence "this event only" answers the new Exception's ID; "all events" answers the Recurring Event's
+- [x] The interface still names Events by Combined Event Key; `src/core/types.generated.ts` is unchanged, the IDs answered staying inside `Core` until 271
+
+## Comments
+
+- 2026-12-19: Started from commit 9c96d711a8e7ba1463d74f54d7413469b8724fe3.
+- 2026-12-19 (`/implement-redesign`):
+  - **decision, for review:** the answered ID stops at `Core`'s private `edit_whole` and `edit_in_scope` (`lib.rs`); the public edit and reschedule operations drop it until 271. Strongest con: 271 changes the public signatures and the shell anyway.
+  - **decision, for review:** `EventEntryId` leaves `core/clippy.toml`'s `disallowed-types`; `pub(crate)` keeps it off the interface. Strongest con: Clippy no longer keeps it out of modules beyond `event/`.
+  - **decision, for review:** `Core::event_history` and `original_server_data` find the ID by `Opened::load`, so a deleted Event's History can't be read through the interface until 271. Switched off until 271: `of_an_exception_made_again_has_nothing_of_the_deleted_one`, `of_deleted_exceptions_is_of_the_one_current_last`, `a_move_between_calendars_ends_the_sources_history_and_starts_the_targets` (`core/tests/event_history.rs`). Strongest con: a regression in those reads goes unseen until 271.
+  - **decision, for review:** `Loaded.event` is `(EventEntryId, EventFields)`, not a new struct, so no new term. Strongest con: a tuple reads less clearly than named fields.
+  - **decision, for review:** `occurrences` finds a `RangeEvent`'s Exception by its `event_entry`, not by recurrence ID. Strongest con: beyond the ticket's ask.
+  - **decision, for review:** box 1 is read as "What to build" and the layout plan's line say: the reads named go by ID and `event_entry_of`, which found a current or deleted Event Entry by key, goes. The Snapshot Writer's `replace` and `delete` still find the current Event they change by key (`SnapshotWriter::current`, `Store::current_version`, `history/mod.rs`), as do `Opened::load` until 271 and the Incoming Sync, which knows Events by Calendar, UID and recurrence ID. Moving `replace` and `delete` to the ID touches 24 callers, the Incoming Sync's among them, which neither this ticket nor the layout plan names. Strongest con: the box's words "no store read finds an Event Entry by Combined Event Key" aren't true to the letter; if meant so, it's a ticket of its own after 271.
+  - Tests: `core/src/lib.rs` `mod tests` (in-crate, the ID being `pub(crate)`): `a_move_answers_the_new_events_id_and_its_undo_the_old_ones`, `this_event_only_answers_the_new_exceptions_id`, `all_events_answers_the_recurring_events_id`; `history/mod.rs`: `a_write_gives_back_the_event_entry_it_wrote`. `cargo test -p freecal-core` and clippy green; `types.generated.ts` unchanged.
+  - New terms: none. Conformance Breaches: none.

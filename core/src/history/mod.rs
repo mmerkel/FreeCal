@@ -291,13 +291,14 @@ impl<'a> SnapshotWriter<'a> {
     /// version of the Event Entry of its Calendar and UID where there is one,
     /// as of an Event deleted before. An Exception is always a new Event
     /// Entry, also where one of its Occurrence was deleted (ADR 0023).
-    pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<CombinedEventKey> {
+    /// Gives back the Event Entry it wrote.
+    pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<EventEntryId> {
         self.event_writable(event.calendar_id, uid)?;
         let key = CombinedEventKey::of(event.calendar_id, uid, &event.fields);
         let event_entry = self.event_entry_to_add_to(&key)?;
         self.open_new_version(event_entry, &event.fields)?;
         self.changed(None, Some((event_entry, event.calendar_id)))?;
-        Ok(key)
+        Ok(event_entry)
     }
 
     /// (new term) Writes `contents`: how an Undo leaves the Event Entries
@@ -350,7 +351,8 @@ impl<'a> SnapshotWriter<'a> {
     /// `event`, possibly moving it to another Calendar or giving it another
     /// recurrence ID, and so another key, under the same UID. A change that
     /// changes nothing writes nothing. `EventNotFound` when `key` names no
-    /// current Entry Version. Gives back the Event's key as it is now.
+    /// current Entry Version. Gives back the Event Entry the Event is in
+    /// now.
     ///
     /// The Event Entry stays the same, also where an Exception's recurrence ID
     /// changes form (ADR 0022). Only a move to another Calendar (ADR 0023,
@@ -361,7 +363,7 @@ impl<'a> SnapshotWriter<'a> {
         &mut self,
         key: &CombinedEventKey,
         event: &StoredEvent,
-    ) -> Result<CombinedEventKey> {
+    ) -> Result<EventEntryId> {
         let written = CombinedEventKey::of(event.calendar_id, &key.uid, &event.fields);
         let previous = self.current(key)?;
         self.event_writable(previous.calendar_id, &key.uid)?;
@@ -372,7 +374,7 @@ impl<'a> SnapshotWriter<'a> {
             && versions::EntryVersionColumns::of(&previous.fields)
                 == versions::EntryVersionColumns::of(&event.fields)
         {
-            return Ok(written);
+            return Ok(previous.event_entry);
         }
         let snapshot = self.snapshot()?;
         versions::end(self.sql(), previous.event_entry, snapshot)?;
@@ -388,7 +390,7 @@ impl<'a> SnapshotWriter<'a> {
             Some((previous.event_entry, previous.calendar_id)),
             Some((event_entry, event.calendar_id)),
         )?;
-        Ok(written)
+        Ok(event_entry)
     }
 
     /// Deletes the Event `key` names; `EventNotFound` when it names no
@@ -636,12 +638,17 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();
         let calendar_id = store.writable_server_calendar();
-        let key = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
             snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))
         })
-        .unwrap()
-        .value;
+        .unwrap();
+        let key = CombinedEventKey::without_recurrence_id(calendar_id, "dentist");
         (directory, store, key)
+    }
+
+    /// The Event Entry of the current Event `key`.
+    fn current_entry(store: &Store, key: &CombinedEventKey) -> EventEntryId {
+        store.current_version(key).unwrap().unwrap().event_entry
     }
 
     /// Ticket 222: a key names whichever Entry Version is current, so one
@@ -672,24 +679,33 @@ mod tests {
         );
     }
 
-    /// Ticket 222: a write gives back the Event's key as it is now, here
-    /// in the Calendar it moved to.
+    /// Ticket 287: a write gives back the Event Entry the Event is in
+    /// afterwards: its own for a change, also one that changes nothing, and
+    /// another in the Calendar it moved to (ADR 0023, "Consequences").
     #[test]
-    fn a_write_gives_back_the_key_of_the_entry_version_it_wrote() {
+    fn a_write_gives_back_the_event_entry_it_wrote() {
         let (_directory, store, key) = with_dentist();
+        let own = current_entry(&store, &key);
         let other = store.writable_server_calendar();
+        let replaced = |calendar_id, title| {
+            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+                snapshot_writer.replace(&key, &dentist(calendar_id, title))
+            })
+            .unwrap()
+            .value
+        };
 
+        assert_eq!(replaced(key.calendar_id, "Dentist"), own);
+        assert_eq!(replaced(key.calendar_id, "Doctor"), own);
         let Written { value: moved, .. } =
             write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-                snapshot_writer.replace(&key, &dentist(other, "Dentist"))
+                snapshot_writer.replace(&key, &dentist(other, "Doctor"))
             })
             .unwrap();
 
-        assert_eq!(
-            moved,
-            CombinedEventKey::without_recurrence_id(other, "dentist")
-        );
-        assert!(store.current_version(&moved).unwrap().is_some());
+        assert_ne!(moved, own);
+        let arrived = CombinedEventKey::without_recurrence_id(other, "dentist");
+        assert_eq!(current_entry(&store, &arrived), moved);
         assert!(store.current_version(&key).unwrap().is_none());
     }
 
@@ -838,7 +854,7 @@ mod tests {
     #[test]
     fn content_is_written_to_a_given_event_entry() {
         let (_directory, store, key) = with_dentist();
-        let id = store.event_entry_of(&key).unwrap().unwrap();
+        let id = current_entry(&store, &key);
         let write = |title: Option<&str>| {
             let fields = title.map(|title| dentist(key.calendar_id, title).fields);
             write_contents(&store, [(id, fields)]).unwrap()
@@ -862,7 +878,7 @@ mod tests {
     #[should_panic(expected = "only an Undo brings back an Entry Version")]
     fn an_entry_version_is_brought_back_only_by_an_undo() {
         let (_directory, store, key) = with_dentist();
-        let id = store.event_entry_of(&key).unwrap().unwrap();
+        let id = current_entry(&store, &key);
         let brought_back = ContentAfterwards::BroughtBack {
             id: EntryVersionId(1),
             fields: dentist(key.calendar_id, "Dentist").fields,
@@ -878,7 +894,7 @@ mod tests {
     #[test]
     fn content_is_not_written_in_a_read_only_calendar() {
         let (_directory, store, key) = with_dentist();
-        let id = store.event_entry_of(&key).unwrap().unwrap();
+        let id = current_entry(&store, &key);
         store
             .write(|database_transaction| {
                 database_transaction.set_calendar_read_only(key.calendar_id, true)
@@ -902,12 +918,11 @@ mod tests {
     }
 
     fn created(store: &Store, uid: &str, event: &StoredEvent) -> EventEntryId {
-        let key = write_snapshot(store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+        write_snapshot(store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
             snapshot_writer.create(uid, event)
         })
         .unwrap()
-        .value;
-        store.event_entry_of(&key).unwrap().unwrap()
+        .value
     }
 
     /// Ticket 277: the Local Store refuses a second current Exception on an
@@ -931,7 +946,7 @@ mod tests {
 
         let at = |event: &StoredEvent| {
             let key = CombinedEventKey::of(key.calendar_id, "yoga", &event.fields);
-            store.event_entry_of(&key).unwrap().unwrap()
+            current_entry(&store, &key)
         };
         assert_eq!([at(&at_6), at(&at_16)], [second, first]);
     }

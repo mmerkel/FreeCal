@@ -6,12 +6,11 @@
 # no `Row` leaves the Local Store Connection (ticket 245).
 # Every write makes a new Entry Version with a row ID of its own, so only the
 # Local Store and the Calendar History name one (ADR 0023, "Event Entries,
-# Entry Versions and Version Spans"; ticket 222). An Event Entry's ID stays for
-# its whole life, and leaves the two only with ticket 271 (ADR 0023).
-# `mod store` and `mod history` in `src/lib.rs` allow both.
+# Entry Versions and Version Spans"; ticket 222): the rest of the core names an
+# Event by its Event Entry's ID, which stays for its whole life (ticket 287).
+# `mod store` and `mod history` in `src/lib.rs` allow it.
 disallowed-types = [
-    { path = "freecal_core::store::EntryVersionId", reason = "name an Event by its `CombinedEventKey`" },
-    { path = "freecal_core::store::EventEntryId", reason = "name an Event by its `CombinedEventKey` until ticket 271" },
+    { path = "freecal_core::store::EntryVersionId", reason = "name an Event by its `EventEntryId`" },
 ]
 disallowed-methods = [
     { path = "rusqlite::Row::get", reason = "read a stored value through `stored`" },

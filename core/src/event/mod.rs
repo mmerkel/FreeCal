@@ -29,7 +29,8 @@ use crate::history::{SnapshotId, SnapshotWriter};
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
 use crate::store::{
-    CombinedEventKey, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent, WriteOrder,
+    CombinedEventKey, EventEntryId, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent,
+    WriteOrder,
 };
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
@@ -215,9 +216,10 @@ impl Source for Store {
     }
 }
 
-/// A stored Exception: the recurrence ID of the Occurrence it changed,
-/// and its fields, which hold that recurrence ID too.
+/// A stored Exception: its Event Entry, the recurrence ID of the
+/// Occurrence it changed, and its fields, which hold that recurrence ID too.
 struct Exception {
+    event_entry: EventEntryId,
     /// Its recurrence ID, the one `fields` holds.
     recurrence_id: RecurrenceId,
     fields: EventFields,
@@ -230,9 +232,10 @@ struct Exception {
 pub(crate) struct Loaded {
     calendar_id: CalendarId,
     uid: String,
-    /// The Event that isn't an Exception, the only one with the UID in its
-    /// Calendar, as the Local Store keeps it (ticket 104).
-    event: Option<EventFields>,
+    /// The Event that isn't an Exception, with its Event Entry, the only one
+    /// with the UID in its Calendar, as the Local Store keeps it (ticket
+    /// 104).
+    event: Option<(EventEntryId, EventFields)>,
     /// Every Exception with the UID, in the order they were added.
     exceptions: Vec<Exception>,
 }
@@ -287,13 +290,19 @@ impl Loaded {
     fn sorted(calendar_id: CalendarId, uid: String, events: Vec<UidEvent>) -> Self {
         let mut event = None;
         let mut exceptions = Vec::new();
-        for UidEvent { fields, .. } in events {
+        for UidEvent {
+            event_entry,
+            fields,
+            ..
+        } in events
+        {
             match fields.recurrence_id.clone() {
                 None => {
                     debug_assert!(event.is_none(), "one Event that isn't an Exception");
-                    event = Some(fields);
+                    event = Some((event_entry, fields));
                 }
                 Some(recurrence_id) => exceptions.push(Exception {
+                    event_entry,
                     recurrence_id,
                     fields,
                 }),
@@ -311,7 +320,19 @@ impl Loaded {
     /// the recurrence IDs of its UID their form (ADR 0022); none when the
     /// UID has none.
     fn schedule(&self) -> Option<&EventSchedule> {
-        self.event.as_ref().map(|fields| &fields.schedule)
+        self.event_fields().map(|fields| &fields.schedule)
+    }
+
+    /// The fields of the Event that isn't an Exception, none when the UID
+    /// has none.
+    fn event_fields(&self) -> Option<&EventFields> {
+        self.event.as_ref().map(|(_, fields)| fields)
+    }
+
+    /// The Event Entry of the Event that isn't an Exception, none when the
+    /// UID has none.
+    fn event_entry(&self) -> Option<EventEntryId> {
+        self.event.as_ref().map(|(event_entry, _)| *event_entry)
     }
 
     /// The Combined Event Key of the one of these Events with `fields`.
@@ -332,14 +353,14 @@ impl Loaded {
     ///
     /// [`Store::pinned_zones`]: crate::store::Store::pinned_zones
     pub fn pinned_zone(&self) -> Option<Tz> {
-        let event = self.event.iter();
+        let event = self.event_fields().into_iter();
         let exceptions = self.exceptions.iter().map(|exception| &exception.fields);
         event.chain(exceptions).find_map(EventFields::pinned_zone)
     }
 
     /// The Recurring Event, none when the Event doesn't repeat or is gone.
     fn recurring(&self) -> Option<&EventFields> {
-        self.event.as_ref().filter(|fields| fields.rule().is_some())
+        self.event_fields().filter(|fields| fields.rule().is_some())
     }
 
     /// The time of the Event that isn't an Exception, none when it repeats
@@ -358,8 +379,7 @@ impl Loaded {
     /// scope the Event its changed Occurrences became, which may not repeat
     /// any more.
     fn recurring_event(&self) -> &EventFields {
-        self.event
-            .as_ref()
+        self.event_fields()
             .expect("Events loaded with the Event that isn't an Exception")
     }
 
@@ -438,7 +458,7 @@ impl Loaded {
         incoming: impl IntoIterator<Item = &'b ImportedEvent>,
         schedule: Option<&EventSchedule>,
     ) -> Pairing<'a, 'b> {
-        let mut event = self.event.as_ref();
+        let mut event = self.event_fields();
         // A list, not a map, as several may have one form: each with its
         // form, and whether it is the first of that form, the one an
         // incoming Event for its Occurrence pairs with.
@@ -532,26 +552,27 @@ impl Loaded {
     }
 
     /// Writes `fields` as an Exception of `into`, these Events or those they
-    /// became, in place of `previous`, one of these Exceptions.
+    /// became, in place of `previous`, one of these Exceptions. Gives back
+    /// the Event Entry it wrote: `previous`'s, or a new one under `into`'s
+    /// UID.
     fn write_exception(
         &self,
         snapshot_writer: &mut SnapshotWriter,
         previous: &Exception,
         into: &Loaded,
         fields: EventFields,
-    ) -> Result<()> {
+    ) -> Result<EventEntryId> {
         let event = StoredEvent {
             calendar_id: into.calendar_id,
             fields,
         };
         let previous = self.key_of(&previous.fields);
         if into.uid == self.uid {
-            snapshot_writer.replace(&previous, &event)?;
+            snapshot_writer.replace(&previous, &event)
         } else {
             snapshot_writer.delete(&previous)?;
-            snapshot_writer.create(&into.uid, &event)?;
+            snapshot_writer.create(&into.uid, &event)
         }
-        Ok(())
     }
 
     /// Whether `exception`, one of these Exceptions, names no Occurrence: it
@@ -637,7 +658,7 @@ impl Loaded {
     /// Deletes the Events with the UID, the Event and every Exception.
     pub fn delete_all(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
         let exceptions = self.exceptions.iter().map(|exception| &exception.fields);
-        for fields in self.event.iter().chain(exceptions) {
+        for fields in self.event_fields().into_iter().chain(exceptions) {
             snapshot_writer.delete(&self.key_of(fields))?;
         }
         Ok(())
@@ -722,7 +743,7 @@ impl Opened {
         let loaded = Loaded::of_uid(source, key.calendar_id, &key.uid)?;
         let exception = match &key.recurrence_id {
             None => {
-                loaded.event.as_ref().ok_or(CoreError::EventNotFound)?;
+                loaded.event_fields().ok_or(CoreError::EventNotFound)?;
                 None
             }
             Some(named) => {
@@ -771,13 +792,24 @@ impl Opened {
         self.loaded.key_of(self.fields())
     }
 
+    /// Its Event Entry, the ID it is found by inside the core (ADR 0023,
+    /// "Consequences").
+    pub fn event_entry(&self) -> EventEntryId {
+        match self.exception() {
+            Some(exception) => exception.event_entry,
+            None => self
+                .loaded
+                .event_entry()
+                .expect("the opened Event loaded as the Event"),
+        }
+    }
+
     fn fields(&self) -> &EventFields {
         match self.exception() {
             Some(exception) => &exception.fields,
             None => self
                 .loaded
-                .event
-                .as_ref()
+                .event_fields()
                 .expect("the opened Event loaded as the Event"),
         }
     }
@@ -788,7 +820,7 @@ impl Opened {
     /// it is an Event of its own.
     pub fn to_event(&self, store: &Store, zone: Tz) -> Result<Event> {
         let fields = self.fields();
-        let repeats = match &self.loaded.event {
+        let repeats = match self.loaded.event_fields() {
             Some(recurring) if self.is_exception() && !self.names_no_occurrence() => recurring,
             _ => fields,
         };
@@ -808,7 +840,7 @@ impl Opened {
                 .map(|exception| exception.recurrence_id.clone()),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
-            made_by: store.made_by(&self.combined_event_key())?,
+            made_by: store.made_by(self.event_entry())?,
         })
     }
 
@@ -888,7 +920,9 @@ pub(crate) fn create_event(
             recurrence_id: None,
         },
     };
-    snapshot_writer.create(&new_uid(), &event)
+    let uid = new_uid();
+    snapshot_writer.create(&uid, &event)?;
+    Ok(CombinedEventKey::of(event.calendar_id, &uid, &event.fields))
 }
 
 /// The Occurrences of shown Calendars on the dates `from` up to `to`
@@ -928,8 +962,8 @@ pub(crate) fn occurrences(
         let mut unsent_since = None;
         if event.fields.recurrence_id.is_some() {
             let with_uid = with_uid_of(&mut loaded, store, &event)?;
-            let own = (event.fields.recurrence_id.as_ref())
-                .and_then(|recurrence_id| with_uid.exception_at(recurrence_id));
+            let own = (with_uid.exceptions.iter())
+                .find(|exception| exception.event_entry == event.event_entry);
             if let Some(own) = own {
                 unsent_since = UnsentChange::of_event(kept, Some(own));
                 // One naming no Occurrence of its rule is still its

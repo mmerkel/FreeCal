@@ -16,7 +16,7 @@ use serde::Serialize;
 use super::{SnapshotId, SnapshotOrigin};
 use crate::comparison::{EntryVersionContent, FieldGroup};
 use crate::event::{EventFields, Repeat, ShownTimes, rule};
-use crate::store::{CombinedEventKey, EventEntryId, Store, StoredSnapshot, StoredVersionSpan};
+use crate::store::{EventEntryId, Store, StoredSnapshot, StoredVersionSpan};
 use crate::unimplemented::UnimplementedFields;
 use crate::{CoreError, Result};
 
@@ -127,24 +127,24 @@ impl ScheduleShown {
     }
 }
 
-/// The History of the Event `key`, its Event Entry's
-/// ([`Store::event_entry_of`]), its times in the Display Time Zone
-/// `zone`: for an Exception its own lines, then its Recurring Event's from
-/// before its oldest Version Span began. An Exception's first version is
-/// compared with its Occurrence as the Recurring Event gave it then
-/// ([`rule::occurrence_fields`]), and reads "appeared" only where there was
-/// none. An Occurrence that isn't an Exception has its Recurring Event's
-/// key, and so its History.
+/// The History of the Event of the Event Entry `id`, its times in the
+/// Display Time Zone `zone`: for an Exception its own lines, then its
+/// Recurring Event's from before its oldest Version Span began. An
+/// Exception's first version is compared with its Occurrence as the
+/// Recurring Event gave it then ([`rule::occurrence_fields`]), and reads
+/// "appeared" only where there was none. An Occurrence that isn't an
+/// Exception is its Recurring Event's, and so has its History.
+/// `EventNotFound` for an Event Entry with no Version Spans.
 pub(crate) fn event_history(
     store: &Store,
-    key: &CombinedEventKey,
+    id: EventEntryId,
     zone: Tz,
 ) -> Result<Vec<EventHistoryLine>> {
     let spans_of = |id: Option<EventEntryId>| match id {
         Some(id) => store.version_spans_of(id),
         None => Ok(Vec::new()),
     };
-    let own = spans_of(store.event_entry_of(key)?)?;
+    let own = spans_of(Some(id))?;
     let Some(oldest) = own.first() else {
         return Err(CoreError::EventNotFound);
     };
@@ -152,7 +152,8 @@ pub(crate) fn event_history(
         // The recurrence ID of the oldest Version Span's Entry Version is
         // in the form of the Recurring Event it began beside.
         (Some(recurrence_id), Some(began)) => {
-            let series = spans_of(store.event_entry_not_exception(key.calendar_id, &key.uid)?)?;
+            let (calendar_id, uid) = (oldest.version.calendar_id, &oldest.version.uid);
+            let series = spans_of(store.event_entry_not_exception(calendar_id, uid)?)?;
             let occurrence = current_at(&series, began.id)
                 .and_then(|fields| rule::occurrence_fields(fields, recurrence_id));
             let lines = lines_of(&series, zone, true, Some(began.id), None);
