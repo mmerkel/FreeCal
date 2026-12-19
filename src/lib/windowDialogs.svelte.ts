@@ -328,7 +328,8 @@ export class WindowDialogs {
 
   /**
    * A drag or resize in the grid of an Occurrence of the Event Kind `kind`;
-   * unless it is single, it asks which Occurrences move first. Rejects when a dialog is open, as
+   * unless it is single or has no recurrence ID, it asks which Occurrences
+   * move first. Rejects when a dialog is open, as
    * when a shortcut opened one during the drag, when the user cancels or
    * when the core fails, and the grid puts the Occurrence back.
    */

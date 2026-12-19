@@ -21,7 +21,13 @@ function gridEvent(
   start: Date,
   end: Date | null,
 ): GridEvent {
-  return { id: 'grid-7', allDay, start, end, extendedProps: { combinedEventKey: key, shownTimes } };
+  return {
+    id: 'grid-7',
+    allDay,
+    start,
+    end,
+    extendedProps: { combinedEventKey: key, shownTimes, kind: 'single' },
+  };
 }
 
 test('FullCalendar’s string ID tells every Occurrence apart, whatever its key holds', () => {
@@ -45,11 +51,12 @@ test('a drop moves the Event’s start and end by the drag’s shift', () => {
   expect(rescheduleOfDrop({ event, oldEvent, delta: by })).toEqual({
     combinedEventKey: key,
     recurrenceId: null,
+    kind: 'single',
     shownTimes: { kind: 'timed', start: '2026-10-07T10:00:00', end: '2026-10-07T11:00:00' },
   });
 });
 
-test('a drop of an Occurrence of a Recurring Event says which one it was', () => {
+test('a drop of an Occurrence of a Recurring Event says which one it was, and its Event Kind', () => {
   const occurrence = (start: Date, end: Date): GridEvent => ({
     id: 'grid-7',
     allDay: false,
@@ -59,6 +66,7 @@ test('a drop of an Occurrence of a Recurring Event says which one it was', () =>
       combinedEventKey: key,
       shownTimes: monday,
       recurrenceId: '2026-10-05T09:00:00',
+      kind: 'recurringEvent',
     },
   });
   const oldEvent = occurrence(new Date(2026, 9, 5, 9), new Date(2026, 9, 5, 10));
@@ -67,6 +75,7 @@ test('a drop of an Occurrence of a Recurring Event says which one it was', () =>
   expect(rescheduleOfDrop({ event, oldEvent, delta: { ...still, days: 1 } })).toEqual({
     combinedEventKey: key,
     recurrenceId: '2026-10-05T09:00:00',
+    kind: 'recurringEvent',
     shownTimes: { kind: 'timed', start: '2026-10-06T09:00:00', end: '2026-10-06T10:00:00' },
   });
 });
@@ -85,6 +94,7 @@ test('a resize moves each edge by its own shift', () => {
   ).toEqual({
     combinedEventKey: key,
     recurrenceId: null,
+    kind: 'single',
     shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T11:30:00' },
   });
 });
@@ -103,6 +113,7 @@ test('a resize from the start keeps the end', () => {
   ).toEqual({
     combinedEventKey: key,
     recurrenceId: null,
+    kind: 'single',
     shownTimes: { kind: 'timed', start: '2026-10-05T08:30:00', end: '2026-10-05T10:00:00' },
   });
 });

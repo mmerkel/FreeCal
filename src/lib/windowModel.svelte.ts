@@ -68,7 +68,8 @@ export interface Directory {
 /**
  * What the details or the editor are open on, which the grid marks
  * (Selection Key): an Event's Combined Event Key and, for an
- * Occurrence of a Recurring Event, its recurrence ID. The Window Model holds
+ * Occurrence of a Recurring Event, its recurrence ID, which a single-kind
+ * Exception with its Recurring Event keeps too until ticket 271. The Window Model holds
  * it, and the details, the editor and the grid read it from there
  * (`WindowModel::selectionKey`); `WindowDialogs` keeps no copy.
  */

@@ -21,7 +21,7 @@
     calendars: Calendar[];
     /** Whether the Event's repeat rule has more than the editor shows. */
     customRepeat?: boolean;
-    /** Whether the Event can repeat; an Exception can't. */
+    /** Whether the Event's repeat rule can change: not for an Exception that is single (`Event.repeatEditable`). */
     repeatable?: boolean;
     /** Saves the draft. A rejection is shown in the editor, which stays open. */
     onsave: (draft: EventDraft) => Promise<void>;

@@ -7,8 +7,9 @@
   and how each came and the old and new value of each Field Group that
   changed; it shows old values as text only and offers no undo. An Event with an
   Unsent Change says "Not yet synced", and why. Delete deletes at once, as it
-  can be undone; for a Recurring Event or an Exception of one it asks whether
-  to delete the Occurrence alone or all. A click
+  can be undone; for an Event not of the kind single, a Recurring Event or an
+  Exception that names one of its Occurrences, it asks whether to delete the
+  Occurrence alone or all. A click
   on the backdrop closes the details.
 -->
 <script lang="ts">
@@ -55,7 +56,7 @@
     onedit: () => void;
     /** Deletes the Event; for a Recurring Event, all its Occurrences. */
     ondelete: () => void;
-    /** Deletes only the Occurrence that was opened, if it is one of a Recurring Event. */
+    /** Deletes only the Occurrence that was opened, if it has a recurrence ID; offered where Delete asks. */
     ondeleteoccurrence?: () => void;
     onclose: () => void;
     onopenlink: (url: string) => void;
@@ -80,7 +81,7 @@
   const writable = $derived(canEdit(calendar, event.hasGuests));
   const title = $derived(titleText(event.title));
   const repeat = $derived(describeRepeat(event.repeat, event.customRepeat));
-  /** Whether Delete asks which Occurrences to delete: for a Recurring Event or an Exception of one. */
+  /** Whether Delete asks which Occurrences to delete: for an Event not of the kind single. */
   const recurring = $derived(event.kind !== 'single');
   /** Whether Delete is asking which Occurrences to delete. */
   let asking = $state(false);

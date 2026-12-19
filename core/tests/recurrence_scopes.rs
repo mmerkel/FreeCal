@@ -2486,6 +2486,26 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
     assert_eq!(titles(&core, home.id), ["Yoga", "Yoga", "Pilates", "Yoga"]);
 }
 
+/// Ticket 288: Delete follows the Event Kind. A single-kind Exception, one
+/// naming no Occurrence of its rule, goes alone; its Recurring Event goes
+/// with it, as it still belongs to it (ADR 0022).
+#[test]
+fn delete_follows_the_event_kind() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga_with_a_tuesday(&core, home.id);
+
+    core.delete_event(&on(&core, "2026-10-13").combined_event_key)
+        .unwrap();
+    assert_eq!(titles(&core, home.id), ["Yoga", "Yoga", "Yoga"]);
+    ctrl_z(&core);
+
+    core.delete_event(&on(&core, "2026-10-05").combined_event_key)
+        .unwrap();
+    assert_eq!(titles(&core, home.id), Vec::<String>::new());
+}
+
 #[test]
 fn exceptions_too_for_all_events_take_the_title_and_keep_their_own_times() {
     let harness = Harness::new();

@@ -987,7 +987,7 @@ impl Core {
     /// Deletes an Event from a writable Calendar. For a Recurring Event or
     /// an Exception of the [`EventKind`] Exception, that is the whole
     /// Recurring Event with all its Exceptions; an Event of the kind single,
-    /// also an Exception, goes alone.
+    /// a single-kind Exception too, goes alone.
     pub fn delete_event(&self, key: &CombinedEventKey) -> Result<()> {
         self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
             Opened::load(snapshot_writer, key)?.delete(snapshot_writer)

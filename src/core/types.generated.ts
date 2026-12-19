@@ -133,20 +133,27 @@ export type Event = { combinedEventKey: CombinedEventKey, calendarId: CalendarId
 pinnedZone: string | null,
 /**
  * A Recurring Event's repeat rule as the editor shows it, for an
- * Exception its Recurring Event's; none for an Event that doesn't
- * repeat, and for a rule the editor can't show, such as an hourly one.
+ * Exception of the kind Exception its Recurring Event's; none for an
+ * Event that doesn't repeat, a single-kind Exception too, and for a
+ * rule the editor can't show, such as an hourly one.
  */
 repeat: Repeat | null,
 /**
  * Whether the repeat rule has more than `repeat` shows, such as the
  * weekdays of a weekly rule. Those are kept while the frequency stays.
  */
-customRepeat: boolean, kind: EventKind,
+customRepeat: boolean,
+/**
+ * Its Event Kind, which says whether a change to it asks the Scope
+ * Prompt.
+ */
+kind: EventKind,
 /**
  * Whether the editor may change the repeat rule: a single Event's, a
  * Recurring Event's, and an Exception's, which is its Recurring
  * Event's; never a single-kind Exception's, as an Exception never
- * becomes another kind of Event Entry (ticket 277).
+ * becomes another kind of Event Entry (ticket 277: the trigger
+ * `event_entry_never_changes` keeps its `is_exception`).
  */
 repeatEditable: boolean,
 /**
@@ -340,8 +347,9 @@ combinedEventKey: CombinedEventKey, calendarId: CalendarId, title: string, shown
  * its one form (ADR 0022), which the window gets as branded text and
  * hands back. The commands that take it compare it with the stored ones
  * as it is.
- * None for a single Event, and for an
- * Exception without its Recurring Event.
+ * None for an Event that doesn't repeat, and for an Exception without
+ * its Recurring Event; an Exception that names no Occurrence of its
+ * rule keeps its own, until ticket 271 names it by its ID.
  */
 recurrenceId: RecurrenceId | null,
 /**
