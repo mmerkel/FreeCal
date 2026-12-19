@@ -104,7 +104,7 @@ cargo test --workspace && cargo clippy --workspace --all-targets && npm run chec
 - **Never start FreeCal or any GTK program on a private D-Bus session without `NO_AT_BRIDGE=1` and `GTK_A11Y=none`** (`dbus-daemon --session --fork`, `dbus-run-session`, e.g. to watch the tray). Without them, GTK makes the private bus start its own `at-spi-bus-launcher`. That launcher can take the name of the user's desktop accessibility socket (`$XDG_RUNTIME_DIR/at-spi/bus_0`) and delete the socket when it exits, leaving the desktop without a working accessibility bus until the user logs in again. `freecal.sh` sets both; set them yourself for anything else you start on such a bus.
 - **Never stop the app with `pkill -f target/debug/freecal`**: the pattern also matches the shell running the command, which kills it (exit code 144). The driver uses `pkill -x freecal`.
 - **python-xlib's `Display.sync()` fails on Xvfb** with `AttributeError: 'BadRRModeError' object has no attribute 'sequence_number'`. `xinput.py` uses `flush()` plus a short pause instead.
-- **FullCalendar's labels are English** whatever the locale until ticket 06; that is expected.
+- **FullCalendar's labels are English** whatever the locale (ticket 06 is wontfix); that is expected.
 
 ## Troubleshooting
 
