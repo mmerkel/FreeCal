@@ -365,20 +365,19 @@ mod brings_back_the_same_event_entry {
 
     /// Deletes, as `delete` does, the Event shown on `date`, then Ctrl+Z,
     /// Ctrl+Z of its creation, and redo: each time it comes back as the same
-    /// Event Entry.
+    /// Event Entry, under its ID, with no new one.
     #[track_caller]
     fn assert_kept(harness: &Harness, core: &Core, date: &str, delete: impl FnOnce(&EventEntryId)) {
         let key = on(core, date).event;
-        let event_entry = harness.event_entry(key);
         let count = event_entries(harness);
 
         delete(&key);
         ctrl_z(core);
-        assert_eq!(harness.event_entry(key), event_entry);
+        assert_eq!(on(core, date).event, key);
 
         ctrl_z(core);
         redo(core);
-        assert_eq!(harness.event_entry(key), event_entry);
+        assert_eq!(on(core, date).event, key);
         assert_eq!(event_entries(harness), count);
     }
 
@@ -446,7 +445,6 @@ mod brings_back_the_same_event_entry {
         let home = calendar(&core, "Home");
         yoga_outside(&core, home.id);
         let in_berlin = on(&core, "2026-10-12").event;
-        let event_entry = harness.event_entry(in_berlin);
         support::import(
             &core,
             home.id,
@@ -472,7 +470,7 @@ mod brings_back_the_same_event_entry {
         );
 
         assert_eq!(on(&core, "2026-10-12").title, "Yoga outside");
-        assert_eq!(harness.event_entry(in_berlin), event_entry);
+        assert_eq!(on(&core, "2026-10-12").event, in_berlin);
         assert_eq!(event_entries(&harness), count);
     }
 
@@ -486,19 +484,15 @@ mod brings_back_the_same_event_entry {
         let work = calendar(&core, "Work");
         let created = core.create_event(dentist(home.id)).unwrap();
         let in_home = created.id;
-        let origin = harness.event_entry(in_home);
         core.edit_event(in_home, draft(work.id, "Dentist", created.shown_times))
             .unwrap();
         let in_work = on(&core, "2026-10-05").event;
-        let target = harness.event_entry(in_work);
 
         ctrl_z(&core);
         assert_eq!(on(&core, "2026-10-05").event, in_home);
-        assert_eq!(harness.event_entry(in_home), origin);
 
         redo(&core);
         assert_eq!(on(&core, "2026-10-05").event, in_work);
-        assert_eq!(harness.event_entry(in_work), target);
         assert_eq!(event_entries(&harness), 2);
     }
 }

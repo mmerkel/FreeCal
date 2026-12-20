@@ -627,12 +627,10 @@ impl Loaded {
         let ids: Vec<&RecurrenceId> = (exceptions.iter())
             .map(|exception| &exception.recurrence_id)
             .collect();
-        let conforming = RecurrenceId::conforming_among(&ids, schedule);
-        let mut taken = BTreeSet::new();
+        let mut conforming = RecurrenceId::conforming_first_wins(&ids, schedule);
         (exceptions.into_iter())
             .map(|exception| {
-                let conformed = conforming(&exception.recurrence_id);
-                let first = taken.insert(conformed.clone());
+                let (conformed, first) = conforming(&exception.recurrence_id);
                 (exception, conformed, first)
             })
             .collect()

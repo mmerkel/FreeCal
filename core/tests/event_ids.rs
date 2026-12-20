@@ -1,0 +1,244 @@
+//! The IDs an Event keeps or gets across its changes: the core's edits
+//! answer the ID of the Event the changed Occurrence belongs to afterwards,
+//! and IDs and Occurrence Names that name nothing any more are not found.
+
+mod support;
+
+use freecal_core::{Calendar, Core, CoreError, EventDraft, RepeatEnd, Scope, ScopeChoice};
+use support::{Harness, calendar, choice, draft, on, timed, yoga, yoga_draft};
+
+/// Yoga three times, as [`yoga`] creates it, retitled from 12 October 2026:
+/// the draft that changes one of its Occurrences.
+fn yoga_outside(home: &Calendar) -> EventDraft {
+    EventDraft {
+        title: "Yoga outside".to_owned(),
+        shown_times: timed("2026-10-12T18:00:00", "2026-10-12T19:00:00"),
+        ..yoga_draft(home.id, three())
+    }
+}
+
+fn three() -> RepeatEnd {
+    RepeatEnd::Count { count: 3 }
+}
+
+fn scope(scope: Scope) -> ScopeChoice {
+    choice(scope, false)
+}
+
+/// Box 2: a move to another Calendar goes on in another Event Entry
+/// (ADR 0023, "Consequences"), which the edit answers; its Undo brings
+/// back the Event in its old one. An edit that stays answers the Event's
+/// own.
+#[test]
+fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let [home, work] = ["Home", "Work"].map(|name| calendar(&core, name));
+    let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
+    let old = (core.create_event(draft(home.id, "Dentist", times)).unwrap()).id;
+
+    let edited = core.edit_event(old, draft(home.id, "Doctor", times));
+    assert_eq!(edited.unwrap(), old);
+    let moved = core.edit_event(old, draft(work.id, "Doctor", times));
+
+    let moved = moved.unwrap();
+    assert_ne!(moved, old);
+    assert_eq!(on(&core, "2026-10-05").event, moved);
+    assert!(matches!(core.event(old), Err(CoreError::EventNotFound)));
+    core.ctrl_z().unwrap().expect("the move taken back");
+    assert_eq!(on(&core, "2026-10-05").event, old);
+    assert_eq!(core.event(old).unwrap().title, "Doctor");
+}
+
+/// Box 3: "this event only" answers the Exception the Occurrence became.
+#[test]
+fn this_event_only_answers_the_new_exceptions_id() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let series = yoga(&core, home.id, three());
+    let second = on(&core, "2026-10-12").name;
+
+    let answered = core.edit_occurrence(&second, scope(Scope::This), yoga_outside(&home));
+
+    let exception = on(&core, "2026-10-12").event;
+    assert_ne!(exception, series);
+    assert_eq!(answered.unwrap(), exception);
+}
+
+/// Box 3: "all events" answers the Recurring Event, whose Occurrence
+/// it stays.
+#[test]
+fn all_events_answers_the_recurring_events_id() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let series = yoga(&core, home.id, three());
+    let second = on(&core, "2026-10-12").name;
+
+    let answered = core.edit_occurrence(&second, scope(Scope::All), yoga_outside(&home));
+
+    assert_eq!(on(&core, "2026-10-12").event, series);
+    assert_eq!(answered.unwrap(), series);
+}
+
+/// Changes the Occurrence on 12 October 2026 to `change`, in `scope`,
+/// and asserts that the edit answered the Event Entry of the Event that
+/// Occurrence belongs to afterwards.
+fn answers_the_occurrences_event(core: &Core, scope: ScopeChoice, change: EventDraft) {
+    let occurrence = on(core, "2026-10-12");
+    let answered = core
+        .edit_occurrence(&occurrence.name, scope, change)
+        .unwrap();
+    assert_eq!(answered, on(core, "2026-10-12").event);
+}
+
+/// From the review: "this event only" on an Exception answers the
+/// Exception, which stays in its Event Entry.
+#[test]
+fn this_event_only_on_an_exception_answers_the_exception() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga(&core, home.id, three());
+    answers_the_occurrences_event(&core, scope(Scope::This), yoga_outside(&home));
+    let exception = on(&core, "2026-10-12").event;
+
+    let again = EventDraft {
+        title: "Yoga in the park".to_owned(),
+        ..yoga_outside(&home)
+    };
+    answers_the_occurrences_event(&core, scope(Scope::This), again);
+
+    assert_eq!(on(&core, "2026-10-12").event, exception);
+}
+
+/// From the review: "this event only" into another Calendar answers the
+/// Event the Occurrence became there.
+#[test]
+fn this_event_only_into_another_calendar_answers_the_new_event() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let [home, work] = ["Home", "Work"].map(|name| calendar(&core, name));
+    yoga(&core, home.id, three());
+
+    let moved = EventDraft {
+        calendar_id: work.id,
+        ..yoga_outside(&home)
+    };
+    answers_the_occurrences_event(&core, scope(Scope::This), moved);
+
+    assert_eq!(on(&core, "2026-10-12").calendar_id, work.id);
+}
+
+/// From the review: "all events" from an Exception answers the Event its
+/// Occurrence belongs to afterwards, and "all events" into another
+/// Calendar the Recurring Event there.
+#[test]
+fn all_events_answers_the_occurrences_event_afterwards() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let [home, work] = ["Home", "Work"].map(|name| calendar(&core, name));
+    yoga(&core, home.id, three());
+    answers_the_occurrences_event(&core, scope(Scope::This), yoga_outside(&home));
+
+    let renamed = EventDraft {
+        title: "Yoga in the park".to_owned(),
+        ..yoga_outside(&home)
+    };
+    answers_the_occurrences_event(&core, scope(Scope::All), renamed);
+    let moved = EventDraft {
+        calendar_id: work.id,
+        ..yoga_outside(&home)
+    };
+    answers_the_occurrences_event(&core, scope(Scope::All), moved);
+
+    assert_eq!(on(&core, "2026-10-12").calendar_id, work.id);
+}
+
+/// Box 4: the ID of a deleted Event names no current Event, so every
+/// operation gives the not-found error; its History is still read by it.
+/// (A single Event made again with its UID is the same Event Entry, so
+/// its ID names it again: `core/tests/events.rs`.)
+#[test]
+fn the_id_of_a_deleted_event_is_not_found() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
+    let gone = (core.create_event(draft(home.id, "Dentist", times)).unwrap()).id;
+    core.delete_event(gone).unwrap();
+    core.create_event(draft(home.id, "Doctor", times)).unwrap();
+
+    let not_found = |result: Result<(), CoreError>| matches!(result, Err(CoreError::EventNotFound));
+    assert!(not_found(core.event(gone).map(drop)));
+    assert!(not_found(core.original_server_data(gone).map(drop)));
+    assert!(not_found(
+        core.edit_event(gone, draft(home.id, "Dentist", times))
+            .map(drop)
+    ));
+    assert!(not_found(core.reschedule_event(gone, times).map(drop)));
+    assert!(not_found(core.delete_event(gone)));
+    assert!(!core.event_history(gone).unwrap().is_empty());
+    assert_eq!(on(&core, "2026-10-05").title, "Doctor");
+}
+
+/// From the review, box 4: an Exception the user makes again for an
+/// Occurrence whose Exception was removed is a new Event Entry (ADR
+/// 0023), of the same Calendar, UID and recurrence ID; the removed
+/// Exception's ID never names it.
+#[test]
+fn the_id_of_a_removed_exception_never_names_the_one_made_again() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga(&core, home.id, three());
+    let this = scope(Scope::This);
+    let second = on(&core, "2026-10-12").name;
+    let removed = (core.edit_occurrence(&second, this, yoga_outside(&home))).unwrap();
+    let first = on(&core, "2026-10-05").name;
+    let later = timed("2026-10-05T19:00:00", "2026-10-05T20:00:00");
+    core.reschedule_occurrence(&first, scope(Scope::All), later)
+        .unwrap();
+    assert_eq!(
+        on(&core, "2026-10-12").title,
+        "Yoga",
+        "the Exception was removed"
+    );
+    let back = timed("2026-10-05T18:00:00", "2026-10-05T19:00:00");
+    let first = on(&core, "2026-10-05").name;
+    core.reschedule_occurrence(&first, scope(Scope::All), back)
+        .unwrap();
+    let second = on(&core, "2026-10-12").name;
+    let made_again = (core.edit_occurrence(&second, this, yoga_outside(&home))).unwrap();
+
+    assert_ne!(made_again, removed);
+    assert_eq!(core.event(made_again).unwrap().title, "Yoga outside");
+    assert!(matches!(core.event(removed), Err(CoreError::EventNotFound)));
+}
+
+/// Box 8: an Occurrence Name whose recurrence ID the Recurring Event's
+/// rule no longer gives, as after its start changed, names an
+/// Occurrence that is gone.
+#[test]
+fn a_name_whose_occurrence_the_rule_no_longer_gives_is_gone() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let series = yoga(&core, home.id, three());
+    let second = on(&core, "2026-10-12").name;
+    let later = timed("2026-10-05T19:00:00", "2026-10-05T20:00:00");
+    core.reschedule_event(series, later).unwrap();
+
+    let gone = |result: Result<(), CoreError>| matches!(result, Err(CoreError::OccurrenceNotFound));
+    assert!(gone(
+        core.exception_counts(&second, yoga_outside(&home))
+            .map(drop)
+    ));
+    assert!(gone(
+        core.edit_occurrence(&second, scope(Scope::This), yoga_outside(&home))
+            .map(drop)
+    ));
+    assert!(gone(core.delete_occurrence(&second)));
+    assert_ne!(on(&core, "2026-10-12").name, second);
+}

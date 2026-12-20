@@ -491,10 +491,7 @@ fn an_exception_deleted_and_made_again_on_the_server_is_another_event_entry() {
         ))
     };
     let synced = OnServer::writable_with(&[("weekly", weekly(Some("Moved")))]);
-    let event_entry = |title| {
-        let key = synced.event(title).id;
-        synced.harness.event_entry(key)
-    };
+    let event_entry = |title| synced.event(title).id;
     let first = event_entry("Moved");
     let sync = |exception| {
         synced.put("weekly", weekly(exception));

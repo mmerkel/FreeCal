@@ -217,6 +217,8 @@ pub(super) fn write_instants(
 /// took in of them, and the
 /// Snapshots left with none of these. As every other Snapshot has one (the
 /// Store Check's `snapshot_has_version_span`), those are the ones it emptied.
+/// The deletes are written out, not cascaded: a reference to an Entry
+/// Version refuses its delete at commit (ADR 0023, "Keeping and dropping").
 pub(super) fn remove_calendar(sql: &Transaction, calendar: CalendarId) -> Result<()> {
     let of_the_calendar = "(SELECT id FROM event_entry WHERE calendar_id = ?1)";
     sql.execute(

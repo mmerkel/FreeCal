@@ -6,6 +6,7 @@
 //! that doesn't read is refused where it comes in (ticket 215).
 
 use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{NaiveDateTime, NaiveTime};
 use chrono_tz::Tz;
@@ -158,6 +159,33 @@ impl RecurrenceId {
                 start.times(),
             )),
             None => id.without_start(),
+        }
+    }
+
+    /// Puts each of `ids` in its one form, as [`Self::conforming_among`]
+    /// does, and tells whether it is the first of that form: the smallest
+    /// of `ids` that takes it, in the order of recurrence IDs, so that two
+    /// that take one form, as on one day beside an all-day start, keep one
+    /// winner for the import, the Incoming Sync and the Undo alike (ADR
+    /// 0022). Of two equal ones, the one asked about first is first. Asked
+    /// about another, it is first where none of `ids` takes its form.
+    pub(crate) fn conforming_first_wins<'s>(
+        ids: &[&Self],
+        start: Option<&'s EventSchedule>,
+    ) -> impl FnMut(&Self) -> (Self, bool) + use<'s> {
+        let conforming = Self::conforming_among(ids, start);
+        let mut sorted = ids.to_vec();
+        sorted.sort();
+        let mut winners = BTreeMap::new();
+        for id in sorted {
+            winners.entry(conforming(id)).or_insert_with(|| id.clone());
+        }
+        let mut claimed = BTreeSet::new();
+        move |id| {
+            let form = conforming(id);
+            let first = winners.get(&form).is_none_or(|winner| winner == id)
+                && claimed.insert(form.clone());
+            (form, first)
         }
     }
 
@@ -383,5 +411,23 @@ mod tests {
             alone("2026-10-12T07:00:00"),
             alone("2026-10-12T07:00:00[UTC]")
         );
+    }
+
+    /// Of two that take one form, the smaller recurrence ID is first,
+    /// whichever is asked about first; of two equal ones, the one asked
+    /// about first.
+    #[test]
+    fn the_smallest_of_a_form_is_first_whatever_the_order_asked() {
+        let new_york = obtained("2026-10-12T03:00:00[America/New_York]");
+        let berlin = obtained("2026-10-12T09:00:00[Europe/Berlin]");
+        let in_utc = obtained("2026-10-12T07:00:00[UTC]");
+        let ids = [&berlin, &new_york, &new_york];
+        let mut conforming = RecurrenceId::conforming_first_wins(&ids, None);
+
+        assert_eq!(conforming(&berlin), (in_utc.clone(), false));
+        assert_eq!(conforming(&new_york), (in_utc.clone(), true));
+        assert_eq!(conforming(&new_york), (in_utc, false));
+        let other = obtained("2026-10-13");
+        assert_eq!(conforming(&other), (other.clone(), true));
     }
 }

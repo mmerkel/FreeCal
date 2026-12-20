@@ -942,13 +942,18 @@ fn in_one_form(versions: Vec<UidEvent>) -> std::result::Result<Vec<UidEvent>, Bo
     let ids: Vec<&RecurrenceId> = (versions.iter())
         .filter_map(|version| version.fields.recurrence_id.as_ref())
         .collect();
-    let conforming = RecurrenceId::conforming_among(&ids, schedule.as_ref());
-    let (mut event_entries, mut occurrences) = (BTreeSet::new(), BTreeSet::new());
+    let mut conforming = RecurrenceId::conforming_first_wins(&ids, schedule.as_ref());
+    let (mut event_entries, mut whole) = (BTreeSet::new(), false);
     let mut conformed = Vec::new();
     for version in &versions {
-        let recurrence_id = version.fields.recurrence_id.as_ref().map(&conforming);
-        if !event_entries.insert(version.event_entry) || !occurrences.insert(recurrence_id.clone())
-        {
+        let (recurrence_id, fits) = match version.fields.recurrence_id.as_ref() {
+            Some(stored) => {
+                let (form, first) = conforming(stored);
+                (Some(form), first)
+            }
+            None => (None, !std::mem::replace(&mut whole, true)),
+        };
+        if !fits || !event_entries.insert(version.event_entry) {
             return Err(Box::new(version.clone()));
         }
         let mut version = version.clone();
@@ -1084,15 +1089,13 @@ fn side(mut versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> Compar
     let ids: Vec<&RecurrenceId> = (versions.iter())
         .filter_map(|version| version.fields.recurrence_id.as_ref())
         .collect();
-    let conforming = RecurrenceId::conforming_among(&ids, schedule);
-    let mut taken = BTreeSet::new();
+    let mut conforming = RecurrenceId::conforming_first_wins(&ids, schedule);
     let occurrences: Vec<Option<RecurrenceId>> = (versions.iter())
         .map(|version| {
             let stored = version.fields.recurrence_id.as_ref()?;
-            let conformed = conforming(stored);
-            Some(match taken.insert(conformed.clone()) {
-                true => conformed,
-                false => stored.clone(),
+            Some(match conforming(stored) {
+                (conformed, true) => conformed,
+                (_, false) => stored.clone(),
             })
         })
         .collect();

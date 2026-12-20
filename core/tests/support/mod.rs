@@ -137,32 +137,25 @@ impl Harness {
 
     /// The row ID of the current Entry Version of the Event `id` names.
     pub fn current_entry_version_id(&self, id: EventEntryId) -> i64 {
-        self.row_ids(id).0
+        let version: Vec<i64> = self.read_local_store(&format!(
+            "SELECT id FROM current_entry_version WHERE event_entry = {}",
+            number(id)
+        ));
+        *version.first().expect("the Event's current Entry Version")
     }
 
     /// An SQL condition on `derived_utc_instants` that picks the row of the
     /// Event `id` names, by its Event Entry's ID, for
     /// arranging the Local Store.
     pub fn derived_utc_instants(&self, id: EventEntryId) -> String {
-        format!("event_entry = {}", self.row_ids(id).1)
+        format!("event_entry = {}", number(id))
     }
 
     /// An SQL condition on `event_entry` that picks the Event Entry
     /// `id` names, by its ID, which holds its Calendar and
     /// UID, for arranging the Local Store.
     pub fn event_entry(&self, id: EventEntryId) -> String {
-        format!("id = {}", self.row_ids(id).1)
-    }
-
-    /// The IDs of the current Entry Version of the Event `id` names, and
-    /// of its Event Entry.
-    fn row_ids(&self, id: EventEntryId) -> (i64, i64) {
-        let version: Vec<i64> = self.read_local_store(&format!(
-            "SELECT id FROM current_entry_version WHERE event_entry = {}",
-            number(id)
-        ));
-        let version = version.first().expect("the Event's current Entry Version");
-        (*version, number(id))
+        format!("id = {}", number(id))
     }
 
     /// The recurrence ID the Local Store keeps for the current Event `id`
