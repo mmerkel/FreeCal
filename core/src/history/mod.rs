@@ -27,13 +27,34 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::event::{EventFields, Source, rule};
+use crate::event::{EventFields, RecurrenceId, Source, rule};
 use crate::logged::logged;
 use crate::store::{
-    CombinedEventKey, DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent,
-    UidEvent,
+    DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent, UidEvent,
 };
 use crate::{AccountId, CalendarId, CoreError, Result};
+
+/// A Combined Event Key: a Calendar, a UID and a recurrence ID, the first
+/// two from the Event Entry's row and the last from its Entry Version's.
+/// Private to the Snapshot Writer's module, which finds by it the Event
+/// Entry an Event it adds goes in; the core names an Event by its
+/// [`EventEntryId`] (ADR 0023, "Consequences").
+struct CombinedEventKey {
+    calendar_id: CalendarId,
+    uid: String,
+    recurrence_id: Option<RecurrenceId>,
+}
+
+impl CombinedEventKey {
+    /// The key of the Event with `uid` and `fields` in `calendar_id`.
+    fn of(calendar_id: CalendarId, uid: &str, fields: &EventFields) -> Self {
+        Self {
+            calendar_id,
+            uid: uid.to_owned(),
+            recurrence_id: fields.recurrence_id.clone(),
+        }
+    }
+}
 
 /// The Calendar History's Write Permission (ADR 0015), which the Local
 /// Store asks for before it hands out the SQL of a Database Transaction.
@@ -365,7 +386,6 @@ impl<'a> SnapshotWriter<'a> {
         event: &StoredEvent,
     ) -> Result<EventEntryId> {
         let previous = self.current(id)?;
-        let written = CombinedEventKey::of(event.calendar_id, &previous.uid, &event.fields);
         self.event_writable(previous.calendar_id, &previous.uid)?;
         if event.calendar_id != previous.calendar_id {
             self.event_writable(event.calendar_id, &previous.uid)?;
@@ -378,12 +398,13 @@ impl<'a> SnapshotWriter<'a> {
         }
         let snapshot = self.snapshot()?;
         versions::end(self.sql(), previous.event_entry, snapshot)?;
-        let stays = written.calendar_id == previous.calendar_id
-            && written.recurrence_id.is_some() == previous.fields.recurrence_id.is_some();
+        let stays = event.calendar_id == previous.calendar_id
+            && event.fields.recurrence_id.is_some() == previous.fields.recurrence_id.is_some();
         let event_entry = if stays {
             previous.event_entry
         } else {
-            self.event_entry_to_add_to(&written)?
+            let key = CombinedEventKey::of(event.calendar_id, &previous.uid, &event.fields);
+            self.event_entry_to_add_to(&key)?
         };
         self.open_new_version(event_entry, &event.fields)?;
         self.changed(
@@ -1012,16 +1033,58 @@ mod tests {
                 matches!(replaced, Err(CoreError::EventNotFound)),
                 "{missing:?}"
             );
-            let deleted = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            let refused = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
                 snapshot_writer.delete(missing)
             });
             assert!(
-                matches!(deleted, Err(CoreError::EventNotFound)),
+                matches!(refused, Err(CoreError::EventNotFound)),
                 "{missing:?}"
             );
         }
 
         assert_eq!(event_entries(&store), before);
+    }
+
+    /// Ticket 290: in one Snapshot that moves a Recurring Event to another
+    /// Calendar, which puts it in another Event Entry, the writes after it
+    /// name its Exceptions by their IDs, each moved or deleted; the old IDs
+    /// name no current Event afterwards.
+    #[test]
+    fn writes_after_a_move_in_one_snapshot_name_each_event_by_its_id() {
+        let (_directory, store, calendar_id, _) = with_dentist();
+        let other = store.writable_server_calendar();
+        let yoga = |calendar_id| {
+            let mut yoga = dentist(calendar_id, "Yoga");
+            yoga.fields.schedule =
+                EventSchedule::repeating(*yoga.fields.schedule.times(), "FREQ=DAILY".to_owned())
+                    .unwrap();
+            yoga
+        };
+        let recurring = created(&store, "yoga", &yoga(calendar_id));
+        let exception = |calendar_id, day| {
+            let mut exception = dentist(calendar_id, "Yoga, in room 3");
+            exception.fields.recurrence_id =
+                RecurrenceId::read(&format!("2026-10-{day}T09:00:00[Europe/Berlin]"));
+            exception
+        };
+        let [moving, deleting] =
+            [12, 13].map(|day| created(&store, "yoga", &exception(calendar_id, day)));
+
+        let written = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
+            let recurring = snapshot_writer.replace(recurring, &yoga(other))?;
+            let moved = snapshot_writer.replace(moving, &exception(other, 12))?;
+            snapshot_writer.delete(deleting)?;
+            Ok([recurring, moved])
+        })
+        .unwrap()
+        .value;
+
+        let calendar_of = |id| current(&store, id).map(|event| event.calendar_id);
+        assert_eq!(written.map(calendar_of), [Some(other), Some(other)]);
+        assert_eq!(
+            [recurring, moving, deleting].map(calendar_of),
+            [None, None, None]
+        );
     }
 
     /// Ticket 179 (ADR 0023, "Where the invariants are recorded"): a debug

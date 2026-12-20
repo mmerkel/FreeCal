@@ -5,9 +5,9 @@
 
 use rusqlite::{Transaction, params};
 
-use super::{SnapshotId, SnapshotOrigin, UndoOf};
+use super::{CombinedEventKey, SnapshotId, SnapshotOrigin, UndoOf};
 use crate::event::{EventFields, EventTimesText, RecurrenceId, RepeatRule, rule};
-use crate::store::{CombinedEventKey, EntryVersionId, EventEntryId};
+use crate::store::{EntryVersionId, EventEntryId};
 use crate::{CalendarId, CoreError, Result};
 
 /// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,

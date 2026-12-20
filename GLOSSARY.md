@@ -299,7 +299,7 @@ The Server Objects FreeCal holds and the Ignored Resources it remembers in a Cal
 _Avoid_: Known set, known objects
 
 **Combined Event Key**:
-A Calendar, a UID and a recurrence ID, equal when all three are: what finds the current Event Entry of an Occurrence inside the core; the window names Events by their Event Entry's ID and Occurrences by their Occurrence Name. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
+A Calendar, a UID and a recurrence ID, equal when all three are: what the Snapshot Writer finds the Event Entry of an Event it adds by; the core and the window name Events by their Event Entry's ID and Occurrences by their Occurrence Name. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
 _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Entry's ID)
 
 **Recurrence ID**:

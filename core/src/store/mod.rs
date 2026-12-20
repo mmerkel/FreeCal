@@ -108,31 +108,6 @@ pub struct KeptUnsentChange {
     pub send_failure: Option<SendFailure>,
 }
 
-/// A Combined Event Key: a Calendar, a UID and a recurrence ID in its
-/// one form (ADR 0015, ADR 0022), the first two from the Event Entry's row and
-/// the last from its Entry Version's. It stays inside the Snapshot
-/// Writer, which finds by it the Event Entry an Event it adds goes in; the
-/// core names an Event by its [`EventEntryId`] (ADR 0023, "Consequences").
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CombinedEventKey {
-    pub(crate) calendar_id: CalendarId,
-    pub(crate) uid: String,
-    /// In its one form (ADR 0022), so two keys name the same Event when
-    /// they are equal.
-    pub(crate) recurrence_id: Option<RecurrenceId>,
-}
-
-impl CombinedEventKey {
-    /// The key of the Event with `uid` and `fields` in `calendar_id`.
-    pub(crate) fn of(calendar_id: CalendarId, uid: &str, fields: &EventFields) -> Self {
-        Self {
-            calendar_id,
-            uid: uid.to_owned(),
-            recurrence_id: fields.recurrence_id.clone(),
-        }
-    }
-}
-
 /// An Event with its Calendar and UID, as one of its Entry Versions holds
 /// it, the one `id` names.
 #[derive(Clone)]
