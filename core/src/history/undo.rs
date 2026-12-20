@@ -21,16 +21,16 @@ use serde::{Deserialize, Serialize};
 
 use super::SnapshotWriter;
 use super::versions::EntryVersionColumns;
-use super::{ContentAfterwards, ContentsAfterwards, SnapshotId, SnapshotOrigin, UserAction};
+use super::{
+    ContentAfterwards, ContentsAfterwards, SnapshotId, SnapshotOrigin, UserAction, row_content,
+};
 use crate::comparison::{
-    EntryVersionContent, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions,
-    compare_event,
+    OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions, compare_event,
 };
 use crate::event::{EventFields, EventSchedule, RecurrenceId};
 use crate::store::{
     DatabaseTransaction, EventEntryId, StoredSnapshot, UidEvent, second_version_of_an_occurrence,
 };
-use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, Result};
 
 /// What an Undo took back, for its toast: the Undo's own Snapshot, the
@@ -825,11 +825,14 @@ fn compared(
             (_, None, _) => &None,
         };
         let with_recurrence_id = |ours: &UidEvent, fields: &EventFields| UidEvent {
+            id: ours.id,
+            event_entry: ours.event_entry,
+            calendar_id: ours.calendar_id,
+            uid: ours.uid.clone(),
             fields: EventFields {
                 recurrence_id: recurrence_id.clone(),
                 ..fields.clone()
             },
-            ..ours.clone()
         };
         match outcome {
             OccurrenceOutcome::Unchanged | OccurrenceOutcome::Ours | OccurrenceOutcome::Agreed => {
@@ -1093,15 +1096,12 @@ fn side(mut versions: Vec<UidEvent>, schedule: Option<&EventSchedule>) -> Compar
             })
         })
         .collect();
-    let compared = UidVersions::new(versions.iter().zip(&occurrences).map(
-        |(version, occurrence)| EntryVersionContent {
-            fields: EventFields {
-                recurrence_id: occurrence.clone(),
-                ..version.fields.clone()
-            },
-            unimplemented: UnimplementedFields::default(),
-        },
-    ))
+    let compared = UidVersions::new(
+        versions
+            .iter()
+            .zip(&occurrences)
+            .map(|(version, occurrence)| row_content(&version.fields, occurrence.clone())),
+    )
     .unwrap_or_else(|second| {
         second_version_of_an_occurrence(versions[second].id, versions[second].calendar_id)
     });

@@ -2366,6 +2366,45 @@ fn a_drop_on_an_occurrence_whose_rule_is_gone_now_is_not_found() {
     assert_eq!(titles(&core, home.id), ["Yoga"]);
 }
 
+/// The window asks the Scope Prompt by the Event Kind, and the edit in a
+/// scope agrees, for every Event Kind: an Occurrence of a kind not single
+/// is changed in a scope, with counts; a single-kind Exception alone, with
+/// none; a single Event that isn't an Exception has no Occurrence to change
+/// in a scope (`OccurrenceNotFound`), as the window changes it whole.
+#[test]
+fn an_edit_asks_the_scope_prompt_exactly_where_the_event_kind_does() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    every_kind(&core, home.id);
+
+    let asked: Vec<_> = occurrences(&core, "2026-10-01", "2026-10-20")
+        .into_iter()
+        .map(|occurrence| {
+            let counts = core.exception_counts(&occurrence.name, draft_of(&core, &occurrence));
+            let stands_apart = core.event(occurrence.event).unwrap().apart.is_some();
+            let edit = match counts {
+                Ok(Some(_)) => "in a scope",
+                Ok(None) => "alone",
+                Err(CoreError::OccurrenceNotFound) => "whole",
+                Err(error) => panic!("{}: {error}", occurrence.title),
+            };
+            (occurrence.title, occurrence.kind, stands_apart, edit)
+        })
+        .collect();
+    for (title, kind, stands_apart, edit) in &asked {
+        let expected = match kind {
+            EventKind::Single if *stands_apart => "alone",
+            EventKind::Single => "whole",
+            EventKind::RecurringEvent | EventKind::Exception => "in a scope",
+        };
+        assert_eq!(*edit, expected, "{title}");
+    }
+    for edit in ["in a scope", "alone", "whole"] {
+        assert!(asked.iter().any(|asked| asked.3 == edit), "{edit}");
+    }
+}
+
 /// Every Event Kind in October 2026: Yoga, a Recurring Event with an
 /// Exception that changed one of its Occurrences and one that names none;
 /// Lunch, a single Event; Orphan, an Exception whose Recurring Event isn't
@@ -2765,11 +2804,7 @@ fn weekly_with_two_exceptions_and_two_cancelled(
     is_all_day: bool,
 ) {
     core.create_event(EventDraft {
-        repeat: Some(Repeat {
-            frequency: Frequency::Weekly,
-            interval: 1,
-            end: RepeatEnd::Count { count: 5 },
-        }),
+        repeat: Some(weekly(RepeatEnd::Count { count: 5 })),
         ..draft(calendar_id, "Course", times_on(5, is_all_day))
     })
     .unwrap();

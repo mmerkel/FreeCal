@@ -132,7 +132,12 @@ impl Harness {
     /// Version of the Event `id` names, by its ID, for
     /// arranging the Local Store.
     pub fn current_entry_version(&self, id: EventEntryId) -> String {
-        format!("id = {}", self.row_ids(id).0)
+        format!("id = {}", self.current_entry_version_id(id))
+    }
+
+    /// The row ID of the current Entry Version of the Event `id` names.
+    pub fn current_entry_version_id(&self, id: EventEntryId) -> i64 {
+        self.row_ids(id).0
     }
 
     /// An SQL condition on `derived_utc_instants` that picks the row of the
@@ -869,6 +874,16 @@ pub fn assert_malfunction(message: &str, field: &str) {
 /// The newest Snapshot.
 pub fn newest_snapshot(harness: &Harness) -> SnapshotId {
     SnapshotId(harness.read_local_store::<i64>("SELECT max(id) FROM snapshot")[0])
+}
+
+/// Drops the Snapshot `snapshot` as ticket 185 will (ADR 0023, "Keeping
+/// and dropping"): the Version Spans it began keep an empty `begin`.
+pub fn drop_snapshot(harness: &Harness, snapshot: SnapshotId) {
+    harness.arrange_local_store(&format!(
+        "UPDATE entry_version_span SET \"begin\" = NULL WHERE \"begin\" = {0};
+         DELETE FROM snapshot WHERE id = {0};",
+        snapshot.0
+    ));
 }
 
 /// The Undo `reply` says was made.

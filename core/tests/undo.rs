@@ -12,7 +12,7 @@ use freecal_core::{
     UserAction,
 };
 use support::{
-    Harness, OnServer, asks, calendar, ctrl_z, date, dentist, draft, event, ics,
+    Harness, OnServer, asks, calendar, ctrl_z, date, dentist, draft, drop_snapshot, event, ics,
     newest_snapshot as newest, on, recurrence_id, redo, start_text, timed, titles, undo, undone,
     yoga, yoga_draft,
 };
@@ -345,11 +345,7 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     core.edit_event(created.id, draft(home.id, "Doctor", created.shown_times))
         .unwrap();
     drop(core);
-    harness.arrange_local_store(&format!(
-        "UPDATE entry_version_span SET \"begin\" = NULL WHERE \"begin\" = {0};
-         DELETE FROM snapshot WHERE id = {0};",
-        creation.0
-    ));
+    drop_snapshot(&harness, creation);
 
     let core = harness.open();
     ctrl_z(&core);

@@ -841,8 +841,8 @@ impl Core {
     /// a server yet.
     pub fn original_server_data(&self, id: EventEntryId) -> Result<Option<ServerObject>> {
         let store = self.store();
-        let event_entry = Opened::load(&*store, id)?.event_entry();
-        store.server_object_of_event(event_entry)
+        let opened = Opened::load(&*store, id)?;
+        store.server_object(opened.calendar_id(), opened.uid())
     }
 
     /// An Event's History (ADR 0023, "An Event's History"): one line per

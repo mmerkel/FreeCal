@@ -7,11 +7,11 @@ mod support;
 
 use freecal_core::{
     CoreError, EventDraft, EventHistoryChange, EventHistoryLine, ExistingEvents, FieldGroupChange,
-    RepeatEnd, Scope, ShownTimes, SnapshotId, SnapshotOrigin, StartedBy, UserAction,
+    RepeatEnd, Scope, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
 };
 use support::{
-    Harness, OnServer, calendar, choice, ctrl_z, dentist, draft, event, ics, newest_snapshot, on,
-    timed, utc, yoga, yoga_draft,
+    Harness, OnServer, calendar, choice, ctrl_z, dentist, draft, drop_snapshot, event, ics,
+    newest_snapshot, number, on, timed, utc, yoga, yoga_draft,
 };
 
 /// A line as one short text: its origin, what it did, and " (series)" for
@@ -325,7 +325,6 @@ fn a_recurrence_id_in_another_form_is_no_line() {
     let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
     import(exception(";TZID=Europe/Berlin", 18, (17, 18)));
     let in_berlin = on(&core, "2026-10-12").event;
-    let event_entry = harness.event_entry(in_berlin);
 
     import(exception("", 16, (17, 18)));
 
@@ -334,7 +333,8 @@ fn a_recurrence_id_in_another_form_is_no_line() {
     assert_eq!(
         harness.read_local_store::<i64>(&format!(
             "SELECT count(*) FROM entry_version \
-             WHERE event_entry = (SELECT id FROM event_entry WHERE {event_entry})"
+             WHERE event_entry = {}",
+            number(in_berlin)
         )),
         [2]
     );
@@ -582,16 +582,6 @@ fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
         described_all(&core.event_history(moved).unwrap()),
         ["moved between calendars: appeared Dentist"]
     );
-}
-
-/// Drops the Snapshot `snapshot` as ticket 185 will (ADR 0023, "Keeping
-/// and dropping"): the Version Spans it began keep an empty `begin`.
-fn drop_snapshot(harness: &Harness, snapshot: SnapshotId) {
-    harness.arrange_local_store(&format!(
-        "UPDATE entry_version_span SET \"begin\" = NULL WHERE \"begin\" = {0};
-         DELETE FROM snapshot WHERE id = {0};",
-        snapshot.0
-    ));
 }
 
 /// A current Entry Version whose Snapshot was dropped began before every

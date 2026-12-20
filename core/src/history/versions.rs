@@ -5,7 +5,7 @@
 
 use rusqlite::{Transaction, params};
 
-use super::{CombinedEventKey, SnapshotId, SnapshotOrigin, UndoOf};
+use super::{SnapshotId, SnapshotOrigin, UndoOf};
 use crate::event::{EventFields, EventTimesText, RecurrenceId, RepeatRule, rule};
 use crate::store::{EntryVersionId, EventEntryId};
 use crate::{CalendarId, CoreError, Result};
@@ -19,17 +19,17 @@ pub(super) fn insert_snapshot(
     undo: Option<&UndoOf>,
 ) -> Result<SnapshotId> {
     let (origin, user_action) = origin.stored_as();
-    sql.execute(
+    sql.prepare_cached(
         "INSERT INTO snapshot (made_at, origin, user_action, undoes, \
          undo_over_later_change) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            made_at,
-            origin,
-            user_action,
-            undo.map(|undo| undo.undoes.0),
-            undo.is_some_and(|undo| undo.over_later_change),
-        ],
-    )?;
+    )?
+    .execute(params![
+        made_at,
+        origin,
+        user_action,
+        undo.map(|undo| undo.undoes.0),
+        undo.is_some_and(|undo| undo.over_later_change),
+    ])?;
     Ok(SnapshotId(sql.last_insert_rowid()))
 }
 
@@ -65,17 +65,19 @@ impl<'a> EntryVersionColumns<'a> {
     }
 }
 
-/// Adds an Event Entry of `key`'s Calendar and UID, with a new ID: an
-/// Exception where `key` has a recurrence ID, which each of its Entry
-/// Versions holds ([`insert`]).
+/// Adds an Event Entry of the UID `uid` in the Calendar `calendar_id`,
+/// with a new ID: an Exception where `is_exception`, whose Entry Versions
+/// each hold a recurrence ID ([`insert`]).
 pub(super) fn insert_event_entry(
     sql: &Transaction,
-    key: &CombinedEventKey,
+    calendar_id: CalendarId,
+    uid: &str,
+    is_exception: bool,
 ) -> Result<EventEntryId> {
-    sql.execute(
+    sql.prepare_cached(
         "INSERT INTO event_entry (calendar_id, uid, is_exception) VALUES (?1, ?2, ?3)",
-        params![key.calendar_id.0, key.uid, key.recurrence_id.is_some()],
-    )?;
+    )?
+    .execute(params![calendar_id.0, uid, is_exception])?;
     Ok(EventEntryId(sql.last_insert_rowid()))
 }
 
@@ -99,28 +101,28 @@ pub(super) fn insert(
         exdates,
         recurrence_id,
     } = EntryVersionColumns::of(fields);
-    sql.execute(
+    sql.prepare_cached(
         "INSERT INTO entry_version (event_entry, title, all_day, \
          start_at, end_at, start_zone, end_zone, location, description, \
          description_html, zone_pinned, rrule, exdates, recurrence_id) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-        params![
-            event_entry.0,
-            title,
-            times.all_day,
-            times.start,
-            times.end,
-            times.start_zone,
-            times.end_zone,
-            location,
-            description,
-            description_html,
-            zone_pinned,
-            rrule,
-            exdates,
-            recurrence_id,
-        ],
-    )?;
+    )?
+    .execute(params![
+        event_entry.0,
+        title,
+        times.all_day,
+        times.start,
+        times.end,
+        times.start_zone,
+        times.end_zone,
+        location,
+        description,
+        description_html,
+        zone_pinned,
+        rrule,
+        exdates,
+        recurrence_id,
+    ])?;
     Ok(EntryVersionId(sql.last_insert_rowid()))
 }
 
@@ -137,33 +139,33 @@ pub(super) fn open(
     fields: &EventFields,
     snapshot: SnapshotId,
 ) -> Result<()> {
-    sql.execute(
+    sql.prepare_cached(
         "INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
          VALUES (?1, ?2, ?3)",
-        params![id.0, event_entry.0, snapshot.0],
-    )?;
+    )?
+    .execute(params![id.0, event_entry.0, snapshot.0])?;
     let (start_utc, end_utc) = rule::span(fields);
-    sql.execute(
+    sql.prepare_cached(
         "INSERT INTO derived_utc_instants (event_entry, entry_version, all_day, start_utc, \
          end_utc) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            event_entry.0,
-            id.0,
-            fields.times().is_all_day(),
-            start_utc,
-            end_utc
-        ],
-    )?;
+    )?
+    .execute(params![
+        event_entry.0,
+        id.0,
+        fields.times().is_all_day(),
+        start_utc,
+        end_utc
+    ])?;
     Ok(())
 }
 
 /// Records that the Incoming Sync Snapshot `snapshot` took in the Entry
 /// Version `id`; the Local Store refuses it for any other Snapshot.
 pub(super) fn take_in(sql: &Transaction, snapshot: SnapshotId, id: EntryVersionId) -> Result<()> {
-    sql.execute(
+    sql.prepare_cached(
         "INSERT INTO incoming_entry_version (snapshot, entry_version) VALUES (?1, ?2)",
-        params![snapshot.0, id.0],
-    )?;
+    )?
+    .execute(params![snapshot.0, id.0])?;
     Ok(())
 }
 
@@ -176,17 +178,16 @@ pub(super) fn end(
     event_entry: EventEntryId,
     snapshot: SnapshotId,
 ) -> Result<()> {
-    let ended = sql.execute(
-        "UPDATE entry_version_span SET \"end\" = ?2 WHERE event_entry = ?1 AND \"end\" IS NULL",
-        params![event_entry.0, snapshot.0],
-    )?;
+    let ended = sql
+        .prepare_cached(
+            "UPDATE entry_version_span SET \"end\" = ?2 WHERE event_entry = ?1 AND \"end\" IS NULL",
+        )?
+        .execute(params![event_entry.0, snapshot.0])?;
     if ended == 0 {
         return Err(CoreError::EventNotFound);
     }
-    sql.execute(
-        "DELETE FROM derived_utc_instants WHERE event_entry = ?1",
-        [event_entry.0],
-    )?;
+    sql.prepare_cached("DELETE FROM derived_utc_instants WHERE event_entry = ?1")?
+        .execute([event_entry.0])?;
     Ok(())
 }
 
@@ -199,10 +200,11 @@ pub(super) fn write_instants(
     event_entry: EventEntryId,
     (start_utc, end_utc): (i64, i64),
 ) -> Result<()> {
-    let written = sql.execute(
-        "UPDATE derived_utc_instants SET start_utc = ?2, end_utc = ?3 WHERE event_entry = ?1",
-        params![event_entry.0, start_utc, end_utc],
-    )?;
+    let written = sql
+        .prepare_cached(
+            "UPDATE derived_utc_instants SET start_utc = ?2, end_utc = ?3 WHERE event_entry = ?1",
+        )?
+        .execute(params![event_entry.0, start_utc, end_utc])?;
     assert_eq!(
         written, 1,
         "the recompute writes only derived UTC instants it read"

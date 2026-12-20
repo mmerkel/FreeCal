@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import hostile from '../../fixtures/hostile-event.json';
 import type { Calendar, Occurrence } from '../core/types';
-import { accountId, calendarId, eventEntryId, recurrenceId } from '../test/ids';
+import { seriesName } from '../test/answers';
+import { accountId, calendarId, eventEntryId } from '../test/ids';
 import CalendarGrid from './CalendarGrid.svelte';
 import { setClockHours } from './clock.svelte';
 import { OUTLINE_DELAY_MS } from './unsent';
@@ -51,10 +52,7 @@ const recurring = ['05', '06'].map((day) =>
     id: 7,
     title: `Yoga ${day}`,
     shownTimes: { kind: 'timed', start: `2026-10-${day}T09:00:00`, end: `2026-10-${day}T10:00:00` },
-    name: {
-      recurringEvent: eventEntryId(7),
-      recurrenceId: recurrenceId(`2026-10-${day}T09:00:00`),
-    },
+    name: seriesName(eventEntryId(7), `2026-10-${day}T09:00:00`),
     kind: 'recurringEvent',
   }),
 );

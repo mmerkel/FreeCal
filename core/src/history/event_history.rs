@@ -13,11 +13,10 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde::Serialize;
 
-use super::{SnapshotId, SnapshotOrigin};
+use super::{SnapshotId, SnapshotOrigin, row_content};
 use crate::comparison::{EntryVersionContent, FieldGroup};
 use crate::event::{EventFields, Repeat, ShownTimes, rule};
 use crate::store::{EventEntryId, Store, StoredSnapshot, StoredVersionSpan};
-use crate::unimplemented::UnimplementedFields;
 use crate::{CoreError, Result};
 
 /// One line of an Event's History: a Snapshot that changed the Event.
@@ -255,16 +254,9 @@ fn only_re_formed(before: &EventFields, after: &EventFields) -> bool {
 
 /// The content of `fields` with the recurrence ID in the form `other` has
 /// it, a version of the same Occurrence, so that the form counts as no
-/// change. Without Unimplemented Fields, as the rows hold none until
-/// ticket 186.
+/// change ([`row_content`]).
 fn content_in_form_of(fields: &EventFields, other: &EventFields) -> EntryVersionContent {
-    EntryVersionContent {
-        fields: EventFields {
-            recurrence_id: other.recurrence_id.clone(),
-            ..fields.clone()
-        },
-        unimplemented: UnimplementedFields::default(),
-    }
+    row_content(fields, other.recurrence_id.clone())
 }
 
 /// The Field Groups in which `after` differs from `before`, the form of the

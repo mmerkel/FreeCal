@@ -675,10 +675,7 @@ impl Loaded {
     /// The Event Kind of `exception`, one of these Exceptions: single when
     /// it names no Occurrence ([`Loaded::names_no_occurrence`]).
     fn kind_of_exception(&self, exception: &Exception) -> EventKind {
-        match self.names_no_occurrence(exception) {
-            true => EventKind::Single,
-            false => EventKind::Exception,
-        }
+        self.kind_among(exception, &self.slots_of([exception]))
     }
 
     /// [`Loaded::kind_of_exception`] of `exception`, looked up in `slots`,
@@ -929,8 +926,18 @@ impl Opened {
         }
     }
 
+    /// Its Calendar.
+    pub fn calendar_id(&self) -> CalendarId {
+        self.loaded.calendar_id
+    }
+
+    /// Its UID, which the Server Object it belongs to holds (ADR 0015).
+    pub fn uid(&self) -> &str {
+        self.loaded.uid()
+    }
+
     /// Its Event Entry, the ID the window names it by and the core reads its
-    /// "made by", Server Object and History by (ADR 0023, "Consequences").
+    /// "made by" and History by (ADR 0023, "Consequences").
     pub fn event_entry(&self) -> EventEntryId {
         match self.exception() {
             Some(exception) => exception.event_entry,

@@ -6,17 +6,11 @@
 
 mod support;
 
-use freecal_core::{EventDraft, EventEntryId, RepeatEnd, Scope};
+use freecal_core::{EventDraft, RepeatEnd, Scope};
 use support::{Harness, calendar, ctrl_z, dentist, on, redo, yoga};
 
 fn snapshots(harness: &Harness) -> Vec<i64> {
     harness.read_local_store("SELECT id FROM snapshot ORDER BY id")
-}
-
-/// The row ID of the current Entry Version of the Event `id`.
-fn current_row(harness: &Harness, id: EventEntryId) -> i64 {
-    let condition = harness.current_entry_version(id);
-    condition.strip_prefix("id = ").unwrap().parse().unwrap()
 }
 
 #[test]
@@ -25,7 +19,7 @@ fn an_edit_ends_the_entry_version_and_adds_one_behind_the_same_key() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    let before = current_row(&harness, created.id);
+    let before = harness.current_entry_version_id(created.id);
 
     core.edit_event(
         created.id,
@@ -37,7 +31,7 @@ fn an_edit_ends_the_entry_version_and_adds_one_behind_the_same_key() {
     .unwrap();
 
     assert_eq!(core.event(created.id).unwrap().title, "Dentist, again");
-    let after = current_row(&harness, created.id);
+    let after = harness.current_entry_version_id(created.id);
     assert_ne!(after, before);
     let [created_in, edited_in] = snapshots(&harness)[..] else {
         panic!("two Snapshots");
@@ -64,12 +58,12 @@ fn an_edit_that_changes_nothing_makes_no_snapshot_and_no_row() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    let before = current_row(&harness, created.id);
+    let before = harness.current_entry_version_id(created.id);
 
     core.edit_event(created.id, dentist(home.id)).unwrap();
 
     assert_eq!(snapshots(&harness).len(), 1);
-    assert_eq!(current_row(&harness, created.id), before);
+    assert_eq!(harness.current_entry_version_id(created.id), before);
     assert_eq!(
         harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version"),
         [1]
@@ -189,7 +183,7 @@ fn a_reschedule_makes_one_snapshot_that_replaces_the_entry_version() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    let before = current_row(&harness, created.id);
+    let before = harness.current_entry_version_id(created.id);
 
     core.reschedule_event(
         created.id,
@@ -199,7 +193,7 @@ fn a_reschedule_makes_one_snapshot_that_replaces_the_entry_version() {
 
     assert_eq!(snapshots(&harness).len(), 2);
     assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
-    assert_ne!(current_row(&harness, created.id), before);
+    assert_ne!(harness.current_entry_version_id(created.id), before);
 }
 
 #[test]
@@ -233,7 +227,7 @@ fn an_undo_and_its_redo_bring_back_the_same_entry_versions() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    let first = current_row(&harness, created.id);
+    let first = harness.current_entry_version_id(created.id);
     core.edit_event(
         created.id,
         EventDraft {
@@ -242,21 +236,21 @@ fn an_undo_and_its_redo_bring_back_the_same_entry_versions() {
         },
     )
     .unwrap();
-    let second = current_row(&harness, created.id);
+    let second = harness.current_entry_version_id(created.id);
     let entry_versions = || harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version");
 
     support::ctrl_z(&core);
 
     assert_eq!(snapshots(&harness).len(), 3);
     assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
-    assert_eq!(current_row(&harness, created.id), first);
+    assert_eq!(harness.current_entry_version_id(created.id), first);
     assert_eq!(entry_versions(), [2]);
 
     redo(&core);
 
     assert_eq!(snapshots(&harness).len(), 4);
     assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
-    assert_eq!(current_row(&harness, created.id), second);
+    assert_eq!(harness.current_entry_version_id(created.id), second);
     assert_eq!(entry_versions(), [2]);
     assert_eq!(
         harness.read_local_store::<i64>(&format!(

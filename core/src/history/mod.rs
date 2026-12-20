@@ -27,32 +27,26 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, RecurrenceId, Source, rule};
 use crate::logged::logged;
 use crate::store::{
     DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent, UidEvent,
 };
+use crate::unimplemented::UnimplementedFields;
 use crate::{AccountId, CalendarId, CoreError, Result};
 
-/// A Combined Event Key: a Calendar, a UID and a recurrence ID, the first
-/// two from the Event Entry's row and the last from its Entry Version's.
-/// Private to the Snapshot Writer's module, which finds by it the Event
-/// Entry an Event it adds goes in; the core names an Event by its
-/// [`EventEntryId`] (ADR 0023, "Consequences").
-struct CombinedEventKey {
-    calendar_id: CalendarId,
-    uid: String,
-    recurrence_id: Option<RecurrenceId>,
-}
-
-impl CombinedEventKey {
-    /// The key of the Event with `uid` and `fields` in `calendar_id`.
-    fn of(calendar_id: CalendarId, uid: &str, fields: &EventFields) -> Self {
-        Self {
-            calendar_id,
-            uid: uid.to_owned(),
-            recurrence_id: fields.recurrence_id.clone(),
-        }
+/// The content an Entry Version's row holds of `fields`, with the
+/// recurrence ID `recurrence_id`: the form the readers of the past compare
+/// it in. Without Unimplemented Fields, as the rows hold none until ticket
+/// 186.
+fn row_content(fields: &EventFields, recurrence_id: Option<RecurrenceId>) -> EntryVersionContent {
+    EntryVersionContent {
+        fields: EventFields {
+            recurrence_id,
+            ..fields.clone()
+        },
+        unimplemented: UnimplementedFields::default(),
     }
 }
 
@@ -315,15 +309,16 @@ impl<'a> SnapshotWriter<'a> {
     /// Gives back the Event Entry it wrote.
     pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<EventEntryId> {
         self.event_writable(event.calendar_id, uid)?;
-        let key = CombinedEventKey::of(event.calendar_id, uid, &event.fields);
-        let event_entry = self.event_entry_to_add_to(&key)?;
+        let event_entry = self.event_entry_to_add_to(event.calendar_id, uid, &event.fields)?;
         self.open_new_version(event_entry, &event.fields)?;
         self.changed(None, Some((event_entry, event.calendar_id)))?;
         Ok(event_entry)
     }
 
     /// (new term) Writes `contents`: how an Undo leaves the Event Entries
-    /// it knows (ADR 0020), deleted ones brought back. Content equal to the
+    /// it knows (ADR 0020), deleted ones brought back, and the one write
+    /// that ends and opens Version Spans, which [`Self::replace`] and
+    /// [`Self::delete`] go through too. Content equal to the
     /// current Entry Version's writes nothing. An Entry Version brought back
     /// gets a new Version Span, and only an Undo brings one back (ADR 0023,
     /// asserted by [`Self::bring_back`]);
@@ -386,43 +381,24 @@ impl<'a> SnapshotWriter<'a> {
         event: &StoredEvent,
     ) -> Result<EventEntryId> {
         let previous = self.current(id)?;
-        self.event_writable(previous.calendar_id, &previous.uid)?;
-        if event.calendar_id != previous.calendar_id {
-            self.event_writable(event.calendar_id, &previous.uid)?;
-        }
-        if event.calendar_id == previous.calendar_id
-            && versions::EntryVersionColumns::of(&previous.fields)
-                == versions::EntryVersionColumns::of(&event.fields)
-        {
-            return Ok(previous.event_entry);
-        }
-        let snapshot = self.snapshot()?;
-        versions::end(self.sql(), previous.event_entry, snapshot)?;
         let stays = event.calendar_id == previous.calendar_id
             && event.fields.recurrence_id.is_some() == previous.fields.recurrence_id.is_some();
-        let event_entry = if stays {
-            previous.event_entry
-        } else {
-            let key = CombinedEventKey::of(event.calendar_id, &previous.uid, &event.fields);
-            self.event_entry_to_add_to(&key)?
-        };
-        self.open_new_version(event_entry, &event.fields)?;
-        self.changed(
-            Some((previous.event_entry, previous.calendar_id)),
-            Some((event_entry, event.calendar_id)),
-        )?;
-        Ok(event_entry)
+        if !stays {
+            self.delete(id)?;
+            return self.create(&previous.uid, event);
+        }
+        let content = ContentAfterwards::New(event.fields.clone());
+        self.write_contents(&BTreeMap::from([(id, Some(content))]))?;
+        Ok(id)
     }
 
     /// Deletes the Event of the Event Entry `id`; `EventNotFound` when `id`
     /// names no current Entry Version. The Event Entry stays, with its
     /// Entry Versions.
     pub(crate) fn delete(&mut self, id: EventEntryId) -> Result<()> {
-        let previous = self.current(id)?;
-        self.event_writable(previous.calendar_id, &previous.uid)?;
-        let snapshot = self.snapshot()?;
-        versions::end(self.sql(), previous.event_entry, snapshot)?;
-        self.changed(Some((previous.event_entry, previous.calendar_id)), None)
+        // Checked here, as `write_contents` brings back a deleted one.
+        self.current(id)?;
+        self.write_contents(&BTreeMap::from([(id, None)]))
     }
 
     /// Writes `fields` as a new Entry Version of the Event Entry `event_entry`
@@ -457,19 +433,27 @@ impl<'a> SnapshotWriter<'a> {
         versions::open(self.sql(), version, event_entry, fields, snapshot)
     }
 
-    /// (new term) The Event Entry an Event with the key `key` is added to: the
-    /// one of its Calendar and UID for one that isn't an Exception, where
-    /// there is one, else a new one.
-    fn event_entry_to_add_to(&self, key: &CombinedEventKey) -> Result<EventEntryId> {
-        let existing = match key.recurrence_id {
-            None => self
-                .database_transaction
-                .event_entry_not_exception(key.calendar_id, &key.uid)?,
-            Some(_) => None,
+    /// (new term) The Event Entry an Event with the UID `uid` and `fields`
+    /// is added to in the Calendar `calendar_id`: the one of its Calendar
+    /// and UID for one that isn't an Exception, where there is one, else a
+    /// new one. An Exception, which has a recurrence ID, is always a new
+    /// one: the Snapshot Writer finds no Event Entry by recurrence ID.
+    fn event_entry_to_add_to(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+        fields: &EventFields,
+    ) -> Result<EventEntryId> {
+        let is_exception = fields.recurrence_id.is_some();
+        let existing = if is_exception {
+            None
+        } else {
+            self.database_transaction
+                .event_entry_not_exception(calendar_id, uid)?
         };
         match existing {
             Some(event_entry) => Ok(event_entry),
-            None => versions::insert_event_entry(self.sql(), key),
+            None => versions::insert_event_entry(self.sql(), calendar_id, uid, is_exception),
         }
     }
 

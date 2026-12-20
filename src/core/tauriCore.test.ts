@@ -1,7 +1,8 @@
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, test } from 'vitest';
-import { accountId, calendarId, eventEntryId, recurrenceId, snapshotId } from '../test/ids';
+import { accountId, calendarId, eventEntryId, snapshotId } from '../test/ids';
+import { seriesName } from '../test/answers';
 import { tauriCore } from './tauriCore';
 
 afterEach(() => clearMocks());
@@ -111,7 +112,7 @@ test('the Event commands pass their arguments under the names the shell expects'
     repeat: null,
   } as const;
   const id = eventEntryId(7);
-  const name = { recurringEvent: id, recurrenceId: recurrenceId('2026-10-12T09:00:00') };
+  const name = seriesName(id, '2026-10-12T09:00:00');
 
   await tauriCore.listOccurrences(
     Temporal.PlainDate.from('2026-09-28'),
@@ -186,7 +187,7 @@ test('the edits hand back the ID of the Event the shell answers', async () => {
   const answered = eventEntryId(9);
   mockIPC(() => answered);
   const id = eventEntryId(7);
-  const name = { recurringEvent: id, recurrenceId: recurrenceId('2026-10-12T09:00:00') };
+  const name = seriesName(id, '2026-10-12T09:00:00');
   const choice = { scope: 'this', exceptionsToo: false, removeDropped: true } as const;
   const shownTimes = {
     kind: 'timed',

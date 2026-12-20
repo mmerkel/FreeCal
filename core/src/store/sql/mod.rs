@@ -508,7 +508,24 @@ const VERSION_SPANS: &str = "(SELECT entry_version.*, calendar_id, uid, \
        span.rowid AS rowid, span.\"begin\", span.\"end\" \
      FROM entry_version_span AS span \
      JOIN entry_version ON entry_version.id = span.entry_version \
+       AND entry_version.event_entry = span.event_entry \
      JOIN event_entry ON event_entry.id = span.event_entry)";
+
+/// The Calendars and UIDs each Undo changed, by the Undo: the Version
+/// Spans its Snapshot began, then those it ended, each looked up per Undo
+/// through its own index (`entry_version_span_begin`,
+/// `entry_version_span_end`); `CROSS JOIN` keeps the Undos outside, as
+/// the Local Store has no statistics to choose it by.
+const UNDO_UIDS: &str = "SELECT changed.id, calendar_id, uid, min(changed.event_entry) FROM ( \
+       SELECT snapshot.id, span.event_entry FROM snapshot \
+       CROSS JOIN entry_version_span AS span ON span.\"begin\" = snapshot.id \
+       WHERE snapshot.undoes IS NOT NULL \
+       UNION ALL \
+       SELECT snapshot.id, span.event_entry FROM snapshot \
+       CROSS JOIN entry_version_span AS span ON span.\"end\" = snapshot.id \
+       WHERE snapshot.undoes IS NOT NULL) AS changed \
+     JOIN event_entry ON event_entry.id = changed.event_entry \
+     GROUP BY changed.id, calendar_id, uid";
 
 /// An Event read as [`UID_EVENT`], with [`EVENT_FIELDS`] from column
 /// `fields`: the one reader of an Event with its IDs, Calendar and UID.
@@ -661,13 +678,7 @@ impl Store {
     /// The Calendars and UIDs each Undo changed, as
     /// [`Store::snapshot_uids`] reads them for one Snapshot.
     pub(crate) fn undo_uids(&self) -> Result<HashMap<SnapshotId, HashSet<(CalendarId, String)>>> {
-        let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT snapshot.id, calendar_id, uid, min(span.event_entry) \
-             FROM snapshot JOIN {VERSION_SPANS} AS span \
-               ON span.\"begin\" = snapshot.id OR span.\"end\" = snapshot.id \
-             WHERE snapshot.undoes IS NOT NULL \
-             GROUP BY snapshot.id, calendar_id, uid"
-        ))?;
+        let mut stmt = self.conn.prepare_cached(UNDO_UIDS)?;
         let mut uids: HashMap<SnapshotId, HashSet<(CalendarId, String)>> = HashMap::new();
         let rows = stmt.query_map([], |row| {
             let event_entry = computed(row, 3)?;
@@ -954,18 +965,6 @@ impl Store {
             )
             .optional()?;
         Ok(has.unwrap_or(false))
-    }
-
-    /// The Server Object the Event of the Event Entry `id` belongs to, as
-    /// the server last gave it: the Corresponding Server Object of its UID
-    /// in its Calendar. None for an Event no Server Object holds, such as
-    /// one not on a server yet; `EventNotFound` when there is no Event Entry
-    /// `id`.
-    pub(crate) fn server_object_of_event(&self, id: EventEntryId) -> Result<Option<ServerObject>> {
-        let (calendar_id, uid) = self
-            .calendar_and_uid_of(id)?
-            .ok_or(CoreError::EventNotFound)?;
-        self.server_object(calendar_id, &uid)
     }
 
     /// What decides whether the Calendar `id`'s Events may be edited, from
@@ -1460,6 +1459,64 @@ mod tests {
             !plan.iter().any(|step| step.starts_with("SCAN")),
             "{plan:#?}"
         );
+    }
+
+    /// The readers of the past (An Event's History, the details' `made_by`)
+    /// find an Event Entry's Version Spans through its index, not a scan of
+    /// every Version Span: the join names the Event Entry on both sides, as
+    /// the foreign key of `entry_version_span` keeps them equal.
+    #[test]
+    fn an_events_version_spans_are_read_through_the_index() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        for condition in ["", " AND \"end\" IS NULL"] {
+            let mut stmt = conn
+                .prepare(&format!(
+                    "EXPLAIN QUERY PLAN SELECT rowid FROM {} \
+                     WHERE event_entry = ?1{condition}",
+                    super::VERSION_SPANS
+                ))
+                .unwrap();
+            let plan = stmt
+                .query_map([0], |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+
+            assert!(
+                !plan.iter().any(|step| step.starts_with("SCAN")),
+                "{condition}: {plan:#?}"
+            );
+        }
+    }
+
+    /// The Undos' Calendars and UIDs are read through the indexes on the
+    /// Version Spans' `begin` and `end`, not a scan of every Version Span,
+    /// as they are on every Ctrl+Z, redo and Undo.
+    #[test]
+    fn the_undos_uids_are_read_through_the_indexes() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", super::UNDO_UIDS))
+            .unwrap();
+        let plan = stmt
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+
+        for expected in [
+            "SEARCH span USING INDEX entry_version_span_begin",
+            "SEARCH span USING INDEX entry_version_span_end",
+        ] {
+            assert!(
+                plan.iter().any(|step| step.contains(expected)),
+                "{expected}: {plan:#?}"
+            );
+        }
     }
 
     /// A Local Store with a server Calendar, its Account, a Server Object of

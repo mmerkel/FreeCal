@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { ShownTimes } from '../core/types';
 import type { Shift } from './shownTimes';
-import { event, occurrence } from '../test/answers';
+import { event, occurrence, seriesName } from '../test/answers';
 import { calendarId, eventEntryId, recurrenceId as recurrenceIdOf } from '../test/ids';
 import { gridId, rescheduleOfDrop, rescheduleOfResize, type GridEvent } from './gridDrag';
 
@@ -39,7 +39,7 @@ test('FullCalendar’s string ID tells every Occurrence apart by its Occurrence 
       name:
         recurrenceId === null
           ? { event: eventEntryId(event) }
-          : { recurringEvent: eventEntryId(event), recurrenceId: recurrenceIdOf(recurrenceId) },
+          : seriesName(eventEntryId(event), recurrenceId),
     });
   const ids = [of(1, null), of(1, 'b'), of(1, 'c'), of(2, null), of(2, 'b')];
 
@@ -70,7 +70,7 @@ test('a drop moves the Event’s start and end by the drag’s shift', () => {
 });
 
 test('a drop of an Occurrence of a Recurring Event says which one it was, and its Event Kind', () => {
-  const series = { recurringEvent: id, recurrenceId: recurrenceIdOf('2026-10-05T09:00:00') };
+  const series = seriesName(id, '2026-10-05T09:00:00');
   const occurrence = (start: Date, end: Date): GridEvent => ({
     id: 'grid-7',
     allDay: false,

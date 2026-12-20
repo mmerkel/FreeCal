@@ -8,6 +8,7 @@ import type {
   AccountId,
   Calendar,
   Event,
+  EventEntryId,
   Occurrence,
   OccurrenceName,
   StructuredText,
@@ -119,9 +120,9 @@ export function plainText(text: string): StructuredText {
   };
 }
 
-/** The Occurrence Name of the Occurrence of the Recurring Event `of` with the recurrence ID `id`. */
-export function seriesName(of: Event, id: string): OccurrenceName {
-  return { recurringEvent: of.id, recurrenceId: recurrenceId(id) };
+/** The Occurrence Name of the Occurrence of the Recurring Event `of`, or of the one with that ID, with the recurrence ID `id`. */
+export function seriesName(of: Event | EventEntryId, id: string): OccurrenceName {
+  return { recurringEvent: typeof of === 'object' ? of.id : of, recurrenceId: recurrenceId(id) };
 }
 
 /**
