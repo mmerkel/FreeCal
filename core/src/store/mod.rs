@@ -49,8 +49,7 @@ pub struct StoredEvent {
 /// and an Undo brings back an earlier one (ADR 0020), so its ID stays
 /// inside the Local Store and the Calendar History, as Clippy's
 /// `disallowed-types` holds (`core/clippy.toml`): the rest of the core names
-/// an Event by its [`EventEntryId`], or until ticket 290 by its
-/// [`CombinedEventKey`].
+/// an Event by its [`EventEntryId`].
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
 pub(crate) struct EntryVersionId(pub i64);
 
@@ -63,9 +62,6 @@ pub(crate) struct EntryVersionId(pub i64);
 /// it as a number, branded in TypeScript, and hands it back, and one that
 /// names no current Event is [`crate::CoreError::EventNotFound`], but for
 /// its History.
-// Not in the doc, which the window's types copy: until ticket 290 the
-// Snapshot Writer finds the Event it replaces or deletes by its
-// `CombinedEventKey`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(
     test,
@@ -114,9 +110,9 @@ pub struct KeptUnsentChange {
 
 /// A Combined Event Key: a Calendar, a UID and a recurrence ID in its
 /// one form (ADR 0015, ADR 0022), the first two from the Event Entry's row and
-/// the last from its Entry Version's. It stays inside the core, where the
-/// Sender and the Incoming Sync need it; the core interface names an Event
-/// by its [`EventEntryId`].
+/// the last from its Entry Version's. It stays inside the Snapshot
+/// Writer, which finds by it the Event Entry an Event it adds goes in; the
+/// core names an Event by its [`EventEntryId`] (ADR 0023, "Consequences").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CombinedEventKey {
     pub(crate) calendar_id: CalendarId,
@@ -133,17 +129,6 @@ impl CombinedEventKey {
             calendar_id,
             uid: uid.to_owned(),
             recurrence_id: fields.recurrence_id.clone(),
-        }
-    }
-
-    /// The key of the Event with `uid` in `calendar_id` that isn't an
-    /// Exception, whether or not such an Event is there.
-    #[cfg(test)]
-    pub(crate) fn without_recurrence_id(calendar_id: CalendarId, uid: &str) -> Self {
-        Self {
-            calendar_id,
-            uid: uid.to_owned(),
-            recurrence_id: None,
         }
     }
 }

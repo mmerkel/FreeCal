@@ -326,7 +326,7 @@ mod tests {
     use crate::history::{SnapshotOrigin, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
-    use crate::store::{CombinedEventKey, StoredEvent};
+    use crate::store::StoredEvent;
     use crate::{AvailableCalendar, ErrorCode, Provider};
 
     #[test]
@@ -677,20 +677,20 @@ mod tests {
             )
             .unwrap();
         };
-        write_snapshot(
+        let id = write_snapshot(
             &store.lock().unwrap(),
             SnapshotOrigin::EDITED,
             0,
             |snapshot_writer| snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist")),
         )
-        .unwrap();
-        let key = CombinedEventKey::without_recurrence_id(calendar_id, "dentist");
+        .unwrap()
+        .value;
         let server = Answering {
             answer: done,
             meanwhile: RefCell::new(Some(Box::new(|| {
                 change(&|snapshot_writer| {
                     snapshot_writer
-                        .replace(&key, &dentist(calendar_id, "Dentist, moved"))
+                        .replace(id, &dentist(calendar_id, "Dentist, moved"))
                         .map(drop)
                 });
             }))),

@@ -29,8 +29,7 @@ use crate::history::{SnapshotId, SnapshotWriter};
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
 use crate::store::{
-    CombinedEventKey, EventEntryId, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent,
-    WriteOrder,
+    EventEntryId, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent, WriteOrder,
 };
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
@@ -329,11 +328,12 @@ pub(crate) struct Loaded {
 }
 
 /// An incoming Event, its recurrence ID in the form [`Loaded::pair`] gave
-/// it, with the stored Event it is paired with, if any.
+/// it, with the stored Event it is paired with, if any, by its Event Entry
+/// and fields.
 type Paired<'a, 'b> = (
     &'b ImportedEvent,
     Option<RecurrenceId>,
-    Option<&'a EventFields>,
+    Option<(EventEntryId, &'a EventFields)>,
 );
 
 /// Incoming Events paired with the stored Events with their UID
@@ -342,9 +342,9 @@ struct Pairing<'a, 'b> {
     /// Each incoming Event, the latest of several for one Occurrence, with
     /// the stored Event for the same Occurrence.
     paired: Vec<Paired<'a, 'b>>,
-    /// The stored Event that isn't an Exception, when no incoming Event
-    /// paired with it.
-    event_left: Option<&'a EventFields>,
+    /// The stored Event that isn't an Exception, by its Event Entry and
+    /// fields, when no incoming Event paired with it.
+    event_left: Option<(EventEntryId, &'a EventFields)>,
     /// The stored Exceptions no incoming Event paired with, each with the
     /// Occurrence it names, its recurrence ID in the form [`Loaded::pair`]
     /// gave it. One whose form an earlier one took
@@ -423,11 +423,6 @@ impl Loaded {
         self.event.as_ref().map(|(event_entry, _)| *event_entry)
     }
 
-    /// The Combined Event Key of the one of these Events with `fields`.
-    fn key_of(&self, fields: &EventFields) -> CombinedEventKey {
-        CombinedEventKey::of(self.calendar_id, &self.uid, fields)
-    }
-
     /// Whether the Calendar has an Event with the UID, an Exception without
     /// its Recurring Event too.
     pub fn exists(&self) -> bool {
@@ -471,6 +466,13 @@ impl Loaded {
             .expect("Events loaded with the Event that isn't an Exception")
     }
 
+    /// The Event Entry of [`Loaded::recurring_event`], of Events known to
+    /// have one.
+    fn recurring_event_entry(&self) -> EventEntryId {
+        self.event_entry()
+            .expect("Events loaded with the Event that isn't an Exception")
+    }
+
     /// Makes `incoming`, a new version from a file with its Exceptions, the
     /// Events with the UID, adding it if the Calendar has none (ticket 255).
     /// Exceptions are paired by Occurrence, in the form `incoming`'s start
@@ -498,7 +500,7 @@ impl Loaded {
             left_out: 1 + incoming.exceptions.len() - pairing.paired.len(),
         };
         for (occurrence, stored) in &pairing.exceptions_left {
-            snapshot_writer.delete(&self.key_of(&stored.fields))?;
+            snapshot_writer.delete(stored.event_entry)?;
             if kept.contains(occurrence) {
                 lost.left_out += 1;
             } else {
@@ -546,7 +548,7 @@ impl Loaded {
         incoming: impl IntoIterator<Item = &'b ImportedEvent>,
         schedule: Option<&EventSchedule>,
     ) -> Pairing<'a, 'b> {
-        let mut event = self.event_fields();
+        let mut event = (self.event.as_ref()).map(|(event_entry, fields)| (*event_entry, fields));
         // A list, not a map, as several may have one form: each with its
         // form, and whether it is the first of that form, the one an
         // incoming Event for its Occurrence pairs with.
@@ -568,7 +570,10 @@ impl Loaded {
                     None => event.take(),
                     Some(key) => (exceptions.iter())
                         .position(|(stored, first, _)| *first && stored == key)
-                        .map(|index| &exceptions.remove(index).2.fields),
+                        .map(|index| {
+                            let stored = exceptions.remove(index).2;
+                            (stored.event_entry, &stored.fields)
+                        }),
                 };
                 (incoming, occurrence, stored)
             })
@@ -599,7 +604,7 @@ impl Loaded {
         for (incoming, occurrence, stored) in paired {
             let fields = fields_over(incoming, occurrence.clone());
             match stored {
-                Some(stored) => snapshot_writer.replace(&self.key_of(stored), &event(fields))?,
+                Some((stored, _)) => snapshot_writer.replace(*stored, &event(fields))?,
                 None => snapshot_writer.create(&self.uid, &event(fields))?,
             };
         }
@@ -648,11 +653,10 @@ impl Loaded {
             calendar_id: into.calendar_id,
             fields,
         };
-        let previous = self.key_of(&previous.fields);
         if into.uid == self.uid {
-            snapshot_writer.replace(&previous, &event)
+            snapshot_writer.replace(previous.event_entry, &event)
         } else {
-            snapshot_writer.delete(&previous)?;
+            snapshot_writer.delete(previous.event_entry)?;
             snapshot_writer.create(&into.uid, &event)
         }
     }
@@ -742,12 +746,12 @@ impl Loaded {
         let cancelled = RecurrenceId::of_start(original, fields.times());
         for exception in &self.exceptions {
             if exception.recurrence_id == cancelled {
-                snapshot_writer.delete(&self.key_of(&exception.fields))?;
+                snapshot_writer.delete(exception.event_entry)?;
             }
         }
         snapshot_writer
             .replace(
-                &self.key_of(fields),
+                self.recurring_event_entry(),
                 &StoredEvent {
                     calendar_id: self.calendar_id,
                     fields: EventFields {
@@ -761,9 +765,12 @@ impl Loaded {
 
     /// Deletes the Events with the UID, the Event and every Exception.
     pub fn delete_all(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
-        let exceptions = self.exceptions.iter().map(|exception| &exception.fields);
-        for fields in self.event_fields().into_iter().chain(exceptions) {
-            snapshot_writer.delete(&self.key_of(fields))?;
+        let exceptions = self
+            .exceptions
+            .iter()
+            .map(|exception| exception.event_entry);
+        for event_entry in self.event_entry().into_iter().chain(exceptions) {
+            snapshot_writer.delete(event_entry)?;
         }
         Ok(())
     }
@@ -794,11 +801,11 @@ impl Loaded {
             let index = server
                 .iter()
                 .position(|event| std::ptr::eq(event, incoming));
-            if let (Some(index), Some(fields)) = (index, stored) {
+            if let (Some(index), Some((_, fields))) = (index, stored) {
                 paired[index] = Some(fields);
             }
         }
-        let event_left = pairing.event_left;
+        let event_left = pairing.event_left.map(|(_, fields)| fields);
         let exceptions_left = pairing
             .exceptions_left
             .into_iter()
@@ -922,12 +929,6 @@ impl Opened {
         }
     }
 
-    /// Its Combined Event Key, which the Snapshot Writer deletes it by
-    /// until ticket 290.
-    fn combined_event_key(&self) -> CombinedEventKey {
-        self.loaded.key_of(self.fields())
-    }
-
     /// Its Event Entry, the ID the window names it by and the core reads its
     /// "made by", Server Object and History by (ADR 0023, "Consequences").
     pub fn event_entry(&self) -> EventEntryId {
@@ -997,7 +998,7 @@ impl Opened {
             EventKind::RecurringEvent | EventKind::Exception => {
                 self.loaded.delete_all(snapshot_writer)
             }
-            EventKind::Single => snapshot_writer.delete(&self.combined_event_key()),
+            EventKind::Single => snapshot_writer.delete(self.event_entry()),
         }
     }
 }
@@ -1021,7 +1022,7 @@ pub(crate) fn cancel_occurrence(
     if let Some(own) = exception
         && opened.loaded.names_no_occurrence(own)
     {
-        return snapshot_writer.delete(&opened.loaded.key_of(&own.fields));
+        return snapshot_writer.delete(own.event_entry);
     }
     // Without a Recurring Event, an Occurrence is only one an Exception
     // names, handled above.
@@ -1209,9 +1210,10 @@ pub(crate) fn propagate_to_events(
         .map(|event| &event.schedule);
     let pairing = loaded.pair(events, start);
     loaded.write_paired(snapshot_writer, &pairing.paired)?;
-    let exceptions_left = (pairing.exceptions_left.iter()).map(|(_, stored)| &stored.fields);
-    for fields in pairing.event_left.into_iter().chain(exceptions_left) {
-        snapshot_writer.delete(&loaded.key_of(fields))?;
+    let event_left = pairing.event_left.map(|(event_entry, _)| event_entry);
+    let exceptions_left = (pairing.exceptions_left.iter()).map(|(_, stored)| stored.event_entry);
+    for event_entry in event_left.into_iter().chain(exceptions_left) {
+        snapshot_writer.delete(event_entry)?;
     }
     Ok(())
 }

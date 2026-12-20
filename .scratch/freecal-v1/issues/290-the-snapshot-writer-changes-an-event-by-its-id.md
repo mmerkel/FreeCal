@@ -10,11 +10,23 @@ Spec: none (no change for the user). ADR 0023 ("Event Entries, Entry Versions an
 
 **Blocked by:** 287
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `SnapshotWriter::replace` and `delete` take an `EventEntryId`, and an ID of a deleted or dropped Event is `EventNotFound` (a test in `history/mod.rs`)
-- [ ] No write of the Snapshot Writer finds the Event it changes by Combined Event Key, and no caller works out a key to write by (`Loaded::key_of` keeps only its readers)
-- [ ] The Incoming Sync replaces and deletes the stored Events it paired by their IDs; its tests pass unchanged
-- [ ] Nothing changes for the user; `src/core/types.generated.ts` is unchanged
+- [x] `SnapshotWriter::replace` and `delete` take an `EventEntryId`, and an ID of a deleted or dropped Event is `EventNotFound` (a test in `history/mod.rs`)
+- [x] No write of the Snapshot Writer finds the Event it changes by Combined Event Key, and no caller works out a key to write by (`Loaded::key_of` keeps only its readers)
+- [x] The Incoming Sync replaces and deletes the stored Events it paired by their IDs; its tests pass unchanged
+- [x] Nothing changes for the user; `src/core/types.generated.ts` is unchanged
+
+## Comments
+
+- 2026-12-20: Started from commit 8eee30a5e2f18da4ca84bedfb4f7bc57ee007cf4.
+- 2026-12-20: Built. The Snapshot Writer changes and deletes an Event by its Event Entry ID, read through `Store::current_version_of`; `SnapshotWriter::current` reads by ID, and `Store::current_version`, the last read by Combined Event Key, is gone (271 was done). Each box's test:
+  - box 1: `a_write_naming_an_id_without_a_current_entry_version_fails` (`history/mod.rs`): an Event deleted, one moved to another Calendar and an ID with no Event Entry, as a dropped one's, are `EventNotFound` for `replace` and `delete`, and write nothing; the writer's other tests name the Event by the ID `create` gave.
+  - box 2: no caller of `replace` or `delete` works out a key: the scope edits (`Changing::stored` is the stored Event's `EventEntryId`, `write_over` and `carry_exceptions` take IDs) and `Loaded`'s writes name each Event by `Loaded`'s and `Exception`'s IDs. `Loaded::key_of` had no reader left and is gone, with `Opened::combined_event_key`. The Combined Event Key stays only inside the Snapshot Writer, where `create` finds the Event Entry an Event goes in.
+  - box 3: `Paired` and `Pairing::event_left` carry the stored Event's ID beside its fields; `take`, `write_paired` and `propagate_to_events` replace and delete by it, still pairing by recurrence ID. No Incoming Sync test changed.
+  - box 4: `src/core/types.generated.ts` is unchanged (the generated types' test passes with no file written).
+  - Also: the Sender's test of a change made while sending (`sync/caldav/sender.rs`) and the Store's test of an `exdates` that doesn't read (`store/sql/mod.rs`) name the Event by ID; a stale doc of `exception_counts` (`event/scope.rs`, naming a `key` gone since 271) fixed.
+  - Switched-off tests: none turned off or on. New terms: none. Decisions for review: none.
+  - Conformance Breaches: none.

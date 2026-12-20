@@ -34,8 +34,7 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::{
-    CombinedEventKey, EntryVersionId, EventEntryId, KeptUnsentChange, RangeEvent, Store, UidEvent,
-    WriteOrder,
+    EntryVersionId, EventEntryId, KeptUnsentChange, RangeEvent, Store, UidEvent, WriteOrder,
 };
 use crate::event::{
     EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
@@ -1157,30 +1156,6 @@ impl Store {
             })?)
     }
 
-    /// The current Entry Version of the Event `key`; none when the key names
-    /// none. Its recurrence ID is compared as text, in its one form (ADR
-    /// 0022). It is one row, as the schema's `event_entry_not_exception`,
-    /// `entry_version_span_open` and `entry_version_span_one_current_exception`
-    /// keep it.
-    pub(crate) fn current_version(&self, key: &CombinedEventKey) -> Result<Option<UidEvent>> {
-        // Prepared once, as each write of the Snapshot Writer reads it.
-        Ok(self
-            .conn
-            .prepare_cached(&format!(
-                "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM current_entry_version \
-                 WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id IS ?3"
-            ))?
-            .query_row(
-                params![
-                    key.calendar_id.0,
-                    key.uid,
-                    key.recurrence_id.as_ref().map(RecurrenceId::to_text)
-                ],
-                uid_event,
-            )
-            .optional()?)
-    }
-
     /// The current Entry Version of the Event Entry `id`; none for one
     /// deleted, or when there is no Event Entry `id`.
     pub(crate) fn current_version_of(&self, id: EventEntryId) -> Result<Option<UidEvent>> {
@@ -1397,7 +1372,7 @@ mod tests {
         StoredRow, current_entry_versions_by_uid, current_version_of_sql, malfunction_line,
         shown_events_sql,
     };
-    use crate::store::CombinedEventKey;
+    use crate::store::EventEntryId;
     use crate::store::Store;
     use crate::store::schema::migrate;
     use crate::sync_status::SyncOutcome;
@@ -1686,8 +1661,7 @@ mod tests {
             ));
             let at = StoredRow::in_calendar("entry_version", 7, d.calendar.0);
 
-            let key = CombinedEventKey::without_recurrence_id(d.calendar, "u");
-            let stop = stop_of(|| drop(d.store.current_version(&key)));
+            let stop = stop_of(|| drop(d.store.current_version_of(EventEntryId(3))));
             assert_eq!(stop, malfunction_line(at, "exdates"), "{times} {exdates}");
         }
     }
