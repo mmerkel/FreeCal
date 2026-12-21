@@ -35,3 +35,15 @@ Spec: none (no change for the user). ADR 0022, ADR 0023. Layout: "By phase", 292
   - Left: ticket 291's grilling record still says "Occurrence Name" where it records what was replaced; left as written.
   - Conformance Breaches: none.
 - 2026-12-21: The user approved the three decisions for review.
+- 2026-12-21: Review of 0cb9ea1..93bdd53.
+  - Fixed, comments the new code made untrue: the doc of `OccurrenceIdentity` (`core/src/event/mod.rs`, copied into `types.generated.ts`) said the window only compares an identity whole; it compares it whole and reads its `event`. The header of `src/lib/occurrenceIdentity.ts` said the window reads `event` only to open the details; it now says `event` is the Event the details open, which the mark of the Selection Key and the move of a single Event read too. The doc of `an_identity_of_another_shape_is_refused` (`core/src/store/mod.rs`) spoke of "the shape it partly matches", which went with the untagged enum.
+  - Fixed: `WindowDialogs.openDetails` takes `identity`, not `name` (the Selection Key's field alone keeps `name` until 293).
+  - Fixed: `identityText` builds its text from `event` and `recurrenceId` in place of sorting any set of fields; the approved rule (an undefined recurrence ID is none) holds.
+  - Fixed: the test helper `rid_of` (`core/tests/support/mod.rs`), left a one-field read, is gone.
+  - Fixed: `an_identity_has_a_recurrence_id_only_where_no_exception_changed_it` now checks the identity's ID is the Exception's own (its entry stores a recurrence ID) and never its Recurring Event's, where it only compared kind and title.
+  - Fixed: no test checked that a Recurring Event's ID alone names none of its Occurrences; `an_exceptions_id_with_a_recurrence_id_is_refused` checks it for every Occurrence function and is now `an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused` (`core/tests/recurrence_scopes.rs`).
+  - Declined: a maker for a rule Occurrence's identity beside `OccurrenceIdentity::of_event` (built by hand in four places). Strongest con: four struct literals stay, but each says plainly what it holds and a maker would be one more name.
+  - Declined: "Occurrence Name" in ticket 291's comment of 2026-12-19 and in the layout plan's "changed in ticket NN" notes: dated records of what was. Strongest con: the box's wording doesn't exempt them; a reader of 291 meets the old term.
+  - Noted, approved already: `openDetails(identity.event, identity)` passes one value twice until 293.
+  - New terms (code only), still to approve: **`OccurrenceIdentity::of_event`**, **`identityOf`**, **`identity_at`**, **`seriesIdentity`** (as in the implementation comment).
+  - Conformance Breaches: none.

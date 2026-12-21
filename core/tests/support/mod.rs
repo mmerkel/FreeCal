@@ -173,8 +173,7 @@ impl Harness {
     /// The recurrence ID of `occurrence`: its Occurrence Identity's, or else the
     /// one its Event stores, an Exception's.
     pub fn recurrence_id_of(&self, occurrence: &Occurrence) -> Option<RecurrenceId> {
-        rid_of(occurrence)
-            .cloned()
+        (occurrence.identity.recurrence_id.clone())
             .or_else(|| self.stored_recurrence_id(occurrence.identity.event))
     }
 
@@ -407,16 +406,10 @@ pub fn recurrence_id(text: &str) -> RecurrenceId {
     serde_json::from_value(serde_json::Value::from(text)).expect("a recurrence ID that reads")
 }
 
-/// The recurrence ID in the Occurrence Identity of `occurrence`, none for
-/// one identified by its Event's ID alone.
-pub fn rid_of(occurrence: &Occurrence) -> Option<&RecurrenceId> {
-    occurrence.identity.recurrence_id.as_ref()
-}
-
 /// The recurrence ID of `occurrence`, an Occurrence its Recurring Event's
 /// rule gives.
 pub fn rid(occurrence: &Occurrence) -> &RecurrenceId {
-    rid_of(occurrence).expect("an Occurrence of a Recurring Event")
+    (occurrence.identity.recurrence_id.as_ref()).expect("an Occurrence of a Recurring Event")
 }
 
 /// The number of the Event Entry ID `id`, for SQL in tests: the window

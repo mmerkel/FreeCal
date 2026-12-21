@@ -249,12 +249,12 @@ export class WindowDialogs {
 
   /**
    * Opens the details of the Event with ID `event`: of its Occurrence with
-   * the Occurrence Identity `name`, or with `null` of the whole Event.
+   * the Occurrence Identity `identity`, or with `null` of the whole Event.
    */
-  openDetails(event: EventEntryId, name: OccurrenceIdentity | null = null) {
+  openDetails(event: EventEntryId, identity: OccurrenceIdentity | null = null) {
     this.#failure = undefined;
     this.#show({ kind: 'details' });
-    this.#model.openDetails({ event, name }, () => this.close());
+    this.#model.openDetails({ event, name: identity }, () => this.close());
   }
 
   /**

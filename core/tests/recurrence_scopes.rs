@@ -280,9 +280,10 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_is_refused() {
 
 /// An Exception's Occurrence Identity is its ID alone (ticket 271): its ID with
 /// a recurrence ID, another Occurrence's or its own in another zone for the
-/// same instant, names no Occurrence, for every Occurrence function.
+/// same instant, names no Occurrence, for every Occurrence function; nor does
+/// its Recurring Event's ID alone, which names the whole Event (ticket 292).
 #[test]
-fn an_exceptions_id_with_a_recurrence_id_is_refused() {
+fn an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -293,44 +294,49 @@ fn an_exceptions_id_with_a_recurrence_id_is_refused() {
     let before = shown(&core);
     let exception = second.identity.event;
 
-    for name in [
+    for identity in [
         OccurrenceIdentity {
             event: exception,
             recurrence_id: Some(rid(&first).clone()),
         },
         identity_at(exception, "2026-10-12T16:00:00[UTC]"),
+        OccurrenceIdentity::of_event(first.identity.event),
     ] {
         assert!(
             matches!(
-                core.exception_counts(&name, draft_of(&core, &second)),
+                core.exception_counts(&identity, draft_of(&core, &second)),
                 Err(CoreError::OccurrenceNotFound)
             ),
-            "{name:?}"
+            "{identity:?}"
         );
         assert!(
             matches!(
-                core.edit_occurrence(&name, choice(Scope::This, false), draft_of(&core, &second)),
+                core.edit_occurrence(
+                    &identity,
+                    choice(Scope::This, false),
+                    draft_of(&core, &second)
+                ),
                 Err(CoreError::OccurrenceNotFound)
             ),
-            "{name:?}"
+            "{identity:?}"
         );
         assert!(
             matches!(
                 core.reschedule_occurrence(
-                    &name,
+                    &identity,
                     choice(Scope::This, false),
                     timed("2026-10-12T20:00:00", "2026-10-12T21:00:00")
                 ),
                 Err(CoreError::OccurrenceNotFound)
             ),
-            "{name:?}"
+            "{identity:?}"
         );
         assert!(
             matches!(
-                core.delete_occurrence(&name),
+                core.delete_occurrence(&identity),
                 Err(CoreError::OccurrenceNotFound)
             ),
-            "{name:?}"
+            "{identity:?}"
         );
     }
     assert_eq!(shown(&core), before);
@@ -2260,7 +2266,8 @@ fn each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands
 /// changed it, for every Event Kind (ticket 292): an Occurrence of the rule
 /// has its Recurring Event's ID and a recurrence ID, an Exception's, a
 /// single-kind one too, and a single Event's have their own ID alone, and
-/// the ID is that of the Event its details open.
+/// the ID is that of the Event its details open: an Exception's own, which
+/// stores a recurrence ID, never its Recurring Event's.
 #[test]
 fn an_identity_has_a_recurrence_id_only_where_no_exception_changed_it() {
     let harness = Harness::new();
@@ -2286,6 +2293,16 @@ fn an_identity_has_a_recurrence_id_only_where_no_exception_changed_it() {
         );
         assert_eq!(opened.kind, occurrence.kind, "{}", occurrence.title);
         assert_eq!(opened.title, occurrence.title);
+        // Lunch is the one single Event no Exception made.
+        let an_exceptions = !of_rule && occurrence.title != "Lunch";
+        assert_eq!(
+            harness
+                .stored_recurrence_id(occurrence.identity.event)
+                .is_some(),
+            an_exceptions,
+            "{}",
+            occurrence.title
+        );
     }
 }
 

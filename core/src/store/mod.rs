@@ -289,8 +289,8 @@ mod tests {
 
     /// From the review of ticket 271: an Occurrence Identity of another
     /// shape, as one with a field of its own or without its Event, is
-    /// refused when deserialized, never read as the shape it partly
-    /// matches (ticket 292).
+    /// refused when deserialized, never read with the field left out
+    /// (ticket 292).
     #[test]
     fn an_identity_of_another_shape_is_refused() {
         let recurrence_id = "2026-10-05T09:00:00[Europe/Berlin]";
