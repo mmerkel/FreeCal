@@ -16,7 +16,7 @@
 
 Spec: US-33, US-71, US-76, US-77, US-148; "Core application interface"; "Signals"; the overall status under "Sync engine"; "Untrusted content". ADRs 0023 ("Keeping and dropping", "Removing a Calendar"), 0019 ("The Conflict tables", "Conflicts end at once", Conflict Expiry). Layout: "Tables (end state)" (`conflict`, `conflict_event_entry`); "By phase", P3, 190.
 
-**Blocked by:** 189
+**Blocked by:** 189, 298
 
 **Status:** ready-for-agent
 
@@ -37,3 +37,4 @@ Spec: US-33, US-71, US-76, US-77, US-148; "Core application interface"; "Signals
 
 ## Comments
 - 2026-12-15 (with the user, from the discussion of 277): a Conflict Event Entry stands for one Event Entry; two of one Conflict can be about one Occurrence (ADR 0019).
+- 2026-12-21: Blocked by 298 (with the user): its grilling may give `conflict` a kind and `conflict_event_entry` a pointer to an Entry Version without a Version Span, which this ticket would then build in.

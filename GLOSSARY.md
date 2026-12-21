@@ -299,7 +299,7 @@ The Server Objects FreeCal holds and the Ignored Resources it remembers in a Cal
 _Avoid_: Known set, known objects
 
 **Combined Event Key**:
-A Calendar, a UID and a recurrence ID, equal when all three are. The core and the window name Events by their Event Entry's ID and Occurrences by their Occurrence Name, and the Snapshot Writer adds an Event that isn't an Exception to the Event Entry of its Calendar and UID, an Exception to a new one. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
+A Calendar, a UID and a recurrence ID, equal when all three are. The core and the window name Events by their Event Entry's ID and Occurrences by their Occurrence Identity, and the Snapshot Writer adds an Event that isn't an Exception to the Event Entry of its Calendar and UID, an Exception to a new one. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
 _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Entry's ID)
 
 **Recurrence ID**:
@@ -393,12 +393,24 @@ The open question which Occurrences of a Recurring Event a change applies to (th
 _Avoid_: Scope question, recurrence dialog
 
 **Event Kind**:
-What the core says an Event or an Occurrence is, which decides whether a change to it asks the Scope Prompt: single, Recurring Event, or Exception, one that changes an Occurrence of its Recurring Event. A **single-kind Exception** is an Exception that changes alone: an Event of its own, or one that names no Occurrence of its rule and still belongs to its Recurring Event (ADR 0022).
+What the core says an Event or an Occurrence is, in its Occurrence Reference, which decides whether a change to it asks the Scope Prompt: single, Recurring Event, or Exception, one that changes an Occurrence of its Recurring Event. A **single-kind Exception** is an Exception that changes alone: an Event of its own, or one that names no Occurrence of its rule and still belongs to its Recurring Event (ADR 0022).
 _Avoid_: Event type, recurrence kind, is-exception
 
-**Occurrence Name**:
-How the window names an Occurrence it shows and hands back to the core: the ID of its Event Entry alone for a single Event, an Exception or a whole Recurring Event, and its Recurring Event's ID with its recurrence ID for an Occurrence no Exception changed. The window only compares it whole. It holds no Event Kind, which may change between two reads while the name stays. A recurrence ID that names no Occurrence any more names one that is gone.
-_Avoid_: Occurrence ID, occurrence key
+**Occurrence Identity**:
+How the core and the window identify an Occurrence: the ID of an Event Entry, with a recurrence ID only for an Occurrence no Exception changed. The Event Entry is the Exception's for an Occurrence an Exception changed, the Recurring Event's for any other Occurrence of its rule, and the Event's own for a single Event or a Recurring Event opened whole. An Exception's has no recurrence ID, as that can change its form and the Exception's ID already identifies it. It holds no Event Kind and no version. A recurrence ID that names no Occurrence any more names one that is gone.
+_Avoid_: Occurrence Name, Occurrence ID, occurrence key
+
+**Occurrence Version**:
+Points to the Entry Versions an Occurrence was read at: the current one of the Event Entry without a recurrence ID in its Calendar and UID (the single Event or the Recurring Event), and the current one of the Exception at the Occurrence's recurrence ID, each or none. It is current while both still are, so a change to either, an Exception created or removed at the Occurrence included, makes it stale.
+_Avoid_: Version (on its own), Read Versions
+
+**Occurrence Reference**:
+An Occurrence Identity with the Occurrence Version it was read at and its Event Kind. Every Occurrence and every Occurrence's details carry one, and every change to an Occurrence, and every count before one, hands it back; the core refuses one whose Occurrence Version is no longer current. The window compares two only whole, and reads only the identity and the kind.
+_Avoid_: Occurrence handle, read token
+
+**Event Fingerprint**:
+A hash of the current Entry Version IDs of all of an Event's Event Entries, its Recurring Event's and every Exception's, which the counts of the Scope Prompt give. A change to "this and following" or "all events" hands it back, and the core refuses it when any of them changed since the counts.
+_Avoid_: Event hash, version hash
 
 **Window Shown**:
 Whether the window has been shown since FreeCal started. Once it has, the shell no longer shows the window by itself when the frontend is slow to start, since the user may have closed it to the tray.

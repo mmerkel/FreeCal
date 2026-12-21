@@ -1,27 +1,26 @@
 # 291: An edit made on a stale read is refused
 
-**What to build:** From the review of ticket 271 (with the user, 2026-12-19). Every edit and delete the window sends names the Entry Version it read beside the Event Entry ID or Occurrence Name, and the core refuses it when that Entry Version is no longer current, so the window reads again and the user decides on what is there now. Today a change can land between the window's read and the user's edit, as a sync does, and the edit then goes ahead on what the user no longer sees.
+**What to build:** From the review of ticket 271 (with the user, 2026-12-19); rewritten from its grilling (2026-12-21), which moved the core's part into 292 to 296. This ticket is the window's part: when the core refuses a change with `ChangedSinceRead` (294 to 296), the user is told, the window reads again, and the user decides on what is there now. A Conflict with a dialog opened by itself takes its place later (298).
 
-- **The case that found it:** a single Event the grid shows gets a repeat rule from a sync; the user drags it before the grid reads again. The window decides by the Event Kind it read (single), asks no Scope Prompt and sends `reschedule_event`, which moves the whole Recurring Event, every Occurrence (checked in 271's review; one Undo takes it back). The other stale drops are safe and tested in `core/tests/recurrence_scopes.rs` (`a_drop_on_…`).
-- **The interface:** the Entry Version ID (`EntryVersionId`, `core/src/store/mod.rs`, `pub(crate)` today) on `Event` and `Occurrence`, branded in TypeScript, and as an argument of `edit_event`, `reschedule_event`, `edit_occurrence`, `reschedule_occurrence`, `delete_event`, `delete_occurrence` and their counts (`exception_counts`, `reschedule_exception_counts`); a new error for a stale one, shown to the user (ADR 0021), after which the window reads again.
-- **To decide (grilling):**
-  - Which Entry Versions an edit checks: only the one of the Event Entry it names, or also those of the Exceptions an edit in "this and following" or "all events" writes, which the window never read. Con of only the named one: a scope edit still goes ahead over an Exception a sync changed since; con of all: the window must carry versions it never shows.
-  - A sync that changes only Unimplemented Fields makes a new Entry Version too, so the edit is refused though nothing the user sees changed. Con of comparing the Managed Fields instead: a second rule beside the Entry Version.
-  - What the window does on the refusal: read again and keep the editor's draft, or close it. Con of keeping it: a draft made on fields that changed under it.
-  - An Undo brings back an earlier Entry Version (ADR 0020), so a read from before a change and its Undo is current again; that is right, as its fields are the same.
+- **The case that found it:** a single Event the grid shows gets a repeat rule from a sync; the user drags it before the grid reads again. Today the window asks no Scope Prompt and moves the whole Recurring Event. From 294 the core refuses the move; here the grid puts the Occurrence back, says why, reads again, and the next drag asks the Scope Prompt.
+- **The editor (Q11 a):** on a refused Save the editor stays open with the draft and the message, and Save stays refused, as the draft keeps the reference it was opened with. Cancel goes back to the details, which show the current state.
+- **The early warning:** when the window reads again while the editor is open (`#onSignal`, `src/lib/windowModel.svelte.ts`) and the opened Occurrence's reference differs from the editor's, the editor shows the same message at once, before Save. Only the whole references are compared (`sameReference`, beside `sameIdentity`), so the version stays opaque.
+- **The deletes and the Scope Prompt:** a refused delete or count says the same and reads again; the Scope Prompt closes.
+- **The text:** "This event changed in the meantime. Look at it again and repeat your change." (`src/i18n/en.ts`), expected to change with 298.
 
-Spec: "Creating and editing Events" and "Sync" (no new behaviour beyond the refusal). ADR 0020, ADR 0021, ADR 0023. Layout: none yet.
+Spec: "Creating and editing Events" and "Sync" (no new behaviour beyond the refusal). ADR 0021. Layout: "By phase", 291.
 
-**Blocked by:** 290
+**Blocked by:** 296
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
-**Effort:** L
+**Effort:** M
 
-- [ ] An edit or delete that names an Entry Version that is no longer current is refused with its own error, and the Local Store is unchanged (a core test per operation)
-- [ ] The window shows the refusal and reads again; a drag of an Event that got a repeat rule since the grid's read asks again instead of moving the whole series (a window test)
-- [ ] `Event` and `Occurrence` carry their Entry Version ID, branded in TypeScript (`src/test/ids.ts` makes it)
-- [ ] The questions above decided and recorded here
+- [ ] A drag refused with `ChangedSinceRead` puts the Occurrence back, says why and reads again; a drag of an Event that got a repeat rule since the grid's read then asks the Scope Prompt (a window test)
+- [ ] A refused Save keeps the editor open with its draft and the message; Save stays refused; Cancel shows the current details (a window test)
+- [ ] The editor warns as soon as a new read gives the opened Occurrence another reference (a window test)
+- [ ] A refused delete or count says why and reads again (a window test)
+- [x] The questions above decided and recorded here
 
 ## Comments
 
@@ -32,3 +31,22 @@ Spec: "Creating and editing Events" and "Sync" (no new behaviour beyond the refu
 3. **A stale read starts a Conflict.** At least if (2) finds that only an Incoming Sync makes a read stale: instead of only refusing the edit, start a Conflict, perhaps going right away to the dialog that shows the server's version beside the user's, with an explanatory text of its own for this case. Options to discuss:
    - (a) The edit the user tried (the drag, or the editor's draft) is stored as the User's Version of a new Conflict, kept like that of any other Conflict, Conflict Expiry included.
    - (b) The dialog only shows what the user tried beside what is there now, and nothing is stored until the user picks.
+
+**2026-12-21, decisions of the grilling (with the user):** the body above is rewritten from them; 292 to 296 hold the core's part, 297 and 298 the questions put aside.
+
+- **Q1, what an edit checks:** an Occurrence Reference, an Occurrence Identity with the Occurrence Version it was read at and its Event Kind. The version is the Entry Version of the Event Entry without a recurrence ID in the Calendar and UID, and that of the Exception at the Occurrence's recurrence ID, each or none (a hash of every Exception would have to cover them all; the pair is exact). Plain on the wire, opaque in TypeScript; its Rust fields only in the Local Store and History. Every edit, delete and count takes it, checked in the write's Database Transaction.
+- **Q1 (6), the Exceptions a wider scope writes:** the counts give an Event Fingerprint, a hash of all the Event's current Entry Version IDs (a list could be long); only the choices "this and following" and "all events" hand it back, by type (narrowed in the critique after the grilling).
+- **The Occurrence Identity** replaces the Occurrence Name: `{ event, recurrenceId? }`, the window may read `event`; a recurrence ID only for an Occurrence no Exception changed, as an Exception's can change its form. `Occurrence.event` and `Event.id` go (idea 1: identity and version stay apart, bundled in the reference).
+- **The Event Kind** is in the reference, computed by the core and ignored on input. A "repeats" flag with the window working the kind out from the version's slots was agreed first and dropped in the critique: it copied the core's rule and opened the version.
+- **Q2:** a change to Unimplemented Fields only refuses too; no second rule. Spurious refusals (a server rewriting a change after it is sent, chiefly after working offline, or the same content with a new ETag) are left to a merge by Field Group like the Undo's, considered with 298.
+- **Idea 2, what makes a read stale:** chiefly an Incoming Sync; an Undo or an import between the grid's read and a drag can too, as they are blocked only while a dialog is open. The check doesn't care which.
+- **Q4 (a):** refusal now and the window reads again; a Conflict with a dialog opened by itself later, discussed apart (298). What carries over: the reference, the version, the fingerprint, the check and the error; the window's reaction and the text get replaced.
+- **Q6:** Event Fingerprint, glossary (Internals).
+- **Q7:** `CoreError::ChangedSinceRead` (code only), with the text in the body, for now.
+- **Q8:** Exceptions that name no Occurrence or have no Recurring Event: ticket 297.
+- **Q9 (a):** `Event` becomes `OccurrenceDetails` (code only), read by `Core::occurrence_details(identity)`; the write names stay, `edit_event`'s is a later follow-up.
+- **Q10 (b):** the selection is the identity, the "whole" flag goes; an Exception asks the Scope Prompt wherever it was opened.
+- **Q11 (a):** the editor stays open with the draft and the message, Save stays refused, Cancel shows the details. Plus the early warning (critique).
+- **Deleting a whole Recurring Event** also deletes Exceptions that arrived after the read: accepted (295).
+- **New terms approved:** Occurrence Identity (replaces Occurrence Name), Occurrence Version, Occurrence Reference, Event Fingerprint (glossary, Internals); `OccurrenceDetails`, `ChangedSinceRead` (code only).
+- **Split:** 292 identity, 293 details by identity, 294 reference and edits, 295 deletes and counts, 296 fingerprint, 291 the window; things may break between them where it saves work, with tests switched off naming the ticket that switches them on.
