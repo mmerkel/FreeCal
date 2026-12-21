@@ -85,7 +85,7 @@ fn a_recurring_event_has_an_occurrence_on_every_date_it_falls_on() {
         found
             .iter()
             .map(|occurrence| (
-                occurrence.event,
+                occurrence.identity.event,
                 occurrence.shown_times,
                 occurrence.title.as_str()
             ))
@@ -434,7 +434,7 @@ fn deleting_one_occurrence_cancels_it_and_leaves_the_rest_and_can_be_undone() {
     let second = occurrences(&core, "2026-10-12", "2026-10-13").remove(0);
     harness.signals.clear();
 
-    core.delete_occurrence(&second.name).unwrap();
+    core.delete_occurrence(&second.identity).unwrap();
 
     assert_eq!(
         starts(&core, "2026-10-01", "2026-11-01"),
@@ -476,7 +476,7 @@ fn the_excluded_dates_are_stored_sorted_and_each_once() {
     ));
     let third = occurrences(&core, "2026-10-19", "2026-10-20").remove(0);
 
-    core.delete_occurrence(&third.name).unwrap();
+    core.delete_occurrence(&third.identity).unwrap();
 
     assert_eq!(
         harness.read_local_store::<String>(&format!(
@@ -584,7 +584,7 @@ fn an_import_carries_the_rule_the_cancelled_occurrences_and_the_changed_ones() {
             ("Team", timed("2026-11-02T09:00:00", "2026-11-02T10:00:00")),
         ]
     );
-    let moved = core.event(found[2].event).unwrap();
+    let moved = core.event(found[2].identity.event).unwrap();
     // An Exception shows the repeat rule of its Recurring Event.
     assert_eq!(
         moved.repeat,
@@ -596,7 +596,7 @@ fn an_import_carries_the_rule_the_cancelled_occurrences_and_the_changed_ones() {
     );
     assert_eq!(moved.kind, EventKind::Exception);
     assert_eq!(
-        core.event(found[0].event).unwrap().repeat,
+        core.event(found[0].identity.event).unwrap().repeat,
         Some(repeat(Frequency::Weekly, 1, until("2026-11-02")))
     );
 }
@@ -679,7 +679,7 @@ fn deleting_a_changed_occurrence_doesnt_bring_back_the_original() {
     import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
 
-    core.delete_occurrence(&moved.name).unwrap();
+    core.delete_occurrence(&moved.identity).unwrap();
 
     assert!(starts(&core, "2026-10-26", "2026-10-27").is_empty());
     assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 3);
@@ -693,7 +693,7 @@ fn deleting_the_whole_recurring_event_from_a_changed_occurrence_deletes_it_all()
     import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
 
-    core.delete_event(moved.event).unwrap();
+    core.delete_event(moved.identity.event).unwrap();
 
     assert!(starts(&core, "2026-10-01", "2026-11-30").is_empty());
 }
@@ -781,7 +781,7 @@ fn an_imported_exception_is_stored_in_its_recurring_events_zone() {
     let stored: Vec<_> = occurrences(&core, "2026-10-01", "2026-11-30")
         .into_iter()
         .map(|occurrence| {
-            let event = core.event(occurrence.event).unwrap();
+            let event = core.event(occurrence.identity.event).unwrap();
             let stored = harness.stored_recurrence_id(event.id);
             (event.title, rid_text(stored.as_ref()).unwrap())
         })
@@ -848,7 +848,7 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     harness.arrange_local_store(&format!(
         "UPDATE entry_version SET recurrence_id = '2026-10-26T04:00:00[America/New_York]' \
          WHERE {}",
-        harness.current_entry_version(moved.event)
+        harness.current_entry_version(moved.identity.event)
     ));
     let again = WEEKLY_FROM_A_FILE.replace("Team (moved)", "Team (moved again)");
 
@@ -858,8 +858,8 @@ fn an_import_update_replaces_a_changed_occurrence_whose_recurrence_id_is_written
     assert_eq!(now.len(), 1);
     assert_eq!(now[0].title, "Team (moved again)");
     assert_eq!(
-        core.event(moved.event).unwrap(),
-        core.event(now[0].event).unwrap()
+        core.event(moved.identity.event).unwrap(),
+        core.event(now[0].identity.event).unwrap()
     );
     assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 4);
 }
@@ -1049,7 +1049,9 @@ fn a_custom_rule_from_a_file_keeps_its_weekdays_while_its_frequency_stays() {
          RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,TU;WKST=SU\nEND:VEVENT\n",
         ExistingEvents::Update,
     );
-    let id = occurrences(&core, "2026-10-04", "2026-10-05")[0].event;
+    let id = occurrences(&core, "2026-10-04", "2026-10-05")[0]
+        .identity
+        .event;
     let event = core.event(id).unwrap();
     assert_eq!(
         event.repeat,
@@ -1099,7 +1101,7 @@ fn a_rule_freecal_cant_read_leaves_the_event_as_its_first_occurrence() {
 
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].kind, EventKind::Single);
-    assert_eq!(core.event(found[0].event).unwrap().repeat, None);
+    assert_eq!(core.event(found[0].identity.event).unwrap().repeat, None);
 }
 
 #[test]
@@ -1169,7 +1171,9 @@ mod exceptions_alone {
             shown(&core),
             [("Team (invited)".to_owned(), shown_times, false)]
         );
-        let id = occurrences(&core, "2026-10-12", "2026-10-13")[0].event;
+        let id = occurrences(&core, "2026-10-12", "2026-10-13")[0]
+            .identity
+            .event;
         let invited = core.event(id).unwrap();
         // With no Recurring Event to take the zone from, it is in UTC
         // (ADR 0022).
@@ -1199,8 +1203,10 @@ mod exceptions_alone {
         import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
         import(&core, home.id, INVITATION, ExistingEvents::Update);
         let invited = occurrences(&core, "2026-10-12", "2026-10-13").remove(0);
-        let name = invited.name.clone();
-        let rid = harness.stored_recurrence_id(invited.event).unwrap();
+        let name = invited.identity.clone();
+        let rid = harness
+            .stored_recurrence_id(invited.identity.event)
+            .unwrap();
         assert_eq!(
             (invited.title.as_str(), &rid),
             (
@@ -1221,9 +1227,13 @@ mod exceptions_alone {
         assert_eq!(
             moved
                 .iter()
-                .map(|occurrence| (occurrence.event, occurrence.shown_times, &occurrence.name))
+                .map(|occurrence| (
+                    occurrence.identity.event,
+                    occurrence.shown_times,
+                    &occurrence.identity
+                ))
                 .collect::<Vec<_>>(),
-            [(invited.event, shown_times, &name)]
+            [(invited.identity.event, shown_times, &name)]
         );
         assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 4);
         core.delete_occurrence(&name).unwrap();
@@ -1256,7 +1266,7 @@ mod exceptions_alone {
         let mut stored: Vec<_> = occurrences(&core, "2026-10-12", "2026-10-13")
             .into_iter()
             .map(|occurrence| {
-                let event = core.event(occurrence.event).unwrap();
+                let event = core.event(occurrence.identity.event).unwrap();
                 let stored = harness.stored_recurrence_id(event.id);
                 (event.title, rid_text(stored.as_ref()))
             })
@@ -1292,7 +1302,7 @@ mod exceptions_alone {
         );
         let alone = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
         assert_eq!(
-            harness.stored_recurrence_id(alone.event),
+            harness.stored_recurrence_id(alone.identity.event),
             Some(recurrence_id("2026-10-26T08:00:00[UTC]"))
         );
 
@@ -1303,7 +1313,7 @@ mod exceptions_alone {
             moved
                 .iter()
                 .map(|occurrence| {
-                    let stored = harness.stored_recurrence_id(occurrence.event);
+                    let stored = harness.stored_recurrence_id(occurrence.identity.event);
                     (occurrence.title.as_str(), stored)
                 })
                 .collect::<Vec<_>>(),
@@ -1351,7 +1361,7 @@ mod exceptions_alone {
 
         let changed = occurrences(&core, "2026-10-06", "2026-10-07").remove(0);
         assert_eq!(
-            harness.stored_recurrence_id(changed.event),
+            harness.stored_recurrence_id(changed.identity.event),
             Some(recurrence_id("2026-10-06"))
         );
 
@@ -1381,7 +1391,9 @@ mod exceptions_alone {
             &format!("{INVITATION}{MOVED}"),
             ExistingEvents::Update,
         );
-        let id = occurrences(&core, "2026-10-12", "2026-10-13")[0].event;
+        let id = occurrences(&core, "2026-10-12", "2026-10-13")[0]
+            .identity
+            .event;
         let file = ImportFile::new(
             "invitation.ics",
             ics(&INVITATION.replace("Team (invited)", "Team (updated)")),
@@ -1393,7 +1405,7 @@ mod exceptions_alone {
 
         let titles: Vec<_> = occurrences(&core, "2026-10-01", "2026-11-30")
             .into_iter()
-            .map(|occurrence| (occurrence.title, occurrence.event == id))
+            .map(|occurrence| (occurrence.title, occurrence.identity.event == id))
             .collect();
         assert_eq!(
             titles,

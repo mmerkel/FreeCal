@@ -15,7 +15,7 @@ use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
     Colour, Core, CoreError, Event, EventDraft, EventEntryId, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceName, RecurrenceId,
+    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceIdentity, RecurrenceId,
     Repeat, RepeatEnd, Scope, ScopeChoice, ServerObject, ShownTimes, Signal, SignalSink,
     SnapshotId, SyncStatus,
 };
@@ -170,12 +170,12 @@ impl Harness {
         (!stored.is_empty()).then(|| recurrence_id(stored))
     }
 
-    /// The recurrence ID of `occurrence`: its Occurrence Name's, or else the
+    /// The recurrence ID of `occurrence`: its Occurrence Identity's, or else the
     /// one its Event stores, an Exception's.
     pub fn recurrence_id_of(&self, occurrence: &Occurrence) -> Option<RecurrenceId> {
         rid_of(occurrence)
             .cloned()
-            .or_else(|| self.stored_recurrence_id(occurrence.event))
+            .or_else(|| self.stored_recurrence_id(occurrence.identity.event))
     }
 
     /// The first column of what the query `sql` reads from the Local Store,
@@ -407,13 +407,10 @@ pub fn recurrence_id(text: &str) -> RecurrenceId {
     serde_json::from_value(serde_json::Value::from(text)).expect("a recurrence ID that reads")
 }
 
-/// The recurrence ID in the Occurrence Name of `occurrence`, none for one
-/// named by its Event's ID alone.
+/// The recurrence ID in the Occurrence Identity of `occurrence`, none for
+/// one identified by its Event's ID alone.
 pub fn rid_of(occurrence: &Occurrence) -> Option<&RecurrenceId> {
-    match &occurrence.name {
-        OccurrenceName::RecurringEvent { recurrence_id, .. } => Some(recurrence_id),
-        OccurrenceName::Event { .. } => None,
-    }
+    occurrence.identity.recurrence_id.as_ref()
 }
 
 /// The recurrence ID of `occurrence`, an Occurrence its Recurring Event's
@@ -428,12 +425,12 @@ pub fn number(id: EventEntryId) -> i64 {
     serde_json::to_value(id).unwrap().as_i64().unwrap()
 }
 
-/// The Occurrence Name of the Occurrence of the Recurring Event `id` with
-/// the recurrence ID `text`, as the window hands one back.
-pub fn named(id: EventEntryId, text: &str) -> OccurrenceName {
-    OccurrenceName::RecurringEvent {
-        recurring_event: id,
-        recurrence_id: recurrence_id(text),
+/// The Occurrence Identity of the Occurrence of the Recurring Event `id`
+/// with the recurrence ID `text`, as the window hands one back.
+pub fn identity_at(id: EventEntryId, text: &str) -> OccurrenceIdentity {
+    OccurrenceIdentity {
+        event: id,
+        recurrence_id: Some(recurrence_id(text)),
     }
 }
 
@@ -781,7 +778,7 @@ impl OnServer {
             .into_iter()
             .find(|occurrence| occurrence.title == title)
             .unwrap_or_else(|| panic!("an Event titled {title:?}"));
-        self.core.event(occurrence.event).unwrap()
+        self.core.event(occurrence.identity.event).unwrap()
     }
 
     /// The Server Object the Event titled `title` is in, as FreeCal holds it.

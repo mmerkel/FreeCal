@@ -354,14 +354,10 @@ madeAt: string, };
  */
 export type Occurrence = {
 /**
- * The ID of the Event it belongs to: its Recurring Event, or the
- * Exception that changed it, which its details open.
+ * Its Occurrence Identity, which the commands of one Occurrence take;
+ * its `event` is the Event its details open.
  */
-event: EventEntryId,
-/**
- * Its Occurrence Name, which the commands of one Occurrence take.
- */
-name: OccurrenceName, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
+identity: OccurrenceIdentity, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
 /**
  * The Event Kind of its Event: an Occurrence the rule gives is the
  * Recurring Event's.
@@ -382,17 +378,19 @@ hasGuests: boolean,
 unsentSince: string | null, };
 
 /**
- * An Occurrence Name: how the window names an Occurrence it shows and
- * hands back to the core, which it only compares whole (held by review:
- * `src/lib/occurrenceName.ts` is the one place the window turns a name into
- * anything). A single Event, an Exception and a Recurring Event as a whole
- * are named by their Event Entry's ID alone, which stays when an
- * Exception's Event Kind changes, as when its Recurring Event goes; any
- * other Occurrence by its Recurring Event's ID and its recurrence ID in its
- * one form (ADR 0022), compared with the stored ones as it is. The Event
- * Kind stands beside it, never in it.
+ * An Occurrence Identity: how the core and the window identify an
+ * Occurrence, which the window only compares whole (held by review:
+ * `src/lib/occurrenceIdentity.ts` is the one place the window turns an
+ * identity into anything). `event` is the Exception's ID for an Occurrence
+ * an Exception changed, the Recurring Event's for any other Occurrence of
+ * its rule, and the Event's own for a single Event or a Recurring Event
+ * opened whole; it stays when an Exception's Event Kind changes, as when its
+ * Recurring Event goes. A recurrence ID, in its one form (ADR 0022) and
+ * compared with the stored ones as it is, only for an Occurrence no
+ * Exception changed: an Exception's can change its form, and its ID already
+ * identifies it. The Event Kind stands beside it, never in it.
  */
-export type OccurrenceName = { event: EventEntryId, } | { recurringEvent: EventEntryId, recurrenceId: RecurrenceId, };
+export type OccurrenceIdentity = { event: EventEntryId, recurrenceId?: RecurrenceId, };
 
 /**
  * The most important state of all server Accounts and Calendars, as the
@@ -439,7 +437,7 @@ export type Provider = "local" | "caldav";
  * The window gets it as its text, branded in TypeScript so that the window
  * can't make one; the core reads it back untrusted, as the Local Store's
  * ([`Self::read`]), and refuses one that doesn't read when it is
- * deserialized, as it refuses an [`crate::OccurrenceName`] with one.
+ * deserialized, as it refuses an [`crate::OccurrenceIdentity`] with one.
  */
 export type RecurrenceId = string & { readonly __brand: "RecurrenceId" };
 

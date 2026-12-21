@@ -30,7 +30,7 @@ use crate::{CoreError, EventTimes, Result};
 /// The window gets it as its text, branded in TypeScript so that the window
 /// can't make one; the core reads it back untrusted, as the Local Store's
 /// ([`Self::read`]), and refuses one that doesn't read when it is
-/// deserialized, as it refuses an [`crate::OccurrenceName`] with one.
+/// deserialized, as it refuses an [`crate::OccurrenceIdentity`] with one.
 #[derive(Debug, Clone)]
 #[cfg_attr(
     test,
@@ -218,7 +218,7 @@ impl RecurrenceId {
     /// at `recurring`, as [`Self::original_start`], when it is the
     /// recurrence ID FreeCal gives that Occurrence ([`Self::of_start`]);
     /// `OccurrenceNotFound` for one in another form, such as another zone
-    /// for the same instant, so that the recurrence ID of an Occurrence Name
+    /// for the same instant, so that the recurrence ID of an Occurrence Identity
     /// is compared as it is (ticket 221).
     pub(crate) fn original_start_named(&self, recurring: &EventTimes) -> Result<NaiveDateTime> {
         let start = self.original_start(recurring);

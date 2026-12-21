@@ -89,12 +89,12 @@ export const samples = {
     7,
     8
   ],
-  OccurrenceName: [
+  OccurrenceIdentity: [
     {
       "event": 7
     },
     {
-      "recurringEvent": 7,
+      "event": 7,
       "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
     }
   ],
@@ -297,8 +297,7 @@ export const samples = {
   ],
   Occurrence: [
     {
-      "event": 9,
-      "name": {
+      "identity": {
         "event": 9
       },
       "calendarId": 2,
@@ -313,8 +312,7 @@ export const samples = {
       "unsentSince": null
     },
     {
-      "event": 8,
-      "name": {
+      "identity": {
         "event": 8
       },
       "calendarId": 2,
@@ -329,9 +327,8 @@ export const samples = {
       "unsentSince": "2026-10-05T07:45:00Z"
     },
     {
-      "event": 7,
-      "name": {
-        "recurringEvent": 7,
+      "identity": {
+        "event": 7,
         "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
       },
       "calendarId": 2,
@@ -1487,7 +1484,7 @@ type Samples = {
   Colour: Unbranded<T.Colour>[];
   Calendar: Unbranded<T.Calendar>[];
   EventEntryId: Unbranded<T.EventEntryId>[];
-  OccurrenceName: Unbranded<T.OccurrenceName>[];
+  OccurrenceIdentity: Unbranded<T.OccurrenceIdentity>[];
   RecurrenceId: Unbranded<T.RecurrenceId>[];
   ShownTimes: Unbranded<T.ShownTimes>[];
   EventDraft: Unbranded<T.EventDraft>[];

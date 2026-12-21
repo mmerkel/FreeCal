@@ -22,7 +22,7 @@ fn contents(core: &Core) -> Vec<Event> {
     core.occurrences(date("2000-01-01"), date("2100-01-01"))
         .unwrap()
         .into_iter()
-        .map(|occurrence| core.event(occurrence.event).unwrap())
+        .map(|occurrence| core.event(occurrence.identity.event).unwrap())
         .collect()
 }
 
@@ -605,7 +605,7 @@ mod a_recurring_event_replaces_its_uid {
             .unwrap()
             .remove(0);
         core.edit_event(
-            alone.event,
+            alone.identity.event,
             draft(home.id, "Moved, renamed", alone.shown_times),
         )
         .unwrap();
@@ -1182,7 +1182,7 @@ fn an_hourly_event_with_10_000_exceptions_imports_within_seconds() {
         .unwrap())
     .into_iter()
     .filter(|occurrence| occurrence.title == "Changed")
-    .map(|occurrence| harness.stored_recurrence_id(occurrence.event))
+    .map(|occurrence| harness.stored_recurrence_id(occurrence.identity.event))
     .collect();
     assert_eq!(
         changed,

@@ -18,7 +18,7 @@ use crate::event::RecurrenceId;
 use crate::{
     Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
     Colour, ErrorCode, Event, EventDraft, EventEntryId, EventKind, ExceptionCounts, ExistingEvents,
-    Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceName, Piece, PinnedZone,
+    Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceIdentity, Piece, PinnedZone,
     Provider, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin,
     Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, StructuredText, TakenFields,
     UnsentChange, View,
@@ -378,10 +378,10 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[calendar]),
         samples(&[event_id, exception_id]),
         samples(&[
-            OccurrenceName::Event { event: event_id },
-            OccurrenceName::RecurringEvent {
-                recurring_event: event_id,
-                recurrence_id: recurrence_id.clone(),
+            OccurrenceIdentity::of_event(event_id),
+            OccurrenceIdentity {
+                event: event_id,
+                recurrence_id: Some(recurrence_id.clone()),
             },
         ]),
         samples(&[
@@ -401,10 +401,7 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[event.clone(), exception, apart]),
         samples(&[
             Occurrence {
-                event: EventEntryId(9),
-                name: OccurrenceName::Event {
-                    event: EventEntryId(9),
-                },
+                identity: OccurrenceIdentity::of_event(EventEntryId(9)),
                 calendar_id: CalendarId(2),
                 title: "Holiday".to_owned(),
                 shown_times: all_day,
@@ -413,10 +410,7 @@ fn samples_file() -> (String, Vec<String>) {
                 unsent_since: None,
             },
             Occurrence {
-                event: exception_id,
-                name: OccurrenceName::Event {
-                    event: exception_id,
-                },
+                identity: OccurrenceIdentity::of_event(exception_id),
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
                 shown_times: timed,
@@ -425,10 +419,9 @@ fn samples_file() -> (String, Vec<String>) {
                 unsent_since: Some(unsent_since),
             },
             Occurrence {
-                event: event_id,
-                name: OccurrenceName::RecurringEvent {
-                    recurring_event: event_id,
-                    recurrence_id,
+                identity: OccurrenceIdentity {
+                    event: event_id,
+                    recurrence_id: Some(recurrence_id),
                 },
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),

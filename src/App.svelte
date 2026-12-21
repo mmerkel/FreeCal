@@ -220,11 +220,11 @@
         selected={dialogs.selected}
         onrangechange={(range) => model.showRange(range)}
         onselectslot={(shownTimes) => dialogs.startCreating(shownTimes)}
-        onopenevent={(event, name) => dialogs.openDetails(event, name)}
+        onopenevent={(identity) => dialogs.openDetails(identity.event, identity)}
         onopenday={(date) => model.navigate(openDay(date))}
-        onreschedule={(event, name, kind, shownTimes) =>
-          dialogs.reschedule(event, name, kind, shownTimes)}
-        onrefusedrag={(name) => dialogs.refuseDrag(name)}
+        onreschedule={(identity, kind, shownTimes) =>
+          dialogs.reschedule(identity, kind, shownTimes)}
+        onrefusedrag={(identity) => dialogs.refuseDrag(identity)}
         {oninteract}
         held={dialogs.dropHeld}
         offlineAccounts={offline}

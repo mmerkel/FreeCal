@@ -78,7 +78,7 @@ fn an_edit_of_every_occurrence_writes_all_its_entry_versions_in_one_snapshot() {
     yoga(&core, home.id, RepeatEnd::Count { count: 3 });
     let second = on(&core, "2026-10-12");
     core.edit_occurrence(
-        &second.name,
+        &second.identity,
         crate::support::choice(Scope::This, false),
         EventDraft {
             location: "Park".into(),
@@ -90,7 +90,7 @@ fn an_edit_of_every_occurrence_writes_all_its_entry_versions_in_one_snapshot() {
     let before = snapshots(&harness);
 
     core.edit_occurrence(
-        &second.name,
+        &second.identity,
         crate::support::choice(Scope::All, true),
         EventDraft {
             title: "Yoga, renamed".into(),
@@ -317,7 +317,7 @@ fn a_move_and_an_edit_of_an_exception_are_undone_and_redone_with_the_same_entry_
     let second = on(&core, "2026-10-12");
     let edit = |scope, title: &str, location: &str| {
         core.edit_occurrence(
-            &second.name,
+            &second.identity,
             crate::support::choice(scope, scope == Scope::All),
             EventDraft {
                 title: title.into(),

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import hostile from '../../fixtures/hostile-event.json';
 import type { Calendar, Occurrence } from '../core/types';
-import { seriesName } from '../test/answers';
+import { seriesIdentity } from '../test/answers';
 import { accountId, calendarId, eventEntryId } from '../test/ids';
 import CalendarGrid from './CalendarGrid.svelte';
 import { setClockHours } from './clock.svelte';
@@ -29,14 +29,13 @@ const home: Calendar = {
   serverReadOnly: false,
 };
 
-/** An Occurrence of the Event with the ID `id`, named by it unless `fields` name it otherwise. */
+/** An Occurrence of the Event with the ID `id`, identified by it unless `fields` identify it otherwise. */
 function occurrence({
   id = 1,
   ...fields
 }: Partial<Occurrence> & Pick<Occurrence, 'title'> & { id?: number }): Occurrence {
   return {
-    event: eventEntryId(id),
-    name: { event: eventEntryId(id) },
+    identity: { event: eventEntryId(id) },
     calendarId: home.id,
     shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
     kind: 'single',
@@ -52,7 +51,7 @@ const recurring = ['05', '06'].map((day) =>
     id: 7,
     title: `Yoga ${day}`,
     shownTimes: { kind: 'timed', start: `2026-10-${day}T09:00:00`, end: `2026-10-${day}T10:00:00` },
-    name: seriesName(eventEntryId(7), `2026-10-${day}T09:00:00`),
+    identity: seriesIdentity(eventEntryId(7), `2026-10-${day}T09:00:00`),
     kind: 'recurringEvent',
   }),
 );
@@ -300,8 +299,8 @@ test('reports a click on an Occurrence, also with the keyboard', async () => {
   await user.keyboard('{Enter}');
 
   expect(onopenevent.mock.calls).toEqual([
-    [eventEntryId(7), { event: eventEntryId(7) }],
-    [eventEntryId(7), { event: eventEntryId(7) }],
+    [{ event: eventEntryId(7) }],
+    [{ event: eventEntryId(7) }],
   ]);
 });
 
@@ -313,7 +312,7 @@ test('reports which Occurrence of a Recurring Event was clicked', async () => {
 
   await user.click(chip('Yoga 06'));
 
-  expect(onopenevent.mock.calls).toEqual([[eventEntryId(7), recurring[1].name]]);
+  expect(onopenevent.mock.calls).toEqual([[recurring[1].identity]]);
 });
 
 test('marks only the open Occurrence of a Recurring Event', async () => {
@@ -321,7 +320,7 @@ test('marks only the open Occurrence of a Recurring Event', async () => {
     ...thisMonth,
     occurrences: recurring,
     calendars: [home],
-    selected: { event: eventEntryId(7), name: recurring[1].name },
+    selected: { event: eventEntryId(7), name: recurring[1].identity },
   });
 
   await waitFor(() => expect(chip('Yoga 06')).toHaveClass('selected-event'));
@@ -503,7 +502,7 @@ test('reports a drag of an Occurrence with guests in a writable Calendar', async
   fireEvent.mouseMove(window, { clientX: 100, clientY: 140 });
   fireEvent.mouseUp(window);
 
-  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].name]]);
+  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].identity]]);
 });
 
 test('reports a drag of an Occurrence it doesn’t offer to move, once, without opening it', async () => {
@@ -535,7 +534,7 @@ test('reports a drag of an Occurrence it doesn’t offer to move, once, without 
   fireEvent.mouseUp(chip('Theirs'));
   fireEvent.click(chip('Theirs'));
 
-  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].name]]);
+  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].identity]]);
   expect(onopenevent).not.toHaveBeenCalled();
 
   // The next click opens it again.

@@ -436,7 +436,7 @@ fn an_id_whose_event_was_deleted_and_made_again_names_it_again() {
     );
     let preview = core.preview_import(&file, home.id).unwrap();
     core.run_import(&preview, ExistingEvents::Skip).unwrap();
-    let id = support::on(&core, "2026-10-05").event;
+    let id = support::on(&core, "2026-10-05").identity.event;
     core.delete_event(id).unwrap();
 
     let preview = core.preview_import(&file, home.id).unwrap();
@@ -444,7 +444,8 @@ fn an_id_whose_event_was_deleted_and_made_again_names_it_again() {
 
     assert_eq!(
         core.event(id).unwrap(),
-        core.event(support::on(&core, "2026-10-05").event).unwrap()
+        core.event(support::on(&core, "2026-10-05").identity.event)
+            .unwrap()
     );
 }
 
@@ -812,7 +813,7 @@ fn a_stored_time_is_written_back_as_the_same_text() {
     let imported: Vec<String> = harness.read_local_store(TIMES);
 
     for day in ["2026-10-06", "2026-10-07"] {
-        let key = support::on(&core, day).event;
+        let key = support::on(&core, day).identity.event;
         let shown = core.event(key).unwrap();
         let mut renamed = draft(home.id, "Renamed", shown.shown_times);
         renamed.location = "Elsewhere".to_owned();

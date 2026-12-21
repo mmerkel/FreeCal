@@ -98,7 +98,7 @@ fn an_occurrence_says_since_when_it_has_unsent_changes() {
     on_server
         .core
         .reschedule_event(
-            dentist.event,
+            dentist.identity.event,
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
         .unwrap();
@@ -152,11 +152,11 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
     on_server
         .core
         .edit_occurrence(
-            &second.name,
+            &second.identity,
             crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".to_owned(),
-                repeat: on_server.core.event(second.event).unwrap().repeat,
+                repeat: on_server.core.event(second.identity.event).unwrap().repeat,
                 ..draft(on_server.work, "", second.shown_times)
             },
         )
@@ -224,7 +224,7 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
         .unwrap();
 
     // The Incoming Sync after it may bring in the server's version.
-    let event_id = on(&on_server.core, "2026-10-05").event;
+    let event_id = on(&on_server.core, "2026-10-05").identity.event;
     assert_eq!(
         on_server.core.event(event_id).unwrap().unsent_change,
         Some(UnsentChange {

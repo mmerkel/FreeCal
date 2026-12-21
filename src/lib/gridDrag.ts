@@ -2,14 +2,8 @@
  * What FullCalendar reports when the user drops or resizes an Occurrence, as
  * the Occurrence and the `ShownTimes` to reschedule it to.
  */
-import type {
-  EventEntryId,
-  EventKind,
-  Occurrence,
-  OccurrenceName,
-  ShownTimes,
-} from '../core/types';
-import { nameText } from './occurrenceName';
+import type { EventKind, Occurrence, OccurrenceIdentity, ShownTimes } from '../core/types';
+import { identityText } from './occurrenceIdentity';
 import { shownTimesAfterDrag, type Shift } from './shownTimes';
 
 /** The parts of FullCalendar's `EventApi` that a drop or resize needs. */
@@ -18,36 +12,29 @@ export interface GridEvent {
   allDay: boolean;
   start: Date | null;
   end: Date | null;
-  /** The grid gives each Occurrence its `event`, `name`, `kind` and `shownTimes` here. */
+  /** The grid gives each Occurrence its `identity`, `kind` and `shownTimes` here. */
   extendedProps: Record<string, unknown>;
 }
 
 export interface Reschedule {
-  /** The ID of the Event it belongs to, as its Occurrence has it. */
-  event: EventEntryId;
-  /** Its Occurrence Name, as its Occurrence has it. */
-  name: OccurrenceName;
+  /** Its Occurrence Identity, as its Occurrence has it. */
+  identity: OccurrenceIdentity;
   /** Its Event Kind, which says whether the move asks the Scope Prompt. */
   kind: EventKind;
   shownTimes: ShownTimes;
 }
 
 /**
- * The ID FullCalendar keeps for an Occurrence: its Occurrence Name as a
+ * The ID FullCalendar keeps for an Occurrence: its Occurrence Identity as a
  * string, which tells each Occurrence apart.
  */
 export function gridId(occurrence: Occurrence): string {
-  return nameText(occurrence.name);
+  return identityText(occurrence.identity);
 }
 
-/** The ID of the Event an Occurrence belongs to; the grid gives it in `extendedProps`. */
-export function eventOf(event: Pick<GridEvent, 'extendedProps'>): EventEntryId {
-  return event.extendedProps.event as EventEntryId;
-}
-
-/** The Occurrence Name of an Occurrence; the grid gives it in `extendedProps`. */
-export function nameOf(event: Pick<GridEvent, 'extendedProps'>): OccurrenceName {
-  return event.extendedProps.name as OccurrenceName;
+/** The Occurrence Identity of an Occurrence; the grid gives it in `extendedProps`. */
+export function identityOf(event: Pick<GridEvent, 'extendedProps'>): OccurrenceIdentity {
+  return event.extendedProps.identity as OccurrenceIdentity;
 }
 
 /** The Event Kind of an Occurrence; the grid gives it in `extendedProps`. */
@@ -88,8 +75,7 @@ function reschedule(event: GridEvent, oldEvent: GridEvent, startBy: Shift, endBy
     },
   );
   return {
-    event: eventOf(event),
-    name: nameOf(event),
+    identity: identityOf(event),
     kind: kindOf(event),
     shownTimes,
   };

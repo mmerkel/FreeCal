@@ -15,7 +15,7 @@ import type {
   ImportOutcome,
   ImportSummary,
   Occurrence,
-  OccurrenceName,
+  OccurrenceIdentity,
   ScopeChoice,
   Settings,
   SettingsUpdate,
@@ -150,7 +150,7 @@ export interface CoreApi {
   rescheduleEvent(id: EventEntryId, shownTimes: ShownTimes): Promise<EventEntryId>;
   /**
    * Changes one Occurrence of a Recurring Event, given by the Occurrence
-   * Name its `Occurrence` has, in the scope `choice` names: alone, with every later one,
+   * Identity its `Occurrence` has, in the scope `choice` names: alone, with every later one,
    * or with all of them. What the user changed is what differs from the
    * Occurrence as it was. Exceptions in the scope keep what they changed on
    * their own, unless `choice` asks for them to take the change as well, and
@@ -159,13 +159,13 @@ export interface CoreApi {
    * to afterwards, such as the Exception it became.
    */
   editOccurrence(
-    name: OccurrenceName,
+    identity: OccurrenceIdentity,
     choice: ScopeChoice,
     draft: EventDraft,
   ): Promise<EventEntryId>;
   /** Moves one Occurrence of a Recurring Event to another time as `choice` says, as a drag or a resize does. */
   rescheduleOccurrence(
-    name: OccurrenceName,
+    identity: OccurrenceIdentity,
     choice: ScopeChoice,
     shownTimes: ShownTimes,
   ): Promise<EventEntryId>;
@@ -176,10 +176,10 @@ export interface CoreApi {
    * drops. `null` when the edit can only be to the Occurrence alone, with no
    * Scope Prompt, as for an Exception that names no Occurrence of its rule.
    */
-  exceptionCounts(name: OccurrenceName, draft: EventDraft): Promise<ExceptionCounts | null>;
+  exceptionCounts(identity: OccurrenceIdentity, draft: EventDraft): Promise<ExceptionCounts | null>;
   /** The `exceptionCounts` of a move of one Occurrence, as `rescheduleOccurrence` would make it. */
   rescheduleExceptionCounts(
-    name: OccurrenceName,
+    identity: OccurrenceIdentity,
     shownTimes: ShownTimes,
   ): Promise<ExceptionCounts | null>;
   /**
@@ -189,10 +189,10 @@ export interface CoreApi {
   deleteEvent(id: EventEntryId): Promise<void>;
   /**
    * Deletes one Occurrence of a Recurring Event, given by the Occurrence
-   * Name its `Occurrence` has, and leaves the rest of the Recurring Event in
+   * Identity its `Occurrence` has, and leaves the rest of the Recurring Event in
    * place.
    */
-  deleteOccurrence(name: OccurrenceName): Promise<void>;
+  deleteOccurrence(identity: OccurrenceIdentity): Promise<void>;
   /**
    * Asks the user for an `.ics` or `.zip` file to import through the system's
    * file dialog, with the dialog's `title` and the name of its file `filter`,

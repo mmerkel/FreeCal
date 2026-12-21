@@ -16,7 +16,7 @@ import {
   firstLaunch,
   occurrence,
   occurrencesChanged,
-  seriesName,
+  seriesIdentity,
 } from './test/answers';
 import { failure, settled, type FakeCore } from './test/fakeCore';
 import { eventEntryId, snapshotId } from './test/ids';
@@ -908,7 +908,7 @@ test('dragging an Event to another time reschedules it through the core', async 
   const core = firstLaunch({ calendars: [home], events: [dentist] });
   await showApp(core);
 
-  await stubGrid.props!.onreschedule!(dentist.id, { event: dentist.id }, 'single', later);
+  await stubGrid.props!.onreschedule!({ event: dentist.id }, 'single', later);
 
   expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.id, later]]);
   occurrencesChanged(core, [home], [{ ...dentist, shownTimes: later }]);
@@ -922,7 +922,7 @@ test('a refused drag says why and tells the grid to put the Event back', async (
   core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
 
   await expect(
-    stubGrid.props!.onreschedule!(dentist.id, { event: dentist.id }, 'single', later),
+    stubGrid.props!.onreschedule!({ event: dentist.id }, 'single', later),
   ).rejects.toBeDefined();
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -1021,7 +1021,7 @@ const yoga = event({
 const yogaOccurrences = ['2026-10-05', '2026-10-12', '2026-10-19'].map((date) =>
   occurrence(yoga, {
     shownTimes: { kind: 'timed', start: `${date}T09:00:00`, end: `${date}T10:30:00` },
-    name: seriesName(yoga, `${date}T09:00:00`),
+    identity: seriesIdentity(yoga, `${date}T09:00:00`),
   }),
 );
 
@@ -1065,7 +1065,7 @@ test('deleting an Occurrence asks, and “This event” deletes only that one', 
   await user.click(within(ask).getByRole('button', { name: 'This event' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(core.callsOf('deleteOccurrence')).toEqual([[seriesName(yoga, '2026-10-12T09:00:00')]]);
+  expect(core.callsOf('deleteOccurrence')).toEqual([[seriesIdentity(yoga, '2026-10-12T09:00:00')]]);
   expect(core.callsOf('deleteEvent')).toEqual([]);
   occurrencesChanged(core, [home], [yogaOccurrences[0], yogaOccurrences[2]]);
   await waitFor(() => expect(occurrencesTitled(grid, 'Yoga')).toHaveLength(2));
@@ -1132,7 +1132,7 @@ test('editing an Occurrence starts from its date, asks which events to change on
 
   expect(core.callsOf('editOccurrence')).toEqual([
     [
-      seriesName(yoga, '2026-10-19T09:00:00'),
+      seriesIdentity(yoga, '2026-10-19T09:00:00'),
       { scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true },
       expect.objectContaining({ title: 'Pilates', shownTimes: yogaOccurrences[2].shownTimes }),
     ],
@@ -1157,8 +1157,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
   };
 
   const dropped = stubGrid.props!.onreschedule!(
-    yoga.id,
-    seriesName(yoga, '2026-10-12T09:00:00'),
+    seriesIdentity(yoga, '2026-10-12T09:00:00'),
     'recurringEvent',
     moved,
   );
@@ -1171,7 +1170,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
 
   expect(core.callsOf('rescheduleOccurrence')).toEqual([
     [
-      seriesName(yoga, '2026-10-12T09:00:00'),
+      seriesIdentity(yoga, '2026-10-12T09:00:00'),
       { scope: 'this', exceptionsToo: false, removeDropped: true },
       moved,
     ],
@@ -1187,7 +1186,7 @@ test('a Recurring Event whose rule the editor can’t show still asks which Occu
     shownTimes: monday,
     kind: 'recurringEvent',
   });
-  const shown = occurrence(hourly, { name: seriesName(hourly, '2026-10-05T09:00:00') });
+  const shown = occurrence(hourly, { identity: seriesIdentity(hourly, '2026-10-05T09:00:00') });
   const core = firstLaunch({ calendars: [home], events: [shown] });
   await showApp(core);
   const details = await openOccurrence(user, core, hourly);
@@ -1388,7 +1387,7 @@ test('an Exception naming no Occurrence moves alone when dropped, without asking
     end: '2026-10-13T15:30:00',
   };
 
-  await stubGrid.props!.onreschedule!(tuesday.id, { event: tuesday.id }, 'single', moved);
+  await stubGrid.props!.onreschedule!({ event: tuesday.id }, 'single', moved);
 
   expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
   expect(core.callsOf('rescheduleEvent')).toEqual([[tuesday.id, moved]]);

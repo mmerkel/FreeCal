@@ -18,10 +18,9 @@
   import type {
     AccountId,
     Calendar,
-    EventEntryId,
     EventKind,
     Occurrence,
-    OccurrenceName,
+    OccurrenceIdentity,
     View,
     ShownTimes,
   } from '../core/types';
@@ -33,8 +32,7 @@
   import { canEdit, marks, whyReadOnly, type SelectionKey } from './windowModel.svelte';
   import {
     gridId,
-    eventOf,
-    nameOf,
+    identityOf,
     rescheduleOfDrop,
     rescheduleOfResize,
     type Reschedule,
@@ -59,27 +57,26 @@
     onrangechange?: (range: VisibleRange) => void;
     /** The user clicked an empty slot or dragged across a range. */
     onselectslot?: (shownTimes: ShownTimes) => void;
-    /** The user clicked an Occurrence: the ID of its Event and its Occurrence Name. */
-    onopenevent?: (event: EventEntryId, name: OccurrenceName) => void;
+    /** The user clicked an Occurrence: its Occurrence Identity. */
+    onopenevent?: (identity: OccurrenceIdentity) => void;
     /** The user clicked a day number or a day's heading. */
     onopenday?: (date: Temporal.PlainDate) => void;
     /**
      * The user dragged an Occurrence to another time or dragged its edge:
-     * the ID of its Event, its Occurrence Name, its Event Kind and its new
-     * time. If the promise rejects, the Occurrence goes back to where it was.
+     * its Occurrence Identity, its Event Kind and its new time. If the
+     * promise rejects, the Occurrence goes back to where it was.
      */
     onreschedule?: (
-      event: EventEntryId,
-      name: OccurrenceName,
+      identity: OccurrenceIdentity,
       kind: EventKind,
       shownTimes: ShownTimes,
     ) => Promise<void>;
     /**
      * The user tried to drag an Occurrence, or its edge, that the grid
-     * doesn't offer to move: its Occurrence Name. It is reported once per
-     * press, and the press doesn't open it.
+     * doesn't offer to move: its Occurrence Identity. It is reported once
+     * per press, and the press doesn't open it.
      */
-    onrefusedrag?: (name: OccurrenceName) => void;
+    onrefusedrag?: (identity: OccurrenceIdentity) => void;
     /**
      * The user started (`true`) or ended (`false`) pressing on the grid, as
      * for a drag, a resize or a drag-to-create. Meanwhile the grid holds back
@@ -183,7 +180,7 @@
     const occurrence = occurrences.find((occurrence) => gridId(occurrence) === pressedId);
     fixedPress = undefined;
     refused = true;
-    if (occurrence) onrefusedrag?.(occurrence.name);
+    if (occurrence) onrefusedrag?.(occurrence.identity);
   }
 
   function release() {
@@ -194,11 +191,11 @@
   /** Counts drags the owner refused, so that the Occurrences are drawn again. */
   let redraws = $state(0);
 
-  function reschedule({ event, name, kind, shownTimes }: Reschedule) {
+  function reschedule({ identity, kind, shownTimes }: Reschedule) {
     // The grid may be a new one by the time the core answers, so the
     // Occurrences are drawn again rather than the drag reverted. The owner
     // shows why it refused, unless a dialog it opened is why.
-    onreschedule?.(event, name, kind, shownTimes).catch(() => redraws++);
+    onreschedule?.(identity, kind, shownTimes).catch(() => redraws++);
   }
 
   // FullCalendar reads `now` only when it is created, so a new today, once a
@@ -248,7 +245,7 @@
       eventClick: (clicked) => {
         clicked.jsEvent.preventDefault();
         if (refused) return;
-        onopenevent?.(eventOf(clicked.event), nameOf(clicked.event));
+        onopenevent?.(identityOf(clicked.event));
       },
       // For a refused drag, which FullCalendar doesn't report.
       eventDidMount: (mounted) => (mounted.el.dataset.occurrence = mounted.event.id),
@@ -341,8 +338,7 @@
         allDay: span !== undefined || occurrence.shownTimes.kind === 'allDay',
         editable,
         extendedProps: {
-          event: occurrence.event,
-          name: occurrence.name,
+          identity: occurrence.identity,
           shownTimes: occurrence.shownTimes,
           kind: occurrence.kind,
         },

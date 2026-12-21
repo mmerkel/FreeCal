@@ -135,11 +135,11 @@ fn guests_of_one_exception_make_its_whole_recurring_event_read_only() {
     let first = on(core, "2026-10-05");
     let shown_times = timed("2026-10-05T10:00:00", "2026-10-05T11:00:00");
     refused_for_guests(core.reschedule_occurrence(
-        &first.name,
+        &first.identity,
         crate::support::choice(Scope::This, false),
         shown_times,
     ));
-    refused_for_guests(core.delete_occurrence(&first.name));
+    refused_for_guests(core.delete_occurrence(&first.identity));
 }
 
 /// Asserts that the Event "mine" has no guests and can be changed.
@@ -251,5 +251,11 @@ fn the_hostile_event_s_title_names_no_guest() {
     let server = OnServer::writable_with(&[("hostile", hostile)]);
     let occurrence = on(&server.core, "2026-10-12");
     assert!(!occurrence.has_guests);
-    assert!(!server.core.event(occurrence.event).unwrap().has_guests);
+    assert!(
+        !server
+            .core
+            .event(occurrence.identity.event)
+            .unwrap()
+            .has_guests
+    );
 }

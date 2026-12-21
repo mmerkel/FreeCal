@@ -224,6 +224,7 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     let id = core
         .occurrences(date("2026-10-05"), date("2026-10-06"))
         .unwrap()[0]
+        .identity
         .event;
     let later = timed("2026-10-05T23:00:00", "2026-10-06T02:30:00");
     core.edit_event(id, draft(home, "Flight", later)).unwrap();

@@ -179,10 +179,10 @@ impl OnServer {
     /// Renames the Occurrence on `date` to `title`, in `scope`.
     fn rename(&self, date: &str, scope: Scope, title: &str) {
         let occurrence = self.on(date);
-        let event = self.core.event(occurrence.event).unwrap();
+        let event = self.core.event(occurrence.identity.event).unwrap();
         self.core
             .edit_occurrence(
-                &occurrence.name,
+                &occurrence.identity,
                 crate::support::choice(scope, false),
                 EventDraft {
                     title: title.to_owned(),
@@ -198,7 +198,7 @@ impl OnServer {
         let occurrence = self.on(date);
         self.core
             .reschedule_occurrence(
-                &occurrence.name,
+                &occurrence.identity,
                 crate::support::choice(scope, false),
                 shown_times,
             )
@@ -807,7 +807,7 @@ mod recurrence {
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         );
         let third = on_server.on("2026-10-19");
-        on_server.core.delete_occurrence(&third.name).unwrap();
+        on_server.core.delete_occurrence(&third.identity).unwrap();
         on_server.sync();
 
         assert_eq!(on_server.shows(on_server.work).len(), 3);
@@ -822,7 +822,10 @@ mod recurrence {
         on_server.sync();
 
         let exception = on_server.on("2026-10-12");
-        on_server.core.delete_occurrence(&exception.name).unwrap();
+        on_server
+            .core
+            .delete_occurrence(&exception.identity)
+            .unwrap();
         on_server.sync();
 
         assert_eq!(on_server.shows(on_server.work).len(), 2);
@@ -870,11 +873,11 @@ mod recurrence {
         on_server.sync();
 
         let first = on_server.on("2026-10-05");
-        let event = on_server.core.event(first.event).unwrap();
+        let event = on_server.core.event(first.identity.event).unwrap();
         on_server
             .core
             .edit_occurrence(
-                &first.name,
+                &first.identity,
                 crate::support::choice(Scope::All, false),
                 EventDraft {
                     repeat: event.repeat,
@@ -993,9 +996,9 @@ mod recurrence {
         // Cancelling an Exception and another Occurrence leaves the other
         // VEVENTs as they were.
         let late = on_server.on("2026-10-19");
-        on_server.core.delete_occurrence(&late.name).unwrap();
+        on_server.core.delete_occurrence(&late.identity).unwrap();
         let last = on_server.on("2026-10-26");
-        on_server.core.delete_occurrence(&last.name).unwrap();
+        on_server.core.delete_occurrence(&last.identity).unwrap();
         on_server.sync();
         let text = on_server.on_server("yoga");
         for kept in &kept[..4] {
@@ -1041,7 +1044,7 @@ mod undo {
     fn undoing_a_cancelled_occurrence_is_sent() {
         let (on_server, _) = OnServer::with_yoga(3);
         let second = on_server.on("2026-10-12");
-        on_server.core.delete_occurrence(&second.name).unwrap();
+        on_server.core.delete_occurrence(&second.identity).unwrap();
         let cancelled = on_server.newest();
         on_server.sync();
         assert_eq!(on_server.another_client_shows(&on_server.url).len(), 2);

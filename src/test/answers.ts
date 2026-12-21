@@ -10,7 +10,7 @@ import type {
   Event,
   EventEntryId,
   Occurrence,
-  OccurrenceName,
+  OccurrenceIdentity,
   StructuredText,
   SyncStatuses,
 } from '../core/types';
@@ -120,20 +120,19 @@ export function plainText(text: string): StructuredText {
   };
 }
 
-/** The Occurrence Name of the Occurrence of the Recurring Event `of`, or of the one with that ID, with the recurrence ID `id`. */
-export function seriesName(of: Event | EventEntryId, id: string): OccurrenceName {
-  return { recurringEvent: typeof of === 'object' ? of.id : of, recurrenceId: recurrenceId(id) };
+/** The Occurrence Identity of the Occurrence of the Recurring Event `of`, or of the one with that ID, with the recurrence ID `id`. */
+export function seriesIdentity(of: Event | EventEntryId, id: string): OccurrenceIdentity {
+  return { event: typeof of === 'object' ? of.id : of, recurrenceId: recurrenceId(id) };
 }
 
 /**
- * The Occurrence of `of` at its own time, named by `of`'s ID, or at
- * `fields.shownTimes` with the `fields.name` the test gives for an
- * Occurrence of a Recurring Event (`seriesName`).
+ * The Occurrence of `of` at its own time, identified by `of`'s ID, or at
+ * `fields.shownTimes` with the `fields.identity` the test gives for an
+ * Occurrence of a Recurring Event (`seriesIdentity`).
  */
 export function occurrence(of: Event, fields: Partial<Occurrence> = {}): Occurrence {
   return {
-    event: of.id,
-    name: { event: of.id },
+    identity: { event: of.id },
     calendarId: of.calendarId,
     title: of.title,
     shownTimes: of.shownTimes,

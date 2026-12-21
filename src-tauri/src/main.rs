@@ -22,7 +22,7 @@ use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
     Core, ErrorCode, Event, EventDraft, EventEntryId, EventHistoryLine, ExceptionCounts,
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence,
-    OccurrenceName, ScopeChoice, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
+    OccurrenceIdentity, ScopeChoice, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
     SignalSink, SnapshotId, SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View,
     link_allowed,
 };
@@ -405,41 +405,42 @@ fn reschedule_event(
 #[tauri::command]
 fn edit_occurrence(
     core: State<Core>,
-    name: OccurrenceName,
+    identity: OccurrenceIdentity,
     choice: ScopeChoice,
     draft: EventDraft,
 ) -> CommandResult<EventEntryId> {
-    core.edit_occurrence(&name, choice, draft)
+    core.edit_occurrence(&identity, choice, draft)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_occurrence(
     core: State<Core>,
-    name: OccurrenceName,
+    identity: OccurrenceIdentity,
     choice: ScopeChoice,
     shown_times: ShownTimes,
 ) -> CommandResult<EventEntryId> {
-    core.reschedule_occurrence(&name, choice, shown_times)
+    core.reschedule_occurrence(&identity, choice, shown_times)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn exception_counts(
     core: State<Core>,
-    name: OccurrenceName,
+    identity: OccurrenceIdentity,
     draft: EventDraft,
 ) -> CommandResult<Option<ExceptionCounts>> {
-    core.exception_counts(&name, draft).map_err(ErrorCode::from)
+    core.exception_counts(&identity, draft)
+        .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_exception_counts(
     core: State<Core>,
-    name: OccurrenceName,
+    identity: OccurrenceIdentity,
     shown_times: ShownTimes,
 ) -> CommandResult<Option<ExceptionCounts>> {
-    core.reschedule_exception_counts(&name, shown_times)
+    core.reschedule_exception_counts(&identity, shown_times)
         .map_err(ErrorCode::from)
 }
 
@@ -449,8 +450,8 @@ fn delete_event(core: State<Core>, id: EventEntryId) -> CommandResult<()> {
 }
 
 #[tauri::command]
-fn delete_occurrence(core: State<Core>, name: OccurrenceName) -> CommandResult<()> {
-    core.delete_occurrence(&name).map_err(ErrorCode::from)
+fn delete_occurrence(core: State<Core>, identity: OccurrenceIdentity) -> CommandResult<()> {
+    core.delete_occurrence(&identity).map_err(ErrorCode::from)
 }
 
 /// Asks the user for an `.ics` or `.zip` file to import through the system's

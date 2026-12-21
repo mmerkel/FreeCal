@@ -68,14 +68,14 @@ fn adding_a_calendar_pulls_its_events() {
         .occurrences(date("2026-10-01"), date("2026-11-01"))
         .unwrap();
     assert_eq!(occurrences.len(), 2);
-    let standup = core.event(occurrences[0].event).unwrap();
+    let standup = core.event(occurrences[0].identity.event).unwrap();
     assert_eq!(standup.calendar_id, added[0].id);
     assert_eq!(standup.title, "standup");
     assert_eq!(
         standup.shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T09:30:00")
     );
-    let offsite = core.event(occurrences[1].event).unwrap();
+    let offsite = core.event(occurrences[1].identity.event).unwrap();
     assert_eq!(offsite.shown_times, all_day("2026-10-07", "2026-10-09"));
 }
 
@@ -110,7 +110,7 @@ fn a_recurring_event_comes_with_its_exceptions() {
         .unwrap();
     let (_, served) = radicale.get_event(&user, &work, "weekly");
     let held = |occurrence: usize| {
-        core.original_server_data(occurrences[occurrence].event)
+        core.original_server_data(occurrences[occurrence].identity.event)
             .unwrap()
             .map(|server| server.data)
     };
@@ -153,6 +153,7 @@ mod original_server_data {
     fn standup(core: &Core) -> EventEntryId {
         core.occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap()[0]
+            .identity
             .event
     }
 
@@ -449,7 +450,7 @@ mod floating_times {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let standup = core.event(occurrences[0].event).unwrap();
+        let standup = core.event(occurrences[0].identity.event).unwrap();
         assert_eq!(standup.pinned_zone.as_deref(), Some("America/New_York"));
         assert_eq!(
             standup.shown_times,
@@ -473,7 +474,7 @@ mod floating_times {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let standup = core.event(occurrences[0].event).unwrap();
+        let standup = core.event(occurrences[0].identity.event).unwrap();
         assert_eq!(standup.pinned_zone.as_deref(), Some("Asia/Tokyo"));
         assert_eq!(
             standup.shown_times,
@@ -531,7 +532,7 @@ mod hostile {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let event = core.event(occurrences[0].event).unwrap();
+        let event = core.event(occurrences[0].identity.event).unwrap();
         // CalDAV's XML turns line breaks into `\n` (XML 1.0, 2.11).
         assert_eq!(event.title, field("title").replace("\r\n", "\n"));
         assert_eq!(event.location.text, field("location"));
@@ -571,7 +572,7 @@ mod hostile {
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
         let stored = core
-            .original_server_data(occurrences[0].event)
+            .original_server_data(occurrences[0].identity.event)
             .unwrap()
             .unwrap();
         let (etag, served) = radicale.get_event(&user, &work, "hostile");

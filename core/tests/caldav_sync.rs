@@ -372,7 +372,7 @@ fn a_synced_recurrence_id_in_utc_names_the_occurrence_in_the_skipped_hour() {
         .find(|found| found.title == "Changed")
         .unwrap();
     assert_eq!(
-        synced.harness.stored_recurrence_id(changed.event),
+        synced.harness.stored_recurrence_id(changed.identity.event),
         Some(recurrence_id("2026-03-29T02:30:00[Europe/Berlin]"))
     );
 }
@@ -1690,15 +1690,18 @@ mod server_objects {
         synced
             .core
             .reschedule_occurrence(
-                &second.name,
+                &second.identity,
                 crate::support::choice(freecal_core::Scope::This, false),
                 support::timed("2026-10-12T12:00:00", "2026-10-12T13:00:00"),
             )
             .unwrap();
 
         let moved = support::on(&synced.core, "2026-10-12");
-        assert_ne!(moved.event, second.event, "an Exception");
-        let held = synced.core.original_server_data(moved.event).unwrap();
+        assert_ne!(moved.identity.event, second.identity.event, "an Exception");
+        let held = synced
+            .core
+            .original_server_data(moved.identity.event)
+            .unwrap();
         assert!(held.is_some());
         assert_eq!(held, synced.held("Weekly"));
     }
@@ -1752,7 +1755,7 @@ mod server_objects {
                 .unwrap()
                 .into_iter()
                 .map(|occurrence| {
-                    let event = synced.core.event(occurrence.event).unwrap();
+                    let event = synced.core.event(occurrence.identity.event).unwrap();
                     let of_recurring = occurrence.kind != EventKind::Single
                         || event.apart == Some(Apart::NamesNoOccurrence);
                     (occurrence.title, of_recurring)
@@ -1903,7 +1906,7 @@ mod server_objects {
                     &format!("{}{}", recurring("Weekly"), moved("Moved")),
                 );
                 let first = support::on(&synced.core, "2026-10-05");
-                let event = synced.core.event(first.event).unwrap();
+                let event = synced.core.event(first.identity.event).unwrap();
                 let freecal_core::ShownTimes::Timed { start, end } = event.shown_times else {
                     panic!("a timed Event");
                 };
@@ -1920,7 +1923,7 @@ mod server_objects {
                 synced
                     .core
                     .edit_occurrence(
-                        &first.name,
+                        &first.identity,
                         crate::support::choice(freecal_core::Scope::All, false),
                         draft,
                     )

@@ -11,14 +11,14 @@ import type {
   LeftOut,
   ScopeChoice,
   ExistingEvents,
-  OccurrenceName,
+  OccurrenceIdentity,
   ShownTimes,
   UndoAnswer,
   UndoReply,
 } from '../core/types';
 import { errorText, t, tCount, titleText } from '../i18n';
 import { logFailure } from './logFailure';
-import { sameName } from './occurrenceName';
+import { sameIdentity } from './occurrenceIdentity';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
 import { undoneText } from './undoTexts';
@@ -203,9 +203,11 @@ export class WindowDialogs {
     if (!detailsKey || detailsKey.name === null) return undefined;
     return this.#occurrence(detailsKey.name);
   }
-  /** The Occurrence in view with the Occurrence Name `name`. */
-  #occurrence(name: OccurrenceName) {
-    return this.#model.occurrences.find((occurrence) => sameName(occurrence.name, name));
+  /** The Occurrence in view with the Occurrence Identity `identity`. */
+  #occurrence(identity: OccurrenceIdentity) {
+    return this.#model.occurrences.find((occurrence) =>
+      sameIdentity(occurrence.identity, identity),
+    );
   }
   /**
    * Whether the grid holds back a new today for a dropped Occurrence while
@@ -247,9 +249,9 @@ export class WindowDialogs {
 
   /**
    * Opens the details of the Event with ID `event`: of its Occurrence with
-   * the Occurrence Name `name`, or with `null` of the whole Event.
+   * the Occurrence Identity `name`, or with `null` of the whole Event.
    */
-  openDetails(event: EventEntryId, name: OccurrenceName | null = null) {
+  openDetails(event: EventEntryId, name: OccurrenceIdentity | null = null) {
     this.#failure = undefined;
     this.#show({ kind: 'details' });
     this.#model.openDetails({ event, name }, () => this.close());
@@ -327,29 +329,24 @@ export class WindowDialogs {
   }
 
   /**
-   * A drag or resize in the grid of the Occurrence with the Occurrence Name
-   * `name` of the Event with ID `event` and the Event Kind `kind`; unless it
+   * A drag or resize in the grid of the Occurrence with the Occurrence
+   * Identity `identity` and the Event Kind `kind`; unless it
    * is single, it asks which Occurrences move first. Rejects when a dialog is open, as
    * when a shortcut opened one during the drag, when the user cancels or
    * when the core fails, and the grid puts the Occurrence back.
    */
-  async reschedule(
-    event: EventEntryId,
-    name: OccurrenceName,
-    kind: EventKind,
-    shownTimes: ShownTimes,
-  ) {
+  async reschedule(identity: OccurrenceIdentity, kind: EventKind, shownTimes: ShownTimes) {
     // Every dialog is modal, so only a drag under way when one opened drops here.
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
     if (kind === 'single') {
-      write = () => this.#core.rescheduleEvent(event, shownTimes);
+      write = () => this.#core.rescheduleEvent(identity.event, shownTimes);
     } else {
       const choice = await this.#askScope('move', () =>
-        this.#core.rescheduleExceptionCounts(name, shownTimes),
+        this.#core.rescheduleExceptionCounts(identity, shownTimes),
       );
       if (choice === null) throw new Error('The move was cancelled.');
-      write = () => this.#core.rescheduleOccurrence(name, choice, shownTimes);
+      write = () => this.#core.rescheduleOccurrence(identity, choice, shownTimes);
     }
     try {
       await write();
@@ -364,10 +361,10 @@ export class WindowDialogs {
   /**
    * A drag the grid refused, because the Occurrence's Calendar is read-only
    * or its Event has guests, as `whyReadOnly` says: of the Occurrence with
-   * the Occurrence Name `name`.
+   * the Occurrence Identity `identity`.
    */
-  refuseDrag(name: OccurrenceName) {
-    const dragged = this.#occurrence(name);
+  refuseDrag(identity: OccurrenceIdentity) {
+    const dragged = this.#occurrence(identity);
     const calendar = this.#model.directory?.calendars.find(
       (found) => found.id === dragged?.calendarId,
     );

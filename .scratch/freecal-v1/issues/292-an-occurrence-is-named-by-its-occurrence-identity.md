@@ -11,12 +11,26 @@ Spec: none (no change for the user). ADR 0022, ADR 0023. Layout: "By phase", 292
 
 **Blocked by:** 290
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `OccurrenceIdentity` replaces `OccurrenceName` in the core and the generated types; an Exception's identity has no recurrence ID, an Occurrence of the rule's has one (a core test of each case, a single-kind Exception included)
-- [ ] `Occurrence.event` is gone; the window opens details and finds an Occurrence by its identity
-- [ ] A recurrence ID that names no Occurrence any more is refused as before (the existing tests pass with the new type)
-- [ ] Nothing changes for the user
-- [ ] `GLOSSARY.md` follows: no "Occurrence Name" left outside closed tickets (the glossary entry is replaced already)
+- [x] `OccurrenceIdentity` replaces `OccurrenceName` in the core and the generated types; an Exception's identity has no recurrence ID, an Occurrence of the rule's has one (a core test of each case, a single-kind Exception included)
+- [x] `Occurrence.event` is gone; the window opens details and finds an Occurrence by its identity
+- [x] A recurrence ID that names no Occurrence any more is refused as before (the existing tests pass with the new type)
+- [x] Nothing changes for the user
+- [x] `GLOSSARY.md` follows: no "Occurrence Name" left outside closed tickets (the glossary entry is replaced already)
+
+## Comments
+
+- 2026-12-21: Started from commit 0cb9ea1b923d64fedc395f3dbf06de9b7619a491.
+- 2026-12-21, implementation:
+  - **Decision, for review:** the grid's callbacks hand the Occurrence Identity alone: `onopenevent(identity)`, `onreschedule(identity, kind, shownTimes)` (`src/lib/CalendarGrid.svelte`), and `Reschedule` (`src/lib/gridDrag.ts`) drops its `event`; `WindowDialogs.reschedule` moves a single Event by `identity.event`. Strongest con: `openDetails(event, name)` still takes both until 293, so App passes `identity.event` beside the identity, one value twice.
+  - **Decision, for review:** `identityText` (`src/lib/occurrenceIdentity.ts`) leaves out a field that is `undefined`, so `{ event, recurrenceId: undefined }` and `{ event }` are one identity, as TypeScript lets the window write either. Strongest con: a rule of the window's own; the core never sends `undefined`, so it guards only test-made or window-made identities.
+  - **Decision, for review:** the core reads `"recurrenceId": null` as no recurrence ID (`#[serde(default)]` on the `Option`), and leaves the field out when it writes one without. Strongest con: two spellings of one identity are accepted at the interface; refusing `null` would need a custom deserializer for no reader that sends it.
+  - Built: `OccurrenceIdentity` (`core/src/event/mod.rs`), `{ event, recurrenceId? }`, `deny_unknown_fields`, with `OccurrenceIdentity::of_event`; `Occurrence.identity` in place of `event` and `name`; `Opened::load_occurrence`, `cancel_occurrence`, `exception_counts`, `edit_occurrence` and the `Core` operations take it; the Tauri commands take `identity` (`src-tauri/src/main.rs`, `src/core/tauriCore.ts`). The window: `src/lib/occurrenceIdentity.ts` (`identityText`, `sameIdentity`); the grid's `extendedProps` hold `identity`, read by `identityOf` (`gridDrag.ts`), in place of `eventOf` and `nameOf`; the Selection Key's `name` is an identity.
+  - Tests: `an_identity_has_a_recurrence_id_only_where_no_exception_changed_it` (`core/tests/recurrence_scopes.rs`) replaces `the_event_an_occurrence_opens_is_the_one_its_name_names`, over every Event Kind with both single-kind Exceptions; `an_identity_of_another_shape_is_refused` (`core/src/store/mod.rs`) now accepts `{ event, recurrenceId }`; `gridDrag.test.ts` checks an `undefined` recurrence ID. The refusal of a recurrence ID that names no Occurrence passes unchanged (`an_exceptions_id_with_a_recurrence_id_is_refused`, `an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone`).
+  - Switched-off tests: none turned off, none named this ticket.
+  - New terms (code only): **`OccurrenceIdentity::of_event`**, the identity of an Event by its ID alone; **`identityOf`** (`gridDrag.ts`), the identity the grid keeps for an Occurrence; test helpers **`identity_at`** (`core/tests/support/mod.rs`, was `named`) and **`seriesIdentity`** (`src/test/answers.ts`, was `seriesName`).
+  - Left: ticket 291's grilling record still says "Occurrence Name" where it records what was replaced; left as written.
+  - Conformance Breaches: none.

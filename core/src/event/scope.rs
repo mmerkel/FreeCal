@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::{EndDate, RepeatRule};
 use super::{
-    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, OccurrenceName, Opened,
-    RecurrenceId, Source, new_uid, rule,
+    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, OccurrenceIdentity,
+    Opened, RecurrenceId, Source, new_uid, rule,
 };
 use crate::history::SnapshotWriter;
 use crate::history::{SnapshotOrigin, UserAction};
@@ -130,7 +130,7 @@ pub struct ScopeExceptions {
     pub cancelled_back: u32,
 }
 
-/// The [`ExceptionCounts`] of `change` to the Occurrence `name`, as
+/// The [`ExceptionCounts`] of `change` to the Occurrence `identity`, as
 /// [`edit_occurrence`] would make it,
 /// counted by the step that carries the Exceptions over. None when the
 /// change can only be to that Occurrence alone, with no question: an
@@ -141,10 +141,10 @@ pub struct ScopeExceptions {
 pub(crate) fn exception_counts(
     source: &impl Source,
     zone: Tz,
-    name: &OccurrenceName,
+    identity: &OccurrenceIdentity,
     change: &Edit,
 ) -> Result<Option<ExceptionCounts>> {
-    let (opened, named) = Opened::load_occurrence(source, name)?;
+    let (opened, named) = Opened::load_occurrence(source, identity)?;
     let named = &named;
     let loaded = &opened.loaded;
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {
@@ -232,7 +232,7 @@ impl Edit {
     }
 }
 
-/// Changes the Occurrence `name`, as its [`crate::Occurrence`] has it, in
+/// Changes the Occurrence `identity`, as its [`crate::Occurrence`] has it, in
 /// the scope and with the Exceptions as `choice` says (see
 /// [`ExceptionCounts`]): its recurrence ID compared with the stored ones as
 /// it is, so one in another form than the stored one names no Occurrence
@@ -244,11 +244,11 @@ impl Edit {
 pub(crate) fn edit_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    name: &OccurrenceName,
+    identity: &OccurrenceIdentity,
     choice: ScopeChoice,
     change: Edit,
 ) -> Result<EventEntryId> {
-    let (opened, recurrence_id) = Opened::load_occurrence(snapshot_writer, name)?;
+    let (opened, recurrence_id) = Opened::load_occurrence(snapshot_writer, identity)?;
     edit_opened(
         snapshot_writer,
         zone,

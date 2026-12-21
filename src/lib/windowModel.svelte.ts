@@ -8,7 +8,7 @@ import type {
   Event,
   EventEntryId,
   Occurrence,
-  OccurrenceName,
+  OccurrenceIdentity,
   Settings,
   SettingsUpdate,
   SidebarState,
@@ -18,7 +18,7 @@ import type {
 import { errorText, startupText, t } from '../i18n';
 import { dateChanged, opening, type Navigation } from './navigation';
 import { NewestRead } from './newestRead';
-import { sameName } from './occurrenceName';
+import { sameIdentity } from './occurrenceIdentity';
 import { logFailure } from './logFailure';
 import { DEFAULT_SETTINGS } from './settings';
 import { SyncingDelay } from './syncDisplay.svelte';
@@ -69,7 +69,7 @@ export interface Directory {
 /**
  * What the details or the editor are open on, which the grid marks
  * (Selection Key): the ID of the Event the details show and, when an
- * Occurrence was opened, its Occurrence Name; `null` when the whole Event
+ * Occurrence was opened, its Occurrence Identity; `null` when the whole Event
  * was, as from the Asks First dialog. Both stay as they are while the Event
  * changes, so nothing refreshes them. The Window Model holds it, and the
  * details, the editor and the grid read it from there
@@ -77,7 +77,7 @@ export interface Directory {
  */
 export interface SelectionKey {
   event: EventEntryId;
-  name: OccurrenceName | null;
+  name: OccurrenceIdentity | null;
 }
 
 /**
@@ -85,8 +85,8 @@ export interface SelectionKey {
  * Occurrence opened, or every Occurrence of the Event opened whole.
  */
 export function marks(key: SelectionKey | undefined, occurrence: Occurrence): boolean {
-  if (key === undefined || occurrence.event !== key.event) return false;
-  return key.name === null || sameName(key.name, occurrence.name);
+  if (key === undefined || occurrence.identity.event !== key.event) return false;
+  return key.name === null || sameIdentity(key.name, occurrence.identity);
 }
 
 /** The details of the Selection Key are open, as the window told the model (Open Details). */

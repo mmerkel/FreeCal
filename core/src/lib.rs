@@ -54,7 +54,7 @@ pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
     Apart, Event, EventDraft, EventKind, EventTimes, ExceptionCounts, Frequency, Occurrence,
-    OccurrenceName, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions,
+    OccurrenceIdentity, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions,
     ServerObject, ShownTimes, TakenFields, UnsentChange,
 };
 pub use history::{
@@ -912,7 +912,7 @@ impl Core {
     }
 
     /// Changes one Occurrence of a Recurring Event, given by the
-    /// [`OccurrenceName`] its [`Occurrence`] has, in the scope `choice` names:
+    /// [`OccurrenceIdentity`] its [`Occurrence`] has, in the scope `choice` names:
     /// alone, as an Exception; with every later one, as a Recurring Event of
     /// their own; or with all of them. What the user changed is what differs
     /// from the Occurrence as it was. Exceptions in the scope keep what they
@@ -926,22 +926,22 @@ impl Core {
     /// the Event it became in another Calendar.
     pub fn edit_occurrence(
         &self,
-        name: &OccurrenceName,
+        identity: &OccurrenceIdentity,
         choice: ScopeChoice,
         draft: EventDraft,
     ) -> Result<EventEntryId> {
-        self.edit_in_scope(name, choice, Edit::Draft(draft))
+        self.edit_in_scope(identity, choice, Edit::Draft(draft))
     }
 
     /// Moves one Occurrence of a Recurring Event to another time in a scope,
     /// as a drag or a resize in the grid does (see [`Core::edit_occurrence`]).
     pub fn reschedule_occurrence(
         &self,
-        name: &OccurrenceName,
+        identity: &OccurrenceIdentity,
         choice: ScopeChoice,
         shown_times: ShownTimes,
     ) -> Result<EventEntryId> {
-        self.edit_in_scope(name, choice, Edit::Reschedule(shown_times))
+        self.edit_in_scope(identity, choice, Edit::Reschedule(shown_times))
     }
 
     /// The Exceptions with values of their own that the edit `draft` of one
@@ -954,37 +954,37 @@ impl Core {
     /// of its rule (ADR 0022).
     pub fn exception_counts(
         &self,
-        name: &OccurrenceName,
+        identity: &OccurrenceIdentity,
         draft: EventDraft,
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
-        event::exception_counts(&*self.store(), zone, name, &Edit::Draft(draft))
+        event::exception_counts(&*self.store(), zone, identity, &Edit::Draft(draft))
     }
 
     /// The [`Core::exception_counts`] of a move of one Occurrence, as
     /// [`Core::reschedule_occurrence`] would make it.
     pub fn reschedule_exception_counts(
         &self,
-        name: &OccurrenceName,
+        identity: &OccurrenceIdentity,
         shown_times: ShownTimes,
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
         let edit = Edit::Reschedule(shown_times);
-        event::exception_counts(&*self.store(), zone, name, &edit)
+        event::exception_counts(&*self.store(), zone, identity, &edit)
     }
 
     /// Changes one Occurrence in a scope, and gives back the ID of the
     /// Event it belongs to afterwards ([`event::edit_occurrence`]).
     fn edit_in_scope(
         &self,
-        name: &OccurrenceName,
+        identity: &OccurrenceIdentity,
         choice: ScopeChoice,
         edit: Edit,
     ) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        let origin = edit.user_action(self.calendar_of(name.event())?);
+        let origin = edit.user_action(self.calendar_of(identity.event)?);
         self.write_snapshot(origin, |snapshot_writer| {
-            event::edit_occurrence(snapshot_writer, zone, name, choice, edit)
+            event::edit_occurrence(snapshot_writer, zone, identity, choice, edit)
         })
     }
 
@@ -999,17 +999,17 @@ impl Core {
     }
 
     /// Deletes one Occurrence of a Recurring Event, given by the
-    /// [`OccurrenceName`] its [`Occurrence`] has, and leaves the rest of the
+    /// [`OccurrenceIdentity`] its [`Occurrence`] has, and leaves the rest of the
     /// Recurring Event in place: the Occurrence becomes a cancelled
     /// Exception, and an Exception that changed it is deleted. The only
     /// Occurrence of an Exception whose Recurring Event is gone is the
-    /// Exception, which goes. `OccurrenceNotFound` for a name with no
+    /// Exception, which goes. `OccurrenceNotFound` for an identity with no
     /// Occurrence of a Recurring Event to cancel: a single Event's, a
     /// Recurring Event's as a whole, or a recurrence ID the rule no longer
     /// gives, as after its start changed.
-    pub fn delete_occurrence(&self, name: &OccurrenceName) -> Result<()> {
+    pub fn delete_occurrence(&self, identity: &OccurrenceIdentity) -> Result<()> {
         self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
-            event::cancel_occurrence(snapshot_writer, name)
+            event::cancel_occurrence(snapshot_writer, identity)
         })
     }
 

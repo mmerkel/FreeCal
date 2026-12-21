@@ -25,10 +25,10 @@ const sampleEvent = first<Event>(samples.Event);
 const recurring = branded<Occurrence>(
   samples.Occurrence.find((occurrence) => occurrence.kind === 'recurringEvent')!,
 );
-const name = recurring.name;
-/** A single-kind Event's ID and Occurrence Name. */
+const identity = recurring.identity;
+/** A single-kind Event's ID and Occurrence Identity. */
 const single = eventEntryId(3);
-const singleName = { event: single };
+const singleIdentity = { event: single };
 const weekly = first<Repeat>(samples.Repeat);
 const shownTimes = branded<Event['shownTimes']>(samples.ShownTimes[1]);
 const file = '/home/user/a.ics';
@@ -48,12 +48,12 @@ async function started(core = new FakeCore()) {
   return { core, model, dialogs };
 }
 
-/** Opens the editor for the Occurrence `name` of a Recurring Event repeating `repeat`. */
+/** Opens the editor for the Occurrence `identity` of a Recurring Event repeating `repeat`. */
 async function editingOccurrence(repeat: Repeat | null = weekly) {
   const opened = started();
   const { core, dialogs } = await opened;
   core.answer('event', { ...sampleEvent, repeat });
-  dialogs.openDetails(sampleEvent.id, name);
+  dialogs.openDetails(sampleEvent.id, identity);
   await settled();
   dialogs.startEditing();
   core.calls.splice(0);
@@ -98,9 +98,9 @@ describe('the Scope Prompt of an edit', () => {
     dialogs.chooseScope({ scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true });
     await saved;
 
-    expect(core.callsOf('exceptionCounts')).toEqual([[name, draft]]);
+    expect(core.callsOf('exceptionCounts')).toEqual([[identity, draft]]);
     expect(core.callsOf('editOccurrence')).toEqual([
-      [name, { scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true }, draft],
+      [identity, { scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true }, draft],
     ]);
     expect(dialogs.scopePrompt).toBeUndefined();
     expect(dialogs.isOpen).toBe(false);
@@ -144,7 +144,7 @@ describe('the Scope Prompt of an edit', () => {
 
     expect(dialogs.scopePrompt).toBeUndefined();
     expect(core.callsOf('editOccurrence')).toEqual([
-      [name, { scope: 'this', exceptionsToo: false, removeDropped: true }, draft],
+      [identity, { scope: 'this', exceptionsToo: false, removeDropped: true }, draft],
     ]);
     expect(dialogs.isOpen).toBe(false);
   });
@@ -203,7 +203,7 @@ describe('the Scope Prompt of an edit', () => {
     await settled();
 
     expect(dialogs.open).toEqual({ kind: 'details' });
-    expect(dialogs.selected).toEqual({ event: sampleEvent.id, name });
+    expect(dialogs.selected).toEqual({ event: sampleEvent.id, name: identity });
     expect(core.callsOf('event')).toEqual([[sampleEvent.id]]);
   });
 });
@@ -222,7 +222,7 @@ describe('the Scope Prompt of a changed repeat', () => {
     await saved;
 
     expect(core.callsOf('editOccurrence')).toEqual([
-      [name, { scope: 'all', exceptionsToo: false, removeDropped: true }, draft],
+      [identity, { scope: 'all', exceptionsToo: false, removeDropped: true }, draft],
     ]);
   });
 
@@ -246,7 +246,7 @@ describe('the Scope Prompt of a drop', () => {
   test('asks which Occurrences move, and moves those chosen', async () => {
     const { core, dialogs } = await started();
 
-    const moved = dialogs.reschedule(recurring.event, name, 'recurringEvent', shownTimes);
+    const moved = dialogs.reschedule(identity, 'recurringEvent', shownTimes);
     await settled();
 
     expect(dialogs.scopePrompt?.change).toBe('move');
@@ -256,7 +256,7 @@ describe('the Scope Prompt of a drop', () => {
     await moved;
 
     expect(core.callsOf('rescheduleOccurrence')).toEqual([
-      [name, { scope: 'this', exceptionsToo: false, removeDropped: true }, shownTimes],
+      [identity, { scope: 'this', exceptionsToo: false, removeDropped: true }, shownTimes],
     ]);
     expect(dialogs.dropHeld).toBe(false);
   });
@@ -264,7 +264,7 @@ describe('the Scope Prompt of a drop', () => {
   test('Cancel rejects, so that the grid puts the Occurrence back, and moves nothing', async () => {
     const { core, dialogs } = await started();
 
-    const moved = dialogs.reschedule(recurring.event, name, 'recurringEvent', shownTimes);
+    const moved = dialogs.reschedule(identity, 'recurringEvent', shownTimes);
     await settled();
     dialogs.chooseScope(null);
 
@@ -277,7 +277,7 @@ describe('the Scope Prompt of a drop', () => {
     const { core, model, dialogs } = await started();
     const counts = core.pending('rescheduleExceptionCounts');
 
-    const moved = dialogs.reschedule(recurring.event, name, 'recurringEvent', shownTimes);
+    const moved = dialogs.reschedule(identity, 'recurringEvent', shownTimes);
     dateChanged(core, '2026-10-06');
     counts.resolve();
     await settled();
@@ -293,7 +293,7 @@ describe('the Scope Prompt of a drop', () => {
   test('a single Event moves without asking', async () => {
     const { core, dialogs } = await started();
 
-    await dialogs.reschedule(single, singleName, 'single', shownTimes);
+    await dialogs.reschedule(singleIdentity, 'single', shownTimes);
 
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
     expect(core.callsOf('rescheduleEvent')).toEqual([[single, shownTimes]]);
@@ -303,14 +303,12 @@ describe('the Scope Prompt of a drop', () => {
     const { core, dialogs } = await started();
     core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
 
-    await expect(
-      dialogs.reschedule(single, singleName, 'single', shownTimes),
-    ).rejects.toBeDefined();
+    await expect(dialogs.reschedule(singleIdentity, 'single', shownTimes)).rejects.toBeDefined();
 
     expect(dialogs.rescheduleFailure).toBeTruthy();
 
     core.answer('rescheduleEvent', single);
-    await dialogs.reschedule(single, singleName, 'single', shownTimes);
+    await dialogs.reschedule(singleIdentity, 'single', shownTimes);
 
     expect(dialogs.rescheduleFailure).toBeUndefined();
   });
@@ -381,7 +379,7 @@ describe('one dialog at a time', () => {
 
     const importing = dialogs.startImport();
     await settled();
-    void dialogs.reschedule(recurring.event, name, 'recurringEvent', shownTimes).catch(() => {});
+    void dialogs.reschedule(identity, 'recurringEvent', shownTimes).catch(() => {});
     await settled();
     picked.resolve(file);
     await importing;
@@ -394,13 +392,11 @@ describe('one dialog at a time', () => {
 
   test('a drop while details are open is refused before asking, and moves nothing', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(sampleEvent.id, name);
+    dialogs.openDetails(sampleEvent.id, identity);
     await settled();
 
-    await expect(
-      dialogs.reschedule(sampleEvent.id, name, 'recurringEvent', shownTimes),
-    ).rejects.toThrow();
-    await expect(dialogs.reschedule(single, singleName, 'single', shownTimes)).rejects.toThrow();
+    await expect(dialogs.reschedule(identity, 'recurringEvent', shownTimes)).rejects.toThrow();
+    await expect(dialogs.reschedule(singleIdentity, 'single', shownTimes)).rejects.toThrow();
 
     expect(dialogs.scopePrompt).toBeUndefined();
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
@@ -411,10 +407,10 @@ describe('one dialog at a time', () => {
 
   test('a drop while another drop’s Scope Prompt is open is refused', async () => {
     const { core, dialogs } = await started();
-    const earlier = dialogs.reschedule(recurring.event, name, 'recurringEvent', shownTimes);
+    const earlier = dialogs.reschedule(identity, 'recurringEvent', shownTimes);
     await settled();
 
-    await expect(dialogs.reschedule(single, singleName, 'single', shownTimes)).rejects.toThrow();
+    await expect(dialogs.reschedule(singleIdentity, 'single', shownTimes)).rejects.toThrow();
 
     expect(core.callsOf('rescheduleEvent')).toEqual([]);
     expect(dialogs.scopePrompt?.change).toBe('move');
@@ -440,7 +436,7 @@ describe('one dialog at a time', () => {
     await settled();
     expect(dialogs.working).toBeDefined();
 
-    await expect(dialogs.reschedule(single, singleName, 'single', shownTimes)).rejects.toThrow();
+    await expect(dialogs.reschedule(singleIdentity, 'single', shownTimes)).rejects.toThrow();
 
     expect(core.callsOf('rescheduleEvent')).toEqual([]);
   });
@@ -485,12 +481,12 @@ describe('writes', () => {
   test('a failed delete says why and leaves the details open', async () => {
     const { core, dialogs } = await started();
     core.answer('deleteOccurrence', failure({ code: 'localStoreFailed' }));
-    dialogs.openDetails(sampleEvent.id, name);
+    dialogs.openDetails(sampleEvent.id, identity);
     await settled();
 
     await dialogs.removeOccurrence();
 
-    expect(core.callsOf('deleteOccurrence')).toEqual([[name]]);
+    expect(core.callsOf('deleteOccurrence')).toEqual([[identity]]);
     expect(dialogs.failure).toBeTruthy();
     expect(dialogs.open?.kind).toBe('details');
   });
@@ -501,7 +497,7 @@ describe('writes', () => {
     core.answer('listCalendars', [{ ...calendar, readOnly: true }]);
     const { dialogs } = await started(core);
 
-    dialogs.refuseDrag(name);
+    dialogs.refuseDrag(identity);
 
     expect(dialogs.toast?.message).toContain(`its calendar “⁨${calendar.name}⁩” is read-only`);
     expect(dialogs.toast?.stays).toBe(true);
@@ -516,7 +512,7 @@ describe('writes', () => {
     );
     expect(exception.hasGuests).toBe(true);
 
-    dialogs.refuseDrag(exception.name);
+    dialogs.refuseDrag(exception.identity);
 
     expect(dialogs.toast?.message).toContain('has guests');
   });

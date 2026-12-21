@@ -1,6 +1,6 @@
 //! The IDs an Event keeps or gets across its changes: the core's edits
 //! answer the ID of the Event the changed Occurrence belongs to afterwards,
-//! and IDs and Occurrence Names that name nothing any more are not found.
+//! and IDs and Occurrence Identities that name nothing any more are not found.
 
 mod support;
 
@@ -43,10 +43,10 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
 
     let moved = moved.unwrap();
     assert_ne!(moved, old);
-    assert_eq!(on(&core, "2026-10-05").event, moved);
+    assert_eq!(on(&core, "2026-10-05").identity.event, moved);
     assert!(matches!(core.event(old), Err(CoreError::EventNotFound)));
     core.ctrl_z().unwrap().expect("the move taken back");
-    assert_eq!(on(&core, "2026-10-05").event, old);
+    assert_eq!(on(&core, "2026-10-05").identity.event, old);
     assert_eq!(core.event(old).unwrap().title, "Doctor");
 }
 
@@ -57,11 +57,11 @@ fn this_event_only_answers_the_new_exceptions_id() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let series = yoga(&core, home.id, three());
-    let second = on(&core, "2026-10-12").name;
+    let second = on(&core, "2026-10-12").identity;
 
     let answered = core.edit_occurrence(&second, scope(Scope::This), yoga_outside(&home));
 
-    let exception = on(&core, "2026-10-12").event;
+    let exception = on(&core, "2026-10-12").identity.event;
     assert_ne!(exception, series);
     assert_eq!(answered.unwrap(), exception);
 }
@@ -74,11 +74,11 @@ fn all_events_answers_the_recurring_events_id() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let series = yoga(&core, home.id, three());
-    let second = on(&core, "2026-10-12").name;
+    let second = on(&core, "2026-10-12").identity;
 
     let answered = core.edit_occurrence(&second, scope(Scope::All), yoga_outside(&home));
 
-    assert_eq!(on(&core, "2026-10-12").event, series);
+    assert_eq!(on(&core, "2026-10-12").identity.event, series);
     assert_eq!(answered.unwrap(), series);
 }
 
@@ -88,9 +88,9 @@ fn all_events_answers_the_recurring_events_id() {
 fn answers_the_occurrences_event(core: &Core, scope: ScopeChoice, change: EventDraft) {
     let occurrence = on(core, "2026-10-12");
     let answered = core
-        .edit_occurrence(&occurrence.name, scope, change)
+        .edit_occurrence(&occurrence.identity, scope, change)
         .unwrap();
-    assert_eq!(answered, on(core, "2026-10-12").event);
+    assert_eq!(answered, on(core, "2026-10-12").identity.event);
 }
 
 /// From the review: "this event only" on an Exception answers the
@@ -102,7 +102,7 @@ fn this_event_only_on_an_exception_answers_the_exception() {
     let home = calendar(&core, "Home");
     yoga(&core, home.id, three());
     answers_the_occurrences_event(&core, scope(Scope::This), yoga_outside(&home));
-    let exception = on(&core, "2026-10-12").event;
+    let exception = on(&core, "2026-10-12").identity.event;
 
     let again = EventDraft {
         title: "Yoga in the park".to_owned(),
@@ -110,7 +110,7 @@ fn this_event_only_on_an_exception_answers_the_exception() {
     };
     answers_the_occurrences_event(&core, scope(Scope::This), again);
 
-    assert_eq!(on(&core, "2026-10-12").event, exception);
+    assert_eq!(on(&core, "2026-10-12").identity.event, exception);
 }
 
 /// From the review: "this event only" into another Calendar answers the
@@ -194,9 +194,9 @@ fn the_id_of_a_removed_exception_never_names_the_one_made_again() {
     let home = calendar(&core, "Home");
     yoga(&core, home.id, three());
     let this = scope(Scope::This);
-    let second = on(&core, "2026-10-12").name;
+    let second = on(&core, "2026-10-12").identity;
     let removed = (core.edit_occurrence(&second, this, yoga_outside(&home))).unwrap();
-    let first = on(&core, "2026-10-05").name;
+    let first = on(&core, "2026-10-05").identity;
     let later = timed("2026-10-05T19:00:00", "2026-10-05T20:00:00");
     core.reschedule_occurrence(&first, scope(Scope::All), later)
         .unwrap();
@@ -206,10 +206,10 @@ fn the_id_of_a_removed_exception_never_names_the_one_made_again() {
         "the Exception was removed"
     );
     let back = timed("2026-10-05T18:00:00", "2026-10-05T19:00:00");
-    let first = on(&core, "2026-10-05").name;
+    let first = on(&core, "2026-10-05").identity;
     core.reschedule_occurrence(&first, scope(Scope::All), back)
         .unwrap();
-    let second = on(&core, "2026-10-12").name;
+    let second = on(&core, "2026-10-12").identity;
     let made_again = (core.edit_occurrence(&second, this, yoga_outside(&home))).unwrap();
 
     assert_ne!(made_again, removed);
@@ -217,16 +217,16 @@ fn the_id_of_a_removed_exception_never_names_the_one_made_again() {
     assert!(matches!(core.event(removed), Err(CoreError::EventNotFound)));
 }
 
-/// Box 8: an Occurrence Name whose recurrence ID the Recurring Event's
+/// Box 8: an Occurrence Identity whose recurrence ID the Recurring Event's
 /// rule no longer gives, as after its start changed, names an
 /// Occurrence that is gone.
 #[test]
-fn a_name_whose_occurrence_the_rule_no_longer_gives_is_gone() {
+fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
     let series = yoga(&core, home.id, three());
-    let second = on(&core, "2026-10-12").name;
+    let second = on(&core, "2026-10-12").identity;
     let later = timed("2026-10-05T19:00:00", "2026-10-05T20:00:00");
     core.reschedule_event(series, later).unwrap();
 
@@ -240,5 +240,5 @@ fn a_name_whose_occurrence_the_rule_no_longer_gives_is_gone() {
             .map(drop)
     ));
     assert!(gone(core.delete_occurrence(&second)));
-    assert_ne!(on(&core, "2026-10-12").name, second);
+    assert_ne!(on(&core, "2026-10-12").identity, second);
 }

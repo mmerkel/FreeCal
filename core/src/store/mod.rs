@@ -258,10 +258,10 @@ impl Deref for DatabaseTransaction<'_> {
 mod tests {
     /// The window's recurrence ID is untrusted: one that doesn't read, or
     /// isn't in the text FreeCal writes, is refused when deserialized, alone
-    /// (ticket 221) and in an Occurrence Name, as a malformed name is
-    /// (ticket 215).
+    /// (ticket 221) and in an Occurrence Identity, as a malformed identity
+    /// is (ticket 215).
     #[test]
-    fn a_recurrence_id_that_does_not_read_is_refused_alone_and_in_a_name() {
+    fn a_recurrence_id_that_does_not_read_is_refused_alone_and_in_an_identity() {
         for recurrence_id in [
             "not a time",
             "2026-10-05T09:00:00[Nowhere/Else]",
@@ -273,9 +273,9 @@ mod tests {
                 serde_json::from_str::<crate::RecurrenceId>(&alone).is_err(),
                 "{recurrence_id}"
             );
-            let name = serde_json::json!({ "recurringEvent": 2, "recurrenceId": recurrence_id });
+            let identity = serde_json::json!({ "event": 2, "recurrenceId": recurrence_id });
             assert!(
-                serde_json::from_value::<crate::OccurrenceName>(name).is_err(),
+                serde_json::from_value::<crate::OccurrenceIdentity>(identity).is_err(),
                 "{recurrence_id}"
             );
         }
@@ -287,14 +287,14 @@ mod tests {
         );
     }
 
-    /// From the review of ticket 271: an Occurrence Name of neither shape,
-    /// as one mixing both or with a field of its own, is refused when
-    /// deserialized, never read as the shape it partly matches.
+    /// From the review of ticket 271: an Occurrence Identity of another
+    /// shape, as one with a field of its own or without its Event, is
+    /// refused when deserialized, never read as the shape it partly
+    /// matches (ticket 292).
     #[test]
-    fn a_name_of_neither_shape_is_refused() {
+    fn an_identity_of_another_shape_is_refused() {
         let recurrence_id = "2026-10-05T09:00:00[Europe/Berlin]";
-        for name in [
-            serde_json::json!({ "event": 2, "recurrenceId": recurrence_id }),
+        for identity in [
             serde_json::json!({ "event": 2, "recurringEvent": 2 }),
             serde_json::json!({ "event": 2, "extra": true }),
             serde_json::json!({ "recurringEvent": 2 }),
@@ -303,12 +303,14 @@ mod tests {
             serde_json::json!({}),
         ] {
             assert!(
-                serde_json::from_value::<crate::OccurrenceName>(name.clone()).is_err(),
-                "{name}"
+                serde_json::from_value::<crate::OccurrenceIdentity>(identity.clone()).is_err(),
+                "{identity}"
             );
         }
         let whole = serde_json::json!({ "event": 2 });
-        assert!(serde_json::from_value::<crate::OccurrenceName>(whole).is_ok());
+        assert!(serde_json::from_value::<crate::OccurrenceIdentity>(whole).is_ok());
+        let of_rule = serde_json::json!({ "event": 2, "recurrenceId": recurrence_id });
+        assert!(serde_json::from_value::<crate::OccurrenceIdentity>(of_rule).is_ok());
     }
 
     use std::fs;

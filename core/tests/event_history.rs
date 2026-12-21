@@ -133,7 +133,9 @@ fn of_an_occurrence_is_its_recurring_events() {
     core.edit_event(key, yoga_draft(home.id, RepeatEnd::Count { count: 2 }))
         .unwrap();
 
-    let history = core.event_history(on(&core, "2026-10-12").event).unwrap();
+    let history = core
+        .event_history(on(&core, "2026-10-12").identity.event)
+        .unwrap();
 
     assert_eq!(history, core.event_history(key).unwrap());
     assert_eq!(
@@ -181,12 +183,12 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
     .unwrap();
     let second = on(&core, "2026-10-12");
     core.edit_occurrence(
-        &second.name,
+        &second.identity,
         choice(Scope::This, false),
         renamed("Yoga outside", second.shown_times),
     )
     .unwrap();
-    let exception = on(&core, "2026-10-12").event;
+    let exception = on(&core, "2026-10-12").identity.event;
     core.edit_event(exception, renamed("Yoga in the park", second.shown_times))
         .unwrap();
     core.edit_event(
@@ -248,7 +250,7 @@ fn of_an_exception_made_again_has_nothing_of_the_deleted_one() {
     let home = calendar(&core, "Home");
     let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
     import(yoga_file("", Some("Yoga outside")));
-    let first = on(&core, "2026-10-12").event;
+    let first = on(&core, "2026-10-12").identity.event;
     import(yoga_file(
         "EXDATE;TZID=Europe/Berlin:20261012T180000\n",
         None,
@@ -261,7 +263,7 @@ fn of_an_exception_made_again_has_nothing_of_the_deleted_one() {
 
     import(yoga_file("", Some("Yoga in the hall")));
 
-    let again = on(&core, "2026-10-12").event;
+    let again = on(&core, "2026-10-12").identity.event;
     assert_ne!(again, first, "another Event Entry on the same Occurrence");
     let history = described_all(&core.event_history(again).unwrap());
     assert!(!history.is_empty());
@@ -284,7 +286,7 @@ fn of_an_exception_made_and_deleted_again_is_its_own_after_an_undo() {
     let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
     let exdate = "EXDATE;TZID=Europe/Berlin:20261012T180000\n";
     import(yoga_file("", Some("Yoga outside")));
-    let first = on(&core, "2026-10-12").event;
+    let first = on(&core, "2026-10-12").identity.event;
     import(yoga_file(exdate, None));
     import(yoga_file("", Some("Yoga in the hall")));
     import(yoga_file(exdate, None));
@@ -324,11 +326,11 @@ fn a_recurrence_id_in_another_form_is_no_line() {
     let home = calendar(&core, "Home");
     let import = |file| support::import(&core, home.id, file, ExistingEvents::Update);
     import(exception(";TZID=Europe/Berlin", 18, (17, 18)));
-    let in_berlin = on(&core, "2026-10-12").event;
+    let in_berlin = on(&core, "2026-10-12").identity.event;
 
     import(exception("", 16, (17, 18)));
 
-    let in_utc = on(&core, "2026-10-12").event;
+    let in_utc = on(&core, "2026-10-12").identity.event;
     assert_eq!(in_utc, in_berlin, "named by its Event Entry, re-formed");
     assert_eq!(
         harness.read_local_store::<i64>(&format!(
@@ -345,7 +347,9 @@ fn a_recurrence_id_in_another_form_is_no_line() {
 
     // Beside another change, it isn't one of the changes shown.
     import(exception(";TZID=Europe/Berlin", 18, (18, 19)));
-    let history = core.event_history(on(&core, "2026-10-12").event).unwrap();
+    let history = core
+        .event_history(on(&core, "2026-10-12").identity.event)
+        .unwrap();
     assert_eq!(
         described_all(&history),
         ["import: changed times", "import: appeared Yoga outside"]
@@ -363,10 +367,12 @@ fn an_exceptions_first_line_is_what_it_changed_of_its_occurrence() {
     yoga(&core, home.id, RepeatEnd::Count { count: 3 });
     let second = on(&core, "2026-10-12");
     let later = timed("2026-10-13T08:00:00", "2026-10-13T09:00:00");
-    core.reschedule_occurrence(&second.name, choice(Scope::This, false), later)
+    core.reschedule_occurrence(&second.identity, choice(Scope::This, false), later)
         .unwrap();
 
-    let history = core.event_history(on(&core, "2026-10-13").event).unwrap();
+    let history = core
+        .event_history(on(&core, "2026-10-13").identity.event)
+        .unwrap();
 
     assert_eq!(
         described_all(&history),
@@ -571,7 +577,7 @@ fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
     let created = core.create_event(dentist(home.id)).unwrap();
     core.edit_event(created.id, draft(work.id, "Dentist", created.shown_times))
         .unwrap();
-    let moved = on(&core, "2026-10-05").event;
+    let moved = on(&core, "2026-10-05").identity.event;
     assert_eq!(on(&core, "2026-10-05").calendar_id, work.id);
 
     assert_eq!(
@@ -630,8 +636,11 @@ fn an_event_names_the_snapshot_that_made_it_as_it_is() {
     let series = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
     let made = newest_snapshot(&harness);
     let second = on(&core, "2026-10-12");
-    assert_eq!(second.event, series);
-    assert_eq!(core.event(second.event).unwrap().made_by, Some(made));
+    assert_eq!(second.identity.event, series);
+    assert_eq!(
+        core.event(second.identity.event).unwrap().made_by,
+        Some(made)
+    );
 }
 
 /// An Event whose Snapshot was dropped names none.
@@ -662,10 +671,12 @@ fn an_exceptions_first_line_is_what_it_changed_after_its_series_snapshot_was_dro
     let core = harness.open();
     let second = on(&core, "2026-10-12");
     let later = timed("2026-10-13T08:00:00", "2026-10-13T09:00:00");
-    core.reschedule_occurrence(&second.name, choice(Scope::This, false), later)
+    core.reschedule_occurrence(&second.identity, choice(Scope::This, false), later)
         .unwrap();
 
-    let history = core.event_history(on(&core, "2026-10-13").event).unwrap();
+    let history = core
+        .event_history(on(&core, "2026-10-13").identity.event)
+        .unwrap();
 
     assert_eq!(described_all(&history), ["rescheduled: changed times"]);
 }
