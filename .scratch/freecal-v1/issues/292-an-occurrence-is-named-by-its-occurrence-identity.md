@@ -34,3 +34,4 @@ Spec: none (no change for the user). ADR 0022, ADR 0023. Layout: "By phase", 292
   - New terms (code only): **`OccurrenceIdentity::of_event`**, the identity of an Event by its ID alone; **`identityOf`** (`gridDrag.ts`), the identity the grid keeps for an Occurrence; test helpers **`identity_at`** (`core/tests/support/mod.rs`, was `named`) and **`seriesIdentity`** (`src/test/answers.ts`, was `seriesName`).
   - Left: ticket 291's grilling record still says "Occurrence Name" where it records what was replaced; left as written.
   - Conformance Breaches: none.
+- 2026-12-21: The user approved the three decisions for review.
