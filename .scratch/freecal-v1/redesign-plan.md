@@ -106,7 +106,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 290, the Snapshot Writer changes an Event by its ID: from decision 6 of 287 (with the user, 2026-12-19). `SnapshotWriter::replace` and `delete` take the `EventEntryId`, so after loading the core names an Event only by its ID; the Incoming Sync's pairing carries the stored Event's ID. Blocked by 287, blocks nothing, core only; before or after 271, before the `/simplify` after 271, so the sync tickets start from the ID.
 - 268, a Recurring Event's rule is walked once per step, not once per Exception or Excluded Date: from the review of 252. Blocked by none; approved by the user on 2026-12-11, runs after 252.
 - 269, a scope edit walks each rule once, for every question it asks: from the fourth P2 `/simplify`. Wontfix (with the user, 2026-12-11): at the walk's limit a step takes about 50 ms in a release build.
-- 292 to 296, the Occurrence Identity, the details read by it, the Occurrence Reference checked by every edit, delete and count, and the Event Fingerprint for the wider scopes; 291 rewritten as the window's part; 297 (Exceptions that name no Occurrence) and 298 (a Conflict has a kind) from the grilling of 291 (with the user, 2026-12-21); 297 done 2026-12-22 (ADR 0022 stays, nothing built), 298 needs-triage.
+- 292 to 296, the Occurrence Identity, the details read by it, the Occurrence Reference checked by every edit, delete and count, and the Event Fingerprint for the wider scopes; 291 rewritten as the window's part; 297 (Exceptions that name no Occurrence) and 298 (a Conflict has a kind) from the grilling of 291 (with the user, 2026-12-21); 297 done 2026-12-22 (ADR 0022 stays, nothing built); 298 done 2026-12-22 (no Conflict kind: a Stale Edit is combined by Field Group or asked about in the editor), giving 300 (winning by Field Group, core), 302 (a Stale Edit combined or asked about, core), 291 rewritten again (the editor) and 301 (the grid, split from 291), in that order after 296, and amending 205.
 
 ## Ticket plan
 
@@ -170,7 +170,7 @@ B1's tickets. Those added during implementation are listed under "Tickets added 
 | 202 | Status Marks, the Unsent Mark and the progress of a long sync | 161 as written. | window (+ the Signal) | P5 | 192, 194 | 161 |
 | 203 | The window's actions on Sync Errors | "Send" on a paused Calendar (22), the bar for "writes refused" with "Stop waiting and mark read-only" and removing the read-only mark (166). | window | P5 | 200, 201, 202 | 22 (window), 166 (window) |
 | 204 | The Conflict badge on Event chips | 136 as written. | window (+ the Occurrence's flag, B6) | P5 | 190 | 136 |
-| 205 | The Conflict list in the window | 137 as written. | window | P5 | 191, 199, 202, 204 (202 added by B6) | 137 |
+| 205 | The Conflict list in the window | 137 as written; the Editor Notice of an Event in Conflict, "Compare" on 291's Notice and "Restore my version" in the Event's History added by 298. | window | P5 | 191, 199, 202, 204 (202 added by B6), 291 (added by 298) | 137 |
 | 206 | The Conflict bar and the toasts | 162, plus 168's toast after a Server Event Merge. | window | P5 | 198, 205 | 162, 168 (toast) |
 | 207 | The Calendar History window | 159 as written, with new tests in place of the deleted Change Journal dialog's. | core + window | P5 | 183, 185, 191, 198 (191, 198 added by B6) | 159 |
 | 208 | The dialog that chooses server Calendars to add | 156 as written. | window | P5 | 194 | 156 |

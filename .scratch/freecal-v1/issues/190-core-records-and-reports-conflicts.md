@@ -16,7 +16,7 @@
 
 Spec: US-33, US-71, US-76, US-77, US-148; "Core application interface"; "Signals"; the overall status under "Sync engine"; "Untrusted content". ADRs 0023 ("Keeping and dropping", "Removing a Calendar"), 0019 ("The Conflict tables", "Conflicts end at once", Conflict Expiry). Layout: "Tables (end state)" (`conflict`, `conflict_event_entry`); "By phase", P3, 190.
 
-**Blocked by:** 189, 298
+**Blocked by:** 189
 
 **Status:** ready-for-agent
 
@@ -38,3 +38,5 @@ Spec: US-33, US-71, US-76, US-77, US-148; "Core application interface"; "Signals
 ## Comments
 - 2026-12-15 (with the user, from the discussion of 277): a Conflict Event Entry stands for one Event Entry; two of one Conflict can be about one Occurrence (ADR 0019).
 - 2026-12-21: Blocked by 298 (with the user): its grilling may give `conflict` a kind and `conflict_event_entry` a pointer to an Entry Version without a Version Span, which this ticket would then build in.
+
+- 2026-12-22, the grilling of 298 (with the user): no change to this ticket. `conflict` gets no kind: a Stale Edit is never a Conflict (ADR 0019, "A Stale Edit is no Conflict"; 300, 302, 291, 301). One sentence added to ADR 0019, kept here: a later change on the server to an Event in an open Conflict is followed like any other, and the Conflict stays as it was; test it with the other cases.

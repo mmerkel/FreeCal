@@ -16,8 +16,19 @@ Spec: "Sync", "Conflicts" (to be amended). ADR 0019, ADR 0020 (would be amended)
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** done
 
 **Effort:** S
 
-- [ ] The design discussed with the user and recorded here
+- [x] The design discussed with the user and recorded here
+
+## Comments
+
+**2026-12-22, decided in the grilling (with the user):** no kind of Conflict. The body above is the starting point, not what is built; nothing is built from this ticket.
+
+- **Incoming syncs stay as ADR 0019 has them:** the server's version is current at once and the Conflict keeps the user's (ADR 0019's reasons: FreeCal never guesses, sync never waits, the Calendar shows what the colleagues see). Dropped with it: "An Event with an open Conflict isn't sent" (297 decided ADR 0022 stays; no invalid-Exception kind).
+- **A Stale Edit is no Conflict** (Q24): it is combined by the Field Groups, with the Occurrence Version as the base (Q4); on a clash, or an Event deleted meanwhile (Q29), the editor asks at once in an Editor Notice (new glossary term, approved), with "Save mine anyway", "Take the current version" and "Compare" (Q28, 205's view of two sides). A clean combine closes the editor with a toast (Q30). A drag on a stale read opens the editor with the drag in its draft (Q27). Why: the user is there when a Stale Edit happens, unlike an Incoming Sync; a closed or crashed window loses this draft as it loses any. The design as a Conflict of its own kind (kind column, the attempt as an Entry Version without a Version Span, a restore that isn't an Undo, Q2 and Q5 to Q21) was worked out and dropped: more work, more risk (ADR 0019, Considered Options).
+- **"Save mine anyway" wins by the Field Groups** (Q26 a), and so does "Undo all over the later changes" (Q36 c): one rule for "my side wins" (ADR 0020 amended; 300).
+- **The sync Conflict's design reverted to 190 and 191 as written**, after the user's review of what the Stale-Edit Conflict had added: Calendar and UID stay on `conflict`, no `users_version`, any change of the user's own resolves the Conflict, "Restore my version" stays an Undo of the Incoming Sync Snapshot. Kept: the editor of an Event in Conflict shows an Editor Notice saying saving ends it (Q33, 205); "Restore my version" also from the Event's History (Q34, 205 and 191); a later server change to an Event in an open Conflict is followed and the Conflict stays (Q12, ADR 0019). The chip's marker (Q22) is 204's badge, already planned.
+- **New terms (approved):** Stale Edit (glossary, Internals), Editor Notice (glossary, Language). Dropped with the Conflict kind: `users_version`, the `user_action` value `restored`.
+- **The work:** 300 (core, winning by Field Group, S), 302 (core, a Stale Edit combined or asked about, M), 291 rewritten (window, the editor, M), 301 (window, the grid, S), in that order after 296, each sized for one `/implement-redesign` session; 205 amended. freecal-v2's 04: choosing per Field Group in the Conflict view (Q16 a).

@@ -1,25 +1,29 @@
-# 291: An edit made on a stale read is refused
+# 291: The editor answers a Stale Edit
 
-**What to build:** From the review of ticket 271 (with the user, 2026-12-19); rewritten from its grilling (2026-12-21), which moved the core's part into 292 to 296. This ticket is the window's part: when the core refuses a change with `ChangedSinceRead` (294 to 296), the user is told, the window reads again, and the user decides on what is there now. A Conflict with a dialog opened by itself takes its place later (298).
+**What to build:** From the review of ticket 271 (with the user, 2026-12-19); rewritten from its grilling (2026-12-21), which moved the core's part into 292 to 296, and again from the grilling of 298 (2026-12-22), which made a Stale Edit combined or asked about in the editor instead of refused (ADR 0019, "A Stale Edit is no Conflict"). This ticket is the editor's part; the grid's (a drag, a delete, a count) is 301, the core's 302. Built once, in this form: nothing of the refusal-only reaction planned before.
 
-- **The case that found it:** a single Event the grid shows gets a repeat rule from a sync; the user drags it before the grid reads again. Today the window asks no Scope Prompt and moves the whole Recurring Event. From 294 the core refuses the move; here the grid puts the Occurrence back, says why, reads again, and the next drag asks the Scope Prompt.
-- **The editor (Q11 a):** on a refused Save the editor stays open with the draft and the message, and Save stays refused, as the draft keeps the reference it was opened with. Cancel goes back to the details, which show the current state.
-- **The early warning:** when the window reads again while the editor is open (`#onSignal`, `src/lib/windowModel.svelte.ts`) and the opened Occurrence's reference differs from the editor's, the editor shows the same message at once, before Save. Only the whole references are compared (`sameReference`, beside `sameIdentity`), so the version stays opaque.
-- **The deletes and the Scope Prompt:** a refused delete or count says the same and reads again; the Scope Prompt closes.
-- **The text:** "This event changed in the meantime. Look at it again and repeat your change." (`src/i18n/en.ts`), expected to change with 298.
+- **Combined (Q30):** when Save comes back combined with a change made meanwhile (302), the editor closes as after any Save, and a toast names the Field Groups the other change touched: "Combined with a change made meanwhile: the location" (`src/lib/Toast.svelte`).
+- **The Editor Notice** (new component, glossary): when Save comes back refused with the clashing Field Groups, the editor stays open with its draft, editable, and the Notice across its top: "“Standup” changed while you were editing: the time and the location", with "Save mine anyway" and "Take the current version". "Compare" is added by 205, which builds the view of two sides it opens (Q28).
+- **Save mine anyway (Q26 a, Q36):** the same Save, with the reference the editor was opened with, asking the core to win by the Field Groups (302). It can itself come back combined or refused again, if another change came meanwhile; the Notice is then shown again.
+- **Take the current version:** the draft is dropped without "Discard changes?" (the user chose it), and the details show the current state.
+- **Deleted meanwhile (Q29):** "“Standup” was deleted meanwhile", with "Save mine anyway", which creates it again from the draft (302), and "Discard my changes". The Notice says plainly that it was deleted.
+- **The early warning:** when the window reads again while the editor is open (`#onSignal`, `src/lib/windowModel.svelte.ts`) and the opened Occurrence's reference differs from the editor's, the Notice says at once "“Standup” changed while you were editing", with no choices yet: Save then combines or asks. Only the whole references are compared (`sameReference`, beside `sameIdentity`), so the version stays opaque.
+- **One component for later Notices:** 205 shows the Notice of an Event in an open Conflict with the same component, so it takes a text and a list of choices, not this case's.
+- All text in `src/i18n/en.ts`; Event titles are untrusted text.
 
-Spec: "Creating and editing Events" and "Sync" (no new behaviour beyond the refusal). ADR 0021. Layout: "By phase", 291.
+Spec: US-156; "Creating and editing Events" and "Sync". ADRs 0019 ("A Stale Edit is no Conflict"), 0021. Layout: "By phase", 291.
 
-**Blocked by:** 296
+**Blocked by:** 302
 
 **Status:** ready-for-agent
 
 **Effort:** M
 
-- [ ] A drag refused with `ChangedSinceRead` puts the Occurrence back, says why and reads again; a drag of an Event that got a repeat rule since the grid's read then asks the Scope Prompt (a window test)
-- [ ] A refused Save keeps the editor open with its draft and the message; Save stays refused; Cancel shows the current details (a window test)
-- [ ] The editor warns as soon as a new read gives the opened Occurrence another reference (a window test)
-- [ ] A refused delete or count says why and reads again (a window test)
+- [ ] A Save combined with a change made meanwhile closes the editor and shows the toast naming the other change's Field Groups (a window test)
+- [ ] A Save refused with clashing Field Groups keeps the editor open with its draft and the Editor Notice; "Save mine anyway" saves winning by the Field Groups, "Take the current version" drops the draft (window tests)
+- [ ] An Event deleted meanwhile gives the Notice with "Save mine anyway", which creates it again, and "Discard my changes" (a window test)
+- [ ] The editor shows the Notice as soon as a new read gives the opened Occurrence another reference (a window test)
+- [ ] The Notice is one component taking a text and choices, ready for 205's Conflict Notice
 - [x] The questions above decided and recorded here
 
 ## Comments
@@ -50,3 +54,5 @@ Spec: "Creating and editing Events" and "Sync" (no new behaviour beyond the refu
 - **Deleting a whole Recurring Event** also deletes Exceptions that arrived after the read: accepted (295).
 - **New terms approved:** Occurrence Identity (replaces Occurrence Name), Occurrence Version, Occurrence Reference, Event Fingerprint (glossary, Internals); `OccurrenceDetails`, `ChangedSinceRead` (code only).
 - **Split:** 292 identity, 293 details by identity, 294 reference and edits, 295 deletes and counts, 296 fingerprint, 291 the window; things may break between them where it saves work, with tests switched off naming the ticket that switches them on.
+
+**2026-12-22, from the grilling of 298 (with the user):** idea 3 above was taken up and decided otherwise: a Stale Edit is never a Conflict. The body is rewritten: the core combines it by the Field Groups (302, on 300's comparison), and on a clash the editor asks at once in an Editor Notice (new glossary term, approved). The grid's part (a drag on a stale read opens the editor with the drag in its draft, Q27; a refused delete or count) moved to 301, to keep each ticket within one context window. Built once in this form; the refusal-only reaction planned on 2026-12-21 isn't built first.

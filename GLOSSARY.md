@@ -68,6 +68,10 @@ The time zone in which the editor shows an Event's times and the user types them
 **Calendar's Pinning Zone**:
 The zone a Calendar's setting gives its Floating Events. Planned (tickets 247 to 251).
 
+**Editor Notice**:
+A strip at the top of the editor, above the fields, that tells the user something about the Event being edited and offers its choices: that the Event changed meanwhile in the same part as the draft (a Stale Edit), that it was deleted meanwhile, or that it is in an open Conflict. The draft stays editable below it. Planned (tickets 291 and 205).
+_Avoid_: Banner, editor warning
+
 ## Storage
 
 **Local Store**:
@@ -409,12 +413,16 @@ Points to the Entry Versions an Occurrence was read at: the current one of the E
 _Avoid_: Version (on its own), Read Versions
 
 **Occurrence Reference**:
-An Occurrence Identity with the Occurrence Version it was read at and its Event Kind. Every Occurrence and every Occurrence's details carry one, and every change to an Occurrence, and every count before one, hands it back; the core refuses one whose Occurrence Version is no longer current. The window compares two only whole, and reads only the identity and the kind.
+An Occurrence Identity with the Occurrence Version it was read at and its Event Kind. Every Occurrence and every Occurrence's details carry one, and every change to an Occurrence, and every count before one, hands it back; the core refuses one whose Occurrence Version is no longer current, or, from ticket 302, combines it as a Stale Edit. The window compares two only whole, and reads only the identity and the kind.
 _Avoid_: Occurrence handle, read token
 
 **Event Fingerprint**:
 A hash of the current Entry Version IDs of all of an Event's Event Entries, its Recurring Event's and every Exception's, which the counts of the Scope Prompt give. A change to "this and following" or "all events" hands it back, and the core refuses it when any of them changed since the counts.
 _Avoid_: Event hash, version hash
+
+**Stale Edit**:
+A change of the user's (an edit, a move, a resize, a delete) handed an Occurrence Reference whose Occurrence Version is no longer current. The core compares it by the Field Groups, with the Occurrence Version as the base: where the later change touched other groups, the two are combined and saved, with a toast; where both changed the same group, or the Event was deleted meanwhile, nothing is saved and the editor shows an Editor Notice. It is never a Conflict: the user is there when it happens and is asked at once (ADR 0019). Planned (tickets 300, 302, 291, 301).
+_Avoid_: Stale write, edit conflict
 
 **Window Shown**:
 Whether the window has been shown since FreeCal started. Once it has, the shell no longer shows the window by itself when the frontend is slow to start, since the user may have closed it to the tray.

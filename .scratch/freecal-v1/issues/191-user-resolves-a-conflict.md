@@ -4,7 +4,7 @@
 
 - **Where:** `history/conflict.rs`.
 - **Keep the server's version:** a call naming the Conflict sets `resolved_at` with no Snapshot. Nothing else changes and nothing is sent. "Keep all" for a Calendar resolves each of its open Conflicts in one Database Transaction.
-- **Restore my version:** 181's Undo of the Conflict's Incoming Sync Snapshot limited to its UID, which brings back the user's whole UID (the Recurring Event with every Exception) and overwrites the server's changes to it; asked from the Conflict, from 183's dialog ("Restore my version") or, later, from the Calendar History window (207). A whole Undo of that Incoming Sync Snapshot restores and resolves all its Conflicts. It is written as any Undo, so it is sent like any change and counted by the Mass-Change Guard (201). Where the Event changed again since, 181's comparison reports it as left out and asks first.
+- **Restore my version:** 181's Undo of the Conflict's Incoming Sync Snapshot limited to its UID, which brings back the user's whole UID (the Recurring Event with every Exception) and overwrites the server's changes to it; asked from the Conflict, from 183's dialog ("Restore my version") from the Event's History (the line "replaced by the server's version", 205) or, later, from the Calendar History window (207). A whole Undo of that Incoming Sync Snapshot restores and resolves all its Conflicts. It is written as any Undo, so it is sent like any change and counted by the Mass-Change Guard (201). Where the Event changed again since, 181's comparison reports it as left out and asks first.
 - **One rule for restoring and changing again:** any Snapshot of the user's own or Undo that changes an Event with an open Conflict (an edit, a move, a delete, an import or Backup restore over it, an Undo reaching it, the restore above) resolves it in the same Database Transaction. The `SnapshotWriter` does it, so no caller can leave it out.
 - **Redo** of a restore puts the server's version back and the Conflict stays resolved: `resolved_at` is set once and nothing reopens a Conflict.
 - **A stale call:** "keep" on a Conflict already resolved fails without changing anything, with an error of its own; the window reads the list again.
@@ -32,3 +32,5 @@ Spec: US-73 to US-77, US-153; "Core application interface"; "Sync engine"; "Cale
 
 ## Comments
 - 2026-12-15 (with the user, from the discussion of 277): see ADR 0019, "Which Event Entry an incoming Exception is".
+
+- 2026-12-22, the grilling of 298 (with the user): the rule that any change of the user's own resolves the Conflict stays (Q11 was decided otherwise and reverted with the Stale-Edit Conflict); the editor tells the user in an Editor Notice that saving ends it (205). The Event's History offers "Restore my version" too, with this ticket's call (Q34); nothing else changes here.

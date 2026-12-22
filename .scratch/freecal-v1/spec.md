@@ -73,6 +73,7 @@ The domain vocabulary is defined in the glossary; architecture decisions are in 
 - **US-40** As a user, I want to delete an Event, so that I can remove things that won't happen.
 - **US-41** As a user, I want to set an Event's repeat rule (daily, weekly, monthly, yearly, with an interval and an end), so that I can create Recurring Events.
 - **US-133** As a user, I want FreeCal to ask before it deletes an Event, so that a stray click on the trash icon doesn't remove it.
+- **US-156** As a user, I want a change I make to an Event that changed meanwhile to be combined with that change where they touch different parts, and to be asked in the editor where they touch the same part or the Event was deleted ("Save mine anyway", "Take the current version", "Compare"), so that neither my change nor a colleague's is lost without my knowing (a Stale Edit, ADR 0019; tickets 300, 302, 291, 301).
 - **US-134** As a user, I want to be asked "Discard changes?" when I close the editor after changing something, so that ✕ or Escape doesn't throw away what I typed.
 - **US-135** As a user, I want to type a time the way I think of it (`14`, `1430`, `14:30`, `14.30`, `14h30`, `2:30p`) or pick it from a list in 15-minute steps, with durations shown for the end time, so that setting a time is quick.
 - **US-136** As a user, I want `a` and `p` pressed anywhere in a time field to make it AM or PM, and an hour from 13 to 23 to mean PM on a 12-hour clock, so that I never have to aim at the AM/PM part.
