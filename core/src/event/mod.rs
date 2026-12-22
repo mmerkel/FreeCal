@@ -882,11 +882,11 @@ impl Opened {
     /// `zone`, with whether `store` finds guests for its UID. An identity
     /// with a recurrence ID gives that Occurrence of its Recurring Event's
     /// rule, or the Exception that changed it since; one without gives its
-    /// Event as it is. [`CoreError::EventNotFound`] for every identity that
-    /// names no current Occurrence: one whose Event is gone, whose
-    /// recurrence ID the rule no longer gives, or whose recurrence ID doesn't
-    /// fit its Event, as when the Recurring Event stopped repeating, which
-    /// the window can't tell apart, and each closes the details.
+    /// Event as it is. [`CoreError::EventNotFound`] where the Event is gone;
+    /// [`CoreError::OccurrenceNotFound`] where the Event is current but the
+    /// identity names none of its Occurrences: a recurrence ID the rule no
+    /// longer gives, or one that doesn't fit its Event, as when the Recurring
+    /// Event stopped repeating. The writes answer the same (`load_occurrence`).
     pub fn load_details(
         store: &Store,
         zone: Tz,
@@ -897,7 +897,7 @@ impl Opened {
             return opened.to_details(store, zone, None);
         };
         if opened.is_exception() {
-            return Err(CoreError::EventNotFound);
+            return Err(CoreError::OccurrenceNotFound);
         }
         if let Some(index) = (opened.loaded.exceptions.iter())
             .position(|exception| exception.recurrence_id == *named)
@@ -908,12 +908,10 @@ impl Opened {
             };
             return followed.to_details(store, zone, None);
         }
-        let recurring = opened.loaded.recurring().ok_or(CoreError::EventNotFound)?;
-        // It fails only as `OccurrenceNotFound`: a recurrence ID whose form
-        // the Recurring Event's start no longer gives names none.
-        let original = (named.original_start_named(recurring.times()))
-            .map_err(|_| CoreError::EventNotFound)?;
-        let times = rule::occurrence_at(recurring, original).ok_or(CoreError::EventNotFound)?;
+        let recurring = (opened.loaded.recurring()).ok_or(CoreError::OccurrenceNotFound)?;
+        let original = named.original_start_named(recurring.times())?;
+        let times =
+            rule::occurrence_at(recurring, original).ok_or(CoreError::OccurrenceNotFound)?;
         let occurrence = OccurrenceIdentity {
             event: opened.event_entry(),
             recurrence_id: Some(named.clone()),

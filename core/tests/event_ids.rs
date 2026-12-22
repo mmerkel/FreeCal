@@ -265,9 +265,6 @@ fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
             .map(drop)
     ));
     assert!(gone(core.delete_occurrence(&second)));
-    assert!(matches!(
-        core.occurrence_details(&second),
-        Err(CoreError::EventNotFound)
-    ));
+    assert!(gone(core.occurrence_details(&second).map(drop)));
     assert_ne!(on(&core, "2026-10-12").identity, second);
 }

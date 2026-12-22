@@ -833,8 +833,9 @@ impl Core {
     /// editor show, in one read: an Occurrence of the rule's own times and
     /// Event Kind with its Recurring Event's other values, or an Event's
     /// own, for an identity without a recurrence ID
-    /// ([`OccurrenceDetails`]). [`CoreError::EventNotFound`] for one that
-    /// names no current Occurrence.
+    /// ([`OccurrenceDetails`]). [`CoreError::EventNotFound`] where its Event
+    /// is gone, [`CoreError::OccurrenceNotFound`] where the Event is current
+    /// but the identity names none of its Occurrences, as the writes answer.
     pub fn occurrence_details(&self, identity: &OccurrenceIdentity) -> Result<OccurrenceDetails> {
         Opened::load_details(&self.store(), self.clock.time_zone(), identity)
     }

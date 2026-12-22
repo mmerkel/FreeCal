@@ -23,6 +23,8 @@ Spec: "Creating and editing Events" (no change but the Exception's prompt). ADR 
 ## Comments
 
 - 2026-12-22: Started from commit 4e60ac0578d2061f96cabef33c81405f5643d166.
+- 2026-12-22: With the user, the first decision for review changed: the details read answers `eventNotFound` only where the Event is gone, and `occurrenceNotFound` where the Event is current but the identity names none of its Occurrences (a recurrence ID the rule no longer gives, an Exception's ID with a recurrence ID, a recurrence ID that doesn't fit its Event), as the writes do; the window closes the details on either. Strongest con: two codes mean "close the details", so a later reaction to one may miss the other. Window test: "details close once their Event or its Occurrence is gone" for both codes.
+  - Conformance Breaches: none.
 - 2026-12-22: Implemented.
   - Decision, for review: `Core::occurrence_details` answers `eventNotFound` for every identity that names no current Occurrence, misshaped ones too (an Exception's ID with a recurrence ID, a recurrence ID whose form doesn't fit its Event, a Recurring Event that no longer repeats), since the window can't tell stale from misshaped. Strongest con: a window bug building a wrong identity closes the details rather than showing an error.
   - Decision, for review: the details of `{Recurring Event, recurrence ID}` follow an Exception made since at that recurrence ID: they read the Exception, with its own identity (`core/tests/recurrence_scopes.rs`, `the_details_of_an_occurrence_follow_the_exception_made_since`). Strongest con: the Selection Key stays the old identity, so the grid no longer marks the Exception the details show.

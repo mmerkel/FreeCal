@@ -362,7 +362,7 @@ fn an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused() {
         assert!(
             matches!(
                 core.occurrence_details(&identity),
-                Err(CoreError::EventNotFound)
+                Err(CoreError::OccurrenceNotFound)
             ),
             "{identity:?}"
         );

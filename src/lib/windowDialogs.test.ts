@@ -470,17 +470,20 @@ describe('one dialog at a time', () => {
     expect(core.callsOf('rescheduleEvent')).toEqual([]);
   });
 
-  test('details close once their Event is gone', async () => {
-    const { core, dialogs } = await started();
-    dialogs.openDetails(singleIdentity);
-    await settled();
+  test.each(['eventNotFound', 'occurrenceNotFound'] as const)(
+    'details close once their Event or its Occurrence is gone (%s)',
+    async (code) => {
+      const { core, dialogs } = await started();
+      dialogs.openDetails(identity);
+      await settled();
 
-    core.answer('occurrenceDetails', failure({ code: 'eventNotFound' }));
-    core.emit(samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal);
-    await settled();
+      core.answer('occurrenceDetails', failure({ code }));
+      core.emit(samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal);
+      await settled();
 
-    expect(dialogs.open).toBeUndefined();
-  });
+      expect(dialogs.open).toBeUndefined();
+    },
+  );
 });
 
 describe('writes', () => {

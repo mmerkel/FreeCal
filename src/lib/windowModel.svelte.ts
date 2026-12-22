@@ -450,10 +450,11 @@ export class WindowModel {
       );
     } catch (error) {
       if (!current()) return;
-      // Any other failure leaves the details as last read, with the read
-      // failure shown.
-      if (isErrorCode(error, 'eventNotFound')) details.ongone();
-      else this.#reportRead(error);
+      // Their Event or its Occurrence gone closes them; any other failure
+      // leaves the details as last read, with the read failure shown.
+      if (isErrorCode(error, 'eventNotFound') || isErrorCode(error, 'occurrenceNotFound')) {
+        details.ongone();
+      } else this.#reportRead(error);
     }
   }
 }

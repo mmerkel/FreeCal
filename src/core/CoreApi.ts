@@ -129,7 +129,8 @@ export interface CoreApi {
    * The details of the Occurrence `identity`, everything its details and
    * editor show, in one read: an Occurrence of the rule's own times and Event
    * Kind, or, by an Event's ID alone, the Event's own. Rejects with
-   * `eventNotFound` for one that names no current Occurrence.
+   * `eventNotFound` where its Event is gone, and with `occurrenceNotFound`
+   * where the Event is current but the identity names none of its Occurrences.
    */
   occurrenceDetails(identity: OccurrenceIdentity): Promise<OccurrenceDetails>;
   /**
