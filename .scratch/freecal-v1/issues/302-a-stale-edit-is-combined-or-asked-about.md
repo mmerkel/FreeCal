@@ -26,3 +26,33 @@ Spec: US-156; "Core application interface". ADRs 0019 ("A Stale Edit is no Confl
 - [ ] Deletes and counts on a stale read are refused as before, with what changed
 - [ ] The types regenerated and the fake core answering each outcome
 - [x] The questions above decided and recorded here
+
+## Comments
+
+Started from commit 9635312.
+
+Stopped after orienting (2026-12-22): the orientation filled most of the context budget, so no code was written and nothing is committed but this comment. The decisions and the design below are for the next `/implement-redesign 302`.
+
+Decision, for review: **only a change to an Event as it is alone gets compared**, meaning a single Event, or an Exception opened alone, through `edit_event` and `reschedule_event`, including a move to another Calendar. A Recurring Event opened whole and the scoped changes (`edit_occurrence`, `reschedule_occurrence`, all three scopes) stay refused as in 294 to 296. A whole Recurring Event or a wider scope needs the Event Fingerprint. That is a hash (`CurrentVersions::fingerprint`, `core/src/store/mod.rs`), so the old Entry Versions of the Exceptions aren't at hand, and the ticket allows this. "This" scope stays refused too: its base is the Recurring Event's version plus an Occurrence the rule gives, which makes it a comparison of the whole UID. Strongest con: a series edit made while a sync changed another group still gets refused, not combined. 291's Editor Notice offers "Save mine anyway" there too, and that wins whole on the current state.
+
+Decision, for review: **the refusal names the Field Groups in one type for every case.** `CoreError::ChangedSinceRead` (and `ErrorCode::ChangedSinceRead`) carries a `Meanwhile`, either `Changed { groups }` or `Deleted`. When compared, the groups are the clashing ones: those both sides changed, plus Times and the shown groups where one side changed the times and the other a shown group. When refused without a comparison (the cases above, deletes, counts), the groups are those the later change touched on the read Occurrence (its Occurrence Version against the current one). They can be empty when only other Event Entries of the Event changed, which shows up only through the fingerprint. Strongest con: an empty list means "something else in the series changed". The window has to say that in words rather than read it from a variant.
+
+Decision, for review: **`FieldGroup` becomes the public type** (`core/src/comparison/mod.rs`, Serialize + TS, camelCase), not a second enum beside `ShownGroup`. Strongest con: the window gets a group, `unimplemented`, that it can't name yet. It doesn't happen before 186, because the rows hold no Unimplemented Fields until then.
+
+Decision, for review: **"win" after "deleted meanwhile"** recreates the Event from the change as an Event of its own with a new UID (`new_uid()`), in the read Entry Version's Calendar. That's no recurrence ID, as a move of an Exception to another Calendar does it (`alone`, `core/src/event/scope.rs`). Strongest con: an Exception deleted by an Undo, whose Occurrence the rule gives again, comes back as a second Event beside that Occurrence. The alternative is to create it again as an Exception in its UID when its Recurring Event is current. That costs one more branch.
+
+New terms (code only):
+- **`Meanwhile`** (new term): what changed since a read, either the Field Groups or a deletion.
+- **`StaleChoice`** (new term): `Refuse | SaveMine`, the choice a change hands with its reference.
+- **`SavedEdit`** (new term): the answer of `edit_event` and `reschedule_event`, holding `event` (the Event Entry ID afterwards) and `combined_with` (the Field Groups the later change touched; empty when nothing changed meanwhile).
+
+Design for the build (seams named in the layout plan's 294 and 300 entries):
+1. Store reader `entry_version_of(version: &OccurrenceVersion, entry: EventEntryId) -> Result<Option<UidEvent>>` (`core/src/store/sql/mod.rs`, next to `current_version_of` :1160). It reads `version.exception`, otherwise `version.event`, from `entry_version JOIN event_entry` by row ID, with `event_fields_of("entry_version")`. It answers none where the row isn't `entry`'s, because the reference is untrusted. `SnapshotWriter` reaches it through its Database Transaction.
+2. In `event::edit_event` (`core/src/event/scope.rs:407`), in place of `Opened::load_as_read` on the alone paths: when stale, build `Changing` from the base fields and `loaded` from the current UID. In `alone`, after `changes.applied(...)` and the repeat step, compare `fields` with `compare_event(base, ours, theirs, Report | Win(Ours))`, using single-key `UidVersions` built from `row_content`-style contents (`history/mod.rs:43`). `Ours`/`Combined` gets written over the current Entry Version. `Theirs`/`Agreed`/`Unchanged` writes nothing new beyond what the comparison keeps. `Conflict` gets `ChangedSinceRead(Changed { clashing })`, with nothing written. "Deleted meanwhile" is `calendar_and_uid_of` finding the Event Entry while its UID has no current version of it.
+3. `comparison`: `clashing_groups(base, ours, theirs)`, built from `EntryVersionContent::changed_groups`.
+4. Interface: `Core::edit_event` and `Core::reschedule_event` (`core/src/lib.rs:897`, :911) take a `StaleChoice` and answer `SavedEdit`. The same goes for the commands in `src-tauri/src/main.rs:390`, :401, `src/core/CoreApi.ts:159`, :169, `src/core/tauriCore.ts:49`, and the fake core (`src/test/fakeCore.ts:125`). Samples for `SavedEdit`, `Meanwhile`, `StaleChoice` and `FieldGroup` go in `core/src/typescript.rs`. Then `FREECAL_WRITE_TYPES=1 cargo test -p freecal-core`.
+5. Tests through the core interface, one for each open box. Existing tests that expect a plain `ChangedSinceRead` from a stale `edit_event` on a single Event get rewritten to the new outcomes (`grep -rn ChangedSinceRead core/tests`).
+
+Left: every box but the last.
+
+Conformance Breaches: none
