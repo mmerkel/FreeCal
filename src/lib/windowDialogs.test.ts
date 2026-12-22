@@ -343,6 +343,53 @@ describe('the Scope Prompt of a drop', () => {
   });
 });
 
+describe('what the grid marks', () => {
+  const exception = branded<OccurrenceDetails>(
+    samples.OccurrenceDetails.find((details) => details.kind === 'exception')!,
+  );
+  const occurrencesChanged = () =>
+    samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal;
+
+  test('is the Exception the details followed, and the Occurrence again once it is gone', async () => {
+    const { core, model, dialogs } = await started();
+    core.answer('occurrenceDetails', recurringDetails);
+    dialogs.openDetails(identity);
+    await settled();
+    expect(dialogs.selected).toEqual(identity);
+
+    core.answer('occurrenceDetails', exception);
+    core.emit(occurrencesChanged());
+    await settled();
+    expect(dialogs.selected).toEqual(exception.identity);
+    expect(model.selectionKey).toEqual(identity);
+
+    core.answer('occurrenceDetails', recurringDetails);
+    core.emit(occurrencesChanged());
+    await settled();
+    expect(dialogs.selected).toEqual(identity);
+  });
+
+  test('is the Exception the editor started from, after the details followed it', async () => {
+    const { core, dialogs } = await started();
+    core.answer('occurrenceDetails', exception);
+    dialogs.openDetails(identity);
+    await settled();
+
+    dialogs.startEditing();
+
+    expect(dialogs.selected).toEqual(exception.identity);
+  });
+
+  test('is the Selection Key until the details are read', async () => {
+    const { core, dialogs } = await started();
+    core.pending('occurrenceDetails');
+
+    dialogs.openDetails(identity);
+
+    expect(dialogs.selected).toEqual(identity);
+  });
+});
+
 describe('one dialog at a time', () => {
   test('opening one closes the one open, and the Window Model stops reading closed details', async () => {
     const { model, dialogs } = await started();

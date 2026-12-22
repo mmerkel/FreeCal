@@ -199,9 +199,17 @@ export class WindowDialogs {
   get #selectionKey() {
     return isOnSelection(this.#open) ? this.#model.selectionKey : undefined;
   }
-  /** What the details or the editor are open on, which the grid marks; none when neither is. */
+  /**
+   * What the grid marks, none when neither the details nor the editor are
+   * open: the identity of the details read, or of those the editor started
+   * from, and the Selection Key until the first read answers. The two differ
+   * only where the details followed an Exception made, or removed, at the
+   * Occurrence since (`Opened::load_details`), so the grid marks what they show.
+   */
   get selected() {
-    return this.#selectionKey;
+    const open = this.#open;
+    if (open?.kind === 'editing') return open.identity;
+    return this.#details?.identity ?? this.#selectionKey;
   }
   /**
    * The details open, as last read, none while they aren't open or not

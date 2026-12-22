@@ -725,9 +725,12 @@ impl Loaded {
     /// The Exception that changed the Occurrence `recurrence_id`, if there
     /// is one.
     fn exception_at(&self, recurrence_id: &RecurrenceId) -> Option<&Exception> {
-        self.exceptions
-            .iter()
-            .find(|exception| exception.recurrence_id == *recurrence_id)
+        (self.exception_index_at(recurrence_id)).map(|index| &self.exceptions[index])
+    }
+
+    /// Where [`Loaded::exception_at`]'s Exception is among `exceptions`.
+    fn exception_index_at(&self, recurrence_id: &RecurrenceId) -> Option<usize> {
+        (self.exceptions.iter()).position(|exception| exception.recurrence_id == *recurrence_id)
     }
 
     /// Cancels the Occurrence with the original start `original` of the
@@ -899,9 +902,7 @@ impl Opened {
         if opened.is_exception() {
             return Err(CoreError::OccurrenceNotFound);
         }
-        if let Some(index) = (opened.loaded.exceptions.iter())
-            .position(|exception| exception.recurrence_id == *named)
-        {
+        if let Some(index) = opened.loaded.exception_index_at(named) {
             let followed = Self {
                 exception: Some(index),
                 ..opened

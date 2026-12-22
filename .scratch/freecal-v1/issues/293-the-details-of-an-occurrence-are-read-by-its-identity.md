@@ -23,6 +23,8 @@ Spec: "Creating and editing Events" (no change but the Exception's prompt). ADR 
 ## Comments
 
 - 2026-12-22: Started from commit 4e60ac0578d2061f96cabef33c81405f5643d166.
+- 2026-12-22: With the user, the second decision for review kept, its con ended: the details still follow an Exception made, or removed, at the Occurrence since, and the grid now marks the identity of the details read, or of those the editor started from, in place of the Selection Key, which stays what the details are read by (`WindowDialogs.selected`). The user's priority: the details and the grid agree; an Occurrence that stops being followed is the lesser harm. Strongest con: two identities are held, the Selection Key to read by and the details' to show, mark and act on. `load_details` finds the Exception with the lookup the writes use (`Loaded::exception_index_at`, code only, new term). Window tests: "what the grid marks".
+  - Conformance Breaches: none.
 - 2026-12-22: With the user, the first decision for review changed: the details read answers `eventNotFound` only where the Event is gone, and `occurrenceNotFound` where the Event is current but the identity names none of its Occurrences (a recurrence ID the rule no longer gives, an Exception's ID with a recurrence ID, a recurrence ID that doesn't fit its Event), as the writes do; the window closes the details on either. Strongest con: two codes mean "close the details", so a later reaction to one may miss the other. Window test: "details close once their Event or its Occurrence is gone" for both codes.
   - Conformance Breaches: none.
 - 2026-12-22: Implemented.
