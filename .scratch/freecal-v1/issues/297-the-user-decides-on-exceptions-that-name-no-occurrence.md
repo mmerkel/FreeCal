@@ -15,10 +15,21 @@
 
 Spec: "Sync" (to be written). ADR 0022 (would be amended). Layout: "Not scheduled", 297.
 
-**Blocked by:** 298
+**Blocked by:** none
 
-**Status:** needs-triage
+**Status:** done
 
 **Effort:** S
 
-- [ ] The design discussed with the user and recorded here
+- [x] The design discussed with the user and recorded here
+
+## Comments
+
+**Decided (grilling with the user, 2026-12-22): ADR 0022 stays as it is; nothing is built.**
+
+- **An Exception that names no Occurrence of its rule** stays its Recurring Event's (ADR 0022). Moving it to the outer edge would add a dialog, a setting and a kind of Conflict to save branches 291 to 296 have already built and tested; every other client shows such an Exception in some form. So 298 needs no "invalid Exception" kind (298 is being grilled separately), and 297 is no longer blocked by it. Strongest con, accepted: every Occurrence rule keeps the "names no Occurrence" branch for good.
+- **An Exception without its Recurring Event, or whose rule FreeCal can't read,** stays an Event of its own. RFC 4791, 4.1 allows the first (an attendee invited to one Occurrence), so it isn't broken input.
+- **Exceptions beside an Event that doesn't repeat** stay as ADR 0022 has them: stored as the server has them, both Current-Version Marks agreeing, split into single Events with new UIDs before the user's first change to the UID. RFC 5545 defines a recurrence ID only for an Occurrence of a recurring component, and RFC 4791, 4.1 allows Exceptions alone only where that Event is absent, so the form means nothing, though no sentence forbids it by name.
+  - Considered: the user's design, rectifying at once into a Recurring Event that repeats once, kept beside the server's form stored without a Version Span and carrying the server's mark (as a Server Event Merge stores the server's version). It keeps the Event Entries and their kinds and would make "no Exceptions beside an Event that doesn't repeat" a Store Check invariant. Rejected for now: the derived "what to send" (ADR 0019) would send the rectification at once, a write only to repair that ADR 0022 rejects, unless sending compares with the rectified server's version; the window would show a single Event as repeating and ask the scope question for a series of one; after the first change the server holds a series of one with Exceptions that name no Occurrence, which other clients read worse than single Events; an Exception whose recurrence ID is the start would hide the Event's own content.
+  - Considered: rectifying at once by the split. Same outcome on the server as today, but needs the same rule for what is sent, and the new UIDs make the two forms different Event Entries.
+- **A general repair mechanism** (as for two UIDs in one CalDAV resource) isn't built now: no server is known to produce these shapes. The idea is kept as `.scratch/freecal-v2/issues/03-rectified-versions-for-broken-server-shapes.md`.

@@ -106,7 +106,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 290, the Snapshot Writer changes an Event by its ID: from decision 6 of 287 (with the user, 2026-12-19). `SnapshotWriter::replace` and `delete` take the `EventEntryId`, so after loading the core names an Event only by its ID; the Incoming Sync's pairing carries the stored Event's ID. Blocked by 287, blocks nothing, core only; before or after 271, before the `/simplify` after 271, so the sync tickets start from the ID.
 - 268, a Recurring Event's rule is walked once per step, not once per Exception or Excluded Date: from the review of 252. Blocked by none; approved by the user on 2026-12-11, runs after 252.
 - 269, a scope edit walks each rule once, for every question it asks: from the fourth P2 `/simplify`. Wontfix (with the user, 2026-12-11): at the walk's limit a step takes about 50 ms in a release build.
-- 292 to 296, the Occurrence Identity, the details read by it, the Occurrence Reference checked by every edit, delete and count, and the Event Fingerprint for the wider scopes; 291 rewritten as the window's part; 297 (Exceptions that name no Occurrence) and 298 (a Conflict has a kind) needs-triage: from the grilling of 291 (with the user, 2026-12-21).
+- 292 to 296, the Occurrence Identity, the details read by it, the Occurrence Reference checked by every edit, delete and count, and the Event Fingerprint for the wider scopes; 291 rewritten as the window's part; 297 (Exceptions that name no Occurrence) and 298 (a Conflict has a kind) from the grilling of 291 (with the user, 2026-12-21); 297 done 2026-12-22 (ADR 0022 stays, nothing built), 298 needs-triage.
 
 ## Ticket plan
 
