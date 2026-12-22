@@ -46,10 +46,12 @@ pub struct StoredEvent {
 
 /// An Entry Version's row ID. Every write but an Undo makes a new Entry
 /// Version (ADR 0023, "Event Entries, Entry Versions and Version Spans"),
-/// and an Undo brings back an earlier one (ADR 0020), so its ID stays
-/// inside the Local Store and the Calendar History, as Clippy's
+/// and an Undo brings back an earlier one (ADR 0020), so its ID is named
+/// only inside the Local Store and the Calendar History, as Clippy's
 /// `disallowed-types` holds (`core/clippy.toml`): the rest of the core names
-/// an Event by its [`EventEntryId`].
+/// an Event by its [`EventEntryId`]. It leaves them only inside an
+/// [`OccurrenceVersion`], whose private fields the rest of the core and the
+/// window can only compare and hand back.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct EntryVersionId(pub i64);
@@ -84,7 +86,7 @@ pub(crate) struct CurrentVersions(Vec<(EventEntryId, EntryVersionId)>);
 /// An Occurrence Version: the Entry Versions an Occurrence was read at, by
 /// row ID, that of the Event Entry without a recurrence ID in its Calendar
 /// and UID and that of the Exception at the Occurrence's recurrence ID,
-/// each or none. A write handed an older one than the current is refused
+/// each or none. A write handed one other than the current is refused
 /// ([`crate::CoreError::ChangedSinceRead`]); an Undo that brings back the
 /// Entry Versions read makes it current again (ADR 0020). Plain on the wire
 /// and opaque to the window, which hands it back as it got it; its fields
@@ -103,7 +105,10 @@ pub struct OccurrenceVersion {
 
 /// When an Entry Version was first written, beside others: a later new
 /// Entry Version comes after, and one an Undo brings back keeps its place
-/// (ADR 0020). It only compares, so it can't name an Event (see [`EntryVersionId`]).
+/// (ADR 0020). It is the Entry Version's row ID, so outside the Local Store,
+/// where its field is private, it only compares and can't name an Event
+/// (see [`EntryVersionId`]); inside, it gives a [`RangeEvent`]'s
+/// [`OccurrenceVersion`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WriteOrder(EntryVersionId);
 

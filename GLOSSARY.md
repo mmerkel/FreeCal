@@ -405,7 +405,7 @@ An Occurrence that no Exception changed, as its Recurring Event's Repeat Rule gi
 _Avoid_: Plain occurrence, unchanged occurrence
 
 **Occurrence Version**:
-Points to the Entry Versions an Occurrence was read at: the current one of the Event Entry without a recurrence ID in its Calendar and UID (the single Event or the Recurring Event), and the current one of the Exception at the Occurrence's recurrence ID, each or none. It is current while both still are, so a change to either, an Exception created or removed at the Occurrence included, makes it stale.
+Points to the Entry Versions an Occurrence was read at: the current one of the Event Entry without a recurrence ID in its Calendar and UID (the single Event or the Recurring Event), and the current one of the Exception at the Occurrence's recurrence ID, each or none. It is current while both still are, so a change to either, an Exception created at the Occurrence included, makes it stale; an Exception removed since leaves its own identity naming nothing current. An Event opened whole is read at its own Entry Version alone, so a change to one of its Exceptions doesn't make it stale.
 _Avoid_: Version (on its own), Read Versions
 
 **Occurrence Reference**:

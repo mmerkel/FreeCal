@@ -835,7 +835,9 @@ impl Core {
     /// own, for an identity without a recurrence ID
     /// ([`OccurrenceDetails`]). [`CoreError::EventNotFound`] where its Event
     /// is gone, [`CoreError::OccurrenceNotFound`] where the Event is current
-    /// but the identity names none of its Occurrences, as the writes answer.
+    /// but the identity names none of its Occurrences, as the writes answer
+    /// where the Occurrence Version they hand back is current
+    /// ([`Opened::load_details`]).
     pub fn occurrence_details(&self, identity: &OccurrenceIdentity) -> Result<OccurrenceDetails> {
         Opened::load_details(&self.store(), self.clock.time_zone(), identity)
     }

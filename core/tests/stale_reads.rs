@@ -5,7 +5,7 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Occurrence,
+    CalendarId, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Occurrence,
     OccurrenceIdentity, OccurrenceReference, RepeatEnd, Scope, ShownTimes,
 };
 use support::{
@@ -202,6 +202,9 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 
 #[test]
 fn an_exception_made_at_the_occurrence_refuses_each_change() {
+    // Not the changes of an Event as a whole: they refuse an Occurrence of
+    // the rule as not found, and a Recurring Event opened whole isn't made
+    // stale by its Exceptions (ticket 294's decisions).
     for change in OF_AN_OCCURRENCE {
         let harness = Harness::new();
         let core = harness.open();
@@ -323,4 +326,28 @@ fn the_details_hand_back_the_reference_the_grid_reads() {
         .occurrence_details(&exception.reference.identity)
         .unwrap();
     assert_eq!(opened.reference, exception.reference);
+}
+
+#[test]
+fn the_event_kind_handed_back_is_ignored() {
+    for change in OF_AN_EVENT.into_iter().chain(OF_AN_OCCURRENCE) {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        let read = match change {
+            Change::EditEvent | Change::RescheduleEvent => dentist(&core, home),
+            Change::EditOccurrence | Change::RescheduleOccurrence => second_yoga(&core, home),
+        };
+        let wrong_kind = match read.reference.kind {
+            EventKind::Single => EventKind::RecurringEvent,
+            _ => EventKind::Single,
+        };
+        let reference = OccurrenceReference {
+            kind: wrong_kind,
+            ..read.reference.clone()
+        };
+
+        let made = change.make(&core, home, &reference, &read.shown_times);
+        assert!(made.is_ok(), "{change:?}: {made:?}");
+    }
 }

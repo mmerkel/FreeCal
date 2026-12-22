@@ -415,7 +415,7 @@ export type OccurrenceReference = { identity: OccurrenceIdentity, version: Occur
  * An Occurrence Version: the Entry Versions an Occurrence was read at, by
  * row ID, that of the Event Entry without a recurrence ID in its Calendar
  * and UID and that of the Exception at the Occurrence's recurrence ID,
- * each or none. A write handed an older one than the current is refused
+ * each or none. A write handed one other than the current is refused
  * ([`crate::CoreError::ChangedSinceRead`]); an Undo that brings back the
  * Entry Versions read makes it current again (ADR 0020). Plain on the wire
  * and opaque to the window, which hands it back as it got it; its fields

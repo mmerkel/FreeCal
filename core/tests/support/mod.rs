@@ -912,7 +912,6 @@ pub fn choice(scope: Scope, exceptions_too: bool) -> ScopeChoice {
     }
 }
 
-/// The details of the Event `id` opened whole.
 /// What a test names an Occurrence or an Event by, to read its
 /// [`OccurrenceReference`] with [`reference`].
 pub trait Identifies {
@@ -964,6 +963,7 @@ pub fn unread(of: impl Identifies) -> OccurrenceReference {
     }
 }
 
+/// The details of the Event `id` opened whole.
 pub fn details(core: &Core, id: EventEntryId) -> OccurrenceDetails {
     core.occurrence_details(&OccurrenceIdentity::of_event(id))
         .unwrap()

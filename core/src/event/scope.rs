@@ -430,8 +430,12 @@ impl Changing {
 
 /// The Event that the changed Occurrences became, `event`, written under
 /// the UID `uid` to the Event Entry `event_entry`; no Exceptions yet. It
-/// was written, not read, so it has no current Entry Versions, and no
-/// Occurrence Version is taken from it.
+/// was written, not read, so it has no current Entry Versions. No
+/// Occurrence Version is taken from it, as only [`Opened`] and the grid's
+/// read take one, from what they loaded; held by review, and by the panic
+/// in [`CurrentVersions::occurrence_version`] were one taken. A type of its
+/// own without versions would hold it, at the cost of the scope's changes,
+/// which take a [`Loaded`] whether read or written, taking two types.
 fn became(event: &StoredEvent, (uid, event_entry): (String, EventEntryId)) -> Loaded {
     Loaded {
         calendar_id: event.calendar_id,

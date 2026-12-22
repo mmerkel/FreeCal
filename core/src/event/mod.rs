@@ -1228,24 +1228,29 @@ pub(crate) fn occurrences(
             }
         };
         let kept: &[KeptUnsentChange] = kept;
-        let mut unsent_since = None;
-        let mut kind = EventKind::Single;
-        let mut version = event.own_occurrence_version();
-        if event.fields.recurrence_id.is_some() {
+        let (kind, version, unsent_since) = if event.fields.recurrence_id.is_some() {
             let with_uid = with_uid_of(&mut loaded, store, &event)?;
+            // The UID's Entries are read under the same lock on the Local
+            // Store as the range (`Core::store`), and every one with a
+            // recurrence ID is one of its Exceptions (`Loaded::sorted`).
             let own = (with_uid.exceptions.iter())
-                .find(|exception| exception.event_entry == event.event_entry);
-            if let Some(own) = own {
-                let named = slots
-                    .entry((event.calendar_id, event.uid.clone()))
-                    .or_insert_with(|| with_uid.slots_of(&with_uid.exceptions));
-                kind = with_uid.kind_among(own, named);
-                version = with_uid.occurrence_version(Some(own));
-                unsent_since = UnsentChange::of_event(kept, Some(own));
-            }
+                .find(|exception| exception.event_entry == event.event_entry)
+                .expect("the Entries of its UID read with it hold the Exception");
+            let named = slots
+                .entry((event.calendar_id, event.uid.clone()))
+                .or_insert_with(|| with_uid.slots_of(&with_uid.exceptions));
+            (
+                with_uid.kind_among(own, named),
+                with_uid.occurrence_version(Some(own)),
+                UnsentChange::of_event(kept, Some(own)),
+            )
         } else {
-            unsent_since = UnsentChange::of_event(kept, None);
-        }
+            (
+                EventKind::Single,
+                event.own_occurrence_version(),
+                UnsentChange::of_event(kept, None),
+            )
+        };
         let unsent_since = unsent_since.map(|unsent| unsent.since);
         let expanded = match event.fields.rule() {
             None => None,
