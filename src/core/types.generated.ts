@@ -153,7 +153,10 @@ export type EventEntryId = number & { readonly __brand: "EventEntryId" };
  * a Recurring Event opened whole, hands it back, and is refused
  * ([`crate::CoreError::ChangedSinceRead`]) when the current one differs;
  * an Undo that brings back the Entry Versions read makes it equal again.
- * SHA-256, so that two sets of Entry Versions don't give one by chance.
+ * A 64-bit SipHash (Rust's `DefaultHasher`), as hex: two sets of Entry
+ * Versions give one by chance about once in 2^64 comparisons. Rust doesn't
+ * promise the same hash across its versions, so a fingerprint holds only
+ * within one run of the app and is never stored.
  * Plain on the wire and opaque to the window, which hands it back as it
  * got it; its field is private to the Local Store, so the rest of the core
  * only compares it.

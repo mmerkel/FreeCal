@@ -184,7 +184,7 @@ export const samples = {
         },
         "kind": "recurringEvent"
       },
-      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "fingerprint": "e5cf300fe4f63eae",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -246,7 +246,7 @@ export const samples = {
         },
         "kind": "exception"
       },
-      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "fingerprint": "e5cf300fe4f63eae",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -313,7 +313,7 @@ export const samples = {
         },
         "kind": "single"
       },
-      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "fingerprint": "e5cf300fe4f63eae",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -580,7 +580,7 @@ export const samples = {
         "location": false,
         "description": true
       },
-      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e"
+      "fingerprint": "e5cf300fe4f63eae"
     },
     {
       "thisAndFollowing": {
@@ -599,7 +599,7 @@ export const samples = {
         "location": true,
         "description": false
       },
-      "fingerprint": "171e954b61a7a72e38d6c0e5ff6731459e5c8efe217f4e0d70846ee5cb865207"
+      "fingerprint": "729a941091e5aa85"
     }
   ],
   ScopeExceptions: [
@@ -622,26 +622,26 @@ export const samples = {
     },
     {
       "scope": "thisAndFollowing",
-      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "fingerprint": "e5cf300fe4f63eae",
       "exceptionsToo": false,
       "removeDropped": true
     },
     {
       "scope": "all",
-      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "fingerprint": "e5cf300fe4f63eae",
       "exceptionsToo": true,
       "removeDropped": false
     }
   ],
   WiderChoice: [
     {
-      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "fingerprint": "e5cf300fe4f63eae",
       "exceptionsToo": true,
       "removeDropped": false
     }
   ],
   EventFingerprint: [
-    "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e"
+    "e5cf300fe4f63eae"
   ],
   StructuredText: [
     {

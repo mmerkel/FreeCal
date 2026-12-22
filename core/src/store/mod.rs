@@ -22,13 +22,13 @@ pub(crate) use sql::{
 };
 
 use std::cell::Cell;
+use std::hash::{DefaultHasher, Hasher};
 use std::ops::Deref;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::event::{EventFields, RecurrenceId};
 use crate::history::HistoryWritePermission;
@@ -112,7 +112,10 @@ pub struct OccurrenceVersion {
 /// a Recurring Event opened whole, hands it back, and is refused
 /// ([`crate::CoreError::ChangedSinceRead`]) when the current one differs;
 /// an Undo that brings back the Entry Versions read makes it equal again.
-/// SHA-256, so that two sets of Entry Versions don't give one by chance.
+/// A 64-bit SipHash (Rust's `DefaultHasher`), as hex: two sets of Entry
+/// Versions give one by chance about once in 2^64 comparisons. Rust doesn't
+/// promise the same hash across its versions, so a fingerprint holds only
+/// within one run of the app and is never stored.
 /// Plain on the wire and opaque to the window, which hands it back as it
 /// got it; its field is private to the Local Store, so the rest of the core
 /// only compares it.
@@ -183,13 +186,14 @@ impl CurrentVersions {
     pub(crate) fn fingerprint(&self) -> EventFingerprint {
         let mut sorted = self.0.clone();
         sorted.sort_unstable();
-        let mut hasher = Sha256::new();
+        let mut hasher = DefaultHasher::new();
         for (event_entry, version) in sorted {
-            hasher.update(event_entry.0.to_le_bytes());
-            hasher.update(version.0.to_le_bytes());
+            hasher.write_i64(event_entry.0);
+            hasher.write_i64(version.0);
         }
-        let hash = hasher.finalize();
-        EventFingerprint(hash.iter().map(|byte| format!("{byte:02x}")).collect())
+        // A string on the wire, as a JSON number would lose precision in the
+        // window past 2^53.
+        EventFingerprint(format!("{:016x}", hasher.finish()))
     }
 
     /// The Occurrence Version of an Occurrence whose Event Entry without a
