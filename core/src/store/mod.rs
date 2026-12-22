@@ -58,7 +58,8 @@ pub(crate) struct EntryVersionId(pub i64);
 /// out again, by `AUTOINCREMENT` (ADR 0023, "Event Entries, Entry Versions
 /// and Version Spans").
 /// The core interface and the window name an Event by it, as the core reads
-/// its details, "made by", Server Object and History by it; the window gets
+/// its "made by", Server Object and History by it, and its details by the
+/// Occurrence Identity that holds it; the window gets
 /// it as a number, branded in TypeScript, and hands it back, and one that
 /// names no current Event is [`crate::CoreError::EventNotFound`], but for
 /// its History.

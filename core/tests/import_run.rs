@@ -2,9 +2,9 @@ mod support;
 
 use freecal_core::{
     Calendar, CalendarId, Core, CoreError, EventEntryId, ExistingEvents, ImportFile, ImportOutcome,
-    ImportPreview, OccurrenceDetails, OccurrenceIdentity, Signal, link_allowed,
+    ImportPreview, OccurrenceDetails, Signal, link_allowed,
 };
-use support::{Harness, calendar, date, event, ics, import, recurrence_id, timed};
+use support::{Harness, calendar, date, details, event, ics, import, recurrence_id, timed};
 
 fn preview(core: &Core, calendar_id: CalendarId, contents: Vec<u8>) -> ImportPreview {
     core.preview_import(&ImportFile::new("events.ics", contents), calendar_id)
@@ -22,10 +22,7 @@ fn contents(core: &Core) -> Vec<OccurrenceDetails> {
     core.occurrences(date("2000-01-01"), date("2100-01-01"))
         .unwrap()
         .into_iter()
-        .map(|occurrence| {
-            core.occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
-                .unwrap()
-        })
+        .map(|occurrence| details(core, occurrence.identity.event))
         .collect()
 }
 
@@ -280,9 +277,7 @@ mod pinned_zones {
 
         let (_, id) = pinned_event(&core);
 
-        let event = core
-            .occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap();
+        let event = details(&core, id);
         assert_eq!(event.pinned_zone.as_deref(), Some("Europe/Berlin"));
         assert_eq!(
             event.shown_times,
@@ -303,10 +298,7 @@ mod pinned_zones {
         );
         assert_eq!(other.imported, 1);
         let rescheduled = the_one(&core, "rescheduled").identity.event;
-        let shown_times = core
-            .occurrence_details(&OccurrenceIdentity::of_event(renamed))
-            .unwrap()
-            .shown_times;
+        let shown_times = details(&core, renamed).shown_times;
 
         core.edit_event(renamed, support::draft(home.id, "Renamed", shown_times))
             .unwrap();
@@ -317,18 +309,10 @@ mod pinned_zones {
         .unwrap();
 
         assert_eq!(
-            core.occurrence_details(&OccurrenceIdentity::of_event(renamed))
-                .unwrap()
-                .pinned_zone
-                .as_deref(),
+            details(&core, renamed).pinned_zone.as_deref(),
             Some("Europe/Berlin")
         );
-        assert_eq!(
-            core.occurrence_details(&OccurrenceIdentity::of_event(rescheduled))
-                .unwrap()
-                .pinned_zone,
-            None
-        );
+        assert_eq!(details(&core, rescheduled).pinned_zone, None);
     }
 
     #[test]
@@ -349,9 +333,7 @@ mod pinned_zones {
             ExistingEvents::Update,
         );
 
-        let event = core
-            .occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap();
+        let event = details(&core, id);
         assert_eq!(event.pinned_zone.as_deref(), Some("Europe/Berlin"));
         // 11:00 in Berlin is 5:00 in New York.
         assert_eq!(
@@ -378,9 +360,7 @@ mod pinned_zones {
             ExistingEvents::Update,
         );
 
-        let event = core
-            .occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap();
+        let event = details(&core, id);
         assert_eq!(event.pinned_zone.as_deref(), Some("America/New_York"));
         assert_eq!(
             event.shown_times,
@@ -405,9 +385,7 @@ mod pinned_zones {
             ExistingEvents::Update,
         );
 
-        let event = core
-            .occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap();
+        let event = details(&core, id);
         assert_eq!(event.pinned_zone, None);
         assert_eq!(
             event.shown_times,

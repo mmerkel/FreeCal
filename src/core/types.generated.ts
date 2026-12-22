@@ -137,7 +137,8 @@ repeat: Repeat | null, };
  * out again, by `AUTOINCREMENT` (ADR 0023, "Event Entries, Entry Versions
  * and Version Spans").
  * The core interface and the window name an Event by it, as the core reads
- * its details, "made by", Server Object and History by it; the window gets
+ * its "made by", Server Object and History by it, and its details by the
+ * Occurrence Identity that holds it; the window gets
  * it as a number, branded in TypeScript, and hands it back, and one that
  * names no current Event is [`crate::CoreError::EventNotFound`], but for
  * its History.
@@ -293,8 +294,9 @@ madeAt: string, };
  */
 export type Occurrence = {
 /**
- * Its Occurrence Identity, which the commands of one Occurrence take;
- * its `event` is the Event its details open.
+ * Its Occurrence Identity, which its details are read by and the
+ * commands of one Occurrence take; its `event` is the Event it belongs
+ * to, an Exception's own.
  */
 identity: OccurrenceIdentity, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
 /**
@@ -394,11 +396,12 @@ madeBy: SnapshotId | null, };
  * An Occurrence Identity: how the core and the window identify an Occurrence,
  * which the window compares whole and reads the `event` of (held by review:
  * `src/lib/occurrenceIdentity.ts` is the one place the window turns an
- * identity into text or compares two). `event` is the Exception's ID for an
- * Occurrence an Exception changed, the Recurring Event's for any other
- * Occurrence of its rule, and the Event's own for a single Event or a
- * Recurring Event opened whole; it stays when an Exception's Event Kind
- * changes, as when its Recurring Event goes. A recurrence ID, in its one form
+ * identity into text, compares two or asks whether one opens an Event
+ * whole). `event` is the Exception's ID for an Occurrence an Exception
+ * changed, the Recurring Event's for any other Occurrence of its rule, and
+ * the Event's own for a single Event or a Recurring Event opened whole; it
+ * stays when an Exception's Event Kind changes, as when its Recurring Event
+ * goes. A recurrence ID, in its one form
  * (ADR 0022) and compared with the stored ones as it is, only for an
  * Occurrence no Exception changed: an Exception's can change its form, and its
  * ID already identifies it. The Event Kind stands beside it, never in it.

@@ -771,9 +771,7 @@ impl OnServer {
             .into_iter()
             .find(|occurrence| occurrence.title == title)
             .unwrap_or_else(|| panic!("an Event titled {title:?}"));
-        self.core
-            .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
-            .unwrap()
+        details(&self.core, occurrence.identity.event)
     }
 
     /// The Server Object the Event titled `title` is in, as FreeCal holds it.

@@ -7,7 +7,7 @@ mod support;
 
 use freecal_core::{
     CoreError, EventDraft, EventHistoryChange, EventHistoryLine, ExistingEvents, FieldGroupChange,
-    OccurrenceIdentity, RepeatEnd, Scope, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
+    RepeatEnd, Scope, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
 };
 use support::{
     Harness, OnServer, calendar, choice, ctrl_z, dentist, details, draft, drop_snapshot, event,
@@ -625,43 +625,23 @@ fn an_event_names_the_snapshot_that_made_it_as_it_is() {
     let created = core.create_event(dentist(home.id)).unwrap();
     let created = details(&core, created);
     let key = created.identity.event;
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(key))
-            .unwrap()
-            .made_by,
-        Some(newest_snapshot(&harness))
-    );
+    assert_eq!(details(&core, key).made_by, Some(newest_snapshot(&harness)));
 
     core.edit_event(key, draft(home.id, "Doctor", created.shown_times))
         .unwrap();
     let edited = newest_snapshot(&harness);
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(key))
-            .unwrap()
-            .made_by,
-        Some(edited)
-    );
+    assert_eq!(details(&core, key).made_by, Some(edited));
 
     ctrl_z(&core);
     let undo = newest_snapshot(&harness);
     assert_ne!(undo, edited);
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(key))
-            .unwrap()
-            .made_by,
-        Some(undo)
-    );
+    assert_eq!(details(&core, key).made_by, Some(undo));
 
     let series = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
     let made = newest_snapshot(&harness);
     let second = on(&core, "2026-10-12");
     assert_eq!(second.identity.event, series);
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(second.identity.event))
-            .unwrap()
-            .made_by,
-        Some(made)
-    );
+    assert_eq!(details(&core, second.identity.event).made_by, Some(made));
 }
 
 /// An Event whose Snapshot was dropped names none.
@@ -676,12 +656,7 @@ fn an_event_whose_snapshot_was_dropped_names_none_as_made_by() {
 
     let core = harness.open();
 
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(key))
-            .unwrap()
-            .made_by,
-        None
-    );
+    assert_eq!(details(&core, key).made_by, None);
 }
 
 /// An Exception of a Recurring Event whose Snapshot was dropped is compared

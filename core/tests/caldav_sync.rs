@@ -1,13 +1,13 @@
 mod support;
 
 use freecal_core::{
-    Apart, CalendarId, ErrorCode, EventKind, ExistingEvents, OccurrenceIdentity, Signal,
-    SnapshotId, StartedBy, SyncStatus,
+    Apart, CalendarId, ErrorCode, EventKind, ExistingEvents, Signal, SnapshotId, StartedBy,
+    SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, date, event, ics, newest_snapshot, put_events, recurrence_id, undo, undone,
-    write_files,
+    Harness, OnServer, date, details, event, ics, newest_snapshot, put_events, recurrence_id, undo,
+    undone, write_files,
 };
 
 impl OnServer {
@@ -939,14 +939,7 @@ mod undo {
         let [later] = later.as_slice() else {
             panic!("one later change by the last sync: {asked:?}");
         };
-        assert_eq!(
-            synced
-                .core
-                .occurrence_details(&OccurrenceIdentity::of_event(later.event))
-                .unwrap()
-                .title,
-            "Again"
-        );
+        assert_eq!(details(&synced.core, later.event).title, "Again");
     }
 
     #[test]
@@ -1764,12 +1757,7 @@ mod server_objects {
                 .unwrap()
                 .into_iter()
                 .map(|occurrence| {
-                    let event = synced
-                        .core
-                        .occurrence_details(&OccurrenceIdentity::of_event(
-                            occurrence.identity.event,
-                        ))
-                        .unwrap();
+                    let event = details(&synced.core, occurrence.identity.event);
                     let of_recurring = occurrence.kind != EventKind::Single
                         || event.apart == Some(Apart::NamesNoOccurrence);
                     (occurrence.title, of_recurring)
@@ -1852,13 +1840,7 @@ mod server_objects {
 
                 assert_eq!(shown(&synced), weekly_with("Moved again"), "{again}");
                 let joined = synced.event("Moved again");
-                assert_eq!(
-                    synced
-                        .core
-                        .occurrence_details(&OccurrenceIdentity::of_event(id))
-                        .unwrap(),
-                    joined
-                );
+                assert_eq!(details(&synced.core, id), joined);
                 assert_eq!(
                     synced.harness.stored_recurrence_id(joined.identity.event),
                     Some(recurrence_id("2026-10-12T08:00:00[UTC]"))
@@ -1929,10 +1911,7 @@ mod server_objects {
                     &format!("{}{}", recurring("Weekly"), moved("Moved")),
                 );
                 let first = support::on(&synced.core, "2026-10-05");
-                let event = synced
-                    .core
-                    .occurrence_details(&OccurrenceIdentity::of_event(first.identity.event))
-                    .unwrap();
+                let event = details(&synced.core, first.identity.event);
                 let freecal_core::ShownTimes::Timed { start, end } = event.shown_times else {
                     panic!("a timed Event");
                 };

@@ -17,7 +17,7 @@ import type {
 } from '../core/types';
 import { errorText, t, tCount, titleText } from '../i18n';
 import { logFailure } from './logFailure';
-import { sameIdentity } from './occurrenceIdentity';
+import { opensWhole, sameIdentity } from './occurrenceIdentity';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
 import { undoneText } from './undoTexts';
@@ -26,7 +26,8 @@ import { canEdit, whyReadOnly, type WindowModel } from './windowModel.svelte';
 
 /**
  * What is open over the grid, if anything. `details` and `editing` are
- * open on the Window Model's Selection Key, which the grid marks.
+ * open on the Window Model's Selection Key, which the details are read by;
+ * the grid marks `WindowDialogs.selected`.
  */
 type Open =
   | { kind: 'details' }
@@ -58,7 +59,7 @@ type Open =
  * and a Recurring Event's opened whole, by its ID alone, ask none.
  */
 function asksScope(identity: OccurrenceIdentity, kind: EventKind) {
-  return kind === 'exception' || (kind === 'recurringEvent' && identity.recurrenceId !== undefined);
+  return kind === 'exception' || (kind === 'recurringEvent' && !opensWhole(identity));
 }
 
 /** Whether `open` is open on the Window Model's Selection Key: the details or the editor. */
@@ -203,7 +204,7 @@ export class WindowDialogs {
    * What the grid marks, none when neither the details nor the editor are
    * open: the identity of the details read, or of those the editor started
    * from, and the Selection Key until the first read answers. The two differ
-   * only where the details followed an Exception made, or removed, at the
+   * where the details followed an Exception made, or removed, at the
    * Occurrence since (`Opened::load_details`), so the grid marks what they show.
    */
   get selected() {
@@ -353,8 +354,8 @@ export class WindowDialogs {
 
   /**
    * A drag or resize in the grid of the Occurrence with the Occurrence
-   * Identity `identity` and the Event Kind `kind`; unless it
-   * is single, it asks which Occurrences move first. Rejects when a dialog is open, as
+   * Identity `identity` and the Event Kind `kind`; where the change asks
+   * the Scope Prompt (`asksScope`), it asks which Occurrences move first. Rejects when a dialog is open, as
    * when a shortcut opened one during the drag, when the user cancels or
    * when the core fails, and the grid puts the Occurrence back.
    */
@@ -362,7 +363,7 @@ export class WindowDialogs {
     // Every dialog is modal, so only a drag under way when one opened drops here.
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
-    if (kind === 'single') {
+    if (!asksScope(identity, kind)) {
       write = () => this.#core.rescheduleEvent(identity.event, shownTimes);
     } else {
       const choice = await this.#askScope('move', () =>
@@ -700,7 +701,7 @@ export class WindowDialogs {
 
   /** Opens `next` over the grid in place of what was open, or nothing. */
   #show(next: Open | undefined) {
-    // The Window Model reads the Event of the open details only while they
+    // The Window Model reads the open details only while they
     // are open, and keeps the Selection Key while the details or the editor are.
     if (this.#open?.kind === 'details') this.#model.closeDetails();
     if (!isOnSelection(next)) this.#model.select(undefined);

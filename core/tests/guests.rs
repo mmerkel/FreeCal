@@ -5,11 +5,9 @@
 
 mod support;
 
-use freecal_core::{
-    Colour, CoreError, ExistingEvents, ImportFile, OccurrenceIdentity, Scope, StartedBy,
-};
+use freecal_core::{Colour, CoreError, ExistingEvents, ImportFile, Scope, StartedBy};
 use support::radicale::{NewCalendar, Radicale, User};
-use support::{OnServer, date, draft, ics, newest_snapshot, on, put_events, timed, undo};
+use support::{OnServer, date, details, draft, ics, newest_snapshot, on, put_events, timed, undo};
 
 /// An attendee who isn't the user.
 const GUEST: &str = "ATTENDEE;CN=Bob;PARTSTAT=ACCEPTED:mailto:bob@example.com\n";
@@ -108,11 +106,7 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
         .id;
     refused_for_guests(core.edit_event(id, draft(home, "meeting", shown_times)));
     assert_eq!(on(core, "2026-10-12").title, "meeting");
-    assert!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap()
-            .has_guests
-    );
+    assert!(details(core, id).has_guests);
 }
 
 #[test]
@@ -257,11 +251,5 @@ fn the_hostile_event_s_title_names_no_guest() {
     let server = OnServer::writable_with(&[("hostile", hostile)]);
     let occurrence = on(&server.core, "2026-10-12");
     assert!(!occurrence.has_guests);
-    assert!(
-        !server
-            .core
-            .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
-            .unwrap()
-            .has_guests
-    );
+    assert!(!details(&server.core, occurrence.identity.event).has_guests);
 }

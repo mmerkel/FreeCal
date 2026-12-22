@@ -17,7 +17,7 @@ import type {
 import { errorText, startupText, t } from '../i18n';
 import { dateChanged, opening, type Navigation } from './navigation';
 import { NewestRead } from './newestRead';
-import { sameIdentity } from './occurrenceIdentity';
+import { opensWhole, sameIdentity } from './occurrenceIdentity';
 import { logFailure } from './logFailure';
 import { DEFAULT_SETTINGS } from './settings';
 import { SyncingDelay } from './syncDisplay.svelte';
@@ -66,29 +66,29 @@ export interface Directory {
 }
 
 /**
- * Whether the grid marks `occurrence` for the Selection Key `key`, the
- * Occurrence Identity the details or the editor are open on: the Occurrence
- * opened, or every Occurrence of a Recurring Event opened whole, by its ID
- * alone, as from the Asks First dialog. The Window Model holds the key, and
- * the details, the editor and the grid read it from there
- * (`WindowModel::selectionKey`); it stays as it is while the Event changes,
- * so nothing refreshes it, and `WindowDialogs` keeps no copy.
+ * Whether the grid marks `occurrence` for `selected`, the Occurrence
+ * Identity of what the details or the editor show (`WindowDialogs.selected`):
+ * that Occurrence, or every Occurrence of a Recurring Event opened whole, by
+ * its ID alone, as from the Asks First dialog.
  */
-export function marks(key: OccurrenceIdentity | undefined, occurrence: Occurrence): boolean {
-  if (key === undefined || occurrence.identity.event !== key.event) return false;
-  return key.recurrenceId === undefined || sameIdentity(key, occurrence.identity);
+export function marks(selected: OccurrenceIdentity | undefined, occurrence: Occurrence): boolean {
+  if (selected === undefined || occurrence.identity.event !== selected.event) return false;
+  return opensWhole(selected) || sameIdentity(selected, occurrence.identity);
 }
 
 /** The details of the Selection Key are open, as the window told the model (Open Details). */
 interface OpenDetails {
-  /** Runs when the Event can't be read any more, as when it was deleted. */
+  /**
+   * Runs when the details can't be read any more: their Event was deleted
+   * (`eventNotFound`), or it no longer has the Occurrence (`occurrenceNotFound`).
+   */
   ongone: () => void;
 }
 
 /**
  * What the window shows, kept current (spec: "Signals"): the Accounts and
- * Calendars, the Sync Statuses, the Occurrences in view, the Event whose
- * details are open, today and the view, the sidebar and the settings. It
+ * Calendars, the Sync Statuses, the Occurrences in view, the details of
+ * the Occurrence or Event open, today and the view, the sidebar and the settings. It
  * only reads; changes go through the core and come back as Signals, except
  * the window's own view, sidebar and settings, which it shows at once and
  * writes in the background. Read its fields as `model.x`; destructuring

@@ -7,9 +7,9 @@ mod support;
 
 use freecal_core::{
     AsksFirst, CalendarId, ChangedIn, Core, CoreError, EventDraft, EventEntryId, ExistingEvents,
-    ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange,
-    OccurrenceIdentity, RepeatEnd, Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy,
-    UndoAnswer, UndoReply, Unwritable, UserAction,
+    ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange, RepeatEnd,
+    Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, UndoReply, Unwritable,
+    UserAction,
 };
 use support::{
     Harness, OnServer, asks, calendar, ctrl_z, date, dentist, details, draft, drop_snapshot, event,
@@ -1201,11 +1201,7 @@ mod a_later_change {
 
         core.undo_snapshot(retitled, None, None).unwrap();
 
-        let event = core
-            .occurrence_details(&OccurrenceIdentity::of_event(
-                on(&core, "2026-10-05").identity.event,
-            ))
-            .unwrap();
+        let event = details(&core, on(&core, "2026-10-05").identity.event);
         assert_eq!(event.title, "Dentist");
         assert_eq!(event.location.text, "Room 2");
     }
@@ -1284,9 +1280,7 @@ fn import_a_and_b(harness: &Harness, core: &Core, calendar: CalendarId) -> Snaps
 /// it leaves out.
 fn id_of(core: &Core, calendar: CalendarId, date: &str) -> EventEntryId {
     let occurrence = on(core, date);
-    let event = core
-        .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
-        .unwrap();
+    let event = details(core, occurrence.identity.event);
     assert_eq!(event.calendar_id, calendar);
     occurrence.identity.event
 }

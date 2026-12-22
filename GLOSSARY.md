@@ -381,7 +381,7 @@ The Event Time Zone FreeCal gave an Event that arrived with floating times (ADR 
 _Avoid_: Assumed zone, default zone
 
 **Window Model**:
-The frontend module that holds what the window shows (the Accounts and Calendars, the Sync Statuses, the Occurrences in view, the Event whose details are open, today and the view) and keeps it current by re-reading on Signals. It only reads; changes go through the core and come back as Signals, except the window's own view, sidebar and settings.
+The frontend module that holds what the window shows (the Accounts and Calendars, the Sync Statuses, the Occurrences in view, the details of the Occurrence or Event open, today and the view) and keeps it current by re-reading on Signals. It only reads; changes go through the core and come back as Signals, except the window's own view, sidebar and settings.
 _Avoid_: Store (on its own: the Local Store), app state, view model
 
 **Window Dialogs**:

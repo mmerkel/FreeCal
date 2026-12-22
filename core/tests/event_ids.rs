@@ -7,7 +7,7 @@ mod support;
 use freecal_core::{
     Calendar, Core, CoreError, EventDraft, OccurrenceIdentity, RepeatEnd, Scope, ScopeChoice,
 };
-use support::{Harness, calendar, choice, draft, on, timed, yoga, yoga_draft};
+use support::{Harness, calendar, choice, details, draft, on, timed, yoga, yoga_draft};
 
 /// Yoga three times, as [`yoga`] creates it, retitled from 12 October 2026:
 /// the draft that changes one of its Occurrences.
@@ -52,12 +52,7 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
     ));
     core.ctrl_z().unwrap().expect("the move taken back");
     assert_eq!(on(&core, "2026-10-05").identity.event, old);
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(old))
-            .unwrap()
-            .title,
-        "Doctor"
-    );
+    assert_eq!(details(&core, old).title, "Doctor");
 }
 
 /// Box 3: "this event only" answers the Exception the Occurrence became.
@@ -226,12 +221,7 @@ fn the_id_of_a_removed_exception_never_names_the_one_made_again() {
     let made_again = (core.edit_occurrence(&second, this, yoga_outside(&home))).unwrap();
 
     assert_ne!(made_again, removed);
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(made_again))
-            .unwrap()
-            .title,
-        "Yoga outside"
-    );
+    assert_eq!(details(&core, made_again).title, "Yoga outside");
     assert!(matches!(
         core.occurrence_details(&OccurrenceIdentity::of_event(removed)),
         Err(CoreError::EventNotFound)

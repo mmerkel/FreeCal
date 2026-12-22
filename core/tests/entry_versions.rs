@@ -6,8 +6,8 @@
 
 mod support;
 
-use freecal_core::{EventDraft, OccurrenceIdentity, RepeatEnd, Scope};
-use support::{Harness, calendar, ctrl_z, dentist, on, redo, yoga};
+use freecal_core::{EventDraft, RepeatEnd, Scope};
+use support::{Harness, calendar, ctrl_z, dentist, details, on, redo, yoga};
 
 fn snapshots(harness: &Harness) -> Vec<i64> {
     harness.read_local_store("SELECT id FROM snapshot ORDER BY id")
@@ -30,12 +30,7 @@ fn an_edit_ends_the_entry_version_and_adds_one_behind_the_same_key() {
     )
     .unwrap();
 
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(created))
-            .unwrap()
-            .title,
-        "Dentist, again"
-    );
+    assert_eq!(details(&core, created).title, "Dentist, again");
     let after = harness.current_entry_version_id(created);
     assert_ne!(after, before);
     let [created_in, edited_in] = snapshots(&harness)[..] else {

@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use freecal_core::{
-    EventDraft, Occurrence, OccurrenceIdentity, RepeatEnd, Scope, SendFailure, Signal, StartedBy,
-    SyncStatuses, UnsentChange,
+    EventDraft, Occurrence, RepeatEnd, Scope, SendFailure, Signal, StartedBy, SyncStatuses,
+    UnsentChange,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    OnServer, assert_malfunction, dentist, draft, ics, on, panic_message, timed, utc, yoga,
+    OnServer, assert_malfunction, dentist, details, draft, ics, on, panic_message, timed, utc, yoga,
 };
 
 /// When the harness clock starts, 12:00 in Berlin.
@@ -156,11 +156,7 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
             crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".to_owned(),
-                repeat: on_server
-                    .core
-                    .occurrence_details(&OccurrenceIdentity::of_event(second.identity.event))
-                    .unwrap()
-                    .repeat,
+                repeat: details(&on_server.core, second.identity.event).repeat,
                 ..draft(on_server.work, "", second.shown_times)
             },
         )
@@ -230,11 +226,7 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
     // The Incoming Sync after it may bring in the server's version.
     let event_id = on(&on_server.core, "2026-10-05").identity.event;
     assert_eq!(
-        on_server
-            .core
-            .occurrence_details(&OccurrenceIdentity::of_event(event_id))
-            .unwrap()
-            .unsent_change,
+        details(&on_server.core, event_id).unsent_change,
         Some(UnsentChange {
             since: at(LAUNCH),
             send_failure: Some(SendFailure::WaitingForServerVersion),

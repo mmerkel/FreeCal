@@ -220,9 +220,7 @@ fn an_edit_stores_its_text_without_control_characters() {
     let created = details(&core, created);
     core.edit_event(created.identity.event, with_controls("Long lunch"))
         .unwrap();
-    let edited = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
-        .unwrap();
+    let edited = details(&core, created.identity.event);
 
     for event in [&created, &edited] {
         assert!(event.title.ends_with("[31m"), "{:?}", event.title);
@@ -364,14 +362,10 @@ fn rescheduling_can_make_a_timed_event_all_day_and_back() {
 
     core.reschedule_event(created, all_day("2026-10-07", "2026-10-08"))
         .unwrap();
-    let all_day_now = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created))
-        .unwrap();
+    let all_day_now = details(&core, created);
     core.reschedule_event(created, timed("2026-10-08T08:00:00", "2026-10-08T09:00:00"))
         .unwrap();
-    let timed_again = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created))
-        .unwrap();
+    let timed_again = details(&core, created);
 
     assert_eq!(all_day_now.shown_times, all_day("2026-10-07", "2026-10-08"));
     assert_eq!(
@@ -404,18 +398,8 @@ fn rescheduling_is_refused_for_read_only_events_and_backwards_times() {
     assert!(matches!(read_only, Err(CoreError::CalendarReadOnly(id)) if id == work.id));
     assert!(matches!(backwards, Err(CoreError::EndBeforeStart)));
     assert!(matches!(missing, Err(CoreError::EventNotFound)));
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(in_work))
-            .unwrap()
-            .shown_times,
-        day
-    );
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(in_home))
-            .unwrap()
-            .shown_times,
-        day
-    );
+    assert_eq!(details(&core, in_work).shown_times, day);
+    assert_eq!(details(&core, in_home).shown_times, day);
     assert_eq!(harness.signals.received().len(), signals_before);
 }
 
@@ -432,12 +416,7 @@ fn an_event_is_edited_twice_through_the_key_it_got_at_creation() {
     core.edit_event(key, draft(home.id, "First", day)).unwrap();
     core.edit_event(key, draft(home.id, "Second", day)).unwrap();
 
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(key))
-            .unwrap()
-            .title,
-        "Second"
-    );
+    assert_eq!(details(&core, key).title, "Second");
 }
 
 /// An Event deleted and made again with its UID, not an Exception, is the
@@ -464,12 +443,8 @@ fn an_id_whose_event_was_deleted_and_made_again_names_it_again() {
     core.run_import(&preview, ExistingEvents::Skip).unwrap();
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap(),
-        core.occurrence_details(&OccurrenceIdentity::of_event(
-            support::on(&core, "2026-10-05").identity.event
-        ))
-        .unwrap()
+        details(&core, id),
+        details(&core, support::on(&core, "2026-10-05").identity.event)
     );
 }
 
@@ -630,19 +605,14 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
         ))
         .unwrap();
     harness.clock.set_time_zone("America/New_York");
-    let shown_in_new_york = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created))
-        .unwrap()
-        .shown_times;
+    let shown_in_new_york = details(&core, created).shown_times;
 
     core.edit_event(created, draft(home.id, "Call Berlin", shown_in_new_york))
         .unwrap();
     harness.clock.set_time_zone("Europe/Berlin");
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(created))
-            .unwrap()
-            .shown_times,
+        details(&core, created).shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T10:00:00")
     );
 }
@@ -671,19 +641,13 @@ fn an_untouched_description_keeps_its_original_bytes() {
         created,
         "<b>Slides</b>: <a href=\"https://example.com/s\">here</a>",
     );
-    let before = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created))
-        .unwrap()
-        .description;
+    let before = details(&core, created).description;
 
     let mut unchanged = draft(home.id, "Talk, renamed", day);
     unchanged.description = before.text.clone();
     core.edit_event(created, unchanged).unwrap();
 
-    let after = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created))
-        .unwrap()
-        .description;
+    let after = details(&core, created).description;
     assert_eq!(after, before);
     assert_eq!(
         after.paragraphs,
@@ -716,10 +680,7 @@ fn an_edited_description_is_html_when_it_looks_like_it() {
     core.edit_event(created, edited).unwrap();
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(created))
-            .unwrap()
-            .description
-            .paragraphs,
+        details(&core, created).description.paragraphs,
         vec![vec![Piece::Text {
             text: "Slides soon".to_owned()
         }]]
@@ -858,9 +819,7 @@ fn a_stored_time_is_written_back_as_the_same_text() {
 
     for day in ["2026-10-06", "2026-10-07"] {
         let key = support::on(&core, day).identity.event;
-        let shown = core
-            .occurrence_details(&OccurrenceIdentity::of_event(key))
-            .unwrap();
+        let shown = details(&core, key);
         let mut renamed = draft(home.id, "Renamed", shown.shown_times);
         renamed.location = "Elsewhere".to_owned();
         core.edit_event(key, renamed).unwrap();
@@ -969,9 +928,7 @@ mod hostile {
 
         let id = create(&core);
 
-        let event = core
-            .occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap();
+        let event = details(&core, id);
         assert_eq!(event.title, stored("title"));
         assert_eq!(
             serde_json::to_value(&event.location).unwrap(),
@@ -1001,10 +958,7 @@ mod hostile {
 
         arrange_html_description(&harness, id, &field("description"));
 
-        let description = core
-            .occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap()
-            .description;
+        let description = details(&core, id).description;
         assert_eq!(
             serde_json::to_value(&description).unwrap(),
             fixture()["expected"]["html"]
@@ -1027,10 +981,7 @@ fn rescheduling_keeps_the_event_time_zone_and_an_html_description() {
         ))
         .unwrap();
     arrange_html_description(&harness, created, "<b>Agenda</b>");
-    let before = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created))
-        .unwrap()
-        .description;
+    let before = details(&core, created).description;
     harness.clock.set_time_zone("America/New_York");
 
     // A day later, as dragged in New York: 03:00 to 04:00 there.
@@ -1038,9 +989,7 @@ fn rescheduling_keeps_the_event_time_zone_and_an_html_description() {
         .unwrap();
     harness.clock.set_time_zone("Europe/Berlin");
 
-    let after = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created))
-        .unwrap();
+    let after = details(&core, created);
     assert_eq!(
         after.shown_times,
         timed("2026-10-06T09:00:00", "2026-10-06T10:00:00")

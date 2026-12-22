@@ -4,7 +4,7 @@
 mod support;
 
 use chrono::DateTime;
-use freecal_core::{CalendarId, Core, OccurrenceIdentity, ShownTimes};
+use freecal_core::{CalendarId, Core, ShownTimes};
 use support::{Harness, all_day, date, details, draft, timed};
 
 /// The title and time of each Occurrence on the dates `from` up to `to`
@@ -129,9 +129,7 @@ fn a_time_the_clocks_skip_happens_shifted_by_the_gap() {
     harness.clock.set_time_zone("UTC");
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(gap))
-            .unwrap()
-            .shown_times,
+        details(&core, gap).shown_times,
         timed("2026-03-29T01:30:00", "2026-03-29T02:00:00")
     );
 }
@@ -150,17 +148,10 @@ fn a_time_the_clocks_repeat_is_the_first_one_and_round_trips() {
     core.edit_event(repeated, draft(home, "Twice, renamed", shown_times))
         .unwrap();
 
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(repeated))
-            .unwrap()
-            .shown_times,
-        shown_times
-    );
+    assert_eq!(details(&core, repeated).shown_times, shown_times);
     harness.clock.set_time_zone("UTC");
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(repeated))
-            .unwrap()
-            .shown_times,
+        details(&core, repeated).shown_times,
         timed("2026-10-25T00:30:00", "2026-10-25T02:30:00")
     );
 }
@@ -241,9 +232,7 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     harness.clock.set_time_zone("Europe/London");
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(id))
-            .unwrap()
-            .shown_times,
+        details(&core, id).shown_times,
         timed("2026-10-05T22:00:00", "2026-10-06T01:30:00")
     );
 }

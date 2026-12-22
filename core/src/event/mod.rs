@@ -201,8 +201,9 @@ impl UnsentChange {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Occurrence {
-    /// Its Occurrence Identity, which the commands of one Occurrence take;
-    /// its `event` is the Event its details open.
+    /// Its Occurrence Identity, which its details are read by and the
+    /// commands of one Occurrence take; its `event` is the Event it belongs
+    /// to, an Exception's own.
     pub identity: OccurrenceIdentity,
     pub calendar_id: CalendarId,
     pub title: String,
@@ -225,11 +226,12 @@ pub struct Occurrence {
 /// An Occurrence Identity: how the core and the window identify an Occurrence,
 /// which the window compares whole and reads the `event` of (held by review:
 /// `src/lib/occurrenceIdentity.ts` is the one place the window turns an
-/// identity into text or compares two). `event` is the Exception's ID for an
-/// Occurrence an Exception changed, the Recurring Event's for any other
-/// Occurrence of its rule, and the Event's own for a single Event or a
-/// Recurring Event opened whole; it stays when an Exception's Event Kind
-/// changes, as when its Recurring Event goes. A recurrence ID, in its one form
+/// identity into text, compares two or asks whether one opens an Event
+/// whole). `event` is the Exception's ID for an Occurrence an Exception
+/// changed, the Recurring Event's for any other Occurrence of its rule, and
+/// the Event's own for a single Event or a Recurring Event opened whole; it
+/// stays when an Exception's Event Kind changes, as when its Recurring Event
+/// goes. A recurrence ID, in its one form
 /// (ADR 0022) and compared with the stored ones as it is, only for an
 /// Occurrence no Exception changed: an Exception's can change its form, and its
 /// ID already identifies it. The Event Kind stands beside it, never in it.
@@ -889,7 +891,11 @@ impl Opened {
     /// [`CoreError::OccurrenceNotFound`] where the Event is current but the
     /// identity names none of its Occurrences: a recurrence ID the rule no
     /// longer gives, or one that doesn't fit its Event, as when the Recurring
-    /// Event stopped repeating. The writes answer the same (`load_occurrence`).
+    /// Event stopped repeating and no Exception stands at it. The writes
+    /// answer the same (`load_occurrence`), but for an Exception standing at
+    /// a recurrence ID of an Event that stopped repeating: the details follow
+    /// it, as the grid still shows it, where a write by that identity is
+    /// refused.
     pub fn load_details(
         store: &Store,
         zone: Tz,

@@ -7,12 +7,12 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, Core, ErrorCode, EventDraft, EventEntryId, Occurrence, OccurrenceIdentity,
-    RepeatEnd, Scope, ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
+    CalendarId, Core, ErrorCode, EventDraft, EventEntryId, Occurrence, RepeatEnd, Scope,
+    ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, add_account, date, dentist, draft, ics, on, put_events, timed, yoga,
+    Harness, OnServer, add_account, date, dentist, details, draft, ics, on, put_events, timed, yoga,
 };
 
 impl OnServer {
@@ -179,10 +179,7 @@ impl OnServer {
     /// Renames the Occurrence on `date` to `title`, in `scope`.
     fn rename(&self, date: &str, scope: Scope, title: &str) {
         let occurrence = self.on(date);
-        let event = self
-            .core
-            .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
-            .unwrap();
+        let event = details(&self.core, occurrence.identity.event);
         self.core
             .edit_occurrence(
                 &occurrence.identity,
@@ -876,10 +873,7 @@ mod recurrence {
         on_server.sync();
 
         let first = on_server.on("2026-10-05");
-        let event = on_server
-            .core
-            .occurrence_details(&OccurrenceIdentity::of_event(first.identity.event))
-            .unwrap();
+        let event = details(&on_server.core, first.identity.event);
         on_server
             .core
             .edit_occurrence(

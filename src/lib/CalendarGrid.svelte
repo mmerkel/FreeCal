@@ -49,8 +49,9 @@
     /** For the colours of the Occurrences. */
     calendars: Calendar[];
     /**
-     * What is open, the Selection Key, which the grid marks: the Occurrence
-     * opened, or all Occurrences of an Event opened whole.
+     * The identity of what is open, which the grid marks
+     * (`WindowDialogs.selected`): the Occurrence whose details are shown, or
+     * all Occurrences of an Event opened whole.
      */
     selected?: OccurrenceIdentity;
     /** The view now shows these dates. */

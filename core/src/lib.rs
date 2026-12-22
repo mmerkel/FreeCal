@@ -862,8 +862,9 @@ impl Core {
 
     /// Creates an Event in a writable Calendar, a Recurring Event when the
     /// draft has a repeat rule, and answers the new Event Entry's ID, as
-    /// [`Core::edit_event`] answers the one it wrote. Nothing is read after
-    /// the write, so a failure always means nothing was created.
+    /// [`Core::edit_event`] answers the one it wrote. The Snapshot is one
+    /// Database Transaction (`history::write_snapshot`) and nothing is read
+    /// after it, so a failure means nothing was created.
     pub fn create_event(&self, draft: EventDraft) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
         self.write_snapshot(user_action(UserAction::Created), |snapshot_writer| {
