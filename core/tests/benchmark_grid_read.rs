@@ -142,6 +142,7 @@ fn single_events(occurrences: &[Occurrence]) -> Vec<&Occurrence> {
 fn edit(core: &Core, occurrence: &Occurrence, calendar_id: CalendarId, n: usize) {
     core.edit_event(
         &reference(core, occurrence.reference.identity.event),
+        None,
         draft(calendar_id, &format!("Edited {n}"), occurrence.shown_times),
     )
     .expect("edit an Event");

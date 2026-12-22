@@ -417,7 +417,7 @@ An Occurrence Identity with the Occurrence Version it was read at and its Event 
 _Avoid_: Occurrence handle, read token
 
 **Event Fingerprint**:
-A hash of the current Entry Version IDs of all of an Event's Event Entries, its Recurring Event's and every Exception's, which the counts of the Scope Prompt give. A change to "this and following" or "all events" hands it back, and the core refuses it when any of them changed since the counts.
+A hash of the current Entry Version IDs of all of an Event's Event Entries in its Calendar and UID, its Recurring Event's and every Exception's, which the counts of the Scope Prompt and every Occurrence's details carry. A change to "this and following" or "all events" hands back the counts', and an edit or a move of a Recurring Event opened whole, which writes its Exceptions too, hands back its details'; the core refuses either when any of them changed since, or when none is handed. A change to one Occurrence alone, a single Event or an Exception opened whole doesn't hand one. The window never looks inside one.
 _Avoid_: Event hash, version hash
 
 **Stale Edit**:

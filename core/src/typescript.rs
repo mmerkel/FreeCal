@@ -17,11 +17,12 @@ use crate::event::RecurrenceId;
 
 use crate::{
     Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
-    Colour, ErrorCode, EventDraft, EventEntryId, EventKind, ExceptionCounts, ExistingEvents,
-    Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails, OccurrenceIdentity,
-    OccurrenceReference, OccurrenceVersion, Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope,
-    ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes,
-    SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View,
+    Colour, ErrorCode, EventDraft, EventEntryId, EventFingerprint, EventKind, ExceptionCounts,
+    ExistingEvents, Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails,
+    OccurrenceIdentity, OccurrenceReference, OccurrenceVersion, Piece, PinnedZone, Provider,
+    Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings,
+    SettingsUpdate, ShownTimes, SidebarState, Signal, StructuredText, TakenFields, UnsentChange,
+    View, WiderChoice,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -85,6 +86,8 @@ fn types() -> (String, Vec<String>) {
     types.visit::<ScopeExceptions>();
     types.visit::<TakenFields>();
     types.visit::<ScopeChoice>();
+    types.visit::<WiderChoice>();
+    types.visit::<EventFingerprint>();
     types.visit::<Signal>();
     types.visit::<View>();
     types.visit::<SidebarState>();
@@ -195,6 +198,7 @@ fn samples_file() -> (String, Vec<String>) {
             EventKind::RecurringEvent,
             None,
         ),
+        fingerprint: EventFingerprint::sample(11),
         calendar_id: CalendarId(2),
         title: "Dentist".to_owned(),
         shown_times: timed,
@@ -522,6 +526,7 @@ fn samples_file() -> (String, Vec<String>) {
                     location: false,
                     description: true,
                 },
+                fingerprint: EventFingerprint::sample(11),
             },
             ExceptionCounts {
                 this_and_following: ScopeExceptions {
@@ -540,6 +545,7 @@ fn samples_file() -> (String, Vec<String>) {
                     location: true,
                     description: false,
                 },
+                fingerprint: EventFingerprint::sample(12),
             },
         ]),
         samples(&[ScopeExceptions {
@@ -552,11 +558,25 @@ fn samples_file() -> (String, Vec<String>) {
             location: true,
             description: false,
         }]),
-        samples(&[ScopeChoice {
-            scope: Scope::All,
+        samples(&[
+            ScopeChoice::This,
+            ScopeChoice::ThisAndFollowing(WiderChoice {
+                fingerprint: EventFingerprint::sample(11),
+                exceptions_too: false,
+                remove_dropped: true,
+            }),
+            ScopeChoice::All(WiderChoice {
+                fingerprint: EventFingerprint::sample(11),
+                exceptions_too: true,
+                remove_dropped: false,
+            }),
+        ]),
+        samples(&[WiderChoice {
+            fingerprint: EventFingerprint::sample(11),
             exceptions_too: true,
             remove_dropped: false,
         }]),
+        samples(&[EventFingerprint::sample(11)]),
         samples(&[description]),
         samples(&[text, link]),
         samples(&[

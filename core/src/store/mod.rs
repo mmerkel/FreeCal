@@ -28,6 +28,7 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::event::{EventFields, RecurrenceId};
 use crate::history::HistoryWritePermission;
@@ -51,7 +52,8 @@ pub struct StoredEvent {
 /// `disallowed-types` holds (`core/clippy.toml`): the rest of the core names
 /// an Event by its [`EventEntryId`]. It leaves them only inside an
 /// [`OccurrenceVersion`], whose private fields the rest of the core and the
-/// window can only compare and hand back.
+/// window can only compare and hand back, and hashed in an
+/// [`EventFingerprint`].
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct EntryVersionId(pub i64);
@@ -102,6 +104,26 @@ pub struct OccurrenceVersion {
     event: Option<EntryVersionId>,
     exception: Option<EntryVersionId>,
 }
+
+/// An Event Fingerprint: a hash of the current Entry Version IDs of all of
+/// an Event's Event Entries in its Calendar and UID, the Recurring Event's
+/// and every Exception's, from one read. A change that writes Event Entries
+/// its [`crate::OccurrenceReference`] doesn't cover, in a wider scope or to
+/// a Recurring Event opened whole, hands it back, and is refused
+/// ([`crate::CoreError::ChangedSinceRead`]) when the current one differs;
+/// an Undo that brings back the Entry Versions read makes it equal again.
+/// SHA-256, so that two sets of Entry Versions don't give one by chance.
+/// Plain on the wire and opaque to the window, which hands it back as it
+/// got it; its field is private to the Local Store, so the rest of the core
+/// only compares it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(type = "string & { readonly __brand: \"EventFingerprint\" }")
+)]
+#[serde(transparent)]
+pub struct EventFingerprint(String);
 
 /// When an Entry Version was first written, beside others: a later new
 /// Entry Version comes after, and one an Undo brings back keeps its place
@@ -157,6 +179,19 @@ impl CurrentVersions {
         )
     }
 
+    /// Their Event Fingerprint, the same whatever order they were read in.
+    pub(crate) fn fingerprint(&self) -> EventFingerprint {
+        let mut sorted = self.0.clone();
+        sorted.sort_unstable();
+        let mut hasher = Sha256::new();
+        for (event_entry, version) in sorted {
+            hasher.update(event_entry.0.to_le_bytes());
+            hasher.update(version.0.to_le_bytes());
+        }
+        let hash = hasher.finalize();
+        EventFingerprint(hash.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
     /// The Occurrence Version of an Occurrence whose Event Entry without a
     /// recurrence ID is `event` and whose Exception is `exception`, each
     /// one of these or none.
@@ -185,6 +220,15 @@ impl OccurrenceVersion {
             event: event.map(EntryVersionId),
             exception: exception.map(EntryVersionId),
         }
+    }
+}
+
+impl EventFingerprint {
+    /// The fingerprint of Entry Versions with the row ID `version` alone,
+    /// for the generated TypeScript samples.
+    #[cfg(test)]
+    pub(crate) fn sample(version: i64) -> Self {
+        CurrentVersions(vec![(EventEntryId(1), EntryVersionId(version))]).fingerprint()
     }
 }
 

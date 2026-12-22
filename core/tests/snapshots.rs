@@ -38,6 +38,7 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
 
     core.edit_event(
         &reference(&core, key),
+        None,
         EventDraft {
             title: "Dentist, again".into(),
             ..dentist(home.id)
@@ -46,6 +47,7 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
     .unwrap();
     core.reschedule_event(
         &reference(&core, key),
+        None,
         support::timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
     )
     .unwrap();
@@ -90,7 +92,7 @@ fn a_move_between_calendars_is_one_snapshot_spanning_both() {
     let (home, work) = (calendar(&core, "Home"), calendar(&core, "Work"));
     let key = core.create_event(dentist(home.id)).unwrap();
 
-    core.edit_event(&reference(&core, key), dentist(work.id))
+    core.edit_event(&reference(&core, key), None, dentist(work.id))
         .unwrap();
 
     assert_eq!(
@@ -115,7 +117,7 @@ fn removing_a_calendar_removes_its_entry_versions_and_the_snapshots_left_empty()
     })
     .unwrap();
     let key = core.create_event(dentist(home.id)).unwrap();
-    core.edit_event(&reference(&core, key), dentist(work.id))
+    core.edit_event(&reference(&core, key), None, dentist(work.id))
         .unwrap();
 
     core.delete_calendar(home.id).unwrap();

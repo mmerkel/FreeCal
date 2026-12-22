@@ -184,6 +184,7 @@ export const samples = {
         },
         "kind": "recurringEvent"
       },
+      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -245,6 +246,7 @@ export const samples = {
         },
         "kind": "exception"
       },
+      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -311,6 +313,7 @@ export const samples = {
         },
         "kind": "single"
       },
+      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -366,6 +369,7 @@ export const samples = {
         },
         "kind": "recurringEvent"
       },
+      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -575,7 +579,8 @@ export const samples = {
         "title": false,
         "location": false,
         "description": true
-      }
+      },
+      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e"
     },
     {
       "thisAndFollowing": {
@@ -593,7 +598,8 @@ export const samples = {
         "title": false,
         "location": true,
         "description": false
-      }
+      },
+      "fingerprint": "171e954b61a7a72e38d6c0e5ff6731459e5c8efe217f4e0d70846ee5cb865207"
     }
   ],
   ScopeExceptions: [
@@ -612,10 +618,30 @@ export const samples = {
   ],
   ScopeChoice: [
     {
+      "scope": "this"
+    },
+    {
+      "scope": "thisAndFollowing",
+      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "exceptionsToo": false,
+      "removeDropped": true
+    },
+    {
       "scope": "all",
+      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
       "exceptionsToo": true,
       "removeDropped": false
     }
+  ],
+  WiderChoice: [
+    {
+      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "exceptionsToo": true,
+      "removeDropped": false
+    }
+  ],
+  EventFingerprint: [
+    "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e"
   ],
   StructuredText: [
     {
@@ -1647,6 +1673,8 @@ type Samples = {
   ScopeExceptions: Unbranded<T.ScopeExceptions>[];
   TakenFields: Unbranded<T.TakenFields>[];
   ScopeChoice: Unbranded<T.ScopeChoice>[];
+  WiderChoice: Unbranded<T.WiderChoice>[];
+  EventFingerprint: Unbranded<T.EventFingerprint>[];
   StructuredText: Unbranded<T.StructuredText>[];
   Piece: Unbranded<T.Piece>[];
   Signal: Unbranded<T.Signal>[];

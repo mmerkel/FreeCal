@@ -7,7 +7,7 @@ mod support;
 
 use support::reference;
 
-use freecal_core::{Colour, CoreError, ExistingEvents, ImportFile, Scope, StartedBy};
+use freecal_core::{Colour, CoreError, ExistingEvents, ImportFile, ScopeChoice, StartedBy};
 use support::radicale::{NewCalendar, Radicale, User};
 use support::{OnServer, date, details, draft, ics, newest_snapshot, on, put_events, timed, undo};
 
@@ -99,9 +99,10 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
     let shown_times = timed("2026-10-13T09:00:00", "2026-10-13T10:00:00");
     refused_for_guests(core.edit_event(
         &reference(core, id),
+        None,
         draft(server.work, "renamed", shown_times),
     ));
-    refused_for_guests(core.reschedule_event(&reference(core, id), shown_times));
+    refused_for_guests(core.reschedule_event(&reference(core, id), None, shown_times));
     refused_for_guests(core.delete_event(&reference(core, id)));
     // Moving it to another Calendar is an edit too.
     let local = core.list_accounts().unwrap()[0].id;
@@ -109,7 +110,11 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
         .create_calendar(local, "Home", Colour::parse("#ad1457").unwrap())
         .unwrap()
         .id;
-    refused_for_guests(core.edit_event(&reference(core, id), draft(home, "meeting", shown_times)));
+    refused_for_guests(core.edit_event(
+        &reference(core, id),
+        None,
+        draft(home, "meeting", shown_times),
+    ));
     assert_eq!(on(core, "2026-10-12").title, "meeting");
     assert!(details(core, id).has_guests);
 }
@@ -141,7 +146,7 @@ fn guests_of_one_exception_make_its_whole_recurring_event_read_only() {
     let shown_times = timed("2026-10-05T10:00:00", "2026-10-05T11:00:00");
     refused_for_guests(core.reschedule_occurrence(
         &reference(core, &first.reference.identity),
-        crate::support::choice(Scope::This, false),
+        ScopeChoice::This,
         shown_times,
     ));
     refused_for_guests(core.delete_occurrence(&first.reference));
@@ -156,6 +161,7 @@ fn mine_is_writable(server: &OnServer) {
         .core
         .edit_event(
             &reference(&server.core, id),
+            None,
             draft(server.work, "renamed", shown_times),
         )
         .unwrap();

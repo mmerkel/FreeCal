@@ -6,6 +6,7 @@ import type {
   Calendar,
   CalendarId,
   EventEntryId,
+  EventFingerprint,
   EventHistoryLine,
   ErrorCode,
   EventDraft,
@@ -149,15 +150,27 @@ export interface CoreApi {
    * repeat rule left as the Event's `repeat` keeps its stored rule. A
    * Recurring Event changes as a whole, an Exception alone. Answers the
    * Event's ID afterwards: a new one after a move to another Calendar.
-   * Rejects with `changedSinceRead` if the Event changed since the read.
+   * Rejects with `changedSinceRead` if the Event changed since the read. A
+   * Recurring Event writes its Exceptions too, and needs the Event
+   * Fingerprint its details were read with: it rejects with
+   * `changedSinceRead` where any Exception changed since, or without one. A
+   * single Event or an Exception doesn't look at `fingerprint`.
    */
-  editEvent(reference: OccurrenceReference, draft: EventDraft): Promise<EventEntryId>;
+  editEvent(
+    reference: OccurrenceReference,
+    fingerprint: EventFingerprint | null,
+    draft: EventDraft,
+  ): Promise<EventEntryId>;
   /**
    * Moves an Event to another time, as a drag or a resize in the grid does,
    * and leaves everything else as it is, given as for `editEvent`. Answers
    * the Event's ID afterwards.
    */
-  rescheduleEvent(reference: OccurrenceReference, shownTimes: ShownTimes): Promise<EventEntryId>;
+  rescheduleEvent(
+    reference: OccurrenceReference,
+    fingerprint: EventFingerprint | null,
+    shownTimes: ShownTimes,
+  ): Promise<EventEntryId>;
   /**
    * Changes one Occurrence of a Recurring Event, given by the Occurrence
    * Reference its details or its `Occurrence` has, in the scope `choice`
@@ -168,7 +181,9 @@ export interface CoreApi {
    * those whose Occurrence the change drops are removed or kept as single
    * Events as it says. Answers the ID of the Event the Occurrence belongs
    * to afterwards, such as the Exception it became. Rejects with
-   * `changedSinceRead` if the Occurrence changed since the read.
+   * `changedSinceRead` if the Occurrence changed since the read, and for the
+   * wider scopes also if any Event Entry of the Event changed since the
+   * counts whose Event Fingerprint `choice` hands back.
    */
   editOccurrence(
     reference: OccurrenceReference,
@@ -187,7 +202,9 @@ export interface CoreApi {
    * the Occurrence itself: those that stay and those whose Occurrence it
    * drops. `null` when the edit can only be to the Occurrence alone, with no
    * Scope Prompt, as for an Exception that names no Occurrence of its rule.
-   * Rejects with `changedSinceRead` as `editOccurrence` does.
+   * The counts carry the Event Fingerprint of their read, which a choice of
+   * a wider scope hands back. Rejects with `changedSinceRead` as
+   * `editOccurrence` does.
    */
   exceptionCounts(
     reference: OccurrenceReference,

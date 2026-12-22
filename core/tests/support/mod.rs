@@ -14,10 +14,10 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
-    Colour, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails,
+    Colour, Core, CoreError, EventDraft, EventEntryId, EventFingerprint, EventKind, ExistingEvents,
+    Frequency, ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails,
     OccurrenceIdentity, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
-    ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus,
+    ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus, WiderChoice,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
 use tempfile::TempDir;
@@ -901,15 +901,46 @@ pub fn undo(core: &Core, snapshot: SnapshotId) -> Undone {
     undone(core.undo_snapshot(snapshot, None, None).unwrap())
 }
 
-/// The choice in the Scope Prompt of `scope`, with `exceptions_too`, and
-/// the Exceptions whose Occurrence the change drops removed, as the
-/// question has it at first.
-pub fn choice(scope: Scope, exceptions_too: bool) -> ScopeChoice {
-    ScopeChoice {
-        scope,
+/// The choice in the Scope Prompt of `scope` for a change to the
+/// Occurrence `identity`, with `exceptions_too`, and the Exceptions whose
+/// Occurrence the change drops removed, as the question has it at first;
+/// for a wider scope with the Event Fingerprint read now.
+pub fn choice(
+    core: &Core,
+    identity: &OccurrenceIdentity,
+    scope: Scope,
+    exceptions_too: bool,
+) -> ScopeChoice {
+    let wider = || WiderChoice {
+        fingerprint: fingerprint(core, identity),
         exceptions_too,
         remove_dropped: true,
+    };
+    match scope {
+        Scope::This => ScopeChoice::This,
+        Scope::ThisAndFollowing => ScopeChoice::ThisAndFollowing(wider()),
+        Scope::All => ScopeChoice::All(wider()),
     }
+}
+
+/// `choice` with the Exceptions whose Occurrence the change drops removed
+/// where `remove_dropped`, else kept as single Events.
+pub fn removing_dropped(choice: ScopeChoice, remove_dropped: bool) -> ScopeChoice {
+    let chosen = |wider: WiderChoice| WiderChoice {
+        remove_dropped,
+        ..wider
+    };
+    match choice {
+        ScopeChoice::This => ScopeChoice::This,
+        ScopeChoice::ThisAndFollowing(wider) => ScopeChoice::ThisAndFollowing(chosen(wider)),
+        ScopeChoice::All(wider) => ScopeChoice::All(chosen(wider)),
+    }
+}
+
+/// The Event Fingerprint of the Event of the Occurrence or Event `of`, read
+/// now with its details.
+pub fn fingerprint(core: &Core, of: impl Identifies) -> EventFingerprint {
+    core.occurrence_details(&of.named()).unwrap().fingerprint
 }
 
 /// What a test names an Occurrence or an Event by, to read its

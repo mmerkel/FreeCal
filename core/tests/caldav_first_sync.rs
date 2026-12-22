@@ -186,6 +186,7 @@ mod original_server_data {
 
         core.edit_event(
             &reference(&core, id),
+            None,
             draft(
                 work,
                 "Standup, longer",
@@ -206,6 +207,7 @@ mod original_server_data {
 
         core.edit_event(
             &reference(&core, id),
+            None,
             draft(
                 home,
                 "standup",

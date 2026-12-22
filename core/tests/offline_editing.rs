@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use freecal_core::{
-    EventDraft, Occurrence, RepeatEnd, Scope, SendFailure, Signal, StartedBy, SyncStatuses,
+    EventDraft, Occurrence, RepeatEnd, ScopeChoice, SendFailure, Signal, StartedBy, SyncStatuses,
     UnsentChange,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
@@ -101,6 +101,7 @@ fn an_occurrence_says_since_when_it_has_unsent_changes() {
         .core
         .reschedule_event(
             &reference(&on_server.core, dentist.reference.identity.event),
+            None,
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
         .unwrap();
@@ -155,7 +156,7 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
         .core
         .edit_occurrence(
             &reference(&on_server.core, &second.reference.identity),
-            crate::support::choice(Scope::This, false),
+            ScopeChoice::This,
             EventDraft {
                 title: "Yoga outside".to_owned(),
                 repeat: details(&on_server.core, second.reference.identity.event).repeat,
@@ -202,6 +203,7 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
         .core
         .edit_event(
             &reference(&on_server.core, standup.reference.identity.event),
+            None,
             EventDraft {
                 title: "Standup moved".to_owned(),
                 ..draft(on_server.work, "", standup.shown_times)

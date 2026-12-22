@@ -9,6 +9,7 @@ import { tick } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
 import hostile from '../fixtures/hostile-event.json';
 import type {
+  ExceptionCounts,
   OccurrenceDetails,
   Occurrence,
   Repeat,
@@ -26,7 +27,8 @@ import {
   seriesDetails,
   seriesIdentity,
 } from './test/answers';
-import { failure, settled, type FakeCore } from './test/fakeCore';
+import { samples } from './core/samples.generated';
+import { failure, first, settled, type FakeCore } from './test/fakeCore';
 import { eventEntryId, occurrenceReference, snapshotId } from './test/ids';
 import { stubGrid } from './test/stubGrid';
 import { showApp } from './test/showApp';
@@ -46,6 +48,8 @@ const later: ShownTimes = {
   end: '2026-10-06T15:30:00',
 };
 const home = calendar({ name: 'Home' });
+/** The Event Fingerprint of the counts the fake core answers. */
+const counted = first<ExceptionCounts>(samples.ExceptionCounts).fingerprint;
 const locked = calendar({ name: 'Holidays', readOnly: true });
 
 /** The user selects a slot in the grid, as FullCalendar reports it. */
@@ -538,7 +542,11 @@ test('editing an Event changes it, closes the editor and says so', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByRole('status')).toHaveTextContent('Event changed');
   expect(core.callsOf('editEvent')).toEqual([
-    [lunch.reference, expect.objectContaining({ title: 'Long lunch', shownTimes: monday })],
+    [
+      lunch.reference,
+      lunch.fingerprint,
+      expect.objectContaining({ title: 'Long lunch', shownTimes: monday }),
+    ],
   ]);
   expect(await within(grid).findByRole('button', { name: 'Long lunch' })).toBeInTheDocument();
 });
@@ -755,7 +763,7 @@ test('an open editor’s draft survives a re-fetch', async () => {
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() =>
     expect(core.callsOf('editEvent')).toEqual([
-      [plan.reference, expect.objectContaining({ title: 'My plan' })],
+      [plan.reference, plan.fingerprint, expect.objectContaining({ title: 'My plan' })],
     ]),
   );
 });
@@ -899,6 +907,7 @@ test('the hostile Event goes through the grid, its details and the editor as tex
   expect(core.callsOf('editEvent')).toEqual([
     [
       hostileHtml.reference,
+      hostileHtml.fingerprint,
       expect.objectContaining({
         title: 'Hostile',
         location: hostile.location,
@@ -918,7 +927,7 @@ test('dragging an Event to another time reschedules it through the core', async 
 
   await stubGrid.props!.onreschedule!(dentist.reference, later);
 
-  expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.reference, later]]);
+  expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.reference, null, later]]);
   occurrencesChanged(core, [home], [{ ...dentist, shownTimes: later }]);
   await waitFor(() => expect(stubGrid.props!.occurrences[0]?.shownTimes).toEqual(later));
 });
@@ -1146,7 +1155,7 @@ test('editing an Occurrence starts from its date, asks which events to change on
   expect(core.callsOf('editOccurrence')).toEqual([
     [
       occurrenceReference(seriesIdentity(yoga, '2026-10-19T09:00:00'), 'recurringEvent'),
-      { scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true },
+      { scope: 'thisAndFollowing', fingerprint: counted, exceptionsToo: true, removeDropped: true },
       expect.objectContaining({ title: 'Pilates', shownTimes: yogaOccurrences[2].shownTimes }),
     ],
   ]);
@@ -1183,7 +1192,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
   expect(core.callsOf('rescheduleOccurrence')).toEqual([
     [
       occurrenceReference(seriesIdentity(yoga, '2026-10-12T09:00:00'), 'recurringEvent'),
-      { scope: 'this', exceptionsToo: false, removeDropped: true },
+      { scope: 'this' },
       moved,
     ],
   ]);
@@ -1242,7 +1251,7 @@ test('an Exception naming no Occurrence edits alone, without a repeat and withou
 
   await waitFor(() =>
     expect(core.callsOf('editEvent')).toEqual([
-      [tuesday.reference, expect.objectContaining({ title: 'Pilates' })],
+      [tuesday.reference, tuesday.fingerprint, expect.objectContaining({ title: 'Pilates' })],
     ]),
   );
   expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
@@ -1411,6 +1420,6 @@ test('an Exception naming no Occurrence moves alone when dropped, without asking
   await stubGrid.props!.onreschedule!(tuesday.reference, moved);
 
   expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
-  expect(core.callsOf('rescheduleEvent')).toEqual([[tuesday.reference, moved]]);
+  expect(core.callsOf('rescheduleEvent')).toEqual([[tuesday.reference, null, moved]]);
   expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
 });

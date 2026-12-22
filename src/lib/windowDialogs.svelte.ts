@@ -4,6 +4,7 @@ import type {
   Calendar,
   CalendarId,
   EventDraft,
+  EventFingerprint,
   ExceptionCounts,
   LaterChange,
   LeftOut,
@@ -42,6 +43,12 @@ type Open =
        * it asks the Scope Prompt.
        */
       reference: OccurrenceReference;
+      /**
+       * The Event Fingerprint of the same read, which Save hands back so
+       * that the core refuses a change to a Recurring Event opened whole
+       * where one of its Exceptions changed since.
+       */
+      fingerprint: EventFingerprint;
     }
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
@@ -302,6 +309,7 @@ export class WindowDialogs {
       customRepeat: event.customRepeat,
       repeatable: event.repeatEditable,
       reference: event.reference,
+      fingerprint: event.fingerprint,
     });
   }
 
@@ -321,11 +329,11 @@ export class WindowDialogs {
       return;
     }
     if (editor?.kind !== 'editing') return;
-    const { reference } = editor;
+    const { reference, fingerprint } = editor;
     // The ID the edit answers is dropped: the editor closes, and nothing
     // stays open to follow the Event.
     if (!asksScope(reference)) {
-      await this.#core.editEvent(reference, draft);
+      await this.#core.editEvent(reference, fingerprint, draft);
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
       const choice = await this.#askScope(change, () =>
@@ -362,7 +370,9 @@ export class WindowDialogs {
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
     if (!asksScope(reference)) {
-      write = () => this.#core.rescheduleEvent(reference, shownTimes);
+      // A grid Occurrence carries no Event Fingerprint, and a single Event
+      // or an Exception needs none.
+      write = () => this.#core.rescheduleEvent(reference, null, shownTimes);
     } else {
       // The counts fail as the move does, as when the Occurrence changed
       // since the grid read it.
@@ -741,7 +751,7 @@ export class WindowDialogs {
     const release = change === 'move' ? this.#model.hold() : undefined;
     try {
       const counts = await counted();
-      if (counts === null) return { scope: 'this', exceptionsToo: false, removeDropped: true };
+      if (counts === null) return { scope: 'this' };
       return await new Promise((choose) => {
         this.#chooseScope = choose;
         this.#scopePrompt = { change, counts };

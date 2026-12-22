@@ -2,11 +2,11 @@ mod support;
 
 use support::reference;
 
-use support::{assert_malfunction, details, panic_message};
+use support::{assert_malfunction, details, fingerprint, panic_message};
 
 use freecal_core::{
     CalendarId, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Occurrence, OccurrenceIdentity, Repeat, RepeatEnd, Scope,
+    ImportFile, ImportOutcome, Occurrence, OccurrenceIdentity, Repeat, RepeatEnd, ScopeChoice,
     ShownTimes, Signal,
 };
 use support::{
@@ -320,6 +320,7 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
 
     core.edit_event(
         &reference(&core, created.reference.identity.event),
+        Some(&fingerprint(&core, created.reference.identity.event)),
         recurring(
             home.id,
             "Yin yoga",
@@ -355,14 +356,19 @@ fn an_edit_can_change_or_remove_the_repeat_rule() {
     let daily = repeat(Frequency::Daily, 1, count(2));
     core.edit_event(
         &reference(&core, id),
+        Some(&fingerprint(&core, id)),
         recurring(home.id, "Yoga", shown_times, daily),
     )
     .unwrap();
     assert_eq!(details(&core, id).repeat, Some(daily));
     assert_eq!(starts(&core, "2026-10-01", "2026-11-01").len(), 2);
 
-    core.edit_event(&reference(&core, id), draft(home.id, "Yoga", shown_times))
-        .unwrap();
+    core.edit_event(
+        &reference(&core, id),
+        Some(&fingerprint(&core, id)),
+        draft(home.id, "Yoga", shown_times),
+    )
+    .unwrap();
     assert_eq!(details(&core, id).repeat, None);
     assert_eq!(starts(&core, "2026-10-01", "2026-11-01").len(), 1);
 }
@@ -389,6 +395,7 @@ fn a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop() {
 
     let edited = core.edit_event(
         &reference(&core, id),
+        Some(&fingerprint(&core, id)),
         recurring(
             home.id,
             "Yoga",
@@ -1079,6 +1086,7 @@ fn a_custom_rule_from_a_file_keeps_its_weekdays_while_its_frequency_stays() {
 
     core.edit_event(
         &reference(&core, id),
+        Some(&fingerprint(&core, id)),
         recurring(
             home.id,
             "Swim",
@@ -1202,6 +1210,7 @@ mod exceptions_alone {
         assert_eq!(invited.repeat, None);
         core.edit_event(
             &reference(&core, id),
+            None,
             draft(home.id, "Team (renamed)", shown_times),
         )
         .unwrap();
@@ -1237,12 +1246,8 @@ mod exceptions_alone {
         );
 
         let shown_times = timed("2026-10-12T15:00:00", "2026-10-12T16:00:00");
-        core.reschedule_occurrence(
-            &reference(&core, &name),
-            crate::support::choice(Scope::This, false),
-            shown_times,
-        )
-        .unwrap();
+        core.reschedule_occurrence(&reference(&core, &name), ScopeChoice::This, shown_times)
+            .unwrap();
 
         let moved = occurrences(&core, "2026-10-12", "2026-10-13");
         assert_eq!(
@@ -1554,6 +1559,7 @@ fn a_stored_rule_is_written_back_as_the_same_text() {
 
     core.edit_event(
         &reference(&core, key),
+        Some(&fingerprint(&core, key)),
         recurring(
             home.id,
             "Renamed",

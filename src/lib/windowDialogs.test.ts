@@ -15,7 +15,13 @@ import type {
 import hostile from '../../fixtures/hostile-event.json';
 import { t } from '../i18n';
 import { caldavAccount, calendar, dateChanged, localAccount, scriptWindow } from '../test/answers';
-import { calendarId, eventEntryId, occurrenceReference, snapshotId } from '../test/ids';
+import {
+  calendarId,
+  eventEntryId,
+  eventFingerprint,
+  occurrenceReference,
+  snapshotId,
+} from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
 import { WindowDialogs } from './windowDialogs.svelte';
 import { WindowModel } from './windowModel.svelte';
@@ -72,12 +78,15 @@ const draftOf = (dialogs: WindowDialogs): EventDraft => {
   return open.draft;
 };
 
+/** The Event Fingerprint the counts carry. */
+const counted = eventFingerprint('counted');
 /** Counts of 4 Exceptions that stay from the Occurrence on, and 5 for all events. */
 const fourAndFive = {
   thisAndFollowing: { stay: 4, dropped: 0, cancelledBack: 0 },
   all: { stay: 5, dropped: 0, cancelledBack: 0 },
   taken: { title: true, location: false, description: false },
   ownValues: { title: false, location: false, description: false },
+  fingerprint: counted,
 };
 
 describe('the Scope Prompt of an edit', () => {
@@ -100,14 +109,24 @@ describe('the Scope Prompt of an edit', () => {
       counts: fourAndFive,
     });
 
-    dialogs.chooseScope({ scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true });
+    dialogs.chooseScope({
+      scope: 'thisAndFollowing',
+      fingerprint: counted,
+      exceptionsToo: true,
+      removeDropped: true,
+    });
     await saved;
 
     expect(core.callsOf('exceptionCounts')).toEqual([[recurringDetails.reference, draft]]);
     expect(core.callsOf('editOccurrence')).toEqual([
       [
         recurringDetails.reference,
-        { scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true },
+        {
+          scope: 'thisAndFollowing',
+          fingerprint: counted,
+          exceptionsToo: true,
+          removeDropped: true,
+        },
         draft,
       ],
     ]);
@@ -121,7 +140,7 @@ describe('the Scope Prompt of an edit', () => {
 
     const saved = dialogs.save({ ...draftOf(dialogs), title: 'Changed' });
     await settled();
-    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
+    dialogs.chooseScope({ scope: 'this' });
     await saved;
 
     expect(dialogs.isOpen).toBe(false);
@@ -153,11 +172,7 @@ describe('the Scope Prompt of an edit', () => {
 
     expect(dialogs.scopePrompt).toBeUndefined();
     expect(core.callsOf('editOccurrence')).toEqual([
-      [
-        recurringDetails.reference,
-        { scope: 'this', exceptionsToo: false, removeDropped: true },
-        draft,
-      ],
+      [recurringDetails.reference, { scope: 'this' }, draft],
     ]);
     expect(dialogs.isOpen).toBe(false);
   });
@@ -172,7 +187,9 @@ describe('the Scope Prompt of an edit', () => {
     await dialogs.save(draft);
 
     expect(core.callsOf('exceptionCounts')).toEqual([]);
-    expect(core.callsOf('editEvent')).toEqual([[sampleEvent.reference, draft]]);
+    expect(core.callsOf('editEvent')).toEqual([
+      [sampleEvent.reference, sampleEvent.fingerprint, draft],
+    ]);
   });
 
   test('an edit of an Exception opened by its ID alone asks the Scope Prompt', async () => {
@@ -192,10 +209,10 @@ describe('the Scope Prompt of an edit', () => {
 
     expect(dialogs.scopePrompt).toBeDefined();
     expect(core.callsOf('exceptionCounts')).toEqual([[exception.reference, draft]]);
-    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
+    dialogs.chooseScope({ scope: 'this' });
     await saved;
     expect(core.callsOf('editOccurrence')).toEqual([
-      [exception.reference, { scope: 'this', exceptionsToo: false, removeDropped: true }, draft],
+      [exception.reference, { scope: 'this' }, draft],
     ]);
     expect(core.callsOf('editEvent')).toEqual([]);
   });
@@ -223,7 +240,11 @@ describe('the Scope Prompt of an edit', () => {
 
       const saved = dialogs.save({ ...draftOf(dialogs), title: 'Changed' });
       await settled();
-      dialogs.chooseScope({ scope, exceptionsToo: false, removeDropped: true });
+      dialogs.chooseScope(
+        scope === 'this'
+          ? { scope }
+          : { scope, fingerprint: counted, exceptionsToo: false, removeDropped: true },
+      );
       await saved;
       await settled();
 
@@ -256,13 +277,18 @@ describe('the Scope Prompt of a changed repeat', () => {
 
     expect(dialogs.scopePrompt?.change).toBe('editRepeat');
 
-    dialogs.chooseScope({ scope: 'all', exceptionsToo: false, removeDropped: true });
+    dialogs.chooseScope({
+      scope: 'all',
+      fingerprint: counted,
+      exceptionsToo: false,
+      removeDropped: true,
+    });
     await saved;
 
     expect(core.callsOf('editOccurrence')).toEqual([
       [
         recurringDetails.reference,
-        { scope: 'all', exceptionsToo: false, removeDropped: true },
+        { scope: 'all', fingerprint: counted, exceptionsToo: false, removeDropped: true },
         draft,
       ],
     ]);
@@ -294,16 +320,12 @@ describe('the Scope Prompt of a drop', () => {
     expect(dialogs.scopePrompt?.change).toBe('move');
     expect(dialogs.dropHeld).toBe(true);
 
-    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
+    dialogs.chooseScope({ scope: 'this' });
     await moved;
 
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([[recurring.reference, shownTimes]]);
     expect(core.callsOf('rescheduleOccurrence')).toEqual([
-      [
-        recurring.reference,
-        { scope: 'this', exceptionsToo: false, removeDropped: true },
-        shownTimes,
-      ],
+      [recurring.reference, { scope: 'this' }, shownTimes],
     ]);
     expect(dialogs.dropHeld).toBe(false);
   });
@@ -344,7 +366,7 @@ describe('the Scope Prompt of a drop', () => {
     await dialogs.reschedule(singleReference, shownTimes);
 
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
-    expect(core.callsOf('rescheduleEvent')).toEqual([[singleReference, shownTimes]]);
+    expect(core.callsOf('rescheduleEvent')).toEqual([[singleReference, null, shownTimes]]);
   });
 
   test('a failed move says why and rejects, until a move succeeds', async () => {

@@ -25,7 +25,7 @@ use super::{
 use crate::history::SnapshotWriter;
 use crate::history::{SnapshotOrigin, UserAction};
 use crate::ical::read::looks_like_html;
-use crate::store::{CurrentVersions, EventEntryId, StoredEvent};
+use crate::store::{CurrentVersions, EventEntryId, EventFingerprint, StoredEvent};
 use crate::{CalendarId, CoreError, Repeat, Result, ShownTimes};
 
 /// Which Occurrences of a Recurring Event a change to one of them changes.
@@ -42,33 +42,86 @@ pub enum Scope {
     All,
 }
 
-/// What the user chose in the Scope Prompt: the scope, whether the
-/// Exceptions that stay take the change of the [`TakenFields`] too, and
-/// whether those whose Occurrence the change drops are removed, else kept as
-/// single Events (see [`ExceptionCounts`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// What the user chose in the Scope Prompt: the scope, and for "this and
+/// following events" and "all events", which write Exceptions the window
+/// never read, what becomes of them with the Event Fingerprint of the counts
+/// the user chose by ([`WiderChoice`]). "This" carries none, by its type:
+/// the Occurrence Reference covers what it writes, and a fingerprint would
+/// refuse it over another Exception's change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "scope", rename_all = "camelCase")]
+pub enum ScopeChoice {
+    This,
+    ThisAndFollowing(WiderChoice),
+    All(WiderChoice),
+}
+
+/// The choice of "this and following events" or "all events": the Event
+/// Fingerprint of the [`ExceptionCounts`] it was made by, which the change
+/// is refused by when the Event's Event Entries changed since
+/// ([`CoreError::ChangedSinceRead`]), whether the Exceptions that stay take
+/// the change of the [`TakenFields`] too, and whether those whose
+/// Occurrence the change drops are removed, else kept as single Events.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct ScopeChoice {
-    pub scope: Scope,
+pub struct WiderChoice {
+    pub fingerprint: EventFingerprint,
     pub exceptions_too: bool,
     pub remove_dropped: bool,
 }
 
-impl ScopeChoice {
+/// The scope a change is made in and what becomes of the Exceptions in it,
+/// as the steps of a change take it once its Event Fingerprint, if any, was
+/// checked (Chosen, new term, code only).
+#[derive(Debug, Clone, Copy)]
+struct Chosen {
+    scope: Scope,
+    exceptions_too: bool,
+    remove_dropped: bool,
+}
+
+impl Chosen {
     /// The Occurrence alone, which reaches no other Exception.
     const ALONE: Self = Self {
         scope: Scope::This,
         exceptions_too: false,
         remove_dropped: true,
     };
+
+    /// `scope` with what `wider` says of the Exceptions.
+    fn wider(scope: Scope, wider: &WiderChoice) -> Self {
+        Self {
+            scope,
+            exceptions_too: wider.exceptions_too,
+            remove_dropped: wider.remove_dropped,
+        }
+    }
+}
+
+impl ScopeChoice {
+    /// The choice as the steps of a change take it, refused with
+    /// [`CoreError::ChangedSinceRead`] where it carries an Event
+    /// Fingerprint other than `loaded`'s, read in the change's Database
+    /// Transaction.
+    fn checked(&self, loaded: &Loaded) -> Result<Chosen> {
+        let (scope, wider) = match self {
+            Self::This => return Ok(Chosen::ALONE),
+            Self::ThisAndFollowing(wider) => (Scope::ThisAndFollowing, wider),
+            Self::All(wider) => (Scope::All, wider),
+        };
+        loaded.check_fingerprint(Some(&wider.fingerprint))?;
+        Ok(Chosen::wider(scope, wider))
+    }
 }
 
 /// The Exceptions that a change to an Occurrence reaches in each scope,
 /// besides the one changed (see [`ScopeExceptions`]), the fields in which
 /// the Recurring Event changes, and those of them it takes from the changed
-/// Occurrence beyond the edit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Occurrence beyond the edit, and the Event Fingerprint of the read they
+/// were counted in, which the user's choice hands back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ExceptionCounts {
@@ -84,6 +137,7 @@ pub struct ExceptionCounts {
     /// the changed Occurrence, an Exception, that the Recurring Event takes
     /// beyond the edit, which the question names in a line (ticket 262).
     pub own_values: TakenFields,
+    pub fingerprint: EventFingerprint,
 }
 
 /// Which of an Event's title, location and description a change gives:
@@ -160,9 +214,9 @@ pub(crate) fn exception_counts(
     // (ticket 268).
     let slots = loaded.slots_of(&loaded.exceptions);
     let count = |scope| -> Result<ScopeExceptions> {
-        let choice = ScopeChoice {
+        let choice = Chosen {
             scope,
-            ..ScopeChoice::ALONE
+            ..Chosen::ALONE
         };
         let reshape = loaded.reshape(&changing, original, change.clone(), zone, choice)?;
         let mut counted = ScopeExceptions {
@@ -205,6 +259,7 @@ pub(crate) fn exception_counts(
         all: all.map(or_none).transpose()?,
         taken,
         own_values,
+        fingerprint: loaded.fingerprint(),
     }))
 }
 
@@ -251,6 +306,7 @@ pub(crate) fn edit_occurrence(
     change: Edit,
 ) -> Result<EventEntryId> {
     let (opened, recurrence_id) = Opened::load_occurrence_as_read(snapshot_writer, reference)?;
+    let choice = choice.checked(&opened.loaded)?;
     edit_opened(
         snapshot_writer,
         zone,
@@ -268,7 +324,7 @@ fn edit_opened(
     zone: Tz,
     opened: &Opened,
     named: &RecurrenceId,
-    choice: ScopeChoice,
+    choice: Chosen,
     change: Edit,
 ) -> Result<EventEntryId> {
     let loaded = &opened.loaded;
@@ -347,6 +403,7 @@ pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     reference: &OccurrenceReference,
+    fingerprint: Option<&EventFingerprint>,
     change: Edit,
 ) -> Result<EventEntryId> {
     if reference.identity.recurrence_id.is_some() {
@@ -360,7 +417,7 @@ pub(crate) fn edit_event(
             zone,
             &opened,
             &own.recurrence_id,
-            ScopeChoice::ALONE,
+            Chosen::ALONE,
             change,
         );
     }
@@ -372,12 +429,15 @@ pub(crate) fn edit_event(
         let changing = Changing::stored(opened.event_entry(), fields.clone(), None);
         return alone(snapshot_writer, zone, loaded, &changing, None, change);
     }
+    // It writes its Exceptions, which its Occurrence Reference doesn't
+    // cover.
+    loaded.check_fingerprint(fingerprint)?;
     // A Recurring Event's start is its first Occurrence's original start.
     let start = fields.times().first_start();
     let changing = Changing::occurrence(fields, start, *fields.times(), None);
-    let choice = ScopeChoice {
+    let choice = Chosen {
         scope: Scope::All,
-        ..ScopeChoice::ALONE
+        ..Chosen::ALONE
     };
     let reshape = loaded.reshape(&changing, start, change, zone, choice)?;
     in_scope(snapshot_writer, loaded, &changing, &reshape)
@@ -496,7 +556,7 @@ impl Loaded {
         original: NaiveDateTime,
         change: Edit,
         zone: Tz,
-        choice: ScopeChoice,
+        choice: Chosen,
     ) -> Result<Reshape> {
         let recurring = self.recurring_event();
         let split = if choice.scope == Scope::ThisAndFollowing {
@@ -766,7 +826,7 @@ struct Reshape {
     /// The Recurring Event the Occurrences become.
     fields: EventFields,
     /// The scope, and what becomes of the Exceptions in it.
-    choice: ScopeChoice,
+    choice: Chosen,
     /// For "this and following events", the original start they are
     /// changed from, with the schedule of the Recurring Event ended before
     /// it, its cancelled Occurrences before it included; none for all

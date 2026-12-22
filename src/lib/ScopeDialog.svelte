@@ -90,8 +90,15 @@
 
   function confirm(submitted: SubmitEvent) {
     submitted.preventDefault();
+    if (scope === 'this') {
+      onchoose({ scope });
+      return;
+    }
+    // The counts' Event Fingerprint, so that the core refuses the change
+    // where the Event changed since they were counted.
     onchoose({
       scope,
+      fingerprint: counts.fingerprint,
       exceptionsToo: reaches && exceptionsToo,
       removeDropped: !drops || removeDropped,
     });

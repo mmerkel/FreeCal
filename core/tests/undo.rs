@@ -10,7 +10,7 @@ use support::reference;
 use freecal_core::{
     AsksFirst, CalendarId, ChangedIn, Core, CoreError, EventDraft, EventEntryId, ExistingEvents,
     ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange, RepeatEnd,
-    Scope, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, UndoReply, Unwritable,
+    ScopeChoice, Signal, SnapshotId, SnapshotOrigin, StartedBy, UndoAnswer, UndoReply, Unwritable,
     UserAction,
 };
 use support::{
@@ -28,6 +28,7 @@ fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId)
     let created = details(core, created);
     core.edit_event(
         &reference(core, created.reference.identity.event),
+        None,
         draft(work.id, "Dentist", created.shown_times),
     )
     .unwrap();
@@ -67,6 +68,7 @@ mod each_kind_of_change {
         let created = details(&core, created);
         core.edit_event(
             &reference(&core, created.reference.identity.event),
+            None,
             draft(home.id, "Doctor", created.shown_times),
         )
         .unwrap();
@@ -91,6 +93,7 @@ mod each_kind_of_change {
         let created = core.create_event(dentist(home.id)).unwrap();
         core.reschedule_event(
             &reference(&core, created),
+            None,
             timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
         )
         .unwrap();
@@ -336,6 +339,7 @@ mod what_it_reports {
         let a = on(&core, "2026-10-05");
         core.edit_event(
             &reference(&core, a.reference.identity.event),
+            None,
             draft(home.id, "Renamed", a.shown_times),
         )
         .unwrap();
@@ -358,6 +362,7 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     let creation = newest(&harness);
     core.edit_event(
         &reference(&core, created.reference.identity.event),
+        None,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -429,7 +434,7 @@ mod brings_back_the_same_event_entry {
         let second = on(core, "2026-10-12");
         core.edit_occurrence(
             &reference(core, &second.reference.identity),
-            support::choice(Scope::This, false),
+            ScopeChoice::This,
             EventDraft {
                 title: "Yoga outside".into(),
                 shown_times: second.shown_times,
@@ -504,6 +509,7 @@ mod brings_back_the_same_event_entry {
         let in_home = created.reference.identity.event;
         core.edit_event(
             &reference(&core, in_home),
+            None,
             draft(work.id, "Dentist", created.shown_times),
         )
         .unwrap();
@@ -1062,6 +1068,7 @@ fn ctrl_z_passes_over_undos() {
     let created = details(&core, created);
     core.edit_event(
         &reference(&core, created.reference.identity.event),
+        None,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -1200,12 +1207,14 @@ mod a_later_change {
         let key = created.reference.identity.event;
         core.edit_event(
             &reference(&core, key),
+            None,
             draft(home.id, "Doctor", created.shown_times),
         )
         .unwrap();
         let retitled = newest(&harness);
         core.edit_event(
             &reference(&core, key),
+            None,
             freecal_core::EventDraft {
                 location: "Room 2".to_owned(),
                 ..draft(home.id, "Doctor", created.shown_times)
@@ -1335,7 +1344,7 @@ mod asking_first {
         let second = on(&core, "2026-10-12");
         core.edit_occurrence(
             &reference(&core, &second.reference.identity),
-            crate::support::choice(Scope::This, false),
+            ScopeChoice::This,
             EventDraft {
                 title: "Yoga outside".into(),
                 shown_times: second.shown_times,
@@ -1390,6 +1399,7 @@ mod asking_first {
         let a = on(&core, "2026-10-05");
         core.edit_event(
             &reference(&core, a.reference.identity.event),
+            None,
             draft(home.id, "Renamed", a.shown_times),
         )
         .unwrap();
@@ -1675,6 +1685,7 @@ mod limited_to_one_uid {
             .unwrap();
         core.edit_event(
             &reference(&core, created.reference.identity.event),
+            None,
             draft(work.id, "Dentist", created.shown_times),
         )
         .unwrap();
@@ -1714,6 +1725,7 @@ mod limited_to_one_uid {
                 .unwrap();
             core.edit_event(
                 &reference(&core, a_at_home.reference.identity.event),
+                None,
                 draft(work.id, "a", a_at_home.shown_times),
             )
             .unwrap();
@@ -1824,6 +1836,7 @@ mod passing_over {
         let standup = on_server.event("standup");
         core.edit_event(
             &reference(core, standup.reference.identity.event),
+            None,
             draft(on_server.work, "Retro", standup.shown_times),
         )
         .unwrap();

@@ -1700,7 +1700,7 @@ mod server_objects {
             .core
             .reschedule_occurrence(
                 &reference(&synced.core, &second.reference.identity),
-                crate::support::choice(freecal_core::Scope::This, false),
+                freecal_core::ScopeChoice::This,
                 support::timed("2026-10-12T12:00:00", "2026-10-12T13:00:00"),
             )
             .unwrap();
@@ -1945,7 +1945,12 @@ mod server_objects {
                     .core
                     .edit_occurrence(
                         &reference(&synced.core, &first.reference.identity),
-                        crate::support::choice(freecal_core::Scope::All, false),
+                        crate::support::choice(
+                            &synced.core,
+                            &first.reference.identity,
+                            freecal_core::Scope::All,
+                            false,
+                        ),
                         draft,
                     )
                     .unwrap();

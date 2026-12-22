@@ -2,6 +2,7 @@ import type {
   AccountId,
   CalendarId,
   EventEntryId,
+  EventFingerprint,
   EventKind,
   OccurrenceIdentity,
   OccurrenceReference,
@@ -17,6 +18,8 @@ export const eventEntryId = (id: number) => id as EventEntryId;
 /** A recurrence ID; the window never looks inside one. */
 export const recurrenceId = (id: string) => id as RecurrenceId;
 export const snapshotId = (id: number) => id as SnapshotId;
+/** An Event Fingerprint; the window never looks inside one. */
+export const eventFingerprint = (hash: string) => hash as EventFingerprint;
 /**
  * An Occurrence Version, as the core serializes one: the Entry Version IDs
  * `event` and `exception`. The window never looks inside one.

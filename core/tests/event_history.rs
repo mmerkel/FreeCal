@@ -9,11 +9,11 @@ use support::reference;
 
 use freecal_core::{
     CoreError, EventDraft, EventHistoryChange, EventHistoryLine, ExistingEvents, FieldGroupChange,
-    RepeatEnd, Scope, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
+    RepeatEnd, ScopeChoice, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
 };
 use support::{
-    Harness, OnServer, calendar, choice, ctrl_z, dentist, details, draft, drop_snapshot, event,
-    ics, newest_snapshot, number, on, timed, utc, yoga, yoga_draft,
+    Harness, OnServer, calendar, ctrl_z, dentist, details, draft, drop_snapshot, event,
+    fingerprint, ics, newest_snapshot, number, on, timed, utc, yoga, yoga_draft,
 };
 
 /// A line as one short text: its origin, what it did, and " (series)" for
@@ -76,6 +76,7 @@ fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
     harness.clock.set("2026-10-03T13:00:00+02:00");
     core.edit_event(
         &reference(&core, key),
+        None,
         EventDraft {
             location: "Main Street 1".into(),
             description: "Bring the card".into(),
@@ -85,7 +86,7 @@ fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
     .unwrap();
     harness.clock.set("2026-10-03T14:00:00+02:00");
     let later = timed("2026-10-05T11:00:00", "2026-10-05T12:00:00");
-    core.reschedule_event(&reference(&core, key), later)
+    core.reschedule_event(&reference(&core, key), None, later)
         .unwrap();
 
     let history = core.event_history(key).unwrap();
@@ -128,6 +129,7 @@ fn of_an_occurrence_is_its_recurring_events() {
     let key = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
     core.edit_event(
         &reference(&core, key),
+        Some(&fingerprint(&core, key)),
         EventDraft {
             repeat: None,
             ..yoga_draft(home.id, RepeatEnd::Count { count: 3 })
@@ -136,6 +138,7 @@ fn of_an_occurrence_is_its_recurring_events() {
     .unwrap();
     core.edit_event(
         &reference(&core, key),
+        None,
         yoga_draft(home.id, RepeatEnd::Count { count: 2 }),
     )
     .unwrap();
@@ -182,6 +185,7 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
     };
     core.edit_event(
         &reference(&core, series),
+        Some(&fingerprint(&core, series)),
         renamed(
             "Yoga class",
             timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
@@ -191,18 +195,20 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
     let second = on(&core, "2026-10-12");
     core.edit_occurrence(
         &reference(&core, &second.reference.identity),
-        choice(Scope::This, false),
+        ScopeChoice::This,
         renamed("Yoga outside", second.shown_times),
     )
     .unwrap();
     let exception = on(&core, "2026-10-12").reference.identity.event;
     core.edit_event(
         &reference(&core, exception),
+        None,
         renamed("Yoga in the park", second.shown_times),
     )
     .unwrap();
     core.edit_event(
         &reference(&core, series),
+        Some(&fingerprint(&core, series)),
         EventDraft {
             location: "Gym".into(),
             ..renamed(
@@ -379,7 +385,7 @@ fn an_exceptions_first_line_is_what_it_changed_of_its_occurrence() {
     let later = timed("2026-10-13T08:00:00", "2026-10-13T09:00:00");
     core.reschedule_occurrence(
         &reference(&core, &second.reference.identity),
-        choice(Scope::This, false),
+        ScopeChoice::This,
         later,
     )
     .unwrap();
@@ -460,9 +466,9 @@ fn an_edit_back_by_hand_and_an_undo_each_show_a_line() {
     let created = details(&core, created);
     let key = created.reference.identity.event;
     let titled = |title: &str| draft(home.id, title, created.shown_times);
-    core.edit_event(&reference(&core, key), titled("Doctor"))
+    core.edit_event(&reference(&core, key), None, titled("Doctor"))
         .unwrap();
-    core.edit_event(&reference(&core, key), titled("Dentist"))
+    core.edit_event(&reference(&core, key), None, titled("Dentist"))
         .unwrap();
     ctrl_z(&core);
 
@@ -492,6 +498,7 @@ fn a_version_from_an_incoming_sync_is_from_the_server() {
     let standup = on_server.event("standup");
     core.edit_event(
         &reference(core, standup.reference.identity.event),
+        None,
         draft(on_server.work, "Retro", standup.shown_times),
     )
     .unwrap();
@@ -604,6 +611,7 @@ fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
     let created = details(&core, created);
     core.edit_event(
         &reference(&core, created.reference.identity.event),
+        None,
         draft(work.id, "Dentist", created.shown_times),
     )
     .unwrap();
@@ -657,6 +665,7 @@ fn an_event_names_the_snapshot_that_made_it_as_it_is() {
 
     core.edit_event(
         &reference(&core, key),
+        None,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -708,7 +717,7 @@ fn an_exceptions_first_line_is_what_it_changed_after_its_series_snapshot_was_dro
     let later = timed("2026-10-13T08:00:00", "2026-10-13T09:00:00");
     core.reschedule_occurrence(
         &reference(&core, &second.reference.identity),
-        choice(Scope::This, false),
+        ScopeChoice::This,
         later,
     )
     .unwrap();

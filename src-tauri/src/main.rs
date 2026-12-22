@@ -20,11 +20,11 @@ use std::time::Duration;
 use chrono::NaiveDate;
 use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
-    Core, ErrorCode, EventDraft, EventEntryId, EventHistoryLine, ExceptionCounts, ExistingEvents,
-    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, OccurrenceDetails,
-    OccurrenceIdentity, OccurrenceReference, ScopeChoice, Settings, SettingsUpdate, ShownTimes,
-    SidebarState, Signal, SignalSink, SnapshotId, SyncStatuses, SyncTrigger, SystemClock,
-    UndoAnswer, UndoReply, View, link_allowed,
+    Core, ErrorCode, EventDraft, EventEntryId, EventFingerprint, EventHistoryLine, ExceptionCounts,
+    ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence,
+    OccurrenceDetails, OccurrenceIdentity, OccurrenceReference, ScopeChoice, Settings,
+    SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SnapshotId, SyncStatuses,
+    SyncTrigger, SystemClock, UndoAnswer, UndoReply, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -390,18 +390,21 @@ fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<EventEntr
 fn edit_event(
     core: State<Core>,
     reference: OccurrenceReference,
+    fingerprint: Option<EventFingerprint>,
     draft: EventDraft,
 ) -> CommandResult<EventEntryId> {
-    core.edit_event(&reference, draft).map_err(ErrorCode::from)
+    core.edit_event(&reference, fingerprint.as_ref(), draft)
+        .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_event(
     core: State<Core>,
     reference: OccurrenceReference,
+    fingerprint: Option<EventFingerprint>,
     shown_times: ShownTimes,
 ) -> CommandResult<EventEntryId> {
-    core.reschedule_event(&reference, shown_times)
+    core.reschedule_event(&reference, fingerprint.as_ref(), shown_times)
         .map_err(ErrorCode::from)
 }
 

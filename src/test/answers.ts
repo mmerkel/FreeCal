@@ -20,6 +20,7 @@ import {
   accountId,
   calendarId,
   eventEntryId,
+  eventFingerprint,
   occurrenceReference,
   recurrenceId,
   snapshotId,
@@ -120,6 +121,7 @@ export function event(
   } = fields;
   return {
     reference: occurrenceReference(identity, kind),
+    fingerprint: eventFingerprint(`read ${identity.event}`),
     pinnedZone: null,
     repeat: null,
     customRepeat: false,

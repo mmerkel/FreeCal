@@ -11,17 +11,32 @@ Spec: "Creating and editing Events" (the scope question). ADR 0021, ADR 0022. La
 
 **Blocked by:** 295
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `ExceptionCounts` carries an Event Fingerprint; the choices for the wider scopes take it by type, "this" doesn't
-- [ ] A wider-scope edit and move is refused with `ChangedSinceRead` when an Exception the window never read changed since the counts, writing nothing; a "this" change goes ahead (a core test each)
-- [ ] The Scope Prompt hands the fingerprint back (a window test)
-- [ ] `GLOSSARY.md` follows: Event Fingerprint as written for this ticket, checked against what was built
+- [x] `ExceptionCounts` carries an Event Fingerprint; the choices for the wider scopes take it by type, "this" doesn't
+- [x] A wider-scope edit and move is refused with `ChangedSinceRead` when an Exception the window never read changed since the counts, writing nothing; a "this" change goes ahead (a core test each)
+- [x] The Scope Prompt hands the fingerprint back (a window test)
+- [x] `GLOSSARY.md` follows: Event Fingerprint as written for this ticket, checked against what was built
 
 ## Comments
 
 From the review of ticket 294 (with the user, 2026-12-22, decision 8): an Event opened whole (an Occurrence Identity without a recurrence ID) is edited and moved as a whole (`edit_event`, `reschedule_event`, `core/src/event/scope.rs`) without a Scope Prompt, so without counts, yet a Recurring Event's edit writes over its Exceptions and removes those whose Occurrence it drops. Its Occurrence Reference covers only the Recurring Event's own Entry Version. This ticket extends the Event Fingerprint to it: the details of an Event opened whole carry the fingerprint, and the whole-Event edit and move hand it back and are refused with `ChangedSinceRead` when any of the Event's Event Entries changed since.
 
-- [ ] An edit and a move of a Recurring Event opened whole are refused with `ChangedSinceRead` when an Exception changed since its details were read, writing nothing (a core test each)
+- [x] An edit and a move of a Recurring Event opened whole are refused with `ChangedSinceRead` when an Exception changed since its details were read, writing nothing (a core test each)
+
+Started from commit 8d84cd7.
+
+Implemented (Claude, 2026-12-22, user away):
+
+- **Decision, for review:** every Occurrence's details carry the Event Fingerprint (`OccurrenceDetails::fingerprint`, `core/src/event/mod.rs`), not only an Event opened whole's. Strongest con: an Occurrence's details carry a value its own changes never hand back. For: one shape of details, and the hash is made from the versions the read loads anyway.
+- **Decision, for review:** the edit and the move of an Event opened whole (`Core::edit_event`, `Core::reschedule_event`) take an optional fingerprint; only a Recurring Event checks it, and refuses `ChangedSinceRead` without one. Strongest con: the need is by the Event's kind at run time, not by type, and without a fingerprint the refusal names a change that may not have happened. For: a grid drag of a single Event or an Exception has no details to take one from (the window hands none there), and a Recurring Event's grid drag goes through the Scope Prompt.
+- **Decision, for review:** `ScopeChoice` became an enum: "this" (`ScopeChoice::This`), or "this and following"/"all events" holding a **WiderChoice** (new term, code only) with the fingerprint and the two Exception flags; on the wire `{ scope: 'this' }` or `{ scope, fingerprint, exceptionsToo, removeDropped }`. The steps of a change take a **Chosen** (new term, code only, `core/src/event/scope.rs`), the checked choice without the fingerprint. Strongest con: two types for one choice, and `ScopeChoice` is no longer `Copy`. For: "this" carries no fingerprint and no Exception flags by its type, as the ticket asks.
+- **Decision, for review:** a wider choice's fingerprint is checked right after the reference (`ScopeChoice::checked`), before the core knows whether the Occurrence changes alone (an Exception that names no Occurrence of its rule). Strongest con: such a change, handed a wider choice, is refused over another Exception's change though it writes none. For: one place for the check; the window sends "this" there, as the counts are none.
+- **Decision, for review:** the fingerprint is SHA-256 over the sorted pairs of Event Entry ID and Entry Version ID, hex (`CurrentVersions::fingerprint`, `core/src/store/mod.rs`); TypeScript brands it as a string. Strongest con: a hash for every details read and every count. For: opaque and of fixed size whatever the number of Exceptions.
+- Tests: `core/tests/stale_reads.rs` refuses a wider-scope edit and move, for "this and following" and "all events", when an Exception was made or changed since the counts, writing nothing; goes ahead with current counts (after an Undo back to them too) and for "this" after another Exception changed; refuses a Recurring Event opened whole's edit and move after an Exception changed since its details, or without a fingerprint; an Exception opened whole needs none. Window: `src/lib/ScopeDialog.test.ts` checks each choice hands back the counts' fingerprint for a wider scope and none for "this"; `windowDialogs.test.ts` checks Save hands back the details' fingerprint.
+- Departures from the layout plan: noted on its line for 296 (the enum, `Chosen`, the details' fingerprint and the whole-Event parameter).
+- Switched-off tests: none turned off or on.
+- New terms: **WiderChoice** (code only), **Chosen** (code only); test helpers `removing_dropped` and `fingerprint` (`core/tests/support/mod.rs`).
+- Conformance Breaches: none.

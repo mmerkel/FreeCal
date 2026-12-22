@@ -29,8 +29,8 @@ use crate::history::{SnapshotId, SnapshotWriter};
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
 use crate::store::{
-    CurrentVersions, EventEntryId, KeptUnsentChange, OccurrenceVersion, RangeEvent, Store,
-    StoredEvent, UidEvent, WriteOrder,
+    CurrentVersions, EventEntryId, EventFingerprint, KeptUnsentChange, OccurrenceVersion,
+    RangeEvent, Store, StoredEvent, UidEvent, WriteOrder,
 };
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
@@ -40,7 +40,7 @@ pub(crate) use rule::RepeatRule;
 pub use rule::{Frequency, Repeat, RepeatEnd};
 pub(crate) use schedule::EventSchedule;
 pub(crate) use scope::{Edit, edit_event, edit_occurrence, exception_counts};
-pub use scope::{ExceptionCounts, Scope, ScopeChoice, ScopeExceptions, TakenFields};
+pub use scope::{ExceptionCounts, Scope, ScopeChoice, ScopeExceptions, TakenFields, WiderChoice};
 pub(crate) use times::{EventFields, EventTimesText, StoredRange, instant};
 pub use times::{EventTimes, ServerObject, ShownTimes};
 
@@ -92,6 +92,10 @@ pub struct OccurrenceDetails {
     /// says whether a change to it asks the Scope Prompt: an Occurrence of
     /// the rule is the Recurring Event's.
     pub reference: OccurrenceReference,
+    /// The Event Fingerprint of its Event's Event Entries, from the same
+    /// read, which an edit or a move of a Recurring Event opened whole hands
+    /// back, as it writes its Exceptions too.
+    pub fingerprint: EventFingerprint,
     pub calendar_id: CalendarId,
     pub title: String,
     /// When it happens: an Occurrence of the rule's own times, else its
@@ -427,6 +431,22 @@ impl Loaded {
     fn occurrence_version(&self, exception: Option<&Exception>) -> OccurrenceVersion {
         let exception = exception.map(|exception| exception.event_entry);
         (self.versions).occurrence_version(self.event_entry(), exception)
+    }
+
+    /// The Event Fingerprint of the UID's Events, from the same read.
+    fn fingerprint(&self) -> EventFingerprint {
+        self.versions.fingerprint()
+    }
+
+    /// Refuses with [`CoreError::ChangedSinceRead`] a change handed the
+    /// Event Fingerprint `read` where the UID's Events now have another,
+    /// or where it was handed none: without one nothing says the Exceptions
+    /// it writes are those that were read.
+    fn check_fingerprint(&self, read: Option<&EventFingerprint>) -> Result<()> {
+        if read != Some(&self.fingerprint()) {
+            return Err(CoreError::ChangedSinceRead);
+        }
+        Ok(())
     }
 
     /// The Event Schedule of the Event that isn't an Exception, which gives
@@ -1094,6 +1114,7 @@ impl Opened {
                 version,
                 kind,
             },
+            fingerprint: self.loaded.fingerprint(),
             calendar_id: self.loaded.calendar_id,
             title: fields.title.clone(),
             shown_times: times.to_shown(zone),
