@@ -23,7 +23,7 @@ Spec: "Creating and editing Events" (no change but the Exception's prompt). ADR 
 ## Comments
 
 - 2026-12-22: Started from commit 4e60ac0578d2061f96cabef33c81405f5643d166.
-- 2026-12-22: With the user, the fifth decision for review changed: creating an Event answers the new Event Entry's ID (`Core::create_event`, the `create_event` command, `CoreApi.createEvent`), as `edit_event` and `reschedule_event` do, not its details read back after the write. One rule for the writes, and a failure always means nothing was created: a read back that failed after the write was saved reported a created Event as not created, which invited a duplicate. Strongest con: the core tests that check what was created read the details themselves, through the test helper `details` (`core/tests/support/mod.rs`, code only, new term).
+- 2026-12-22: With the user, the fifth decision for review changed: creating an Event answers the new Event Entry's ID (`Core::create_event`, the `create_event` command, `CoreApi.createEvent`), as `edit_event` and `reschedule_event` do, not its details read back after the write. One rule for the writes, and a failure always means nothing was created: a read back that failed after the write was saved reported a created Event as not created, which invited a duplicate. Strongest con: the core tests that check what was created read the details themselves, through the test helper `details` (`core/tests/support/mod.rs`, code only; the user approved the term).
   - Conformance Breaches: none.
 - 2026-12-22: With the user, the fourth decision for review kept: Delete offers "This event" wherever Save asks the Scope Prompt (`asksScope`), an Exception opened from the Asks First dialog included; the spec's US-44 says so now.
   - Conformance Breaches: none.
