@@ -436,7 +436,7 @@ fn a_delete_followed_by_an_undo_shows_as_gone_then_the_version_again() {
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let key = core.create_event(dentist(home.id)).unwrap();
-    core.delete_event(key).unwrap();
+    core.delete_event(&reference(&core, key)).unwrap();
     ctrl_z(&core);
 
     assert_eq!(

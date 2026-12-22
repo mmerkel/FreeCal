@@ -226,7 +226,7 @@ mod original_server_data {
         let id = standup(&core);
         let pulled = core.original_server_data(id).unwrap();
 
-        core.delete_event(id).unwrap();
+        core.delete_event(&reference(&core, id)).unwrap();
         ctrl_z(&core);
 
         assert!(pulled.is_some());

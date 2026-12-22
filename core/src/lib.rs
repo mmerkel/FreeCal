@@ -972,26 +972,28 @@ impl Core {
     /// those whose Occurrence it drops, counted by the step that then
     /// carries them over. None when the edit can only be to the Occurrence
     /// alone, with no Scope Prompt: an Exception that names no Occurrence
-    /// of its rule (ADR 0022).
+    /// of its rule (ADR 0022). Refused as [`Core::edit_occurrence`] refuses
+    /// the edit, so that the Scope Prompt never counts for an Occurrence
+    /// changed since it was read.
     pub fn exception_counts(
         &self,
-        identity: &OccurrenceIdentity,
+        reference: &OccurrenceReference,
         draft: EventDraft,
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
-        event::exception_counts(&*self.store(), zone, identity, &Edit::Draft(draft))
+        event::exception_counts(&*self.store(), zone, reference, &Edit::Draft(draft))
     }
 
     /// The [`Core::exception_counts`] of a move of one Occurrence, as
     /// [`Core::reschedule_occurrence`] would make it.
     pub fn reschedule_exception_counts(
         &self,
-        identity: &OccurrenceIdentity,
+        reference: &OccurrenceReference,
         shown_times: ShownTimes,
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
         let edit = Edit::Reschedule(shown_times);
-        event::exception_counts(&*self.store(), zone, identity, &edit)
+        event::exception_counts(&*self.store(), zone, reference, &edit)
     }
 
     /// Changes one Occurrence in a scope, and gives back the ID of the
@@ -1009,28 +1011,35 @@ impl Core {
         })
     }
 
-    /// Deletes an Event from a writable Calendar. For a Recurring Event or
-    /// an Exception of the [`EventKind`] Exception, that is the whole
-    /// Recurring Event with all its Exceptions; an Event of the kind single,
-    /// a single-kind Exception too, goes alone.
-    pub fn delete_event(&self, id: EventEntryId) -> Result<()> {
+    /// Deletes an Event from a writable Calendar, given by the
+    /// [`OccurrenceReference`] its details or one of its Occurrences were
+    /// read with, refused as [`Core::edit_occurrence`] refuses a change. For
+    /// a Recurring Event or an Exception of the [`EventKind`] Exception,
+    /// that is the whole Recurring Event with all its Exceptions, also those
+    /// made since the read, which the reference doesn't cover (decided in
+    /// ticket 295: the user asked for the whole series, and one Undo takes
+    /// it back); an Event of the kind single, a single-kind Exception too,
+    /// goes alone.
+    pub fn delete_event(&self, reference: &OccurrenceReference) -> Result<()> {
         self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
-            Opened::load(snapshot_writer, id)?.delete(snapshot_writer)
+            Opened::load_as_read(snapshot_writer, reference)?.delete(snapshot_writer)
         })
     }
 
     /// Deletes one Occurrence of a Recurring Event, given by the
-    /// [`OccurrenceIdentity`] its [`Occurrence`] has, and leaves the rest of the
-    /// Recurring Event in place: the Occurrence becomes a cancelled
-    /// Exception, and an Exception that changed it is deleted. The only
-    /// Occurrence of an Exception whose Recurring Event is gone is the
-    /// Exception, which goes. `OccurrenceNotFound` for an identity with no
-    /// Occurrence of a Recurring Event to cancel: a single Event's, a
-    /// Recurring Event's as a whole, or a recurrence ID the rule no longer
-    /// gives, as after its start changed.
-    pub fn delete_occurrence(&self, identity: &OccurrenceIdentity) -> Result<()> {
+    /// [`OccurrenceReference`] its [`Occurrence`] or its details were read
+    /// with, refused as [`Core::edit_occurrence`] refuses a change, and
+    /// leaves the rest of the Recurring Event in place: the Occurrence
+    /// becomes a cancelled Exception, and an Exception that changed it is
+    /// deleted. The only Occurrence of an Exception whose Recurring Event is
+    /// gone is the Exception, which goes. `OccurrenceNotFound` for an
+    /// identity with no Occurrence of a Recurring Event to cancel: a single
+    /// Event's, a Recurring Event's as a whole, or a recurrence ID the rule
+    /// doesn't give; one read before the rule changed is refused as changed
+    /// since the read.
+    pub fn delete_occurrence(&self, reference: &OccurrenceReference) -> Result<()> {
         self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
-            event::cancel_occurrence(snapshot_writer, identity)
+            event::cancel_occurrence(snapshot_writer, reference)
         })
     }
 

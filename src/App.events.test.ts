@@ -572,7 +572,7 @@ test('deleting an Event deletes it at once and says so in the toast', async () =
 
   expect(screen.queryByRole('alertdialog')).toBeNull();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(core.callsOf('deleteEvent')).toEqual([[doomed.reference.identity.event]]);
+  expect(core.callsOf('deleteEvent')).toEqual([[doomed.reference]]);
   occurrencesChanged(core, [home], [kept]);
   await waitFor(() => expect(within(grid).queryByRole('button', { name: 'Doomed' })).toBeNull());
   expect(within(grid).getByRole('button', { name: 'Kept' })).toBeInTheDocument();
@@ -1076,7 +1076,7 @@ test('deleting an Occurrence asks, and “This event” deletes only that one', 
   await user.click(within(ask).getByRole('button', { name: 'This event' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(core.callsOf('deleteOccurrence')).toEqual([[seriesIdentity(yoga, '2026-10-12T09:00:00')]]);
+  expect(core.callsOf('deleteOccurrence')).toEqual([[yogaOccurrences[1].reference]]);
   expect(core.callsOf('deleteEvent')).toEqual([]);
   occurrencesChanged(core, [home], [yogaOccurrences[0], yogaOccurrences[2]]);
   await waitFor(() => expect(occurrencesTitled(grid, 'Yoga')).toHaveLength(2));
@@ -1095,7 +1095,7 @@ test('“All events” deletes the whole Recurring Event, and Cancel keeps it', 
   );
 
   await waitFor(() =>
-    expect(core.callsOf('deleteEvent')).toEqual([[yoga.reference.identity.event]]),
+    expect(core.callsOf('deleteEvent')).toEqual([[yogaOccurrences[2].reference]]),
   );
   expect(core.callsOf('deleteOccurrence')).toEqual([]);
 });
@@ -1259,9 +1259,7 @@ test('an Exception naming no Occurrence is deleted alone without asking', async 
   await user.click(within(details).getByRole('button', { name: 'Delete' }));
 
   expect(screen.queryByRole('alertdialog')).toBeNull();
-  await waitFor(() =>
-    expect(core.callsOf('deleteEvent')).toEqual([[tuesday.reference.identity.event]]),
-  );
+  await waitFor(() => expect(core.callsOf('deleteEvent')).toEqual([[tuesday.reference]]));
   expect(core.callsOf('deleteOccurrence')).toEqual([]);
 });
 

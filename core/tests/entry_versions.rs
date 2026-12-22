@@ -147,7 +147,7 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
         },
     )
     .unwrap();
-    core.delete_event(lunch).unwrap();
+    core.delete_event(&reference(&core, lunch)).unwrap();
 
     let at = |snapshot: i64| -> Vec<String> {
         harness.read_local_store(&format!(
@@ -294,7 +294,7 @@ fn a_delete_and_a_create_are_undone_and_redone_with_the_same_entry_versions() {
     let created = core.create_event(dentist(home.id)).unwrap();
 
     undo_and_redo_bring_back_rows(&harness, &core, || {
-        core.delete_event(created).unwrap();
+        core.delete_event(&reference(&core, created)).unwrap();
     });
     ctrl_z(&core);
     undo_and_redo_bring_back_rows(&harness, &core, || {

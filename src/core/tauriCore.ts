@@ -52,11 +52,11 @@ export const tauriCore: CoreApi = {
     invoke('edit_occurrence', { reference, choice, draft }),
   rescheduleOccurrence: (reference, choice, shownTimes) =>
     invoke('reschedule_occurrence', { reference, choice, shownTimes }),
-  exceptionCounts: (identity, draft) => invoke('exception_counts', { identity, draft }),
-  rescheduleExceptionCounts: (identity, shownTimes) =>
-    invoke('reschedule_exception_counts', { identity, shownTimes }),
-  deleteEvent: (id) => invoke('delete_event', { id }),
-  deleteOccurrence: (identity) => invoke('delete_occurrence', { identity }),
+  exceptionCounts: (reference, draft) => invoke('exception_counts', { reference, draft }),
+  rescheduleExceptionCounts: (reference, shownTimes) =>
+    invoke('reschedule_exception_counts', { reference, shownTimes }),
+  deleteEvent: (reference) => invoke('delete_event', { reference }),
+  deleteOccurrence: (reference) => invoke('delete_occurrence', { reference }),
   pickImportFile: (title, filter) => invoke('pick_import_file', { title, filter }),
   previewImport: (calendarId) => invoke('preview_import', { calendarId }),
   runImport: (calendarId, existing) => invoke('run_import', { calendarId, existing }),

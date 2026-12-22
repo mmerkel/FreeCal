@@ -49,7 +49,7 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
         support::timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
     )
     .unwrap();
-    core.delete_event(key).unwrap();
+    core.delete_event(&reference(&core, key)).unwrap();
 
     assert_eq!(
         origins(&harness),

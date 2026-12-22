@@ -187,24 +187,32 @@ export interface CoreApi {
    * the Occurrence itself: those that stay and those whose Occurrence it
    * drops. `null` when the edit can only be to the Occurrence alone, with no
    * Scope Prompt, as for an Exception that names no Occurrence of its rule.
+   * Rejects with `changedSinceRead` as `editOccurrence` does.
    */
-  exceptionCounts(identity: OccurrenceIdentity, draft: EventDraft): Promise<ExceptionCounts | null>;
+  exceptionCounts(
+    reference: OccurrenceReference,
+    draft: EventDraft,
+  ): Promise<ExceptionCounts | null>;
   /** The `exceptionCounts` of a move of one Occurrence, as `rescheduleOccurrence` would make it. */
   rescheduleExceptionCounts(
-    identity: OccurrenceIdentity,
+    reference: OccurrenceReference,
     shownTimes: ShownTimes,
   ): Promise<ExceptionCounts | null>;
   /**
-   * Deletes an Event; for a Recurring Event or an Exception of the kind
-   * Exception, the whole Recurring Event. One of the kind single goes alone.
+   * Deletes an Event, given by the Occurrence Reference its details or one
+   * of its Occurrences has; for a Recurring Event or an Exception of the
+   * kind Exception, the whole Recurring Event, with Exceptions made since
+   * the read too. One of the kind single goes alone. Rejects with
+   * `changedSinceRead` as `editOccurrence` does.
    */
-  deleteEvent(id: EventEntryId): Promise<void>;
+  deleteEvent(reference: OccurrenceReference): Promise<void>;
   /**
    * Deletes one Occurrence of a Recurring Event, given by the Occurrence
-   * Identity its `Occurrence` has, and leaves the rest of the Recurring Event in
-   * place.
+   * Reference its details or its `Occurrence` has, and leaves the rest of
+   * the Recurring Event in place. Rejects with `changedSinceRead` as
+   * `editOccurrence` does.
    */
-  deleteOccurrence(identity: OccurrenceIdentity): Promise<void>;
+  deleteOccurrence(reference: OccurrenceReference): Promise<void>;
   /**
    * Asks the user for an `.ics` or `.zip` file to import through the system's
    * file dialog, with the dialog's `title` and the name of its file `filter`,

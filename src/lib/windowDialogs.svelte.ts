@@ -322,7 +322,6 @@ export class WindowDialogs {
     }
     if (editor?.kind !== 'editing') return;
     const { reference } = editor;
-    const { identity } = reference;
     // The ID the edit answers is dropped: the editor closes, and nothing
     // stays open to follow the Event.
     if (!asksScope(reference)) {
@@ -330,7 +329,7 @@ export class WindowDialogs {
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
       const choice = await this.#askScope(change, () =>
-        this.#core.exceptionCounts(identity, draft),
+        this.#core.exceptionCounts(reference, draft),
       );
       if (choice === null) return;
       await this.#core.editOccurrence(reference, choice, draft);
@@ -362,12 +361,11 @@ export class WindowDialogs {
     // Every dialog is modal, so only a drag under way when one opened drops here.
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
-    const { identity } = reference;
     if (!asksScope(reference)) {
       write = () => this.#core.rescheduleEvent(reference, shownTimes);
     } else {
       const choice = await this.#askScope('move', () =>
-        this.#core.rescheduleExceptionCounts(identity, shownTimes),
+        this.#core.rescheduleExceptionCounts(reference, shownTimes),
       );
       if (choice === null) throw new Error('The move was cancelled.');
       write = () => this.#core.rescheduleOccurrence(reference, choice, shownTimes);
@@ -409,16 +407,16 @@ export class WindowDialogs {
   async remove() {
     const details = this.#details;
     if (!details) return;
-    const { event } = details.reference.identity;
-    await this.#deleting(() => this.#core.deleteEvent(event));
+    const { reference } = details;
+    await this.#deleting(() => this.#core.deleteEvent(reference));
   }
 
   /** Deletes the Occurrence whose details are open, where its change asks the Scope Prompt. */
   async removeOccurrence() {
     const details = this.#details;
     if (!details || !asksScope(details.reference)) return;
-    const { identity } = details.reference;
-    await this.#deleting(() => this.#core.deleteOccurrence(identity));
+    const { reference } = details;
+    await this.#deleting(() => this.#core.deleteOccurrence(reference));
   }
 
   /** Opens a link of the open details or About in the system browser. */

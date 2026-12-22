@@ -462,7 +462,7 @@ fn an_id_whose_event_was_deleted_and_made_again_names_it_again() {
     let preview = core.preview_import(&file, home.id).unwrap();
     core.run_import(&preview, ExistingEvents::Skip).unwrap();
     let id = support::on(&core, "2026-10-05").reference.identity.event;
-    core.delete_event(id).unwrap();
+    core.delete_event(&reference(&core, id)).unwrap();
 
     let preview = core.preview_import(&file, home.id).unwrap();
     core.run_import(&preview, ExistingEvents::Skip).unwrap();
@@ -485,7 +485,7 @@ fn gone(core: &Core, calendar_id: CalendarId) -> EventEntryId {
             all_day("2026-10-05", "2026-10-06"),
         ))
         .unwrap();
-    core.delete_event(gone).unwrap();
+    core.delete_event(&reference(core, gone)).unwrap();
     gone
 }
 
@@ -499,7 +499,7 @@ fn deleting_an_event_removes_it_and_is_signalled() {
     core.create_event(draft(home.id, "Kept", day)).unwrap();
     let signals_before = harness.signals.received().len();
 
-    core.delete_event(doomed).unwrap();
+    core.delete_event(&reference(&core, doomed)).unwrap();
 
     assert_eq!(titles(&core, "2026-10-05", "2026-10-06"), ["Kept"]);
     assert!(matches!(
@@ -578,7 +578,7 @@ fn events_of_read_only_calendars_cannot_be_changed() {
             .map(|_| ()),
         core.edit_event(&reference(&core, in_work), draft(home.id, "Theirs", day))
             .map(|_| ()),
-        core.delete_event(in_work).map(|_| ()),
+        core.delete_event(&reference(&core, in_work)).map(|_| ()),
     ];
 
     for result in refused {
@@ -617,7 +617,7 @@ fn changing_a_missing_event_or_calendar_is_refused_without_a_signal() {
         Err(CoreError::EventNotFound)
     ));
     assert!(matches!(
-        core.delete_event(missing),
+        core.delete_event(&unread(missing)),
         Err(CoreError::EventNotFound)
     ));
     assert_eq!(harness.signals.received().len(), signals_before);

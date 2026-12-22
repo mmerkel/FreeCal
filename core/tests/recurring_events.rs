@@ -444,7 +444,7 @@ fn deleting_one_occurrence_cancels_it_and_leaves_the_rest_and_can_be_undone() {
     let second = occurrences(&core, "2026-10-12", "2026-10-13").remove(0);
     harness.signals.clear();
 
-    core.delete_occurrence(&second.reference.identity).unwrap();
+    core.delete_occurrence(&second.reference).unwrap();
 
     assert_eq!(
         starts(&core, "2026-10-01", "2026-11-01"),
@@ -486,7 +486,7 @@ fn the_excluded_dates_are_stored_sorted_and_each_once() {
     ));
     let third = occurrences(&core, "2026-10-19", "2026-10-20").remove(0);
 
-    core.delete_occurrence(&third.reference.identity).unwrap();
+    core.delete_occurrence(&third.reference).unwrap();
 
     assert_eq!(
         harness.read_local_store::<String>(&format!(
@@ -556,7 +556,7 @@ fn deleting_a_recurring_event_deletes_all_its_occurrences() {
         ),
     );
 
-    core.delete_event(id).unwrap();
+    core.delete_event(&reference(&core, id)).unwrap();
 
     assert!(starts(&core, "2026-10-01", "2027-11-01").is_empty());
 }
@@ -692,7 +692,7 @@ fn deleting_a_changed_occurrence_doesnt_bring_back_the_original() {
     import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
 
-    core.delete_occurrence(&moved.reference.identity).unwrap();
+    core.delete_occurrence(&moved.reference).unwrap();
 
     assert!(starts(&core, "2026-10-26", "2026-10-27").is_empty());
     assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 3);
@@ -706,7 +706,7 @@ fn deleting_the_whole_recurring_event_from_a_changed_occurrence_deletes_it_all()
     import(&core, home.id, WEEKLY_FROM_A_FILE, ExistingEvents::Update);
     let moved = occurrences(&core, "2026-10-26", "2026-10-27").remove(0);
 
-    core.delete_event(moved.reference.identity.event).unwrap();
+    core.delete_event(&moved.reference).unwrap();
 
     assert!(starts(&core, "2026-10-01", "2026-11-30").is_empty());
 }
@@ -1209,7 +1209,7 @@ mod exceptions_alone {
             shown(&core),
             [("Team (renamed)".to_owned(), shown_times, false)]
         );
-        core.delete_event(id).unwrap();
+        core.delete_event(&reference(&core, id)).unwrap();
         assert!(shown(&core).is_empty());
     }
 
@@ -1257,7 +1257,7 @@ mod exceptions_alone {
             [(invited.reference.identity.event, shown_times, &name)]
         );
         assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 4);
-        core.delete_occurrence(&name).unwrap();
+        core.delete_occurrence(&reference(&core, &name)).unwrap();
         assert!(occurrences(&core, "2026-10-12", "2026-10-13").is_empty());
         assert_eq!(starts(&core, "2026-10-01", "2026-11-30").len(), 3);
     }

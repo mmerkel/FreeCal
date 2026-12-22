@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::{EndDate, RepeatRule};
 use super::{
-    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, OccurrenceIdentity,
-    OccurrenceReference, Opened, RecurrenceId, Source, new_uid, rule,
+    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, OccurrenceReference,
+    Opened, RecurrenceId, Source, new_uid, rule,
 };
 use crate::history::SnapshotWriter;
 use crate::history::{SnapshotOrigin, UserAction};
@@ -130,8 +130,8 @@ pub struct ScopeExceptions {
     pub cancelled_back: u32,
 }
 
-/// The [`ExceptionCounts`] of `change` to the Occurrence `identity`, as
-/// [`edit_occurrence`] would make it,
+/// The [`ExceptionCounts`] of `change` to the Occurrence of `reference`, as
+/// [`edit_occurrence`] would make it, refused as it refuses the change,
 /// counted by the step that carries the Exceptions over. None when the
 /// change can only be to that Occurrence alone, with no question: an
 /// Exception that names no Occurrence of its rule, or whose Recurring Event
@@ -141,10 +141,11 @@ pub struct ScopeExceptions {
 pub(crate) fn exception_counts(
     source: &impl Source,
     zone: Tz,
-    identity: &OccurrenceIdentity,
+    reference: &OccurrenceReference,
     change: &Edit,
 ) -> Result<Option<ExceptionCounts>> {
-    let (opened, named) = Opened::load_occurrence(source, identity)?;
+    let opened = Opened::load_as_read(source, reference)?;
+    let (opened, named) = opened.occurrence_of(&reference.identity)?;
     let named = &named;
     let loaded = &opened.loaded;
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {

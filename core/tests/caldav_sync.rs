@@ -839,7 +839,7 @@ mod undo {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced
             .core
-            .delete_event(synced.event("Standup").reference.identity.event)
+            .delete_event(&synced.event("Standup").reference)
             .unwrap();
         let deleted = newest_snapshot(&synced.harness);
         synced.delete("standup");

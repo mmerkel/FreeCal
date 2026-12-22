@@ -268,7 +268,7 @@ fn a_deleted_event_is_deleted_on_the_server() {
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
     on_server
         .core
-        .delete_event(on_server.event("Standup").reference.identity.event)
+        .delete_event(&on_server.event("Standup").reference)
         .unwrap();
 
     on_server.sync();
@@ -349,7 +349,7 @@ fn a_delete_without_a_stored_etag_waits() {
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
     on_server
         .core
-        .delete_event(on_server.event("Standup").reference.identity.event)
+        .delete_event(&on_server.event("Standup").reference)
         .unwrap();
     on_server
         .harness
@@ -391,7 +391,10 @@ fn an_unsent_change_matching_nothing_is_dropped() {
         .core
         .create_event(dentist(on_server.work))
         .unwrap();
-    on_server.core.delete_event(created).unwrap();
+    on_server
+        .core
+        .delete_event(&reference(&on_server.core, created))
+        .unwrap();
     assert_eq!(on_server.unsent(on_server.work), 1);
 
     on_server.sync();
@@ -404,7 +407,7 @@ fn unsent_changes_made_before_the_user_marked_the_calendar_read_only_are_sent() 
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
     on_server
         .core
-        .delete_event(on_server.event("Standup").reference.identity.event)
+        .delete_event(&on_server.event("Standup").reference)
         .unwrap();
     on_server
         .core
@@ -490,7 +493,7 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
 
     on_server
         .core
-        .delete_event(on_server.event("Standup").reference.identity.event)
+        .delete_event(&on_server.event("Standup").reference)
         .unwrap();
     let deleted = on_server.newest();
     assert_eq!(on_server.sync(), []);
@@ -518,7 +521,7 @@ fn a_delete_hands_its_uid_on_to_the_first_ignored_resource_holding_it() {
     assert_eq!(on_server.titles(), ["Standup A"]);
     on_server
         .core
-        .delete_event(on_server.event("Standup A").reference.identity.event)
+        .delete_event(&on_server.event("Standup A").reference)
         .unwrap();
 
     on_server.sync();
@@ -571,7 +574,7 @@ fn a_delete_with_no_readable_ignored_resource_holding_its_uid_leaves_no_events()
     assert_eq!(on_server.titles(), ["Standup A"]);
     on_server
         .core
-        .delete_event(on_server.event("Standup A").reference.identity.event)
+        .delete_event(&on_server.event("Standup A").reference)
         .unwrap();
 
     on_server.sync();
@@ -687,7 +690,7 @@ mod sent_as_made {
         on_server.launched();
         on_server
             .core
-            .delete_event(on_server.event("Standup A").reference.identity.event)
+            .delete_event(&on_server.event("Standup A").reference)
             .unwrap();
 
         on_server.run_scheduled_syncs();
@@ -812,10 +815,7 @@ mod recurrence {
             timed("2026-10-13T08:00:00", "2026-10-13T09:00:00"),
         );
         let third = on_server.on("2026-10-19");
-        on_server
-            .core
-            .delete_occurrence(&third.reference.identity)
-            .unwrap();
+        on_server.core.delete_occurrence(&third.reference).unwrap();
         on_server.sync();
 
         assert_eq!(on_server.shows(on_server.work).len(), 3);
@@ -832,7 +832,7 @@ mod recurrence {
         let exception = on_server.on("2026-10-12");
         on_server
             .core
-            .delete_occurrence(&exception.reference.identity)
+            .delete_occurrence(&exception.reference)
             .unwrap();
         on_server.sync();
 
@@ -908,7 +908,10 @@ mod recurrence {
         on_server.rename("2026-10-12", Scope::This, "Yoga outside");
         on_server.sync();
 
-        on_server.core.delete_event(id).unwrap();
+        on_server
+            .core
+            .delete_event(&reference(&on_server.core, id))
+            .unwrap();
         on_server.sync();
 
         assert_eq!(on_server.names(&on_server.url), Vec::<String>::new());
@@ -1004,15 +1007,9 @@ mod recurrence {
         // Cancelling an Exception and another Occurrence leaves the other
         // VEVENTs as they were.
         let late = on_server.on("2026-10-19");
-        on_server
-            .core
-            .delete_occurrence(&late.reference.identity)
-            .unwrap();
+        on_server.core.delete_occurrence(&late.reference).unwrap();
         let last = on_server.on("2026-10-26");
-        on_server
-            .core
-            .delete_occurrence(&last.reference.identity)
-            .unwrap();
+        on_server.core.delete_occurrence(&last.reference).unwrap();
         on_server.sync();
         let text = on_server.on_server("yoga");
         for kept in &kept[..4] {
@@ -1058,10 +1055,7 @@ mod undo {
     fn undoing_a_cancelled_occurrence_is_sent() {
         let (on_server, _) = OnServer::with_yoga(3);
         let second = on_server.on("2026-10-12");
-        on_server
-            .core
-            .delete_occurrence(&second.reference.identity)
-            .unwrap();
+        on_server.core.delete_occurrence(&second.reference).unwrap();
         let cancelled = on_server.newest();
         on_server.sync();
         assert_eq!(on_server.another_client_shows(&on_server.url).len(), 2);
@@ -1087,7 +1081,7 @@ mod undo {
         let on_server = OnServer::writable_with(&[("from-elsewhere", standup("Standup"))]);
         on_server
             .core
-            .delete_event(on_server.event("Standup").reference.identity.event)
+            .delete_event(&on_server.event("Standup").reference)
             .unwrap();
         let deleted = on_server.newest();
         on_server.sync();

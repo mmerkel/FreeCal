@@ -102,7 +102,7 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
         draft(server.work, "renamed", shown_times),
     ));
     refused_for_guests(core.reschedule_event(&reference(core, id), shown_times));
-    refused_for_guests(core.delete_event(id));
+    refused_for_guests(core.delete_event(&reference(core, id)));
     // Moving it to another Calendar is an edit too.
     let local = core.list_accounts().unwrap()[0].id;
     let home = core
@@ -144,7 +144,7 @@ fn guests_of_one_exception_make_its_whole_recurring_event_read_only() {
         crate::support::choice(Scope::This, false),
         shown_times,
     ));
-    refused_for_guests(core.delete_occurrence(&first.reference.identity));
+    refused_for_guests(core.delete_occurrence(&first.reference));
 }
 
 /// Asserts that the Event "mine" has no guests and can be changed.
@@ -231,7 +231,10 @@ fn an_incoming_sync_still_changes_an_event_with_guests() {
     server.sync();
     assert!(!server.has_guests("meeting"));
     let id = server.event("meeting").reference.identity.event;
-    server.core.delete_event(id).unwrap();
+    server
+        .core
+        .delete_event(&reference(&server.core, id))
+        .unwrap();
 }
 
 /// The hostile test Event: its title holds `\r\nATTENDEE:…`, which is text

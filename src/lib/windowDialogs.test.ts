@@ -103,7 +103,7 @@ describe('the Scope Prompt of an edit', () => {
     dialogs.chooseScope({ scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true });
     await saved;
 
-    expect(core.callsOf('exceptionCounts')).toEqual([[identity, draft]]);
+    expect(core.callsOf('exceptionCounts')).toEqual([[recurringDetails.reference, draft]]);
     expect(core.callsOf('editOccurrence')).toEqual([
       [
         recurringDetails.reference,
@@ -191,7 +191,7 @@ describe('the Scope Prompt of an edit', () => {
     await settled();
 
     expect(dialogs.scopePrompt).toBeDefined();
-    expect(core.callsOf('exceptionCounts')).toEqual([[exception.reference.identity, draft]]);
+    expect(core.callsOf('exceptionCounts')).toEqual([[exception.reference, draft]]);
     dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
     await saved;
     expect(core.callsOf('editOccurrence')).toEqual([
@@ -297,6 +297,7 @@ describe('the Scope Prompt of a drop', () => {
     dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
     await moved;
 
+    expect(core.callsOf('rescheduleExceptionCounts')).toEqual([[recurring.reference, shownTimes]]);
     expect(core.callsOf('rescheduleOccurrence')).toEqual([
       [
         recurring.reference,
@@ -583,7 +584,7 @@ describe('writes', () => {
 
     await dialogs.removeOccurrence();
 
-    expect(core.callsOf('deleteOccurrence')).toEqual([[identity]]);
+    expect(core.callsOf('deleteOccurrence')).toEqual([[recurringDetails.reference]]);
     expect(dialogs.failure).toBeTruthy();
     expect(dialogs.open?.kind).toBe('details');
   });

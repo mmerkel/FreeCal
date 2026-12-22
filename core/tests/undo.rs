@@ -119,7 +119,7 @@ mod each_kind_of_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
-        core.delete_event(created).unwrap();
+        core.delete_event(&reference(&core, created)).unwrap();
 
         ctrl_z(&core);
         assert_eq!(titles(&core, home.id), ["Dentist"]);
@@ -406,7 +406,7 @@ mod brings_back_the_same_event_entry {
         core.create_event(dentist(home.id)).unwrap();
 
         assert_kept(&harness, &core, "2026-10-05", |key| {
-            core.delete_event(*key).unwrap();
+            core.delete_event(&reference(&core, *key)).unwrap();
         });
     }
 
@@ -418,7 +418,7 @@ mod brings_back_the_same_event_entry {
         yoga(&core, home.id, RepeatEnd::Count { count: 3 });
 
         assert_kept(&harness, &core, "2026-10-05", |key| {
-            core.delete_event(*key).unwrap();
+            core.delete_event(&reference(&core, *key)).unwrap();
         });
     }
 
@@ -449,8 +449,7 @@ mod brings_back_the_same_event_entry {
         let exception = on(&core, "2026-10-12");
 
         assert_kept(&harness, &core, "2026-10-12", |_| {
-            core.delete_occurrence(&exception.reference.identity)
-                .unwrap();
+            core.delete_occurrence(&exception.reference).unwrap();
         });
     }
 
@@ -478,7 +477,7 @@ mod brings_back_the_same_event_entry {
             ExistingEvents::Update,
         );
         let in_utc = newest(&harness);
-        core.delete_occurrence(&on(&core, "2026-10-12").reference.identity)
+        core.delete_occurrence(&on(&core, "2026-10-12").reference)
             .unwrap();
         let count = event_entries(&harness);
 
@@ -1260,7 +1259,7 @@ mod refused {
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
         let creation = newest(&harness);
-        core.delete_event(created).unwrap();
+        core.delete_event(&reference(&core, created)).unwrap();
         let deletion = newest(&harness);
 
         assert!(matches!(

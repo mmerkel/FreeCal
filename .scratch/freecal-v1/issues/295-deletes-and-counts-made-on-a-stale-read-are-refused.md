@@ -11,14 +11,26 @@ Spec: "Creating and editing Events". ADR 0021. Layout: "By phase", 295.
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] Each of the four operations is refused with `ChangedSinceRead` after a change since the read, writing nothing (a core test per operation)
-- [ ] Deleting a whole Recurring Event deletes an Exception added after the read (a core test naming the decision)
-- [ ] The window hands back the reference it read for every delete and count
+- [x] Each of the four operations is refused with `ChangedSinceRead` after a change since the read, writing nothing (a core test per operation)
+- [x] Deleting a whole Recurring Event deletes an Exception added after the read (a core test naming the decision)
+- [x] The window hands back the reference it read for every delete and count
 
 ## Comments
 
 2026-12-22: Blocked by 294 no more, with the user: 294's code is in place, and 294 stays open only for its test of a change to Unimplemented Fields only, which waits on 186. This ticket still builds on 294's Occurrence Reference.
+
+Started from commit aa30d4c.
+
+Implemented (Claude, 2026-12-22, user away):
+
+- **Decision, for review:** `delete_event` takes a reference whose identity has a recurrence ID, an Occurrence of the rule, and checks it at that Occurrence's version (its Recurring Event and the Exception at it, if any), then deletes the whole Recurring Event. The window deletes "All events" from the details of whichever Occurrence the user opened, so this is the reference it read. `edit_event` refuses the same reference with `OccurrenceNotFound` (ticket 294's decision 3). Strongest con: the two whole-Event operations treat one reference differently, and a delete from an Occurrence is refused because of an Exception at that Occurrence, which the deletion takes along anyway.
+- The four operations check with `Opened::load_as_read` (`core/src/event/mod.rs`), and the counts and `delete_occurrence` then name the Occurrence with `Opened::occurrence_of`, as `edit_occurrence` does. `Opened::load_occurrence` lost its callers and is gone; its doc moved to `occurrence_of`. The counts are checked in their read, so the Scope Prompt never counts on a stale read.
+- As ticket 294's decision 2 has it (the version first), the counts and `delete_occurrence` on an Occurrence read before its rule changed are now `ChangedSinceRead`, not `OccurrenceNotFound`: `an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone` (`core/tests/event_ids.rs`) and `a_drop_on_an_occurrence_whose_rule_is_gone_now_is_refused` (`core/tests/recurrence_scopes.rs`) expect that now. Tests of a misnamed identity build one with `support::named_as_read`, tests of an Event deleted before with `support::unread`.
+- Tests: `core/tests/stale_reads.rs`'s `Change` covers the four operations in every case of 294 (the switched-off `a_change_to_unimplemented_fields_only_refuses_each_change` too, still until 186); `deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are` and `deleting_a_whole_recurring_event_takes_an_exception_made_after_the_read_along` (box 2, with one Undo bringing it back). Each refusal test failed with the old check (`Opened::load`) in place. In the window, `windowDialogs.test.ts` and `App.events.test.ts` check each delete and both counts get the reference read.
+- Switched-off tests: none turned off or on.
+- New terms: none.
+- Conformance Breaches: none.

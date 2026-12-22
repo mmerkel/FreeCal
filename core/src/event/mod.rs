@@ -889,20 +889,6 @@ impl Opened {
         Ok(Self { loaded, exception })
     }
 
-    /// The Event the Occurrence `identity` belongs to, and the recurrence ID
-    /// of that Occurrence: an Exception's own for an Exception's ID, the
-    /// identity's for a Recurring Event's ID with a recurrence ID.
-    /// [`CoreError::OccurrenceNotFound`] for an ID that names an Event
-    /// that isn't an Exception, or a recurrence ID with an Exception's ID;
-    /// whether a recurrence ID names an Occurrence of the rule is for the
-    /// caller to find.
-    pub fn load_occurrence(
-        source: &impl Source,
-        identity: &OccurrenceIdentity,
-    ) -> Result<(Self, RecurrenceId)> {
-        Self::load(source, identity.event)?.occurrence_of(identity)
-    }
-
     /// The Event the Occurrence of `reference` belongs to, as
     /// [`Opened::load`] finds it, if the Occurrence is still at the
     /// Occurrence Version it was read at; [`CoreError::ChangedSinceRead`]
@@ -918,7 +904,12 @@ impl Opened {
     }
 
     /// The recurrence ID of the Occurrence `identity`, which names this
-    /// opened Event, as [`Opened::load_occurrence`] finds it.
+    /// opened Event: an Exception's own for an Exception's ID, the
+    /// identity's for a Recurring Event's ID with a recurrence ID.
+    /// [`CoreError::OccurrenceNotFound`] for an ID that names an Event
+    /// that isn't an Exception, or a recurrence ID with an Exception's ID;
+    /// whether a recurrence ID names an Occurrence of the rule is for the
+    /// caller to find.
     pub fn occurrence_of(self, identity: &OccurrenceIdentity) -> Result<(Self, RecurrenceId)> {
         let recurrence_id = match (self.exception(), identity.recurrence_id.as_ref()) {
             (Some(own), None) => own.recurrence_id.clone(),
@@ -1129,8 +1120,9 @@ impl Opened {
     }
 }
 
-/// Cancels the Occurrence `identity`, as its [`Occurrence`] has it, its
-/// recurrence ID compared as [`Opened::exception_named`] and
+/// Cancels the Occurrence of `reference`, as its [`Occurrence`] has it,
+/// refused where it changed since it was read ([`Opened::load_as_read`]),
+/// its recurrence ID compared as [`Opened::exception_named`] and
 /// [`RecurrenceId::original_start_named`] compare it, and leaves the rest of
 /// the Recurring Event in place: the Occurrence becomes a cancelled
 /// Exception, and an Exception that changed it is deleted. The only
@@ -1140,9 +1132,10 @@ impl Opened {
 /// `OccurrenceNotFound` for one the rule doesn't give.
 pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
-    identity: &OccurrenceIdentity,
+    reference: &OccurrenceReference,
 ) -> Result<()> {
-    let (opened, cancelled) = Opened::load_occurrence(snapshot_writer, identity)?;
+    let opened = Opened::load_as_read(snapshot_writer, reference)?;
+    let (opened, cancelled) = opened.occurrence_of(&reference.identity)?;
     let cancelled = &cancelled;
     let exception = opened.exception_named(cancelled)?;
     if let Some(own) = exception

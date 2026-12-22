@@ -430,31 +430,31 @@ fn reschedule_occurrence(
 #[tauri::command]
 fn exception_counts(
     core: State<Core>,
-    identity: OccurrenceIdentity,
+    reference: OccurrenceReference,
     draft: EventDraft,
 ) -> CommandResult<Option<ExceptionCounts>> {
-    core.exception_counts(&identity, draft)
+    core.exception_counts(&reference, draft)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_exception_counts(
     core: State<Core>,
-    identity: OccurrenceIdentity,
+    reference: OccurrenceReference,
     shown_times: ShownTimes,
 ) -> CommandResult<Option<ExceptionCounts>> {
-    core.reschedule_exception_counts(&identity, shown_times)
+    core.reschedule_exception_counts(&reference, shown_times)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
-fn delete_event(core: State<Core>, id: EventEntryId) -> CommandResult<()> {
-    core.delete_event(id).map_err(ErrorCode::from)
+fn delete_event(core: State<Core>, reference: OccurrenceReference) -> CommandResult<()> {
+    core.delete_event(&reference).map_err(ErrorCode::from)
 }
 
 #[tauri::command]
-fn delete_occurrence(core: State<Core>, identity: OccurrenceIdentity) -> CommandResult<()> {
-    core.delete_occurrence(&identity).map_err(ErrorCode::from)
+fn delete_occurrence(core: State<Core>, reference: OccurrenceReference) -> CommandResult<()> {
+    core.delete_occurrence(&reference).map_err(ErrorCode::from)
 }
 
 /// Asks the user for an `.ics` or `.zip` file to import through the system's

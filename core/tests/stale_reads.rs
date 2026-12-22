@@ -1,11 +1,12 @@
 //! A change made on a stale read is refused: an edit or a move hands back
 //! the Occurrence Reference it read, and the core refuses one whose
-//! Occurrence Version is no longer current, writing nothing (ticket 294).
+//! Occurrence Version is no longer current, writing nothing (ticket 294);
+//! so does a delete, and the Scope Prompt's counts (ticket 295).
 
 mod support;
 
 use freecal_core::{
-    CalendarId, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Occurrence,
+    CalendarId, Core, CoreError, EventDraft, EventKind, ExistingEvents, Occurrence,
     OccurrenceIdentity, OccurrenceReference, RepeatEnd, Scope, ShownTimes,
 };
 use support::{
@@ -13,37 +14,59 @@ use support::{
     yoga,
 };
 
-/// The four changes that hand back an Occurrence Reference.
+/// The changes and counts that hand back an Occurrence Reference.
 #[derive(Debug, Clone, Copy)]
 enum Change {
     EditEvent,
     RescheduleEvent,
+    DeleteEvent,
     EditOccurrence,
     RescheduleOccurrence,
+    DeleteOccurrence,
+    ExceptionCounts,
+    RescheduleExceptionCounts,
 }
 
-const OF_AN_EVENT: [Change; 2] = [Change::EditEvent, Change::RescheduleEvent];
-const OF_AN_OCCURRENCE: [Change; 2] = [Change::EditOccurrence, Change::RescheduleOccurrence];
+const OF_AN_EVENT: [Change; 3] = [
+    Change::EditEvent,
+    Change::RescheduleEvent,
+    Change::DeleteEvent,
+];
+const OF_AN_OCCURRENCE: [Change; 5] = [
+    Change::EditOccurrence,
+    Change::RescheduleOccurrence,
+    Change::DeleteOccurrence,
+    Change::ExceptionCounts,
+    Change::RescheduleExceptionCounts,
+];
 
 impl Change {
     /// Makes the change to what `reference` was read of, in the Calendar
     /// `calendar_id`: a new title or a move to 7:00 that day, `times` being
-    /// what was read.
+    /// what was read; a delete, or the counts of such a change.
     fn make(
         self,
         core: &Core,
         calendar_id: CalendarId,
         reference: &OccurrenceReference,
         times: &ShownTimes,
-    ) -> Result<EventEntryId, CoreError> {
+    ) -> Result<(), CoreError> {
         let renamed = renamed(core, calendar_id, &reference.identity, "Renamed", times);
         let moved = moved_to_seven(times);
         let this = choice(Scope::This, false);
         match self {
-            Change::EditEvent => core.edit_event(reference, renamed),
-            Change::RescheduleEvent => core.reschedule_event(reference, moved),
-            Change::EditOccurrence => core.edit_occurrence(reference, this, renamed),
-            Change::RescheduleOccurrence => core.reschedule_occurrence(reference, this, moved),
+            Change::EditEvent => core.edit_event(reference, renamed).map(drop),
+            Change::RescheduleEvent => core.reschedule_event(reference, moved).map(drop),
+            Change::DeleteEvent => core.delete_event(reference),
+            Change::EditOccurrence => core.edit_occurrence(reference, this, renamed).map(drop),
+            Change::RescheduleOccurrence => {
+                core.reschedule_occurrence(reference, this, moved).map(drop)
+            }
+            Change::DeleteOccurrence => core.delete_occurrence(reference),
+            Change::ExceptionCounts => core.exception_counts(reference, renamed).map(drop),
+            Change::RescheduleExceptionCounts => {
+                core.reschedule_exception_counts(reference, moved).map(drop)
+            }
         }
     }
 }
@@ -249,10 +272,10 @@ fn a_change_to_unimplemented_fields_only_refuses_each_change() {
     let recurring = "DTSTART:20261005T080000Z\nDTEND:20261005T083000Z\n\
                      RRULE:FREQ=WEEKLY;COUNT=3\nSUMMARY:Standup\n";
     for (body, changes, date) in [
-        (single, OF_AN_EVENT, "2026-10-07"),
-        (recurring, OF_AN_OCCURRENCE, "2026-10-12"),
+        (single, OF_AN_EVENT.as_slice(), "2026-10-07"),
+        (recurring, OF_AN_OCCURRENCE.as_slice(), "2026-10-12"),
     ] {
-        for change in changes {
+        for &change in changes {
             let harness = Harness::new();
             let core = harness.open();
             let home = calendar(&core, "Home").id;
@@ -299,7 +322,7 @@ fn an_event_deleted_since_is_not_found_rather_than_changed() {
         let core = harness.open();
         let home = calendar(&core, "Home").id;
         let read = dentist(&core, home);
-        core.delete_event(read.reference.identity.event).unwrap();
+        core.delete_event(&read.reference).unwrap();
 
         let made = change.make(&core, home, &read.reference, &read.shown_times);
         assert!(
@@ -335,8 +358,14 @@ fn the_event_kind_handed_back_is_ignored() {
         let core = harness.open();
         let home = calendar(&core, "Home").id;
         let read = match change {
-            Change::EditEvent | Change::RescheduleEvent => dentist(&core, home),
-            Change::EditOccurrence | Change::RescheduleOccurrence => second_yoga(&core, home),
+            Change::EditEvent | Change::RescheduleEvent | Change::DeleteEvent => {
+                dentist(&core, home)
+            }
+            Change::EditOccurrence
+            | Change::RescheduleOccurrence
+            | Change::DeleteOccurrence
+            | Change::ExceptionCounts
+            | Change::RescheduleExceptionCounts => second_yoga(&core, home),
         };
         let wrong_kind = match read.reference.kind {
             EventKind::Single => EventKind::RecurringEvent,
@@ -350,4 +379,37 @@ fn the_event_kind_handed_back_is_ignored() {
         let made = change.make(&core, home, &reference, &read.shown_times);
         assert!(made.is_ok(), "{change:?}: {made:?}");
     }
+}
+
+#[test]
+fn deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are() {
+    // The window deletes a whole Recurring Event from the details of any
+    // of its Occurrences, by the reference it read of that Occurrence.
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home").id;
+    let read = second_yoga(&core, home);
+    rename_alone(&core, "2026-10-12", "Yoga, room 3");
+
+    assert_refused(&harness, &core, Change::DeleteEvent, &read);
+}
+
+#[test]
+fn deleting_a_whole_recurring_event_takes_an_exception_made_after_the_read_along() {
+    // Decided with the user (ticket 295, 2026-12-21): no reference covers
+    // an Exception made at another Occurrence since the read, the user
+    // asked to delete the whole series, and one Undo takes it back.
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home").id;
+    second_yoga(&core, home);
+    let read = again(&core, "2026-10-05");
+    rename_alone(&core, "2026-10-12", "Yoga, room 3");
+    let before = shown(&core);
+
+    core.delete_event(&read.reference).unwrap();
+
+    assert_eq!(shown(&core), []);
+    ctrl_z(&core);
+    assert_eq!(shown(&core), before);
 }

@@ -186,7 +186,7 @@ fn the_id_of_a_deleted_event_is_not_found() {
     let home = calendar(&core, "Home");
     let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
     let gone = core.create_event(draft(home.id, "Dentist", times)).unwrap();
-    core.delete_event(gone).unwrap();
+    core.delete_event(&reference(&core, gone)).unwrap();
     core.create_event(draft(home.id, "Doctor", times)).unwrap();
 
     let not_found = |result: Result<(), CoreError>| matches!(result, Err(CoreError::EventNotFound));
@@ -202,7 +202,7 @@ fn the_id_of_a_deleted_event_is_not_found() {
     assert!(not_found(
         core.reschedule_event(&unread(gone), times).map(drop)
     ));
-    assert!(not_found(core.delete_event(gone)));
+    assert!(not_found(core.delete_event(&unread(gone))));
     assert!(!core.event_history(gone).unwrap().is_empty());
     assert_eq!(on(&core, "2026-10-05").title, "Doctor");
 }
@@ -261,17 +261,17 @@ fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
     core.reschedule_event(&reference(&core, series), later)
         .unwrap();
 
-    let gone = |result: Result<(), CoreError>| matches!(result, Err(CoreError::OccurrenceNotFound));
-    assert!(gone(
-        core.exception_counts(&second, yoga_outside(&home))
-            .map(drop)
-    ));
+    let changed =
+        |result: &Result<(), CoreError>| matches!(result, Err(CoreError::ChangedSinceRead));
+    let counts = core.exception_counts(&read, yoga_outside(&home)).map(drop);
+    assert!(changed(&counts), "{counts:?}");
     let edited = core.edit_occurrence(&read, scope(Scope::This), yoga_outside(&home));
-    assert!(
-        matches!(edited, Err(CoreError::ChangedSinceRead)),
-        "{edited:?}"
-    );
-    assert!(gone(core.delete_occurrence(&second)));
-    assert!(gone(core.occurrence_details(&second).map(drop)));
+    assert!(changed(&edited.map(drop)));
+    let deleted = core.delete_occurrence(&read);
+    assert!(changed(&deleted), "{deleted:?}");
+    assert!(matches!(
+        core.occurrence_details(&second),
+        Err(CoreError::OccurrenceNotFound)
+    ));
     assert_ne!(on(&core, "2026-10-12").reference.identity, second);
 }

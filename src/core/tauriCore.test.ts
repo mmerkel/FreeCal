@@ -135,10 +135,10 @@ test('the Event commands pass their arguments under the names the shell expects'
     { scope: 'this', exceptionsToo: false, removeDropped: true },
     draft.shownTimes,
   );
-  await tauriCore.exceptionCounts(identity, draft);
-  await tauriCore.rescheduleExceptionCounts(identity, draft.shownTimes);
-  await tauriCore.deleteEvent(id);
-  await tauriCore.deleteOccurrence(identity);
+  await tauriCore.exceptionCounts(reference, draft);
+  await tauriCore.rescheduleExceptionCounts(reference, draft.shownTimes);
+  await tauriCore.deleteEvent(whole);
+  await tauriCore.deleteOccurrence(reference);
   await tauriCore.openLink('https://example.com');
 
   expect(invoked).toEqual([
@@ -167,19 +167,19 @@ test('the Event commands pass their arguments under the names the shell expects'
     [
       'exception_counts',
       {
-        identity,
+        reference,
         draft,
       },
     ],
     [
       'reschedule_exception_counts',
       {
-        identity,
+        reference,
         shownTimes: draft.shownTimes,
       },
     ],
-    ['delete_event', { id }],
-    ['delete_occurrence', { identity }],
+    ['delete_event', { reference: whole }],
+    ['delete_occurrence', { reference }],
     ['open_link', { url: 'https://example.com' }],
   ]);
 });
