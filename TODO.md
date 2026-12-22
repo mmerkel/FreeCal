@@ -8,6 +8,8 @@ Human adds items here. Remove when a ticket was created or otherwise the work is
     - [ ] Is this "Open" needed?
     - [ ] how much gets simplified when removing that "Open"
     - [ ] Also, name "AsksFirst" is not very telling discuss alternative names for that dialog.
+  - [ ] generally, look more closely at undo/merging of recurring events
+  - [ ] do we really need merge on undo? this makes things too complicated. undo just works for the last or if there is no interference, basta.
 - [ ] find simple, clean solutions for all the complicated cases related to:
   - changes of recurrence ids
   - de-duplication
