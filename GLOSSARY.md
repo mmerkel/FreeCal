@@ -400,6 +400,10 @@ _Avoid_: Event type, recurrence kind, is-exception
 How the core and the window identify an Occurrence: the ID of an Event Entry, with a recurrence ID only for an Occurrence no Exception changed. The Event Entry is the Exception's for an Occurrence an Exception changed, the Recurring Event's for any other Occurrence of its rule, and the Event's own for a single Event or a Recurring Event opened whole. An Exception's has no recurrence ID, as that can change its form and the Exception's ID already identifies it. It holds no Event Kind and no version. A recurrence ID that names no Occurrence any more names one that is gone.
 _Avoid_: Occurrence Name, Occurrence ID, occurrence key
 
+**Occurrence of the rule**:
+An Occurrence that no Exception changed, as its Recurring Event's Repeat Rule gives it, with the Recurring Event's fields and its own times. Its Occurrence Identity is the Recurring Event's ID with its recurrence ID.
+_Avoid_: Plain occurrence, unchanged occurrence
+
 **Occurrence Version**:
 Points to the Entry Versions an Occurrence was read at: the current one of the Event Entry without a recurrence ID in its Calendar and UID (the single Event or the Recurring Event), and the current one of the Exception at the Occurrence's recurrence ID, each or none. It is current while both still are, so a change to either, an Exception created or removed at the Occurrence included, makes it stale.
 _Avoid_: Version (on its own), Read Versions
