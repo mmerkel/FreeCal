@@ -34,6 +34,6 @@ The rule "my side wins by Field Group" applies at: `compare_event` with `OnConfl
 
 Layout plan: the comparison's section ("B, per UID", `OccurrenceOutcome`) carries the "(changed in ticket 300: …)" note.
 
-New terms: none for the glossary; code only (new term): `won`, the outcome of one Occurrence a side wins; `by_group`, one content from two sides by Field Group with the first's groups first (`core/src/comparison/mod.rs`).
+New terms: none for the glossary; code only (approved by the user, 2026-12-22): `won`, the outcome of one Occurrence a side wins; `by_group`, one content from two sides by Field Group with the first's groups first (`core/src/comparison/mod.rs`).
 
 Conformance Breaches: none.
