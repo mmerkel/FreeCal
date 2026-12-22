@@ -4,6 +4,7 @@ use support::reference;
 
 use support::{assert_malfunction, details, fingerprint, panic_message};
 
+use freecal_core::StaleChoice;
 use freecal_core::{
     CalendarId, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Frequency,
     ImportFile, ImportOutcome, Occurrence, OccurrenceIdentity, Repeat, RepeatEnd, ScopeChoice,
@@ -321,6 +322,7 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
     core.edit_event(
         &reference(&core, created.reference.identity.event),
         Some(&fingerprint(&core, created.reference.identity.event)),
+        StaleChoice::Refuse,
         recurring(
             home.id,
             "Yin yoga",
@@ -357,6 +359,7 @@ fn an_edit_can_change_or_remove_the_repeat_rule() {
     core.edit_event(
         &reference(&core, id),
         Some(&fingerprint(&core, id)),
+        StaleChoice::Refuse,
         recurring(home.id, "Yoga", shown_times, daily),
     )
     .unwrap();
@@ -366,6 +369,7 @@ fn an_edit_can_change_or_remove_the_repeat_rule() {
     core.edit_event(
         &reference(&core, id),
         Some(&fingerprint(&core, id)),
+        StaleChoice::Refuse,
         draft(home.id, "Yoga", shown_times),
     )
     .unwrap();
@@ -396,6 +400,7 @@ fn a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop() {
     let edited = core.edit_event(
         &reference(&core, id),
         Some(&fingerprint(&core, id)),
+        StaleChoice::Refuse,
         recurring(
             home.id,
             "Yoga",
@@ -1087,6 +1092,7 @@ fn a_custom_rule_from_a_file_keeps_its_weekdays_while_its_frequency_stays() {
     core.edit_event(
         &reference(&core, id),
         Some(&fingerprint(&core, id)),
+        StaleChoice::Refuse,
         recurring(
             home.id,
             "Swim",
@@ -1211,6 +1217,7 @@ mod exceptions_alone {
         core.edit_event(
             &reference(&core, id),
             None,
+            StaleChoice::Refuse,
             draft(home.id, "Team (renamed)", shown_times),
         )
         .unwrap();
@@ -1560,6 +1567,7 @@ fn a_stored_rule_is_written_back_as_the_same_text() {
     core.edit_event(
         &reference(&core, key),
         Some(&fingerprint(&core, key)),
+        StaleChoice::Refuse,
         recurring(
             home.id,
             "Renamed",

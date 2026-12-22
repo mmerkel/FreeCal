@@ -545,6 +545,7 @@ test('editing an Event changes it, closes the editor and says so', async () => {
     [
       lunch.reference,
       lunch.fingerprint,
+      'refuse',
       expect.objectContaining({ title: 'Long lunch', shownTimes: monday }),
     ],
   ]);
@@ -763,7 +764,7 @@ test('an open editor’s draft survives a re-fetch', async () => {
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() =>
     expect(core.callsOf('editEvent')).toEqual([
-      [plan.reference, plan.fingerprint, expect.objectContaining({ title: 'My plan' })],
+      [plan.reference, plan.fingerprint, 'refuse', expect.objectContaining({ title: 'My plan' })],
     ]),
   );
 });
@@ -908,6 +909,7 @@ test('the hostile Event goes through the grid, its details and the editor as tex
     [
       hostileHtml.reference,
       hostileHtml.fingerprint,
+      'refuse',
       expect.objectContaining({
         title: 'Hostile',
         location: hostile.location,
@@ -927,7 +929,7 @@ test('dragging an Event to another time reschedules it through the core', async 
 
   await stubGrid.props!.onreschedule!(dentist.reference, later);
 
-  expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.reference, null, later]]);
+  expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.reference, null, 'refuse', later]]);
   occurrencesChanged(core, [home], [{ ...dentist, shownTimes: later }]);
   await waitFor(() => expect(stubGrid.props!.occurrences[0]?.shownTimes).toEqual(later));
 });
@@ -1251,7 +1253,12 @@ test('an Exception naming no Occurrence edits alone, without a repeat and withou
 
   await waitFor(() =>
     expect(core.callsOf('editEvent')).toEqual([
-      [tuesday.reference, tuesday.fingerprint, expect.objectContaining({ title: 'Pilates' })],
+      [
+        tuesday.reference,
+        tuesday.fingerprint,
+        'refuse',
+        expect.objectContaining({ title: 'Pilates' }),
+      ],
     ]),
   );
   expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
@@ -1420,6 +1427,6 @@ test('an Exception naming no Occurrence moves alone when dropped, without asking
   await stubGrid.props!.onreschedule!(tuesday.reference, moved);
 
   expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
-  expect(core.callsOf('rescheduleEvent')).toEqual([[tuesday.reference, null, moved]]);
+  expect(core.callsOf('rescheduleEvent')).toEqual([[tuesday.reference, null, 'refuse', moved]]);
   expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
 });

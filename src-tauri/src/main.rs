@@ -22,9 +22,9 @@ use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
     Core, ErrorCode, EventDraft, EventEntryId, EventFingerprint, EventHistoryLine, ExceptionCounts,
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence,
-    OccurrenceDetails, OccurrenceIdentity, OccurrenceReference, ScopeChoice, Settings,
-    SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SnapshotId, SyncStatuses,
-    SyncTrigger, SystemClock, UndoAnswer, UndoReply, View, link_allowed,
+    OccurrenceDetails, OccurrenceIdentity, OccurrenceReference, SavedEdit, ScopeChoice, Settings,
+    SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SnapshotId, StaleChoice,
+    SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -391,9 +391,10 @@ fn edit_event(
     core: State<Core>,
     reference: OccurrenceReference,
     fingerprint: Option<EventFingerprint>,
+    choice: StaleChoice,
     draft: EventDraft,
-) -> CommandResult<EventEntryId> {
-    core.edit_event(&reference, fingerprint.as_ref(), draft)
+) -> CommandResult<SavedEdit> {
+    core.edit_event(&reference, fingerprint.as_ref(), choice, draft)
         .map_err(ErrorCode::from)
 }
 
@@ -402,9 +403,10 @@ fn reschedule_event(
     core: State<Core>,
     reference: OccurrenceReference,
     fingerprint: Option<EventFingerprint>,
+    choice: StaleChoice,
     shown_times: ShownTimes,
-) -> CommandResult<EventEntryId> {
-    core.reschedule_event(&reference, fingerprint.as_ref(), shown_times)
+) -> CommandResult<SavedEdit> {
+    core.reschedule_event(&reference, fingerprint.as_ref(), choice, shown_times)
         .map_err(ErrorCode::from)
 }
 

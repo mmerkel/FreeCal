@@ -9,6 +9,7 @@ use support::{fingerprint, reference, unread};
 use freecal_core::{
     Calendar, Core, CoreError, EventDraft, OccurrenceIdentity, RepeatEnd, Scope, ScopeChoice,
 };
+use freecal_core::{Meanwhile, StaleChoice};
 use support::{Harness, calendar, choice, details, draft, on, timed, yoga, yoga_draft};
 
 /// Yoga three times, as [`yoga`] creates it, retitled from 12 October 2026:
@@ -46,16 +47,18 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
     let edited = core.edit_event(
         &reference(&core, old),
         None,
+        StaleChoice::Refuse,
         draft(home.id, "Doctor", times),
     );
-    assert_eq!(edited.unwrap(), old);
+    assert_eq!(edited.unwrap().event, old);
     let moved = core.edit_event(
         &reference(&core, old),
         None,
+        StaleChoice::Refuse,
         draft(work.id, "Doctor", times),
     );
 
-    let moved = moved.unwrap();
+    let moved = moved.unwrap().event;
     assert_ne!(moved, old);
     assert_eq!(on(&core, "2026-10-05").reference.identity.event, moved);
     assert!(matches!(
@@ -183,7 +186,8 @@ fn all_events_answers_the_occurrences_event_afterwards() {
 }
 
 /// Box 4: the ID of a deleted Event names no current Event, so every
-/// operation gives the not-found error; its History is still read by it.
+/// read gives the not-found error, and every change is refused as deleted
+/// meanwhile (ticket 302); its History is still read by it.
 /// (A single Event made again with its UID is the same Event Entry, so
 /// its ID names it again: `core/tests/events.rs`.)
 #[test]
@@ -202,14 +206,23 @@ fn the_id_of_a_deleted_event_is_not_found() {
             .map(drop)
     ));
     assert!(not_found(core.original_server_data(gone).map(drop)));
-    assert!(not_found(
-        core.edit_event(&unread(gone), None, draft(home.id, "Dentist", times))
+    let deleted = |result: Result<(), CoreError>| {
+        matches!(result, Err(CoreError::ChangedSinceRead(Meanwhile::Deleted)))
+    };
+    assert!(deleted(
+        core.edit_event(
+            &unread(gone),
+            None,
+            StaleChoice::Refuse,
+            draft(home.id, "Dentist", times)
+        )
+        .map(drop)
+    ));
+    assert!(deleted(
+        core.reschedule_event(&unread(gone), None, StaleChoice::Refuse, times)
             .map(drop)
     ));
-    assert!(not_found(
-        core.reschedule_event(&unread(gone), None, times).map(drop)
-    ));
-    assert!(not_found(core.delete_event(&unread(gone))));
+    assert!(deleted(core.delete_event(&unread(gone))));
     assert!(!core.event_history(gone).unwrap().is_empty());
     assert_eq!(on(&core, "2026-10-05").title, "Doctor");
 }
@@ -277,12 +290,13 @@ fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
     core.reschedule_event(
         &reference(&core, series),
         Some(&fingerprint(&core, series)),
+        StaleChoice::Refuse,
         later,
     )
     .unwrap();
 
     let changed =
-        |result: &Result<(), CoreError>| matches!(result, Err(CoreError::ChangedSinceRead));
+        |result: &Result<(), CoreError>| matches!(result, Err(CoreError::ChangedSinceRead(_)));
     let counts = core.exception_counts(&read, yoga_outside(&home)).map(drop);
     assert!(changed(&counts), "{counts:?}");
     let edited = core.edit_occurrence(&read, ScopeChoice::This, yoga_outside(&home));

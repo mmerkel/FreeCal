@@ -39,6 +39,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::event::{EventFields, EventSchedule, EventTimesText, RecurrenceId, RepeatRule};
@@ -55,6 +56,15 @@ pub(crate) struct EntryVersionContent {
 }
 
 impl EntryVersionContent {
+    /// The content of an Entry Version's row holding `fields`: without
+    /// Unimplemented Fields, as the rows hold none until ticket 186.
+    pub(crate) fn of_row(fields: EventFields) -> Self {
+        Self {
+            fields,
+            unimplemented: UnimplementedFields::default(),
+        }
+    }
+
     /// The canonical form: equal for two contents exactly when they are
     /// the same version. The recurrence ID counts by its text, in its one
     /// form (ADR 0022), and the tree by its canonical form.
@@ -267,6 +277,83 @@ pub(crate) fn compare_event(
     UidOutcome::Decided(decided)
 }
 
+/// The Field Groups in which `after` differs from `before`, two sides of
+/// one UID, over every Occurrence either has a version of, in the order of
+/// [`FieldGroup`]. An Occurrence only one has a version of counts as a
+/// change of the times, which hold its recurrence ID and the rule that
+/// gives it.
+pub(crate) fn touched_groups(before: &UidVersions, after: &UidVersions) -> Vec<FieldGroup> {
+    let mut touched = BTreeSet::new();
+    for key in keys_of(&[before, after]) {
+        touched.extend(changed_at(before, after, key).groups());
+    }
+    touched.into_iter().collect()
+}
+
+/// The Field Groups that make `ours` and `theirs` a Conflict against
+/// `base`, in the order of [`FieldGroup`]: per Occurrence, those both
+/// changed, and the times with the shown groups where one changed the
+/// times and the other a shown group (ADR 0020, "Where both changed");
+/// where no Occurrence has such groups, as for a change of the Recurring
+/// Event against one of an Exception, every group either changed, as
+/// [`touched_groups`] counts them.
+pub(crate) fn clashing_groups(
+    base: &UidVersions,
+    ours: &UidVersions,
+    theirs: &UidVersions,
+) -> Vec<FieldGroup> {
+    let (mut clashing, mut either) = (BTreeSet::new(), BTreeSet::new());
+    for key in keys_of(&[base, ours, theirs]) {
+        if same(ours.get(key), theirs.get(key)) {
+            continue;
+        }
+        let (by_ours, by_theirs) = (changed_at(base, ours, key), changed_at(base, theirs, key));
+        let both = ByGroup::from_fn(|group| *by_ours.get(group) && *by_theirs.get(group));
+        clashing.extend(both.groups());
+        for (times, other) in [(&by_ours, &by_theirs), (&by_theirs, &by_ours)] {
+            let shown: Vec<FieldGroup> = (other.groups().into_iter())
+                .filter(|group| SHOWN.contains(group))
+                .collect();
+            if times.times && !shown.is_empty() {
+                clashing.insert(FieldGroup::Times);
+                clashing.extend(shown);
+            }
+        }
+        either.extend(by_ours.groups().into_iter().chain(by_theirs.groups()));
+    }
+    match clashing.is_empty() {
+        true => either.into_iter().collect(),
+        false => clashing.into_iter().collect(),
+    }
+}
+
+/// The Field Groups the window shows, which a change of the times can't
+/// combine with (ADR 0020, "Where both changed").
+const SHOWN: [FieldGroup; 3] = [
+    FieldGroup::Title,
+    FieldGroup::Location,
+    FieldGroup::Description,
+];
+
+/// Every Occurrence any of `sides` has a version of.
+fn keys_of<'a>(sides: &[&'a UidVersions]) -> BTreeSet<&'a Option<RecurrenceId>> {
+    sides.iter().flat_map(|side| side.0.keys()).collect()
+}
+
+/// Which groups `after` changed at the Occurrence `key` against `before`:
+/// only the times where only one has a version, as [`touched_groups`] says.
+fn changed_at(
+    before: &UidVersions,
+    after: &UidVersions,
+    key: &Option<RecurrenceId>,
+) -> ByGroup<bool> {
+    match (before.get(key), after.get(key)) {
+        (Some(before), Some(after)) => before.forms.changed(&after.forms),
+        (None, None) => ByGroup::from_fn(|_| false),
+        _ => ByGroup::from_fn(|group| group == FieldGroup::Times),
+    }
+}
+
 impl Side {
     fn outcome(self) -> OccurrenceOutcome {
         match self {
@@ -375,9 +462,12 @@ fn by_group(
     from.combination()
 }
 
-/// The Field Groups (`GLOSSARY.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FieldGroup {
+/// The Field Groups (`GLOSSARY.md`), as the window is told which changed
+/// meanwhile ([`crate::Meanwhile`], [`crate::SavedEdit`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum FieldGroup {
     /// The start and end with their time zones, the repeat rule, the
     /// excluded dates and the recurrence ID.
     Times,
@@ -431,6 +521,19 @@ impl<T> ByGroup<T> {
             unimplemented,
         } = pairs;
         times || title || location || description || unimplemented
+    }
+}
+
+impl ByGroup<bool> {
+    /// The groups that hold, in the order of [`FieldGroup`].
+    fn groups(&self) -> Vec<FieldGroup> {
+        let mut groups = Vec::new();
+        ByGroup::from_fn(|group| {
+            if *self.get(group) {
+                groups.push(group);
+            }
+        });
+        groups
     }
 }
 

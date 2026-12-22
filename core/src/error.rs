@@ -1,7 +1,27 @@
 use serde::{Deserialize, Serialize};
 
+use crate::comparison::FieldGroup;
 use crate::history::SnapshotId;
 use crate::{AccountId, CalendarId, KeyringError};
+
+/// What changed since a read, for a change refused as a Stale Edit
+/// ([`CoreError::ChangedSinceRead`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Meanwhile {
+    /// The Event changed. Where the change was compared with the later
+    /// one, `groups` are the Field Groups that clash: those both changed,
+    /// and the times with the shown groups where one changed the times and
+    /// the other a shown group (ADR 0020, "Where both changed"). Where it
+    /// was refused without a comparison, they are those the later change
+    /// touched on the Occurrence read, in the order of [`FieldGroup`]; none
+    /// when only other Event Entries of the Event changed, or when the
+    /// Entry Versions read are no longer kept.
+    Changed { groups: Vec<FieldGroup> },
+    /// The Event, or the Occurrence, was deleted.
+    Deleted,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -25,8 +45,8 @@ pub enum CoreError {
     /// no longer current: the Occurrence changed since the window read it;
     /// or, for a change that writes Exceptions the reference doesn't cover,
     /// handed an Event Fingerprint that is no longer current, or none.
-    #[error("the Event changed since it was read")]
-    ChangedSinceRead,
+    #[error("the Event changed since it was read: {0:?}")]
+    ChangedSinceRead(Meanwhile),
     #[error("an Event can't end before it starts")]
     EndBeforeStart,
     /// Also a rule an edit made that FreeCal can't expand, such as one
@@ -138,7 +158,9 @@ impl CoreError {
             CoreError::CalendarReadOnly(_) => ErrorCode::CalendarReadOnly,
             CoreError::EventHasGuests => ErrorCode::EventHasGuests,
             CoreError::EventNotFound => ErrorCode::EventNotFound,
-            CoreError::ChangedSinceRead => ErrorCode::ChangedSinceRead,
+            CoreError::ChangedSinceRead(meanwhile) => ErrorCode::ChangedSinceRead {
+                meanwhile: meanwhile.clone(),
+            },
             CoreError::EndBeforeStart => ErrorCode::EndBeforeStart,
             CoreError::InvalidRepeat => ErrorCode::InvalidRepeat,
             CoreError::OccurrenceNotFound => ErrorCode::OccurrenceNotFound,
@@ -204,7 +226,10 @@ pub enum ErrorCode {
     /// An Event with guests is read-only (spec: "Attendees").
     EventHasGuests,
     EventNotFound,
-    ChangedSinceRead,
+    /// A change refused as a Stale Edit, with what changed meanwhile.
+    ChangedSinceRead {
+        meanwhile: Meanwhile,
+    },
     EndBeforeStart,
     InvalidRepeat,
     OccurrenceNotFound,
@@ -338,7 +363,14 @@ impl ErrorCode {
             ErrorCode::CalendarReadOnly,
             ErrorCode::EventHasGuests,
             ErrorCode::EventNotFound,
-            ErrorCode::ChangedSinceRead,
+            ErrorCode::ChangedSinceRead {
+                meanwhile: Meanwhile::Changed {
+                    groups: vec![FieldGroup::Times, FieldGroup::Title],
+                },
+            },
+            ErrorCode::ChangedSinceRead {
+                meanwhile: Meanwhile::Deleted,
+            },
             ErrorCode::EndBeforeStart,
             ErrorCode::InvalidRepeat,
             ErrorCode::OccurrenceNotFound,

@@ -7,6 +7,7 @@ use support::{fingerprint, named_as_read, reference, removing_dropped};
 
 use support::{assert_malfunction, details, panic_message};
 
+use freecal_core::StaleChoice;
 use freecal_core::{
     Apart, CalendarId, Core, CoreError, EventDraft, EventEntryId, EventFingerprint, EventKind,
     ExceptionCounts, ExistingEvents, Frequency, LeftOutReason, Occurrence, OccurrenceIdentity,
@@ -1168,6 +1169,7 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
     core.edit_event(
         &reference(&core, id),
         Some(&fingerprint(&core, id)),
+        StaleChoice::Refuse,
         EventDraft {
             calendar_id: work.id,
             ..whole.clone()
@@ -1186,6 +1188,7 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
             &core,
             on(&core, "2026-10-05").reference.identity.event,
         )),
+        StaleChoice::Refuse,
         EventDraft {
             calendar_id: work.id,
             repeat: None,
@@ -1702,6 +1705,7 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
         core.edit_event(
             &reference(&core, id),
             None,
+            StaleChoice::Refuse,
             EventDraft {
                 calendar_id: event.calendar_id,
                 title: "Pilates".into(),
@@ -2609,6 +2613,7 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
     core.reschedule_event(
         &reference(&core, apart.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         later,
     )
     .unwrap();
@@ -2697,18 +2702,23 @@ fn a_drop_on_an_occurrence_whose_rule_is_gone_now_is_refused() {
         repeat: None,
         ..draft_of(&core, &on(&core, "2026-10-05"))
     };
-    core.edit_event(&reference(&core, id), Some(&fingerprint(&core, id)), single)
-        .unwrap();
+    core.edit_event(
+        &reference(&core, id),
+        Some(&fingerprint(&core, id)),
+        StaleChoice::Refuse,
+        single,
+    )
+    .unwrap();
 
     let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
     let counted = core.reschedule_exception_counts(&second.reference, later);
     assert!(
-        matches!(counted, Err(CoreError::ChangedSinceRead)),
+        matches!(counted, Err(CoreError::ChangedSinceRead(_))),
         "{counted:?}"
     );
     let moved = core.reschedule_occurrence(&second.reference, ScopeChoice::This, later);
     assert!(
-        matches!(moved, Err(CoreError::ChangedSinceRead)),
+        matches!(moved, Err(CoreError::ChangedSinceRead(_))),
         "{moved:?}"
     );
     assert_eq!(titles(&core, home.id), ["Yoga"]);
@@ -3578,6 +3588,7 @@ fn an_event_moved_into_a_calendar_with_its_uid_gets_a_new_one() {
     core.edit_event(
         &reference(core, at_home.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         both.moved_to_work(&at_home),
     )
     .unwrap();
@@ -3647,6 +3658,7 @@ fn a_lone_exception_moved_into_a_calendar_with_its_uid_stays_an_event_of_its_own
         .edit_event(
             &reference(&both.core, lone.reference.identity.event),
             None,
+            StaleChoice::Refuse,
             both.moved_to_work(&lone),
         )
         .unwrap();

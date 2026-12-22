@@ -33,6 +33,7 @@ use crate::{
     UndoAnswer, UndoReply, Unwritable,
 };
 use crate::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown, ShownGroup};
+use crate::{FieldGroup, Meanwhile, SavedEdit, StaleChoice};
 use crate::{SnapshotId, SnapshotOrigin, Undone, UserAction};
 
 const TYPES: &str = "../src/core/types.generated.ts";
@@ -88,6 +89,8 @@ fn types() -> (String, Vec<String>) {
     types.visit::<ScopeChoice>();
     types.visit::<WiderChoice>();
     types.visit::<EventFingerprint>();
+    types.visit::<StaleChoice>();
+    types.visit::<SavedEdit>();
     types.visit::<Signal>();
     types.visit::<View>();
     types.visit::<SidebarState>();
@@ -578,6 +581,31 @@ fn samples_file() -> (String, Vec<String>) {
             remove_dropped: false,
         }]),
         samples(&[EventFingerprint::sample(11)]),
+        samples(&[StaleChoice::Refuse, StaleChoice::SaveMine]),
+        samples(&[
+            SavedEdit {
+                event: EventEntryId(7),
+                combined_with: vec![FieldGroup::Location],
+            },
+            SavedEdit {
+                event: EventEntryId(7),
+                combined_with: Vec::new(),
+            },
+        ]),
+        samples(&[
+            Meanwhile::Changed {
+                groups: vec![FieldGroup::Times, FieldGroup::Title],
+            },
+            Meanwhile::Changed { groups: Vec::new() },
+            Meanwhile::Deleted,
+        ]),
+        samples(&[
+            FieldGroup::Times,
+            FieldGroup::Title,
+            FieldGroup::Location,
+            FieldGroup::Description,
+            FieldGroup::Unimplemented,
+        ]),
         samples(&[description]),
         samples(&[text, link]),
         samples(&[

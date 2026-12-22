@@ -67,7 +67,8 @@ pub(crate) struct EntryVersionId(pub i64);
 /// Occurrence Identity that holds it; the window gets
 /// it as a number, branded in TypeScript, and hands it back, and one that
 /// names no current Event is [`crate::CoreError::EventNotFound`], but for
-/// its History.
+/// its History, and for a change to an Event Entry whose Event was deleted,
+/// which is refused as deleted meanwhile ([`crate::Meanwhile::Deleted`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(
     test,
@@ -89,7 +90,9 @@ pub(crate) struct CurrentVersions(Vec<(EventEntryId, EntryVersionId)>);
 /// row ID, that of the Event Entry without a recurrence ID in its Calendar
 /// and UID and that of the Exception at the Occurrence's recurrence ID,
 /// each or none. A write handed one other than the current is refused
-/// ([`crate::CoreError::ChangedSinceRead`]); an Undo that brings back the
+/// ([`crate::CoreError::ChangedSinceRead`]), but for a Stale Edit of an
+/// Event as it is alone, which is compared with the Entry Versions it names
+/// as the base (ticket 302); an Undo that brings back the
 /// Entry Versions read makes it current again (ADR 0020). Plain on the wire
 /// and opaque to the window, which hands it back as it got it; its fields
 /// are private to the Local Store, so the rest of the core only compares it.
@@ -158,6 +161,14 @@ pub struct KeptUnsentChange {
     pub recurrence_id: Option<RecurrenceId>,
     pub since: DateTime<Utc>,
     pub send_failure: Option<SendFailure>,
+}
+
+/// The Entry Versions an [`OccurrenceVersion`] was read at, as
+/// [`Store::versions_read`] reads them: that of the Event Entry without a
+/// recurrence ID, and that of the Exception, each or none.
+pub(crate) struct VersionsRead {
+    pub event: Option<UidEvent>,
+    pub exception: Option<UidEvent>,
 }
 
 /// An Event with its Calendar and UID, as one of its Entry Versions holds

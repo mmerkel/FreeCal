@@ -28,6 +28,15 @@ impl Source for Rows {
         let found = self.0.iter().find(|event| event.event_entry == id);
         Ok(found.map(|event| (event.calendar_id, event.uid.clone())))
     }
+
+    /// None: the rows are current Entry Versions only, and the Sender reads
+    /// no Occurrence Version.
+    fn versions_read(
+        &self,
+        _: &crate::store::OccurrenceVersion,
+    ) -> crate::Result<Option<crate::store::VersionsRead>> {
+        Ok(None)
+    }
 }
 
 /// The Events that reading `text` gives, as an import or an Incoming

@@ -643,6 +643,45 @@ export const samples = {
   EventFingerprint: [
     "e5cf300fe4f63eae"
   ],
+  StaleChoice: [
+    "refuse",
+    "saveMine"
+  ],
+  SavedEdit: [
+    {
+      "event": 7,
+      "combinedWith": [
+        "location"
+      ]
+    },
+    {
+      "event": 7,
+      "combinedWith": []
+    }
+  ],
+  Meanwhile: [
+    {
+      "kind": "changed",
+      "groups": [
+        "times",
+        "title"
+      ]
+    },
+    {
+      "kind": "changed",
+      "groups": []
+    },
+    {
+      "kind": "deleted"
+    }
+  ],
+  FieldGroup: [
+    "times",
+    "title",
+    "location",
+    "description",
+    "unimplemented"
+  ],
   StructuredText: [
     {
       "paragraphs": [
@@ -1528,7 +1567,20 @@ export const samples = {
       "code": "eventNotFound"
     },
     {
-      "code": "changedSinceRead"
+      "code": "changedSinceRead",
+      "meanwhile": {
+        "kind": "changed",
+        "groups": [
+          "times",
+          "title"
+        ]
+      }
+    },
+    {
+      "code": "changedSinceRead",
+      "meanwhile": {
+        "kind": "deleted"
+      }
     },
     {
       "code": "endBeforeStart"
@@ -1675,6 +1727,10 @@ type Samples = {
   ScopeChoice: Unbranded<T.ScopeChoice>[];
   WiderChoice: Unbranded<T.WiderChoice>[];
   EventFingerprint: Unbranded<T.EventFingerprint>[];
+  StaleChoice: Unbranded<T.StaleChoice>[];
+  SavedEdit: Unbranded<T.SavedEdit>[];
+  Meanwhile: Unbranded<T.Meanwhile>[];
+  FieldGroup: Unbranded<T.FieldGroup>[];
   StructuredText: Unbranded<T.StructuredText>[];
   Piece: Unbranded<T.Piece>[];
   Signal: Unbranded<T.Signal>[];

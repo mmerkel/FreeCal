@@ -14,6 +14,7 @@ use freecal_core::{
     Occurrence, OccurrenceIdentity, OccurrenceReference, RepeatEnd, Scope, ScopeChoice, ShownTimes,
     WiderChoice,
 };
+use freecal_core::{Meanwhile, StaleChoice};
 use support::{
     Harness, calendar, choice, ctrl_z, details, draft, ics, identity_at, import, named_as_read,
     newest_snapshot, on, timed, yoga,
@@ -65,8 +66,12 @@ impl Change {
         let now = now.as_ref();
         let this = ScopeChoice::This;
         match self {
-            Change::EditEvent => core.edit_event(reference, now, renamed).map(drop),
-            Change::RescheduleEvent => core.reschedule_event(reference, now, moved).map(drop),
+            Change::EditEvent => core
+                .edit_event(reference, now, StaleChoice::Refuse, renamed)
+                .map(drop),
+            Change::RescheduleEvent => core
+                .reschedule_event(reference, now, StaleChoice::Refuse, moved)
+                .map(drop),
             Change::DeleteEvent => core.delete_event(reference),
             Change::EditOccurrence => core.edit_occurrence(reference, this, renamed).map(drop),
             Change::RescheduleOccurrence => core
@@ -125,7 +130,7 @@ fn assert_refused(harness: &Harness, core: &Core, change: Change, read: &Occurre
     let before = (newest_snapshot(harness), shown(core));
     let made = change.make(core, read.calendar_id, &read.reference, &read.shown_times);
     assert!(
-        matches!(made, Err(CoreError::ChangedSinceRead)),
+        matches!(made, Err(CoreError::ChangedSinceRead(_))),
         "{change:?} refused, got {made:?}"
     );
     assert_eq!(
@@ -178,7 +183,8 @@ fn a_change_to_the_event_it_names_refuses_each_change() {
         let read = dentist(&core, home);
         let now = again(&core, "2026-10-07");
         let renamed = draft(home, "Dentist, Dr. Weiss", now.shown_times);
-        core.edit_event(&now.reference, None, renamed).unwrap();
+        core.edit_event(&now.reference, None, StaleChoice::Refuse, renamed)
+            .unwrap();
 
         assert_refused(&harness, &core, change, &read);
     }
@@ -234,6 +240,7 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
         core.edit_event(
             &recurring.reference,
             recurring.fingerprint.as_ref(),
+            StaleChoice::Refuse,
             renamed,
         )
         .unwrap();
@@ -262,7 +269,7 @@ fn an_exception_made_at_the_occurrence_refuses_each_change() {
 }
 
 #[test]
-fn an_exception_removed_since_names_nothing_current() {
+fn an_exception_removed_since_is_refused_as_deleted() {
     for change in OF_AN_EVENT.into_iter().chain(OF_AN_OCCURRENCE) {
         let harness = Harness::new();
         let core = harness.open();
@@ -274,7 +281,7 @@ fn an_exception_removed_since_names_nothing_current() {
 
         let made = change.make(&core, home, &read.reference, &read.shown_times);
         assert!(
-            matches!(made, Err(CoreError::EventNotFound)),
+            matches!(made, Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))),
             "{change:?}: {made:?}"
         );
     }
@@ -342,7 +349,7 @@ fn a_reference_is_current_again_after_an_undo_brings_back_what_it_read() {
 }
 
 #[test]
-fn an_event_deleted_since_is_not_found_rather_than_changed() {
+fn an_event_deleted_since_is_refused_as_deleted() {
     for change in OF_AN_EVENT {
         let harness = Harness::new();
         let core = harness.open();
@@ -352,7 +359,7 @@ fn an_event_deleted_since_is_not_found_rather_than_changed() {
 
         let made = change.make(&core, home, &read.reference, &read.shown_times);
         assert!(
-            matches!(made, Err(CoreError::EventNotFound)),
+            matches!(made, Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))),
             "{change:?}: {made:?}"
         );
     }
@@ -542,7 +549,7 @@ fn a_wider_scope_change_is_refused_when_an_exception_changed_since_the_counts() 
 
                 let case = (scope, moving, made_before);
                 assert!(
-                    matches!(made, Err(CoreError::ChangedSinceRead)),
+                    matches!(made, Err(CoreError::ChangedSinceRead(_))),
                     "{case:?} refused, got {made:?}"
                 );
                 let after = (newest_snapshot(&harness), shown(&core));
@@ -604,7 +611,7 @@ fn change_whole(
     let reference = &opened.reference;
     if moving {
         let moved = moved_to_seven(&opened.shown_times);
-        core.reschedule_event(reference, fingerprint, moved)
+        core.reschedule_event(reference, fingerprint, StaleChoice::Refuse, moved)
             .map(drop)
     } else {
         let identity = &reference.identity;
@@ -615,7 +622,8 @@ fn change_whole(
             "Pilates",
             &opened.shown_times,
         );
-        core.edit_event(reference, fingerprint, renamed).map(drop)
+        core.edit_event(reference, fingerprint, StaleChoice::Refuse, renamed)
+            .map(drop)
     }
 }
 
@@ -647,7 +655,7 @@ fn a_recurring_event_opened_whole_is_refused_when_an_exception_changed_since_its
 
             let case = (moving, made_before, changed_since);
             assert!(
-                matches!(made, Err(CoreError::ChangedSinceRead)),
+                matches!(made, Err(CoreError::ChangedSinceRead(_))),
                 "{case:?} refused, got {made:?}"
             );
             let after = (newest_snapshot(&harness), shown(&core));

@@ -114,7 +114,7 @@ export type Colour = string;
  * Most codes stand for a [`CoreError`]; the last ones are failures of the
  * shell's own commands.
  */
-export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "changedSinceRead" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "dayOnlyFromFirst" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "undoUidNotChanged" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
+export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "changedSinceRead", meanwhile: Meanwhile, } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "dayOnlyFromFirst" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "undoUidNotChanged" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
 
 /**
  * What the user gives an Event when creating or editing it.
@@ -141,7 +141,8 @@ repeat: Repeat | null, };
  * Occurrence Identity that holds it; the window gets
  * it as a number, branded in TypeScript, and hands it back, and one that
  * names no current Event is [`crate::CoreError::EventNotFound`], but for
- * its History.
+ * its History, and for a change to an Event Entry whose Event was deleted,
+ * which is refused as deleted meanwhile ([`crate::Meanwhile::Deleted`]).
  */
 export type EventEntryId = number & { readonly __brand: "EventEntryId" };
 
@@ -221,6 +222,12 @@ ownValues: TakenFields, fingerprint: EventFingerprint, };
 export type ExistingEvents = "update" | "skip" | "copy";
 
 /**
+ * The Field Groups (`GLOSSARY.md`), as the window is told which changed
+ * meanwhile ([`crate::Meanwhile`], [`crate::SavedEdit`]).
+ */
+export type FieldGroup = "times" | "title" | "location" | "description" | "unimplemented";
+
+/**
  * A Field Group (`GLOSSARY.md`) in which a version differs from the one
  * before, with the old and the new value as the details show them. Titles,
  * Locations and descriptions are stored fields, for the window to show as
@@ -288,6 +295,12 @@ export type LeftOut = { event: EventEntryId, calendar: CalendarId, uid: string, 
  * Why an Undo leaves out an Event.
  */
 export type LeftOutReason = { "kind": "conflict", later_changes: Array<LaterChange>, } | { "kind": "readOnly" } | { "kind": "moveSide", other_side: Unwritable, then: MoveSideTakenBack, };
+
+/**
+ * What changed since a read, for a change refused as a Stale Edit
+ * ([`CoreError::ChangedSinceRead`]).
+ */
+export type Meanwhile = { "kind": "changed", groups: Array<FieldGroup>, } | { "kind": "deleted" };
 
 /**
  * What taking back the one side of a move that can be written does.
@@ -444,7 +457,9 @@ export type OccurrenceReference = { identity: OccurrenceIdentity, version: Occur
  * row ID, that of the Event Entry without a recurrence ID in its Calendar
  * and UID and that of the Exception at the Occurrence's recurrence ID,
  * each or none. A write handed one other than the current is refused
- * ([`crate::CoreError::ChangedSinceRead`]); an Undo that brings back the
+ * ([`crate::CoreError::ChangedSinceRead`]), but for a Stale Edit of an
+ * Event as it is alone, which is compared with the Entry Versions it names
+ * as the base (ticket 302); an Undo that brings back the
  * Entry Versions read makes it current again (ADR 0020). Plain on the wire
  * and opaque to the window, which hands it back as it got it; its fields
  * are private to the Local Store, so the rest of the core only compares it.
@@ -513,6 +528,14 @@ interval: number, end: RepeatEnd, };
  * When a Recurring Event stops.
  */
 export type RepeatEnd = { "kind": "never" } | { "kind": "until", date: string, } | { "kind": "count", count: number, };
+
+/**
+ * What [`edit_event`] saved: the Event Entry of the Event afterwards, and
+ * the Field Groups the later change touched that the change was combined
+ * with, in the order of [`FieldGroup`]; none where nothing changed since
+ * the read, or where the Event was created again.
+ */
+export type SavedEdit = { event: EventEntryId, combinedWith: Array<FieldGroup>, };
 
 /**
  * An Event Schedule as an Event's History shows it.
@@ -642,6 +665,13 @@ export type SnapshotId = number & { readonly __brand: "SnapshotId" };
  * ticket 11, "Stop waiting and mark read-only" with ticket 200.
  */
 export type SnapshotOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
+
+/**
+ * What a change to stale Events does (ADR 0019, "A Stale Edit is no
+ * Conflict"): refuse where the change clashes with the later one, or save
+ * the user's change over it ("Save mine anyway").
+ */
+export type StaleChoice = "refuse" | "saveMine";
 
 /**
  * An Event's description or location, ready to show and to edit.

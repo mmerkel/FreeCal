@@ -6,6 +6,7 @@ use freecal_core::{
     CalendarId, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, ImportFile,
     OccurrenceIdentity, Piece, Signal, link_allowed,
 };
+use freecal_core::{Meanwhile, StaleChoice};
 use support::{
     Harness, all_day, assert_malfunction, calendar, date, details, draft, event, ics, on,
     panic_message, timed,
@@ -114,6 +115,7 @@ fn occurrences_at_the_same_time_come_in_the_order_they_were_written() {
     core.edit_event(
         &reference(&core, created[0]),
         None,
+        StaleChoice::Refuse,
         draft(home.id, "Standup, later", at_nine()),
     )
     .unwrap();
@@ -227,6 +229,7 @@ fn an_edit_stores_its_text_without_control_characters() {
     core.edit_event(
         &reference(&core, created.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         with_controls("Long lunch"),
     )
     .unwrap();
@@ -263,6 +266,7 @@ fn editing_changes_every_field_and_survives_a_relaunch() {
     core.edit_event(
         &reference(&core, created.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         EventDraft {
             calendar_id: home.id,
             title: "Long lunch".to_owned(),
@@ -302,6 +306,7 @@ fn moving_an_event_to_another_calendar_signals_both() {
     core.edit_event(
         &reference(&core, created),
         None,
+        StaleChoice::Refuse,
         draft(work.id, "Review", day),
     )
     .unwrap();
@@ -334,6 +339,7 @@ fn rescheduling_changes_only_the_time_and_is_signalled() {
     core.reschedule_event(
         &reference(&core, created.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         timed("2026-10-06T14:00:00", "2026-10-06T15:30:00"),
     )
     .unwrap();
@@ -383,6 +389,7 @@ fn rescheduling_can_make_a_timed_event_all_day_and_back() {
     core.reschedule_event(
         &reference(&core, created),
         None,
+        StaleChoice::Refuse,
         all_day("2026-10-07", "2026-10-08"),
     )
     .unwrap();
@@ -390,6 +397,7 @@ fn rescheduling_can_make_a_timed_event_all_day_and_back() {
     core.reschedule_event(
         &reference(&core, created),
         None,
+        StaleChoice::Refuse,
         timed("2026-10-08T08:00:00", "2026-10-08T09:00:00"),
     )
     .unwrap();
@@ -421,18 +429,24 @@ fn rescheduling_is_refused_for_read_only_events_and_backwards_times() {
     let read_only = core.reschedule_event(
         &reference(&core, in_work),
         None,
+        StaleChoice::Refuse,
         all_day("2026-10-07", "2026-10-08"),
     );
     let backwards = core.reschedule_event(
         &reference(&core, in_home),
         None,
+        StaleChoice::Refuse,
         timed("2026-10-05T10:00:00", "2026-10-05T09:00:00"),
     );
-    let missing = core.reschedule_event(&unread(missing), None, day);
+    let missing = core.reschedule_event(&unread(missing), None, StaleChoice::Refuse, day);
 
     assert!(matches!(read_only, Err(CoreError::CalendarReadOnly(id)) if id == work.id));
     assert!(matches!(backwards, Err(CoreError::EndBeforeStart)));
-    assert!(matches!(missing, Err(CoreError::EventNotFound)));
+    // Deleted since it was read (ticket 302).
+    assert!(matches!(
+        missing,
+        Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))
+    ));
     assert_eq!(details(&core, in_work).shown_times, day);
     assert_eq!(details(&core, in_home).shown_times, day);
     assert_eq!(harness.signals.received().len(), signals_before);
@@ -448,10 +462,20 @@ fn an_event_is_edited_twice_through_the_key_it_got_at_creation() {
     let day = all_day("2026-10-05", "2026-10-06");
     let key = core.create_event(draft(home.id, "Draft", day)).unwrap();
 
-    core.edit_event(&reference(&core, key), None, draft(home.id, "First", day))
-        .unwrap();
-    core.edit_event(&reference(&core, key), None, draft(home.id, "Second", day))
-        .unwrap();
+    core.edit_event(
+        &reference(&core, key),
+        None,
+        StaleChoice::Refuse,
+        draft(home.id, "First", day),
+    )
+    .unwrap();
+    core.edit_event(
+        &reference(&core, key),
+        None,
+        StaleChoice::Refuse,
+        draft(home.id, "Second", day),
+    )
+    .unwrap();
 
     assert_eq!(details(&core, key).title, "Second");
 }
@@ -587,18 +611,21 @@ fn events_of_read_only_calendars_cannot_be_changed() {
         core.edit_event(
             &reference(&core, in_work),
             None,
+            StaleChoice::Refuse,
             draft(work.id, "Changed", day),
         )
         .map(|_| ()),
         core.edit_event(
             &reference(&core, in_home),
             None,
+            StaleChoice::Refuse,
             draft(work.id, "Mine", day),
         )
         .map(|_| ()),
         core.edit_event(
             &reference(&core, in_work),
             None,
+            StaleChoice::Refuse,
             draft(home.id, "Theirs", day),
         )
         .map(|_| ()),
@@ -633,17 +660,23 @@ fn changing_a_missing_event_or_calendar_is_refused_without_a_signal() {
         core.edit_event(
             &reference(&core, created),
             None,
+            StaleChoice::Refuse,
             draft(CalendarId(999), "Lost", day)
         ),
         Err(CoreError::CalendarNotFound(_))
     ));
     assert!(matches!(
-        core.edit_event(&unread(missing), None, draft(home.id, "Lost", day)),
-        Err(CoreError::EventNotFound)
+        core.edit_event(
+            &unread(missing),
+            None,
+            StaleChoice::Refuse,
+            draft(home.id, "Lost", day)
+        ),
+        Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))
     ));
     assert!(matches!(
         core.delete_event(&unread(missing)),
-        Err(CoreError::EventNotFound)
+        Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))
     ));
     assert_eq!(harness.signals.received().len(), signals_before);
 }
@@ -666,6 +699,7 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
     core.edit_event(
         &reference(&core, created),
         None,
+        StaleChoice::Refuse,
         draft(home.id, "Call Berlin", shown_in_new_york),
     )
     .unwrap();
@@ -705,8 +739,13 @@ fn an_untouched_description_keeps_its_original_bytes() {
 
     let mut unchanged = draft(home.id, "Talk, renamed", day);
     unchanged.description = before.text.clone();
-    core.edit_event(&reference(&core, created), None, unchanged)
-        .unwrap();
+    core.edit_event(
+        &reference(&core, created),
+        None,
+        StaleChoice::Refuse,
+        unchanged,
+    )
+    .unwrap();
 
     let after = details(&core, created).description;
     assert_eq!(after, before);
@@ -738,8 +777,13 @@ fn an_edited_description_is_html_when_it_looks_like_it() {
 
     let mut edited = draft(home.id, "Talk", day);
     edited.description = "Slides <b>soon</b>".to_owned();
-    core.edit_event(&reference(&core, created), None, edited)
-        .unwrap();
+    core.edit_event(
+        &reference(&core, created),
+        None,
+        StaleChoice::Refuse,
+        edited,
+    )
+    .unwrap();
 
     assert_eq!(
         details(&core, created).description.paragraphs,
@@ -884,7 +928,7 @@ fn a_stored_time_is_written_back_as_the_same_text() {
         let shown = details(&core, key);
         let mut renamed = draft(home.id, "Renamed", shown.shown_times);
         renamed.location = "Elsewhere".to_owned();
-        core.edit_event(&reference(&core, key), None, renamed)
+        core.edit_event(&reference(&core, key), None, StaleChoice::Refuse, renamed)
             .unwrap();
     }
 
@@ -929,6 +973,7 @@ fn moving_an_event_whose_stored_time_doesnt_read_stops_freecal() {
         core.reschedule_event(
             &reference(&core, created),
             None,
+            StaleChoice::Refuse,
             timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
         )
     });
@@ -1055,6 +1100,7 @@ fn rescheduling_keeps_the_event_time_zone_and_an_html_description() {
     core.reschedule_event(
         &reference(&core, created),
         None,
+        StaleChoice::Refuse,
         timed("2026-10-06T03:00:00", "2026-10-06T04:00:00"),
     )
     .unwrap();

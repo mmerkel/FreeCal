@@ -8,6 +8,7 @@ mod support;
 
 use support::reference;
 
+use freecal_core::StaleChoice;
 use freecal_core::{
     CalendarId, Core, ErrorCode, EventDraft, EventEntryId, Occurrence, RepeatEnd, Scope,
     ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
@@ -88,6 +89,7 @@ impl OnServer {
             .edit_event(
                 &reference(&self.core, event.reference.identity.event),
                 None,
+                StaleChoice::Refuse,
                 EventDraft {
                     title: new_title.to_owned(),
                     ..draft(calendar_id, "", event.shown_times)
@@ -471,6 +473,7 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
                 on_server.event("Standup").reference.identity.event,
             ),
             None,
+            StaleChoice::Refuse,
             EventDraft {
                 title: "Standup moved".to_owned(),
                 ..draft(on_server.work, "", on_server.event("Standup").shown_times)

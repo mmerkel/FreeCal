@@ -335,7 +335,8 @@ export class WindowDialogs {
     // The ID the edit answers is dropped: the editor closes, and nothing
     // stays open to follow the Event.
     if (!asksScope(reference)) {
-      await this.#core.editEvent(reference, fingerprint, draft);
+      // Asking about a Stale Edit is ticket 301's: until then it is refused.
+      await this.#core.editEvent(reference, fingerprint, 'refuse', draft);
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
       const choice = await this.#askScope(change, () =>
@@ -374,7 +375,7 @@ export class WindowDialogs {
     if (!asksScope(reference)) {
       // A grid Occurrence carries no Event Fingerprint, and what moves here,
       // a single Event or an Exception that changes alone, needs none.
-      write = () => this.#core.rescheduleEvent(reference, null, shownTimes);
+      write = () => this.#core.rescheduleEvent(reference, null, 'refuse', shownTimes);
     } else {
       // The counts fail as the move does, as when the Occurrence changed
       // since the grid read it.

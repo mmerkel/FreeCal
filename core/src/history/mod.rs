@@ -31,7 +31,8 @@ use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, RecurrenceId, Source, rule};
 use crate::logged::logged;
 use crate::store::{
-    DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent, UidEvent,
+    DatabaseTransaction, EntryVersionId, EventEntryId, OccurrenceVersion, Store, StoredEvent,
+    UidEvent, VersionsRead,
 };
 use crate::unimplemented::UnimplementedFields;
 use crate::{AccountId, CalendarId, CoreError, Result};
@@ -539,6 +540,10 @@ impl Source for SnapshotWriter<'_> {
 
     fn calendar_and_uid_of(&self, id: EventEntryId) -> Result<Option<(CalendarId, String)>> {
         self.database_transaction.calendar_and_uid_of(id)
+    }
+
+    fn versions_read(&self, version: &OccurrenceVersion) -> Result<Option<VersionsRead>> {
+        self.database_transaction.versions_read(version)
     }
 }
 

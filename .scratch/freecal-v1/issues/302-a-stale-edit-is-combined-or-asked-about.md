@@ -15,16 +15,16 @@ Spec: US-156; "Core application interface". ADRs 0019 ("A Stale Edit is no Confl
 
 **Blocked by:** 296, 300
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] A Stale Edit touching other groups than the later change is saved combined, and the answer names the later change's groups (tests through the core interface)
-- [ ] One touching the same group is refused with the clashing groups and writes nothing
-- [ ] One on an Event deleted meanwhile is refused "deleted meanwhile"; "win" creates it again from the change
-- [ ] "Win" keeps the later change's other groups (300's rule)
-- [ ] Deletes and counts on a stale read are refused as before, with what changed
-- [ ] The types regenerated and the fake core answering each outcome
+- [x] A Stale Edit touching other groups than the later change is saved combined, and the answer names the later change's groups (tests through the core interface)
+- [x] One touching the same group is refused with the clashing groups and writes nothing
+- [x] One on an Event deleted meanwhile is refused "deleted meanwhile"; "win" creates it again from the change
+- [x] "Win" keeps the later change's other groups (300's rule)
+- [x] Deletes and counts on a stale read are refused as before, with what changed
+- [x] The types regenerated and the fake core answering each outcome
 - [x] The questions above decided and recorded here
 
 ## Comments
@@ -54,5 +54,24 @@ Design for the build (seams named in the layout plan's 294 and 300 entries):
 5. Tests through the core interface, one for each open box. Existing tests that expect a plain `ChangedSinceRead` from a stale `edit_event` on a single Event get rewritten to the new outcomes (`grep -rn ChangedSinceRead core/tests`).
 
 Left: every box but the last.
+
+Resumed from commit cbfb248.
+
+Built (2026-12-22): the design above, with these departures. Step 1 became `Source::versions_read(version) -> Option<VersionsRead>` (`store/sql/mod.rs`), reading both Entry Versions the Occurrence Version names, since the comparison needs the Recurring Event's read part for an Exception too. `Opened::find_as_read` (`event/mod.rs`) answers an `AsRead`, and `load_as_read` is built on it, so every change, scoped ones and deletes included, names what changed. Tests: `core/tests/stale_edits.rs`, one or more per box; the tests that expected `EventNotFound` for a change to a deleted Event now expect "deleted meanwhile" (`events.rs`, `event_ids.rs`, `stale_reads.rs`). The window passes `'refuse'` until 291 and 301 ask.
+
+Decision, for review: **the Calendar of an Event made again** is the one the change names, which is the read one unless the user moved it too, not always the read one as decided above. Strongest con: the ticket says "in the same Calendar".
+
+Decision, for review: **"Save mine anyway" for a Recurring Event opened whole and deleted meanwhile stays refused as deleted**, since a series made again from the change alone would lose its Exceptions. An Exception made again drops the draft's repeat and becomes a single Event. Strongest con: the user has no way to save that edit; the window has to offer only "take the current version".
+
+Decision, for review: **refused without a comparison, an Occurrence present on only one side counts as Times** (an Exception made or removed at the read Occurrence moves it, or may). Strongest con: an Exception made for a title change alone is reported as Times too.
+
+Decision, for review: **a read Entry Version no longer kept, or not of the Event's Calendar and UID** (the reference is untrusted), and a fingerprint refusal are refused with no groups (`Meanwhile::Changed { groups: [] }`). Strongest con: an empty list conflates "something else in the series changed" with "can't tell"; the window words both alike.
+
+Decision, for review: **a stale reschedule combines only with a later change to Unimplemented Fields**, by ADR 0020's rule that the times clash with every shown group; until 186 a stale move is always refused, or saved with "save mine". Strongest con: a drag of an Event whose location just synced asks the user.
+
+New terms (code only), beside the three above:
+- **`AsRead`** (new term): an Occurrence as a change finds it against its read, `Current`, `Changed` or `Deleted`.
+- **`VersionsRead`** (new term): the Entry Versions an Occurrence Version names, read back.
+- **`Stale`** (new term): a Stale Edit's base, current versions and choice, comparing the applied change.
 
 Conformance Breaches: none

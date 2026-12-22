@@ -18,12 +18,14 @@ import type {
   OccurrenceDetails,
   OccurrenceIdentity,
   OccurrenceReference,
+  SavedEdit,
   ScopeChoice,
   Settings,
   SettingsUpdate,
   SidebarState,
   Signal,
   SnapshotId,
+  StaleChoice,
   SyncStatuses,
   UndoAnswer,
   UndoReply,
@@ -149,28 +151,38 @@ export interface CoreApi {
    * `Occurrence` has, possibly moving it to another writable Calendar. A
    * repeat rule left as the Event's `repeat` keeps its stored rule. A
    * Recurring Event changes as a whole, an Exception alone. Answers the
-   * Event's ID afterwards: a new one after a move to another Calendar.
-   * Rejects with `changedSinceRead` if the Event changed since the read. A
+   * Event's ID afterwards (a new one after a move to another Calendar, or
+   * after one deleted meanwhile is made again), with the Field Groups of a
+   * later change it was combined with. A single Event or an Exception that
+   * changed since the read is a Stale Edit: it is saved combined with the
+   * later change where they touch different groups, and rejected with
+   * `changedSinceRead` naming the clashing groups where they don't, or
+   * `deleted` where it was deleted meanwhile. `choice` `saveMine` saves it
+   * anyway: its groups win, and one deleted meanwhile is made again. A
    * Recurring Event writes its Exceptions too, and needs the Event
    * Fingerprint its details were read with: it rejects with
-   * `changedSinceRead` where any Exception changed since, or without one. A
-   * single Event or an Exception doesn't look at `fingerprint`.
+   * `changedSinceRead` where anything changed since, or without one, and
+   * doesn't look at `choice`. A single Event or an Exception doesn't look at
+   * `fingerprint`.
    */
   editEvent(
     reference: OccurrenceReference,
     fingerprint: EventFingerprint | null,
+    choice: StaleChoice,
     draft: EventDraft,
-  ): Promise<EventEntryId>;
+  ): Promise<SavedEdit>;
   /**
    * Moves an Event to another time, as a drag or a resize in the grid does,
-   * and leaves everything else as it is, given as for `editEvent`. Answers
-   * the Event's ID afterwards.
+   * and leaves everything else as it is, given and answered as for
+   * `editEvent`. A change of the times clashes with a later change of any
+   * shown group.
    */
   rescheduleEvent(
     reference: OccurrenceReference,
     fingerprint: EventFingerprint | null,
+    choice: StaleChoice,
     shownTimes: ShownTimes,
-  ): Promise<EventEntryId>;
+  ): Promise<SavedEdit>;
   /**
    * Changes one Occurrence of a Recurring Event, given by the Occurrence
    * Reference its details or its `Occurrence` has, in the scope `choice`

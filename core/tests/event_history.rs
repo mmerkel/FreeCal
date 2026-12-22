@@ -7,6 +7,7 @@ mod support;
 
 use support::reference;
 
+use freecal_core::StaleChoice;
 use freecal_core::{
     CoreError, EventDraft, EventHistoryChange, EventHistoryLine, ExistingEvents, FieldGroupChange,
     RepeatEnd, ScopeChoice, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
@@ -77,6 +78,7 @@ fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
     core.edit_event(
         &reference(&core, key),
         None,
+        StaleChoice::Refuse,
         EventDraft {
             location: "Main Street 1".into(),
             description: "Bring the card".into(),
@@ -86,7 +88,7 @@ fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
     .unwrap();
     harness.clock.set("2026-10-03T14:00:00+02:00");
     let later = timed("2026-10-05T11:00:00", "2026-10-05T12:00:00");
-    core.reschedule_event(&reference(&core, key), None, later)
+    core.reschedule_event(&reference(&core, key), None, StaleChoice::Refuse, later)
         .unwrap();
 
     let history = core.event_history(key).unwrap();
@@ -130,6 +132,7 @@ fn of_an_occurrence_is_its_recurring_events() {
     core.edit_event(
         &reference(&core, key),
         Some(&fingerprint(&core, key)),
+        StaleChoice::Refuse,
         EventDraft {
             repeat: None,
             ..yoga_draft(home.id, RepeatEnd::Count { count: 3 })
@@ -139,6 +142,7 @@ fn of_an_occurrence_is_its_recurring_events() {
     core.edit_event(
         &reference(&core, key),
         None,
+        StaleChoice::Refuse,
         yoga_draft(home.id, RepeatEnd::Count { count: 2 }),
     )
     .unwrap();
@@ -186,6 +190,7 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
     core.edit_event(
         &reference(&core, series),
         Some(&fingerprint(&core, series)),
+        StaleChoice::Refuse,
         renamed(
             "Yoga class",
             timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
@@ -203,12 +208,14 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
     core.edit_event(
         &reference(&core, exception),
         None,
+        StaleChoice::Refuse,
         renamed("Yoga in the park", second.shown_times),
     )
     .unwrap();
     core.edit_event(
         &reference(&core, series),
         Some(&fingerprint(&core, series)),
+        StaleChoice::Refuse,
         EventDraft {
             location: "Gym".into(),
             ..renamed(
@@ -466,10 +473,20 @@ fn an_edit_back_by_hand_and_an_undo_each_show_a_line() {
     let created = details(&core, created);
     let key = created.reference.identity.event;
     let titled = |title: &str| draft(home.id, title, created.shown_times);
-    core.edit_event(&reference(&core, key), None, titled("Doctor"))
-        .unwrap();
-    core.edit_event(&reference(&core, key), None, titled("Dentist"))
-        .unwrap();
+    core.edit_event(
+        &reference(&core, key),
+        None,
+        StaleChoice::Refuse,
+        titled("Doctor"),
+    )
+    .unwrap();
+    core.edit_event(
+        &reference(&core, key),
+        None,
+        StaleChoice::Refuse,
+        titled("Dentist"),
+    )
+    .unwrap();
     ctrl_z(&core);
 
     assert_eq!(
@@ -499,6 +516,7 @@ fn a_version_from_an_incoming_sync_is_from_the_server() {
     core.edit_event(
         &reference(core, standup.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         draft(on_server.work, "Retro", standup.shown_times),
     )
     .unwrap();
@@ -612,6 +630,7 @@ fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
     core.edit_event(
         &reference(&core, created.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         draft(work.id, "Dentist", created.shown_times),
     )
     .unwrap();
@@ -666,6 +685,7 @@ fn an_event_names_the_snapshot_that_made_it_as_it_is() {
     core.edit_event(
         &reference(&core, key),
         None,
+        StaleChoice::Refuse,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();

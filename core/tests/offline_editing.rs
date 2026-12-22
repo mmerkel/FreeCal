@@ -11,6 +11,7 @@ use support::reference;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use freecal_core::StaleChoice;
 use freecal_core::{
     EventDraft, Occurrence, RepeatEnd, ScopeChoice, SendFailure, Signal, StartedBy, SyncStatuses,
     UnsentChange,
@@ -102,6 +103,7 @@ fn an_occurrence_says_since_when_it_has_unsent_changes() {
         .reschedule_event(
             &reference(&on_server.core, dentist.reference.identity.event),
             None,
+            StaleChoice::Refuse,
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
         .unwrap();
@@ -204,6 +206,7 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
         .edit_event(
             &reference(&on_server.core, standup.reference.identity.event),
             None,
+            StaleChoice::Refuse,
             EventDraft {
                 title: "Standup moved".to_owned(),
                 ..draft(on_server.work, "", standup.shown_times)

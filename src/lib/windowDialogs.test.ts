@@ -188,7 +188,7 @@ describe('the Scope Prompt of an edit', () => {
 
     expect(core.callsOf('exceptionCounts')).toEqual([]);
     expect(core.callsOf('editEvent')).toEqual([
-      [sampleEvent.reference, sampleEvent.fingerprint, draft],
+      [sampleEvent.reference, sampleEvent.fingerprint, 'refuse', draft],
     ]);
   });
 
@@ -366,7 +366,9 @@ describe('the Scope Prompt of a drop', () => {
     await dialogs.reschedule(singleReference, shownTimes);
 
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
-    expect(core.callsOf('rescheduleEvent')).toEqual([[singleReference, null, shownTimes]]);
+    expect(core.callsOf('rescheduleEvent')).toEqual([
+      [singleReference, null, 'refuse', shownTimes],
+    ]);
   });
 
   test('a failed move says why and rejects, until a move succeeds', async () => {
@@ -377,7 +379,7 @@ describe('the Scope Prompt of a drop', () => {
 
     expect(dialogs.rescheduleFailure).toBeTruthy();
 
-    core.answer('rescheduleEvent', single);
+    core.answer('rescheduleEvent', { event: single, combinedWith: [] });
     await dialogs.reschedule(singleReference, shownTimes);
 
     expect(dialogs.rescheduleFailure).toBeUndefined();
@@ -385,7 +387,10 @@ describe('the Scope Prompt of a drop', () => {
 
   test('counts refused as changed since the read say why and reject, and ask nothing', async () => {
     const { core, dialogs } = await started();
-    core.answer('rescheduleExceptionCounts', failure({ code: 'changedSinceRead' }));
+    core.answer(
+      'rescheduleExceptionCounts',
+      failure({ code: 'changedSinceRead', meanwhile: { kind: 'changed', groups: [] } }),
+    );
 
     await expect(dialogs.reschedule(recurring.reference, shownTimes)).rejects.toBeDefined();
 

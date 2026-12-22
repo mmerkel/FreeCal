@@ -8,6 +8,7 @@ mod support;
 
 use support::reference;
 
+use freecal_core::StaleChoice;
 use freecal_core::{EventDraft, RepeatEnd, Scope, ScopeChoice};
 use support::{Harness, calendar, ctrl_z, dentist, details, on, redo, yoga};
 
@@ -26,6 +27,7 @@ fn an_edit_ends_the_entry_version_and_adds_one_behind_the_same_key() {
     core.edit_event(
         &reference(&core, created),
         None,
+        StaleChoice::Refuse,
         EventDraft {
             title: "Dentist, again".into(),
             ..dentist(home.id)
@@ -63,8 +65,13 @@ fn an_edit_that_changes_nothing_makes_no_snapshot_and_no_row() {
     let created = core.create_event(dentist(home.id)).unwrap();
     let before = harness.current_entry_version_id(created);
 
-    core.edit_event(&reference(&core, created), None, dentist(home.id))
-        .unwrap();
+    core.edit_event(
+        &reference(&core, created),
+        None,
+        StaleChoice::Refuse,
+        dentist(home.id),
+    )
+    .unwrap();
 
     assert_eq!(snapshots(&harness).len(), 1);
     assert_eq!(harness.current_entry_version_id(created), before);
@@ -143,6 +150,7 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
     core.edit_event(
         &reference(&core, dentist_key),
         None,
+        StaleChoice::Refuse,
         EventDraft {
             title: "Dentist, again".into(),
             ..dentist(home.id)
@@ -192,6 +200,7 @@ fn a_reschedule_makes_one_snapshot_that_replaces_the_entry_version() {
     core.reschedule_event(
         &reference(&core, created),
         None,
+        StaleChoice::Refuse,
         support::timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
     )
     .unwrap();
@@ -236,6 +245,7 @@ fn an_undo_and_its_redo_bring_back_the_same_entry_versions() {
     core.edit_event(
         &reference(&core, created),
         None,
+        StaleChoice::Refuse,
         EventDraft {
             title: "Dentist, again".into(),
             ..dentist(home.id)
@@ -316,8 +326,13 @@ fn a_move_and_an_edit_of_an_exception_are_undone_and_redone_with_the_same_entry_
     let work = calendar(&core, "Work");
     let created = core.create_event(dentist(home.id)).unwrap();
     undo_and_redo_bring_back_rows(&harness, &core, || {
-        core.edit_event(&reference(&core, created), None, dentist(work.id))
-            .unwrap();
+        core.edit_event(
+            &reference(&core, created),
+            None,
+            StaleChoice::Refuse,
+            dentist(work.id),
+        )
+        .unwrap();
     });
 
     yoga(&core, home.id, RepeatEnd::Count { count: 3 });
@@ -366,8 +381,13 @@ fn a_move_its_undo_and_its_redo_write_to_the_same_two_events() {
     let created = core.create_event(dentist(home.id)).unwrap();
     let (origin, _) = events();
 
-    core.edit_event(&reference(&core, created), None, dentist(work.id))
-        .unwrap();
+    core.edit_event(
+        &reference(&core, created),
+        None,
+        StaleChoice::Refuse,
+        dentist(work.id),
+    )
+    .unwrap();
     let (target, _) = events();
     assert_ne!(target, origin);
 

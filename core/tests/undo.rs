@@ -7,6 +7,7 @@ mod support;
 
 use support::reference;
 
+use freecal_core::StaleChoice;
 use freecal_core::{
     AsksFirst, CalendarId, ChangedIn, Core, CoreError, EventDraft, EventEntryId, ExistingEvents,
     ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange, RepeatEnd,
@@ -29,6 +30,7 @@ fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId)
     core.edit_event(
         &reference(core, created.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         draft(work.id, "Dentist", created.shown_times),
     )
     .unwrap();
@@ -69,6 +71,7 @@ mod each_kind_of_change {
         core.edit_event(
             &reference(&core, created.reference.identity.event),
             None,
+            StaleChoice::Refuse,
             draft(home.id, "Doctor", created.shown_times),
         )
         .unwrap();
@@ -94,6 +97,7 @@ mod each_kind_of_change {
         core.reschedule_event(
             &reference(&core, created),
             None,
+            StaleChoice::Refuse,
             timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
         )
         .unwrap();
@@ -340,6 +344,7 @@ mod what_it_reports {
         core.edit_event(
             &reference(&core, a.reference.identity.event),
             None,
+            StaleChoice::Refuse,
             draft(home.id, "Renamed", a.shown_times),
         )
         .unwrap();
@@ -363,6 +368,7 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     core.edit_event(
         &reference(&core, created.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -510,6 +516,7 @@ mod brings_back_the_same_event_entry {
         core.edit_event(
             &reference(&core, in_home),
             None,
+            StaleChoice::Refuse,
             draft(work.id, "Dentist", created.shown_times),
         )
         .unwrap();
@@ -1069,6 +1076,7 @@ fn ctrl_z_passes_over_undos() {
     core.edit_event(
         &reference(&core, created.reference.identity.event),
         None,
+        StaleChoice::Refuse,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -1208,6 +1216,7 @@ mod a_later_change {
         core.edit_event(
             &reference(&core, key),
             None,
+            StaleChoice::Refuse,
             draft(home.id, "Doctor", created.shown_times),
         )
         .unwrap();
@@ -1215,6 +1224,7 @@ mod a_later_change {
         core.edit_event(
             &reference(&core, key),
             None,
+            StaleChoice::Refuse,
             freecal_core::EventDraft {
                 location: "Room 2".to_owned(),
                 ..draft(home.id, "Doctor", created.shown_times)
@@ -1341,7 +1351,8 @@ mod asking_first {
         let home = calendar(&core, "Home");
         let id = core.create_event(dentist(home.id)).unwrap();
         let edit = |draft: EventDraft| {
-            core.edit_event(&reference(&core, id), None, draft).unwrap();
+            core.edit_event(&reference(&core, id), None, StaleChoice::Refuse, draft)
+                .unwrap();
         };
         let times = details(&core, id).shown_times;
         edit(draft(home.id, "Dentist again", times));
@@ -1455,6 +1466,7 @@ mod asking_first {
         core.edit_event(
             &reference(&core, a.reference.identity.event),
             None,
+            StaleChoice::Refuse,
             draft(home.id, "Renamed", a.shown_times),
         )
         .unwrap();
@@ -1741,6 +1753,7 @@ mod limited_to_one_uid {
         core.edit_event(
             &reference(&core, created.reference.identity.event),
             None,
+            StaleChoice::Refuse,
             draft(work.id, "Dentist", created.shown_times),
         )
         .unwrap();
@@ -1781,6 +1794,7 @@ mod limited_to_one_uid {
             core.edit_event(
                 &reference(&core, a_at_home.reference.identity.event),
                 None,
+                StaleChoice::Refuse,
                 draft(work.id, "a", a_at_home.shown_times),
             )
             .unwrap();
@@ -1892,6 +1906,7 @@ mod passing_over {
         core.edit_event(
             &reference(core, standup.reference.identity.event),
             None,
+            StaleChoice::Refuse,
             draft(on_server.work, "Retro", standup.shown_times),
         )
         .unwrap();

@@ -34,7 +34,8 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::{
-    EntryVersionId, EventEntryId, KeptUnsentChange, RangeEvent, Store, UidEvent, WriteOrder,
+    EntryVersionId, EventEntryId, KeptUnsentChange, OccurrenceVersion, RangeEvent, Store, UidEvent,
+    VersionsRead, WriteOrder,
 };
 use crate::event::{
     EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
@@ -1163,6 +1164,39 @@ impl Store {
             .prepare_cached(&current_version_of_sql())?
             .query_row([id.0], uid_event)
             .optional()?)
+    }
+
+    /// The Entry Versions the Occurrence Version `version` was read at,
+    /// current or not, each with its Event Entry's Calendar and UID; none
+    /// where one of its row IDs names no Entry Version, as when it is no
+    /// longer kept (ADR 0023, "Keeping and dropping"). `version` comes from
+    /// the window, untrusted: its caller checks they are of the Event it
+    /// changes.
+    pub(crate) fn versions_read(
+        &self,
+        version: &OccurrenceVersion,
+    ) -> Result<Option<VersionsRead>> {
+        let read = |id: Option<EntryVersionId>| -> Result<Option<Option<UidEvent>>> {
+            let Some(id) = id else {
+                return Ok(Some(None));
+            };
+            let found = self
+                .conn
+                .prepare_cached(&format!(
+                    "SELECT entry_version.id, entry_version.event_entry, calendar_id, uid, {} \
+                     FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry \
+                     WHERE entry_version.id = ?1",
+                    event_fields_of("entry_version")
+                ))?
+                .query_row([id.0], uid_event)
+                .optional()?;
+            Ok(found.map(Some))
+        };
+        let (Some(event), Some(exception)) = (read(version.event)?, read(version.exception)?)
+        else {
+            return Ok(None);
+        };
+        Ok(Some(VersionsRead { event, exception }))
     }
 
     /// The Calendar and UID of the Event Entry `id`, with a current Entry
