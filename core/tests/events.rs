@@ -5,8 +5,8 @@ use freecal_core::{
     OccurrenceIdentity, Piece, Signal, link_allowed,
 };
 use support::{
-    Harness, all_day, assert_malfunction, calendar, date, draft, event, ics, on, panic_message,
-    timed,
+    Harness, all_day, assert_malfunction, calendar, date, details, draft, event, ics, on,
+    panic_message, timed,
 };
 
 /// The titles of the Occurrences on the dates `from` up to `to` (exclusive).
@@ -31,7 +31,7 @@ fn a_created_event_can_be_read_back_and_is_signalled() {
     let home = calendar(&core, "Home");
     let signals_before = harness.signals.received().len();
 
-    let created = core
+    let id = core
         .create_event(EventDraft {
             calendar_id: home.id,
             title: "Dentist".to_owned(),
@@ -41,12 +41,9 @@ fn a_created_event_can_be_read_back_and_is_signalled() {
             repeat: None,
         })
         .unwrap();
+    let created = details(&core, id);
 
-    assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
-            .unwrap(),
-        created
-    );
+    assert_eq!(created.identity, OccurrenceIdentity::of_event(id));
     assert_eq!(created.calendar_id, home.id);
     assert_eq!(created.title, "Dentist");
     assert_eq!(
@@ -112,11 +109,8 @@ fn occurrences_at_the_same_time_come_in_the_order_they_were_written() {
         ["Standup", "Dentist", "Call"]
     );
 
-    core.edit_event(
-        created[0].identity.event,
-        draft(home.id, "Standup, later", at_nine()),
-    )
-    .unwrap();
+    core.edit_event(created[0], draft(home.id, "Standup, later", at_nine()))
+        .unwrap();
 
     assert_eq!(
         titles(&core, "2026-10-05", "2026-10-06"),
@@ -196,6 +190,7 @@ fn a_time_the_clocks_skip_is_read_as_an_hour_later() {
             timed("2026-03-29T02:30:00", "2026-03-29T04:00:00"),
         ))
         .unwrap();
+    let created = details(&core, created);
 
     assert_eq!(
         created.shown_times,
@@ -222,6 +217,7 @@ fn an_edit_stores_its_text_without_control_characters() {
     };
 
     let created = core.create_event(with_controls("Lunch")).unwrap();
+    let created = details(&core, created);
     core.edit_event(created.identity.event, with_controls("Long lunch"))
         .unwrap();
     let edited = core
@@ -253,6 +249,7 @@ fn editing_changes_every_field_and_survives_a_relaunch() {
             timed("2026-10-05T12:00:00", "2026-10-05T13:00:00"),
         ))
         .unwrap();
+    let created = details(&core, created);
     let signals_before = harness.signals.received().len();
 
     core.edit_event(
@@ -291,7 +288,7 @@ fn moving_an_event_to_another_calendar_signals_both() {
     let created = core.create_event(draft(home.id, "Review", day)).unwrap();
     let signals_before = harness.signals.received().len();
 
-    core.edit_event(created.identity.event, draft(work.id, "Review", day))
+    core.edit_event(created, draft(work.id, "Review", day))
         .unwrap();
 
     assert_eq!(on(&core, "2026-10-05").calendar_id, work.id);
@@ -316,6 +313,7 @@ fn rescheduling_changes_only_the_time_and_is_signalled() {
             repeat: None,
         })
         .unwrap();
+    let created = details(&core, created);
     let signals_before = harness.signals.received().len();
 
     core.reschedule_event(
@@ -364,18 +362,15 @@ fn rescheduling_can_make_a_timed_event_all_day_and_back() {
         ))
         .unwrap();
 
-    core.reschedule_event(created.identity.event, all_day("2026-10-07", "2026-10-08"))
+    core.reschedule_event(created, all_day("2026-10-07", "2026-10-08"))
         .unwrap();
     let all_day_now = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        .occurrence_details(&OccurrenceIdentity::of_event(created))
         .unwrap();
-    core.reschedule_event(
-        created.identity.event,
-        timed("2026-10-08T08:00:00", "2026-10-08T09:00:00"),
-    )
-    .unwrap();
+    core.reschedule_event(created, timed("2026-10-08T08:00:00", "2026-10-08T09:00:00"))
+        .unwrap();
     let timed_again = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        .occurrence_details(&OccurrenceIdentity::of_event(created))
         .unwrap();
 
     assert_eq!(all_day_now.shown_times, all_day("2026-10-07", "2026-10-08"));
@@ -401,25 +396,22 @@ fn rescheduling_is_refused_for_read_only_events_and_backwards_times() {
     let missing = gone(&core, home.id);
     let signals_before = harness.signals.received().len();
 
-    let read_only =
-        core.reschedule_event(in_work.identity.event, all_day("2026-10-07", "2026-10-08"));
-    let backwards = core.reschedule_event(
-        in_home.identity.event,
-        timed("2026-10-05T10:00:00", "2026-10-05T09:00:00"),
-    );
+    let read_only = core.reschedule_event(in_work, all_day("2026-10-07", "2026-10-08"));
+    let backwards =
+        core.reschedule_event(in_home, timed("2026-10-05T10:00:00", "2026-10-05T09:00:00"));
     let missing = core.reschedule_event(missing, day);
 
     assert!(matches!(read_only, Err(CoreError::CalendarReadOnly(id)) if id == work.id));
     assert!(matches!(backwards, Err(CoreError::EndBeforeStart)));
     assert!(matches!(missing, Err(CoreError::EventNotFound)));
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(in_work.identity.event))
+        core.occurrence_details(&OccurrenceIdentity::of_event(in_work))
             .unwrap()
             .shown_times,
         day
     );
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(in_home.identity.event))
+        core.occurrence_details(&OccurrenceIdentity::of_event(in_home))
             .unwrap()
             .shown_times,
         day
@@ -435,11 +427,7 @@ fn an_event_is_edited_twice_through_the_key_it_got_at_creation() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let day = all_day("2026-10-05", "2026-10-06");
-    let key = core
-        .create_event(draft(home.id, "Draft", day))
-        .unwrap()
-        .identity
-        .event;
+    let key = core.create_event(draft(home.id, "Draft", day)).unwrap();
 
     core.edit_event(key, draft(home.id, "First", day)).unwrap();
     core.edit_event(key, draft(home.id, "Second", day)).unwrap();
@@ -493,9 +481,7 @@ fn gone(core: &Core, calendar_id: CalendarId) -> EventEntryId {
             "Gone",
             all_day("2026-10-05", "2026-10-06"),
         ))
-        .unwrap()
-        .identity
-        .event;
+        .unwrap();
     core.delete_event(gone).unwrap();
     gone
 }
@@ -510,11 +496,11 @@ fn deleting_an_event_removes_it_and_is_signalled() {
     core.create_event(draft(home.id, "Kept", day)).unwrap();
     let signals_before = harness.signals.received().len();
 
-    core.delete_event(doomed.identity.event).unwrap();
+    core.delete_event(doomed).unwrap();
 
     assert_eq!(titles(&core, "2026-10-05", "2026-10-06"), ["Kept"]);
     assert!(matches!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(doomed.identity.event)),
+        core.occurrence_details(&OccurrenceIdentity::of_event(doomed)),
         Err(CoreError::EventNotFound)
     ));
     assert_eq!(
@@ -535,7 +521,7 @@ fn deleting_a_calendar_deletes_its_events() {
     core.delete_calendar(home.id).unwrap();
 
     assert!(matches!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(created.identity.event)),
+        core.occurrence_details(&OccurrenceIdentity::of_event(created)),
         Err(CoreError::EventNotFound)
     ));
 }
@@ -583,13 +569,13 @@ fn events_of_read_only_calendars_cannot_be_changed() {
     );
     let refused = [
         core.create_event(draft(work.id, "New", day)).map(|_| ()),
-        core.edit_event(in_work.identity.event, draft(work.id, "Changed", day))
+        core.edit_event(in_work, draft(work.id, "Changed", day))
             .map(|_| ()),
-        core.edit_event(in_home.identity.event, draft(work.id, "Mine", day))
+        core.edit_event(in_home, draft(work.id, "Mine", day))
             .map(|_| ()),
-        core.edit_event(in_work.identity.event, draft(home.id, "Theirs", day))
+        core.edit_event(in_work, draft(home.id, "Theirs", day))
             .map(|_| ()),
-        core.delete_event(in_work.identity.event).map(|_| ()),
+        core.delete_event(in_work).map(|_| ()),
     ];
 
     for result in refused {
@@ -617,7 +603,7 @@ fn changing_a_missing_event_or_calendar_is_refused_without_a_signal() {
         Err(CoreError::CalendarNotFound(_))
     ));
     assert!(matches!(
-        core.edit_event(created.identity.event, draft(CalendarId(999), "Lost", day)),
+        core.edit_event(created, draft(CalendarId(999), "Lost", day)),
         Err(CoreError::CalendarNotFound(_))
     ));
     assert!(matches!(
@@ -645,19 +631,16 @@ fn an_untouched_time_keeps_the_time_zone_it_was_made_in() {
         .unwrap();
     harness.clock.set_time_zone("America/New_York");
     let shown_in_new_york = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        .occurrence_details(&OccurrenceIdentity::of_event(created))
         .unwrap()
         .shown_times;
 
-    core.edit_event(
-        created.identity.event,
-        draft(home.id, "Call Berlin", shown_in_new_york),
-    )
-    .unwrap();
+    core.edit_event(created, draft(home.id, "Call Berlin", shown_in_new_york))
+        .unwrap();
     harness.clock.set_time_zone("Europe/Berlin");
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        core.occurrence_details(&OccurrenceIdentity::of_event(created))
             .unwrap()
             .shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T10:00:00")
@@ -685,20 +668,20 @@ fn an_untouched_description_keeps_its_original_bytes() {
     let created = core.create_event(draft(home.id, "Talk", day)).unwrap();
     arrange_html_description(
         &harness,
-        created.identity.event,
+        created,
         "<b>Slides</b>: <a href=\"https://example.com/s\">here</a>",
     );
     let before = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        .occurrence_details(&OccurrenceIdentity::of_event(created))
         .unwrap()
         .description;
 
     let mut unchanged = draft(home.id, "Talk, renamed", day);
     unchanged.description = before.text.clone();
-    core.edit_event(created.identity.event, unchanged).unwrap();
+    core.edit_event(created, unchanged).unwrap();
 
     let after = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        .occurrence_details(&OccurrenceIdentity::of_event(created))
         .unwrap()
         .description;
     assert_eq!(after, before);
@@ -726,14 +709,14 @@ fn an_edited_description_is_html_when_it_looks_like_it() {
     let home = calendar(&core, "Home");
     let day = all_day("2026-10-05", "2026-10-06");
     let created = core.create_event(draft(home.id, "Talk", day)).unwrap();
-    arrange_html_description(&harness, created.identity.event, "<b>Slides</b>");
+    arrange_html_description(&harness, created, "<b>Slides</b>");
 
     let mut edited = draft(home.id, "Talk", day);
     edited.description = "Slides <b>soon</b>".to_owned();
-    core.edit_event(created.identity.event, edited).unwrap();
+    core.edit_event(created, edited).unwrap();
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        core.occurrence_details(&OccurrenceIdentity::of_event(created))
             .unwrap()
             .description
             .paragraphs,
@@ -752,6 +735,7 @@ fn links_in_the_location_become_link_pieces() {
     zoom.location = "Zoom: https://zoom.us/j/123?pwd=x, or javascript:alert(1)".to_owned();
 
     let created = core.create_event(zoom.clone()).unwrap();
+    let created = details(&core, created);
 
     assert_eq!(
         created.location.paragraphs,
@@ -787,7 +771,7 @@ fn an_unreadable_stored_time_stops_freecal() {
         "entry_version_reads",
         &format!(
             "UPDATE entry_version SET end_at = '2026-10-05T99:00' WHERE {}",
-            harness.current_entry_version(created.identity.event)
+            harness.current_entry_version(created)
         ),
     );
 
@@ -795,9 +779,7 @@ fn an_unreadable_stored_time_stops_freecal() {
 
     let core = harness.open();
     assert_malfunction(
-        &panic_message(|| {
-            core.occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
-        }),
+        &panic_message(|| core.occurrence_details(&OccurrenceIdentity::of_event(created))),
         "end_at",
     );
     drop(core);
@@ -833,14 +815,12 @@ fn a_stored_time_or_zone_that_doesnt_parse_stops_freecal() {
             "entry_version_reads",
             &format!(
                 "UPDATE entry_version SET {column} = '{value}' WHERE {}",
-                harness.current_entry_version(created.identity.event)
+                harness.current_entry_version(created)
             ),
         );
 
         assert_malfunction(
-            &panic_message(|| {
-                core.occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
-            }),
+            &panic_message(|| core.occurrence_details(&OccurrenceIdentity::of_event(created))),
             column,
         );
     }
@@ -918,16 +898,13 @@ fn moving_an_event_whose_stored_time_doesnt_read_stops_freecal() {
         "entry_version_reads",
         &format!(
             "UPDATE entry_version SET end_at = '2026-10-05T99:00' WHERE {}",
-            harness.current_entry_version(created.identity.event)
+            harness.current_entry_version(created)
         ),
     );
     let before: Vec<String> = harness.read_local_store(ENTRY_VERSIONS);
 
     let stopped = panic_message(|| {
-        core.reschedule_event(
-            created.identity.event,
-            timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
-        )
+        core.reschedule_event(created, timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"))
     });
 
     assert_malfunction(&stopped, "end_at");
@@ -966,8 +943,6 @@ mod hostile {
             repeat: None,
         })
         .unwrap()
-        .identity
-        .event
     }
 
     fn links(paragraphs: &[Vec<Piece>]) -> Vec<String> {
@@ -1051,23 +1026,20 @@ fn rescheduling_keeps_the_event_time_zone_and_an_html_description() {
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
         ))
         .unwrap();
-    arrange_html_description(&harness, created.identity.event, "<b>Agenda</b>");
+    arrange_html_description(&harness, created, "<b>Agenda</b>");
     let before = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        .occurrence_details(&OccurrenceIdentity::of_event(created))
         .unwrap()
         .description;
     harness.clock.set_time_zone("America/New_York");
 
     // A day later, as dragged in New York: 03:00 to 04:00 there.
-    core.reschedule_event(
-        created.identity.event,
-        timed("2026-10-06T03:00:00", "2026-10-06T04:00:00"),
-    )
-    .unwrap();
+    core.reschedule_event(created, timed("2026-10-06T03:00:00", "2026-10-06T04:00:00"))
+        .unwrap();
     harness.clock.set_time_zone("Europe/Berlin");
 
     let after = core
-        .occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        .occurrence_details(&OccurrenceIdentity::of_event(created))
         .unwrap();
     assert_eq!(
         after.shown_times,

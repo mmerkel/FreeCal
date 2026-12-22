@@ -1174,9 +1174,7 @@ fn an_all_day_recurring_event_split_two_days_later_brings_its_cancelled_day_back
             }),
             ..draft(home.id, "Course", all_day("2026-10-05", "2026-10-06"))
         })
-        .unwrap()
-        .identity
-        .event;
+        .unwrap();
     core.delete_occurrence(&identity_at(id, "2026-10-08"))
         .unwrap();
     let third = on(&core, "2026-10-07");
@@ -1476,9 +1474,7 @@ fn moving_all_day_events_moves_the_end_date_of_their_rule_by_as_many_days() {
             }),
             ..draft(home.id, "Course", all_day("2026-10-05", "2026-10-06"))
         })
-        .unwrap()
-        .identity
-        .event;
+        .unwrap();
     let first = on(&core, "2026-10-05");
 
     core.reschedule_occurrence(

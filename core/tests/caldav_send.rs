@@ -392,7 +392,7 @@ fn an_unsent_change_matching_nothing_is_dropped() {
         .core
         .create_event(dentist(on_server.work))
         .unwrap();
-    on_server.core.delete_event(created.identity.event).unwrap();
+    on_server.core.delete_event(created).unwrap();
     assert_eq!(on_server.unsent(on_server.work), 1);
 
     on_server.sync();

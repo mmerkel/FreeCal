@@ -37,9 +37,7 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
     let core = harness.open();
     let [home, work] = ["Home", "Work"].map(|name| calendar(&core, name));
     let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
-    let old = (core.create_event(draft(home.id, "Dentist", times)).unwrap())
-        .identity
-        .event;
+    let old = core.create_event(draft(home.id, "Dentist", times)).unwrap();
 
     let edited = core.edit_event(old, draft(home.id, "Doctor", times));
     assert_eq!(edited.unwrap(), old);
@@ -178,9 +176,7 @@ fn the_id_of_a_deleted_event_is_not_found() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
-    let gone = (core.create_event(draft(home.id, "Dentist", times)).unwrap())
-        .identity
-        .event;
+    let gone = core.create_event(draft(home.id, "Dentist", times)).unwrap();
     core.delete_event(gone).unwrap();
     core.create_event(draft(home.id, "Doctor", times)).unwrap();
 

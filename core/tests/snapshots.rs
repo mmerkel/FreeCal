@@ -32,7 +32,7 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    let key = core.create_event(dentist(home.id)).unwrap().identity.event;
+    let key = core.create_event(dentist(home.id)).unwrap();
 
     core.edit_event(
         key,
@@ -86,7 +86,7 @@ fn a_move_between_calendars_is_one_snapshot_spanning_both() {
     let harness = Harness::new();
     let core = harness.open();
     let (home, work) = (calendar(&core, "Home"), calendar(&core, "Work"));
-    let key = core.create_event(dentist(home.id)).unwrap().identity.event;
+    let key = core.create_event(dentist(home.id)).unwrap();
 
     core.edit_event(key, dentist(work.id)).unwrap();
 
@@ -111,7 +111,7 @@ fn removing_a_calendar_removes_its_entry_versions_and_the_snapshots_left_empty()
         ..dentist(home.id)
     })
     .unwrap();
-    let key = core.create_event(dentist(home.id)).unwrap().identity.event;
+    let key = core.create_event(dentist(home.id)).unwrap();
     core.edit_event(key, dentist(work.id)).unwrap();
 
     core.delete_calendar(home.id).unwrap();

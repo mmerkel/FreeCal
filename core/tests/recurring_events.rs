@@ -8,7 +8,7 @@ use freecal_core::{
     ShownTimes, Signal,
 };
 use support::{
-    Harness, all_day, calendar, date, draft, event, ics, recurrence_id, rid_text, timed,
+    Harness, all_day, calendar, date, details, draft, event, ics, recurrence_id, rid_text, timed,
 };
 
 fn repeat(frequency: Frequency, interval: u16, end: RepeatEnd) -> Repeat {
@@ -40,7 +40,7 @@ fn recurring(
 }
 
 fn create(core: &Core, draft: EventDraft) -> EventEntryId {
-    core.create_event(draft).unwrap().identity.event
+    core.create_event(draft).unwrap()
 }
 
 fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
@@ -311,6 +311,7 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
             rule,
         ))
         .unwrap();
+    let created = details(&core, created);
     assert_eq!(created.repeat, Some(rule));
     assert!(!created.custom_repeat);
     assert_eq!(created.kind, EventKind::RecurringEvent);
@@ -1529,7 +1530,7 @@ fn an_unreadable_stored_rule_stops_freecal() {
         "entry_version_reads",
         &format!(
             "UPDATE entry_version SET rrule = 'FREQ=SOMETIMES' WHERE {}",
-            harness.current_entry_version(created.identity.event)
+            harness.current_entry_version(created)
         ),
     );
 
@@ -1537,9 +1538,7 @@ fn an_unreadable_stored_rule_stops_freecal() {
 
     let core = harness.open();
     assert_malfunction(
-        &panic_message(|| {
-            core.occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
-        }),
+        &panic_message(|| core.occurrence_details(&OccurrenceIdentity::of_event(created))),
         "rrule",
     );
     drop(core);

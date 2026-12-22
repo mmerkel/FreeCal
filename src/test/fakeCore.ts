@@ -121,7 +121,7 @@ export class FakeCore {
     listOccurrences: () => every(samples.Occurrence),
     occurrenceDetails: () => first(samples.OccurrenceDetails),
     eventHistory: () => every(samples.EventHistoryLine),
-    createEvent: () => first(samples.OccurrenceDetails),
+    createEvent: () => first(samples.EventEntryId),
     editEvent: () => first(samples.EventEntryId),
     rescheduleEvent: () => first(samples.EventEntryId),
     editOccurrence: () => first(samples.EventEntryId),

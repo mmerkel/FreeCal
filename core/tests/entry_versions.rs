@@ -19,10 +19,10 @@ fn an_edit_ends_the_entry_version_and_adds_one_behind_the_same_key() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    let before = harness.current_entry_version_id(created.identity.event);
+    let before = harness.current_entry_version_id(created);
 
     core.edit_event(
-        created.identity.event,
+        created,
         EventDraft {
             title: "Dentist, again".into(),
             ..dentist(home.id)
@@ -31,12 +31,12 @@ fn an_edit_ends_the_entry_version_and_adds_one_behind_the_same_key() {
     .unwrap();
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(created.identity.event))
+        core.occurrence_details(&OccurrenceIdentity::of_event(created))
             .unwrap()
             .title,
         "Dentist, again"
     );
-    let after = harness.current_entry_version_id(created.identity.event);
+    let after = harness.current_entry_version_id(created);
     assert_ne!(after, before);
     let [created_in, edited_in] = snapshots(&harness)[..] else {
         panic!("two Snapshots");
@@ -63,16 +63,12 @@ fn an_edit_that_changes_nothing_makes_no_snapshot_and_no_row() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    let before = harness.current_entry_version_id(created.identity.event);
+    let before = harness.current_entry_version_id(created);
 
-    core.edit_event(created.identity.event, dentist(home.id))
-        .unwrap();
+    core.edit_event(created, dentist(home.id)).unwrap();
 
     assert_eq!(snapshots(&harness).len(), 1);
-    assert_eq!(
-        harness.current_entry_version_id(created.identity.event),
-        before
-    );
+    assert_eq!(harness.current_entry_version_id(created), before);
     assert_eq!(
         harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version"),
         [1]
@@ -138,15 +134,13 @@ fn a_calendar_reads_as_it_was_at_each_snapshot() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
-    let dentist_key = core.create_event(dentist(home.id)).unwrap().identity.event;
+    let dentist_key = core.create_event(dentist(home.id)).unwrap();
     let lunch = core
         .create_event(EventDraft {
             title: "Lunch".into(),
             ..dentist(home.id)
         })
-        .unwrap()
-        .identity
-        .event;
+        .unwrap();
     core.edit_event(
         dentist_key,
         EventDraft {
@@ -193,20 +187,17 @@ fn a_reschedule_makes_one_snapshot_that_replaces_the_entry_version() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    let before = harness.current_entry_version_id(created.identity.event);
+    let before = harness.current_entry_version_id(created);
 
     core.reschedule_event(
-        created.identity.event,
+        created,
         support::timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
     )
     .unwrap();
 
     assert_eq!(snapshots(&harness).len(), 2);
     assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
-    assert_ne!(
-        harness.current_entry_version_id(created.identity.event),
-        before
-    );
+    assert_ne!(harness.current_entry_version_id(created), before);
 }
 
 #[test]
@@ -240,36 +231,30 @@ fn an_undo_and_its_redo_bring_back_the_same_entry_versions() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
-    let first = harness.current_entry_version_id(created.identity.event);
+    let first = harness.current_entry_version_id(created);
     core.edit_event(
-        created.identity.event,
+        created,
         EventDraft {
             title: "Dentist, again".into(),
             ..dentist(home.id)
         },
     )
     .unwrap();
-    let second = harness.current_entry_version_id(created.identity.event);
+    let second = harness.current_entry_version_id(created);
     let entry_versions = || harness.read_local_store::<i64>("SELECT COUNT(*) FROM entry_version");
 
     support::ctrl_z(&core);
 
     assert_eq!(snapshots(&harness).len(), 3);
     assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
-    assert_eq!(
-        harness.current_entry_version_id(created.identity.event),
-        first
-    );
+    assert_eq!(harness.current_entry_version_id(created), first);
     assert_eq!(entry_versions(), [2]);
 
     redo(&core);
 
     assert_eq!(snapshots(&harness).len(), 4);
     assert_eq!(newest_snapshot_wrote(&harness), (1, 1));
-    assert_eq!(
-        harness.current_entry_version_id(created.identity.event),
-        second
-    );
+    assert_eq!(harness.current_entry_version_id(created), second);
     assert_eq!(entry_versions(), [2]);
     assert_eq!(
         harness.read_local_store::<i64>(&format!(
@@ -311,7 +296,7 @@ fn a_delete_and_a_create_are_undone_and_redone_with_the_same_entry_versions() {
     let created = core.create_event(dentist(home.id)).unwrap();
 
     undo_and_redo_bring_back_rows(&harness, &core, || {
-        core.delete_event(created.identity.event).unwrap();
+        core.delete_event(created).unwrap();
     });
     ctrl_z(&core);
     undo_and_redo_bring_back_rows(&harness, &core, || {
@@ -329,8 +314,7 @@ fn a_move_and_an_edit_of_an_exception_are_undone_and_redone_with_the_same_entry_
     let work = calendar(&core, "Work");
     let created = core.create_event(dentist(home.id)).unwrap();
     undo_and_redo_bring_back_rows(&harness, &core, || {
-        core.edit_event(created.identity.event, dentist(work.id))
-            .unwrap();
+        core.edit_event(created, dentist(work.id)).unwrap();
     });
 
     yoga(&core, home.id, RepeatEnd::Count { count: 3 });
@@ -374,8 +358,7 @@ fn a_move_its_undo_and_its_redo_write_to_the_same_two_events() {
     let created = core.create_event(dentist(home.id)).unwrap();
     let (origin, _) = events();
 
-    core.edit_event(created.identity.event, dentist(work.id))
-        .unwrap();
+    core.edit_event(created, dentist(work.id)).unwrap();
     let (target, _) = events();
     assert_ne!(target, origin);
 

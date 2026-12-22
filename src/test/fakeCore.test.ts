@@ -16,7 +16,7 @@ describe('a call nobody scripted', () => {
       samples.OccurrenceDetails[0],
     );
     expect(await core.settings()).toEqual(samples.Settings[0]);
-    expect(await core.createEvent(draft)).toEqual(samples.OccurrenceDetails[0]);
+    expect(await core.createEvent(draft)).toEqual(samples.EventEntryId[0]);
   });
 
   test('answers with nothing where the answer can be nothing', async () => {
@@ -98,10 +98,7 @@ describe('a scripted answer', () => {
       code: 'localStoreFailed',
     });
 
-    const created: OccurrenceDetails = {
-      ...first<OccurrenceDetails>(samples.OccurrenceDetails),
-      title: 'Created',
-    };
+    const created = eventEntryId(7);
     core.answer('createEvent', created);
 
     expect(await core.createEvent(draft)).toEqual(created);

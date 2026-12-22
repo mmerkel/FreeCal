@@ -173,10 +173,7 @@ mod original_server_data {
                     timed("2026-10-06T12:00:00", "2026-10-06T13:00:00"),
                 ))
                 .unwrap();
-            assert_eq!(
-                core.original_server_data(made.identity.event).unwrap(),
-                None
-            );
+            assert_eq!(core.original_server_data(made).unwrap(), None);
         }
     }
 

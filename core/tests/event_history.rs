@@ -10,8 +10,8 @@ use freecal_core::{
     OccurrenceIdentity, RepeatEnd, Scope, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
 };
 use support::{
-    Harness, OnServer, calendar, choice, ctrl_z, dentist, draft, drop_snapshot, event, ics,
-    newest_snapshot, number, on, timed, utc, yoga, yoga_draft,
+    Harness, OnServer, calendar, choice, ctrl_z, dentist, details, draft, drop_snapshot, event,
+    ics, newest_snapshot, number, on, timed, utc, yoga, yoga_draft,
 };
 
 /// A line as one short text: its origin, what it did, and " (series)" for
@@ -69,6 +69,7 @@ fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
     let home = calendar(&core, "Home");
     harness.clock.set("2026-10-03T12:00:00+02:00");
     let created = core.create_event(dentist(home.id)).unwrap();
+    let created = details(&core, created);
     let key = created.identity.event;
     harness.clock.set("2026-10-03T13:00:00+02:00");
     core.edit_event(
@@ -418,7 +419,7 @@ fn a_delete_followed_by_an_undo_shows_as_gone_then_the_version_again() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
-    let key = core.create_event(dentist(home.id)).unwrap().identity.event;
+    let key = core.create_event(dentist(home.id)).unwrap();
     core.delete_event(key).unwrap();
     ctrl_z(&core);
 
@@ -440,6 +441,7 @@ fn an_edit_back_by_hand_and_an_undo_each_show_a_line() {
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
+    let created = details(&core, created);
     let key = created.identity.event;
     let titled = |title: &str| draft(home.id, title, created.shown_times);
     core.edit_event(key, titled("Doctor")).unwrap();
@@ -575,6 +577,7 @@ fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
     let home = calendar(&core, "Home");
     let work = calendar(&core, "Work");
     let created = core.create_event(dentist(home.id)).unwrap();
+    let created = details(&core, created);
     core.edit_event(
         created.identity.event,
         draft(work.id, "Dentist", created.shown_times),
@@ -601,7 +604,7 @@ fn of_an_event_whose_snapshot_was_dropped_is_not_refused() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
-    let key = core.create_event(dentist(home.id)).unwrap().identity.event;
+    let key = core.create_event(dentist(home.id)).unwrap();
     drop(core);
     drop_snapshot(&harness, newest_snapshot(&harness));
 
@@ -620,6 +623,7 @@ fn an_event_names_the_snapshot_that_made_it_as_it_is() {
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
+    let created = details(&core, created);
     let key = created.identity.event;
     assert_eq!(
         core.occurrence_details(&OccurrenceIdentity::of_event(key))
@@ -666,7 +670,7 @@ fn an_event_whose_snapshot_was_dropped_names_none_as_made_by() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
-    let key = core.create_event(dentist(home.id)).unwrap().identity.event;
+    let key = core.create_event(dentist(home.id)).unwrap();
     drop(core);
     drop_snapshot(&harness, newest_snapshot(&harness));
 
@@ -708,7 +712,7 @@ fn of_an_event_never_stored_is_refused() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
-    let key = core.create_event(dentist(home.id)).unwrap().identity.event;
+    let key = core.create_event(dentist(home.id)).unwrap();
     core.delete_calendar(home.id).unwrap();
 
     assert!(matches!(

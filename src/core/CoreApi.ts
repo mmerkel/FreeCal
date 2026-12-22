@@ -140,8 +140,8 @@ export interface CoreApi {
    * follow. It has no undo. A deleted Event's ID reads its History too.
    */
   eventHistory(id: EventEntryId): Promise<EventHistoryLine[]>;
-  /** Creates an Event in a writable Calendar. */
-  createEvent(draft: EventDraft): Promise<OccurrenceDetails>;
+  /** Creates an Event in a writable Calendar; answers the new Event Entry's ID. */
+  createEvent(draft: EventDraft): Promise<EventEntryId>;
   /**
    * Changes an Event, possibly moving it to another writable Calendar. A
    * repeat rule left as the Event's `repeat` keeps its stored rule. A

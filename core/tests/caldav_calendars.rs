@@ -4,7 +4,7 @@ use freecal_core::{
     AccountId, Calendar, Colour, Core, CoreError, ErrorCode, OccurrenceIdentity, Signal,
 };
 use support::radicale::{NewCalendar, Radicale, User};
-use support::{Harness, add_account, calendar, draft, timed};
+use support::{Harness, add_account, calendar, details, draft, timed};
 
 fn server_calendar(radicale: &Radicale, user: &User, name: &str) -> String {
     radicale.create_calendar(
@@ -461,6 +461,7 @@ fn several_accounts_side_by_side_each_keep_their_own_password_and_calendars() {
             timed("2026-10-05T09:00:00", "2026-10-05T09:15:00"),
         ))
         .unwrap();
+    let stand_up = details(&core, stand_up);
 
     core.remove_account(alices).unwrap();
 

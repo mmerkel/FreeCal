@@ -861,13 +861,14 @@ impl Core {
     }
 
     /// Creates an Event in a writable Calendar, a Recurring Event when the
-    /// draft has a repeat rule.
-    pub fn create_event(&self, draft: EventDraft) -> Result<OccurrenceDetails> {
+    /// draft has a repeat rule, and answers the new Event Entry's ID, as
+    /// [`Core::edit_event`] answers the one it wrote. Nothing is read after
+    /// the write, so a failure always means nothing was created.
+    pub fn create_event(&self, draft: EventDraft) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        let created = self.write_snapshot(user_action(UserAction::Created), |snapshot_writer| {
+        self.write_snapshot(user_action(UserAction::Created), |snapshot_writer| {
             event::create_event(snapshot_writer, zone, draft)
-        })?;
-        self.occurrence_details(&OccurrenceIdentity::of_event(created))
+        })
     }
 
     /// Changes an Event, possibly moving it to another writable Calendar.

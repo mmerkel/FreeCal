@@ -12,9 +12,9 @@ use freecal_core::{
     UndoAnswer, UndoReply, Unwritable, UserAction,
 };
 use support::{
-    Harness, OnServer, asks, calendar, ctrl_z, date, dentist, draft, drop_snapshot, event, ics,
-    newest_snapshot as newest, on, recurrence_id, redo, start_text, timed, titles, undo, undone,
-    yoga, yoga_draft,
+    Harness, OnServer, asks, calendar, ctrl_z, date, dentist, details, draft, drop_snapshot, event,
+    ics, newest_snapshot as newest, on, recurrence_id, redo, start_text, timed, titles, undo,
+    undone, yoga, yoga_draft,
 };
 
 /// Home and Work, the Dentist moved from Home to Work; the move's
@@ -23,6 +23,7 @@ fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId)
     let home = calendar(core, "Home");
     let work = calendar(core, "Work");
     let created = core.create_event(dentist(home.id)).unwrap();
+    let created = details(core, created);
     core.edit_event(
         created.identity.event,
         draft(work.id, "Dentist", created.shown_times),
@@ -61,6 +62,7 @@ mod each_kind_of_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
+        let created = details(&core, created);
         core.edit_event(
             created.identity.event,
             draft(home.id, "Doctor", created.shown_times),
@@ -85,11 +87,8 @@ mod each_kind_of_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
-        core.reschedule_event(
-            created.identity.event,
-            timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
-        )
-        .unwrap();
+        core.reschedule_event(created, timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"))
+            .unwrap();
 
         assert_eq!(
             ctrl_z(&core).named_change.origin,
@@ -115,7 +114,7 @@ mod each_kind_of_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
-        core.delete_event(created.identity.event).unwrap();
+        core.delete_event(created).unwrap();
 
         ctrl_z(&core);
         assert_eq!(titles(&core, home.id), ["Dentist"]);
@@ -347,6 +346,7 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
+    let created = details(&core, created);
     let creation = newest(&harness);
     core.edit_event(
         created.identity.event,
@@ -492,6 +492,7 @@ mod brings_back_the_same_event_entry {
         let home = calendar(&core, "Home");
         let work = calendar(&core, "Work");
         let created = core.create_event(dentist(home.id)).unwrap();
+        let created = details(&core, created);
         let in_home = created.identity.event;
         core.edit_event(in_home, draft(work.id, "Dentist", created.shown_times))
             .unwrap();
@@ -1047,6 +1048,7 @@ fn ctrl_z_passes_over_undos() {
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let created = core.create_event(dentist(home.id)).unwrap();
+    let created = details(&core, created);
     core.edit_event(
         created.identity.event,
         draft(home.id, "Doctor", created.shown_times),
@@ -1183,6 +1185,7 @@ mod a_later_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
+        let created = details(&core, created);
         let key = created.identity.event;
         core.edit_event(key, draft(home.id, "Doctor", created.shown_times))
             .unwrap();
@@ -1246,7 +1249,7 @@ mod refused {
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
         let creation = newest(&harness);
-        core.delete_event(created.identity.event).unwrap();
+        core.delete_event(created).unwrap();
         let deletion = newest(&harness);
 
         assert!(matches!(
@@ -1656,6 +1659,7 @@ mod limited_to_one_uid {
         let home = calendar(&core, "Home");
         let work = calendar(&core, "Work");
         let created = core.create_event(dentist(home.id)).unwrap();
+        let created = details(&core, created);
         core.create_event(draft(home.id, "Lunch", created.shown_times))
             .unwrap();
         core.edit_event(

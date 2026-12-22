@@ -5,7 +5,7 @@ mod support;
 
 use chrono::DateTime;
 use freecal_core::{CalendarId, Core, OccurrenceIdentity, ShownTimes};
-use support::{Harness, all_day, date, draft, timed};
+use support::{Harness, all_day, date, details, draft, timed};
 
 /// The title and time of each Occurrence on the dates `from` up to `to`
 /// (exclusive).
@@ -84,6 +84,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
             timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
         ))
         .unwrap();
+    let call = details(&core, call);
     drop(core);
     harness.arrange_local_store(&format!(
         "UPDATE app_state SET time_zone_rules = '2020a';
@@ -128,7 +129,7 @@ fn a_time_the_clocks_skip_happens_shifted_by_the_gap() {
     harness.clock.set_time_zone("UTC");
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(gap.identity.event))
+        core.occurrence_details(&OccurrenceIdentity::of_event(gap))
             .unwrap()
             .shown_times,
         timed("2026-03-29T01:30:00", "2026-03-29T02:00:00")
@@ -146,21 +147,18 @@ fn a_time_the_clocks_repeat_is_the_first_one_and_round_trips() {
     let repeated = core
         .create_event(draft(home, "Twice", shown_times))
         .unwrap();
-    core.edit_event(
-        repeated.identity.event,
-        draft(home, "Twice, renamed", shown_times),
-    )
-    .unwrap();
+    core.edit_event(repeated, draft(home, "Twice, renamed", shown_times))
+        .unwrap();
 
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(repeated.identity.event))
+        core.occurrence_details(&OccurrenceIdentity::of_event(repeated))
             .unwrap()
             .shown_times,
         shown_times
     );
     harness.clock.set_time_zone("UTC");
     assert_eq!(
-        core.occurrence_details(&OccurrenceIdentity::of_event(repeated.identity.event))
+        core.occurrence_details(&OccurrenceIdentity::of_event(repeated))
             .unwrap()
             .shown_times,
         timed("2026-10-25T00:30:00", "2026-10-25T02:30:00")

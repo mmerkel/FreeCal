@@ -496,10 +496,7 @@ pub fn weekly(end: RepeatEnd) -> Repeat {
 
 /// Yoga on Mondays from 5 October 2026, 18:00 to 19:00 in Berlin.
 pub fn yoga(core: &Core, calendar_id: CalendarId, end: RepeatEnd) -> EventEntryId {
-    core.create_event(yoga_draft(calendar_id, end))
-        .unwrap()
-        .identity
-        .event
+    core.create_event(yoga_draft(calendar_id, end)).unwrap()
 }
 
 /// The draft [`yoga`] creates.
@@ -914,4 +911,10 @@ pub fn choice(scope: Scope, exceptions_too: bool) -> ScopeChoice {
         exceptions_too,
         remove_dropped: true,
     }
+}
+
+/// The details of the Event `id` opened whole.
+pub fn details(core: &Core, id: EventEntryId) -> OccurrenceDetails {
+    core.occurrence_details(&OccurrenceIdentity::of_event(id))
+        .unwrap()
 }

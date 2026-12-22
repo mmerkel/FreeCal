@@ -382,7 +382,7 @@ fn event_history(core: State<Core>, id: EventEntryId) -> CommandResult<Vec<Event
 }
 
 #[tauri::command]
-fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<OccurrenceDetails> {
+fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<EventEntryId> {
     core.create_event(draft).map_err(ErrorCode::from)
 }
 
