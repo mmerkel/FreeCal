@@ -42,9 +42,9 @@ Decision, for review: **`FieldGroup` becomes the public type** (`core/src/compar
 Decision, for review: **"win" after "deleted meanwhile"** recreates the Event from the change as an Event of its own with a new UID (`new_uid()`), in the read Entry Version's Calendar. That's no recurrence ID, as a move of an Exception to another Calendar does it (`alone`, `core/src/event/scope.rs`). Strongest con: an Exception deleted by an Undo, whose Occurrence the rule gives again, comes back as a second Event beside that Occurrence. The alternative is to create it again as an Exception in its UID when its Recurring Event is current. That costs one more branch.
 
 New terms (code only):
-- **`Meanwhile`** (new term): what changed since a read, either the Field Groups or a deletion.
-- **`StaleChoice`** (new term): `Refuse | SaveMine`, the choice a change hands with its reference.
-- **`SavedEdit`** (new term): the answer of `edit_event` and `reschedule_event`, holding `event` (the Event Entry ID afterwards) and `combined_with` (the Field Groups the later change touched; empty when nothing changed meanwhile).
+- **`Meanwhile`**: what changed since a read, either the Field Groups or a deletion.
+- **`StaleChoice`**: `Refuse | SaveMine`, the choice a change hands with its reference.
+- **`SavedEdit`**: the answer of `edit_event` and `reschedule_event`, holding `event` (the Event Entry ID afterwards) and `combined_with` (the Field Groups the later change touched; empty when nothing changed meanwhile).
 
 Design for the build (seams named in the layout plan's 294 and 300 entries):
 1. Store reader `entry_version_of(version: &OccurrenceVersion, entry: EventEntryId) -> Result<Option<UidEvent>>` (`core/src/store/sql/mod.rs`, next to `current_version_of` :1160). It reads `version.exception`, otherwise `version.event`, from `entry_version JOIN event_entry` by row ID, with `event_fields_of("entry_version")`. It answers none where the row isn't `entry`'s, because the reference is untrusted. `SnapshotWriter` reaches it through its Database Transaction.
@@ -70,8 +70,10 @@ Decision, for review: **a read Entry Version no longer kept, or not of the Event
 Decision, for review: **a stale reschedule combines only with a later change to Unimplemented Fields**, by ADR 0020's rule that the times clash with every shown group; until 186 a stale move is always refused, or saved with "save mine". Strongest con: a drag of an Event whose location just synced asks the user.
 
 New terms (code only), beside the three above:
-- **`AsRead`** (new term): an Occurrence as a change finds it against its read, `Current`, `Changed` or `Deleted`.
-- **`VersionsRead`** (new term): the Entry Versions an Occurrence Version names, read back.
-- **`Stale`** (new term): a Stale Edit's base, current versions and choice, comparing the applied change.
+- **`AsRead`**: an Occurrence as a change finds it against its read, `Current`, `Changed` or `Deleted`.
+- **`VersionsRead`**: the Entry Versions an Occurrence Version names, read back.
+- **`Stale`**: a Stale Edit's base, current versions and choice, comparing the applied change.
+
+Approved by the user (2026-12-22): the six code-only terms above, `Meanwhile`, `StaleChoice`, `SavedEdit`, `AsRead`, `VersionsRead` and `Stale`.
 
 Conformance Breaches: none
