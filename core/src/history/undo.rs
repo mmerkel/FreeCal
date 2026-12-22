@@ -775,7 +775,8 @@ enum Compared {
 /// deleted and made again is another Event Entry of the same Occurrence (ADR
 /// 0023). The Undo counts the Event Entry as part of the version: it never
 /// combines two, so where another took the Occurrence since, that is a
-/// Conflict too, whatever the content ([`of_one_event_entry`]).
+/// Conflict too, whatever the content ([`of_one_event_entry`]), and where
+/// `theirs` wins, its version is taken whole there.
 ///
 /// The form the recurrence IDs are compared in only pairs: what is left has
 /// each recurrence ID as one of the sides stores it, `theirs` where nothing

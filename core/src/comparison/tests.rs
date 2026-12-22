@@ -343,7 +343,7 @@ fn a_winning_sides_times_stand_with_the_other_sides_location() {
 }
 
 #[test]
-fn a_winning_side_stands_whole_where_a_side_deleted_the_occurrence() {
+fn a_winning_side_stands_whole_where_a_side_has_no_version() {
     let deleted_against =
         |ours, theirs, win| decided(single(Some(event()), ours, theirs, OnConflict::Win(win)));
     assert!(matches!(

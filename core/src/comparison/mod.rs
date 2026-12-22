@@ -21,7 +21,8 @@
 //! So a change to the Recurring Event against a change to an Exception on
 //! the other side is a Conflict of the whole UID, never combined: groups
 //! combine within one Entry Version only. A Conflict on any Occurrence is a
-//! Conflict of the whole UID.
+//! Conflict of the whole UID. All this holds where the comparison reports
+//! a Conflict; a side that wins decides otherwise (below).
 //!
 //! **A side that wins** ([`OnConflict::Win`]) decides each Occurrence that
 //! would be a Conflict by the Field Groups: each group it changed is its,
@@ -179,8 +180,9 @@ pub(crate) enum Side {
     Theirs,
 }
 
-/// What to do where both sides changed an Occurrence and can't be
-/// combined.
+/// What to do where the comparison finds a Conflict: both sides changed
+/// an Occurrence and can't be combined, or one changed the Recurring Event
+/// and the other an Exception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OnConflict {
     /// Report a Conflict of the UID.
@@ -293,7 +295,9 @@ fn won(
     };
     let winner_changed = base.forms.changed(&winner.forms);
     let other_changed = base.forms.changed(&other.forms);
-    if !other_changed.any_with(&winner_changed, |other, winner| *other && !*winner) {
+    if !other_changed.any_with(&winner_changed, |by_other, by_winner| {
+        *by_other && !*by_winner
+    }) {
         return side.outcome();
     }
     OccurrenceOutcome::Combined(Box::new(by_group(base, winner, other)))
