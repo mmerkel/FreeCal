@@ -364,9 +364,11 @@ export class WindowDialogs {
     if (!asksScope(reference)) {
       write = () => this.#core.rescheduleEvent(reference, shownTimes);
     } else {
+      // The counts fail as the move does, as when the Occurrence changed
+      // since the grid read it.
       const choice = await this.#askScope('move', () =>
         this.#core.rescheduleExceptionCounts(reference, shownTimes),
-      );
+      ).catch((error: unknown) => this.#moveFailed(error));
       if (choice === null) throw new Error('The move was cancelled.');
       write = () => this.#core.rescheduleOccurrence(reference, choice, shownTimes);
     }
@@ -375,9 +377,14 @@ export class WindowDialogs {
       this.#rescheduleFailure = undefined;
       this.#confirm(t('undo.done.rescheduled'));
     } catch (error) {
-      this.#rescheduleFailure = t('event.rescheduleFailed', { error: errorText(error) });
-      throw error;
+      this.#moveFailed(error);
     }
+  }
+
+  /** Says why a move failed, and rejects with `error`. */
+  #moveFailed(error: unknown): never {
+    this.#rescheduleFailure = t('event.rescheduleFailed', { error: errorText(error) });
+    throw error;
   }
 
   /**

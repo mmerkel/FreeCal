@@ -1013,16 +1013,17 @@ impl Core {
 
     /// Deletes an Event from a writable Calendar, given by the
     /// [`OccurrenceReference`] its details or one of its Occurrences were
-    /// read with, refused as [`Core::edit_occurrence`] refuses a change. For
-    /// a Recurring Event or an Exception of the [`EventKind`] Exception,
-    /// that is the whole Recurring Event with all its Exceptions, also those
-    /// made since the read, which the reference doesn't cover (decided in
-    /// ticket 295: the user asked for the whole series, and one Undo takes
-    /// it back); an Event of the kind single, a single-kind Exception too,
-    /// goes alone.
+    /// read with, refused as [`Core::edit_occurrence`] refuses a change
+    /// ([`event::delete_event`]): changed since the read, or an identity
+    /// that names no Occurrence. For a Recurring Event or an Exception of
+    /// the [`EventKind`] Exception, that is the whole Recurring Event with
+    /// all its Exceptions, also those made since the read, which the
+    /// reference doesn't cover (decided in ticket 295: the user asked for
+    /// the whole series, and one Undo takes it back); an Event of the kind
+    /// single, a single-kind Exception too, goes alone.
     pub fn delete_event(&self, reference: &OccurrenceReference) -> Result<()> {
         self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
-            Opened::load_as_read(snapshot_writer, reference)?.delete(snapshot_writer)
+            event::delete_event(snapshot_writer, reference)
         })
     }
 

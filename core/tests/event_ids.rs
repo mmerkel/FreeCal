@@ -248,7 +248,9 @@ fn the_id_of_a_removed_exception_never_names_the_one_made_again() {
 
 /// Box 8: an Occurrence Identity whose recurrence ID the Recurring Event's
 /// rule no longer gives, as after its start changed, names an
-/// Occurrence that is gone, and its details are none (ticket 293).
+/// Occurrence that is gone, and its details are none (ticket 293); a
+/// change or count by the reference read before is refused as changed
+/// since the read, the version checked first (ticket 295).
 #[test]
 fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
     let harness = Harness::new();

@@ -144,8 +144,7 @@ pub(crate) fn exception_counts(
     reference: &OccurrenceReference,
     change: &Edit,
 ) -> Result<Option<ExceptionCounts>> {
-    let opened = Opened::load_as_read(source, reference)?;
-    let (opened, named) = opened.occurrence_of(&reference.identity)?;
+    let (opened, named) = Opened::load_occurrence_as_read(source, reference)?;
     let named = &named;
     let loaded = &opened.loaded;
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {
@@ -251,8 +250,7 @@ pub(crate) fn edit_occurrence(
     choice: ScopeChoice,
     change: Edit,
 ) -> Result<EventEntryId> {
-    let opened = Opened::load_as_read(snapshot_writer, reference)?;
-    let (opened, recurrence_id) = opened.occurrence_of(&reference.identity)?;
+    let (opened, recurrence_id) = Opened::load_occurrence_as_read(snapshot_writer, reference)?;
     edit_opened(
         snapshot_writer,
         zone,

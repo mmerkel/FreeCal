@@ -903,6 +903,17 @@ impl Opened {
         Ok(opened)
     }
 
+    /// The Event the Occurrence of `reference` belongs to, and the
+    /// Occurrence's recurrence ID: refused where it changed since it was
+    /// read ([`Opened::load_as_read`]) first, then named as
+    /// [`Opened::occurrence_of`] names it.
+    pub fn load_occurrence_as_read(
+        source: &impl Source,
+        reference: &OccurrenceReference,
+    ) -> Result<(Self, RecurrenceId)> {
+        Self::load_as_read(source, reference)?.occurrence_of(&reference.identity)
+    }
+
     /// The recurrence ID of the Occurrence `identity`, which names this
     /// opened Event: an Exception's own for an Exception's ID, the
     /// identity's for a Recurring Event's ID with a recurrence ID.
@@ -1120,6 +1131,29 @@ impl Opened {
     }
 }
 
+/// Deletes the Event of `reference` as [`Opened::delete`] does, refused
+/// where it changed since it was read ([`Opened::load_as_read`]). A
+/// reference with a recurrence ID, read of one Occurrence, names it as the
+/// changes to one Occurrence do: `OccurrenceNotFound` for one with an
+/// Exception's or a single Event's ID, or a recurrence ID that no Exception
+/// stands at and the rule doesn't give, compared as
+/// [`RecurrenceId::original_start_named`] compares it.
+pub(crate) fn delete_event(
+    snapshot_writer: &mut SnapshotWriter,
+    reference: &OccurrenceReference,
+) -> Result<()> {
+    if reference.identity.recurrence_id.is_none() {
+        return Opened::load_as_read(snapshot_writer, reference)?.delete(snapshot_writer);
+    }
+    let (opened, named) = Opened::load_occurrence_as_read(snapshot_writer, reference)?;
+    if opened.loaded.exception_at(&named).is_none() {
+        let recurring = (opened.loaded.recurring()).ok_or(CoreError::OccurrenceNotFound)?;
+        let original = named.original_start_named(recurring.times())?;
+        rule::occurrence_at(recurring, original).ok_or(CoreError::OccurrenceNotFound)?;
+    }
+    opened.delete(snapshot_writer)
+}
+
 /// Cancels the Occurrence of `reference`, as its [`Occurrence`] has it,
 /// refused where it changed since it was read ([`Opened::load_as_read`]),
 /// its recurrence ID compared as [`Opened::exception_named`] and
@@ -1134,8 +1168,7 @@ pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     reference: &OccurrenceReference,
 ) -> Result<()> {
-    let opened = Opened::load_as_read(snapshot_writer, reference)?;
-    let (opened, cancelled) = opened.occurrence_of(&reference.identity)?;
+    let (opened, cancelled) = Opened::load_occurrence_as_read(snapshot_writer, reference)?;
     let cancelled = &cancelled;
     let exception = opened.exception_named(cancelled)?;
     if let Some(own) = exception

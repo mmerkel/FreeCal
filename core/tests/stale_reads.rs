@@ -10,8 +10,8 @@ use freecal_core::{
     OccurrenceIdentity, OccurrenceReference, RepeatEnd, Scope, ShownTimes,
 };
 use support::{
-    Harness, calendar, choice, ctrl_z, details, draft, ics, import, newest_snapshot, on, timed,
-    yoga,
+    Harness, calendar, choice, ctrl_z, details, draft, ics, identity_at, import, named_as_read,
+    newest_snapshot, on, timed, yoga,
 };
 
 /// The changes and counts that hand back an Occurrence Reference.
@@ -225,9 +225,11 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 
 #[test]
 fn an_exception_made_at_the_occurrence_refuses_each_change() {
-    // Not the changes of an Event as a whole: they refuse an Occurrence of
-    // the rule as not found, and a Recurring Event opened whole isn't made
-    // stale by its Exceptions (ticket 294's decisions).
+    // Not the edit and the move of an Event as a whole: they refuse an
+    // Occurrence of the rule as not found, and a Recurring Event opened
+    // whole isn't made stale by its Exceptions (ticket 294's decisions). The
+    // delete of a whole Event from an Occurrence read is refused in
+    // `deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are`.
     for change in OF_AN_OCCURRENCE {
         let harness = Harness::new();
         let core = harness.open();
@@ -353,20 +355,14 @@ fn the_details_hand_back_the_reference_the_grid_reads() {
 
 #[test]
 fn the_event_kind_handed_back_is_ignored() {
-    for change in OF_AN_EVENT.into_iter().chain(OF_AN_OCCURRENCE) {
+    type Read = fn(&Core, CalendarId) -> Occurrence;
+    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
+    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
+    for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
-        let read = match change {
-            Change::EditEvent | Change::RescheduleEvent | Change::DeleteEvent => {
-                dentist(&core, home)
-            }
-            Change::EditOccurrence
-            | Change::RescheduleOccurrence
-            | Change::DeleteOccurrence
-            | Change::ExceptionCounts
-            | Change::RescheduleExceptionCounts => second_yoga(&core, home),
-        };
+        let read = read_of(&core, home);
         let wrong_kind = match read.reference.kind {
             EventKind::Single => EventKind::RecurringEvent,
             _ => EventKind::Single,
@@ -412,4 +408,33 @@ fn deleting_a_whole_recurring_event_takes_an_exception_made_after_the_read_along
     assert_eq!(shown(&core), []);
     ctrl_z(&core);
     assert_eq!(shown(&core), before);
+}
+
+#[test]
+fn deleting_the_whole_event_by_an_identity_that_names_no_occurrence_is_refused() {
+    // As the edits refuse one (ticket 295's decision): a recurrence ID the
+    // rule doesn't give, also the same instant in another form, one with a
+    // single Event's ID, and one with an Exception's ID.
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home").id;
+    let single = dentist(&core, home).reference.identity.event;
+    let series = second_yoga(&core, home).reference.identity.event;
+    rename_alone(&core, "2026-10-12", "Yoga, room 3");
+    let exception = again(&core, "2026-10-12").reference.identity.event;
+    let before = (newest_snapshot(&harness), shown(&core));
+
+    for identity in [
+        identity_at(series, "2026-10-13T18:00:00[Europe/Berlin]"),
+        identity_at(series, "2026-10-19T16:00:00[UTC]"),
+        identity_at(single, "2026-10-07T10:00:00[Europe/Berlin]"),
+        identity_at(exception, "2026-10-12T18:00:00[Europe/Berlin]"),
+    ] {
+        let deleted = core.delete_event(&named_as_read(&core, &identity));
+        assert!(
+            matches!(deleted, Err(CoreError::OccurrenceNotFound)),
+            "{identity:?}: {deleted:?}"
+        );
+    }
+    assert_eq!((newest_snapshot(&harness), shown(&core)), before);
 }

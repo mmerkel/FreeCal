@@ -318,6 +318,7 @@ describe('the Scope Prompt of a drop', () => {
     await expect(moved).rejects.toThrow();
     expect(core.callsOf('rescheduleOccurrence')).toEqual([]);
     expect(dialogs.scopePrompt).toBeUndefined();
+    expect(dialogs.rescheduleFailure).toBeUndefined();
   });
 
   test('holds a "Date changed" from the start until it is answered', async () => {
@@ -358,6 +359,17 @@ describe('the Scope Prompt of a drop', () => {
     await dialogs.reschedule(singleReference, shownTimes);
 
     expect(dialogs.rescheduleFailure).toBeUndefined();
+  });
+
+  test('counts refused as changed since the read say why and reject, and ask nothing', async () => {
+    const { core, dialogs } = await started();
+    core.answer('rescheduleExceptionCounts', failure({ code: 'changedSinceRead' }));
+
+    await expect(dialogs.reschedule(recurring.reference, shownTimes)).rejects.toBeDefined();
+
+    expect(dialogs.rescheduleFailure).toBeTruthy();
+    expect(dialogs.scopePrompt).toBeUndefined();
+    expect(core.callsOf('rescheduleOccurrence')).toEqual([]);
   });
 });
 
