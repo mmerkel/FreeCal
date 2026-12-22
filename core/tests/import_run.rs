@@ -1,5 +1,7 @@
 mod support;
 
+use support::reference;
+
 use freecal_core::{
     Calendar, CalendarId, Core, CoreError, EventEntryId, ExistingEvents, ImportFile, ImportOutcome,
     ImportPreview, OccurrenceDetails, Signal, link_allowed,
@@ -22,7 +24,7 @@ fn contents(core: &Core) -> Vec<OccurrenceDetails> {
     core.occurrences(date("2000-01-01"), date("2100-01-01"))
         .unwrap()
         .into_iter()
-        .map(|occurrence| details(core, occurrence.identity.event))
+        .map(|occurrence| details(core, occurrence.reference.identity.event))
         .collect()
 }
 
@@ -127,7 +129,10 @@ fn update_changes_events_the_calendar_has_and_adds_the_others() {
         (1, 1, 0)
     );
     let updated = the_one(&core, "kept");
-    assert_eq!(updated.identity.event, kept.identity.event);
+    assert_eq!(
+        updated.reference.identity.event,
+        kept.reference.identity.event
+    );
     assert_eq!(
         updated.shown_times,
         timed("2026-10-06T09:00:00", "2026-10-06T10:00:00")
@@ -168,11 +173,10 @@ fn copy_adds_events_the_calendar_has_as_new_events_beside_them() {
     let both = titled(&core, "kept");
     assert_eq!(both.len(), 2);
     assert!(both.contains(&kept));
-    assert!(
-        both.iter()
-            .any(|copy| copy.identity.event != kept.identity.event
-                && copy.shown_times == timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"))
-    );
+    assert!(both.iter().any(
+        |copy| copy.reference.identity.event != kept.reference.identity.event
+            && copy.shown_times == timed("2026-10-06T09:00:00", "2026-10-06T10:00:00")
+    ));
 }
 
 #[test]
@@ -267,7 +271,7 @@ mod pinned_zones {
             ics(&event("floating", FLOATING.0, FLOATING.1)),
             ExistingEvents::Skip,
         );
-        (home, the_one(core, "floating").identity.event)
+        (home, the_one(core, "floating").reference.identity.event)
     }
 
     #[test]
@@ -297,13 +301,16 @@ mod pinned_zones {
             ExistingEvents::Skip,
         );
         assert_eq!(other.imported, 1);
-        let rescheduled = the_one(&core, "rescheduled").identity.event;
+        let rescheduled = the_one(&core, "rescheduled").reference.identity.event;
         let shown_times = details(&core, renamed).shown_times;
 
-        core.edit_event(renamed, support::draft(home.id, "Renamed", shown_times))
-            .unwrap();
+        core.edit_event(
+            &reference(&core, renamed),
+            support::draft(home.id, "Renamed", shown_times),
+        )
+        .unwrap();
         core.reschedule_event(
-            rescheduled,
+            &reference(&core, rescheduled),
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
         .unwrap();
@@ -608,7 +615,7 @@ mod a_recurring_event_replaces_its_uid {
             .unwrap()
             .remove(0);
         core.edit_event(
-            alone.identity.event,
+            &reference(&core, alone.reference.identity.event),
             draft(home.id, "Moved, renamed", alone.shown_times),
         )
         .unwrap();
@@ -1185,7 +1192,7 @@ fn an_hourly_event_with_10_000_exceptions_imports_within_seconds() {
         .unwrap())
     .into_iter()
     .filter(|occurrence| occurrence.title == "Changed")
-    .map(|occurrence| harness.stored_recurrence_id(occurrence.identity.event))
+    .map(|occurrence| harness.stored_recurrence_id(occurrence.reference.identity.event))
     .collect();
     assert_eq!(
         changed,

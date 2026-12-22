@@ -14,10 +14,10 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
-    Colour, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Frequency, ImportFile,
-    ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails, OccurrenceIdentity,
-    RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ServerObject, ShownTimes, Signal,
-    SignalSink, SnapshotId, SyncStatus,
+    Colour, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Frequency,
+    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails,
+    OccurrenceIdentity, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
+    ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
 use tempfile::TempDir;
@@ -173,8 +173,8 @@ impl Harness {
     /// The recurrence ID of `occurrence`: its Occurrence Identity's, or else the
     /// one its Event stores, an Exception's.
     pub fn recurrence_id_of(&self, occurrence: &Occurrence) -> Option<RecurrenceId> {
-        (occurrence.identity.recurrence_id.clone())
-            .or_else(|| self.stored_recurrence_id(occurrence.identity.event))
+        (occurrence.reference.identity.recurrence_id.clone())
+            .or_else(|| self.stored_recurrence_id(occurrence.reference.identity.event))
     }
 
     /// The first column of what the query `sql` reads from the Local Store,
@@ -409,7 +409,8 @@ pub fn recurrence_id(text: &str) -> RecurrenceId {
 /// The recurrence ID of `occurrence`, an Occurrence its Recurring Event's
 /// rule gives.
 pub fn rid(occurrence: &Occurrence) -> &RecurrenceId {
-    (occurrence.identity.recurrence_id.as_ref()).expect("an Occurrence of a Recurring Event")
+    (occurrence.reference.identity.recurrence_id.as_ref())
+        .expect("an Occurrence of a Recurring Event")
 }
 
 /// The number of the Event Entry ID `id`, for SQL in tests: the window
@@ -771,13 +772,13 @@ impl OnServer {
             .into_iter()
             .find(|occurrence| occurrence.title == title)
             .unwrap_or_else(|| panic!("an Event titled {title:?}"));
-        details(&self.core, occurrence.identity.event)
+        details(&self.core, occurrence.reference.identity.event)
     }
 
     /// The Server Object the Event titled `title` is in, as FreeCal holds it.
     pub fn held(&self, title: &str) -> Option<ServerObject> {
         self.core
-            .original_server_data(self.event(title).identity.event)
+            .original_server_data(self.event(title).reference.identity.event)
             .unwrap()
     }
 
@@ -912,6 +913,57 @@ pub fn choice(scope: Scope, exceptions_too: bool) -> ScopeChoice {
 }
 
 /// The details of the Event `id` opened whole.
+/// What a test names an Occurrence or an Event by, to read its
+/// [`OccurrenceReference`] with [`reference`].
+pub trait Identifies {
+    fn named(self) -> OccurrenceIdentity;
+}
+
+impl Identifies for EventEntryId {
+    fn named(self) -> OccurrenceIdentity {
+        OccurrenceIdentity::of_event(self)
+    }
+}
+
+impl Identifies for &OccurrenceIdentity {
+    fn named(self) -> OccurrenceIdentity {
+        self.clone()
+    }
+}
+
+/// The Occurrence Reference of `of` as `core` reads it now, for a change
+/// that is to what is current; [`unread`] for one that names nothing
+/// current.
+pub fn reference(core: &Core, of: impl Identifies) -> OccurrenceReference {
+    let identity = of.named();
+    let details = core.occurrence_details(&identity);
+    details
+        .unwrap_or_else(|error| panic!("{identity:?} reads: {error}"))
+        .reference
+}
+
+/// An Occurrence Reference naming `identity`, at the Occurrence Version
+/// its Event has now read whole, for a change by an identity no read gives
+/// (the window hands back only what it read) that gets past the check of
+/// the version to the check of the identity.
+pub fn named_as_read(core: &Core, identity: &OccurrenceIdentity) -> OccurrenceReference {
+    OccurrenceReference {
+        identity: identity.clone(),
+        ..reference(core, identity.event)
+    }
+}
+
+/// An Occurrence Reference of `of` that no read gave, at no Entry Version,
+/// for a change to an identity that names nothing current.
+pub fn unread(of: impl Identifies) -> OccurrenceReference {
+    let version = serde_json::json!({ "event": null, "exception": null });
+    OccurrenceReference {
+        identity: of.named(),
+        version: serde_json::from_value(version).unwrap(),
+        kind: EventKind::Single,
+    }
+}
+
 pub fn details(core: &Core, id: EventEntryId) -> OccurrenceDetails {
     core.occurrence_details(&OccurrenceIdentity::of_event(id))
         .unwrap()

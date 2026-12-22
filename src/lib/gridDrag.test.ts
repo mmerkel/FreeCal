@@ -1,8 +1,13 @@
 import { expect, test } from 'vitest';
-import type { ShownTimes } from '../core/types';
+import type { Occurrence, OccurrenceIdentity, ShownTimes } from '../core/types';
 import type { Shift } from './shownTimes';
 import { event, occurrence, seriesIdentity } from '../test/answers';
-import { calendarId, eventEntryId, recurrenceId as recurrenceIdOf } from '../test/ids';
+import {
+  calendarId,
+  eventEntryId,
+  occurrenceReference,
+  recurrenceId as recurrenceIdOf,
+} from '../test/ids';
 import { gridId, rescheduleOfDrop, rescheduleOfResize, type GridEvent } from './gridDrag';
 
 const id = eventEntryId(7);
@@ -27,20 +32,26 @@ function gridEvent(
     allDay,
     start,
     end,
-    extendedProps: { identity, shownTimes, kind: 'single' },
+    extendedProps: { reference: occurrenceReference(identity, 'single'), shownTimes },
   };
+}
+
+/** The Occurrence `of` with the Occurrence Identity `identity`. */
+function at(of: Occurrence, identity: OccurrenceIdentity): Occurrence {
+  return { ...of, reference: { ...of.reference, identity } };
 }
 
 test('FullCalendar’s string ID tells every Occurrence apart by its Occurrence Identity', () => {
   const yoga = occurrence(event({ calendarId: calendarId(1), title: 'Yoga', shownTimes: monday }));
   const of = (event: number, recurrenceId: string | null) =>
-    gridId({
-      ...yoga,
-      identity:
+    gridId(
+      at(
+        yoga,
         recurrenceId === null
           ? { event: eventEntryId(event) }
           : seriesIdentity(eventEntryId(event), recurrenceId),
-    });
+      ),
+    );
   const ids = [of(1, null), of(1, 'b'), of(1, 'c'), of(2, null), of(2, 'b')];
 
   expect(new Set(ids).size).toBe(ids.length);
@@ -51,16 +62,16 @@ test('the string ID doesn’t follow the order the core gave an identity’s fie
   const yoga = occurrence(event({ calendarId: calendarId(1), title: 'Yoga', shownTimes: monday }));
   const rid = recurrenceIdOf('2026-10-05T09:00:00');
 
-  expect(gridId({ ...yoga, identity: { event: id, recurrenceId: rid } })).toBe(
-    gridId({ ...yoga, identity: { recurrenceId: rid, event: id } }),
+  expect(gridId(at(yoga, { event: id, recurrenceId: rid }))).toBe(
+    gridId(at(yoga, { recurrenceId: rid, event: id })),
   );
 });
 
 test('an identity with its recurrence ID left undefined is the one without', () => {
   const yoga = occurrence(event({ calendarId: calendarId(1), title: 'Yoga', shownTimes: monday }));
 
-  expect(gridId({ ...yoga, identity: { event: id, recurrenceId: undefined } })).toBe(
-    gridId({ ...yoga, identity: { event: id } }),
+  expect(gridId(at(yoga, { event: id, recurrenceId: undefined }))).toBe(
+    gridId(at(yoga, { event: id })),
   );
 });
 
@@ -70,8 +81,7 @@ test('a drop moves the Event’s start and end by the drag’s shift', () => {
   const event = gridEvent(monday, false, new Date(2026, 9, 7, 10), new Date(2026, 9, 7, 11));
 
   expect(rescheduleOfDrop({ event, oldEvent, delta: by })).toEqual({
-    identity,
-    kind: 'single',
+    reference: occurrenceReference(identity, 'single'),
     shownTimes: { kind: 'timed', start: '2026-10-07T10:00:00', end: '2026-10-07T11:00:00' },
   });
 });
@@ -84,17 +94,15 @@ test('a drop of an Occurrence of a Recurring Event says which one it was, and it
     start,
     end,
     extendedProps: {
-      identity: series,
+      reference: occurrenceReference(series, 'recurringEvent'),
       shownTimes: monday,
-      kind: 'recurringEvent',
     },
   });
   const oldEvent = occurrence(new Date(2026, 9, 5, 9), new Date(2026, 9, 5, 10));
   const event = occurrence(new Date(2026, 9, 6, 9), new Date(2026, 9, 6, 10));
 
   expect(rescheduleOfDrop({ event, oldEvent, delta: { ...still, days: 1 } })).toEqual({
-    identity: series,
-    kind: 'recurringEvent',
+    reference: occurrenceReference(series, 'recurringEvent'),
     shownTimes: { kind: 'timed', start: '2026-10-06T09:00:00', end: '2026-10-06T10:00:00' },
   });
 });
@@ -111,8 +119,7 @@ test('a resize moves each edge by its own shift', () => {
       endDelta: { ...still, milliseconds: 5_400_000 },
     }),
   ).toEqual({
-    identity,
-    kind: 'single',
+    reference: occurrenceReference(identity, 'single'),
     shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T11:30:00' },
   });
 });
@@ -129,8 +136,7 @@ test('a resize from the start keeps the end', () => {
       endDelta: still,
     }),
   ).toEqual({
-    identity,
-    kind: 'single',
+    reference: occurrenceReference(identity, 'single'),
     shownTimes: { kind: 'timed', start: '2026-10-05T08:30:00', end: '2026-10-05T10:00:00' },
   });
 });

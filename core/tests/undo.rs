@@ -5,6 +5,8 @@
 
 mod support;
 
+use support::reference;
+
 use freecal_core::{
     AsksFirst, CalendarId, ChangedIn, Core, CoreError, EventDraft, EventEntryId, ExistingEvents,
     ImportFile, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange, RepeatEnd,
@@ -25,7 +27,7 @@ fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId)
     let created = core.create_event(dentist(home.id)).unwrap();
     let created = details(core, created);
     core.edit_event(
-        created.identity.event,
+        &reference(core, created.reference.identity.event),
         draft(work.id, "Dentist", created.shown_times),
     )
     .unwrap();
@@ -64,7 +66,7 @@ mod each_kind_of_change {
         let created = core.create_event(dentist(home.id)).unwrap();
         let created = details(&core, created);
         core.edit_event(
-            created.identity.event,
+            &reference(&core, created.reference.identity.event),
             draft(home.id, "Doctor", created.shown_times),
         )
         .unwrap();
@@ -87,8 +89,11 @@ mod each_kind_of_change {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
-        core.reschedule_event(created, timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"))
-            .unwrap();
+        core.reschedule_event(
+            &reference(&core, created),
+            timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
+        )
+        .unwrap();
 
         assert_eq!(
             ctrl_z(&core).named_change.origin,
@@ -329,8 +334,11 @@ mod what_it_reports {
         let home = calendar(&core, "Home");
         let imported = import_a_and_b(&harness, &core, home.id);
         let a = on(&core, "2026-10-05");
-        core.edit_event(a.identity.event, draft(home.id, "Renamed", a.shown_times))
-            .unwrap();
+        core.edit_event(
+            &reference(&core, a.reference.identity.event),
+            draft(home.id, "Renamed", a.shown_times),
+        )
+        .unwrap();
         let asked = asks(core.undo_snapshot(imported, None, None).unwrap());
         assert_eq!(asked.title, None);
         assert_eq!(asked.left_out[0].title, "Renamed");
@@ -349,7 +357,7 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     let created = details(&core, created);
     let creation = newest(&harness);
     core.edit_event(
-        created.identity.event,
+        &reference(&core, created.reference.identity.event),
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -377,16 +385,16 @@ mod brings_back_the_same_event_entry {
     /// Event Entry, under its ID, with no new one.
     #[track_caller]
     fn assert_kept(harness: &Harness, core: &Core, date: &str, delete: impl FnOnce(&EventEntryId)) {
-        let key = on(core, date).identity.event;
+        let key = on(core, date).reference.identity.event;
         let count = event_entries(harness);
 
         delete(&key);
         ctrl_z(core);
-        assert_eq!(on(core, date).identity.event, key);
+        assert_eq!(on(core, date).reference.identity.event, key);
 
         ctrl_z(core);
         redo(core);
-        assert_eq!(on(core, date).identity.event, key);
+        assert_eq!(on(core, date).reference.identity.event, key);
         assert_eq!(event_entries(harness), count);
     }
 
@@ -420,7 +428,7 @@ mod brings_back_the_same_event_entry {
         let yoga = yoga(core, home, RepeatEnd::Count { count: 3 });
         let second = on(core, "2026-10-12");
         core.edit_occurrence(
-            &second.identity,
+            &reference(core, &second.reference.identity),
             support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".into(),
@@ -441,7 +449,8 @@ mod brings_back_the_same_event_entry {
         let exception = on(&core, "2026-10-12");
 
         assert_kept(&harness, &core, "2026-10-12", |_| {
-            core.delete_occurrence(&exception.identity).unwrap();
+            core.delete_occurrence(&exception.reference.identity)
+                .unwrap();
         });
     }
 
@@ -453,7 +462,7 @@ mod brings_back_the_same_event_entry {
         let core = harness.open_without_starting_calendars();
         let home = calendar(&core, "Home");
         yoga_outside(&core, home.id);
-        let in_berlin = on(&core, "2026-10-12").identity.event;
+        let in_berlin = on(&core, "2026-10-12").reference.identity.event;
         support::import(
             &core,
             home.id,
@@ -469,7 +478,7 @@ mod brings_back_the_same_event_entry {
             ExistingEvents::Update,
         );
         let in_utc = newest(&harness);
-        core.delete_occurrence(&on(&core, "2026-10-12").identity)
+        core.delete_occurrence(&on(&core, "2026-10-12").reference.identity)
             .unwrap();
         let count = event_entries(&harness);
 
@@ -479,7 +488,7 @@ mod brings_back_the_same_event_entry {
         );
 
         assert_eq!(on(&core, "2026-10-12").title, "Yoga outside");
-        assert_eq!(on(&core, "2026-10-12").identity.event, in_berlin);
+        assert_eq!(on(&core, "2026-10-12").reference.identity.event, in_berlin);
         assert_eq!(event_entries(&harness), count);
     }
 
@@ -493,16 +502,19 @@ mod brings_back_the_same_event_entry {
         let work = calendar(&core, "Work");
         let created = core.create_event(dentist(home.id)).unwrap();
         let created = details(&core, created);
-        let in_home = created.identity.event;
-        core.edit_event(in_home, draft(work.id, "Dentist", created.shown_times))
-            .unwrap();
-        let in_work = on(&core, "2026-10-05").identity.event;
+        let in_home = created.reference.identity.event;
+        core.edit_event(
+            &reference(&core, in_home),
+            draft(work.id, "Dentist", created.shown_times),
+        )
+        .unwrap();
+        let in_work = on(&core, "2026-10-05").reference.identity.event;
 
         ctrl_z(&core);
-        assert_eq!(on(&core, "2026-10-05").identity.event, in_home);
+        assert_eq!(on(&core, "2026-10-05").reference.identity.event, in_home);
 
         redo(&core);
-        assert_eq!(on(&core, "2026-10-05").identity.event, in_work);
+        assert_eq!(on(&core, "2026-10-05").reference.identity.event, in_work);
         assert_eq!(event_entries(&harness), 2);
     }
 }
@@ -1050,7 +1062,7 @@ fn ctrl_z_passes_over_undos() {
     let created = core.create_event(dentist(home.id)).unwrap();
     let created = details(&core, created);
     core.edit_event(
-        created.identity.event,
+        &reference(&core, created.reference.identity.event),
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -1186,12 +1198,15 @@ mod a_later_change {
         let home = calendar(&core, "Home");
         let created = core.create_event(dentist(home.id)).unwrap();
         let created = details(&core, created);
-        let key = created.identity.event;
-        core.edit_event(key, draft(home.id, "Doctor", created.shown_times))
-            .unwrap();
+        let key = created.reference.identity.event;
+        core.edit_event(
+            &reference(&core, key),
+            draft(home.id, "Doctor", created.shown_times),
+        )
+        .unwrap();
         let retitled = newest(&harness);
         core.edit_event(
-            key,
+            &reference(&core, key),
             freecal_core::EventDraft {
                 location: "Room 2".to_owned(),
                 ..draft(home.id, "Doctor", created.shown_times)
@@ -1201,7 +1216,7 @@ mod a_later_change {
 
         core.undo_snapshot(retitled, None, None).unwrap();
 
-        let event = details(&core, on(&core, "2026-10-05").identity.event);
+        let event = details(&core, on(&core, "2026-10-05").reference.identity.event);
         assert_eq!(event.title, "Dentist");
         assert_eq!(event.location.text, "Room 2");
     }
@@ -1280,9 +1295,9 @@ fn import_a_and_b(harness: &Harness, core: &Core, calendar: CalendarId) -> Snaps
 /// it leaves out.
 fn id_of(core: &Core, calendar: CalendarId, date: &str) -> EventEntryId {
     let occurrence = on(core, date);
-    let event = details(core, occurrence.identity.event);
+    let event = details(core, occurrence.reference.identity.event);
     assert_eq!(event.calendar_id, calendar);
-    occurrence.identity.event
+    occurrence.reference.identity.event
 }
 
 /// The UID of the Version Spans the Snapshot `snapshot` began, all of one UID.
@@ -1320,7 +1335,7 @@ mod asking_first {
         yoga(&core, home.id, RepeatEnd::Count { count: 3 });
         let second = on(&core, "2026-10-12");
         core.edit_occurrence(
-            &second.identity,
+            &reference(&core, &second.reference.identity),
             crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".into(),
@@ -1348,7 +1363,7 @@ mod asking_first {
         let outside = on(&core, "2026-10-12");
         assert_eq!(outside.title, "Yoga outside");
         assert_eq!(
-            harness.stored_recurrence_id(outside.identity.event),
+            harness.stored_recurrence_id(outside.reference.identity.event),
             Some(recurrence_id("2026-10-12T16:00:00[UTC]"))
         );
 
@@ -1374,8 +1389,11 @@ mod asking_first {
         let home = calendar(&core, "Home");
         let imported = import_a_and_b(&harness, &core, home.id);
         let a = on(&core, "2026-10-05");
-        core.edit_event(a.identity.event, draft(home.id, "Renamed", a.shown_times))
-            .unwrap();
+        core.edit_event(
+            &reference(&core, a.reference.identity.event),
+            draft(home.id, "Renamed", a.shown_times),
+        )
+        .unwrap();
         let renamed = newest(&harness);
         let a = id_of(&core, home.id, "2026-10-05");
 
@@ -1657,7 +1675,7 @@ mod limited_to_one_uid {
         core.create_event(draft(home.id, "Lunch", created.shown_times))
             .unwrap();
         core.edit_event(
-            created.identity.event,
+            &reference(&core, created.reference.identity.event),
             draft(work.id, "Dentist", created.shown_times),
         )
         .unwrap();
@@ -1696,7 +1714,7 @@ mod limited_to_one_uid {
                 .find(|occurrence| occurrence.calendar_id == home.id)
                 .unwrap();
             core.edit_event(
-                a_at_home.identity.event,
+                &reference(&core, a_at_home.reference.identity.event),
                 draft(work.id, "a", a_at_home.shown_times),
             )
             .unwrap();
@@ -1806,7 +1824,7 @@ mod passing_over {
         let home = calendar(core, "Home");
         let standup = on_server.event("standup");
         core.edit_event(
-            standup.identity.event,
+            &reference(core, standup.reference.identity.event),
             draft(on_server.work, "Retro", standup.shown_times),
         )
         .unwrap();

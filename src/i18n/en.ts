@@ -435,6 +435,8 @@ export const en = {
   'error.calendarReadOnly': 'the calendar is read-only',
   'error.eventHasGuests': 'the event has guests',
   'error.eventNotFound': 'the event no longer exists',
+  'error.changedSinceRead':
+    'the event changed in the meantime; look at it again and repeat your change',
   'error.endBeforeStart': 'an event can’t end before it starts',
   'error.invalidRepeat':
     'a repeat needs an interval and a number of times of at least 1, and can’t end before the event starts',

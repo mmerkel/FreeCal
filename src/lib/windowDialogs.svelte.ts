@@ -4,13 +4,13 @@ import type {
   Calendar,
   CalendarId,
   EventDraft,
-  EventKind,
   ExceptionCounts,
   LaterChange,
   LeftOut,
   ScopeChoice,
   ExistingEvents,
   OccurrenceIdentity,
+  OccurrenceReference,
   ShownTimes,
   UndoAnswer,
   UndoReply,
@@ -37,12 +37,11 @@ type Open =
       customRepeat: boolean;
       repeatable: boolean;
       /**
-       * The Occurrence Identity and Event Kind of the details the editor
-       * started from, one read, which Save changes by and which say
-       * whether it asks the Scope Prompt.
+       * The Occurrence Reference of the details the editor started from,
+       * one read, which Save changes by and whose Event Kind says whether
+       * it asks the Scope Prompt.
        */
-      identity: OccurrenceIdentity;
-      eventKind: EventKind;
+      reference: OccurrenceReference;
     }
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
@@ -53,12 +52,12 @@ type Open =
   | { kind: 'about' };
 
 /**
- * Whether a change to the Occurrence with the identity `identity` and the
- * Event Kind `kind` asks the Scope Prompt: an Exception's, wherever it was
+ * Whether a change to the Occurrence with the Occurrence Reference
+ * `reference` asks the Scope Prompt: an Exception's, wherever it was
  * opened, and an Occurrence of a Recurring Event's rule; a single Event's
  * and a Recurring Event's opened whole, by its ID alone, ask none.
  */
-function asksScope(identity: OccurrenceIdentity, kind: EventKind) {
+function asksScope({ identity, kind }: OccurrenceReference) {
   return kind === 'exception' || (kind === 'recurringEvent' && !opensWhole(identity));
 }
 
@@ -209,8 +208,8 @@ export class WindowDialogs {
    */
   get selected() {
     const open = this.#open;
-    if (open?.kind === 'editing') return open.identity;
-    return this.#details?.identity ?? this.#selectionKey;
+    if (open?.kind === 'editing') return open.reference.identity;
+    return this.#details?.reference.identity ?? this.#selectionKey;
   }
   /**
    * The details open, as last read, none while they aren't open or not
@@ -225,12 +224,12 @@ export class WindowDialogs {
    */
   get occurrenceOpen() {
     const details = this.#details;
-    return details !== undefined && asksScope(details.identity, details.kind);
+    return details !== undefined && asksScope(details.reference);
   }
   /** The Occurrence in view with the Occurrence Identity `identity`. */
   #occurrence(identity: OccurrenceIdentity) {
     return this.#model.occurrences.find((occurrence) =>
-      sameIdentity(occurrence.identity, identity),
+      sameIdentity(occurrence.reference.identity, identity),
     );
   }
   /**
@@ -302,8 +301,7 @@ export class WindowDialogs {
       },
       customRepeat: event.customRepeat,
       repeatable: event.repeatEditable,
-      identity: event.identity,
-      eventKind: event.kind,
+      reference: event.reference,
     });
   }
 
@@ -323,18 +321,19 @@ export class WindowDialogs {
       return;
     }
     if (editor?.kind !== 'editing') return;
-    const { identity } = editor;
+    const { reference } = editor;
+    const { identity } = reference;
     // The ID the edit answers is dropped: the editor closes, and nothing
     // stays open to follow the Event.
-    if (!asksScope(identity, editor.eventKind)) {
-      await this.#core.editEvent(identity.event, draft);
+    if (!asksScope(reference)) {
+      await this.#core.editEvent(reference, draft);
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
       const choice = await this.#askScope(change, () =>
         this.#core.exceptionCounts(identity, draft),
       );
       if (choice === null) return;
-      await this.#core.editOccurrence(identity, choice, draft);
+      await this.#core.editOccurrence(reference, choice, draft);
     }
     this.close();
     this.#confirm(t('undo.done.edited'));
@@ -354,23 +353,24 @@ export class WindowDialogs {
 
   /**
    * A drag or resize in the grid of the Occurrence with the Occurrence
-   * Identity `identity` and the Event Kind `kind`; where the change asks
+   * Reference `reference`, as the grid read it; where the change asks
    * the Scope Prompt (`asksScope`), it asks which Occurrences move first. Rejects when a dialog is open, as
    * when a shortcut opened one during the drag, when the user cancels or
    * when the core fails, and the grid puts the Occurrence back.
    */
-  async reschedule(identity: OccurrenceIdentity, kind: EventKind, shownTimes: ShownTimes) {
+  async reschedule(reference: OccurrenceReference, shownTimes: ShownTimes) {
     // Every dialog is modal, so only a drag under way when one opened drops here.
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
-    if (!asksScope(identity, kind)) {
-      write = () => this.#core.rescheduleEvent(identity.event, shownTimes);
+    const { identity } = reference;
+    if (!asksScope(reference)) {
+      write = () => this.#core.rescheduleEvent(reference, shownTimes);
     } else {
       const choice = await this.#askScope('move', () =>
         this.#core.rescheduleExceptionCounts(identity, shownTimes),
       );
       if (choice === null) throw new Error('The move was cancelled.');
-      write = () => this.#core.rescheduleOccurrence(identity, choice, shownTimes);
+      write = () => this.#core.rescheduleOccurrence(reference, choice, shownTimes);
     }
     try {
       await write();
@@ -409,15 +409,15 @@ export class WindowDialogs {
   async remove() {
     const details = this.#details;
     if (!details) return;
-    const { event } = details.identity;
+    const { event } = details.reference.identity;
     await this.#deleting(() => this.#core.deleteEvent(event));
   }
 
   /** Deletes the Occurrence whose details are open, where its change asks the Scope Prompt. */
   async removeOccurrence() {
     const details = this.#details;
-    if (!details || !asksScope(details.identity, details.kind)) return;
-    const { identity } = details;
+    if (!details || !asksScope(details.reference)) return;
+    const { identity } = details.reference;
     await this.#deleting(() => this.#core.deleteOccurrence(identity));
   }
 

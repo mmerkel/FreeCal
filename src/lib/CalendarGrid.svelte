@@ -18,9 +18,9 @@
   import type {
     AccountId,
     Calendar,
-    EventKind,
     Occurrence,
     OccurrenceIdentity,
+    OccurrenceReference,
     View,
     ShownTimes,
   } from '../core/types';
@@ -64,14 +64,10 @@
     onopenday?: (date: Temporal.PlainDate) => void;
     /**
      * The user dragged an Occurrence to another time or dragged its edge:
-     * its Occurrence Identity, its Event Kind and its new time. If the
-     * promise rejects, the Occurrence goes back to where it was.
+     * its Occurrence Reference, as the grid read it, and its new time. If
+     * the promise rejects, the Occurrence goes back to where it was.
      */
-    onreschedule?: (
-      identity: OccurrenceIdentity,
-      kind: EventKind,
-      shownTimes: ShownTimes,
-    ) => Promise<void>;
+    onreschedule?: (reference: OccurrenceReference, shownTimes: ShownTimes) => Promise<void>;
     /**
      * The user tried to drag an Occurrence, or its edge, that the grid
      * doesn't offer to move: its Occurrence Identity. It is reported once
@@ -181,7 +177,7 @@
     const occurrence = occurrences.find((occurrence) => gridId(occurrence) === pressedId);
     fixedPress = undefined;
     refused = true;
-    if (occurrence) onrefusedrag?.(occurrence.identity);
+    if (occurrence) onrefusedrag?.(occurrence.reference.identity);
   }
 
   function release() {
@@ -192,11 +188,11 @@
   /** Counts drags the owner refused, so that the Occurrences are drawn again. */
   let redraws = $state(0);
 
-  function reschedule({ identity, kind, shownTimes }: Reschedule) {
+  function reschedule({ reference, shownTimes }: Reschedule) {
     // The grid may be a new one by the time the core answers, so the
     // Occurrences are drawn again rather than the drag reverted. The owner
     // shows why it refused, unless a dialog it opened is why.
-    onreschedule?.(identity, kind, shownTimes).catch(() => redraws++);
+    onreschedule?.(reference, shownTimes).catch(() => redraws++);
   }
 
   // FullCalendar reads `now` only when it is created, so a new today, once a
@@ -339,9 +335,8 @@
         allDay: span !== undefined || occurrence.shownTimes.kind === 'allDay',
         editable,
         extendedProps: {
-          identity: occurrence.identity,
+          reference: occurrence.reference,
           shownTimes: occurrence.shownTimes,
-          kind: occurrence.kind,
         },
         color: colour,
         contrastColor: colour && textColourOn(colour),

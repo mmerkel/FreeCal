@@ -39,6 +39,7 @@ const errorMessages: Record<ErrorCode['code'], MessageKey> = {
   calendarReadOnly: 'error.calendarReadOnly',
   eventHasGuests: 'error.eventHasGuests',
   eventNotFound: 'error.eventNotFound',
+  changedSinceRead: 'error.changedSinceRead',
   endBeforeStart: 'error.endBeforeStart',
   invalidRepeat: 'error.invalidRepeat',
   occurrenceNotFound: 'error.occurrenceNotFound',

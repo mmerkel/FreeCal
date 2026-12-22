@@ -3,6 +3,8 @@
 
 mod support;
 
+use support::reference;
+
 use chrono::DateTime;
 use freecal_core::{CalendarId, Core, ShownTimes};
 use support::{Harness, all_day, date, details, draft, timed};
@@ -89,7 +91,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
     harness.arrange_local_store(&format!(
         "UPDATE app_state SET time_zone_rules = '2020a';
          UPDATE derived_utc_instants SET start_utc = 0, end_utc = 60 WHERE {};",
-        harness.derived_utc_instants(call.identity.event)
+        harness.derived_utc_instants(call.reference.identity.event)
     ));
 
     let core = harness.open();
@@ -145,8 +147,11 @@ fn a_time_the_clocks_repeat_is_the_first_one_and_round_trips() {
     let repeated = core
         .create_event(draft(home, "Twice", shown_times))
         .unwrap();
-    core.edit_event(repeated, draft(home, "Twice, renamed", shown_times))
-        .unwrap();
+    core.edit_event(
+        &reference(&core, repeated),
+        draft(home, "Twice, renamed", shown_times),
+    )
+    .unwrap();
 
     assert_eq!(details(&core, repeated).shown_times, shown_times);
     harness.clock.set_time_zone("UTC");
@@ -225,10 +230,12 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
     let id = core
         .occurrences(date("2026-10-05"), date("2026-10-06"))
         .unwrap()[0]
+        .reference
         .identity
         .event;
     let later = timed("2026-10-05T23:00:00", "2026-10-06T02:30:00");
-    core.edit_event(id, draft(home, "Flight", later)).unwrap();
+    core.edit_event(&reference(&core, id), draft(home, "Flight", later))
+        .unwrap();
     harness.clock.set_time_zone("Europe/London");
 
     assert_eq!(

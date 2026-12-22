@@ -6,6 +6,8 @@
 
 mod support;
 
+use support::reference;
+
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -98,7 +100,7 @@ fn an_occurrence_says_since_when_it_has_unsent_changes() {
     on_server
         .core
         .reschedule_event(
-            dentist.identity.event,
+            &reference(&on_server.core, dentist.reference.identity.event),
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
         .unwrap();
@@ -152,11 +154,11 @@ fn only_the_changed_occurrence_of_a_recurring_event_has_unsent_changes() {
     on_server
         .core
         .edit_occurrence(
-            &second.identity,
+            &reference(&on_server.core, &second.reference.identity),
             crate::support::choice(Scope::This, false),
             EventDraft {
                 title: "Yoga outside".to_owned(),
-                repeat: details(&on_server.core, second.identity.event).repeat,
+                repeat: details(&on_server.core, second.reference.identity.event).repeat,
                 ..draft(on_server.work, "", second.shown_times)
             },
         )
@@ -199,7 +201,7 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
     on_server
         .core
         .edit_event(
-            standup.identity.event,
+            &reference(&on_server.core, standup.reference.identity.event),
             EventDraft {
                 title: "Standup moved".to_owned(),
                 ..draft(on_server.work, "", standup.shown_times)
@@ -224,7 +226,7 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
         .unwrap();
 
     // The Incoming Sync after it may bring in the server's version.
-    let event_id = on(&on_server.core, "2026-10-05").identity.event;
+    let event_id = on(&on_server.core, "2026-10-05").reference.identity.event;
     assert_eq!(
         details(&on_server.core, event_id).unsent_change,
         Some(UnsentChange {

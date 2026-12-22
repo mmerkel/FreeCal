@@ -34,7 +34,7 @@
       <button
         type="button"
         aria-current={marks(props.selected, occurrence)}
-        onclick={() => props.onopenevent?.(occurrence.identity)}
+        onclick={() => props.onopenevent?.(occurrence.reference.identity)}
       >
         {occurrence.title}
       </button>

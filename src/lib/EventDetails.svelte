@@ -80,7 +80,7 @@
   const title = $derived(titleText(event.title));
   const repeat = $derived(describeRepeat(event.repeat, event.customRepeat));
   /** Whether Delete asks which Occurrences to delete: for an Event not of the kind single. */
-  const recurring = $derived(event.kind !== 'single');
+  const recurring = $derived(event.reference.kind !== 'single');
   /** Whether Delete is asking which Occurrences to delete. */
   let asking = $state(false);
 
@@ -120,7 +120,7 @@
    * changes its History. Derived, so that a Signal that reads the Event again
    * unchanged doesn't read the History again.
    */
-  const historyKey = $derived(`${event.identity.event} ${event.madeBy ?? ''}`);
+  const historyKey = $derived(`${event.reference.identity.event} ${event.madeBy ?? ''}`);
 
   // A shown History follows the Event: a change to it is a new line.
   $effect(() => {
@@ -283,7 +283,7 @@
             </li>
           {/each}
         </ol>
-        {#if event.kind === 'recurringEvent'}
+        {#if event.reference.kind === 'recurringEvent'}
           <!-- A Recurring Event's History is its own versions only (ticket 184, decision 2). -->
           <p class="note">{t('history.singleOccurrences')}</p>
         {/if}

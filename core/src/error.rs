@@ -21,6 +21,10 @@ pub enum CoreError {
     EventHasGuests,
     #[error("there is no such Event")]
     EventNotFound,
+    /// A change handed an Occurrence Reference whose Occurrence Version is
+    /// no longer current: the Occurrence changed since the window read it.
+    #[error("This event changed in the meantime. Look at it again and repeat your change.")]
+    ChangedSinceRead,
     #[error("an Event can't end before it starts")]
     EndBeforeStart,
     /// Also a rule an edit made that FreeCal can't expand, such as one
@@ -132,6 +136,7 @@ impl CoreError {
             CoreError::CalendarReadOnly(_) => ErrorCode::CalendarReadOnly,
             CoreError::EventHasGuests => ErrorCode::EventHasGuests,
             CoreError::EventNotFound => ErrorCode::EventNotFound,
+            CoreError::ChangedSinceRead => ErrorCode::ChangedSinceRead,
             CoreError::EndBeforeStart => ErrorCode::EndBeforeStart,
             CoreError::InvalidRepeat => ErrorCode::InvalidRepeat,
             CoreError::OccurrenceNotFound => ErrorCode::OccurrenceNotFound,
@@ -197,6 +202,7 @@ pub enum ErrorCode {
     /// An Event with guests is read-only (spec: "Attendees").
     EventHasGuests,
     EventNotFound,
+    ChangedSinceRead,
     EndBeforeStart,
     InvalidRepeat,
     OccurrenceNotFound,
@@ -330,6 +336,7 @@ impl ErrorCode {
             ErrorCode::CalendarReadOnly,
             ErrorCode::EventHasGuests,
             ErrorCode::EventNotFound,
+            ErrorCode::ChangedSinceRead,
             ErrorCode::EndBeforeStart,
             ErrorCode::InvalidRepeat,
             ErrorCode::OccurrenceNotFound,

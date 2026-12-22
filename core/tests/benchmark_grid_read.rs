@@ -11,6 +11,8 @@
 
 mod support;
 
+use support::reference;
+
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -131,7 +133,7 @@ fn add_entry_versions(core: &Core, calendar_id: CalendarId) {
 fn single_events(occurrences: &[Occurrence]) -> Vec<&Occurrence> {
     occurrences
         .iter()
-        .filter(|occurrence| occurrence.kind == EventKind::Single)
+        .filter(|occurrence| occurrence.reference.kind == EventKind::Single)
         .collect()
 }
 
@@ -139,7 +141,7 @@ fn single_events(occurrences: &[Occurrence]) -> Vec<&Occurrence> {
 /// title "Edited `n`", its times as they are.
 fn edit(core: &Core, occurrence: &Occurrence, calendar_id: CalendarId, n: usize) {
     core.edit_event(
-        occurrence.identity.event,
+        &reference(core, occurrence.reference.identity.event),
         draft(calendar_id, &format!("Edited {n}"), occurrence.shown_times),
     )
     .expect("edit an Event");

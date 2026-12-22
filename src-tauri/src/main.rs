@@ -22,9 +22,9 @@ use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
     Core, ErrorCode, EventDraft, EventEntryId, EventHistoryLine, ExceptionCounts, ExistingEvents,
     ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, OccurrenceDetails,
-    OccurrenceIdentity, ScopeChoice, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
-    SignalSink, SnapshotId, SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View,
-    link_allowed,
+    OccurrenceIdentity, OccurrenceReference, ScopeChoice, Settings, SettingsUpdate, ShownTimes,
+    SidebarState, Signal, SignalSink, SnapshotId, SyncStatuses, SyncTrigger, SystemClock,
+    UndoAnswer, UndoReply, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -389,41 +389,41 @@ fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<EventEntr
 #[tauri::command]
 fn edit_event(
     core: State<Core>,
-    id: EventEntryId,
+    reference: OccurrenceReference,
     draft: EventDraft,
 ) -> CommandResult<EventEntryId> {
-    core.edit_event(id, draft).map_err(ErrorCode::from)
+    core.edit_event(&reference, draft).map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_event(
     core: State<Core>,
-    id: EventEntryId,
+    reference: OccurrenceReference,
     shown_times: ShownTimes,
 ) -> CommandResult<EventEntryId> {
-    core.reschedule_event(id, shown_times)
+    core.reschedule_event(&reference, shown_times)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn edit_occurrence(
     core: State<Core>,
-    identity: OccurrenceIdentity,
+    reference: OccurrenceReference,
     choice: ScopeChoice,
     draft: EventDraft,
 ) -> CommandResult<EventEntryId> {
-    core.edit_occurrence(&identity, choice, draft)
+    core.edit_occurrence(&reference, choice, draft)
         .map_err(ErrorCode::from)
 }
 
 #[tauri::command]
 fn reschedule_occurrence(
     core: State<Core>,
-    identity: OccurrenceIdentity,
+    reference: OccurrenceReference,
     choice: ScopeChoice,
     shown_times: ShownTimes,
 ) -> CommandResult<EventEntryId> {
-    core.reschedule_occurrence(&identity, choice, shown_times)
+    core.reschedule_occurrence(&reference, choice, shown_times)
         .map_err(ErrorCode::from)
 }
 

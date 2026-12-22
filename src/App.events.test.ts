@@ -27,7 +27,7 @@ import {
   seriesIdentity,
 } from './test/answers';
 import { failure, settled, type FakeCore } from './test/fakeCore';
-import { eventEntryId, snapshotId } from './test/ids';
+import { eventEntryId, occurrenceReference, snapshotId } from './test/ids';
 import { stubGrid } from './test/stubGrid';
 import { showApp } from './test/showApp';
 
@@ -186,7 +186,7 @@ test('an Event’s details show its title, time, location, description and Calen
 
   const details = await openOccurrence(user, core, dentist);
 
-  expect(core.callsOf('occurrenceDetails')).toEqual([[dentist.identity]]);
+  expect(core.callsOf('occurrenceDetails')).toEqual([[dentist.reference.identity]]);
   expect(details).toHaveTextContent('Monday, October 5, 2026');
   expect(details).toHaveTextContent('9:00');
   expect(details).toHaveTextContent('10:30');
@@ -387,7 +387,7 @@ test('History lists the Event’s versions newest first, old values as text, wit
   const history = await within(details).findByRole('region', {
     name: 'History of “\u2068Retro\u2069”',
   });
-  expect(core.callsOf('eventHistory')).toEqual([[fixed.identity.event]]);
+  expect(core.callsOf('eventHistory')).toEqual([[fixed.reference.identity.event]]);
   expect(button).toHaveAttribute('aria-expanded', 'true');
   const lines = within(history).getAllByRole('listitem');
   expect(
@@ -538,7 +538,7 @@ test('editing an Event changes it, closes the editor and says so', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByRole('status')).toHaveTextContent('Event changed');
   expect(core.callsOf('editEvent')).toEqual([
-    [lunch.identity.event, expect.objectContaining({ title: 'Long lunch', shownTimes: monday })],
+    [lunch.reference, expect.objectContaining({ title: 'Long lunch', shownTimes: monday })],
   ]);
   expect(await within(grid).findByRole('button', { name: 'Long lunch' })).toBeInTheDocument();
 });
@@ -572,7 +572,7 @@ test('deleting an Event deletes it at once and says so in the toast', async () =
 
   expect(screen.queryByRole('alertdialog')).toBeNull();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(core.callsOf('deleteEvent')).toEqual([[doomed.identity.event]]);
+  expect(core.callsOf('deleteEvent')).toEqual([[doomed.reference.identity.event]]);
   occurrencesChanged(core, [home], [kept]);
   await waitFor(() => expect(within(grid).queryByRole('button', { name: 'Doomed' })).toBeNull());
   expect(within(grid).getByRole('button', { name: 'Kept' })).toBeInTheDocument();
@@ -755,7 +755,7 @@ test('an open editor’s draft survives a re-fetch', async () => {
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() =>
     expect(core.callsOf('editEvent')).toEqual([
-      [plan.identity.event, expect.objectContaining({ title: 'My plan' })],
+      [plan.reference, expect.objectContaining({ title: 'My plan' })],
     ]),
   );
 });
@@ -898,7 +898,7 @@ test('the hostile Event goes through the grid, its details and the editor as tex
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(core.callsOf('editEvent')).toEqual([
     [
-      hostileHtml.identity.event,
+      hostileHtml.reference,
       expect.objectContaining({
         title: 'Hostile',
         location: hostile.location,
@@ -916,9 +916,9 @@ test('dragging an Event to another time reschedules it through the core', async 
   const core = firstLaunch({ calendars: [home], events: [dentist] });
   await showApp(core);
 
-  await stubGrid.props!.onreschedule!({ event: dentist.identity.event }, 'single', later);
+  await stubGrid.props!.onreschedule!(dentist.reference, later);
 
-  expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.identity.event, later]]);
+  expect(core.callsOf('rescheduleEvent')).toEqual([[dentist.reference, later]]);
   occurrencesChanged(core, [home], [{ ...dentist, shownTimes: later }]);
   await waitFor(() => expect(stubGrid.props!.occurrences[0]?.shownTimes).toEqual(later));
 });
@@ -929,9 +929,7 @@ test('a refused drag says why and tells the grid to put the Event back', async (
   await showApp(core);
   core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
 
-  await expect(
-    stubGrid.props!.onreschedule!({ event: dentist.identity.event }, 'single', later),
-  ).rejects.toBeDefined();
+  await expect(stubGrid.props!.onreschedule!(dentist.reference, later)).rejects.toBeDefined();
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'The event couldn’t be moved: FreeCal’s database couldn’t be read or written',
@@ -943,7 +941,7 @@ test('trying to drag an Event of a Read-only Calendar says why it can’t move',
   const core = firstLaunch({ calendars: [locked], events: [fixed] });
   await showApp(core);
 
-  stubGrid.props!.onrefusedrag!({ event: fixed.identity.event });
+  stubGrid.props!.onrefusedrag!({ event: fixed.reference.identity.event });
 
   expect(await screen.findByRole('status')).toHaveTextContent(
     '“⁨Fixed⁩” can’t be changed: its calendar “⁨Holidays⁩” is read-only.',
@@ -961,7 +959,7 @@ test('trying to drag an Event with guests says why it can’t move', async () =>
   const core = firstLaunch({ calendars: [home], events: [meeting] });
   await showApp(core);
 
-  stubGrid.props!.onrefusedrag!({ event: meeting.identity.event });
+  stubGrid.props!.onrefusedrag!({ event: meeting.reference.identity.event });
 
   expect(await screen.findByRole('status')).toHaveTextContent(
     '“⁨Meeting⁩” has guests, so it can’t be changed in FreeCal. Edit it in Google or on its server for now.',
@@ -978,7 +976,7 @@ test('a refused drag of an Event with guests names a hostile Event as text', asy
   });
   await showApp(firstLaunch({ calendars: [home], events: [fixed] }));
 
-  stubGrid.props!.onrefusedrag!({ event: fixed.identity.event });
+  stubGrid.props!.onrefusedrag!({ event: fixed.reference.identity.event });
 
   const toast = await screen.findByRole('status');
   expect(toast.querySelector('p')!.textContent).toBe(hostile.expected.hasGuestsDrag);
@@ -990,7 +988,7 @@ test('a refused drag names a hostile Event and Calendar as text', async () => {
   const fixed = event({ calendarId: hostileCalendar.id, title: hostile.title, shownTimes: monday });
   await showApp(firstLaunch({ calendars: [hostileCalendar], events: [fixed] }));
 
-  stubGrid.props!.onrefusedrag!({ event: fixed.identity.event });
+  stubGrid.props!.onrefusedrag!({ event: fixed.reference.identity.event });
 
   const toast = await screen.findByRole('status');
   expect(toast.querySelector('p')!.textContent).toBe(hostile.expected.readOnlyDrag);
@@ -1044,7 +1042,7 @@ async function openYoga(user: ReturnType<typeof userEvent.setup>, index: number)
   const opened = yogaOccurrences[index];
   core.answer('occurrenceDetails', {
     ...yoga,
-    identity: opened.identity,
+    reference: opened.reference,
     shownTimes: opened.shownTimes,
   });
   await showApp(core);
@@ -1096,7 +1094,9 @@ test('“All events” deletes the whole Recurring Event, and Cancel keeps it', 
     within(screen.getByRole('alertdialog')).getByRole('button', { name: 'All events' }),
   );
 
-  await waitFor(() => expect(core.callsOf('deleteEvent')).toEqual([[yoga.identity.event]]));
+  await waitFor(() =>
+    expect(core.callsOf('deleteEvent')).toEqual([[yoga.reference.identity.event]]),
+  );
   expect(core.callsOf('deleteOccurrence')).toEqual([]);
 });
 
@@ -1145,7 +1145,7 @@ test('editing an Occurrence starts from its date, asks which events to change on
 
   expect(core.callsOf('editOccurrence')).toEqual([
     [
-      seriesIdentity(yoga, '2026-10-19T09:00:00'),
+      occurrenceReference(seriesIdentity(yoga, '2026-10-19T09:00:00'), 'recurringEvent'),
       { scope: 'thisAndFollowing', exceptionsToo: true, removeDropped: true },
       expect.objectContaining({ title: 'Pilates', shownTimes: yogaOccurrences[2].shownTimes }),
     ],
@@ -1170,8 +1170,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
   };
 
   const dropped = stubGrid.props!.onreschedule!(
-    seriesIdentity(yoga, '2026-10-12T09:00:00'),
-    'recurringEvent',
+    occurrenceReference(seriesIdentity(yoga, '2026-10-12T09:00:00'), 'recurringEvent'),
     moved,
   );
   const prompt = await screen.findByRole('dialog', { name: 'Change a recurring event' });
@@ -1183,7 +1182,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
 
   expect(core.callsOf('rescheduleOccurrence')).toEqual([
     [
-      seriesIdentity(yoga, '2026-10-12T09:00:00'),
+      occurrenceReference(seriesIdentity(yoga, '2026-10-12T09:00:00'), 'recurringEvent'),
       { scope: 'this', exceptionsToo: false, removeDropped: true },
       moved,
     ],
@@ -1243,7 +1242,7 @@ test('an Exception naming no Occurrence edits alone, without a repeat and withou
 
   await waitFor(() =>
     expect(core.callsOf('editEvent')).toEqual([
-      [tuesday.identity.event, expect.objectContaining({ title: 'Pilates' })],
+      [tuesday.reference, expect.objectContaining({ title: 'Pilates' })],
     ]),
   );
   expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
@@ -1260,7 +1259,9 @@ test('an Exception naming no Occurrence is deleted alone without asking', async 
   await user.click(within(details).getByRole('button', { name: 'Delete' }));
 
   expect(screen.queryByRole('alertdialog')).toBeNull();
-  await waitFor(() => expect(core.callsOf('deleteEvent')).toEqual([[tuesday.identity.event]]));
+  await waitFor(() =>
+    expect(core.callsOf('deleteEvent')).toEqual([[tuesday.reference.identity.event]]),
+  );
   expect(core.callsOf('deleteOccurrence')).toEqual([]);
 });
 
@@ -1328,7 +1329,10 @@ test('an Exception stays open and marked while its Recurring Event’s start cha
   );
 
   await waitFor(() =>
-    expect(core.callsOf('occurrenceDetails')).toEqual([[yogaLater.identity], [yogaLater.identity]]),
+    expect(core.callsOf('occurrenceDetails')).toEqual([
+      [yogaLater.reference.identity],
+      [yogaLater.reference.identity],
+    ]),
   );
   expect(details).toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Yoga, later' })).toBe(details);
@@ -1406,9 +1410,9 @@ test('an Exception naming no Occurrence moves alone when dropped, without asking
     end: '2026-10-13T15:30:00',
   };
 
-  await stubGrid.props!.onreschedule!({ event: tuesday.identity.event }, 'single', moved);
+  await stubGrid.props!.onreschedule!(tuesday.reference, moved);
 
   expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
-  expect(core.callsOf('rescheduleEvent')).toEqual([[tuesday.identity.event, moved]]);
+  expect(core.callsOf('rescheduleEvent')).toEqual([[tuesday.reference, moved]]);
   expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
 });

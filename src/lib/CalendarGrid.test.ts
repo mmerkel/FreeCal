@@ -2,9 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import hostile from '../../fixtures/hostile-event.json';
-import type { Calendar, Occurrence } from '../core/types';
+import type { Calendar, EventKind, Occurrence, OccurrenceIdentity } from '../core/types';
 import { seriesIdentity } from '../test/answers';
-import { accountId, calendarId, eventEntryId } from '../test/ids';
+import { accountId, calendarId, eventEntryId, occurrenceReference } from '../test/ids';
 import CalendarGrid from './CalendarGrid.svelte';
 import { setClockHours } from './clock.svelte';
 import { OUTLINE_DELAY_MS } from './unsent';
@@ -32,13 +32,19 @@ const home: Calendar = {
 /** An Occurrence of the Event with the ID `id`, identified by it unless `fields` identify it otherwise. */
 function occurrence({
   id = 1,
+  identity = { event: eventEntryId(id) },
+  kind = 'single',
   ...fields
-}: Partial<Occurrence> & Pick<Occurrence, 'title'> & { id?: number }): Occurrence {
+}: Partial<Occurrence> &
+  Pick<Occurrence, 'title'> & {
+    id?: number;
+    identity?: OccurrenceIdentity;
+    kind?: EventKind;
+  }): Occurrence {
   return {
-    identity: { event: eventEntryId(id) },
+    reference: occurrenceReference(identity, kind),
     calendarId: home.id,
     shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T10:00:00' },
-    kind: 'single',
     hasGuests: false,
     unsentSince: null,
     ...fields,
@@ -312,7 +318,7 @@ test('reports which Occurrence of a Recurring Event was clicked', async () => {
 
   await user.click(chip('Yoga 06'));
 
-  expect(onopenevent.mock.calls).toEqual([[recurring[1].identity]]);
+  expect(onopenevent.mock.calls).toEqual([[recurring[1].reference.identity]]);
 });
 
 test('marks only the open Occurrence of a Recurring Event', async () => {
@@ -320,7 +326,7 @@ test('marks only the open Occurrence of a Recurring Event', async () => {
     ...thisMonth,
     occurrences: recurring,
     calendars: [home],
-    selected: recurring[1].identity,
+    selected: recurring[1].reference.identity,
   });
 
   await waitFor(() => expect(chip('Yoga 06')).toHaveClass('selected-event'));
@@ -502,7 +508,7 @@ test('reports a drag of an Occurrence with guests in a writable Calendar', async
   fireEvent.mouseMove(window, { clientX: 100, clientY: 140 });
   fireEvent.mouseUp(window);
 
-  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].identity]]);
+  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].reference.identity]]);
 });
 
 test('reports a drag of an Occurrence it doesn’t offer to move, once, without opening it', async () => {
@@ -534,7 +540,7 @@ test('reports a drag of an Occurrence it doesn’t offer to move, once, without 
   fireEvent.mouseUp(chip('Theirs'));
   fireEvent.click(chip('Theirs'));
 
-  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].identity]]);
+  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].reference.identity]]);
   expect(onopenevent).not.toHaveBeenCalled();
 
   // The next click opens it again.

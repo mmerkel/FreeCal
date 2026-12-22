@@ -29,7 +29,8 @@ use crate::history::{SnapshotId, SnapshotWriter};
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
 use crate::store::{
-    EventEntryId, KeptUnsentChange, RangeEvent, Store, StoredEvent, UidEvent, WriteOrder,
+    CurrentVersions, EventEntryId, KeptUnsentChange, OccurrenceVersion, RangeEvent, Store,
+    StoredEvent, UidEvent, WriteOrder,
 };
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
@@ -84,11 +85,13 @@ impl EventDraft {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct OccurrenceDetails {
-    /// Its Occurrence Identity. For an Occurrence an Exception changed it is
-    /// the Exception's, also when the identity it was read by named it by
-    /// its Recurring Event and recurrence ID, as when the Exception was
-    /// made since.
-    pub identity: OccurrenceIdentity,
+    /// Its Occurrence Reference, from the same read. For an Occurrence an
+    /// Exception changed its identity is the Exception's, also when the
+    /// identity it was read by named it by its Recurring Event and
+    /// recurrence ID, as when the Exception was made since. Its Event Kind
+    /// says whether a change to it asks the Scope Prompt: an Occurrence of
+    /// the rule is the Recurring Event's.
+    pub reference: OccurrenceReference,
     pub calendar_id: CalendarId,
     pub title: String,
     /// When it happens: an Occurrence of the rule's own times, else its
@@ -107,9 +110,6 @@ pub struct OccurrenceDetails {
     /// Whether the repeat rule has more than `repeat` shows, such as the
     /// weekdays of a weekly rule. Those are kept while the frequency stays.
     pub custom_repeat: bool,
-    /// Its Event Kind, which says whether a change to it asks the Scope
-    /// Prompt: an Occurrence of the rule is the Recurring Event's.
-    pub kind: EventKind,
     /// Whether the editor may change the repeat rule: a single Event's, a
     /// Recurring Event's, and an Exception's, which is its Recurring
     /// Event's; never a single-kind Exception's, as an Exception never
@@ -134,7 +134,7 @@ pub struct OccurrenceDetails {
 
 /// What kind of Event an Event or an Occurrence is, which says whether a
 /// change to it asks the Scope Prompt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum EventKind {
@@ -201,16 +201,14 @@ impl UnsentChange {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Occurrence {
-    /// Its Occurrence Identity, which its details are read by and the
-    /// commands of one Occurrence take; its `event` is the Event it belongs
-    /// to, an Exception's own.
-    pub identity: OccurrenceIdentity,
+    /// Its Occurrence Reference, from the same read: its identity, which its
+    /// details are read by, with its `event` the Event it belongs to, an
+    /// Exception's own; and the Event Kind of its Event, an Occurrence the
+    /// rule gives the Recurring Event's.
+    pub reference: OccurrenceReference,
     pub calendar_id: CalendarId,
     pub title: String,
     pub shown_times: ShownTimes,
-    /// The Event Kind of its Event: an Occurrence the rule gives is the
-    /// Recurring Event's.
-    pub kind: EventKind,
     /// Whether its Event has guests, which makes it read-only (spec:
     /// "Attendees"), as [`OccurrenceDetails::has_guests`] says.
     pub has_guests: bool,
@@ -245,6 +243,21 @@ pub struct OccurrenceIdentity {
     pub recurrence_id: Option<RecurrenceId>,
 }
 
+/// An Occurrence Reference: an Occurrence as it was read, which a change
+/// to it hands back: its Occurrence Identity, the Occurrence Version it was
+/// read at, and its Event Kind, which the window decides on the Scope
+/// Prompt by. A change whose version is no longer current is refused
+/// ([`CoreError::ChangedSinceRead`]); the core computes the kind again and
+/// ignores the one handed back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OccurrenceReference {
+    pub identity: OccurrenceIdentity,
+    pub version: OccurrenceVersion,
+    pub kind: EventKind,
+}
+
 impl OccurrenceIdentity {
     /// The identity of a single Event, an Exception or a Recurring Event
     /// opened whole: its Event Entry's ID alone.
@@ -267,13 +280,13 @@ impl Occurrence {
                 a.shown_times.start_date(),
                 a_utc,
                 a_written,
-                a.identity.recurrence_id.as_ref(),
+                a.reference.identity.recurrence_id.as_ref(),
             )
                 .cmp(&(
                     b.shown_times.start_date(),
                     b_utc,
                     b_written,
-                    b.identity.recurrence_id.as_ref(),
+                    b.reference.identity.recurrence_id.as_ref(),
                 ))
         });
         occurrences
@@ -324,6 +337,9 @@ pub(crate) struct Loaded {
     event: Option<(EventEntryId, EventFields)>,
     /// Every Exception with the UID, in the order they were added.
     exceptions: Vec<Exception>,
+    /// The current Entry Versions of them all, from the same read, which
+    /// their Occurrence Versions are taken from.
+    versions: CurrentVersions,
 }
 
 /// An incoming Event, its recurrence ID in the form [`Loaded::pair`] gave
@@ -375,6 +391,7 @@ impl Loaded {
 
     /// `events`, those of a Calendar with one UID, sorted.
     fn sorted(calendar_id: CalendarId, uid: String, events: Vec<UidEvent>) -> Self {
+        let versions = CurrentVersions::of(&events);
         let mut event = None;
         let mut exceptions = Vec::new();
         for UidEvent {
@@ -400,7 +417,16 @@ impl Loaded {
             uid,
             event,
             exceptions,
+            versions,
         }
+    }
+
+    /// The Occurrence Version of an Occurrence of the UID's Events that the
+    /// Exception `exception` changed, or none did: the current Entry
+    /// Versions of the Event that isn't an Exception and of `exception`.
+    fn occurrence_version(&self, exception: Option<&Exception>) -> OccurrenceVersion {
+        let exception = exception.map(|exception| exception.event_entry);
+        (self.versions).occurrence_version(self.event_entry(), exception)
     }
 
     /// The Event Schedule of the Event that isn't an Exception, which gives
@@ -874,13 +900,44 @@ impl Opened {
         source: &impl Source,
         identity: &OccurrenceIdentity,
     ) -> Result<(Self, RecurrenceId)> {
+        Self::load(source, identity.event)?.occurrence_of(identity)
+    }
+
+    /// The Event the Occurrence of `reference` belongs to, as
+    /// [`Opened::load`] finds it, if the Occurrence is still at the
+    /// Occurrence Version it was read at; [`CoreError::ChangedSinceRead`]
+    /// if not, after `EventNotFound`, which an identity that names nothing
+    /// current is first.
+    pub fn load_as_read(source: &impl Source, reference: &OccurrenceReference) -> Result<Self> {
+        let identity = &reference.identity;
         let opened = Self::load(source, identity.event)?;
-        let recurrence_id = match (opened.exception(), identity.recurrence_id.as_ref()) {
+        if opened.occurrence_version(identity.recurrence_id.as_ref()) != reference.version {
+            return Err(CoreError::ChangedSinceRead);
+        }
+        Ok(opened)
+    }
+
+    /// The recurrence ID of the Occurrence `identity`, which names this
+    /// opened Event, as [`Opened::load_occurrence`] finds it.
+    pub fn occurrence_of(self, identity: &OccurrenceIdentity) -> Result<(Self, RecurrenceId)> {
+        let recurrence_id = match (self.exception(), identity.recurrence_id.as_ref()) {
             (Some(own), None) => own.recurrence_id.clone(),
-            (None, Some(named)) if opened.loaded.recurring().is_some() => named.clone(),
+            (None, Some(named)) if self.loaded.recurring().is_some() => named.clone(),
             _ => return Err(CoreError::OccurrenceNotFound),
         };
-        Ok((opened, recurrence_id))
+        Ok((self, recurrence_id))
+    }
+
+    /// The Occurrence Version of the opened Event's Occurrence with the
+    /// recurrence ID `named`, or of the opened Event whole for none: its
+    /// Exception is the opened Exception, else the one at `named`, compared
+    /// as [`Opened::exception_named`] compares it.
+    fn occurrence_version(&self, named: Option<&RecurrenceId>) -> OccurrenceVersion {
+        let exception = match self.exception() {
+            Some(own) => Some(own),
+            None => named.and_then(|named| self.loaded.exception_at(named)),
+        };
+        self.loaded.occurrence_version(exception)
     }
 
     /// The details of the Occurrence `identity`, in the Display Time Zone
@@ -892,7 +949,8 @@ impl Opened {
     /// identity names none of its Occurrences: a recurrence ID the rule no
     /// longer gives, or one that doesn't fit its Event, as when the Recurring
     /// Event stopped repeating and no Exception stands at it. The writes
-    /// answer the same (`load_occurrence`), but for an Exception standing at
+    /// answer the same ([`Opened::occurrence_of`]) where the Occurrence
+    /// Version they hand back is current, but for an Exception standing at
     /// a recurrence ID of an Event that stopped repeating: the details follow
     /// it, as the grid still shows it, where a write by that identity is
     /// refused.
@@ -1027,8 +1085,13 @@ impl Opened {
                 *fields.times(),
             ),
         };
+        let version = self.occurrence_version(identity.recurrence_id.as_ref());
         Ok(OccurrenceDetails {
-            identity,
+            reference: OccurrenceReference {
+                identity,
+                version,
+                kind,
+            },
             calendar_id: self.loaded.calendar_id,
             title: fields.title.clone(),
             shown_times: times.to_shown(zone),
@@ -1037,7 +1100,6 @@ impl Opened {
             pinned_zone: fields.pinned_zone().map(|zone| zone.name().to_owned()),
             repeat,
             custom_repeat,
-            kind,
             repeat_editable: !self.is_exception() || kind == EventKind::Exception,
             apart: self.apart(kind),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
@@ -1168,6 +1230,7 @@ pub(crate) fn occurrences(
         let kept: &[KeptUnsentChange] = kept;
         let mut unsent_since = None;
         let mut kind = EventKind::Single;
+        let mut version = event.own_occurrence_version();
         if event.fields.recurrence_id.is_some() {
             let with_uid = with_uid_of(&mut loaded, store, &event)?;
             let own = (with_uid.exceptions.iter())
@@ -1177,6 +1240,7 @@ pub(crate) fn occurrences(
                     .entry((event.calendar_id, event.uid.clone()))
                     .or_insert_with(|| with_uid.slots_of(&with_uid.exceptions));
                 kind = with_uid.kind_among(own, named);
+                version = with_uid.occurrence_version(Some(own));
                 unsent_since = UnsentChange::of_event(kept, Some(own));
             }
         } else {
@@ -1196,11 +1260,14 @@ pub(crate) fn occurrences(
         };
         let occurrence = |times: &EventTimes, identity, kind| -> Result<Occurrence> {
             Ok(Occurrence {
-                identity,
+                reference: OccurrenceReference {
+                    identity,
+                    version,
+                    kind,
+                },
                 calendar_id: event.calendar_id,
                 title: event.fields.title.clone(),
                 shown_times: times.to_shown(zone),
-                kind,
                 has_guests: event.has_guests,
                 unsent_since,
             })

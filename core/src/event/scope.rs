@@ -20,12 +20,12 @@ use serde::{Deserialize, Serialize};
 use super::rule::{EndDate, RepeatRule};
 use super::{
     EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded, OccurrenceIdentity,
-    Opened, RecurrenceId, Source, new_uid, rule,
+    OccurrenceReference, Opened, RecurrenceId, Source, new_uid, rule,
 };
 use crate::history::SnapshotWriter;
 use crate::history::{SnapshotOrigin, UserAction};
 use crate::ical::read::looks_like_html;
-use crate::store::{EventEntryId, StoredEvent};
+use crate::store::{CurrentVersions, EventEntryId, StoredEvent};
 use crate::{CalendarId, CoreError, Repeat, Result, ShownTimes};
 
 /// Which Occurrences of a Recurring Event a change to one of them changes.
@@ -232,10 +232,12 @@ impl Edit {
     }
 }
 
-/// Changes the Occurrence `identity`, as its [`crate::Occurrence`] has it, in
-/// the scope and with the Exceptions as `choice` says (see
-/// [`ExceptionCounts`]): its recurrence ID compared with the stored ones as
-/// it is, so one in another form than the stored one names no Occurrence
+/// Changes the Occurrence of `reference`, as its [`crate::Occurrence`] has
+/// it, in the scope and with the Exceptions as `choice` says (see
+/// [`ExceptionCounts`]), refused where the Occurrence changed since it was
+/// read ([`Opened::load_as_read`]): its identity's recurrence ID
+/// compared with the stored ones as it is, so one in another form than the
+/// stored one names no Occurrence
 /// (`OccurrenceNotFound`), as an ID that names no Event names none. Times
 /// in `change` are in the Display Time Zone `zone`. Gives back the Event
 /// Entry of the Event the Occurrence belongs to afterwards: the Exception it
@@ -244,11 +246,12 @@ impl Edit {
 pub(crate) fn edit_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    identity: &OccurrenceIdentity,
+    reference: &OccurrenceReference,
     choice: ScopeChoice,
     change: Edit,
 ) -> Result<EventEntryId> {
-    let (opened, recurrence_id) = Opened::load_occurrence(snapshot_writer, identity)?;
+    let opened = Opened::load_as_read(snapshot_writer, reference)?;
+    let (opened, recurrence_id) = opened.occurrence_of(&reference.identity)?;
     edit_opened(
         snapshot_writer,
         zone,
@@ -334,18 +337,24 @@ impl Target {
     }
 }
 
-/// Changes an Event as a whole: a single Event or an Exception alone, a
-/// Recurring Event with all its Occurrences, from its first date, removing
-/// the Exceptions whose Occurrence the change drops. Gives back the Event
+/// Changes the Event of `reference` as a whole, refused as
+/// [`edit_occurrence`] refuses a change, and for an identity with a
+/// recurrence ID: a single Event or an Exception alone, a Recurring Event
+/// with all its Occurrences, from its first date, removing the Exceptions
+/// whose Occurrence the change drops. Gives back the Event
 /// Entry of the Event afterwards, as [`edit_occurrence`] does for its first
 /// Occurrence.
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    id: EventEntryId,
+    reference: &OccurrenceReference,
     change: Edit,
 ) -> Result<EventEntryId> {
-    let opened = Opened::load(snapshot_writer, id)?;
+    if reference.identity.recurrence_id.is_some() {
+        // An Occurrence of the rule is changed in a scope, never as an Event.
+        return Err(CoreError::OccurrenceNotFound);
+    }
+    let opened = Opened::load_as_read(snapshot_writer, reference)?;
     if let Some(own) = opened.exception() {
         return edit_opened(
             snapshot_writer,
@@ -420,13 +429,16 @@ impl Changing {
 }
 
 /// The Event that the changed Occurrences became, `event`, written under
-/// the UID `uid` to the Event Entry `event_entry`; no Exceptions yet.
+/// the UID `uid` to the Event Entry `event_entry`; no Exceptions yet. It
+/// was written, not read, so it has no current Entry Versions, and no
+/// Occurrence Version is taken from it.
 fn became(event: &StoredEvent, (uid, event_entry): (String, EventEntryId)) -> Loaded {
     Loaded {
         calendar_id: event.calendar_id,
         uid,
         event: Some((event_entry, event.fields.clone())),
         exceptions: Vec::new(),
+        versions: CurrentVersions::default(),
     }
 }
 

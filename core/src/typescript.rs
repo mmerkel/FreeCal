@@ -19,9 +19,9 @@ use crate::{
     Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
     Colour, ErrorCode, EventDraft, EventEntryId, EventKind, ExceptionCounts, ExistingEvents,
     Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails, OccurrenceIdentity,
-    Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions,
-    SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
-    StructuredText, TakenFields, UnsentChange, View,
+    OccurrenceReference, OccurrenceVersion, Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope,
+    ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes,
+    SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -184,8 +184,17 @@ fn samples_file() -> (String, Vec<String>) {
     let event_id = EventEntryId(7);
     let exception_id = EventEntryId(8);
     let recurrence_id = RecurrenceId::read("2026-10-05T09:30:00[Europe/Berlin]").unwrap();
+    let reference = |identity, kind, exception| OccurrenceReference {
+        identity,
+        version: OccurrenceVersion::sample(Some(11), exception),
+        kind,
+    };
     let event = OccurrenceDetails {
-        identity: OccurrenceIdentity::of_event(event_id),
+        reference: reference(
+            OccurrenceIdentity::of_event(event_id),
+            EventKind::RecurringEvent,
+            None,
+        ),
         calendar_id: CalendarId(2),
         title: "Dentist".to_owned(),
         shown_times: timed,
@@ -194,7 +203,6 @@ fn samples_file() -> (String, Vec<String>) {
         pinned_zone: Some("Europe/Berlin".to_owned()),
         repeat: Some(repeat),
         custom_repeat: true,
-        kind: EventKind::RecurringEvent,
         repeat_editable: true,
         apart: None,
         has_guests: false,
@@ -207,26 +215,36 @@ fn samples_file() -> (String, Vec<String>) {
         send_failure: Some(SendFailure::ServerChanged),
     };
     let exception = OccurrenceDetails {
-        identity: OccurrenceIdentity::of_event(exception_id),
-        kind: EventKind::Exception,
+        reference: reference(
+            OccurrenceIdentity::of_event(exception_id),
+            EventKind::Exception,
+            Some(12),
+        ),
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
         ..event.clone()
     };
     let apart = OccurrenceDetails {
-        identity: OccurrenceIdentity::of_event(exception_id),
+        reference: reference(
+            OccurrenceIdentity::of_event(exception_id),
+            EventKind::Single,
+            Some(12),
+        ),
         repeat: None,
         custom_repeat: false,
-        kind: EventKind::Single,
         repeat_editable: false,
         apart: Some(Apart::NamesNoOccurrence),
         ..event.clone()
     };
     let of_the_rule = OccurrenceDetails {
-        identity: OccurrenceIdentity {
-            event: event_id,
-            recurrence_id: Some(recurrence_id.clone()),
-        },
+        reference: reference(
+            OccurrenceIdentity {
+                event: event_id,
+                recurrence_id: Some(recurrence_id.clone()),
+            },
+            EventKind::RecurringEvent,
+            None,
+        ),
         ..event.clone()
     };
     let server = ServerLogin {
@@ -405,35 +423,50 @@ fn samples_file() -> (String, Vec<String>) {
             description: description.text.clone(),
             repeat: Some(repeat),
         }]),
+        samples(&[
+            OccurrenceVersion::sample(Some(11), None),
+            OccurrenceVersion::sample(Some(11), Some(12)),
+            OccurrenceVersion::sample(None, Some(12)),
+        ]),
+        samples(&[event.reference.clone(), exception.reference.clone()]),
         samples(&[event.clone(), exception, apart, of_the_rule]),
         samples(&[
             Occurrence {
-                identity: OccurrenceIdentity::of_event(EventEntryId(9)),
+                reference: OccurrenceReference {
+                    identity: OccurrenceIdentity::of_event(EventEntryId(9)),
+                    version: OccurrenceVersion::sample(Some(13), None),
+                    kind: EventKind::Single,
+                },
                 calendar_id: CalendarId(2),
                 title: "Holiday".to_owned(),
                 shown_times: all_day,
-                kind: EventKind::Single,
                 has_guests: false,
                 unsent_since: None,
             },
             Occurrence {
-                identity: OccurrenceIdentity::of_event(exception_id),
+                reference: reference(
+                    OccurrenceIdentity::of_event(exception_id),
+                    EventKind::Exception,
+                    Some(12),
+                ),
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
                 shown_times: timed,
-                kind: EventKind::Exception,
                 has_guests: true,
                 unsent_since: Some(unsent_since),
             },
             Occurrence {
-                identity: OccurrenceIdentity {
-                    event: event_id,
-                    recurrence_id: Some(recurrence_id),
-                },
+                reference: reference(
+                    OccurrenceIdentity {
+                        event: event_id,
+                        recurrence_id: Some(recurrence_id),
+                    },
+                    EventKind::RecurringEvent,
+                    None,
+                ),
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
                 shown_times: timed,
-                kind: EventKind::RecurringEvent,
                 has_guests: false,
                 unsent_since: None,
             },

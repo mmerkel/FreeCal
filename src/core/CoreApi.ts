@@ -16,6 +16,7 @@ import type {
   Occurrence,
   OccurrenceDetails,
   OccurrenceIdentity,
+  OccurrenceReference,
   ScopeChoice,
   Settings,
   SettingsUpdate,
@@ -143,35 +144,40 @@ export interface CoreApi {
   /** Creates an Event in a writable Calendar; answers the new Event Entry's ID. */
   createEvent(draft: EventDraft): Promise<EventEntryId>;
   /**
-   * Changes an Event, possibly moving it to another writable Calendar. A
+   * Changes an Event, given by the Occurrence Reference its details or its
+   * `Occurrence` has, possibly moving it to another writable Calendar. A
    * repeat rule left as the Event's `repeat` keeps its stored rule. A
    * Recurring Event changes as a whole, an Exception alone. Answers the
    * Event's ID afterwards: a new one after a move to another Calendar.
+   * Rejects with `changedSinceRead` if the Event changed since the read.
    */
-  editEvent(id: EventEntryId, draft: EventDraft): Promise<EventEntryId>;
+  editEvent(reference: OccurrenceReference, draft: EventDraft): Promise<EventEntryId>;
   /**
    * Moves an Event to another time, as a drag or a resize in the grid does,
-   * and leaves everything else as it is. Answers the Event's ID afterwards.
+   * and leaves everything else as it is, given as for `editEvent`. Answers
+   * the Event's ID afterwards.
    */
-  rescheduleEvent(id: EventEntryId, shownTimes: ShownTimes): Promise<EventEntryId>;
+  rescheduleEvent(reference: OccurrenceReference, shownTimes: ShownTimes): Promise<EventEntryId>;
   /**
    * Changes one Occurrence of a Recurring Event, given by the Occurrence
-   * Identity its `Occurrence` has, in the scope `choice` names: alone, with every later one,
+   * Reference its details or its `Occurrence` has, in the scope `choice`
+   * names: alone, with every later one,
    * or with all of them. What the user changed is what differs from the
    * Occurrence as it was. Exceptions in the scope keep what they changed on
    * their own, unless `choice` asks for them to take the change as well, and
    * those whose Occurrence the change drops are removed or kept as single
    * Events as it says. Answers the ID of the Event the Occurrence belongs
-   * to afterwards, such as the Exception it became.
+   * to afterwards, such as the Exception it became. Rejects with
+   * `changedSinceRead` if the Occurrence changed since the read.
    */
   editOccurrence(
-    identity: OccurrenceIdentity,
+    reference: OccurrenceReference,
     choice: ScopeChoice,
     draft: EventDraft,
   ): Promise<EventEntryId>;
   /** Moves one Occurrence of a Recurring Event to another time as `choice` says, as a drag or a resize does. */
   rescheduleOccurrence(
-    identity: OccurrenceIdentity,
+    reference: OccurrenceReference,
     choice: ScopeChoice,
     shownTimes: ShownTimes,
   ): Promise<EventEntryId>;

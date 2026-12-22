@@ -222,8 +222,7 @@
         onselectslot={(shownTimes) => dialogs.startCreating(shownTimes)}
         onopenevent={(identity) => dialogs.openDetails(identity)}
         onopenday={(date) => model.navigate(openDay(date))}
-        onreschedule={(identity, kind, shownTimes) =>
-          dialogs.reschedule(identity, kind, shownTimes)}
+        onreschedule={(reference, shownTimes) => dialogs.reschedule(reference, shownTimes)}
         onrefusedrag={(identity) => dialogs.refuseDrag(identity)}
         {oninteract}
         held={dialogs.dropHeld}
@@ -244,7 +243,7 @@
       ondeleteoccurrence={!dialogs.occurrenceOpen ? undefined : () => dialogs.removeOccurrence()}
       onclose={() => dialogs.close()}
       onopenlink={(url) => dialogs.openLink(url)}
-      onhistory={() => core.eventHistory(event.identity.event)}
+      onhistory={() => core.eventHistory(event.reference.identity.event)}
     />
   {:else if dialogs.open?.kind === 'creating' || dialogs.open?.kind === 'editing'}
     {@const editing = dialogs.open}

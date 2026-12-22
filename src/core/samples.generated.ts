@@ -136,10 +136,53 @@ export const samples = {
       }
     }
   ],
-  OccurrenceDetails: [
+  OccurrenceVersion: [
+    {
+      "event": 11,
+      "exception": null
+    },
+    {
+      "event": 11,
+      "exception": 12
+    },
+    {
+      "event": null,
+      "exception": 12
+    }
+  ],
+  OccurrenceReference: [
     {
       "identity": {
         "event": 7
+      },
+      "version": {
+        "event": 11,
+        "exception": null
+      },
+      "kind": "recurringEvent"
+    },
+    {
+      "identity": {
+        "event": 8
+      },
+      "version": {
+        "event": 11,
+        "exception": 12
+      },
+      "kind": "exception"
+    }
+  ],
+  OccurrenceDetails: [
+    {
+      "reference": {
+        "identity": {
+          "event": 7
+        },
+        "version": {
+          "event": 11,
+          "exception": null
+        },
+        "kind": "recurringEvent"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -185,7 +228,6 @@ export const samples = {
         }
       },
       "customRepeat": true,
-      "kind": "recurringEvent",
       "repeatEditable": true,
       "apart": null,
       "hasGuests": false,
@@ -193,8 +235,15 @@ export const samples = {
       "madeBy": 6
     },
     {
-      "identity": {
-        "event": 8
+      "reference": {
+        "identity": {
+          "event": 8
+        },
+        "version": {
+          "event": 11,
+          "exception": 12
+        },
+        "kind": "exception"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -240,7 +289,6 @@ export const samples = {
         }
       },
       "customRepeat": true,
-      "kind": "exception",
       "repeatEditable": true,
       "apart": null,
       "hasGuests": true,
@@ -253,8 +301,15 @@ export const samples = {
       "madeBy": 6
     },
     {
-      "identity": {
-        "event": 8
+      "reference": {
+        "identity": {
+          "event": 8
+        },
+        "version": {
+          "event": 11,
+          "exception": 12
+        },
+        "kind": "single"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -293,7 +348,6 @@ export const samples = {
       "pinnedZone": "Europe/Berlin",
       "repeat": null,
       "customRepeat": false,
-      "kind": "single",
       "repeatEditable": false,
       "apart": "namesNoOccurrence",
       "hasGuests": false,
@@ -301,9 +355,16 @@ export const samples = {
       "madeBy": 6
     },
     {
-      "identity": {
-        "event": 7,
-        "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
+      "reference": {
+        "identity": {
+          "event": 7,
+          "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
+        },
+        "version": {
+          "event": 11,
+          "exception": null
+        },
+        "kind": "recurringEvent"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -349,7 +410,6 @@ export const samples = {
         }
       },
       "customRepeat": true,
-      "kind": "recurringEvent",
       "repeatEditable": true,
       "apart": null,
       "hasGuests": false,
@@ -359,8 +419,15 @@ export const samples = {
   ],
   Occurrence: [
     {
-      "identity": {
-        "event": 9
+      "reference": {
+        "identity": {
+          "event": 9
+        },
+        "version": {
+          "event": 13,
+          "exception": null
+        },
+        "kind": "single"
       },
       "calendarId": 2,
       "title": "Holiday",
@@ -369,13 +436,19 @@ export const samples = {
         "start": "2026-10-05",
         "end": "2026-10-06"
       },
-      "kind": "single",
       "hasGuests": false,
       "unsentSince": null
     },
     {
-      "identity": {
-        "event": 8
+      "reference": {
+        "identity": {
+          "event": 8
+        },
+        "version": {
+          "event": 11,
+          "exception": 12
+        },
+        "kind": "exception"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -384,14 +457,20 @@ export const samples = {
         "start": "2026-10-05T09:30:00",
         "end": "2026-10-05T10:00:00"
       },
-      "kind": "exception",
       "hasGuests": true,
       "unsentSince": "2026-10-05T07:45:00Z"
     },
     {
-      "identity": {
-        "event": 7,
-        "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
+      "reference": {
+        "identity": {
+          "event": 7,
+          "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
+        },
+        "version": {
+          "event": 11,
+          "exception": null
+        },
+        "kind": "recurringEvent"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -400,7 +479,6 @@ export const samples = {
         "start": "2026-10-05T09:30:00",
         "end": "2026-10-05T10:00:00"
       },
-      "kind": "recurringEvent",
       "hasGuests": false,
       "unsentSince": null
     }
@@ -1424,6 +1502,9 @@ export const samples = {
       "code": "eventNotFound"
     },
     {
+      "code": "changedSinceRead"
+    },
+    {
       "code": "endBeforeStart"
     },
     {
@@ -1550,6 +1631,8 @@ type Samples = {
   RecurrenceId: Unbranded<T.RecurrenceId>[];
   ShownTimes: Unbranded<T.ShownTimes>[];
   EventDraft: Unbranded<T.EventDraft>[];
+  OccurrenceVersion: Unbranded<T.OccurrenceVersion>[];
+  OccurrenceReference: Unbranded<T.OccurrenceReference>[];
   OccurrenceDetails: Unbranded<T.OccurrenceDetails>[];
   Occurrence: Unbranded<T.Occurrence>[];
   UnsentChange: Unbranded<T.UnsentChange>[];

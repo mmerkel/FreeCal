@@ -472,7 +472,7 @@ fn several_accounts_side_by_side_each_keep_their_own_password_and_calendars() {
     assert!(accounts.contains(&bobs) && !accounts.contains(&alices));
     assert_eq!(harness.keyring.secrets(), vec![bob.password.clone()]);
     assert_eq!(core.list_calendars().unwrap(), vec![bobs_calendar]);
-    assert_eq!(details(&core, stand_up.identity.event), stand_up);
+    assert_eq!(details(&core, stand_up.reference.identity.event), stand_up);
     // Bob's history stays.
     support::ctrl_z(&core);
     // Bob's password still logs in.

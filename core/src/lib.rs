@@ -54,8 +54,8 @@ pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
     Apart, EventDraft, EventKind, EventTimes, ExceptionCounts, Frequency, Occurrence,
-    OccurrenceDetails, OccurrenceIdentity, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
-    ScopeExceptions, ServerObject, ShownTimes, TakenFields, UnsentChange,
+    OccurrenceDetails, OccurrenceIdentity, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd,
+    Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, TakenFields, UnsentChange,
 };
 pub use history::{
     AsksFirst, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, LaterChange,
@@ -88,7 +88,7 @@ use history::SnapshotWriter;
 use ical::read::PinningZones;
 use remote::Remote;
 use store::{CalendarToSync, Store};
-pub use store::{EventEntryId, StoreCheckViolation, check_local_store};
+pub use store::{EventEntryId, OccurrenceVersion, StoreCheckViolation, check_local_store};
 use sync_scheduler::SyncScheduler;
 use sync_status::{RunningSync, RunningSyncs, SyncStatusKeeper};
 
@@ -878,33 +878,41 @@ impl Core {
     /// unchanged description its original bytes, even if it was HTML, and an
     /// unchanged repeat rule its stored rule. A Recurring Event changes with
     /// all its Occurrences, from its first date, and an Exception alone (see
-    /// [`Core::edit_occurrence`]). Gives back the ID of the Event
-    /// afterwards: a new one after a move to another Calendar, which an
-    /// Undo of the move takes back to the old one.
-    pub fn edit_event(&self, id: EventEntryId, draft: EventDraft) -> Result<EventEntryId> {
-        self.edit_whole(id, Edit::Draft(draft))
+    /// [`Core::edit_occurrence`]). The Event is given by the
+    /// [`OccurrenceReference`] its details were read with, by its Event's ID
+    /// alone, and the change is refused with [`CoreError::ChangedSinceRead`],
+    /// writing nothing, where the Event changed since. Gives back the ID of
+    /// the Event afterwards: a new one after a move to another Calendar,
+    /// which an Undo of the move takes back to the old one.
+    pub fn edit_event(
+        &self,
+        reference: &OccurrenceReference,
+        draft: EventDraft,
+    ) -> Result<EventEntryId> {
+        self.edit_whole(reference, Edit::Draft(draft))
     }
 
     /// Moves an Event to another time, as a drag or a resize in the grid
     /// does, and leaves everything else as stored. `shown_times` is in the Display
     /// Time Zone; a timed Event keeps its Event Time Zones. A Recurring Event
-    /// moves with all its Occurrences, and an Exception alone. Gives back
-    /// the ID of the Event afterwards, which a move in time keeps.
+    /// moves with all its Occurrences, and an Exception alone, refused as
+    /// [`Core::edit_event`] refuses a change. Gives back the ID of the
+    /// Event afterwards, which a move in time keeps.
     pub fn reschedule_event(
         &self,
-        id: EventEntryId,
+        reference: &OccurrenceReference,
         shown_times: ShownTimes,
     ) -> Result<EventEntryId> {
-        self.edit_whole(id, Edit::Reschedule(shown_times))
+        self.edit_whole(reference, Edit::Reschedule(shown_times))
     }
 
     /// Changes an Event as a whole, and gives back the ID of the Event
     /// afterwards ([`event::edit_event`]).
-    fn edit_whole(&self, id: EventEntryId, edit: Edit) -> Result<EventEntryId> {
+    fn edit_whole(&self, reference: &OccurrenceReference, edit: Edit) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        let origin = edit.user_action(self.calendar_of(id)?);
+        let origin = edit.user_action(self.calendar_of(reference.identity.event)?);
         self.write_snapshot(origin, |snapshot_writer| {
-            event::edit_event(snapshot_writer, zone, id, edit)
+            event::edit_event(snapshot_writer, zone, reference, edit)
         })
     }
 
@@ -919,7 +927,11 @@ impl Core {
     }
 
     /// Changes one Occurrence of a Recurring Event, given by the
-    /// [`OccurrenceIdentity`] its [`Occurrence`] has, in the scope `choice` names:
+    /// [`OccurrenceReference`] its [`Occurrence`] or its details were read
+    /// with, in the scope `choice` names, refused with
+    /// [`CoreError::ChangedSinceRead`], writing nothing, where the
+    /// Occurrence changed since: its Recurring Event, or an Exception made
+    /// or changed at it. The scope is
     /// alone, as an Exception; with every later one, as a Recurring Event of
     /// their own; or with all of them. What the user changed is what differs
     /// from the Occurrence as it was. Exceptions in the scope keep what they
@@ -933,22 +945,22 @@ impl Core {
     /// the Event it became in another Calendar.
     pub fn edit_occurrence(
         &self,
-        identity: &OccurrenceIdentity,
+        reference: &OccurrenceReference,
         choice: ScopeChoice,
         draft: EventDraft,
     ) -> Result<EventEntryId> {
-        self.edit_in_scope(identity, choice, Edit::Draft(draft))
+        self.edit_in_scope(reference, choice, Edit::Draft(draft))
     }
 
     /// Moves one Occurrence of a Recurring Event to another time in a scope,
     /// as a drag or a resize in the grid does (see [`Core::edit_occurrence`]).
     pub fn reschedule_occurrence(
         &self,
-        identity: &OccurrenceIdentity,
+        reference: &OccurrenceReference,
         choice: ScopeChoice,
         shown_times: ShownTimes,
     ) -> Result<EventEntryId> {
-        self.edit_in_scope(identity, choice, Edit::Reschedule(shown_times))
+        self.edit_in_scope(reference, choice, Edit::Reschedule(shown_times))
     }
 
     /// The Exceptions with values of their own that the edit `draft` of one
@@ -984,14 +996,14 @@ impl Core {
     /// Event it belongs to afterwards ([`event::edit_occurrence`]).
     fn edit_in_scope(
         &self,
-        identity: &OccurrenceIdentity,
+        reference: &OccurrenceReference,
         choice: ScopeChoice,
         edit: Edit,
     ) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        let origin = edit.user_action(self.calendar_of(identity.event)?);
+        let origin = edit.user_action(self.calendar_of(reference.identity.event)?);
         self.write_snapshot(origin, |snapshot_writer| {
-            event::edit_occurrence(snapshot_writer, zone, identity, choice, edit)
+            event::edit_occurrence(snapshot_writer, zone, reference, choice, edit)
         })
     }
 

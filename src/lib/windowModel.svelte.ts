@@ -72,8 +72,9 @@ export interface Directory {
  * its ID alone, as from the Asks First dialog.
  */
 export function marks(selected: OccurrenceIdentity | undefined, occurrence: Occurrence): boolean {
-  if (selected === undefined || occurrence.identity.event !== selected.event) return false;
-  return opensWhole(selected) || sameIdentity(selected, occurrence.identity);
+  const { identity } = occurrence.reference;
+  if (selected === undefined || identity.event !== selected.event) return false;
+  return opensWhole(selected) || sameIdentity(selected, identity);
 }
 
 /** The details of the Selection Key are open, as the window told the model (Open Details). */

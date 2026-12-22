@@ -6,7 +6,8 @@ export type * from './types.generated';
 
 /**
  * `T` with plain numbers and strings in place of its branded IDs and keys,
- * as serialized samples and JSON fixtures have them.
+ * and a plain object in place of an opaque value such as an
+ * `OccurrenceVersion`, as serialized samples and JSON fixtures have them.
  */
 export type Unbranded<T> = T extends number
   ? number
@@ -16,7 +17,9 @@ export type Unbranded<T> = T extends number
       ? T
       : T extends readonly (infer Item)[]
         ? Unbranded<Item>[]
-        : { [Key in keyof T]: Unbranded<T[Key]> };
+        : T extends { readonly __brand: string }
+          ? object
+          : { [Key in keyof T]: Unbranded<T[Key]> };
 
 /** Whether `error`, as a core command rejected with it, is the error `code`. */
 export function isErrorCode(error: unknown, code: ErrorCode['code']): boolean {

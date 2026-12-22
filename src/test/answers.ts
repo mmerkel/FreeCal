@@ -8,6 +8,7 @@ import type {
   AccountId,
   Calendar,
   EventEntryId,
+  EventKind,
   Occurrence,
   OccurrenceDetails,
   OccurrenceIdentity,
@@ -15,7 +16,14 @@ import type {
   SyncStatuses,
 } from '../core/types';
 import { DEFAULT_SETTINGS } from '../lib/settings';
-import { accountId, calendarId, eventEntryId, recurrenceId, snapshotId } from './ids';
+import {
+  accountId,
+  calendarId,
+  eventEntryId,
+  occurrenceReference,
+  recurrenceId,
+  snapshotId,
+} from './ids';
 import { FakeCore } from './fakeCore';
 
 /** The Local Account, as every Local Store has it. */
@@ -80,25 +88,40 @@ export function caldavAccount(username: string, id: AccountId = accountId(nextId
 }
 
 /**
+ * The parts of an Occurrence Reference a test may give: its identity and
+ * Event Kind; the version is read at the Event's ID.
+ */
+interface ReferenceParts {
+  identity?: OccurrenceIdentity;
+  kind?: EventKind;
+}
+
+/**
  * The details of a single Event with `fields`, or of a Recurring Event when
  * they give a `repeat`, opened whole by a new ID unless the test gives the
  * `identity`. Its location and description are one line of plain text unless
  * the test gives the structured text the core would build.
  */
 export function event(
-  fields: Partial<Omit<OccurrenceDetails, 'location' | 'description'>> &
-    Pick<OccurrenceDetails, 'calendarId' | 'title' | 'shownTimes'> & {
+  fields: Partial<Omit<OccurrenceDetails, 'location' | 'description' | 'reference'>> &
+    Pick<OccurrenceDetails, 'calendarId' | 'title' | 'shownTimes'> &
+    ReferenceParts & {
       location?: StructuredText | string;
       description?: StructuredText | string;
     },
 ): OccurrenceDetails {
-  const { location = '', description = '', ...rest } = fields;
+  const {
+    location = '',
+    description = '',
+    identity = { event: eventEntryId(nextId++) },
+    kind = fields.repeat ? 'recurringEvent' : 'single',
+    ...rest
+  } = fields;
   return {
-    identity: { event: eventEntryId(nextId++) },
+    reference: occurrenceReference(identity, kind),
     pinnedZone: null,
     repeat: null,
     customRepeat: false,
-    kind: rest.repeat ? 'recurringEvent' : 'single',
     repeatEditable: true,
     apart: null,
     hasGuests: false,
@@ -127,7 +150,7 @@ export function seriesIdentity(
   id: string,
 ): OccurrenceIdentity {
   return {
-    event: typeof of === 'object' ? of.identity.event : of,
+    event: typeof of === 'object' ? of.reference.identity.event : of,
     recurrenceId: recurrenceId(id),
   };
 }
@@ -142,24 +165,28 @@ export function seriesDetails(
   id: string,
   shownTimes: OccurrenceDetails['shownTimes'],
 ): OccurrenceDetails {
-  return { ...of, identity: seriesIdentity(of, id), shownTimes };
+  const reference = { ...of.reference, identity: seriesIdentity(of, id) };
+  return { ...of, reference, shownTimes };
 }
 
 /**
- * The Occurrence of the details `of` at their own time, by their identity,
+ * The Occurrence of the details `of` at their own time, by their reference,
  * or at `fields.shownTimes` with the `fields.identity` the test gives for an
  * Occurrence of a Recurring Event (`seriesIdentity`).
  */
-export function occurrence(of: OccurrenceDetails, fields: Partial<Occurrence> = {}): Occurrence {
+export function occurrence(
+  of: OccurrenceDetails,
+  fields: Partial<Occurrence> & ReferenceParts = {},
+): Occurrence {
+  const { identity = of.reference.identity, kind = of.reference.kind, ...rest } = fields;
   return {
-    identity: of.identity,
+    reference: { ...of.reference, identity, kind },
     calendarId: of.calendarId,
     title: of.title,
     shownTimes: of.shownTimes,
-    kind: of.kind,
     hasGuests: of.hasGuests,
     unsentSince: of.unsentChange?.since ?? null,
-    ...fields,
+    ...rest,
   };
 }
 

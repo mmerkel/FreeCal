@@ -16,9 +16,28 @@ Spec: "Creating and editing Events", "Sync". ADR 0020, ADR 0021, ADR 0023. Layou
 
 **Effort:** M
 
-- [ ] `Occurrence` and `OccurrenceDetails` carry an `OccurrenceReference` with its `OccurrenceVersion` and Event Kind; `Occurrence.kind` is gone
+- [x] `Occurrence` and `OccurrenceDetails` carry an `OccurrenceReference` with its `OccurrenceVersion` and Event Kind; `Occurrence.kind` is gone
 - [ ] Each of the four operations is refused with `ChangedSinceRead`, writing nothing, after a change since the read: to the Event Entry it names, to the Recurring Event of an Occurrence, an Exception created or removed at the Occurrence, and a change to Unimplemented Fields only (a core test per operation and case)
-- [ ] A reference read after an Undo that brought back the version read before is current again (a core test)
-- [ ] An identity naming nothing current is still `EventNotFound`, not `ChangedSinceRead`
-- [ ] The window hands back the reference it read; its mocks and `src/test/ids.ts` make references
-- [ ] `GLOSSARY.md` follows: Occurrence Version and Occurrence Reference as written for this ticket, checked against what was built
+- [x] A reference read after an Undo that brought back the version read before is current again (a core test)
+- [x] An identity naming nothing current is still `EventNotFound`, not `ChangedSinceRead`
+- [x] The window hands back the reference it read; its mocks and `src/test/ids.ts` make references
+- [x] `GLOSSARY.md` follows: Occurrence Version and Occurrence Reference as written for this ticket, checked against what was built
+
+## Comments
+
+Started from commit 03aefbe.
+
+Implemented (Claude, 2026-12-22, user away):
+
+- **Decision, for review:** an Exception removed since the read is `EventNotFound`, not `ChangedSinceRead`. The details of an Exception name it by its own ID, so once it is gone the identity names nothing current, and the order of checks puts that first. The box's "removed" case is tested that way (`an_exception_removed_since_names_nothing_current`, `core/tests/stale_reads.rs`). Strongest con: the box and the glossary's Occurrence Version say a removed Exception makes the reference stale, and the window can't tell "changed" from "gone" here when ticket 291 reacts.
+- **Decision, for review:** the version is checked before the identity (`Opened::load_as_read`, then `Opened::occurrence_of`, `core/src/event/mod.rs`). A Recurring Event that stopped repeating since the read is therefore `ChangedSinceRead` for its old Occurrences, not `OccurrenceNotFound`; three tests now expect that (`an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone`, `a_drop_on_an_occurrence_whose_rule_is_gone_now_is_refused`, renamed from `…_is_not_found`). Strongest con: an `OccurrenceNotFound` reached by a fresh read is now hard to test, so tests of a misnamed identity build one at the current version by hand (`support::named_as_read`).
+- **Decision, for review:** `edit_event` and `reschedule_event` refuse a reference whose identity has a recurrence ID with `OccurrenceNotFound`. An Occurrence of the rule is changed in a scope, never as an Event. Strongest con: a rule the ticket didn't ask for; before, they took an Event's ID, so the case couldn't come up.
+- **Decision, for review:** `identity` and `kind` moved into `reference` on `Occurrence` and `OccurrenceDetails`, rather than the reference sitting beside them. Strongest con: a wide mechanical diff, and `x.reference.identity` everywhere the window only wants the identity.
+- **Decision, for review:** the grid takes the version of a single Event or a Recurring Event from its own row (`RangeEvent::own_occurrence_version`, `core/src/store/mod.rs`), and an Exception's from its UID's loaded Entries, so no extra read per single Event. Strongest con: two places compute one rule; `the_details_hand_back_the_reference_the_grid_reads` checks they agree.
+- **Decision, for review:** `CurrentVersions` (`core/src/store/mod.rs`) is reused, now pairing each Entry Version with its Event Entry, rather than a new type. Strongest con: it was meant to go with the Unsent Changes in ticket 192 and now has a second use.
+- **Decision, for review:** the window's text for `changedSinceRead` is a fragment like the other error texts, "the event changed in the meantime; look at it again and repeat your change", as the window sets it after a colon. The core's `CoreError` text is the ticket's sentence. Strongest con: two wordings of one message.
+- **Decision, for review:** a whole Recurring Event's version doesn't cover its Exceptions; an Exception changed since doesn't make the Recurring Event's reference stale. That is left to ticket 296's fingerprint. Strongest con: an edit of the whole series can still overwrite an Exception changed since the read.
+- In TypeScript the version is `{ readonly __brand: "OccurrenceVersion" }`; `Unbranded` (`src/core/types.ts`) maps such an opaque brand to `object` so that the samples type-check. Tests make versions and references with `occurrenceVersion` and `occurrenceReference` (`src/test/ids.ts`).
+- Box 2 stays open: the case "a change to Unimplemented Fields only" is written (`a_change_to_unimplemented_fields_only_refuses_each_change`) and switched off `until ticket 186`, as Entry Versions hold no Unimplemented Fields before it, so a re-import changing only those writes nothing. The other cases pass for all four operations.
+- New terms: none outside the glossary's. Code only, test helpers: `support::unread`, `support::named_as_read`, the trait `support::Identifies`.
+- Conformance Breaches: none.

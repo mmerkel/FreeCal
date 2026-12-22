@@ -114,7 +114,7 @@ export type Colour = string;
  * Most codes stand for a [`CoreError`]; the last ones are failures of the
  * shell's own commands.
  */
-export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "dayOnlyFromFirst" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "undoUidNotChanged" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
+export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "changedSinceRead" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "dayOnlyFromFirst" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "undoUidNotChanged" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
 
 /**
  * What the user gives an Event when creating or editing it.
@@ -294,16 +294,12 @@ madeAt: string, };
  */
 export type Occurrence = {
 /**
- * Its Occurrence Identity, which its details are read by and the
- * commands of one Occurrence take; its `event` is the Event it belongs
- * to, an Exception's own.
+ * Its Occurrence Reference, from the same read: its identity, which its
+ * details are read by, with its `event` the Event it belongs to, an
+ * Exception's own; and the Event Kind of its Event, an Occurrence the
+ * rule gives the Recurring Event's.
  */
-identity: OccurrenceIdentity, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
-/**
- * The Event Kind of its Event: an Occurrence the rule gives is the
- * Recurring Event's.
- */
-kind: EventKind,
+reference: OccurrenceReference, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
 /**
  * Whether its Event has guests, which makes it read-only (spec:
  * "Attendees"), as [`OccurrenceDetails::has_guests`] says.
@@ -328,12 +324,14 @@ unsentSince: string | null, };
  */
 export type OccurrenceDetails = {
 /**
- * Its Occurrence Identity. For an Occurrence an Exception changed it is
- * the Exception's, also when the identity it was read by named it by
- * its Recurring Event and recurrence ID, as when the Exception was
- * made since.
+ * Its Occurrence Reference, from the same read. For an Occurrence an
+ * Exception changed its identity is the Exception's, also when the
+ * identity it was read by named it by its Recurring Event and
+ * recurrence ID, as when the Exception was made since. Its Event Kind
+ * says whether a change to it asks the Scope Prompt: an Occurrence of
+ * the rule is the Recurring Event's.
  */
-identity: OccurrenceIdentity, calendarId: CalendarId, title: string,
+reference: OccurrenceReference, calendarId: CalendarId, title: string,
 /**
  * When it happens: an Occurrence of the rule's own times, else its
  * Event's.
@@ -356,11 +354,6 @@ repeat: Repeat | null,
  * weekdays of a weekly rule. Those are kept while the frequency stays.
  */
 customRepeat: boolean,
-/**
- * Its Event Kind, which says whether a change to it asks the Scope
- * Prompt: an Occurrence of the rule is the Recurring Event's.
- */
-kind: EventKind,
 /**
  * Whether the editor may change the repeat rule: a single Event's, a
  * Recurring Event's, and an Exception's, which is its Recurring
@@ -407,6 +400,28 @@ madeBy: SnapshotId | null, };
  * ID already identifies it. The Event Kind stands beside it, never in it.
  */
 export type OccurrenceIdentity = { event: EventEntryId, recurrenceId?: RecurrenceId, };
+
+/**
+ * An Occurrence Reference: an Occurrence as it was read, which a change
+ * to it hands back: its Occurrence Identity, the Occurrence Version it was
+ * read at, and its Event Kind, which the window decides on the Scope
+ * Prompt by. A change whose version is no longer current is refused
+ * ([`CoreError::ChangedSinceRead`]); the core computes the kind again and
+ * ignores the one handed back.
+ */
+export type OccurrenceReference = { identity: OccurrenceIdentity, version: OccurrenceVersion, kind: EventKind, };
+
+/**
+ * An Occurrence Version: the Entry Versions an Occurrence was read at, by
+ * row ID, that of the Event Entry without a recurrence ID in its Calendar
+ * and UID and that of the Exception at the Occurrence's recurrence ID,
+ * each or none. A write handed an older one than the current is refused
+ * ([`crate::CoreError::ChangedSinceRead`]); an Undo that brings back the
+ * Entry Versions read makes it current again (ADR 0020). Plain on the wire
+ * and opaque to the window, which hands it back as it got it; its fields
+ * are private to the Local Store, so the rest of the core only compares it.
+ */
+export type OccurrenceVersion = { readonly __brand: "OccurrenceVersion" };
 
 /**
  * The most important state of all server Accounts and Calendars, as the
