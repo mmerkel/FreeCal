@@ -1,6 +1,8 @@
 mod support;
 
-use freecal_core::{AccountId, Calendar, Colour, Core, CoreError, ErrorCode, Signal};
+use freecal_core::{
+    AccountId, Calendar, Colour, Core, CoreError, ErrorCode, OccurrenceIdentity, Signal,
+};
 use support::radicale::{NewCalendar, Radicale, User};
 use support::{Harness, add_account, calendar, draft, timed};
 
@@ -471,7 +473,11 @@ fn several_accounts_side_by_side_each_keep_their_own_password_and_calendars() {
     assert!(accounts.contains(&bobs) && !accounts.contains(&alices));
     assert_eq!(harness.keyring.secrets(), vec![bob.password.clone()]);
     assert_eq!(core.list_calendars().unwrap(), vec![bobs_calendar]);
-    assert_eq!(core.event(stand_up.id).unwrap(), stand_up);
+    assert_eq!(
+        core.occurrence_details(&OccurrenceIdentity::of_event(stand_up.identity.event))
+            .unwrap(),
+        stand_up
+    );
     // Bob's history stays.
     support::ctrl_z(&core);
     // Bob's password still logs in.

@@ -320,7 +320,7 @@ test('marks only the open Occurrence of a Recurring Event', async () => {
     ...thisMonth,
     occurrences: recurring,
     calendars: [home],
-    selected: { event: eventEntryId(7), name: recurring[1].identity },
+    selected: recurring[1].identity,
   });
 
   await waitFor(() => expect(chip('Yoga 06')).toHaveClass('selected-event'));
@@ -332,7 +332,7 @@ test('marks the selected Event', async () => {
     ...thisMonth,
     occurrences: [occurrence({ id: 1, title: 'Chosen' }), occurrence({ id: 2, title: 'Other' })],
     calendars: [home],
-    selected: { event: eventEntryId(1), name: null },
+    selected: { event: eventEntryId(1) },
   });
 
   await waitFor(() => expect(chip('Chosen')).toHaveClass('selected-event'));

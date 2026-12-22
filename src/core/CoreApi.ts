@@ -5,7 +5,6 @@ import type {
   AvailableCalendar,
   Calendar,
   CalendarId,
-  Event,
   EventEntryId,
   EventHistoryLine,
   ErrorCode,
@@ -15,6 +14,7 @@ import type {
   ImportOutcome,
   ImportSummary,
   Occurrence,
+  OccurrenceDetails,
   OccurrenceIdentity,
   ScopeChoice,
   Settings,
@@ -125,8 +125,13 @@ export interface CoreApi {
    * (exclusive), in the Display Time Zone and ordered by start.
    */
   listOccurrences(from: Temporal.PlainDate, to: Temporal.PlainDate): Promise<Occurrence[]>;
-  /** An Event, by its ID, with everything its details and editor show. */
-  event(id: EventEntryId): Promise<Event>;
+  /**
+   * The details of the Occurrence `identity`, everything its details and
+   * editor show, in one read: an Occurrence of the rule's own times and Event
+   * Kind, or, by an Event's ID alone, the Event's own. Rejects with
+   * `eventNotFound` for one that names no current Occurrence.
+   */
+  occurrenceDetails(identity: OccurrenceIdentity): Promise<OccurrenceDetails>;
   /**
    * An Event's History: one line per Version Span, newest first, each with
    * when and how its Snapshot was made and the Field Groups that differ
@@ -135,7 +140,7 @@ export interface CoreApi {
    */
   eventHistory(id: EventEntryId): Promise<EventHistoryLine[]>;
   /** Creates an Event in a writable Calendar. */
-  createEvent(draft: EventDraft): Promise<Event>;
+  createEvent(draft: EventDraft): Promise<OccurrenceDetails>;
   /**
    * Changes an Event, possibly moving it to another writable Calendar. A
    * repeat rule left as the Event's `repeat` keeps its stored rule. A

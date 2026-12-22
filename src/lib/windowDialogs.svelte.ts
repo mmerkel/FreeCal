@@ -4,7 +4,6 @@ import type {
   Calendar,
   CalendarId,
   EventDraft,
-  EventEntryId,
   EventKind,
   ExceptionCounts,
   LaterChange,
@@ -36,7 +35,12 @@ type Open =
       draft: EventDraft;
       customRepeat: boolean;
       repeatable: boolean;
-      /** The Event Kind of the Event edited, which says whether Save asks the Scope Prompt. */
+      /**
+       * The Occurrence Identity and Event Kind of the details the editor
+       * started from, one read, which Save changes by and which say
+       * whether it asks the Scope Prompt.
+       */
+      identity: OccurrenceIdentity;
       eventKind: EventKind;
     }
   | { kind: 'creating'; draft: EventDraft }
@@ -46,6 +50,16 @@ type Open =
   | { kind: 'asksFirst'; asking: AsksFirst; redo: boolean }
   | { kind: 'settings' }
   | { kind: 'about' };
+
+/**
+ * Whether a change to the Occurrence with the identity `identity` and the
+ * Event Kind `kind` asks the Scope Prompt: an Exception's, wherever it was
+ * opened, and an Occurrence of a Recurring Event's rule; a single Event's
+ * and a Recurring Event's opened whole, by its ID alone, ask none.
+ */
+function asksScope(identity: OccurrenceIdentity, kind: EventKind) {
+  return kind === 'exception' || (kind === 'recurringEvent' && identity.recurrenceId !== undefined);
+}
 
 /** Whether `open` is open on the Window Model's Selection Key: the details or the editor. */
 function isOnSelection(open: Open | undefined) {
@@ -185,23 +199,24 @@ export class WindowDialogs {
   get #selectionKey() {
     return isOnSelection(this.#open) ? this.#model.selectionKey : undefined;
   }
-  /** What the details are open on, none when they aren't open. */
-  get #detailsKey() {
-    return this.#open?.kind === 'details' ? this.#selectionKey : undefined;
-  }
   /** What the details or the editor are open on, which the grid marks; none when neither is. */
   get selected() {
     return this.#selectionKey;
   }
-  /** Whether the details or the editor are open on an Occurrence rather than a whole Event. */
-  get occurrenceOpen() {
-    return this.#selectionKey !== undefined && this.#selectionKey.name !== null;
+  /**
+   * The details open, as last read, none while they aren't open or not
+   * read yet.
+   */
+  get #details() {
+    return this.#open?.kind === 'details' ? this.#model.opened : undefined;
   }
-  /** The Occurrence whose details are open, as the grid shows it. */
-  get openedOccurrence() {
-    const detailsKey = this.#detailsKey;
-    if (!detailsKey || detailsKey.name === null) return undefined;
-    return this.#occurrence(detailsKey.name);
+  /**
+   * Whether the open details are of an Occurrence whose change asks the
+   * Scope Prompt, so that Delete offers it alone.
+   */
+  get occurrenceOpen() {
+    const details = this.#details;
+    return details !== undefined && asksScope(details.identity, details.kind);
   }
   /** The Occurrence in view with the Occurrence Identity `identity`. */
   #occurrence(identity: OccurrenceIdentity) {
@@ -248,47 +263,47 @@ export class WindowDialogs {
   }
 
   /**
-   * Opens the details of the Event with ID `event`: of its Occurrence with
-   * the Occurrence Identity `identity`, or with `null` of the whole Event.
+   * Opens the details of the Occurrence with the Occurrence Identity
+   * `identity`, or, by an Event's ID alone, of that Event whole.
    */
-  openDetails(event: EventEntryId, identity: OccurrenceIdentity | null = null) {
+  openDetails(identity: OccurrenceIdentity) {
     this.#failure = undefined;
     this.#show({ kind: 'details' });
-    this.#model.openDetails({ event, name: identity }, () => this.close());
+    this.#model.openDetails(identity, () => this.close());
   }
 
   /**
-   * Edits the Event whose details are open; for an Occurrence of a
-   * Recurring Event, that Occurrence, and Save asks which Occurrences the
+   * Edits what the open details show; for an Occurrence whose change asks
+   * the Scope Prompt, that Occurrence, and Save asks which Occurrences the
    * change is for.
    */
   startEditing() {
-    const event = this.#model.opened;
-    if (this.#open?.kind !== 'details' || !event) return;
+    const event = this.#details;
+    if (!event) return;
     this.#editorSession++;
     this.#show({
       kind: 'editing',
       draft: {
         calendarId: event.calendarId,
         title: event.title,
-        shownTimes: this.openedOccurrence?.shownTimes ?? event.shownTimes,
+        shownTimes: event.shownTimes,
         location: event.location.text,
         description: event.description.text,
         repeat: event.repeat,
       },
       customRepeat: event.customRepeat,
       repeatable: event.repeatEditable,
+      identity: event.identity,
       eventKind: event.kind,
     });
   }
 
   /**
    * Saves the open editor's draft and closes the editor, without opening
-   * the details again: the grid shows the change. For an Occurrence of a
-   * Recurring Event it asks which Occurrences the change is for first, and
-   * cancelling that leaves the editor open. Rejects when the core does, for
-   * the editor to say why. An Event of the kind single, an Occurrence of
-   * one too, is changed alone and asks none.
+   * the details again: the grid shows the change. Where the change asks the
+   * Scope Prompt (`asksScope`) it asks which Occurrences the change is for
+   * first, and cancelling that leaves the editor open; any other Event is
+   * changed whole. Rejects when the core does, for the editor to say why.
    */
   async save(draft: EventDraft) {
     const editor = this.#open;
@@ -298,18 +313,19 @@ export class WindowDialogs {
       this.#confirm(t('undo.done.created'));
       return;
     }
-    const selectionKey = this.#selectionKey;
-    if (editor?.kind !== 'editing' || !selectionKey) return;
-    const { event, name } = selectionKey;
+    if (editor?.kind !== 'editing') return;
+    const { identity } = editor;
     // The ID the edit answers is dropped: the editor closes, and nothing
     // stays open to follow the Event.
-    if (name === null || editor.eventKind === 'single') {
-      await this.#core.editEvent(event, draft);
+    if (!asksScope(identity, editor.eventKind)) {
+      await this.#core.editEvent(identity.event, draft);
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
-      const choice = await this.#askScope(change, () => this.#core.exceptionCounts(name, draft));
+      const choice = await this.#askScope(change, () =>
+        this.#core.exceptionCounts(identity, draft),
+      );
       if (choice === null) return;
-      await this.#core.editOccurrence(name, choice, draft);
+      await this.#core.editOccurrence(identity, choice, draft);
     }
     this.close();
     this.#confirm(t('undo.done.edited'));
@@ -318,8 +334,7 @@ export class WindowDialogs {
   /** Leaves the editor: back to the details of an existing Event, else closed. */
   cancelEditing() {
     const selectionKey = this.#selectionKey;
-    if (this.#open?.kind === 'editing' && selectionKey)
-      this.openDetails(selectionKey.event, selectionKey.name);
+    if (this.#open?.kind === 'editing' && selectionKey) this.openDetails(selectionKey);
     else this.close();
   }
 
@@ -383,18 +398,18 @@ export class WindowDialogs {
 
   /** Deletes the Event whose details are open, all its Occurrences. */
   async remove() {
-    const detailsKey = this.#detailsKey;
-    if (!detailsKey) return;
-    const { event } = detailsKey;
+    const details = this.#details;
+    if (!details) return;
+    const { event } = details.identity;
     await this.#deleting(() => this.#core.deleteEvent(event));
   }
 
-  /** Deletes the Occurrence whose details are open. */
+  /** Deletes the Occurrence whose details are open, where its change asks the Scope Prompt. */
   async removeOccurrence() {
-    const detailsKey = this.#detailsKey;
-    if (!detailsKey || detailsKey.name === null) return;
-    const { name } = detailsKey;
-    await this.#deleting(() => this.#core.deleteOccurrence(name));
+    const details = this.#details;
+    if (!details || !asksScope(details.identity, details.kind)) return;
+    const { identity } = details;
+    await this.#deleting(() => this.#core.deleteOccurrence(identity));
   }
 
   /** Opens a link of the open details or About in the system browser. */

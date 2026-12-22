@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { samples } from '../core/samples.generated';
 import { tauriCore } from '../core/tauriCore';
-import type { Calendar, Event, EventDraft, Signal } from '../core/types';
+import type { Calendar, EventDraft, OccurrenceDetails, Signal } from '../core/types';
 import { accountId, calendarId, eventEntryId } from './ids';
 import { failure, FakeCore, first, settled } from './fakeCore';
 
@@ -12,9 +12,11 @@ describe('a call nobody scripted', () => {
     const core = new FakeCore();
 
     expect(await core.listCalendars()).toEqual(samples.Calendar);
-    expect(await core.event(eventEntryId(3))).toEqual(samples.Event[0]);
+    expect(await core.occurrenceDetails({ event: eventEntryId(3) })).toEqual(
+      samples.OccurrenceDetails[0],
+    );
     expect(await core.settings()).toEqual(samples.Settings[0]);
-    expect(await core.createEvent(draft)).toEqual(samples.Event[0]);
+    expect(await core.createEvent(draft)).toEqual(samples.OccurrenceDetails[0]);
   });
 
   test('answers with nothing where the answer can be nothing', async () => {
@@ -64,9 +66,9 @@ describe('a scripted answer', () => {
 
   test('rejects with its error code', async () => {
     const core = new FakeCore();
-    core.answer('event', failure({ code: 'eventNotFound' }));
+    core.answer('occurrenceDetails', failure({ code: 'eventNotFound' }));
 
-    await expect(core.event(eventEntryId(3))).rejects.toEqual({
+    await expect(core.occurrenceDetails({ event: eventEntryId(3) })).rejects.toEqual({
       code: 'eventNotFound',
     });
   });
@@ -96,7 +98,10 @@ describe('a scripted answer', () => {
       code: 'localStoreFailed',
     });
 
-    const created: Event = { ...first<Event>(samples.Event), title: 'Created' };
+    const created: OccurrenceDetails = {
+      ...first<OccurrenceDetails>(samples.OccurrenceDetails),
+      title: 'Created',
+    };
     core.answer('createEvent', created);
 
     expect(await core.createEvent(draft)).toEqual(created);
@@ -215,11 +220,11 @@ describe('the recorded calls', () => {
 
   test('include a call still waiting for its answer', () => {
     const core = new FakeCore();
-    core.pending('event');
+    core.pending('occurrenceDetails');
 
-    void core.event(eventEntryId(3));
+    void core.occurrenceDetails({ event: eventEntryId(3) });
 
-    expect(core.callsOf('event')).toEqual([[eventEntryId(3)]]);
+    expect(core.callsOf('occurrenceDetails')).toEqual([[{ event: eventEntryId(3) }]]);
   });
 });
 

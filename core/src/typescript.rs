@@ -17,11 +17,11 @@ use crate::event::RecurrenceId;
 
 use crate::{
     Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
-    Colour, ErrorCode, Event, EventDraft, EventEntryId, EventKind, ExceptionCounts, ExistingEvents,
-    Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceIdentity, Piece, PinnedZone,
-    Provider, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin,
-    Settings, SettingsUpdate, ShownTimes, SidebarState, Signal, StructuredText, TakenFields,
-    UnsentChange, View,
+    Colour, ErrorCode, EventDraft, EventEntryId, EventKind, ExceptionCounts, ExistingEvents,
+    Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails, OccurrenceIdentity,
+    Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions,
+    SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
+    StructuredText, TakenFields, UnsentChange, View,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -78,7 +78,7 @@ fn types() -> (String, Vec<String>) {
     types.visit::<AddedAccount>();
     types.visit::<Calendar>();
     types.visit::<Occurrence>();
-    types.visit::<Event>();
+    types.visit::<OccurrenceDetails>();
     types.visit::<EventDraft>();
     types.visit::<Scope>();
     types.visit::<ExceptionCounts>();
@@ -184,8 +184,8 @@ fn samples_file() -> (String, Vec<String>) {
     let event_id = EventEntryId(7);
     let exception_id = EventEntryId(8);
     let recurrence_id = RecurrenceId::read("2026-10-05T09:30:00[Europe/Berlin]").unwrap();
-    let event = Event {
-        id: event_id,
+    let event = OccurrenceDetails {
+        identity: OccurrenceIdentity::of_event(event_id),
         calendar_id: CalendarId(2),
         title: "Dentist".to_owned(),
         shown_times: timed,
@@ -206,20 +206,27 @@ fn samples_file() -> (String, Vec<String>) {
         since: unsent_since,
         send_failure: Some(SendFailure::ServerChanged),
     };
-    let exception = Event {
-        id: exception_id,
+    let exception = OccurrenceDetails {
+        identity: OccurrenceIdentity::of_event(exception_id),
         kind: EventKind::Exception,
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
         ..event.clone()
     };
-    let apart = Event {
-        id: exception_id,
+    let apart = OccurrenceDetails {
+        identity: OccurrenceIdentity::of_event(exception_id),
         repeat: None,
         custom_repeat: false,
         kind: EventKind::Single,
         repeat_editable: false,
         apart: Some(Apart::NamesNoOccurrence),
+        ..event.clone()
+    };
+    let of_the_rule = OccurrenceDetails {
+        identity: OccurrenceIdentity {
+            event: event_id,
+            recurrence_id: Some(recurrence_id.clone()),
+        },
         ..event.clone()
     };
     let server = ServerLogin {
@@ -398,7 +405,7 @@ fn samples_file() -> (String, Vec<String>) {
             description: description.text.clone(),
             repeat: Some(repeat),
         }]),
-        samples(&[event.clone(), exception, apart]),
+        samples(&[event.clone(), exception, apart, of_the_rule]),
         samples(&[
             Occurrence {
                 identity: OccurrenceIdentity::of_event(EventEntryId(9)),

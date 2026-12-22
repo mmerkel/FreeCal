@@ -29,7 +29,7 @@
   import { textColourOn } from './palette';
   import { outlineDue } from './unsent';
   import { firstWeekdayNumber } from './week.svelte';
-  import { canEdit, marks, whyReadOnly, type SelectionKey } from './windowModel.svelte';
+  import { canEdit, marks, whyReadOnly } from './windowModel.svelte';
   import {
     gridId,
     identityOf,
@@ -49,10 +49,10 @@
     /** For the colours of the Occurrences. */
     calendars: Calendar[];
     /**
-     * What is open, which the grid marks: the Occurrence opened, or all
-     * Occurrences of an Event opened whole.
+     * What is open, the Selection Key, which the grid marks: the Occurrence
+     * opened, or all Occurrences of an Event opened whole.
      */
-    selected?: SelectionKey;
+    selected?: OccurrenceIdentity;
     /** The view now shows these dates. */
     onrangechange?: (range: VisibleRange) => void;
     /** The user clicked an empty slot or dragged across a range. */

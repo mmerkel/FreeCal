@@ -118,7 +118,7 @@ test('the Event commands pass their arguments under the names the shell expects'
     Temporal.PlainDate.from('2026-09-28'),
     Temporal.PlainDate.from('2026-11-09'),
   );
-  await tauriCore.event(id);
+  await tauriCore.occurrenceDetails(identity);
   await tauriCore.eventHistory(id);
   await tauriCore.createEvent(draft);
   await tauriCore.editEvent(id, draft);
@@ -141,7 +141,7 @@ test('the Event commands pass their arguments under the names the shell expects'
 
   expect(invoked).toEqual([
     ['list_occurrences', { from: '2026-09-28', to: '2026-11-09' }],
-    ['event', { id }],
+    ['occurrence_details', { identity }],
     ['event_history', { id }],
     ['create_event', { draft }],
     ['edit_event', { id, draft }],

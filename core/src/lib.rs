@@ -53,9 +53,9 @@ pub use calendar::{AvailableCalendar, Calendar, CalendarId, Colour};
 pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode};
 pub use event::{
-    Apart, Event, EventDraft, EventKind, EventTimes, ExceptionCounts, Frequency, Occurrence,
-    OccurrenceIdentity, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions,
-    ServerObject, ShownTimes, TakenFields, UnsentChange,
+    Apart, EventDraft, EventKind, EventTimes, ExceptionCounts, Frequency, Occurrence,
+    OccurrenceDetails, OccurrenceIdentity, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
+    ScopeExceptions, ServerObject, ShownTimes, TakenFields, UnsentChange,
 };
 pub use history::{
     AsksFirst, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, LaterChange,
@@ -829,10 +829,14 @@ impl Core {
         event::occurrences(&self.store(), from, to, self.clock.time_zone())
     }
 
-    /// An Event with everything its details and editor show.
-    pub fn event(&self, id: EventEntryId) -> Result<Event> {
-        let store = self.store();
-        Opened::load(&*store, id)?.to_event(&store, self.clock.time_zone())
+    /// The details of the Occurrence `identity`, everything its details and
+    /// editor show, in one read: an Occurrence of the rule's own times and
+    /// Event Kind with its Recurring Event's other values, or an Event's
+    /// own, for an identity without a recurrence ID
+    /// ([`OccurrenceDetails`]). [`CoreError::EventNotFound`] for one that
+    /// names no current Occurrence.
+    pub fn occurrence_details(&self, identity: &OccurrenceIdentity) -> Result<OccurrenceDetails> {
+        Opened::load_details(&self.store(), self.clock.time_zone(), identity)
     }
 
     /// The Server Object an Event belongs to (ADR 0015), as the server last
@@ -857,12 +861,12 @@ impl Core {
 
     /// Creates an Event in a writable Calendar, a Recurring Event when the
     /// draft has a repeat rule.
-    pub fn create_event(&self, draft: EventDraft) -> Result<Event> {
+    pub fn create_event(&self, draft: EventDraft) -> Result<OccurrenceDetails> {
         let zone = self.clock.time_zone();
         let created = self.write_snapshot(user_action(UserAction::Created), |snapshot_writer| {
             event::create_event(snapshot_writer, zone, draft)
         })?;
-        self.event(created)
+        self.occurrence_details(&OccurrenceIdentity::of_event(created))
     }
 
     /// Changes an Event, possibly moving it to another writable Calendar.

@@ -5,9 +5,8 @@ import type {
   Account,
   Calendar,
   ErrorCode,
-  Event,
-  EventEntryId,
   Occurrence,
+  OccurrenceDetails,
   OccurrenceIdentity,
   Settings,
   SettingsUpdate,
@@ -67,26 +66,17 @@ export interface Directory {
 }
 
 /**
- * What the details or the editor are open on, which the grid marks
- * (Selection Key): the ID of the Event the details show and, when an
- * Occurrence was opened, its Occurrence Identity; `null` when the whole Event
- * was, as from the Asks First dialog. Both stay as they are while the Event
- * changes, so nothing refreshes them. The Window Model holds it, and the
- * details, the editor and the grid read it from there
- * (`WindowModel::selectionKey`); `WindowDialogs` keeps no copy.
+ * Whether the grid marks `occurrence` for the Selection Key `key`, the
+ * Occurrence Identity the details or the editor are open on: the Occurrence
+ * opened, or every Occurrence of a Recurring Event opened whole, by its ID
+ * alone, as from the Asks First dialog. The Window Model holds the key, and
+ * the details, the editor and the grid read it from there
+ * (`WindowModel::selectionKey`); it stays as it is while the Event changes,
+ * so nothing refreshes it, and `WindowDialogs` keeps no copy.
  */
-export interface SelectionKey {
-  event: EventEntryId;
-  name: OccurrenceIdentity | null;
-}
-
-/**
- * Whether the grid marks `occurrence` for the Selection Key `key`: the
- * Occurrence opened, or every Occurrence of the Event opened whole.
- */
-export function marks(key: SelectionKey | undefined, occurrence: Occurrence): boolean {
+export function marks(key: OccurrenceIdentity | undefined, occurrence: Occurrence): boolean {
   if (key === undefined || occurrence.identity.event !== key.event) return false;
-  return key.name === null || sameIdentity(key.name, occurrence.identity);
+  return key.recurrenceId === undefined || sameIdentity(key, occurrence.identity);
 }
 
 /** The details of the Selection Key are open, as the window told the model (Open Details). */
@@ -123,14 +113,14 @@ export class WindowModel {
   #readFailure = $state<string>();
   #range: VisibleRange | undefined;
   #occurrences = $state<Occurrence[]>([]);
-  #selectionKey = $state<SelectionKey>();
+  #selectionKey = $state<OccurrenceIdentity>();
   #details = $state<OpenDetails>();
-  #opened = $state<Event>();
+  #opened = $state<OccurrenceDetails>();
 
   readonly #directoryRead = new NewestRead();
   readonly #syncStatusesRead = new NewestRead();
   readonly #occurrencesRead = new NewestRead();
-  readonly #eventRead = new NewestRead();
+  readonly #detailsRead = new NewestRead();
 
   /** How many hold back a "Date changed" now, such as the grid's press. */
   #holds = 0;
@@ -191,11 +181,11 @@ export class WindowModel {
   get occurrences() {
     return this.#occurrences;
   }
-  /** The Event whose details are open, as last read. */
+  /** The details open, of the Selection Key, as last read. */
   get opened() {
     return this.#opened;
   }
-  /** What the details or the editor are open on, as the core answered it last. */
+  /** The Selection Key: the Occurrence Identity the details or the editor are open on. */
   get selectionKey() {
     return this.#selectionKey;
   }
@@ -316,15 +306,15 @@ export class WindowModel {
   }
 
   /**
-   * The details of `selectionKey` are open: reads its Event now and again on
-   * each change. `ongone` runs when it can't be read any more.
+   * The details of `selectionKey` are open: reads them now and again on
+   * each change. `ongone` runs when they can't be read any more.
    */
-  openDetails(selectionKey: SelectionKey, ongone: () => void) {
+  openDetails(selectionKey: OccurrenceIdentity, ongone: () => void) {
     this.#selectionKey = selectionKey;
     this.#details = { ongone };
     this.#opened = undefined;
-    // No failure: it reports its own (`#readOpenedEvent`).
-    void this.#readOpenedEvent();
+    // No failure: it reports its own (`#readOpenedDetails`).
+    void this.#readOpenedDetails();
   }
 
   /** The details are closed; the Selection Key stays until `select` changes it, as for the editor. */
@@ -334,7 +324,7 @@ export class WindowModel {
   }
 
   /** What the details or the editor are open on now, none when neither is. */
-  select(selectionKey: SelectionKey | undefined) {
+  select(selectionKey: OccurrenceIdentity | undefined) {
     this.#selectionKey = selectionKey;
   }
 
@@ -379,15 +369,15 @@ export class WindowModel {
         this.#readDirectory().catch(this.#reportRead);
         this.#readSyncStatuses().catch(this.#reportRead);
         this.#readOccurrences().catch(this.#reportRead);
-        // No failure: it reports its own (`#readOpenedEvent`).
-        void this.#readOpenedEvent();
+        // No failure: it reports its own (`#readOpenedDetails`).
+        void this.#readOpenedDetails();
         break;
       case 'occurrencesChanged':
         // The open details and the grid show the new state; an open editor
         // keeps its draft.
         this.#readOccurrences().catch(this.#reportRead);
-        // No failure: it reports its own (`#readOpenedEvent`).
-        void this.#readOpenedEvent();
+        // No failure: it reports its own (`#readOpenedDetails`).
+        void this.#readOpenedDetails();
         break;
       case 'dateChanged':
         this.#today = Temporal.PlainDate.from(signal.date);
@@ -441,21 +431,21 @@ export class WindowModel {
   }
 
   /**
-   * Reads the Event whose details are open again: says it is gone once the
-   * core no longer finds it, else shows a failed read as the grid's are, so
-   * it never rejects. An answer for a Selection Key that has changed since
+   * Reads the open details again: says they are gone once the core no
+   * longer finds their Occurrence, else shows a failed read as the grid's
+   * are, so it never rejects. An answer for a Selection Key that has changed since
    * is dropped.
    */
-  async #readOpenedEvent() {
+  async #readOpenedDetails() {
     const details = this.#details;
     const selectionKey = this.#selectionKey;
     if (!details || !selectionKey) return;
     const current = () => this.#details === details && this.#selectionKey === selectionKey;
     try {
-      await this.#eventRead.run(
-        () => this.#core.event(selectionKey.event),
-        (event) => {
-          if (current()) this.#opened = event;
+      await this.#detailsRead.run(
+        () => this.#core.occurrenceDetails(selectionKey),
+        (read) => {
+          if (current()) this.#opened = read;
         },
       );
     } catch (error) {

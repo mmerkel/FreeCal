@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { samples } from '../core/samples.generated';
-import type { Account, Event, Occurrence, Signal, SyncStatuses } from '../core/types';
+import type { Account, OccurrenceDetails, Occurrence, Signal, SyncStatuses } from '../core/types';
 import { calendar, dateChanged } from '../test/answers';
 import { eventEntryId } from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
@@ -12,7 +12,7 @@ const date = (iso: string) => Temporal.PlainDate.from(iso);
 const signal = (kind: Signal['kind']) =>
   branded<Signal>(samples.Signal.find((found) => found.kind === kind)!);
 const range = { from: date('2026-10-05'), to: date('2026-10-12') };
-const sampleEvent = first<Event>(samples.Event);
+const sampleEvent = first<OccurrenceDetails>(samples.OccurrenceDetails);
 const sampleOccurrence = first<Occurrence>(samples.Occurrence);
 const sampleAccount = first<Account>(samples.Account);
 const sampleStatuses = first<SyncStatuses>(samples.SyncStatuses);
@@ -162,9 +162,9 @@ describe('an older read never overwrites a newer one', () => {
 
   test('of the Event whose details are open', async () => {
     const { core, model } = await started();
-    const older = core.pending('event');
-    const newer = core.pending('event');
-    model.openDetails({ event: eventEntryId(3), name: null }, () => {});
+    const older = core.pending('occurrenceDetails');
+    const newer = core.pending('occurrenceDetails');
+    model.openDetails({ event: eventEntryId(3) }, () => {});
     core.emit(signal('occurrencesChanged'));
 
     newer.resolve({ ...sampleEvent, title: 'Newer' });
@@ -210,16 +210,22 @@ describe('Signals', () => {
   test.each([
     {
       kind: 'calendarsChanged',
-      reads: ['event', 'listAccounts', 'listCalendars', 'listOccurrences', 'syncStatuses'],
+      reads: [
+        'listAccounts',
+        'listCalendars',
+        'listOccurrences',
+        'occurrenceDetails',
+        'syncStatuses',
+      ],
     },
-    { kind: 'occurrencesChanged', reads: ['event', 'listOccurrences'] },
+    { kind: 'occurrencesChanged', reads: ['listOccurrences', 'occurrenceDetails'] },
     { kind: 'accountSyncStatusChanged', reads: ['syncStatuses'] },
     { kind: 'calendarSyncStatusChanged', reads: ['syncStatuses'] },
     { kind: 'dateChanged', reads: [] },
   ] as const)('$kind re-reads $reads', async ({ kind, reads }) => {
     const { core, model } = await started();
     model.showRange(range);
-    model.openDetails({ event: eventEntryId(3), name: null }, () => {});
+    model.openDetails({ event: eventEntryId(3) }, () => {});
     await settled();
     core.calls.splice(0);
 
@@ -231,7 +237,7 @@ describe('Signals', () => {
 
   test('the Event of closed details is not read again', async () => {
     const { core, model } = await started();
-    model.openDetails({ event: eventEntryId(3), name: null }, () => {});
+    model.openDetails({ event: eventEntryId(3) }, () => {});
     model.closeDetails();
     await settled();
     core.calls.splice(0);
@@ -239,17 +245,17 @@ describe('Signals', () => {
     core.emit(signal('occurrencesChanged'));
     await settled();
 
-    expect(core.callsOf('event')).toEqual([]);
+    expect(core.callsOf('occurrenceDetails')).toEqual([]);
     expect(model.opened).toBeUndefined();
   });
 
   test('an Event that cannot be read any more says its details are gone', async () => {
     const { core, model } = await started();
     const ongone = vi.fn();
-    model.openDetails({ event: eventEntryId(3), name: null }, ongone);
+    model.openDetails({ event: eventEntryId(3) }, ongone);
     await settled();
 
-    core.answer('event', failure({ code: 'eventNotFound' }));
+    core.answer('occurrenceDetails', failure({ code: 'eventNotFound' }));
     core.emit(signal('occurrencesChanged'));
     await settled();
 
@@ -259,10 +265,10 @@ describe('Signals', () => {
   test('an Event that fails to be read for another reason stays open, and the failure shows', async () => {
     const { core, model } = await started();
     const ongone = vi.fn();
-    model.openDetails({ event: eventEntryId(3), name: null }, ongone);
+    model.openDetails({ event: eventEntryId(3) }, ongone);
     await settled();
 
-    core.answer('event', failure({ code: 'localStoreFailed' }));
+    core.answer('occurrenceDetails', failure({ code: 'localStoreFailed' }));
     core.emit(signal('occurrencesChanged'));
     await settled();
 

@@ -134,7 +134,7 @@ fn events_whose_uid_the_calendar_has_count_as_existing() {
         harness.arrange_local_store(&format!(
             "UPDATE event_entry SET uid = '{uid}' \
              WHERE {}",
-            harness.event_entry(created.id)
+            harness.event_entry(created.identity.event)
         ));
     }
     let time_lines = ("DTSTART:20261005T070000Z", "DTEND:20261005T080000Z");

@@ -7,9 +7,9 @@ import type {
   Account,
   AccountId,
   Calendar,
-  Event,
   EventEntryId,
   Occurrence,
+  OccurrenceDetails,
   OccurrenceIdentity,
   StructuredText,
   SyncStatuses,
@@ -31,12 +31,12 @@ const noSyncStatuses: SyncStatuses = {
 /**
  * What the window reads of the Local Store: the server Accounts besides the
  * Local Account, the Calendars, and the Events or Occurrences of the visible
- * range. An Event stands for its Occurrence at its own time.
+ * range. An Event's details stand for its Occurrence at their own time.
  */
 export interface ScriptedWindow {
   accounts?: Account[];
   calendars?: Calendar[];
-  events?: (Event | Occurrence)[];
+  events?: (OccurrenceDetails | Occurrence)[];
 }
 
 /**
@@ -80,20 +80,21 @@ export function caldavAccount(username: string, id: AccountId = accountId(nextId
 }
 
 /**
- * A single Event with `fields`, or a Recurring Event when they give a
- * `repeat`. Its location and description are one line of plain text unless
+ * The details of a single Event with `fields`, or of a Recurring Event when
+ * they give a `repeat`, opened whole by a new ID unless the test gives the
+ * `identity`. Its location and description are one line of plain text unless
  * the test gives the structured text the core would build.
  */
 export function event(
-  fields: Partial<Omit<Event, 'location' | 'description'>> &
-    Pick<Event, 'calendarId' | 'title' | 'shownTimes'> & {
+  fields: Partial<Omit<OccurrenceDetails, 'location' | 'description'>> &
+    Pick<OccurrenceDetails, 'calendarId' | 'title' | 'shownTimes'> & {
       location?: StructuredText | string;
       description?: StructuredText | string;
     },
-): Event {
+): OccurrenceDetails {
   const { location = '', description = '', ...rest } = fields;
   return {
-    id: eventEntryId(nextId++),
+    identity: { event: eventEntryId(nextId++) },
     pinnedZone: null,
     repeat: null,
     customRepeat: false,
@@ -121,18 +122,37 @@ export function plainText(text: string): StructuredText {
 }
 
 /** The Occurrence Identity of the Occurrence of the Recurring Event `of`, or of the one with that ID, with the recurrence ID `id`. */
-export function seriesIdentity(of: Event | EventEntryId, id: string): OccurrenceIdentity {
-  return { event: typeof of === 'object' ? of.id : of, recurrenceId: recurrenceId(id) };
+export function seriesIdentity(
+  of: OccurrenceDetails | EventEntryId,
+  id: string,
+): OccurrenceIdentity {
+  return {
+    event: typeof of === 'object' ? of.identity.event : of,
+    recurrenceId: recurrenceId(id),
+  };
 }
 
 /**
- * The Occurrence of `of` at its own time, identified by `of`'s ID, or at
- * `fields.shownTimes` with the `fields.identity` the test gives for an
+ * The details of the Occurrence of the Recurring Event `of` with the
+ * recurrence ID `id` at `shownTimes`, as the core reads them by its
+ * identity.
+ */
+export function seriesDetails(
+  of: OccurrenceDetails,
+  id: string,
+  shownTimes: OccurrenceDetails['shownTimes'],
+): OccurrenceDetails {
+  return { ...of, identity: seriesIdentity(of, id), shownTimes };
+}
+
+/**
+ * The Occurrence of the details `of` at their own time, by their identity,
+ * or at `fields.shownTimes` with the `fields.identity` the test gives for an
  * Occurrence of a Recurring Event (`seriesIdentity`).
  */
-export function occurrence(of: Event, fields: Partial<Occurrence> = {}): Occurrence {
+export function occurrence(of: OccurrenceDetails, fields: Partial<Occurrence> = {}): Occurrence {
   return {
-    identity: { event: of.id },
+    identity: of.identity,
     calendarId: of.calendarId,
     title: of.title,
     shownTimes: of.shownTimes,

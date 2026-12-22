@@ -1038,7 +1038,7 @@ fn alone(
 ) -> Result<EventEntryId> {
     let calendar_id = loaded.calendar_id;
     // One naming no Occurrence shows no repeat rule, as an Event of its own
-    // does (`Opened::to_event`).
+    // does (`Opened::to_details`).
     let repeat = (recurring.filter(|_| changing.slot.is_some()))
         .and_then(|(fields, _)| rule::repeat_of(fields).0);
     let changes = Changes::of(

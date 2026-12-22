@@ -117,67 +117,6 @@ export type Colour = string;
 export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "dayOnlyFromFirst" } | { "code": "unreadableServerObject" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "snapshotNotFound" } | { "code": "snapshotTakenBack" } | { "code": "undoChangesNothing" } | { "code": "undoUidNotChanged" } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
 
 /**
- * An Event with everything its details and editor show.
- */
-export type Event = {
-/**
- * Its Event Entry's ID, which names it in the core interface.
- */
-id: EventEntryId, calendarId: CalendarId, title: string, shownTimes: ShownTimes, location: StructuredText, description: StructuredText,
-/**
- * The zone FreeCal gave the Event when it arrived with a time of day but
- * no time zone (ADR 0007), which its details mention.
- */
-pinnedZone: string | null,
-/**
- * A Recurring Event's repeat rule as the editor shows it, for an
- * Exception of the kind Exception its Recurring Event's; none for an
- * Event that doesn't repeat, a single-kind Exception too, and for a
- * rule the editor can't show, such as an hourly one.
- */
-repeat: Repeat | null,
-/**
- * Whether the repeat rule has more than `repeat` shows, such as the
- * weekdays of a weekly rule. Those are kept while the frequency stays.
- */
-customRepeat: boolean,
-/**
- * Its Event Kind, which says whether a change to it asks the Scope
- * Prompt.
- */
-kind: EventKind,
-/**
- * Whether the editor may change the repeat rule: a single Event's, a
- * Recurring Event's, and an Exception's, which is its Recurring
- * Event's; never a single-kind Exception's, as an Exception never
- * becomes another kind of Event Entry (ticket 277: the trigger
- * `event_entry_never_changes` keeps its `is_exception`).
- */
-repeatEditable: boolean,
-/**
- * Why it stands apart from its series, for a single-kind Exception,
- * which its details say; none for any other Event.
- */
-apart: Apart | null,
-/**
- * Whether it has guests, attendees other than the user, which makes
- * it read-only (spec: "Attendees"). For an Exception, whether its
- * Recurring Event has, as they are one Event on the server.
- */
-hasGuests: boolean,
-/**
- * Its Unsent Change, for "Not yet synced: …" with its reason (spec: "Event
- * details"); none when it has none.
- */
-unsentChange: UnsentChange | null,
-/**
- * The Snapshot that made it as it is now, the `begin` of its open
- * Version Span (ADR 0023); none where that Snapshot was dropped. A
- * shown History is read again when it changes.
- */
-madeBy: SnapshotId | null, };
-
-/**
  * What the user gives an Event when creating or editing it.
  */
 export type EventDraft = { calendarId: CalendarId, title: string, shownTimes: ShownTimes, location: string,
@@ -365,17 +304,91 @@ identity: OccurrenceIdentity, calendarId: CalendarId, title: string, shownTimes:
 kind: EventKind,
 /**
  * Whether its Event has guests, which makes it read-only (spec:
- * "Attendees"), as [`Event::has_guests`] says.
+ * "Attendees"), as [`OccurrenceDetails::has_guests`] says.
  */
 hasGuests: boolean,
 /**
  * Since when its Event has an Unsent Change, an instant in RFC 3339
  * UTC, for the dashed outline (spec: "Event chips stay sparse"); none
- * when it has none. It is its Event's [`Event::unsent_change`]: an
+ * when it has none. It is its Event's [`OccurrenceDetails::unsent_change`]: an
  * Occurrence that an Exception changed has the Exception's, any other
  * Occurrence of a Recurring Event the Recurring Event's.
  */
 unsentSince: string | null, };
+
+/**
+ * An Occurrence, or an Event opened whole, with everything its details and
+ * editor show, read by its Occurrence Identity in one read
+ * ([`Core::occurrence_details`](crate::Core::occurrence_details)): an
+ * Occurrence of the rule has its own times with its Recurring Event's other
+ * values and Event Kind, an Exception, a single Event and a Recurring Event
+ * opened whole their own.
+ */
+export type OccurrenceDetails = {
+/**
+ * Its Occurrence Identity. For an Occurrence an Exception changed it is
+ * the Exception's, also when the identity it was read by named it by
+ * its Recurring Event and recurrence ID, as when the Exception was
+ * made since.
+ */
+identity: OccurrenceIdentity, calendarId: CalendarId, title: string,
+/**
+ * When it happens: an Occurrence of the rule's own times, else its
+ * Event's.
+ */
+shownTimes: ShownTimes, location: StructuredText, description: StructuredText,
+/**
+ * The zone FreeCal gave the Event when it arrived with a time of day but
+ * no time zone (ADR 0007), which its details mention.
+ */
+pinnedZone: string | null,
+/**
+ * A Recurring Event's repeat rule as the editor shows it, for an
+ * Exception of the kind Exception its Recurring Event's; none for an
+ * Event that doesn't repeat, a single-kind Exception too, and for a
+ * rule the editor can't show, such as an hourly one.
+ */
+repeat: Repeat | null,
+/**
+ * Whether the repeat rule has more than `repeat` shows, such as the
+ * weekdays of a weekly rule. Those are kept while the frequency stays.
+ */
+customRepeat: boolean,
+/**
+ * Its Event Kind, which says whether a change to it asks the Scope
+ * Prompt: an Occurrence of the rule is the Recurring Event's.
+ */
+kind: EventKind,
+/**
+ * Whether the editor may change the repeat rule: a single Event's, a
+ * Recurring Event's, and an Exception's, which is its Recurring
+ * Event's; never a single-kind Exception's, as an Exception never
+ * becomes another kind of Event Entry (ticket 277: the trigger
+ * `event_entry_never_changes` keeps its `is_exception`).
+ */
+repeatEditable: boolean,
+/**
+ * Why it stands apart from its series, for a single-kind Exception,
+ * which its details say; none for any other Event.
+ */
+apart: Apart | null,
+/**
+ * Whether it has guests, attendees other than the user, which makes
+ * it read-only (spec: "Attendees"). For an Exception, whether its
+ * Recurring Event has, as they are one Event on the server.
+ */
+hasGuests: boolean,
+/**
+ * Its Unsent Change, for "Not yet synced: …" with its reason (spec: "Event
+ * details"); none when it has none.
+ */
+unsentChange: UnsentChange | null,
+/**
+ * The Snapshot that made it as it is now, the `begin` of its open
+ * Version Span (ADR 0023); none where that Snapshot was dropped. A
+ * shown History is read again when it changes.
+ */
+madeBy: SnapshotId | null, };
 
 /**
  * An Occurrence Identity: how the core and the window identify an Occurrence,
@@ -465,7 +478,7 @@ export type ScheduleShown = {
 shownTimes: ShownTimes,
 /**
  * The repeat rule as the editor shows it, with `custom_repeat`, as
- * [`crate::Event`] has them; none for an Exception.
+ * [`crate::OccurrenceDetails`] has them; none for an Exception.
  */
 repeat: Repeat | null, customRepeat: boolean,
 /**

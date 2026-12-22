@@ -1,6 +1,6 @@
 import type { CoreApi } from '../core/CoreApi';
 import { samples } from '../core/samples.generated';
-import type { Event, ErrorCode, Occurrence, Signal, Unbranded } from '../core/types';
+import type { ErrorCode, Occurrence, OccurrenceDetails, Signal, Unbranded } from '../core/types';
 
 type Method = keyof CoreApi;
 type Args<M extends Method> = Parameters<CoreApi[M]>;
@@ -119,9 +119,9 @@ export class FakeCore {
     setCalendarReadOnly: () => undefined,
     showOnlyCalendar: () => undefined,
     listOccurrences: () => every(samples.Occurrence),
-    event: () => first(samples.Event),
+    occurrenceDetails: () => first(samples.OccurrenceDetails),
     eventHistory: () => every(samples.EventHistoryLine),
-    createEvent: () => first(samples.Event),
+    createEvent: () => first(samples.OccurrenceDetails),
     editEvent: () => first(samples.EventEntryId),
     rescheduleEvent: () => first(samples.EventEntryId),
     editOccurrence: () => first(samples.EventEntryId),

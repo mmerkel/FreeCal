@@ -4,7 +4,7 @@ import type {
   Account,
   AsksFirst,
   Calendar,
-  Event,
+  OccurrenceDetails,
   EventDraft,
   Occurrence,
   Repeat,
@@ -20,17 +20,21 @@ import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
 import { WindowDialogs } from './windowDialogs.svelte';
 import { WindowModel } from './windowModel.svelte';
 
-const sampleEvent = first<Event>(samples.Event);
+const sampleEvent = first<OccurrenceDetails>(samples.OccurrenceDetails);
 /** The sample Occurrence of a Recurring Event. */
 const recurring = branded<Occurrence>(
   samples.Occurrence.find((occurrence) => occurrence.kind === 'recurringEvent')!,
 );
 const identity = recurring.identity;
+/** The sample details of that Occurrence, as the core reads them by its identity. */
+const recurringDetails = branded<OccurrenceDetails>(
+  samples.OccurrenceDetails.find((details) => 'recurrenceId' in details.identity)!,
+);
 /** A single-kind Event's ID and Occurrence Identity. */
 const single = eventEntryId(3);
 const singleIdentity = { event: single };
 const weekly = first<Repeat>(samples.Repeat);
-const shownTimes = branded<Event['shownTimes']>(samples.ShownTimes[1]);
+const shownTimes = branded<OccurrenceDetails['shownTimes']>(samples.ShownTimes[1]);
 const file = '/home/user/a.ics';
 
 /** Window Dialogs on a started Window Model, which shows the sample Occurrences. */
@@ -52,8 +56,8 @@ async function started(core = new FakeCore()) {
 async function editingOccurrence(repeat: Repeat | null = weekly) {
   const opened = started();
   const { core, dialogs } = await opened;
-  core.answer('event', { ...sampleEvent, repeat });
-  dialogs.openDetails(sampleEvent.id, identity);
+  core.answer('occurrenceDetails', { ...recurringDetails, repeat });
+  dialogs.openDetails(identity);
   await settled();
   dialogs.startEditing();
   core.calls.splice(0);
@@ -118,7 +122,7 @@ describe('the Scope Prompt of an edit', () => {
     expect(dialogs.isOpen).toBe(false);
     expect(dialogs.selected).toBeUndefined();
     expect(model.selectionKey).toBeUndefined();
-    expect(core.callsOf('event')).toEqual([]);
+    expect(core.callsOf('occurrenceDetails')).toEqual([]);
   });
 
   test('Cancel leaves the editor open and saves nothing', async () => {
@@ -149,9 +153,9 @@ describe('the Scope Prompt of an edit', () => {
     expect(dialogs.isOpen).toBe(false);
   });
 
-  test('an edit of a single Event asks nothing', async () => {
+  test('an edit of a Recurring Event opened whole asks nothing', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(sampleEvent.id);
+    dialogs.openDetails(sampleEvent.identity);
     await settled();
     dialogs.startEditing();
     const draft = draftOf(dialogs);
@@ -159,12 +163,37 @@ describe('the Scope Prompt of an edit', () => {
     await dialogs.save(draft);
 
     expect(core.callsOf('exceptionCounts')).toEqual([]);
-    expect(core.callsOf('editEvent')).toEqual([[sampleEvent.id, draft]]);
+    expect(core.callsOf('editEvent')).toEqual([[sampleEvent.identity.event, draft]]);
   });
 
-  test('saving an edit of a single Event closes the editor, opens no details and says so', async () => {
+  test('an edit of an Exception opened by its ID alone asks the Scope Prompt', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(sampleEvent.id);
+    const exception = branded<OccurrenceDetails>(
+      samples.OccurrenceDetails.find((details) => details.kind === 'exception')!,
+    );
+    core.answer('occurrenceDetails', exception);
+    dialogs.openDetails({ event: exception.identity.event });
+    await settled();
+    dialogs.startEditing();
+    const draft = draftOf(dialogs);
+    core.answer('exceptionCounts', fourAndFive);
+
+    const saved = dialogs.save(draft);
+    await settled();
+
+    expect(dialogs.scopePrompt).toBeDefined();
+    expect(core.callsOf('exceptionCounts')).toEqual([[exception.identity, draft]]);
+    dialogs.chooseScope({ scope: 'this', exceptionsToo: false, removeDropped: true });
+    await saved;
+    expect(core.callsOf('editOccurrence')).toEqual([
+      [exception.identity, { scope: 'this', exceptionsToo: false, removeDropped: true }, draft],
+    ]);
+    expect(core.callsOf('editEvent')).toEqual([]);
+  });
+
+  test('saving an edit of an Event opened whole closes the editor, opens no details and says so', async () => {
+    const { core, dialogs } = await started();
+    dialogs.openDetails(sampleEvent.identity);
     await settled();
     dialogs.startEditing();
     core.calls.splice(0);
@@ -173,7 +202,7 @@ describe('the Scope Prompt of an edit', () => {
     await settled();
 
     expect(dialogs.isOpen).toBe(false);
-    expect(core.callsOf('event')).toEqual([]);
+    expect(core.callsOf('occurrenceDetails')).toEqual([]);
     expect(dialogs.toast).toEqual({ message: t('undo.done.edited'), stays: false });
   });
 
@@ -191,7 +220,7 @@ describe('the Scope Prompt of an edit', () => {
 
       expect(core.callsOf('editOccurrence')).toHaveLength(1);
       expect(dialogs.isOpen).toBe(false);
-      expect(core.callsOf('event')).toEqual([]);
+      expect(core.callsOf('occurrenceDetails')).toEqual([]);
       expect(dialogs.toast).toEqual({ message: t('undo.done.edited'), stays: false });
     },
   );
@@ -203,8 +232,8 @@ describe('the Scope Prompt of an edit', () => {
     await settled();
 
     expect(dialogs.open).toEqual({ kind: 'details' });
-    expect(dialogs.selected).toEqual({ event: sampleEvent.id, name: identity });
-    expect(core.callsOf('event')).toEqual([[sampleEvent.id]]);
+    expect(dialogs.selected).toEqual(identity);
+    expect(core.callsOf('occurrenceDetails')).toEqual([[identity]]);
   });
 });
 
@@ -317,7 +346,7 @@ describe('the Scope Prompt of a drop', () => {
 describe('one dialog at a time', () => {
   test('opening one closes the one open, and the Window Model stops reading closed details', async () => {
     const { model, dialogs } = await started();
-    dialogs.openDetails(single);
+    dialogs.openDetails(singleIdentity);
     await settled();
 
     expect(model.opened).toBeDefined();
@@ -392,7 +421,7 @@ describe('one dialog at a time', () => {
 
   test('a drop while details are open is refused before asking, and moves nothing', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(sampleEvent.id, identity);
+    dialogs.openDetails(identity);
     await settled();
 
     await expect(dialogs.reschedule(identity, 'recurringEvent', shownTimes)).rejects.toThrow();
@@ -443,10 +472,10 @@ describe('one dialog at a time', () => {
 
   test('details close once their Event is gone', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(single);
+    dialogs.openDetails(singleIdentity);
     await settled();
 
-    core.answer('event', failure({ code: 'eventNotFound' }));
+    core.answer('occurrenceDetails', failure({ code: 'eventNotFound' }));
     core.emit(samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal);
     await settled();
 
@@ -481,7 +510,8 @@ describe('writes', () => {
   test('a failed delete says why and leaves the details open', async () => {
     const { core, dialogs } = await started();
     core.answer('deleteOccurrence', failure({ code: 'localStoreFailed' }));
-    dialogs.openDetails(sampleEvent.id, identity);
+    core.answer('occurrenceDetails', recurringDetails);
+    dialogs.openDetails(identity);
     await settled();
 
     await dialogs.removeOccurrence();
@@ -927,10 +957,10 @@ describe('Ctrl+Z and redo', () => {
     dialogs.close();
     expect(dialogs.open).toBeUndefined();
     await dialogs.undo();
-    dialogs.openDetails(asksFirst.leftOut[0].event);
+    dialogs.openDetails({ event: asksFirst.leftOut[0].event });
 
     expect(dialogs.open?.kind).toBe('details');
-    expect(dialogs.selected).toEqual({ event: asksFirst.leftOut[0].event, name: null });
+    expect(dialogs.selected).toEqual({ event: asksFirst.leftOut[0].event });
     expect(core.callsOf('undoSnapshot')).toEqual([]);
   });
 });

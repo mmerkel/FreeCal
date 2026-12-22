@@ -28,10 +28,9 @@
   import Users from '@lucide/svelte/icons/users';
   import type {
     Calendar as CalendarType,
-    Event,
     EventHistoryLine,
+    OccurrenceDetails,
     SyncStatuses,
-    ShownTimes,
   } from '../core/types';
   import { errorText, t, titleText } from '../i18n';
   import Dialog from './Dialog.svelte';
@@ -45,13 +44,12 @@
   import { canEdit } from './windowModel.svelte';
 
   interface Props {
-    event: Event;
+    /** The details of the Occurrence opened, or of an Event opened whole. */
+    event: OccurrenceDetails;
     /** The Event's Calendar, if it is still there. */
     calendar: CalendarType | undefined;
     /** For why an Unsent Change of the Event waits, once read. */
     syncStatuses?: SyncStatuses;
-    /** When the Occurrence that was opened takes place, if it isn't the Event's first. */
-    shownTimes?: ShownTimes;
     /** A failure to report, such as a delete the core refused. */
     failure?: string;
     onedit: () => void;
@@ -69,7 +67,6 @@
     event,
     calendar,
     syncStatuses,
-    shownTimes = event.shownTimes,
     failure,
     onedit,
     ondelete,
@@ -123,7 +120,7 @@
    * changes its History. Derived, so that a Signal that reads the Event again
    * unchanged doesn't read the History again.
    */
-  const historyKey = $derived(`${event.id} ${event.madeBy ?? ''}`);
+  const historyKey = $derived(`${event.identity.event} ${event.madeBy ?? ''}`);
 
   // A shown History follows the Event: a change to it is a new line.
   $effect(() => {
@@ -177,7 +174,7 @@
     <div class="row">
       <dt><Clock size={14} aria-label={t('event.starts')} /></dt>
       <dd>
-        {describeShownTimes(shownTimes)}
+        {describeShownTimes(event.shownTimes)}
         {#if event.pinnedZone !== null}
           <p class="note">{t('event.pinnedZone', { zone: event.pinnedZone })}</p>
         {/if}

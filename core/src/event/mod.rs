@@ -74,15 +74,25 @@ impl EventDraft {
     }
 }
 
-/// An Event with everything its details and editor show.
+/// An Occurrence, or an Event opened whole, with everything its details and
+/// editor show, read by its Occurrence Identity in one read
+/// ([`Core::occurrence_details`](crate::Core::occurrence_details)): an
+/// Occurrence of the rule has its own times with its Recurring Event's other
+/// values and Event Kind, an Exception, a single Event and a Recurring Event
+/// opened whole their own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct Event {
-    /// Its Event Entry's ID, which names it in the core interface.
-    pub id: EventEntryId,
+pub struct OccurrenceDetails {
+    /// Its Occurrence Identity. For an Occurrence an Exception changed it is
+    /// the Exception's, also when the identity it was read by named it by
+    /// its Recurring Event and recurrence ID, as when the Exception was
+    /// made since.
+    pub identity: OccurrenceIdentity,
     pub calendar_id: CalendarId,
     pub title: String,
+    /// When it happens: an Occurrence of the rule's own times, else its
+    /// Event's.
     pub shown_times: ShownTimes,
     pub location: StructuredText,
     pub description: StructuredText,
@@ -98,7 +108,7 @@ pub struct Event {
     /// weekdays of a weekly rule. Those are kept while the frequency stays.
     pub custom_repeat: bool,
     /// Its Event Kind, which says whether a change to it asks the Scope
-    /// Prompt.
+    /// Prompt: an Occurrence of the rule is the Recurring Event's.
     pub kind: EventKind,
     /// Whether the editor may change the repeat rule: a single Event's, a
     /// Recurring Event's, and an Exception's, which is its Recurring
@@ -201,11 +211,11 @@ pub struct Occurrence {
     /// Recurring Event's.
     pub kind: EventKind,
     /// Whether its Event has guests, which makes it read-only (spec:
-    /// "Attendees"), as [`Event::has_guests`] says.
+    /// "Attendees"), as [`OccurrenceDetails::has_guests`] says.
     pub has_guests: bool,
     /// Since when its Event has an Unsent Change, an instant in RFC 3339
     /// UTC, for the dashed outline (spec: "Event chips stay sparse"); none
-    /// when it has none. It is its Event's [`Event::unsent_change`]: an
+    /// when it has none. It is its Event's [`OccurrenceDetails::unsent_change`]: an
     /// Occurrence that an Exception changed has the Exception's, any other
     /// Occurrence of a Recurring Event the Recurring Event's.
     #[cfg_attr(test, ts(type = "string | null"))]
@@ -868,6 +878,49 @@ impl Opened {
         Ok((opened, recurrence_id))
     }
 
+    /// The details of the Occurrence `identity`, in the Display Time Zone
+    /// `zone`, with whether `store` finds guests for its UID. An identity
+    /// with a recurrence ID gives that Occurrence of its Recurring Event's
+    /// rule, or the Exception that changed it since; one without gives its
+    /// Event as it is. [`CoreError::EventNotFound`] for every identity that
+    /// names no current Occurrence: one whose Event is gone, whose
+    /// recurrence ID the rule no longer gives, or whose recurrence ID doesn't
+    /// fit its Event, as when the Recurring Event stopped repeating, which
+    /// the window can't tell apart, and each closes the details.
+    pub fn load_details(
+        store: &Store,
+        zone: Tz,
+        identity: &OccurrenceIdentity,
+    ) -> Result<OccurrenceDetails> {
+        let opened = Self::load(store, identity.event)?;
+        let Some(named) = &identity.recurrence_id else {
+            return opened.to_details(store, zone, None);
+        };
+        if opened.is_exception() {
+            return Err(CoreError::EventNotFound);
+        }
+        if let Some(index) = (opened.loaded.exceptions.iter())
+            .position(|exception| exception.recurrence_id == *named)
+        {
+            let followed = Self {
+                exception: Some(index),
+                ..opened
+            };
+            return followed.to_details(store, zone, None);
+        }
+        let recurring = opened.loaded.recurring().ok_or(CoreError::EventNotFound)?;
+        // It fails only as `OccurrenceNotFound`: a recurrence ID whose form
+        // the Recurring Event's start no longer gives names none.
+        let original = (named.original_start_named(recurring.times()))
+            .map_err(|_| CoreError::EventNotFound)?;
+        let times = rule::occurrence_at(recurring, original).ok_or(CoreError::EventNotFound)?;
+        let occurrence = OccurrenceIdentity {
+            event: opened.event_entry(),
+            recurrence_id: Some(named.clone()),
+        };
+        opened.to_details(store, zone, Some((occurrence, times)))
+    }
+
     /// The opened Exception, none when it isn't one.
     fn exception(&self) -> Option<&Exception> {
         self.exception.map(|index| &self.loaded.exceptions[index])
@@ -943,11 +996,18 @@ impl Opened {
         }
     }
 
-    /// The Event as the window shows it, in the Display Time Zone `zone`,
-    /// with whether `store` finds guests for its UID. An Exception of the
-    /// kind Exception repeats with its Recurring Event, which the editor can
+    /// The details of the opened Event as the window shows them, in the
+    /// Display Time Zone `zone`, with whether `store` finds guests for its
+    /// UID; with `occurrence`, of that Occurrence of the opened Recurring
+    /// Event's rule, by its identity and times. An Exception of the kind
+    /// Exception repeats with its Recurring Event, which the editor can
     /// change from it.
-    pub fn to_event(&self, store: &Store, zone: Tz) -> Result<Event> {
+    fn to_details(
+        &self,
+        store: &Store,
+        zone: Tz,
+        occurrence: Option<(OccurrenceIdentity, EventTimes)>,
+    ) -> Result<OccurrenceDetails> {
         let fields = self.fields();
         let kind = self.kind();
         let repeats = match self.loaded.recurring() {
@@ -955,11 +1015,18 @@ impl Opened {
             _ => fields,
         };
         let (repeat, custom_repeat) = rule::repeat_of(repeats);
-        Ok(Event {
-            id: self.event_entry(),
+        let (identity, times) = match occurrence {
+            Some((identity, times)) => (identity, times),
+            None => (
+                OccurrenceIdentity::of_event(self.event_entry()),
+                *fields.times(),
+            ),
+        };
+        Ok(OccurrenceDetails {
+            identity,
             calendar_id: self.loaded.calendar_id,
             title: fields.title.clone(),
-            shown_times: fields.times().to_shown(zone),
+            shown_times: times.to_shown(zone),
             location: fields.location(),
             description: fields.description(),
             pinned_zone: fields.pinned_zone().map(|zone| zone.name().to_owned()),

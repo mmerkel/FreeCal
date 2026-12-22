@@ -5,7 +5,9 @@
 
 mod support;
 
-use freecal_core::{Colour, CoreError, ExistingEvents, ImportFile, Scope, StartedBy};
+use freecal_core::{
+    Colour, CoreError, ExistingEvents, ImportFile, OccurrenceIdentity, Scope, StartedBy,
+};
 use support::radicale::{NewCalendar, Radicale, User};
 use support::{OnServer, date, draft, ics, newest_snapshot, on, put_events, timed, undo};
 
@@ -93,7 +95,7 @@ fn an_event_with_an_attendee_other_than_the_user_has_guests() {
 fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
     let server = OnServer::writable_with(&[("meeting", meeting("meeting", GUEST))]);
     let core = &server.core;
-    let id = server.event("meeting").id;
+    let id = server.event("meeting").identity.event;
     let shown_times = timed("2026-10-13T09:00:00", "2026-10-13T10:00:00");
     refused_for_guests(core.edit_event(id, draft(server.work, "renamed", shown_times)));
     refused_for_guests(core.reschedule_event(id, shown_times));
@@ -106,7 +108,11 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
         .id;
     refused_for_guests(core.edit_event(id, draft(home, "meeting", shown_times)));
     assert_eq!(on(core, "2026-10-12").title, "meeting");
-    assert!(core.event(id).unwrap().has_guests);
+    assert!(
+        core.occurrence_details(&OccurrenceIdentity::of_event(id))
+            .unwrap()
+            .has_guests
+    );
 }
 
 #[test]
@@ -145,7 +151,7 @@ fn guests_of_one_exception_make_its_whole_recurring_event_read_only() {
 /// Asserts that the Event "mine" has no guests and can be changed.
 fn mine_is_writable(server: &OnServer) {
     assert!(!server.has_guests("mine"));
-    let id = server.event("mine").id;
+    let id = server.event("mine").identity.event;
     let shown_times = timed("2026-10-12T09:00:00", "2026-10-12T10:00:00");
     server
         .core
@@ -222,7 +228,7 @@ fn an_incoming_sync_still_changes_an_event_with_guests() {
         .put_event(&server.user, &server.url, "meeting", meeting("meeting", ""));
     server.sync();
     assert!(!server.has_guests("meeting"));
-    let id = server.event("meeting").id;
+    let id = server.event("meeting").identity.event;
     server.core.delete_event(id).unwrap();
 }
 
@@ -254,7 +260,7 @@ fn the_hostile_event_s_title_names_no_guest() {
     assert!(
         !server
             .core
-            .event(occurrence.identity.event)
+            .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
             .unwrap()
             .has_guests
     );

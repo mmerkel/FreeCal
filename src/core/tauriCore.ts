@@ -43,7 +43,7 @@ export const tauriCore: CoreApi = {
   showOnlyCalendar: (id) => invoke('show_only_calendar', { id }),
   listOccurrences: (from, to) =>
     invoke('list_occurrences', { from: from.toString(), to: to.toString() }),
-  event: (id) => invoke('event', { id }),
+  occurrenceDetails: (identity) => invoke('occurrence_details', { identity }),
   eventHistory: (id) => invoke('event_history', { id }),
   createEvent: (draft) => invoke('create_event', { draft }),
   editEvent: (id, draft) => invoke('edit_event', { id, draft }),

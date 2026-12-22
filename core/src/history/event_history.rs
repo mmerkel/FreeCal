@@ -102,7 +102,7 @@ pub struct ScheduleShown {
     /// In the Display Time Zone.
     pub shown_times: ShownTimes,
     /// The repeat rule as the editor shows it, with `custom_repeat`, as
-    /// [`crate::Event`] has them; none for an Exception.
+    /// [`crate::OccurrenceDetails`] has them; none for an Exception.
     pub repeat: Option<Repeat>,
     pub custom_repeat: bool,
     /// The dates of the Excluded Dates, in the Event's wall time.

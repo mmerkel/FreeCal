@@ -136,9 +136,11 @@ export const samples = {
       }
     }
   ],
-  Event: [
+  OccurrenceDetails: [
     {
-      "id": 7,
+      "identity": {
+        "event": 7
+      },
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -191,7 +193,9 @@ export const samples = {
       "madeBy": 6
     },
     {
-      "id": 8,
+      "identity": {
+        "event": 8
+      },
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -249,7 +253,9 @@ export const samples = {
       "madeBy": 6
     },
     {
-      "id": 8,
+      "identity": {
+        "event": 8
+      },
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -290,6 +296,62 @@ export const samples = {
       "kind": "single",
       "repeatEditable": false,
       "apart": "namesNoOccurrence",
+      "hasGuests": false,
+      "unsentChange": null,
+      "madeBy": 6
+    },
+    {
+      "identity": {
+        "event": 7,
+        "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
+      },
+      "calendarId": 2,
+      "title": "Dentist",
+      "shownTimes": {
+        "kind": "timed",
+        "start": "2026-10-05T09:30:00",
+        "end": "2026-10-05T10:00:00"
+      },
+      "location": {
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "Main Street 1"
+            }
+          ]
+        ],
+        "text": "Main Street 1"
+      },
+      "description": {
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "Agenda: "
+            },
+            {
+              "kind": "link",
+              "text": "notes",
+              "url": "https://example.org/notes"
+            }
+          ]
+        ],
+        "text": "Agenda: notes (https://example.org/notes)"
+      },
+      "pinnedZone": "Europe/Berlin",
+      "repeat": {
+        "frequency": "weekly",
+        "interval": 2,
+        "end": {
+          "kind": "until",
+          "date": "2026-10-31"
+        }
+      },
+      "customRepeat": true,
+      "kind": "recurringEvent",
+      "repeatEditable": true,
+      "apart": null,
       "hasGuests": false,
       "unsentChange": null,
       "madeBy": 6
@@ -1488,7 +1550,7 @@ type Samples = {
   RecurrenceId: Unbranded<T.RecurrenceId>[];
   ShownTimes: Unbranded<T.ShownTimes>[];
   EventDraft: Unbranded<T.EventDraft>[];
-  Event: Unbranded<T.Event>[];
+  OccurrenceDetails: Unbranded<T.OccurrenceDetails>[];
   Occurrence: Unbranded<T.Occurrence>[];
   UnsentChange: Unbranded<T.UnsentChange>[];
   SendFailure: Unbranded<T.SendFailure>[];

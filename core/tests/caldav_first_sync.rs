@@ -3,8 +3,8 @@ mod support;
 use std::sync::{Arc, Mutex, Weak};
 
 use freecal_core::{
-    CalendarId, Colour, Core, EventEntryId, FIRST_SYNC_PAGE, Piece, Signal, SyncStatus,
-    link_allowed,
+    CalendarId, Colour, Core, EventEntryId, FIRST_SYNC_PAGE, OccurrenceIdentity, Piece, Signal,
+    SyncStatus, link_allowed,
 };
 use support::radicale::{NewCalendar, Radicale, User};
 use support::{Harness, add_account, all_day, ctrl_z, date, draft, event, ics, timed, titles};
@@ -68,14 +68,18 @@ fn adding_a_calendar_pulls_its_events() {
         .occurrences(date("2026-10-01"), date("2026-11-01"))
         .unwrap();
     assert_eq!(occurrences.len(), 2);
-    let standup = core.event(occurrences[0].identity.event).unwrap();
+    let standup = core
+        .occurrence_details(&OccurrenceIdentity::of_event(occurrences[0].identity.event))
+        .unwrap();
     assert_eq!(standup.calendar_id, added[0].id);
     assert_eq!(standup.title, "standup");
     assert_eq!(
         standup.shown_times,
         timed("2026-10-05T09:00:00", "2026-10-05T09:30:00")
     );
-    let offsite = core.event(occurrences[1].identity.event).unwrap();
+    let offsite = core
+        .occurrence_details(&OccurrenceIdentity::of_event(occurrences[1].identity.event))
+        .unwrap();
     assert_eq!(offsite.shown_times, all_day("2026-10-07", "2026-10-09"));
 }
 
@@ -169,7 +173,10 @@ mod original_server_data {
                     timed("2026-10-06T12:00:00", "2026-10-06T13:00:00"),
                 ))
                 .unwrap();
-            assert_eq!(core.original_server_data(made.id).unwrap(), None);
+            assert_eq!(
+                core.original_server_data(made.identity.event).unwrap(),
+                None
+            );
         }
     }
 
@@ -450,7 +457,9 @@ mod floating_times {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let standup = core.event(occurrences[0].identity.event).unwrap();
+        let standup = core
+            .occurrence_details(&OccurrenceIdentity::of_event(occurrences[0].identity.event))
+            .unwrap();
         assert_eq!(standup.pinned_zone.as_deref(), Some("America/New_York"));
         assert_eq!(
             standup.shown_times,
@@ -474,7 +483,9 @@ mod floating_times {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let standup = core.event(occurrences[0].identity.event).unwrap();
+        let standup = core
+            .occurrence_details(&OccurrenceIdentity::of_event(occurrences[0].identity.event))
+            .unwrap();
         assert_eq!(standup.pinned_zone.as_deref(), Some("Asia/Tokyo"));
         assert_eq!(
             standup.shown_times,
@@ -532,7 +543,9 @@ mod hostile {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let event = core.event(occurrences[0].identity.event).unwrap();
+        let event = core
+            .occurrence_details(&OccurrenceIdentity::of_event(occurrences[0].identity.event))
+            .unwrap();
         // CalDAV's XML turns line breaks into `\n` (XML 1.0, 2.11).
         assert_eq!(event.title, field("title").replace("\r\n", "\n"));
         assert_eq!(event.location.text, field("location"));

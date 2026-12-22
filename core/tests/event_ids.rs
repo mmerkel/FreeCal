@@ -4,7 +4,9 @@
 
 mod support;
 
-use freecal_core::{Calendar, Core, CoreError, EventDraft, RepeatEnd, Scope, ScopeChoice};
+use freecal_core::{
+    Calendar, Core, CoreError, EventDraft, OccurrenceIdentity, RepeatEnd, Scope, ScopeChoice,
+};
 use support::{Harness, calendar, choice, draft, on, timed, yoga, yoga_draft};
 
 /// Yoga three times, as [`yoga`] creates it, retitled from 12 October 2026:
@@ -35,7 +37,9 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
     let core = harness.open();
     let [home, work] = ["Home", "Work"].map(|name| calendar(&core, name));
     let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
-    let old = (core.create_event(draft(home.id, "Dentist", times)).unwrap()).id;
+    let old = (core.create_event(draft(home.id, "Dentist", times)).unwrap())
+        .identity
+        .event;
 
     let edited = core.edit_event(old, draft(home.id, "Doctor", times));
     assert_eq!(edited.unwrap(), old);
@@ -44,10 +48,18 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
     let moved = moved.unwrap();
     assert_ne!(moved, old);
     assert_eq!(on(&core, "2026-10-05").identity.event, moved);
-    assert!(matches!(core.event(old), Err(CoreError::EventNotFound)));
+    assert!(matches!(
+        core.occurrence_details(&OccurrenceIdentity::of_event(old)),
+        Err(CoreError::EventNotFound)
+    ));
     core.ctrl_z().unwrap().expect("the move taken back");
     assert_eq!(on(&core, "2026-10-05").identity.event, old);
-    assert_eq!(core.event(old).unwrap().title, "Doctor");
+    assert_eq!(
+        core.occurrence_details(&OccurrenceIdentity::of_event(old))
+            .unwrap()
+            .title,
+        "Doctor"
+    );
 }
 
 /// Box 3: "this event only" answers the Exception the Occurrence became.
@@ -166,12 +178,17 @@ fn the_id_of_a_deleted_event_is_not_found() {
     let core = harness.open();
     let home = calendar(&core, "Home");
     let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
-    let gone = (core.create_event(draft(home.id, "Dentist", times)).unwrap()).id;
+    let gone = (core.create_event(draft(home.id, "Dentist", times)).unwrap())
+        .identity
+        .event;
     core.delete_event(gone).unwrap();
     core.create_event(draft(home.id, "Doctor", times)).unwrap();
 
     let not_found = |result: Result<(), CoreError>| matches!(result, Err(CoreError::EventNotFound));
-    assert!(not_found(core.event(gone).map(drop)));
+    assert!(not_found(
+        core.occurrence_details(&OccurrenceIdentity::of_event(gone))
+            .map(drop)
+    ));
     assert!(not_found(core.original_server_data(gone).map(drop)));
     assert!(not_found(
         core.edit_event(gone, draft(home.id, "Dentist", times))
@@ -213,13 +230,21 @@ fn the_id_of_a_removed_exception_never_names_the_one_made_again() {
     let made_again = (core.edit_occurrence(&second, this, yoga_outside(&home))).unwrap();
 
     assert_ne!(made_again, removed);
-    assert_eq!(core.event(made_again).unwrap().title, "Yoga outside");
-    assert!(matches!(core.event(removed), Err(CoreError::EventNotFound)));
+    assert_eq!(
+        core.occurrence_details(&OccurrenceIdentity::of_event(made_again))
+            .unwrap()
+            .title,
+        "Yoga outside"
+    );
+    assert!(matches!(
+        core.occurrence_details(&OccurrenceIdentity::of_event(removed)),
+        Err(CoreError::EventNotFound)
+    ));
 }
 
 /// Box 8: an Occurrence Identity whose recurrence ID the Recurring Event's
 /// rule no longer gives, as after its start changed, names an
-/// Occurrence that is gone.
+/// Occurrence that is gone, and its details are none (ticket 293).
 #[test]
 fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
     let harness = Harness::new();
@@ -240,5 +265,9 @@ fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
             .map(drop)
     ));
     assert!(gone(core.delete_occurrence(&second)));
+    assert!(matches!(
+        core.occurrence_details(&second),
+        Err(CoreError::EventNotFound)
+    ));
     assert_ne!(on(&core, "2026-10-12").identity, second);
 }

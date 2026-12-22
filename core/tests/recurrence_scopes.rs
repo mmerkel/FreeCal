@@ -77,7 +77,9 @@ fn moving_this_event_changes_only_that_occurrence() {
 /// The draft the editor starts from for an Occurrence: its Event's fields
 /// with the Occurrence's time.
 fn draft_of(core: &Core, occurrence: &Occurrence) -> EventDraft {
-    let event = core.event(occurrence.identity.event).unwrap();
+    let event = core
+        .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
+        .unwrap();
     EventDraft {
         calendar_id: event.calendar_id,
         title: event.title,
@@ -112,7 +114,11 @@ fn an_edit_in_a_scope_stores_its_text_without_control_characters() {
         )
         .unwrap();
 
-        let event = core.event(on(&core, "2026-10-12").identity.event).unwrap();
+        let event = core
+            .occurrence_details(&OccurrenceIdentity::of_event(
+                on(&core, "2026-10-12").identity.event,
+            ))
+            .unwrap();
         assert_eq!(event.title, "Yoga[31m", "{scope:?}");
         assert_eq!(event.location.text, "Café", "{scope:?}");
         assert_eq!(event.description.text, "Mats:\n\tone\ntwo", "{scope:?}");
@@ -167,7 +173,9 @@ fn editing_this_event_again_changes_its_exception_and_keeps_the_rest() {
             ),
         ]
     );
-    let exception = core.event(moved.identity.event).unwrap();
+    let exception = core
+        .occurrence_details(&OccurrenceIdentity::of_event(moved.identity.event))
+        .unwrap();
     assert_eq!(exception.location.text, "Park");
     // An Exception shows the repeat rule of its Recurring Event.
     assert_eq!(
@@ -203,7 +211,9 @@ fn this_event_in_another_calendar_leaves_the_recurring_event() {
         ),
         (work.id, None)
     );
-    let single = core.event(moved.identity.event).unwrap();
+    let single = core
+        .occurrence_details(&OccurrenceIdentity::of_event(moved.identity.event))
+        .unwrap();
     assert_eq!((single.repeat, single.kind), (None, EventKind::Single));
     assert_eq!(shown(&core).len(), 3);
 }
@@ -280,8 +290,9 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_is_refused() {
 
 /// An Exception's Occurrence Identity is its ID alone (ticket 271): its ID with
 /// a recurrence ID, another Occurrence's or its own in another zone for the
-/// same instant, names no Occurrence, for every Occurrence function; nor does
-/// its Recurring Event's ID alone, which names the whole Event (ticket 292).
+/// same instant, names no Occurrence, for every Occurrence function and the
+/// details (ticket 293); nor does its Recurring Event's ID alone, which names
+/// the whole Event (ticket 292).
 #[test]
 fn an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused() {
     let harness = Harness::new();
@@ -339,6 +350,25 @@ fn an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused() {
             "{identity:?}"
         );
     }
+    // Its details are none: an Exception's ID with a recurrence ID names no
+    // current Occurrence, but the Recurring Event's ID alone names it whole.
+    for identity in [
+        OccurrenceIdentity {
+            event: exception,
+            recurrence_id: Some(rid(&first).clone()),
+        },
+        identity_at(exception, "2026-10-12T16:00:00[UTC]"),
+    ] {
+        assert!(
+            matches!(
+                core.occurrence_details(&identity),
+                Err(CoreError::EventNotFound)
+            ),
+            "{identity:?}"
+        );
+    }
+    let whole = OccurrenceIdentity::of_event(first.identity.event);
+    assert_eq!(core.occurrence_details(&whole).unwrap().identity, whole);
     assert_eq!(shown(&core), before);
 }
 
@@ -624,11 +654,19 @@ fn editing_all_events_from_an_exception_gives_them_its_values() {
     );
     for occurrence in occurrences(&core, "2026-10-01", "2026-12-01") {
         assert_eq!(
-            core.event(occurrence.identity.event).unwrap().location.text,
+            core.occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
+                .unwrap()
+                .location
+                .text,
             "Gym"
         );
     }
-    assert_eq!(core.event(id).unwrap().title, "Yoga outside");
+    assert_eq!(
+        core.occurrence_details(&OccurrenceIdentity::of_event(id))
+            .unwrap()
+            .title,
+        "Yoga outside"
+    );
 }
 
 /// Yoga as [`yoga`] with four Occurrences, the second in "Room 3".
@@ -653,7 +691,9 @@ fn located(core: &Core) -> Vec<(String, ShownTimes, String, bool)> {
     occurrences(core, "2026-10-01", "2026-12-01")
         .into_iter()
         .map(|occurrence| {
-            let event = core.event(occurrence.identity.event).unwrap();
+            let event = core
+                .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
+                .unwrap();
             (
                 occurrence.title,
                 occurrence.shown_times,
@@ -830,7 +870,10 @@ fn all_events_from_an_exception_writes_every_event_in_one_snapshot() {
     let edited = on(&core, "2026-10-12");
     assert_eq!(edited.title, "Yoga outside, longer");
     assert_eq!(
-        core.event(edited.identity.event).unwrap().location.text,
+        core.occurrence_details(&OccurrenceIdentity::of_event(edited.identity.event))
+            .unwrap()
+            .location
+            .text,
         "Gym"
     );
 }
@@ -975,7 +1018,9 @@ fn moving_this_and_following_events_splits_the_recurring_event() {
             )
         ]
     );
-    let first = core.event(id).unwrap();
+    let first = core
+        .occurrence_details(&OccurrenceIdentity::of_event(id))
+        .unwrap();
     assert_eq!(
         first.repeat.unwrap().end,
         RepeatEnd::Until {
@@ -986,7 +1031,10 @@ fn moving_this_and_following_events_splits_the_recurring_event() {
     let new = following[0].identity.event;
     assert_ne!(new, id);
     assert_eq!(
-        core.event(new).unwrap().repeat.map(|repeat| repeat.end),
+        core.occurrence_details(&OccurrenceIdentity::of_event(new))
+            .unwrap()
+            .repeat
+            .map(|repeat| repeat.end),
         Some(RepeatEnd::Count { count: 3 })
     );
 
@@ -1068,7 +1116,9 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
     let home = calendar(&core, "Home");
     let work = calendar(&core, "Work");
     let id = yoga_with_exceptions(&core, home.id);
-    let event = core.event(id).unwrap();
+    let event = core
+        .occurrence_details(&OccurrenceIdentity::of_event(id))
+        .unwrap();
     let whole = EventDraft {
         calendar_id: event.calendar_id,
         title: event.title,
@@ -1125,7 +1175,8 @@ fn an_all_day_recurring_event_split_two_days_later_brings_its_cancelled_day_back
             ..draft(home.id, "Course", all_day("2026-10-05", "2026-10-06"))
         })
         .unwrap()
-        .id;
+        .identity
+        .event;
     core.delete_occurrence(&identity_at(id, "2026-10-08"))
         .unwrap();
     let third = on(&core, "2026-10-07");
@@ -1343,7 +1394,11 @@ fn moving_all_events_a_day_later_moves_the_end_date_of_their_rule_too() {
         ]
     );
     assert_eq!(
-        core.event(id).unwrap().repeat.unwrap().end,
+        core.occurrence_details(&OccurrenceIdentity::of_event(id))
+            .unwrap()
+            .repeat
+            .unwrap()
+            .end,
         until("2026-10-20")
     );
 }
@@ -1422,7 +1477,8 @@ fn moving_all_day_events_moves_the_end_date_of_their_rule_by_as_many_days() {
             ..draft(home.id, "Course", all_day("2026-10-05", "2026-10-06"))
         })
         .unwrap()
-        .id;
+        .identity
+        .event;
     let first = on(&core, "2026-10-05");
 
     core.reschedule_occurrence(
@@ -1437,7 +1493,11 @@ fn moving_all_day_events_moves_the_end_date_of_their_rule_by_as_many_days() {
         ["2026-10-07", "2026-10-08", "2026-10-09"]
     );
     assert_eq!(
-        core.event(id).unwrap().repeat.unwrap().end,
+        core.occurrence_details(&OccurrenceIdentity::of_event(id))
+            .unwrap()
+            .repeat
+            .unwrap()
+            .end,
         until("2026-10-09")
     );
 }
@@ -1493,7 +1553,11 @@ fn an_edit_that_moves_all_events_keeps_the_end_date_the_editor_shows() {
         ["2026-10-06 18:00:00", "2026-10-13 18:00:00"]
     );
     assert_eq!(
-        core.event(id).unwrap().repeat.unwrap().end,
+        core.occurrence_details(&OccurrenceIdentity::of_event(id))
+            .unwrap()
+            .repeat
+            .unwrap()
+            .end,
         until("2026-10-19")
     );
 }
@@ -1533,7 +1597,7 @@ fn an_edit_later_in_the_day_keeps_the_last_occurrence_of_an_end_at_its_start() {
         ]
     );
     assert_eq!(
-        core.event(first.identity.event)
+        core.occurrence_details(&OccurrenceIdentity::of_event(first.identity.event))
             .unwrap()
             .repeat
             .unwrap()
@@ -1569,7 +1633,11 @@ fn this_event_moved_in_the_editor_leaves_the_end_date_of_the_rule() {
         ]
     );
     assert_eq!(
-        core.event(id).unwrap().repeat.unwrap().end,
+        core.occurrence_details(&OccurrenceIdentity::of_event(id))
+            .unwrap()
+            .repeat
+            .unwrap()
+            .end,
         until("2026-10-19")
     );
 }
@@ -1587,7 +1655,9 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
         timed("2026-10-12T20:00:00", "2026-10-12T21:00:00"),
     )
     .unwrap();
-    let event = core.event(id).unwrap();
+    let event = core
+        .occurrence_details(&OccurrenceIdentity::of_event(id))
+        .unwrap();
     drop(core);
     // The reader stores only rules FreeCal expands; this one is broken by
     // hand.
@@ -2041,7 +2111,9 @@ fn described(
     occurrences(core, "2026-10-01", "2026-12-01")
         .into_iter()
         .map(|occurrence| {
-            let event = core.event(occurrence.identity.event).unwrap();
+            let event = core
+                .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
+                .unwrap();
             let recurrence_id = harness.recurrence_id_of(&occurrence);
             (
                 occurrence.title,
@@ -2226,7 +2298,9 @@ fn each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands
     let kinds: Vec<_> = occurrences(&core, "2026-10-01", "2026-10-20")
         .into_iter()
         .map(|occurrence| {
-            let event = core.event(occurrence.identity.event).unwrap();
+            let event = core
+                .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
+                .unwrap();
             (
                 occurrence.title,
                 occurrence.kind,
@@ -2283,7 +2357,9 @@ fn an_identity_has_a_recurrence_id_only_where_no_exception_changed_it() {
         );
     }
     for occurrence in found {
-        let opened = core.event(occurrence.identity.event).unwrap();
+        let opened = core
+            .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
+            .unwrap();
         let of_rule = occurrence.kind == EventKind::RecurringEvent;
         assert_eq!(
             occurrence.identity.recurrence_id.is_some(),
@@ -2306,6 +2382,90 @@ fn an_identity_has_a_recurrence_id_only_where_no_exception_changed_it() {
     }
 }
 
+/// The details of each Occurrence, read by its Occurrence Identity, are its
+/// own (ticket 293): an Occurrence of the rule's times and Event Kind, an
+/// Exception's, a single-kind one's too, and a single Event's, each as the
+/// grid shows it, with the identity it was read by.
+#[test]
+fn the_details_of_each_occurrence_are_its_own() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    every_kind(&core, home.id);
+
+    let found = occurrences(&core, "2026-10-01", "2026-10-20");
+    let kinds: Vec<_> = found.iter().map(|occurrence| occurrence.kind).collect();
+    for kind in [
+        EventKind::Single,
+        EventKind::RecurringEvent,
+        EventKind::Exception,
+    ] {
+        assert!(kinds.contains(&kind), "{kind:?}");
+    }
+    // An Occurrence of the rule other than the first, whose times aren't its
+    // Recurring Event's.
+    let later = on(&core, "2026-10-19");
+    assert_eq!(later.kind, EventKind::RecurringEvent);
+    assert!(found.contains(&later));
+    for occurrence in found {
+        let details = core.occurrence_details(&occurrence.identity).unwrap();
+        assert_eq!(details.identity, occurrence.identity);
+        assert_eq!(details.title, occurrence.title);
+        assert_eq!(
+            details.shown_times, occurrence.shown_times,
+            "{}",
+            occurrence.title
+        );
+        assert_eq!(details.kind, occurrence.kind, "{}", occurrence.title);
+    }
+}
+
+/// A Recurring Event opened whole, by its ID alone, has its own times, its
+/// first Occurrence's, and the Event Kind Recurring Event (ticket 293).
+#[test]
+fn a_recurring_event_opened_whole_has_its_own_times() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    let series = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+
+    let whole = core
+        .occurrence_details(&OccurrenceIdentity::of_event(series))
+        .unwrap();
+    assert_eq!(whole.identity, OccurrenceIdentity::of_event(series));
+    assert_eq!(
+        whole.shown_times,
+        timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")
+    );
+    assert_eq!(whole.kind, EventKind::RecurringEvent);
+    let third = on(&core, "2026-10-19");
+    assert_eq!(
+        core.occurrence_details(&third.identity)
+            .unwrap()
+            .shown_times,
+        timed("2026-10-19T18:00:00", "2026-10-19T19:00:00")
+    );
+}
+
+/// The details of an Occurrence of the rule, read again after an Exception
+/// changed it, follow it to the Exception, as the grid does (ticket 293).
+#[test]
+fn the_details_of_an_occurrence_follow_the_exception_made_since() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home");
+    yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+    let second = on(&core, "2026-10-12");
+    let moved = timed("2026-10-12T20:00:00", "2026-10-12T21:00:00");
+    (core.reschedule_occurrence(&second.identity, choice(Scope::This, false), moved)).unwrap();
+
+    let details = core.occurrence_details(&second.identity).unwrap();
+    assert_eq!(details.identity, on(&core, "2026-10-12").identity);
+    assert_ne!(details.identity, second.identity);
+    assert_eq!(details.shown_times, moved);
+    assert_eq!(details.kind, EventKind::Exception);
+}
+
 /// A drop the window asks by an Event Kind that changed since the grid's
 /// read: an Event read as single that is an Exception now moves alone, as
 /// "this event" would move it (decision of ticket 271's review).
@@ -2321,7 +2481,9 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
     let tuesdays = timed("2026-10-06T18:00:00", "2026-10-06T19:00:00");
     (core.reschedule_occurrence(&first.identity, choice(Scope::All, false), tuesdays)).unwrap();
     assert_eq!(
-        core.event(apart.identity.event).unwrap().kind,
+        core.occurrence_details(&OccurrenceIdentity::of_event(apart.identity.event))
+            .unwrap()
+            .kind,
         EventKind::Exception
     );
 
@@ -2364,7 +2526,9 @@ fn a_drop_on_an_exception_that_stands_apart_now_moves_it_alone() {
     assert_eq!(exception.kind, EventKind::Exception);
     ctrl_z(&core);
     assert_eq!(
-        core.event(exception.identity.event).unwrap().kind,
+        core.occurrence_details(&OccurrenceIdentity::of_event(exception.identity.event))
+            .unwrap()
+            .kind,
         EventKind::Single
     );
 
@@ -2378,7 +2542,9 @@ fn a_drop_on_an_exception_that_stands_apart_now_moves_it_alone() {
         ["Yoga", "Yoga", "Yoga on Tuesday", "Yoga"]
     );
     assert_eq!(
-        core.event(exception.identity.event).unwrap().shown_times,
+        core.occurrence_details(&OccurrenceIdentity::of_event(exception.identity.event))
+            .unwrap()
+            .shown_times,
         later
     );
 }
@@ -2424,7 +2590,7 @@ fn an_edit_asks_the_scope_prompt_exactly_where_the_event_kind_does() {
         .map(|occurrence| {
             let counts = core.exception_counts(&occurrence.identity, draft_of(&core, &occurrence));
             let stands_apart = core
-                .event(occurrence.identity.event)
+                .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
                 .unwrap()
                 .apart
                 .is_some();
@@ -2720,7 +2886,11 @@ fn exceptions_too_for_this_and_following_changes_only_those_from_it_on() {
     let shown: Vec<_> = occurrences(&core, "2026-10-01", "2026-12-01")
         .into_iter()
         .map(|occurrence| {
-            let location = core.event(occurrence.identity.event).unwrap().location.text;
+            let location = core
+                .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
+                .unwrap()
+                .location
+                .text;
             (occurrence.title, occurrence.shown_times, location)
         })
         .collect();
@@ -3348,7 +3518,10 @@ fn an_exception_with_an_unreadable_recurrence_id_stops_freecal() {
 
     for key in [id, moved.identity.event] {
         let core = harness.open();
-        assert_malfunction(&panic_message(|| core.event(key)), "recurrence_id");
+        assert_malfunction(
+            &panic_message(|| core.occurrence_details(&OccurrenceIdentity::of_event(key))),
+            "recurrence_id",
+        );
     }
     let core = harness.open();
     assert_malfunction(
@@ -3383,7 +3556,9 @@ fn an_exception_of_a_recurring_event_whose_time_doesnt_read_stops_freecal() {
     );
 
     assert_malfunction(
-        &panic_message(|| core.event(moved.identity.event)),
+        &panic_message(|| {
+            core.occurrence_details(&OccurrenceIdentity::of_event(moved.identity.event))
+        }),
         "start_at",
     );
 }
@@ -3416,7 +3591,12 @@ fn an_exception_of_a_recurring_event_whose_rule_doesnt_read_stops_freecal() {
     drop(core);
 
     let core = harness.open();
-    assert_malfunction(&panic_message(|| core.event(moved.identity.event)), "rrule");
+    assert_malfunction(
+        &panic_message(|| {
+            core.occurrence_details(&OccurrenceIdentity::of_event(moved.identity.event))
+        }),
+        "rrule",
+    );
     drop(core);
     let core = harness.open();
     assert_malfunction(

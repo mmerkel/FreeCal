@@ -14,10 +14,10 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
-    Colour, Core, CoreError, Event, EventDraft, EventEntryId, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceIdentity, RecurrenceId,
-    Repeat, RepeatEnd, Scope, ScopeChoice, ServerObject, ShownTimes, Signal, SignalSink,
-    SnapshotId, SyncStatus,
+    Colour, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Frequency, ImportFile,
+    ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails, OccurrenceIdentity,
+    RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ServerObject, ShownTimes, Signal,
+    SignalSink, SnapshotId, SyncStatus,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
 use tempfile::TempDir;
@@ -496,7 +496,10 @@ pub fn weekly(end: RepeatEnd) -> Repeat {
 
 /// Yoga on Mondays from 5 October 2026, 18:00 to 19:00 in Berlin.
 pub fn yoga(core: &Core, calendar_id: CalendarId, end: RepeatEnd) -> EventEntryId {
-    core.create_event(yoga_draft(calendar_id, end)).unwrap().id
+    core.create_event(yoga_draft(calendar_id, end))
+        .unwrap()
+        .identity
+        .event
 }
 
 /// The draft [`yoga`] creates.
@@ -763,7 +766,7 @@ impl OnServer {
     }
 
     /// The Event titled `title`, in October 2026.
-    pub fn event(&self, title: &str) -> Event {
+    pub fn event(&self, title: &str) -> OccurrenceDetails {
         let occurrence = self
             .core
             .occurrences(date("2026-10-01"), date("2026-11-01"))
@@ -771,13 +774,15 @@ impl OnServer {
             .into_iter()
             .find(|occurrence| occurrence.title == title)
             .unwrap_or_else(|| panic!("an Event titled {title:?}"));
-        self.core.event(occurrence.identity.event).unwrap()
+        self.core
+            .occurrence_details(&OccurrenceIdentity::of_event(occurrence.identity.event))
+            .unwrap()
     }
 
     /// The Server Object the Event titled `title` is in, as FreeCal holds it.
     pub fn held(&self, title: &str) -> Option<ServerObject> {
         self.core
-            .original_server_data(self.event(title).id)
+            .original_server_data(self.event(title).identity.event)
             .unwrap()
     }
 

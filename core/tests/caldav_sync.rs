@@ -1,8 +1,8 @@
 mod support;
 
 use freecal_core::{
-    Apart, CalendarId, ErrorCode, EventKind, ExistingEvents, Signal, SnapshotId, StartedBy,
-    SyncStatus,
+    Apart, CalendarId, ErrorCode, EventKind, ExistingEvents, OccurrenceIdentity, Signal,
+    SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
@@ -319,7 +319,9 @@ fn a_synced_exception_is_stored_in_its_recurring_events_zone() {
         ("Date", "26"),
     ] {
         assert_eq!(
-            synced.harness.stored_recurrence_id(synced.event(title).id),
+            synced
+                .harness
+                .stored_recurrence_id(synced.event(title).identity.event),
             Some(recurrence_id(&format!(
                 "2026-10-{day}T09:00:00[Europe/Berlin]"
             ))),
@@ -391,7 +393,7 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
         ))
     };
     let synced = OnServer::writable_with(&[("weekly", weekly("Moved", ":20261012T080000Z"))]);
-    let id = synced.event("Moved").id;
+    let id = synced.event("Moved").identity.event;
     let count = |sql: &str| synced.harness.read_local_store::<i64>(sql)[0];
 
     synced.put(
@@ -401,7 +403,7 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
 
     assert_eq!(synced.sync(), None, "no Snapshot");
     assert_eq!(count("SELECT COUNT(*) FROM unsent_change"), 0);
-    assert_eq!(synced.event("Moved").id, id);
+    assert_eq!(synced.event("Moved").identity.event, id);
 
     synced.put(
         "weekly",
@@ -410,7 +412,7 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
     synced.sync();
 
     assert_eq!(synced.titles(), ["Weekly", "Moved again", "Weekly"]);
-    assert_eq!(synced.event("Moved again").id, id);
+    assert_eq!(synced.event("Moved again").identity.event, id);
     assert_eq!(count("SELECT COUNT(*) FROM unsent_change"), 0);
 }
 
@@ -491,7 +493,7 @@ fn an_exception_deleted_and_made_again_on_the_server_is_another_event_entry() {
         ))
     };
     let synced = OnServer::writable_with(&[("weekly", weekly(Some("Moved")))]);
-    let event_entry = |title| synced.event(title).id;
+    let event_entry = |title| synced.event(title).identity.event;
     let first = event_entry("Moved");
     let sync = |exception| {
         synced.put("weekly", weekly(exception));
@@ -833,7 +835,7 @@ mod undo {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
         synced
             .core
-            .delete_event(synced.event("Standup").id)
+            .delete_event(synced.event("Standup").identity.event)
             .unwrap();
         let deleted = newest_snapshot(&synced.harness);
         synced.delete("standup");
@@ -841,7 +843,7 @@ mod undo {
 
         undo(&synced.core, deleted);
 
-        let id = synced.event("Standup").id;
+        let id = synced.event("Standup").identity.event;
         assert_eq!(synced.core.original_server_data(id).unwrap(), None);
     }
 
@@ -937,7 +939,14 @@ mod undo {
         let [later] = later.as_slice() else {
             panic!("one later change by the last sync: {asked:?}");
         };
-        assert_eq!(synced.core.event(later.event).unwrap().title, "Again");
+        assert_eq!(
+            synced
+                .core
+                .occurrence_details(&OccurrenceIdentity::of_event(later.event))
+                .unwrap()
+                .title,
+            "Again"
+        );
     }
 
     #[test]
@@ -1235,14 +1244,14 @@ fn a_stored_href_freecal_wont_follow_is_a_sync_error() {
 #[test]
 fn an_event_whose_object_moved_to_another_address_stays_the_same_event() {
     let synced = OnServer::with(&[("standup", standup("Standup"))]);
-    let id = synced.event("Standup").id;
+    let id = synced.event("Standup").identity.event;
     synced.delete("standup");
     synced.put("standup-moved", standup("Standup moved"));
 
     synced.sync();
 
     let moved = synced.event("Standup moved");
-    assert_eq!(moved.id, id);
+    assert_eq!(moved.identity.event, id);
     let server = synced.core.original_server_data(id).unwrap().unwrap();
     assert!(
         server.href.ends_with("/standup-moved.ics"),
@@ -1396,13 +1405,13 @@ mod server_objects {
             if !tokens {
                 synced.without_sync_tokens();
             }
-            let id = synced.event("Standup A").id;
+            let id = synced.event("Standup A").identity.event;
             synced.write("a-standup", titled("review", "Review", "20261006"));
 
             synced.sync();
 
             assert_eq!(synced.titles(), ["Standup B", "Review"], "tokens: {tokens}");
-            assert_eq!(synced.event("Standup B").id, id);
+            assert_eq!(synced.event("Standup B").identity.event, id);
             assert!(synced.href("Standup B").ends_with("/b-standup.ics"));
         }
     }
@@ -1478,14 +1487,14 @@ mod server_objects {
     #[test]
     fn the_kept_resource_changed_beside_an_ignored_resource_keeps_the_uid() {
         let synced = OnServer::with_files(&two_standups());
-        let id = synced.event("Standup A").id;
+        let id = synced.event("Standup A").identity.event;
         synced.write("a-standup", standup("Standup A changed"));
         synced.write("b-standup", standup("Standup B changed"));
 
         synced.sync();
 
         assert_eq!(synced.titles(), ["Standup A changed"]);
-        assert_eq!(synced.event("Standup A changed").id, id);
+        assert_eq!(synced.event("Standup A changed").identity.event, id);
     }
 
     /// ADR 0015's amendment for ticket 108: a CalDAV Server Object is its
@@ -1509,14 +1518,14 @@ mod server_objects {
             if !tokens {
                 synced.without_sync_tokens();
             }
-            let id = synced.event("Standup A").id;
+            let id = synced.event("Standup A").identity.event;
             synced.delete("a-standup");
             synced.write(to, standup("Standup moved"));
 
             synced.sync();
 
             assert_eq!(synced.titles(), [title], "tokens: {tokens}, to {to}");
-            assert_eq!(synced.event(title).id, id);
+            assert_eq!(synced.event(title).identity.event, id);
             assert!(synced.href(title).ends_with(&format!("/{kept}.ics")));
             assert_eq!(synced.sync(), None, "tokens: {tokens}, to {to}");
         }
@@ -1543,14 +1552,14 @@ mod server_objects {
                 if !tokens {
                     synced.without_sync_tokens();
                 }
-                let id = synced.event("Standup A").id;
+                let id = synced.event("Standup A").identity.event;
                 synced.write("a-standup", holds.clone());
                 let multigets = proxy.requests_holding("calendar-multiget");
 
                 synced.sync();
 
                 assert_eq!(synced.titles(), *titles, "tokens: {tokens}");
-                assert_eq!(synced.event("Standup B").id, id);
+                assert_eq!(synced.event("Standup B").identity.event, id);
                 assert_eq!(
                     proxy.requests_holding("calendar-multiget") - multigets,
                     1,
@@ -1620,14 +1629,14 @@ mod server_objects {
     #[test]
     fn a_kept_resource_that_becomes_unreadable_keeps_the_uid_beside_an_ignored_resource() {
         let synced = OnServer::with_files(&two_standups());
-        let id = synced.event("Standup A").id;
+        let id = synced.event("Standup A").identity.event;
         synced.write("a-standup", unreadable_standup("Standup A moved"));
         synced.write("b-standup", standup("Standup B changed"));
 
         assert_eq!(synced.sync(), None);
 
         assert_eq!(synced.titles(), ["Standup A"]);
-        assert_eq!(synced.event("Standup A").id, id);
+        assert_eq!(synced.event("Standup A").identity.event, id);
         assert!(synced.href("Standup A").ends_with("/a-standup.ics"));
         assert_eq!(synced.held_etag("Standup A"), None, "fetched again");
     }
@@ -1721,7 +1730,7 @@ mod server_objects {
         assert_eq!(synced.sync(), None);
 
         assert_eq!(synced.titles(), ["Standup"]);
-        let id = synced.event("Standup").id;
+        let id = synced.event("Standup").identity.event;
         let kept = synced.core.original_server_data(id).unwrap().unwrap();
         let held = held.unwrap();
         assert_eq!((kept.href, kept.data), (held.href, held.data));
@@ -1729,7 +1738,7 @@ mod server_objects {
         synced.put("standup", standup("Standup moved"));
         synced.sync();
         assert_eq!(synced.titles(), ["Standup moved"]);
-        assert_eq!(synced.event("Standup moved").id, id);
+        assert_eq!(synced.event("Standup moved").identity.event, id);
     }
 
     /// Exceptions without their Recurring Event, such as an invitation to
@@ -1755,7 +1764,12 @@ mod server_objects {
                 .unwrap()
                 .into_iter()
                 .map(|occurrence| {
-                    let event = synced.core.event(occurrence.identity.event).unwrap();
+                    let event = synced
+                        .core
+                        .occurrence_details(&OccurrenceIdentity::of_event(
+                            occurrence.identity.event,
+                        ))
+                        .unwrap();
                     let of_recurring = occurrence.kind != EventKind::Single
                         || event.apart == Some(Apart::NamesNoOccurrence);
                     (occurrence.title, of_recurring)
@@ -1788,7 +1802,7 @@ mod server_objects {
             // With no Recurring Event to take the zone from, it is in UTC
             // (ADR 0022).
             assert_eq!(
-                synced.harness.stored_recurrence_id(moved.id),
+                synced.harness.stored_recurrence_id(moved.identity.event),
                 Some(recurrence_id("2026-10-12T08:00:00[UTC]"))
             );
             assert!(synced.href("Moved").ends_with("/weekly-moved.ics"));
@@ -1813,12 +1827,15 @@ mod server_objects {
             // As if it had come alone, so that its next version pairs with it.
             let moved = synced.event("Moved");
             assert_eq!(
-                synced.harness.stored_recurrence_id(moved.id),
+                synced.harness.stored_recurrence_id(moved.identity.event),
                 Some(recurrence_id("2026-10-12T08:00:00[UTC]"))
             );
             synced.write("weekly-moved", ics(&moved_in_new_york("Moved again")));
             synced.sync();
-            assert_eq!(synced.event("Moved again").id, moved.id);
+            assert_eq!(
+                synced.event("Moved again").identity.event,
+                moved.identity.event
+            );
         }
 
         /// ADR 0022: with its Recurring Event, it changes the Occurrence it
@@ -1828,16 +1845,22 @@ mod server_objects {
         fn joins_its_recurring_event_when_its_object_comes_to_hold_it() {
             for again in [moved_in_new_york("Moved again"), moved("Moved again")] {
                 let synced = OnServer::with_files(&[("weekly", ics(&moved_in_new_york("Moved")))]);
-                let id = synced.event("Moved").id;
+                let id = synced.event("Moved").identity.event;
                 synced.write("weekly", ics(&format!("{}{again}", recurring("Weekly"))));
 
                 synced.sync();
 
                 assert_eq!(shown(&synced), weekly_with("Moved again"), "{again}");
                 let joined = synced.event("Moved again");
-                assert_eq!(synced.core.event(id).unwrap(), joined);
                 assert_eq!(
-                    synced.harness.stored_recurrence_id(joined.id),
+                    synced
+                        .core
+                        .occurrence_details(&OccurrenceIdentity::of_event(id))
+                        .unwrap(),
+                    joined
+                );
+                assert_eq!(
+                    synced.harness.stored_recurrence_id(joined.identity.event),
                     Some(recurrence_id("2026-10-12T08:00:00[UTC]"))
                 );
             }
@@ -1848,7 +1871,7 @@ mod server_objects {
         #[test]
         fn undoing_the_sync_that_brought_its_recurring_event_leaves_it_alone() {
             let synced = OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
-            let id = synced.event("Moved").id;
+            let id = synced.event("Moved").identity.event;
             synced.write(
                 "weekly",
                 ics(&format!(
@@ -1862,7 +1885,7 @@ mod server_objects {
             support::undo(&synced.core, support::newest_snapshot(&synced.harness));
 
             assert_eq!(shown(&synced), alone("Moved"));
-            assert_eq!(synced.event("Moved").id, id);
+            assert_eq!(synced.event("Moved").identity.event, id);
         }
 
         /// Imports the `.ics` file holding `body` into the Calendar,
@@ -1881,7 +1904,7 @@ mod server_objects {
         #[test]
         fn importing_its_recurring_event_with_it_pairs_it_by_occurrence() {
             let synced = OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
-            let id = synced.event("Moved").id;
+            let id = synced.event("Moved").identity.event;
 
             import(
                 &synced,
@@ -1889,7 +1912,7 @@ mod server_objects {
             );
 
             assert_eq!(shown(&synced), weekly_with("Moved"));
-            assert_eq!(synced.event("Moved").id, id);
+            assert_eq!(synced.event("Moved").identity.event, id);
         }
 
         /// Changing its Recurring Event, imported with it, keeps it on its
@@ -1906,7 +1929,10 @@ mod server_objects {
                     &format!("{}{}", recurring("Weekly"), moved("Moved")),
                 );
                 let first = support::on(&synced.core, "2026-10-05");
-                let event = synced.core.event(first.identity.event).unwrap();
+                let event = synced
+                    .core
+                    .occurrence_details(&OccurrenceIdentity::of_event(first.identity.event))
+                    .unwrap();
                 let freecal_core::ShownTimes::Timed { start, end } = event.shown_times else {
                     panic!("a timed Event");
                 };
@@ -1940,7 +1966,7 @@ mod server_objects {
                 );
                 let moved = synced.event("Moved");
                 assert_eq!(
-                    synced.harness.stored_recurrence_id(moved.id),
+                    synced.harness.stored_recurrence_id(moved.identity.event),
                     Some(support::recurrence_id(recurrence_id))
                 );
             }
@@ -1952,13 +1978,13 @@ mod server_objects {
                 "weekly",
                 ics(&format!("{}{}", recurring("Weekly"), moved("Moved"))),
             )]);
-            let id = synced.event("Moved").id;
+            let id = synced.event("Moved").identity.event;
             synced.write("weekly", ics(&moved("Moved again")));
 
             synced.sync();
 
             assert_eq!(shown(&synced), alone("Moved again"));
-            assert_eq!(synced.event("Moved again").id, id);
+            assert_eq!(synced.event("Moved again").identity.event, id);
         }
 
         #[test]
@@ -2131,7 +2157,7 @@ mod ignored_resources {
             if !tokens {
                 synced.without_sync_tokens();
             }
-            let id = synced.event("Standup A").id;
+            let id = synced.event("Standup A").identity.event;
             let several = ics(&format!(
                 "BEGIN:VEVENT\nUID:standup\nSUMMARY:Standup A\nDTSTART:20261005T070000Z\n\
                  DTEND:20261005T073000Z\n{MARKER}\nEND:VEVENT\n"
@@ -2141,7 +2167,7 @@ mod ignored_resources {
             synced.sync();
 
             assert_eq!(synced.titles(), ["Standup B"], "tokens: {tokens}");
-            assert_eq!(synced.event("Standup B").id, id);
+            assert_eq!(synced.event("Standup B").identity.event, id);
         }
     }
 
@@ -2287,20 +2313,20 @@ mod ignored_resources {
                 let sync = || sync_and_count(&synced, &proxy, "late", tokens);
                 synced.put("late", titled("late", "Late", "20261007"));
                 assert_eq!(sync(), (1, 0), "tokens: {tokens}");
-                let id = synced.event("Late").id;
+                let id = synced.event("Late").identity.event;
                 let text = synced.held("Late").unwrap().data;
 
                 synced.put("late", late("late", "Late moved"));
                 assert_eq!(sync(), (1, 1), "tokens: {tokens}");
                 assert_eq!(sync(), (1, 0), "tokens: {tokens}");
                 assert_eq!(synced.titles(), ["Standup", "Late"]);
-                assert_eq!(synced.event("Late").id, id);
+                assert_eq!(synced.event("Late").identity.event, id);
                 assert_eq!(synced.held("Late").unwrap().data, text);
 
                 proxy.stop_rewriting();
                 assert_eq!(sync(), (1, 0), "tokens: {tokens}");
                 assert_eq!(synced.titles(), ["Standup", "Late moved"]);
-                assert_eq!(synced.event("Late moved").id, id);
+                assert_eq!(synced.event("Late moved").identity.event, id);
                 assert_eq!(sync(), (0, 0), "tokens: {tokens}");
             }
         }

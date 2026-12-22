@@ -20,8 +20,8 @@ use std::time::Duration;
 use chrono::NaiveDate;
 use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
-    Core, ErrorCode, Event, EventDraft, EventEntryId, EventHistoryLine, ExceptionCounts,
-    ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence,
+    Core, ErrorCode, EventDraft, EventEntryId, EventHistoryLine, ExceptionCounts, ExistingEvents,
+    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, OccurrenceDetails,
     OccurrenceIdentity, ScopeChoice, Settings, SettingsUpdate, ShownTimes, SidebarState, Signal,
     SignalSink, SnapshotId, SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View,
     link_allowed,
@@ -369,8 +369,11 @@ fn list_occurrences(
 }
 
 #[tauri::command]
-fn event(core: State<Core>, id: EventEntryId) -> CommandResult<Event> {
-    core.event(id).map_err(ErrorCode::from)
+fn occurrence_details(
+    core: State<Core>,
+    identity: OccurrenceIdentity,
+) -> CommandResult<OccurrenceDetails> {
+    core.occurrence_details(&identity).map_err(ErrorCode::from)
 }
 
 #[tauri::command]
@@ -379,7 +382,7 @@ fn event_history(core: State<Core>, id: EventEntryId) -> CommandResult<Vec<Event
 }
 
 #[tauri::command]
-fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<Event> {
+fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<OccurrenceDetails> {
     core.create_event(draft).map_err(ErrorCode::from)
 }
 
@@ -1083,7 +1086,7 @@ fn main() {
             set_calendar_read_only,
             show_only_calendar,
             list_occurrences,
-            event,
+            occurrence_details,
             event_history,
             create_event,
             edit_event,

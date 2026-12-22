@@ -11,11 +11,27 @@ Spec: "Creating and editing Events" (no change but the Exception's prompt). ADR 
 
 **Blocked by:** 292
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `Core::occurrence_details` replaces `Core::event`; an Occurrence of the rule, an Exception, a single Event and a Recurring Event opened whole each read their own times and kind (a core test each)
-- [ ] The window no longer looks an opened Occurrence up in the grid's Occurrences; the selection is the identity
-- [ ] An Exception opened by its ID alone asks the Scope Prompt on Save (a window test)
-- [ ] The details of an Occurrence whose Exception is created or removed meanwhile close or follow as today (the existing tests pass)
+- [x] `Core::occurrence_details` replaces `Core::event`; an Occurrence of the rule, an Exception, a single Event and a Recurring Event opened whole each read their own times and kind (a core test each)
+- [x] The window no longer looks an opened Occurrence up in the grid's Occurrences; the selection is the identity
+- [x] An Exception opened by its ID alone asks the Scope Prompt on Save (a window test)
+- [x] The details of an Occurrence whose Exception is created or removed meanwhile close or follow as today (the existing tests pass)
+
+## Comments
+
+- 2026-12-22: Started from commit 4e60ac0578d2061f96cabef33c81405f5643d166.
+- 2026-12-22: Implemented.
+  - Decision, for review: `Core::occurrence_details` answers `eventNotFound` for every identity that names no current Occurrence, misshaped ones too (an Exception's ID with a recurrence ID, a recurrence ID whose form doesn't fit its Event, a Recurring Event that no longer repeats), since the window can't tell stale from misshaped. Strongest con: a window bug building a wrong identity closes the details rather than showing an error.
+  - Decision, for review: the details of `{Recurring Event, recurrence ID}` follow an Exception made since at that recurrence ID: they read the Exception, with its own identity (`core/tests/recurrence_scopes.rs`, `the_details_of_an_occurrence_follow_the_exception_made_since`). Strongest con: the Selection Key stays the old identity, so the grid no longer marks the Exception the details show.
+  - Decision, for review: Save and Delete act on the identity and Event Kind of the details read (the editor keeps both from that one read), not on the Selection Key. Strongest con: two identities are in play, the key for reading and marking, the details' for writing.
+  - Decision, for review: one rule (`asksScope`, `src/lib/windowDialogs.svelte.ts`) for Save and for Delete: an Exception, wherever it was opened, and an Occurrence of the rule ask; a single Event and a Recurring Event opened whole ask none. So an Exception opened from the Asks First dialog now offers "This event" on Delete too. Strongest con: a change to Delete the ticket names only for Save.
+  - Decision, for review: `Core::create_event` answers the details of the new Event opened whole. Strongest con: nothing in the window reads them.
+  - Built: `Event` is `OccurrenceDetails` and carries its `identity` in place of `id`; `Core::occurrence_details(identity)` (`core/src/lib.rs`, through `Opened::load_details` in `core/src/event/mod.rs`) replaces `Core::event`, an Occurrence of the rule reading its own times and the Recurring Event's kind; the Tauri command is `occurrence_details`. The Selection Key is the Occurrence Identity (`SelectionKey` and `name` go), `openedOccurrence` goes, the details show their own Shown Times, and the Asks First dialog opens `{ event }`.
+  - Tests: core tests `the_details_of_each_occurrence_are_its_own`, `a_recurring_event_opened_whole_has_its_own_times`, `the_details_of_an_occurrence_follow_the_exception_made_since`, and refusals added to `an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused` and `an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone`; window test "an edit of an Exception opened by its ID alone asks the Scope Prompt" (`src/lib/windowDialogs.test.ts`), which fails without the Exception rule. Window tests now script the details of a rule Occurrence with its own identity and times (`seriesDetails`, `src/test/answers.ts`).
+  - Switched-off tests: none turned off or on.
+  - Departures: the layout plan's Selection Key line carries `(changed in ticket 293: …)`. The core tests' helpers read an Occurrence's Event whole (`OccurrenceIdentity::of_event(occurrence.identity.event)`), as `Core::event` did.
+  - New terms (code only): **`OccurrenceDetails`** (the ticket's), **`Opened::load_details`**, **`asksScope`**, **`seriesDetails`**, **`#readOpenedDetails`**, **`#detailsRead`**.
+  - Conformance Breaches: none.

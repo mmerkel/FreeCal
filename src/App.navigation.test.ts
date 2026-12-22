@@ -233,7 +233,7 @@ test('selecting, creating and editing Events keeps tracking today', async () => 
   await tick();
   await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Dentist{Enter}');
   occurrencesChanged(core, [home], [dentist]);
-  core.answer('event', dentist);
+  core.answer('occurrenceDetails', dentist);
   await user.click(await within(grid).findByRole('button', { name: 'Dentist' }));
   await user.click(
     within(await screen.findByRole('dialog', { name: 'Dentist' })).getByRole('button', {

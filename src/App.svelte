@@ -220,7 +220,7 @@
         selected={dialogs.selected}
         onrangechange={(range) => model.showRange(range)}
         onselectslot={(shownTimes) => dialogs.startCreating(shownTimes)}
-        onopenevent={(identity) => dialogs.openDetails(identity.event, identity)}
+        onopenevent={(identity) => dialogs.openDetails(identity)}
         onopenday={(date) => model.navigate(openDay(date))}
         onreschedule={(identity, kind, shownTimes) =>
           dialogs.reschedule(identity, kind, shownTimes)}
@@ -238,14 +238,13 @@
       {event}
       calendar={directory.calendars.find((calendar) => calendar.id === event.calendarId)}
       syncStatuses={model.syncStatuses}
-      shownTimes={dialogs.openedOccurrence?.shownTimes}
       failure={dialogs.failure}
       onedit={() => dialogs.startEditing()}
       ondelete={() => dialogs.remove()}
       ondeleteoccurrence={!dialogs.occurrenceOpen ? undefined : () => dialogs.removeOccurrence()}
       onclose={() => dialogs.close()}
       onopenlink={(url) => dialogs.openLink(url)}
-      onhistory={() => core.eventHistory(event.id)}
+      onhistory={() => core.eventHistory(event.identity.event)}
     />
   {:else if dialogs.open?.kind === 'creating' || dialogs.open?.kind === 'editing'}
     {@const editing = dialogs.open}
@@ -293,7 +292,7 @@
       names={directory}
       now={new Date()}
       onanswer={(answer) => dialogs.answerAsksFirst(answer)}
-      onopen={(id) => dialogs.openDetails(id)}
+      onopen={(id) => dialogs.openDetails({ event: id })}
       onrestore={(leftOut, replacement) => dialogs.restoreMyVersion(leftOut, replacement)}
       oncancel={() => dialogs.close()}
     />
