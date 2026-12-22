@@ -409,7 +409,7 @@ An Occurrence that no Exception changed, as its Recurring Event's Repeat Rule gi
 _Avoid_: Plain occurrence, unchanged occurrence
 
 **Occurrence Version**:
-Points to the Entry Versions an Occurrence was read at: the current one of the Event Entry without a recurrence ID in its Calendar and UID (the single Event or the Recurring Event), and the current one of the Exception at the Occurrence's recurrence ID, each or none. It is current while both still are, so a change to either, an Exception created at the Occurrence included, makes it stale; an Exception removed since leaves its own identity naming nothing current. An Event opened whole is read at its own Entry Version alone, so a change to one of its Exceptions doesn't make it stale.
+Points to the Entry Versions an Occurrence was read at: the current one of the Event Entry without a recurrence ID in its Calendar and UID (the single Event or the Recurring Event), and the current one of the Exception at the Occurrence's recurrence ID, each or none. It is current while both still are, so a change to either, an Exception created at the Occurrence included, makes it stale; an Exception removed since leaves its own identity naming nothing current. An Event opened whole is read at its own Entry Version alone, so a change to one of its Exceptions doesn't make it stale; its Event Fingerprint covers those.
 _Avoid_: Version (on its own), Read Versions
 
 **Occurrence Reference**:
@@ -417,7 +417,7 @@ An Occurrence Identity with the Occurrence Version it was read at and its Event 
 _Avoid_: Occurrence handle, read token
 
 **Event Fingerprint**:
-A hash of the current Entry Version IDs of all of an Event's Event Entries in its Calendar and UID, its Recurring Event's and every Exception's, which the counts of the Scope Prompt and the details of an Event opened whole carry. A change to "this and following" or "all events" hands back the counts', and an edit or a move of a Recurring Event opened whole, which writes its Exceptions too, hands back its details'; the core refuses either when any of them changed since, or when none is handed. A change to one Occurrence alone, a single Event or an Exception opened whole doesn't hand one. The window never looks inside one.
+A hash of the current Entry Version IDs of all of an Event's Event Entries in its Calendar and UID, its Recurring Event's and every Exception's, which the counts of the Scope Prompt and the details of an Event opened whole (and of an Exception, read by its ID alone too) carry. A change to "this and following" or "all events" hands back the counts', and an edit or a move of a Recurring Event opened whole, which writes its Exceptions too, hands back its details'; the core refuses either when any of them changed since, or when none is handed. A change to one Occurrence alone ("this", or an Exception changed whole) or to a single Event doesn't hand one. The window never looks inside one.
 _Avoid_: Event hash, version hash
 
 **Stale Edit**:

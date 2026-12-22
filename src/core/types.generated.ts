@@ -155,8 +155,8 @@ export type EventEntryId = number & { readonly __brand: "EventEntryId" };
  * an Undo that brings back the Entry Versions read makes it equal again.
  * A 64-bit SipHash (Rust's `DefaultHasher`), as hex: two sets of Entry
  * Versions give one by chance about once in 2^64 comparisons. Rust doesn't
- * promise the same hash across its versions, so a fingerprint holds only
- * within one run of the app and is never stored.
+ * promise the same hash across its versions, so a fingerprint compares
+ * equal only within one run of the app, and nothing stores one.
  * Plain on the wire and opaque to the window, which hands it back as it
  * got it; its field is private to the Local Store, so the rest of the core
  * only compares it.
@@ -352,11 +352,12 @@ export type OccurrenceDetails = {
  */
 reference: OccurrenceReference,
 /**
- * For an Event opened whole (its identity names no recurrence ID), the
- * Event Fingerprint of its Event's Event Entries, from the same read,
- * which its edit and its move hand back: a Recurring Event's writes its
- * Exceptions too. None for an Occurrence, whose changes hand back the
- * counts' instead.
+ * For an identity that names no recurrence ID (an Event opened whole,
+ * or an Exception wherever it was opened), the Event Fingerprint of its
+ * Event's Event Entries, from the same read, which the edit and the move
+ * of an Event opened whole hand back: a Recurring Event's writes its
+ * Exceptions too. None for an Occurrence of the rule, whose changes
+ * hand back the counts' instead.
  */
 fingerprint: EventFingerprint | null, calendarId: CalendarId, title: string,
 /**

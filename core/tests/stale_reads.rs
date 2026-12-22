@@ -622,23 +622,30 @@ fn change_whole(
 #[test]
 fn a_recurring_event_opened_whole_is_refused_when_an_exception_changed_since_its_details() {
     for moving in [false, true] {
-        // An Exception made since the details, and none: a change handed
-        // no fingerprint can't tell, and is refused too.
-        for (exception_made, handed) in [(true, true), (false, false)] {
+        // An Exception made since the details, one changed since, and
+        // none: a change handed no fingerprint can't tell, and is refused too.
+        for (made_before, changed_since, handed) in [
+            (false, true, true),
+            (true, true, true),
+            (false, false, false),
+        ] {
             let harness = Harness::new();
             let core = harness.open();
             let home = calendar(&core, "Home").id;
             let series = second_yoga(&core, home).reference.identity.event;
-            let opened = details(&core, series);
-            if exception_made {
+            if made_before {
                 rename_alone(&core, "2026-10-12", "Yoga, room 3");
+            }
+            let opened = details(&core, series);
+            if changed_since {
+                rename_alone(&core, "2026-10-12", "Yoga, room 4");
             }
             let before = (newest_snapshot(&harness), shown(&core));
             let fingerprint = opened.fingerprint.as_ref().filter(|_| handed);
 
             let made = change_whole(&core, &opened, fingerprint, moving);
 
-            let case = (moving, exception_made);
+            let case = (moving, made_before, changed_since);
             assert!(
                 matches!(made, Err(CoreError::ChangedSinceRead)),
                 "{case:?} refused, got {made:?}"

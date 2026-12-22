@@ -44,10 +44,11 @@ type Open =
        */
       reference: OccurrenceReference;
       /**
-       * For an Event opened whole, the Event Fingerprint of the same read,
-       * which Save hands back so that the core refuses a change to a
-       * Recurring Event opened whole where one of its Exceptions changed
-       * since; null for an Occurrence, which hands back the counts' instead.
+       * For an identity without a recurrence ID (an Event opened whole, or
+       * an Exception), the Event Fingerprint of the same read, which Save
+       * hands back so that the core refuses a change to a Recurring Event
+       * opened whole where one of its Exceptions changed since; null for an
+       * Occurrence of the rule, which hands back the counts' instead.
        */
       fingerprint: EventFingerprint | null;
     }
@@ -371,8 +372,8 @@ export class WindowDialogs {
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
     if (!asksScope(reference)) {
-      // A grid Occurrence carries no Event Fingerprint, and a single Event
-      // or an Exception needs none.
+      // A grid Occurrence carries no Event Fingerprint, and what moves here,
+      // a single Event or an Exception that changes alone, needs none.
       write = () => this.#core.rescheduleEvent(reference, null, shownTimes);
     } else {
       // The counts fail as the move does, as when the Occurrence changed

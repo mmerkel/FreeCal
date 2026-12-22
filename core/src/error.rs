@@ -22,7 +22,9 @@ pub enum CoreError {
     #[error("there is no such Event")]
     EventNotFound,
     /// A change handed an Occurrence Reference whose Occurrence Version is
-    /// no longer current: the Occurrence changed since the window read it.
+    /// no longer current: the Occurrence changed since the window read it;
+    /// or, for a change that writes Exceptions the reference doesn't cover,
+    /// handed an Event Fingerprint that is no longer current, or none.
     #[error("the Event changed since it was read")]
     ChangedSinceRead,
     #[error("an Event can't end before it starts")]

@@ -203,8 +203,8 @@ export interface CoreApi {
    * drops. `null` when the edit can only be to the Occurrence alone, with no
    * Scope Prompt, as for an Exception that names no Occurrence of its rule.
    * The counts carry the Event Fingerprint of their read, which a choice of
-   * a wider scope hands back. Rejects with `changedSinceRead` as
-   * `editOccurrence` does.
+   * a wider scope hands back. Rejects with `changedSinceRead` where the
+   * Occurrence changed since it was read, as `editOccurrence` does.
    */
   exceptionCounts(
     reference: OccurrenceReference,

@@ -114,8 +114,8 @@ pub struct OccurrenceVersion {
 /// an Undo that brings back the Entry Versions read makes it equal again.
 /// A 64-bit SipHash (Rust's `DefaultHasher`), as hex: two sets of Entry
 /// Versions give one by chance about once in 2^64 comparisons. Rust doesn't
-/// promise the same hash across its versions, so a fingerprint holds only
-/// within one run of the app and is never stored.
+/// promise the same hash across its versions, so a fingerprint compares
+/// equal only within one run of the app, and nothing stores one.
 /// Plain on the wire and opaque to the window, which hands it back as it
 /// got it; its field is private to the Local Store, so the rest of the core
 /// only compares it.

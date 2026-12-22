@@ -92,11 +92,12 @@ pub struct OccurrenceDetails {
     /// says whether a change to it asks the Scope Prompt: an Occurrence of
     /// the rule is the Recurring Event's.
     pub reference: OccurrenceReference,
-    /// For an Event opened whole (its identity names no recurrence ID), the
-    /// Event Fingerprint of its Event's Event Entries, from the same read,
-    /// which its edit and its move hand back: a Recurring Event's writes its
-    /// Exceptions too. None for an Occurrence, whose changes hand back the
-    /// counts' instead.
+    /// For an identity that names no recurrence ID (an Event opened whole,
+    /// or an Exception wherever it was opened), the Event Fingerprint of its
+    /// Event's Event Entries, from the same read, which the edit and the move
+    /// of an Event opened whole hand back: a Recurring Event's writes its
+    /// Exceptions too. None for an Occurrence of the rule, whose changes
+    /// hand back the counts' instead.
     pub fingerprint: Option<EventFingerprint>,
     pub calendar_id: CalendarId,
     pub title: String,
@@ -435,13 +436,15 @@ impl Loaded {
         (self.versions).occurrence_version(self.event_entry(), exception)
     }
 
-    /// The Event Fingerprint of the UID's Events, from the same read.
+    /// The Event Fingerprint of the Event's Event Entries in its Calendar
+    /// and UID, from the same read.
     fn fingerprint(&self) -> EventFingerprint {
         self.versions.fingerprint()
     }
 
     /// Refuses with [`CoreError::ChangedSinceRead`] a change handed the
-    /// Event Fingerprint `read` where the UID's Events now have another,
+    /// Event Fingerprint `read` where the Event's Event Entries in its
+    /// Calendar and UID now have another,
     /// or where it was handed none: without one nothing says the Exceptions
     /// it writes are those that were read.
     fn check_fingerprint(&self, read: Option<&EventFingerprint>) -> Result<()> {

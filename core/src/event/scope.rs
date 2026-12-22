@@ -74,7 +74,7 @@ pub struct WiderChoice {
 
 /// The scope a change is made in and what becomes of the Exceptions in it,
 /// as the steps of a change take it once its Event Fingerprint, if any, was
-/// checked (Chosen, new term, code only).
+/// checked.
 #[derive(Debug, Clone, Copy)]
 struct Chosen {
     scope: Scope,
@@ -185,13 +185,14 @@ pub struct ScopeExceptions {
 }
 
 /// The [`ExceptionCounts`] of `change` to the Occurrence of `reference`, as
-/// [`edit_occurrence`] would make it, refused as it refuses the change,
-/// counted by the step that carries the Exceptions over. None when the
-/// change can only be to that Occurrence alone, with no question: an
-/// Exception that names no Occurrence of its rule, or whose Recurring Event
-/// is gone (ADR 0022). A scope in which the change gives no Occurrence
-/// counts none, and the change is refused only where it gives none in
-/// either.
+/// [`edit_occurrence`] would make it, refused where the Occurrence changed
+/// since it was read, as the change is (the counts take no Event
+/// Fingerprint, they give one), counted by the step that carries the
+/// Exceptions over. None when the change can only be to that Occurrence
+/// alone, with no question: an Exception that names no Occurrence of its
+/// rule, or whose Recurring Event is gone (ADR 0022). A scope in which the
+/// change gives no Occurrence counts none, and the change is refused only
+/// where it gives none in either.
 pub(crate) fn exception_counts(
     source: &impl Source,
     zone: Tz,
@@ -290,7 +291,9 @@ impl Edit {
 /// Changes the Occurrence of `reference`, as its [`crate::Occurrence`] has
 /// it, in the scope and with the Exceptions as `choice` says (see
 /// [`ExceptionCounts`]), refused where the Occurrence changed since it was
-/// read ([`Opened::load_as_read`]): its identity's recurrence ID
+/// read ([`Opened::load_as_read`]), and in a wider scope where the Event
+/// Fingerprint `choice` carries is no longer current
+/// ([`ScopeChoice::checked`]): its identity's recurrence ID
 /// compared with the stored ones as it is, so one in another form than the
 /// stored one names no Occurrence
 /// (`OccurrenceNotFound`), as an ID that names no Event names none. Times
@@ -392,9 +395,11 @@ impl Target {
     }
 }
 
-/// Changes the Event of `reference` as a whole, refused as
-/// [`edit_occurrence`] refuses a change, and for an identity with a
-/// recurrence ID: a single Event or an Exception alone, a Recurring Event
+/// Changes the Event of `reference` as a whole, refused where it changed
+/// since it was read, as [`edit_occurrence`] refuses a change, and for an
+/// identity with a recurrence ID; a Recurring Event, whose change writes its
+/// Exceptions too, also where `fingerprint`, its details', is no longer
+/// current or is none. A single Event or an Exception alone, a Recurring Event
 /// with all its Occurrences, from its first date, removing the Exceptions
 /// whose Occurrence the change drops. Gives back the Event
 /// Entry of the Event afterwards, as [`edit_occurrence`] does for its first

@@ -990,10 +990,11 @@ impl Core {
     /// those whose Occurrence it drops, counted by the step that then
     /// carries them over. None when the edit can only be to the Occurrence
     /// alone, with no Scope Prompt: an Exception that names no Occurrence
-    /// of its rule (ADR 0022). Refused as [`Core::edit_occurrence`] refuses
-    /// the edit, so that the Scope Prompt never counts for an Occurrence
-    /// changed since it was read. The counts carry the [`EventFingerprint`]
-    /// of their read, which the choice of a wider scope hands back.
+    /// of its rule (ADR 0022). Refused where the Occurrence changed since it
+    /// was read, as [`Core::edit_occurrence`] refuses the edit, so that the
+    /// Scope Prompt never counts for a stale read. The counts carry the
+    /// [`EventFingerprint`] of their read, which the choice of a wider scope
+    /// hands back.
     pub fn exception_counts(
         &self,
         reference: &OccurrenceReference,
