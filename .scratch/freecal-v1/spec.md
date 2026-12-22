@@ -80,7 +80,7 @@ The domain vocabulary is defined in the glossary; architecture decisions are in 
 - **US-142** As a user, I want to type a date in my date format or pick it from a small month calendar that shows the Event's range, so that setting a date is quick and looks like the rest of FreeCal.
 - **US-42** As a user, when I change an Occurrence of a Recurring Event, I want to choose "this event", "this and following events" or "all events", so that I change exactly what I mean.
 - **US-43** As a user, when I drag an Occurrence, I want the same three-way choice, and I want the drag to be undone if I cancel, so that a stray drag never changes my series.
-- **US-44** As a user, I want to delete a single Occurrence, so that a cancelled meeting disappears without ending the series.
+- **US-44** As a user, I want to delete a single Occurrence, offered wherever a change asks which events to change (US-42), an Exception opened from anywhere included, so that a cancelled meeting disappears without ending the series.
 - **US-45** As a user, I want my Exceptions kept when I change unrelated parts of a Recurring Event where possible, so that individual changes aren't lost.
 - **US-46** As a user, I want edits to Events in Read-only Calendars or with other attendees to be impossible, so that I can't cause damage by accident.
 - **US-151** As a user, I want to see an Event's attendees, answer invitations, invite people and edit Events with guests in FreeCal, so that I don't have to go to Google or my server for meetings.
