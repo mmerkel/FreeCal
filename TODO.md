@@ -2,6 +2,12 @@ Human adds items here. Remove when a ticket was created or otherwise the work is
 
 # Global
 - [ ] work on new branch
+  - [ ] discuss "edit event as whole" for recurring event
+    - [ ] only occurs in an undo that can only be done partial
+    - [ ] when clicking on "Open"
+    - [ ] Is this "Open" needed?
+    - [ ] how much gets simplified when removing that "Open"
+    - [ ] Also, name "AsksFirst" is not very telling discuss alternative names for that dialog.
 - [ ] find simple, clean solutions for all the complicated cases related to:
   - changes of recurrence ids
   - de-duplication
