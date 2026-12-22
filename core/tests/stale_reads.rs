@@ -311,6 +311,9 @@ fn the_details_hand_back_the_reference_the_grid_reads() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
+    let single = dentist(&core, home);
+    let opened = core.occurrence_details(&single.reference.identity).unwrap();
+    assert_eq!(opened.reference, single.reference);
     let read = second_yoga(&core, home);
     let opened = core.occurrence_details(&read.reference.identity).unwrap();
     assert_eq!(opened.reference, read.reference);

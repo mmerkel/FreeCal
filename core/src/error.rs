@@ -23,7 +23,7 @@ pub enum CoreError {
     EventNotFound,
     /// A change handed an Occurrence Reference whose Occurrence Version is
     /// no longer current: the Occurrence changed since the window read it.
-    #[error("This event changed in the meantime. Look at it again and repeat your change.")]
+    #[error("the Event changed since it was read")]
     ChangedSinceRead,
     #[error("an Event can't end before it starts")]
     EndBeforeStart,

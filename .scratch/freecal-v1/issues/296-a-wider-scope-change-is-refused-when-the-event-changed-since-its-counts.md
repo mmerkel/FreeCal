@@ -19,3 +19,9 @@ Spec: "Creating and editing Events" (the scope question). ADR 0021, ADR 0022. La
 - [ ] A wider-scope edit and move is refused with `ChangedSinceRead` when an Exception the window never read changed since the counts, writing nothing; a "this" change goes ahead (a core test each)
 - [ ] The Scope Prompt hands the fingerprint back (a window test)
 - [ ] `GLOSSARY.md` follows: Event Fingerprint as written for this ticket, checked against what was built
+
+## Comments
+
+From the review of ticket 294 (with the user, 2026-12-22, decision 8): an Event opened whole (an Occurrence Identity without a recurrence ID) is edited and moved as a whole (`edit_event`, `reschedule_event`, `core/src/event/scope.rs`) without a Scope Prompt, so without counts, yet a Recurring Event's edit writes over its Exceptions and removes those whose Occurrence it drops. Its Occurrence Reference covers only the Recurring Event's own Entry Version. This ticket extends the Event Fingerprint to it: the details of an Event opened whole carry the fingerprint, and the whole-Event edit and move hand it back and are refused with `ChangedSinceRead` when any of the Event's Event Entries changed since.
+
+- [ ] An edit and a move of a Recurring Event opened whole are refused with `ChangedSinceRead` when an Exception changed since its details were read, writing nothing (a core test each)
