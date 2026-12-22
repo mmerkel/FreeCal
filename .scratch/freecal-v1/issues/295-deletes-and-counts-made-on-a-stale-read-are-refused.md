@@ -9,7 +9,7 @@
 
 Spec: "Creating and editing Events". ADR 0021. Layout: "By phase", 295.
 
-**Blocked by:** 294
+**Blocked by:** none
 
 **Status:** ready-for-agent
 
@@ -18,3 +18,7 @@ Spec: "Creating and editing Events". ADR 0021. Layout: "By phase", 295.
 - [ ] Each of the four operations is refused with `ChangedSinceRead` after a change since the read, writing nothing (a core test per operation)
 - [ ] Deleting a whole Recurring Event deletes an Exception added after the read (a core test naming the decision)
 - [ ] The window hands back the reference it read for every delete and count
+
+## Comments
+
+2026-12-22: Blocked by 294 no more, with the user: 294's code is in place, and 294 stays open only for its test of a change to Unimplemented Fields only, which waits on 186. This ticket still builds on 294's Occurrence Reference.
