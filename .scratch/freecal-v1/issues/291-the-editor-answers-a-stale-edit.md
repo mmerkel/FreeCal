@@ -13,7 +13,7 @@
 
 Spec: US-156; "Creating and editing Events" and "Sync". ADRs 0019 ("A Stale Edit is no Conflict"), 0021. Layout: "By phase", 291.
 
-**Blocked by:** 302
+**Blocked by:** 302, 303
 
 **Status:** ready-for-agent
 
@@ -56,3 +56,5 @@ Spec: US-156; "Creating and editing Events" and "Sync". ADRs 0019 ("A Stale Edit
 - **Split:** 292 identity, 293 details by identity, 294 reference and edits, 295 deletes and counts, 296 fingerprint, 291 the window; things may break between them where it saves work, with tests switched off naming the ticket that switches them on.
 
 **2026-12-22, from the grilling of 298 (with the user):** idea 3 above was taken up and decided otherwise: a Stale Edit is never a Conflict. The body is rewritten: the core combines it by the Field Groups (302, on 300's comparison), and on a clash the editor asks at once in an Editor Notice (new glossary term, approved). The grid's part (a drag on a stale read opens the editor with the drag in its draft, Q27; a refused delete or count) moved to 301, to keep each ticket within one context window. Built once in this form; the refusal-only reaction planned on 2026-12-21 isn't built first.
+
+**2026-12-22, from the grilling after 302:** `changedSinceRead` gains a third `meanwhile`, `unknown`: the core can't tell what changed (the read is older than 90 days, or names a Snapshot that doesn't exist). Word it plainly, e.g. "“Standup” may have changed meanwhile; look at it again", with no "Save mine anyway". Tickets 303 to 306 change how a read is named; the window still hands back the reference it got.

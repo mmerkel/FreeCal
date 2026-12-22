@@ -147,8 +147,8 @@ The existing Calendar that one source of an import or a restore goes into: an `.
 _Avoid_: Association, mapping, destination
 
 **Snapshot**:
-The state of every Calendar's Events at one moment, as the Calendar History keeps it. Each change makes a new one from the one before: an action of the user, an import, a restore, an Undo, what an Incoming Sync brings in (an Incoming Sync Snapshot, with a Server Event Merge or a Server Event Replacement for each Event both sides changed), or "Stop waiting and mark read-only". A step that changes several Calendars together, such as a move, is one Snapshot.
-_Avoid_: Commit, version (on its own), backup (a Backup is a file)
+The state of every Calendar's Events at one moment, as the Calendar History keeps it. Each change makes a new one from the one before: an action of the user, an import, a restore, an Undo, what an Incoming Sync brings in (an Incoming Sync Snapshot, with a Server Event Merge or a Server Event Replacement for each Event both sides changed), or "Stop waiting and mark read-only". A step that changes several Calendars together, such as a move, is one Snapshot. A read is named by the Snapshot it was made at and by what read it, e.g. the grid's Snapshot, the details' Snapshot, the editor's Snapshot (the details' when the editor opened), the Scope Prompt's Snapshot.
+_Avoid_: Commit, version (on its own), backup (a Backup is a file), Read Snapshot, Grid Snapshot
 
 **Calendar History**:
 The line of Snapshots of all Calendars together, each arisen from the one before.

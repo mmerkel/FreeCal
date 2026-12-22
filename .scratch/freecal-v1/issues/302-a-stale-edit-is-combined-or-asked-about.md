@@ -77,3 +77,9 @@ New terms (code only), beside the three above:
 Approved by the user (2026-12-22): the six code-only terms above, `Meanwhile`, `StaleChoice`, `SavedEdit`, `AsRead`, `VersionsRead` and `Stale`.
 
 Conformance Breaches: none
+
+**2026-12-22, the grilling after the build (with the user):** a read will name the Snapshot it was made at, replacing the Occurrence Version and the Event Fingerprint: tickets 303 (the reference), 304 (the fingerprint), 305 (a whole Recurring Event compared), 306 (the scopes compared). So:
+- Superseded by 305: "save mine anyway" for a Recurring Event opened whole and deleted meanwhile stays refused (the series half of the decision above). Its Exception half stays for review.
+- Superseded by 303 and 304: the empty groups for a read Entry Version no longer kept, not of the Event's Calendar and UID, or refused by the fingerprint (`Meanwhile::Unknown` and the touched groups over the whole UID replace them).
+- Superseded by 305 and 306: only a change to an Event alone is compared.
+- The review of 302 checks the comparison, its outcomes and "save mine", and doesn't fix what 303 replaces (the Occurrence Version, `VersionsRead`, `find_as_read`'s reading of the versions, the fingerprint refusals).

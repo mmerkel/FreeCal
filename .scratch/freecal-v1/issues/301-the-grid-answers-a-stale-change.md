@@ -19,3 +19,5 @@ Spec: US-156; "Creating and editing Events". ADRs 0019, 0021. Layout: "By phase"
 - [ ] A drag refused with a clash or "deleted meanwhile" opens the editor with the dragged times and the Notice; a single Event that got a repeat rule then asks the Scope Prompt (window tests)
 - [ ] A refused delete or count says why, reads again and closes the Scope Prompt (a window test)
 - [x] The questions above decided and recorded here
+
+**2026-12-22, from the grilling after 302:** `changedSinceRead` gains a third `meanwhile`, `unknown`: the core can't tell what changed (the read is older than 90 days, or names a Snapshot that doesn't exist). Word it plainly, e.g. "“Standup” may have changed meanwhile; look at it again", with no "Save mine anyway". Tickets 303 to 306 change how a read is named; the window still hands back the reference it got.
