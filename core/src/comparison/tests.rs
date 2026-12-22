@@ -276,7 +276,7 @@ fn the_same_group_changed_differently_on_both_sides_is_a_conflict() {
 }
 
 #[test]
-fn a_winning_side_decides_every_conflict() {
+fn a_winning_side_takes_a_group_both_changed() {
     let title_on_both = |win| {
         single(
             Some(event()),
@@ -293,13 +293,78 @@ fn a_winning_side_decides_every_conflict() {
         decided(title_on_both(Side::Theirs)),
         OccurrenceOutcome::Theirs
     ));
-    let deletion = single(
+}
+
+#[test]
+fn a_winning_side_keeps_the_other_sides_change_to_another_group() {
+    let retitled_and_moved = content(EventFields {
+        location: "Hall".to_owned(),
+        ..titled("Tai chi").fields
+    });
+    let combined = combination(single(
         Some(event()),
+        Some(titled("Pilates")),
+        Some(with(retitled_and_moved, alarm("-PT5M"))),
+        OnConflict::Win(Side::Ours),
+    ));
+    let expected = with(
+        content(EventFields {
+            location: "Hall".to_owned(),
+            ..titled("Pilates").fields
+        }),
+        alarm("-PT5M"),
+    );
+    assert_eq!(combined.canonical(), expected.canonical());
+}
+
+#[test]
+fn a_winning_sides_times_stand_with_the_other_sides_location() {
+    for (ours, theirs, win) in [
+        (starting("2026-10-12T08:00:00"), located("Hall"), Side::Ours),
+        (
+            located("Hall"),
+            starting("2026-10-12T08:00:00"),
+            Side::Theirs,
+        ),
+        (located("Hall"), starting("2026-10-12T08:00:00"), Side::Ours),
+    ] {
+        let combined = combination(single(
+            Some(event()),
+            Some(ours),
+            Some(theirs),
+            OnConflict::Win(win),
+        ));
+        let expected = content(EventFields {
+            location: "Hall".to_owned(),
+            ..starting("2026-10-12T08:00:00").fields
+        });
+        assert_eq!(combined.canonical(), expected.canonical());
+    }
+}
+
+#[test]
+fn a_winning_side_stands_whole_where_a_side_deleted_the_occurrence() {
+    let deleted_against =
+        |ours, theirs, win| decided(single(Some(event()), ours, theirs, OnConflict::Win(win)));
+    assert!(matches!(
+        deleted_against(None, Some(titled("Tai chi")), Side::Theirs),
+        OccurrenceOutcome::Theirs
+    ));
+    assert!(matches!(
+        deleted_against(None, Some(titled("Tai chi")), Side::Ours),
+        OccurrenceOutcome::Ours
+    ));
+    assert!(matches!(
+        deleted_against(Some(titled("Tai chi")), None, Side::Ours),
+        OccurrenceOutcome::Ours
+    ));
+    let created = single(
         None,
-        Some(titled("Tai chi")),
+        Some(titled("Pilates")),
+        Some(located("Hall")),
         OnConflict::Win(Side::Theirs),
     );
-    assert!(matches!(decided(deletion), OccurrenceOutcome::Theirs));
+    assert!(matches!(decided(created), OccurrenceOutcome::Theirs));
 }
 
 #[test]
@@ -406,21 +471,50 @@ fn the_recurring_event_against_a_new_exception_is_a_conflict_of_the_uid() {
 }
 
 #[test]
-fn a_winner_takes_the_whole_uid_in_its_conflict() {
+fn a_winner_decides_the_recurring_event_against_one_occurrence_per_occurrence() {
     let base = series(&[(TUESDAY, "Yoga")]);
     let whole = versions([excluding(WEDNESDAY), exception(TUESDAY, "Yoga")]);
     let one = series(&[(TUESDAY, "Pilates")]);
-    let decided = decided_all(compare_event(
+    for win in [Side::Ours, Side::Theirs] {
+        let decided = decided_all(compare_event(&base, &whole, &one, OnConflict::Win(win)));
+        assert_eq!(decided.len(), 2);
+        assert!(matches!(decided[&None], OccurrenceOutcome::Ours));
+        assert!(matches!(decided[&key(TUESDAY)], OccurrenceOutcome::Theirs));
+    }
+}
+
+#[test]
+fn a_winning_recurring_event_combines_an_occurrence_both_changed_by_group() {
+    // A change to the whole series that wrote over its Exception's title,
+    // against a later change of that Exception's title and location.
+    let base = series(&[(TUESDAY, "Yoga")]);
+    let whole = versions([excluding(WEDNESDAY), exception(TUESDAY, "Tai chi")]);
+    let one = versions([
+        recurring(),
+        content(EventFields {
+            location: "Hall".to_owned(),
+            ..exception(TUESDAY, "Pilates").fields
+        }),
+    ]);
+    let mut decided = decided_all(compare_event(
         &base,
         &whole,
         &one,
-        OnConflict::Win(Side::Theirs),
+        OnConflict::Win(Side::Ours),
     ));
-    assert_eq!(decided.len(), 2);
-    assert!(
-        decided
-            .values()
-            .all(|outcome| matches!(outcome, OccurrenceOutcome::Theirs))
+    assert!(matches!(
+        decided.remove(&None),
+        Some(OccurrenceOutcome::Ours)
+    ));
+    let Some(OccurrenceOutcome::Combined(tuesday)) = decided.remove(&key(TUESDAY)) else {
+        panic!("Tuesday not combined");
+    };
+    assert_eq!(
+        (
+            tuesday.fields.title.as_str(),
+            tuesday.fields.location.as_str()
+        ),
+        ("Tai chi", "Hall")
     );
 }
 

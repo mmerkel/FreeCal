@@ -23,6 +23,13 @@
 //! combine within one Entry Version only. A Conflict on any Occurrence is a
 //! Conflict of the whole UID.
 //!
+//! **A side that wins** ([`OnConflict::Win`]) decides each Occurrence that
+//! would be a Conflict by the Field Groups: each group it changed is its,
+//! the other side's changes to other groups stay, the times against any
+//! group included; a Recurring Event against one Occurrence is decided
+//! Occurrence by Occurrence; where a side has no version, the winner's
+//! stands whole (ADR 0020, "Asking first").
+//!
 //! **Unimplemented Fields go with their Managed Field.** What they keep of a
 //! managed property belongs to that field's group
 //! ([`unimplemented_field_group`]), so a combination never takes a Managed
@@ -178,8 +185,12 @@ pub(crate) enum Side {
 pub(crate) enum OnConflict {
     /// Report a Conflict of the UID.
     Report,
-    /// Take that side's version, whole, wherever the comparison finds a
-    /// Conflict; for "… all over the later changes" (ADR 0020).
+    /// Decide each Occurrence that would be a Conflict for that side: each
+    /// Field Group it changed from it, the others from the other side where
+    /// that changed them; its version whole where a side has none. A
+    /// Recurring Event against one Occurrence is decided Occurrence by
+    /// Occurrence. For "… all over the later changes" (ADR 0020, "Asking
+    /// first").
     Win(Side),
 }
 
@@ -199,14 +210,16 @@ pub(crate) enum UidOutcome {
 pub(crate) enum OccurrenceOutcome {
     /// Neither side changed it.
     Unchanged,
-    /// Only `ours` changed it, or `ours` won.
+    /// Only `ours` changed it, or `ours` won where `theirs` changed no group
+    /// `ours` didn't, or where a side has no version.
     Ours,
-    /// Only `theirs` changed it, or `theirs` won.
+    /// As `Ours`, the other way round.
     Theirs,
     /// Both changed it to the same result: the caller keeps one of the two.
     Agreed,
     /// Both changed it in different Field Groups: each group from the side
-    /// that changed it.
+    /// that changed it; or a side won, and the other changed a group the
+    /// winner didn't.
     Combined(Box<EntryVersionContent>),
 }
 
@@ -233,18 +246,19 @@ pub(crate) fn compare_event(
         keys.iter()
             .any(|key| key.is_some() && changed_alone(side, other, key))
     };
-    if (recurring_changed(ours, theirs) && an_exception_changed(theirs, ours))
-        || (recurring_changed(theirs, ours) && an_exception_changed(ours, theirs))
+    if on_conflict == OnConflict::Report
+        && ((recurring_changed(ours, theirs) && an_exception_changed(theirs, ours))
+            || (recurring_changed(theirs, ours) && an_exception_changed(ours, theirs)))
     {
-        return conflict(&keys, on_conflict);
+        return UidOutcome::Conflict;
     }
     let mut decided = BTreeMap::new();
     for key in keys.iter().copied() {
-        let outcome = occurrence_outcome(base.get(key), ours.get(key), theirs.get(key));
-        let outcome = match (outcome, on_conflict) {
+        let (base, ours, theirs) = (base.get(key), ours.get(key), theirs.get(key));
+        let outcome = match (occurrence_outcome(base, ours, theirs), on_conflict) {
             (Some(outcome), _) => outcome,
             (None, OnConflict::Report) => return UidOutcome::Conflict,
-            (None, OnConflict::Win(side)) => side.outcome(),
+            (None, OnConflict::Win(side)) => won(side, base, ours, theirs),
         };
         decided.insert(key.clone(), outcome);
     }
@@ -260,17 +274,29 @@ impl Side {
     }
 }
 
-/// A Conflict of the whole UID: reported, or the winner's versions of
-/// every Occurrence.
-fn conflict(keys: &BTreeSet<&Option<RecurrenceId>>, on_conflict: OnConflict) -> UidOutcome {
-    match on_conflict {
-        OnConflict::Report => UidOutcome::Conflict,
-        OnConflict::Win(side) => UidOutcome::Decided(
-            keys.iter()
-                .map(|key| ((*key).clone(), side.outcome()))
-                .collect(),
-        ),
+/// The outcome for one Occurrence that `side` wins: each Field Group it
+/// changed from it, the others from the other side where that changed
+/// them; its version whole where a side has none, as there are no groups
+/// to combine (ADR 0020, "Asking first").
+fn won(
+    side: Side,
+    base: Option<&ContentWithGroupForms>,
+    ours: Option<&ContentWithGroupForms>,
+    theirs: Option<&ContentWithGroupForms>,
+) -> OccurrenceOutcome {
+    let (Some(base), Some(ours), Some(theirs)) = (base, ours, theirs) else {
+        return side.outcome();
+    };
+    let (winner, other) = match side {
+        Side::Ours => (ours, theirs),
+        Side::Theirs => (theirs, ours),
+    };
+    let winner_changed = base.forms.changed(&winner.forms);
+    let other_changed = base.forms.changed(&other.forms);
+    if !other_changed.any_with(&winner_changed, |other, winner| *other && !*winner) {
+        return side.outcome();
     }
+    OccurrenceOutcome::Combined(Box::new(by_group(base, winner, other)))
 }
 
 /// The outcome for one Occurrence; none for a Conflict.
@@ -321,15 +347,28 @@ fn combined(
     {
         return None;
     }
+    Some(by_group(base, ours, theirs))
+}
+
+/// One content with each Field Group from `first` where it changed it
+/// against `base`, else from `second` where that changed it, else from
+/// `base`.
+fn by_group(
+    base: &ContentWithGroupForms,
+    first: &ContentWithGroupForms,
+    second: &ContentWithGroupForms,
+) -> EntryVersionContent {
+    let first_changed = base.forms.changed(&first.forms);
+    let second_changed = base.forms.changed(&second.forms);
     let from =
         ByGroup::from_fn(
-            |group| match (ours_changed.get(group), theirs_changed.get(group)) {
-                (true, _) => &ours.content,
-                (_, true) => &theirs.content,
+            |group| match (first_changed.get(group), second_changed.get(group)) {
+                (true, _) => &first.content,
+                (_, true) => &second.content,
                 _ => &base.content,
             },
         );
-    Some(from.combination())
+    from.combination()
 }
 
 /// The Field Groups (`GLOSSARY.md`).

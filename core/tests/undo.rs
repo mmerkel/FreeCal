@@ -1330,6 +1330,61 @@ fn newest_undo_over_later_change(harness: &Harness) -> i64 {
 mod asking_first {
     use super::*;
 
+    /// ADR 0020, "Asking first": "Undo all over the later changes" takes
+    /// back each Field Group the Undo changes and keeps the later change's
+    /// changes to other groups; its redo all over a change since does the
+    /// same the other way.
+    #[test]
+    fn all_over_the_later_changes_keeps_a_later_change_to_another_field_group() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        let id = core.create_event(dentist(home.id)).unwrap();
+        let edit = |draft: EventDraft| {
+            core.edit_event(&reference(&core, id), None, draft).unwrap();
+        };
+        let times = details(&core, id).shown_times;
+        edit(draft(home.id, "Dentist again", times));
+        let renamed = newest(&harness);
+        edit(EventDraft {
+            location: "Hall".into(),
+            ..draft(home.id, "Dentist, late", times)
+        });
+        let shown = |core: &Core| {
+            let details = details(core, id);
+            (
+                details.title,
+                details.location.text,
+                details.description.text,
+            )
+        };
+        let owned = |(title, location, description): (&str, &str, &str)| {
+            (
+                title.to_owned(),
+                location.to_owned(),
+                description.to_owned(),
+            )
+        };
+
+        asks(core.undo_snapshot(renamed, None, None).unwrap());
+        let all = Some(UndoAnswer::AllOverTheLaterChanges);
+        undone(core.undo_snapshot(renamed, None, all).unwrap());
+        assert_eq!(shown(&core), owned(("Dentist", "Hall", "")));
+
+        let undo = newest(&harness);
+        edit(EventDraft {
+            location: "Hall".into(),
+            description: "Bring the card".into(),
+            ..draft(home.id, "Dentist at last", times)
+        });
+        asks(core.undo_snapshot(undo, None, None).unwrap());
+        undone(core.undo_snapshot(undo, None, all).unwrap());
+        assert_eq!(
+            shown(&core),
+            owned(("Dentist, late", "Hall", "Bring the card"))
+        );
+    }
+
     /// ADR 0022: a change of the Recurring Event's time zone gives its
     /// Exceptions their recurrence IDs in the new zone; an Undo of an
     /// earlier change to one of them finds that as a later change. (The

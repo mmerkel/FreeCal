@@ -3340,8 +3340,9 @@ fn an_exception_made_all_day_for_the_series_gives_it_its_values_and_ends_the_oth
 
 /// An Exception renamed, then the series made all-day by an edit, which
 /// ends it: taking back the rename alone finds that as a later change, so
-/// the Undo asks first; taken back over it, the timed series is back with
-/// both Exceptions and its cancelled Occurrences.
+/// the Undo asks first; taken back over it, Occurrence by Occurrence (ADR
+/// 0020, "Asking first"), the renamed Exception is back as it was, and the
+/// series stays all-day, as the later change made it.
 #[test]
 fn an_undo_of_a_change_to_an_exception_asks_where_a_change_to_all_day_ended_it() {
     let harness = Harness::new();
@@ -3387,7 +3388,12 @@ fn an_undo_of_a_change_to_an_exception_asks_where_a_change_to_all_day_ended_it()
         core.undo_snapshot(renamed, None, Some(UndoAnswer::AllOverTheLaterChanges))
             .unwrap(),
     );
-    assert_eq!(described(&harness, &core), before);
+    // 5, 12, 19 and 26 October, 2 November; before, 5, 12 and 26 October.
+    assert_eq!((all_day_now.len(), before.len()), (5, 3));
+    let mut expected = all_day_now.clone();
+    let (title, times, _, description) = before[1].clone();
+    expected[1] = (title, times, all_day_now[1].2.clone(), description);
+    assert_eq!(described(&harness, &core), expected);
 }
 
 /// Made all-day from 8 October on: the Exception and the cancelled
@@ -3934,7 +3940,9 @@ fn two_exceptions_on_one_day_made_all_day_both_end() {
 /// The Exception at 20:00 deleted, then the series made all-day by an
 /// import, with the one at 18:00 on the date 12 October: taking back the
 /// deletion alone would bring the other back onto that date, so the Undo
-/// asks first, naming the import (ticket 267).
+/// asks first, naming the import (ticket 267); taken back over it, the
+/// Occurrences decided one by one don't fit together, so the state before
+/// stands whole.
 #[test]
 fn an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict() {
     let harness = Harness::new();

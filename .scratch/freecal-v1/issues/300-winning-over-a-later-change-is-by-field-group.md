@@ -11,11 +11,29 @@ Spec: "Undo" (no change of wording). ADR 0020 ("Asking first", "Where both chang
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
-- [ ] Winning combines each clashing Occurrence by the Field Groups, the winner's where it changed a group and the other side's elsewhere (unit tests in `comparison/`)
-- [ ] A whole Recurring Event against one Occurrence, and a deleted side, are decided as above (unit tests)
-- [ ] "Undo all over the later changes" and its redo keep a later change to another Field Group (tests through the core interface)
+- [x] Winning combines each clashing Occurrence by the Field Groups, the winner's where it changed a group and the other side's elsewhere (unit tests in `comparison/`)
+- [x] A whole Recurring Event against one Occurrence, and a deleted side, are decided as above (unit tests)
+- [x] "Undo all over the later changes" and its redo keep a later change to another Field Group (tests through the core interface)
 - [x] The questions above decided and recorded here
+
+## Comments
+
+Started from commit 788848b.
+
+Decision, for review: where the Occurrences a winning side decides one by one don't fit together in one Event (two Exceptions on one day of an all-day series: `an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict`, `core/tests/recurrence_scopes.rs`), the Undo's existing fallback (`as_before`, `core/src/history/undo.rs`) takes the state before whole, as it did. Strongest con: there the later changes to other groups are lost after all, without the dialog having said so; the alternative, refusing or asking again, needs a new answer in the dialog, which the ticket rules out ("The Undo dialog's texts don't change"). Likewise an Occurrence whose versions are of different Event Entries (a move, an Exception made again) is still won whole (`of_one_event_entry`).
+
+Decision, for review: a winning side that changed every group the other side changed is reported as `Ours`/`Theirs`, not as a `Combined` equal to it, so that the Undo still brings back the stored row (`ContentAfterwards::BroughtBack`) instead of writing new content. Strongest con: two outcomes for "the winner's version", told apart by whether anything of the other side survives.
+
+Observation: with the Recurring Event against one Occurrence decided per Occurrence, "Undo all over the later changes" of an Exception's rename after the series was made all-day brings back that Exception (timed) and keeps the series all-day, instead of the whole timed series as before (`an_undo_of_a_change_to_an_exception_asks_where_a_change_to_all_day_ended_it`, rewritten). That follows the ticket's rule; an Exception left naming no Occurrence is 297's question.
+
+The rule "my side wins by Field Group" applies at: `compare_event` with `OnConflict::Win` (`core/src/comparison/mod.rs`, `won`), the only place it is decided; `compared` in `core/src/history/undo.rs`, which calls it for "Undo/Redo all over the later changes" and falls back to the state before whole where the outcome spans Event Entries or doesn't fit in one form (above); the Incoming Sync and `changed_between` call it with `Report` only, and never win. 302's "Save mine anyway" is to call the same `Win`.
+
+Layout plan: the comparison's section ("B, per UID", `OccurrenceOutcome`) carries the "(changed in ticket 300: …)" note.
+
+New terms: none for the glossary; code only (new term): `won`, the outcome of one Occurrence a side wins; `by_group`, one content from two sides by Field Group with the first's groups first (`core/src/comparison/mod.rs`).
+
+Conformance Breaches: none.

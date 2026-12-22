@@ -105,9 +105,10 @@ pub struct AsksFirst {
 /// (new term) The answer to an Undo that asks first (ADR 0020, "Asking
 /// first"): "Undo the others", which takes back what it can and leaves out
 /// the rest, or "… all over the later changes", which takes back, besides,
-/// the Events in a Conflict, the state before the Snapshot winning in every
-/// Occurrence changed on both sides. Neither writes into a Calendar marked
-/// read-only or removed.
+/// the Events in a Conflict, the state before the Snapshot winning by the
+/// Field Groups in every Occurrence changed on both sides: each group it
+/// changes is its, and the later changes to other groups stay. Neither
+/// writes into a Calendar marked read-only or removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -874,9 +875,10 @@ fn compared(
 /// comparison leaves don't fit together: the whole Event as `theirs`, the
 /// versions whose Version Spans the Snapshot ended, which were current at
 /// one time and so fit.
-/// A safety net: no known case gets here, as the Event Comparison makes a
-/// Conflict of the whole Event where one side changed the Recurring Event
-/// and the other an Exception.
+/// Where `theirs` wins, the Event Comparison decides a Recurring Event
+/// changed on one side against an Exception on the other Occurrence by
+/// Occurrence, and those decisions can leave versions that don't fit, as
+/// two Exceptions on one day of an all-day series.
 fn as_before(theirs: &[UidEvent]) -> Vec<UidEvent> {
     in_one_form(theirs.to_vec())
         .unwrap_or_else(|second| second_version_of_an_occurrence(second.id, second.calendar_id))

@@ -699,9 +699,10 @@ export type TakenFields = { title: boolean, location: boolean, description: bool
  * (new term) The answer to an Undo that asks first (ADR 0020, "Asking
  * first"): "Undo the others", which takes back what it can and leaves out
  * the rest, or "… all over the later changes", which takes back, besides,
- * the Events in a Conflict, the state before the Snapshot winning in every
- * Occurrence changed on both sides. Neither writes into a Calendar marked
- * read-only or removed.
+ * the Events in a Conflict, the state before the Snapshot winning by the
+ * Field Groups in every Occurrence changed on both sides: each group it
+ * changes is its, and the later changes to other groups stay. Neither
+ * writes into a Calendar marked read-only or removed.
  */
 export type UndoAnswer = "theOthers" | "allOverTheLaterChanges";
 
