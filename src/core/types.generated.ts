@@ -349,11 +349,13 @@ export type OccurrenceDetails = {
  */
 reference: OccurrenceReference,
 /**
- * The Event Fingerprint of its Event's Event Entries, from the same
- * read, which an edit or a move of a Recurring Event opened whole hands
- * back, as it writes its Exceptions too.
+ * For an Event opened whole (its identity names no recurrence ID), the
+ * Event Fingerprint of its Event's Event Entries, from the same read,
+ * which its edit and its move hand back: a Recurring Event's writes its
+ * Exceptions too. None for an Occurrence, whose changes hand back the
+ * counts' instead.
  */
-fingerprint: EventFingerprint, calendarId: CalendarId, title: string,
+fingerprint: EventFingerprint | null, calendarId: CalendarId, title: string,
 /**
  * When it happens: an Occurrence of the rule's own times, else its
  * Event's.

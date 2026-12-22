@@ -60,8 +60,8 @@ impl Change {
         let moved = moved_to_seven(times);
         // The Event Fingerprint read now, so that only the reference can
         // refuse the change.
-        let now =
-            (core.occurrence_details(&reference.identity).ok()).map(|details| details.fingerprint);
+        let now = (core.occurrence_details(&reference.identity).ok())
+            .and_then(|details| details.fingerprint);
         let now = now.as_ref();
         let this = ScopeChoice::This;
         match self {
@@ -231,8 +231,12 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
         let recurring = details(&core, first.reference.identity.event);
         let identity = &recurring.reference.identity;
         let renamed = renamed(&core, home, identity, "Pilates", &recurring.shown_times);
-        core.edit_event(&recurring.reference, Some(&recurring.fingerprint), renamed)
-            .unwrap();
+        core.edit_event(
+            &recurring.reference,
+            recurring.fingerprint.as_ref(),
+            renamed,
+        )
+        .unwrap();
 
         assert_refused(&harness, &core, change, &read);
     }
@@ -630,7 +634,7 @@ fn a_recurring_event_opened_whole_is_refused_when_an_exception_changed_since_its
                 rename_alone(&core, "2026-10-12", "Yoga, room 3");
             }
             let before = (newest_snapshot(&harness), shown(&core));
-            let fingerprint = handed.then_some(&opened.fingerprint);
+            let fingerprint = opened.fingerprint.as_ref().filter(|_| handed);
 
             let made = change_whole(&core, &opened, fingerprint, moving);
 
@@ -655,7 +659,7 @@ fn a_recurring_event_opened_whole_goes_ahead_with_the_fingerprint_of_its_details
         rename_alone(&core, "2026-10-12", "Yoga, room 3");
         let opened = details(&core, series);
 
-        let made = change_whole(&core, &opened, Some(&opened.fingerprint), moving);
+        let made = change_whole(&core, &opened, opened.fingerprint.as_ref(), moving);
 
         assert!(made.is_ok(), "moving {moving}: went ahead, got {made:?}");
     }
@@ -677,4 +681,23 @@ fn an_exception_opened_whole_needs_no_fingerprint() {
 
         assert!(made.is_ok(), "moving {moving}: went ahead, got {made:?}");
     }
+}
+
+#[test]
+fn only_the_details_of_an_event_opened_whole_carry_a_fingerprint() {
+    // An Occurrence's changes hand back the counts' instead.
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home").id;
+    second_yoga(&core, home);
+    rename_alone(&core, "2026-10-12", "Yoga, room 3");
+    let exception = again(&core, "2026-10-12").reference.identity.event;
+    let occurrence = again(&core, "2026-10-19");
+    let whole = |event| details(&core, event).fingerprint;
+    let series = occurrence.reference.identity.event;
+
+    assert!(whole(series).is_some(), "a Recurring Event opened whole");
+    assert!(whole(exception).is_some(), "an Exception opened whole");
+    let of_the_rule = core.occurrence_details(&occurrence.reference.identity);
+    assert_eq!(of_the_rule.unwrap().fingerprint, None, "an Occurrence");
 }

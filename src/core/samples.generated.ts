@@ -369,7 +369,7 @@ export const samples = {
         },
         "kind": "recurringEvent"
       },
-      "fingerprint": "2827d585c445ebde76064c3037238c2db61c94cf5bb75369f84b8a8a76a0414e",
+      "fingerprint": null,
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {

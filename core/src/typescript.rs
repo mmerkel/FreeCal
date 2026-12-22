@@ -198,7 +198,7 @@ fn samples_file() -> (String, Vec<String>) {
             EventKind::RecurringEvent,
             None,
         ),
-        fingerprint: EventFingerprint::sample(11),
+        fingerprint: Some(EventFingerprint::sample(11)),
         calendar_id: CalendarId(2),
         title: "Dentist".to_owned(),
         shown_times: timed,
@@ -249,6 +249,7 @@ fn samples_file() -> (String, Vec<String>) {
             EventKind::RecurringEvent,
             None,
         ),
+        fingerprint: None,
         ..event.clone()
     };
     let server = ServerLogin {

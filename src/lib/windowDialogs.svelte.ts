@@ -44,11 +44,12 @@ type Open =
        */
       reference: OccurrenceReference;
       /**
-       * The Event Fingerprint of the same read, which Save hands back so
-       * that the core refuses a change to a Recurring Event opened whole
-       * where one of its Exceptions changed since.
+       * For an Event opened whole, the Event Fingerprint of the same read,
+       * which Save hands back so that the core refuses a change to a
+       * Recurring Event opened whole where one of its Exceptions changed
+       * since; null for an Occurrence, which hands back the counts' instead.
        */
-      fingerprint: EventFingerprint;
+      fingerprint: EventFingerprint | null;
     }
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }

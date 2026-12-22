@@ -92,10 +92,12 @@ pub struct OccurrenceDetails {
     /// says whether a change to it asks the Scope Prompt: an Occurrence of
     /// the rule is the Recurring Event's.
     pub reference: OccurrenceReference,
-    /// The Event Fingerprint of its Event's Event Entries, from the same
-    /// read, which an edit or a move of a Recurring Event opened whole hands
-    /// back, as it writes its Exceptions too.
-    pub fingerprint: EventFingerprint,
+    /// For an Event opened whole (its identity names no recurrence ID), the
+    /// Event Fingerprint of its Event's Event Entries, from the same read,
+    /// which its edit and its move hand back: a Recurring Event's writes its
+    /// Exceptions too. None for an Occurrence, whose changes hand back the
+    /// counts' instead.
+    pub fingerprint: Option<EventFingerprint>,
     pub calendar_id: CalendarId,
     pub title: String,
     /// When it happens: an Occurrence of the rule's own times, else its
@@ -1108,13 +1110,17 @@ impl Opened {
             ),
         };
         let version = self.occurrence_version(identity.recurrence_id.as_ref());
+        let fingerprint = match identity.recurrence_id {
+            None => Some(self.loaded.fingerprint()),
+            Some(_) => None,
+        };
         Ok(OccurrenceDetails {
             reference: OccurrenceReference {
                 identity,
                 version,
                 kind,
             },
-            fingerprint: self.loaded.fingerprint(),
+            fingerprint,
             calendar_id: self.loaded.calendar_id,
             title: fields.title.clone(),
             shown_times: times.to_shown(zone),

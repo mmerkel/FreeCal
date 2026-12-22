@@ -938,9 +938,11 @@ pub fn removing_dropped(choice: ScopeChoice, remove_dropped: bool) -> ScopeChoic
 }
 
 /// The Event Fingerprint of the Event of the Occurrence or Event `of`, read
-/// now with its details.
+/// now with the details of its Event opened whole.
 pub fn fingerprint(core: &Core, of: impl Identifies) -> EventFingerprint {
-    core.occurrence_details(&of.named()).unwrap().fingerprint
+    let whole = OccurrenceIdentity::of_event(of.named().event);
+    let details = core.occurrence_details(&whole).unwrap();
+    details.fingerprint.expect("an Event opened whole has one")
 }
 
 /// What a test names an Occurrence or an Event by, to read its
