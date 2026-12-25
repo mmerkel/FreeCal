@@ -29,12 +29,14 @@ impl Source for Rows {
         Ok(found.map(|event| (event.calendar_id, event.uid.clone())))
     }
 
-    /// None: the rows are current Entry Versions only, and the Sender reads
-    /// no Occurrence Version.
-    fn versions_read(
+    /// None: the rows are current Entry Versions only, and the Sender
+    /// compares no read.
+    fn events_with_uid_at(
         &self,
-        _: &crate::store::OccurrenceVersion,
-    ) -> crate::Result<Option<crate::store::VersionsRead>> {
+        _: CalendarId,
+        _: &str,
+        _: crate::history::SnapshotId,
+    ) -> crate::Result<Option<Vec<UidEvent>>> {
         Ok(None)
     }
 }
@@ -53,9 +55,13 @@ fn rows_of(text: &str) -> Vec<UidEvent> {
         &PinningZones::to(Tz::UTC),
     )
     .unwrap();
-    history::write_snapshot(&store, SnapshotOrigin::Import, 0, |snapshot_writer| {
-        import::run(snapshot_writer, &preview, ExistingEvents::Update)
-    })
+    history::write_snapshot(
+        &store,
+        SnapshotOrigin::Import,
+        0,
+        history::SnapshotRead::OwnTransaction,
+        |snapshot_writer| import::run(snapshot_writer, &preview, ExistingEvents::Update),
+    )
     .unwrap();
     let uid = preview.events[0].uid.clone();
     store.events_with_uid(calendar_id, &uid).unwrap()

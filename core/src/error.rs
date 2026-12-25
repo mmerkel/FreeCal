@@ -16,13 +16,17 @@ pub enum Meanwhile {
     /// the other a shown group (ADR 0020, "Where both changed"). Where it
     /// was refused without a comparison, they are those the later change
     /// touched on the Occurrence read, in the order of [`FieldGroup`]; none
-    /// when only other Event Entries of the Event changed, or when the
-    /// Entry Versions read are no longer kept.
+    /// when only other Event Entries of the Event changed.
     Changed { groups: Vec<FieldGroup> },
     /// The Event Entry changed was deleted: a single Event, an Exception,
     /// or a Recurring Event. An Occurrence its rule no longer gives is
     /// `Changed`, in the times.
     Deleted,
+    /// The Snapshot the read was made at is one the Local Store can't tell
+    /// the Event at: older than the oldest kept (ADR 0023, "Keeping and
+    /// dropping"), or newer than the newest, the Occurrence Reference being
+    /// untrusted.
+    Unknown,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -44,10 +48,10 @@ pub enum CoreError {
     #[error("there is no such Event")]
     EventNotFound,
     /// A Stale Edit refused (ADR 0019, "A Stale Edit is no Conflict"): a
-    /// change handed an Occurrence Reference whose Occurrence Version is no
-    /// longer current, where the Occurrence changed since the window read
-    /// it and the change can't be combined with the later one, or was
-    /// deleted since; or, for a change that writes Exceptions the reference
+    /// change handed an Occurrence Reference whose Occurrence changed since
+    /// the Snapshot it was read at, where the change can't be combined with
+    /// the later one, or was deleted since, or read at a Snapshot the Local
+    /// Store can't tell it at; or, for a change that writes Exceptions the reference
     /// doesn't cover, handed an Event Fingerprint that is no longer
     /// current, or none.
     #[error("the Event changed or was deleted since it was read: {0:?}")]
@@ -375,6 +379,9 @@ impl ErrorCode {
             },
             ErrorCode::ChangedSinceRead {
                 meanwhile: Meanwhile::Deleted,
+            },
+            ErrorCode::ChangedSinceRead {
+                meanwhile: Meanwhile::Unknown,
             },
             ErrorCode::EndBeforeStart,
             ErrorCode::InvalidRepeat,

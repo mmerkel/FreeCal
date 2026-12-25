@@ -211,7 +211,7 @@ fn the_id_of_a_deleted_event_reads_as_not_found_and_changes_as_deleted() {
     };
     assert!(deleted(
         core.edit_event(
-            &unread(gone),
+            &unread(&harness, gone),
             None,
             StaleChoice::Refuse,
             draft(home.id, "Dentist", times)
@@ -219,10 +219,10 @@ fn the_id_of_a_deleted_event_reads_as_not_found_and_changes_as_deleted() {
         .map(drop)
     ));
     assert!(deleted(
-        core.reschedule_event(&unread(gone), None, StaleChoice::Refuse, times)
+        core.reschedule_event(&unread(&harness, gone), None, StaleChoice::Refuse, times)
             .map(drop)
     ));
-    assert!(deleted(core.delete_event(&unread(gone))));
+    assert!(deleted(core.delete_event(&unread(&harness, gone))));
     assert!(!core.event_history(gone).unwrap().is_empty());
     assert_eq!(on(&core, "2026-10-05").title, "Doctor");
 }

@@ -15,17 +15,32 @@ Spec: US-156; "Core application interface". ADRs 0019, 0020 ("An Undo"), 0023 ("
 
 **Blocked by:** 302
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] Every Occurrence Reference a read answers carries the read's Snapshot, taken in its Database Transaction; a write between two reads gives them different ones (tests through the core interface)
-- [ ] The stale-read and stale-edit tests pass with unchanged meaning (`core/tests/stale_reads.rs`, `stale_edits.rs`, `event_ids.rs`), an Undo bringing back what was read included
-- [ ] A Snapshot newer than the newest, or older than the oldest kept, is refused as `Meanwhile::Unknown` and writes nothing
-- [ ] Every Snapshot writer, the Undo's and the redo's included, is handed the Snapshot read (by the type of the Snapshot Writer's entry point)
-- [ ] The Occurrence Version is gone from the code, `GLOSSARY.md` and the layout plan; ADR 0019 amended
-- [ ] The types regenerated and the fake core's samples
+- [x] Every Occurrence Reference a read answers carries the read's Snapshot, taken in its Database Transaction; a write between two reads gives them different ones (tests through the core interface)
+- [x] The stale-read and stale-edit tests pass with unchanged meaning (`core/tests/stale_reads.rs`, `stale_edits.rs`, `event_ids.rs`), an Undo bringing back what was read included
+- [x] A Snapshot newer than the newest, or older than the oldest kept, is refused as `Meanwhile::Unknown` and writes nothing
+- [x] Every Snapshot writer, the Undo's and the redo's included, is handed the Snapshot read (by the type of the Snapshot Writer's entry point)
+- [x] The Occurrence Version is gone from the code, `GLOSSARY.md` and the layout plan; ADR 0019 amended
+- [x] The types regenerated and the fake core's samples
 
 ## Comments
 
 2026-12-25: gains that every Snapshot writer, the Undo's too, is handed the Snapshot read (the Undo and Divergence decisions, `.scratch/freecal-v1/undo-and-conflicts-decisions.md`), so 311 can make a Save over a change since it a Stale Edit.
+
+2026-12-25 (implementation): Started from commit d21b727.
+
+2026-12-25 (implementation): built.
+
+- **Decision, for review:** the Snapshot Writer's entry point (`history::write_snapshot`) takes a `SnapshotRead` (new term, code only): `Handed(SnapshotId)` for the changes handed an Occurrence Reference, or `OwnTransaction`, the newest Snapshot in the writer's own Database Transaction, for creation, import, Incoming Sync, and until 311 and 313 Undo and redo. Strongest con: the type forces a choice but not the right one; a later caller that did read first could pick `OwnTransaction` and so never be stale.
+- **Decision, for review:** a read's Snapshot is the newest Snapshot's ID when the read runs (`Store::read_snapshot`), 0 before the first. Strongest con: it relies on the newest Snapshot never being dropped (ADR 0023 keeps the last 90 days without gaps); were it dropped, a read at the older newest would miss the Version Spans that ended with it.
+- **Decision, for review:** `Meanwhile::Unknown` is checked first for every change handed a Snapshot, before deleted or changed, also where nothing changed since. Strongest con: an untrusted but harmless reference to an unchanged Event is refused rather than saved.
+- **Decision, for review:** the reads (`Core::occurrences`, `Core::occurrence_details`) run in a Database Transaction that is dropped, never committed, and `event::occurrences` and `Opened::load_details` take a `DatabaseTransaction`, so the Snapshot can only be copied from the read's own one. Strongest con: a read now holds a read transaction for its length (`Store::begin` is deferred), and the Local Store runs without WAL, so a writer on another connection waits for a long grid read to end; today the one connection is shared, so nothing waits yet.
+- **Decision, for review:** two tests that compared a read before and after a write (`core/tests/import_run.rs`, `core/tests/recurrence_scopes.rs`, after an Undo) now compare apart from the Snapshot (`shown`, `support::at_snapshot_of`), since a read after a write names a new one. Strongest con: they no longer show that the reference itself is the same; `stale_reads.rs` shows the old one current again after the Undo.
+- New terms (code only): `SnapshotRead`; `OccurrenceParts`, the Occurrence's two parts at a Snapshot, in place of `VersionsRead`.
+- Rules from the changed decisions: every reader that hands out an Occurrence Reference takes its Snapshot from its own Database Transaction; every Snapshot writer is handed the Snapshot read by the type of `history::write_snapshot`; the stale check compares the Entry Versions at the Snapshot (`Store::events_with_uid_at`, from `entry_version_span`) with the current ones, for the Occurrence's two parts; a Snapshot the Local Store can't tell the Event at writes nothing.
+- Not done here: the window words `unknown` as it words `changed` (291 words it); the Event Fingerprint stays (304).
+
+Conformance Breaches: none.

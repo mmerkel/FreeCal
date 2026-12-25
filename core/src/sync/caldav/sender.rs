@@ -323,7 +323,7 @@ mod tests {
 
     use super::*;
     use crate::event::{EventFields, EventSchedule, EventTimes};
-    use crate::history::{SnapshotOrigin, SnapshotWriter, write_snapshot};
+    use crate::history::{SnapshotOrigin, SnapshotRead, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
     use crate::store::StoredEvent;
@@ -481,10 +481,16 @@ mod tests {
         let directory = tempfile::TempDir::new().unwrap();
         let store = Store::open(&directory.path().join("freecal.sqlite3")).unwrap();
         let calendar_id = store.writable_server_calendar();
-        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))?;
-            Ok(())
-        })
+        write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| {
+                snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))?;
+                Ok(())
+            },
+        )
         .unwrap();
         if let Some(etag) = held {
             let object = ServerObject {
@@ -673,6 +679,7 @@ mod tests {
                 &store.lock().unwrap(),
                 SnapshotOrigin::EDITED,
                 0,
+                SnapshotRead::OwnTransaction,
                 |snapshot_writer| change(snapshot_writer),
             )
             .unwrap();
@@ -681,6 +688,7 @@ mod tests {
             &store.lock().unwrap(),
             SnapshotOrigin::EDITED,
             0,
+            SnapshotRead::OwnTransaction,
             |snapshot_writer| snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist")),
         )
         .unwrap()

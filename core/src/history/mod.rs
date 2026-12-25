@@ -31,8 +31,7 @@ use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, RecurrenceId, Source, rule};
 use crate::logged::logged;
 use crate::store::{
-    DatabaseTransaction, EntryVersionId, EventEntryId, OccurrenceVersion, Store, StoredEvent,
-    UidEvent, VersionsRead,
+    DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent, UidEvent,
 };
 use crate::unimplemented::UnimplementedFields;
 use crate::{AccountId, CalendarId, CoreError, Result};
@@ -231,6 +230,8 @@ pub(crate) struct SnapshotWriter<'a> {
     made_at: i64,
     /// For an Undo, what it takes back.
     undo: Option<UndoOf>,
+    /// The Snapshot its caller read at ([`SnapshotRead`]).
+    read: SnapshotId,
     snapshot: Option<SnapshotId>,
     /// The Calendars whose Events it changed, in the order they were first
     /// changed.
@@ -245,20 +246,44 @@ pub(crate) struct Written<T> {
     pub value: T,
 }
 
+/// (new term, code only) The Snapshot a Snapshot Writer's caller read at,
+/// which every one is handed ([`write_snapshot`]; ADR 0024, "A Save over a
+/// changed Event is a Stale Edit").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SnapshotRead {
+    /// A read the window made and handed back, as an Occurrence Reference
+    /// names it: untrusted, so a change compares only with what the Local
+    /// Store gives at it ([`Store::events_with_uid_at`]).
+    Handed(SnapshotId),
+    /// The Snapshot Writer's own Database Transaction's: its caller reads
+    /// only in it, as a creation, an import and an Incoming Sync do, and an
+    /// Undo and a redo until tickets 311 and 313 hand the Snapshot their
+    /// dialog read.
+    OwnTransaction,
+}
+
 /// Runs `change` in one Database Transaction as one Snapshot of `origin`,
-/// made at `made_at` (Unix seconds). If it fails, nothing it did is kept;
+/// made at `made_at` (Unix seconds), handed the Snapshot `read` its caller
+/// read at ([`SnapshotWriter::read`]). If it fails, nothing it did is kept;
 /// a step that changes nothing makes no Snapshot.
 pub(crate) fn write_snapshot<T>(
     store: &Store,
     origin: SnapshotOrigin,
     made_at: i64,
+    read: SnapshotRead,
     change: impl FnOnce(&mut SnapshotWriter) -> Result<T>,
 ) -> Result<Written<T>> {
+    let database_transaction = store.begin()?;
+    let read = match read {
+        SnapshotRead::Handed(snapshot) => snapshot,
+        SnapshotRead::OwnTransaction => database_transaction.read_snapshot()?,
+    };
     let mut snapshot_writer = SnapshotWriter {
-        database_transaction: store.begin()?,
+        database_transaction,
         origin,
         made_at,
         undo: None,
+        read,
         snapshot: None,
         calendars: Vec::new(),
     };
@@ -278,6 +303,12 @@ impl<'a> SnapshotWriter<'a> {
     pub(crate) fn undoes(&mut self, undo: UndoOf) {
         debug_assert!(self.snapshot.is_none(), "an Undo names its target first");
         self.undo = Some(undo);
+    }
+
+    /// The Snapshot its caller read at, which a change it is handed
+    /// compares with as what was read.
+    pub(crate) fn read(&self) -> SnapshotId {
+        self.read
     }
 
     /// The Snapshot it made, none while it changed nothing.
@@ -542,8 +573,13 @@ impl Source for SnapshotWriter<'_> {
         self.database_transaction.calendar_and_uid_of(id)
     }
 
-    fn versions_read(&self, version: &OccurrenceVersion) -> Result<Option<VersionsRead>> {
-        self.database_transaction.versions_read(version)
+    fn events_with_uid_at(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+        snapshot: SnapshotId,
+    ) -> Result<Option<Vec<UidEvent>>> {
+        (self.database_transaction).events_with_uid_at(calendar_id, uid, snapshot)
     }
 }
 
@@ -622,7 +658,7 @@ pub(crate) fn delete_account(store: &Store, id: AccountId) -> Result<()> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{ContentAfterwards, SnapshotId, Written, write_snapshot};
+    use super::{ContentAfterwards, SnapshotId, SnapshotRead, Written, write_snapshot};
     use super::{SnapshotOrigin, TIME_ZONE_RULES, WRITE_PERMISSION, instants_recomputed};
     use crate::event::{EventFields, EventSchedule, EventTimes, RecurrenceId};
     use crate::store::{EntryVersionId, EventEntryId, Store, StoredEvent, UidEvent};
@@ -653,9 +689,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join(crate::store::FILE_NAME)).unwrap();
         let calendar_id = store.writable_server_calendar();
-        let id = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))
-        })
+        let id = write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist")),
+        )
         .unwrap()
         .value;
         (directory, store, calendar_id, id)
@@ -674,17 +714,24 @@ mod tests {
     fn an_id_names_the_current_entry_version_after_each_write() {
         let (_directory, store, calendar_id, id) = with_dentist();
         for title in ["Dentist, moved", "Dentist, moved again"] {
-            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-                snapshot_writer.replace(id, &dentist(calendar_id, title))
-            })
+            write_snapshot(
+                &store,
+                SnapshotOrigin::EDITED,
+                0,
+                SnapshotRead::OwnTransaction,
+                |snapshot_writer| snapshot_writer.replace(id, &dentist(calendar_id, title)),
+            )
             .unwrap();
         }
 
-        let Written { calendars, .. } =
-            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-                snapshot_writer.delete(id)
-            })
-            .unwrap();
+        let Written { calendars, .. } = write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| snapshot_writer.delete(id),
+        )
+        .unwrap();
 
         assert_eq!(calendars, [calendar_id]);
         assert!(
@@ -703,20 +750,27 @@ mod tests {
         let (_directory, store, calendar_id, own) = with_dentist();
         let other = store.writable_server_calendar();
         let replaced = |calendar_id, title| {
-            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-                snapshot_writer.replace(own, &dentist(calendar_id, title))
-            })
+            write_snapshot(
+                &store,
+                SnapshotOrigin::EDITED,
+                0,
+                SnapshotRead::OwnTransaction,
+                |snapshot_writer| snapshot_writer.replace(own, &dentist(calendar_id, title)),
+            )
             .unwrap()
             .value
         };
 
         assert_eq!(replaced(calendar_id, "Dentist"), own);
         assert_eq!(replaced(calendar_id, "Doctor"), own);
-        let Written { value: moved, .. } =
-            write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-                snapshot_writer.replace(own, &dentist(other, "Doctor"))
-            })
-            .unwrap();
+        let Written { value: moved, .. } = write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| snapshot_writer.replace(own, &dentist(other, "Doctor")),
+        )
+        .unwrap();
 
         assert_ne!(moved, own);
         assert_eq!(current(&store, moved).unwrap().calendar_id, other);
@@ -788,13 +842,21 @@ mod tests {
     #[test]
     fn a_write_ends_the_open_version_span_and_opens_another() {
         let (_directory, store, calendar_id, id) = with_dentist();
-        write_snapshot(&store, SnapshotOrigin::IncomingSync, 0, |snapshot_writer| {
-            snapshot_writer.replace(id, &dentist(calendar_id, "Dentist, moved"))
-        })
+        write_snapshot(
+            &store,
+            SnapshotOrigin::IncomingSync,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| snapshot_writer.replace(id, &dentist(calendar_id, "Dentist, moved")),
+        )
         .unwrap();
-        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            snapshot_writer.delete(id)
-        })
+        write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| snapshot_writer.delete(id),
+        )
         .unwrap();
 
         assert_eq!(
@@ -815,9 +877,15 @@ mod tests {
             (SnapshotOrigin::IncomingSync, true),
         ] {
             let (_directory, store, calendar_id, id) = with_dentist();
-            write_snapshot(&store, origin, 0, |snapshot_writer| {
-                snapshot_writer.replace(id, &dentist(calendar_id, "Dentist, moved"))
-            })
+            write_snapshot(
+                &store,
+                origin,
+                0,
+                SnapshotRead::OwnTransaction,
+                |snapshot_writer| {
+                    snapshot_writer.replace(id, &dentist(calendar_id, "Dentist, moved"))
+                },
+            )
             .unwrap();
 
             let taken_in = version_spans_and_taken_in(&store).1;
@@ -835,10 +903,16 @@ mod tests {
     fn an_event_written_twice_in_one_snapshot_is_refused() {
         let (_directory, store, calendar_id, id) = with_dentist();
         for origin in [SnapshotOrigin::EDITED, SnapshotOrigin::IncomingSync] {
-            let refused = write_snapshot(&store, origin, 0, |snapshot_writer| {
-                snapshot_writer.replace(id, &dentist(calendar_id, "Doctor"))?;
-                snapshot_writer.replace(id, &dentist(calendar_id, "Dentist again"))
-            });
+            let refused = write_snapshot(
+                &store,
+                origin,
+                0,
+                SnapshotRead::OwnTransaction,
+                |snapshot_writer| {
+                    snapshot_writer.replace(id, &dentist(calendar_id, "Doctor"))?;
+                    snapshot_writer.replace(id, &dentist(calendar_id, "Dentist again"))
+                },
+            );
 
             assert!(refused.is_err());
         }
@@ -852,10 +926,16 @@ mod tests {
         let contents = (contents.into_iter())
             .map(|(id, fields)| (id, fields.map(ContentAfterwards::New)))
             .collect();
-        write_snapshot(store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            snapshot_writer.write_contents(&contents)?;
-            Ok(snapshot_writer.made())
-        })
+        write_snapshot(
+            store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| {
+                snapshot_writer.write_contents(&contents)?;
+                Ok(snapshot_writer.made())
+            },
+        )
         .map(|written| written.value)
     }
 
@@ -892,10 +972,16 @@ mod tests {
             id: EntryVersionId(1),
             fields: dentist(calendar_id, "Dentist").fields,
         };
-        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            snapshot_writer.write_contents(&BTreeMap::from([(id, None)]))?;
-            snapshot_writer.write_contents(&BTreeMap::from([(id, Some(brought_back))]))
-        })
+        write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| {
+                snapshot_writer.write_contents(&BTreeMap::from([(id, None)]))?;
+                snapshot_writer.write_contents(&BTreeMap::from([(id, Some(brought_back))]))
+            },
+        )
         .unwrap();
     }
 
@@ -926,9 +1012,13 @@ mod tests {
     }
 
     fn created(store: &Store, uid: &str, event: &StoredEvent) -> EventEntryId {
-        write_snapshot(store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            snapshot_writer.create(uid, event)
-        })
+        write_snapshot(
+            store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| snapshot_writer.create(uid, event),
+        )
         .unwrap()
         .value
     }
@@ -1001,30 +1091,48 @@ mod tests {
     #[test]
     fn a_write_naming_an_id_without_a_current_entry_version_fails() {
         let (_directory, store, calendar_id, deleted) = with_dentist();
-        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            snapshot_writer.delete(deleted)
-        })
+        write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| snapshot_writer.delete(deleted),
+        )
         .unwrap();
         let moved = created(&store, "doctor", &dentist(calendar_id, "Doctor"));
         let other = store.writable_server_calendar();
-        write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            snapshot_writer.replace(moved, &dentist(other, "Doctor"))
-        })
+        write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| snapshot_writer.replace(moved, &dentist(other, "Doctor")),
+        )
         .unwrap();
         let dropped = EventEntryId(moved.0 + 100);
         let before = event_entries(&store);
 
         for missing in [deleted, moved, dropped] {
-            let replaced = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-                snapshot_writer.replace(missing, &dentist(calendar_id, "Dentist, moved"))
-            });
+            let replaced = write_snapshot(
+                &store,
+                SnapshotOrigin::EDITED,
+                0,
+                SnapshotRead::OwnTransaction,
+                |snapshot_writer| {
+                    snapshot_writer.replace(missing, &dentist(calendar_id, "Dentist, moved"))
+                },
+            );
             assert!(
                 matches!(replaced, Err(CoreError::EventNotFound)),
                 "{missing:?}"
             );
-            let refused = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-                snapshot_writer.delete(missing)
-            });
+            let refused = write_snapshot(
+                &store,
+                SnapshotOrigin::EDITED,
+                0,
+                SnapshotRead::OwnTransaction,
+                |snapshot_writer| snapshot_writer.delete(missing),
+            );
             assert!(
                 matches!(refused, Err(CoreError::EventNotFound)),
                 "{missing:?}"
@@ -1059,12 +1167,18 @@ mod tests {
         let [moving, deleting] =
             [12, 13].map(|day| created(&store, "yoga", &exception(calendar_id, day)));
 
-        let written = write_snapshot(&store, SnapshotOrigin::EDITED, 0, |snapshot_writer| {
-            let recurring = snapshot_writer.replace(recurring, &yoga(other))?;
-            let moved = snapshot_writer.replace(moving, &exception(other, 12))?;
-            snapshot_writer.delete(deleting)?;
-            Ok([recurring, moved])
-        })
+        let written = write_snapshot(
+            &store,
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| {
+                let recurring = snapshot_writer.replace(recurring, &yoga(other))?;
+                let moved = snapshot_writer.replace(moving, &exception(other, 12))?;
+                snapshot_writer.delete(deleting)?;
+                Ok([recurring, moved])
+            },
+        )
         .unwrap()
         .value;
 

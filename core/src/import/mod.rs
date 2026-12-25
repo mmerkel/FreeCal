@@ -478,9 +478,13 @@ mod tests {
         .unwrap();
 
         for _ in 0..2 {
-            history::write_snapshot(&store, SnapshotOrigin::Import, 0, |snapshot_writer| {
-                run(snapshot_writer, &preview, ExistingEvents::Copy)
-            })
+            history::write_snapshot(
+                &store,
+                SnapshotOrigin::Import,
+                0,
+                history::SnapshotRead::OwnTransaction,
+                |snapshot_writer| run(snapshot_writer, &preview, ExistingEvents::Copy),
+            )
             .unwrap();
         }
 

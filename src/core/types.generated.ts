@@ -300,7 +300,7 @@ export type LeftOutReason = { "kind": "conflict", later_changes: Array<LaterChan
  * What changed since a read, for a change refused as a Stale Edit
  * ([`CoreError::ChangedSinceRead`]).
  */
-export type Meanwhile = { "kind": "changed", groups: Array<FieldGroup>, } | { "kind": "deleted" };
+export type Meanwhile = { "kind": "changed", groups: Array<FieldGroup>, } | { "kind": "deleted" } | { "kind": "unknown" };
 
 /**
  * What taking back the one side of a move that can be written does.
@@ -444,28 +444,17 @@ export type OccurrenceIdentity = { event: EventEntryId, recurrenceId?: Recurrenc
 
 /**
  * An Occurrence Reference: an Occurrence as it was read, which a change
- * to it hands back: its Occurrence Identity, the Occurrence Version it was
- * read at, and its Event Kind, which the window decides on the Scope
- * Prompt by. A change whose version is no longer current is a Stale Edit,
+ * to it hands back: its Occurrence Identity, the Snapshot the read was made
+ * at, copied from the read's Database Transaction, and its Event Kind,
+ * which the window decides on the Scope Prompt by. A change to an
+ * Occurrence whose parts changed since that Snapshot is a Stale Edit,
  * compared with the later change or refused
- * ([`CoreError::ChangedSinceRead`]); the core computes the kind again and
- * ignores the one handed back.
+ * ([`CoreError::ChangedSinceRead`]; [`Opened::find_as_read`]); the core
+ * computes the kind again and ignores the one handed back. Only the core
+ * interface (`Core`) takes the identity and the Snapshot out of it: inside
+ * the core a change takes them apart.
  */
-export type OccurrenceReference = { identity: OccurrenceIdentity, version: OccurrenceVersion, kind: EventKind, };
-
-/**
- * An Occurrence Version: the Entry Versions an Occurrence was read at, by
- * row ID, that of the Event Entry without a recurrence ID in its Calendar
- * and UID and that of the Exception at the Occurrence's recurrence ID,
- * each or none. A write handed one other than the current is refused
- * ([`crate::CoreError::ChangedSinceRead`]), but for a Stale Edit of an
- * Event as it is alone, which is compared with the Entry Versions it names
- * as the base (ticket 302); an Undo that brings back the
- * Entry Versions read makes it current again (ADR 0020). Plain on the wire
- * and opaque to the window, which hands it back as it got it; its fields
- * are private to the Local Store, so the rest of the core only compares it.
- */
-export type OccurrenceVersion = { readonly __brand: "OccurrenceVersion" };
+export type OccurrenceReference = { identity: OccurrenceIdentity, snapshot: SnapshotId, kind: EventKind, };
 
 /**
  * The most important state of all server Accounts and Calendars, as the

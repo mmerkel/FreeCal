@@ -8,8 +8,7 @@
 # Local Store and the Calendar History name one (ADR 0023, "Event Entries,
 # Entry Versions and Version Spans"; ticket 222): the rest of the core names an
 # Event by its Event Entry's ID, which stays for its whole life (tickets 287
-# and 290), and gets Entry Version IDs only inside an `OccurrenceVersion`,
-# whose fields are private to the Local Store (ticket 294).
+# and 290), and a read by the Snapshot it was made at (ticket 303).
 # `mod store` and `mod history` in `src/lib.rs` allow it.
 disallowed-types = [
     { path = "freecal_core::store::EntryVersionId", reason = "name an Event by its `EventEntryId`" },

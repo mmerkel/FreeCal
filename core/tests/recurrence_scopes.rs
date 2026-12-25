@@ -5,7 +5,7 @@ mod support;
 
 use support::{fingerprint, named_as_read, reference, removing_dropped};
 
-use support::{assert_malfunction, details, panic_message};
+use support::{assert_malfunction, at_snapshot_of, details, panic_message};
 
 use freecal_core::StaleChoice;
 use freecal_core::{
@@ -75,7 +75,7 @@ fn moving_this_event_changes_only_that_occurrence() {
     );
 
     core.ctrl_z().unwrap().unwrap();
-    assert_eq!(on(&core, "2026-10-12"), second);
+    assert_eq!(at_snapshot_of(on(&core, "2026-10-12"), &second), second);
 }
 
 /// The draft the editor starts from for an Occurrence: its Event's fields
@@ -1069,7 +1069,7 @@ fn moving_this_and_following_events_splits_the_recurring_event() {
     );
 
     core.ctrl_z().unwrap().unwrap();
-    assert_eq!(on(&core, "2026-10-12"), second);
+    assert_eq!(at_snapshot_of(on(&core, "2026-10-12"), &second), second);
     assert_eq!(shown(&core).len(), 3);
 }
 

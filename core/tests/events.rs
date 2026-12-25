@@ -438,7 +438,7 @@ fn rescheduling_is_refused_for_read_only_events_and_backwards_times() {
         StaleChoice::Refuse,
         timed("2026-10-05T10:00:00", "2026-10-05T09:00:00"),
     );
-    let missing = core.reschedule_event(&unread(missing), None, StaleChoice::Refuse, day);
+    let missing = core.reschedule_event(&unread(&harness, missing), None, StaleChoice::Refuse, day);
 
     assert!(matches!(read_only, Err(CoreError::CalendarReadOnly(id)) if id == work.id));
     assert!(matches!(backwards, Err(CoreError::EndBeforeStart)));
@@ -667,7 +667,7 @@ fn changing_a_missing_event_or_calendar_is_refused_without_a_signal() {
     ));
     assert!(matches!(
         core.edit_event(
-            &unread(missing),
+            &unread(&harness, missing),
             None,
             StaleChoice::Refuse,
             draft(home.id, "Lost", day)
@@ -675,7 +675,7 @@ fn changing_a_missing_event_or_calendar_is_refused_without_a_signal() {
         Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))
     ));
     assert!(matches!(
-        core.delete_event(&unread(missing)),
+        core.delete_event(&unread(&harness, missing)),
         Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))
     ));
     assert_eq!(harness.signals.received().len(), signals_before);

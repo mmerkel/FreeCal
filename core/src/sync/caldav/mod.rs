@@ -344,7 +344,7 @@ mod tests {
 
     use super::*;
     use crate::history::SnapshotOrigin;
-    use crate::history::{self, write_snapshot};
+    use crate::history::{self, SnapshotRead, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::store::Store;
 
@@ -404,14 +404,20 @@ mod tests {
             data: String::new(),
         };
         let uids = ["a".to_owned(), "b".to_owned()];
-        write_snapshot(&store, SnapshotOrigin::IncomingSync, 0, |snapshot_writer| {
-            ignore(
-                snapshot_writer,
-                calendar_id,
-                &object,
-                Ignored::SeveralUids(&uids),
-            )
-        })
+        write_snapshot(
+            &store,
+            SnapshotOrigin::IncomingSync,
+            0,
+            SnapshotRead::OwnTransaction,
+            |snapshot_writer| {
+                ignore(
+                    snapshot_writer,
+                    calendar_id,
+                    &object,
+                    Ignored::SeveralUids(&uids),
+                )
+            },
+        )
         .unwrap();
         assert_eq!(store.known_server_resources(calendar_id).unwrap().len(), 1);
 

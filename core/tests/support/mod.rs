@@ -520,6 +520,13 @@ pub fn on(core: &Core, date: &str) -> Occurrence {
     found.remove(0)
 }
 
+/// `occurrence` named as at the Snapshot `read` was read at: what a read
+/// shows apart from the Snapshot, which a read after a write names anew.
+pub fn at_snapshot_of(mut occurrence: Occurrence, read: &Occurrence) -> Occurrence {
+    occurrence.reference.snapshot = read.reference.snapshot;
+    occurrence
+}
+
 /// The titles of a Calendar's Occurrences in October 2026, in order.
 pub fn titles(core: &Core, calendar_id: CalendarId) -> Vec<String> {
     core.occurrences(date("2026-10-01"), date("2026-11-01"))
@@ -974,10 +981,10 @@ pub fn reference(core: &Core, of: impl Identifies) -> OccurrenceReference {
         .reference
 }
 
-/// An Occurrence Reference naming `identity`, at the Occurrence Version
-/// its Event has now read whole, for a change by an identity no read gives
-/// (the window hands back only what it read) that gets past the check of
-/// the version to the check of the identity.
+/// An Occurrence Reference naming `identity`, at the Snapshot its Event is
+/// read at now, for a change by an identity no read gives (the window hands
+/// back only what it read) that gets past the check of the read to the
+/// check of the identity.
 pub fn named_as_read(core: &Core, identity: &OccurrenceIdentity) -> OccurrenceReference {
     OccurrenceReference {
         identity: identity.clone(),
@@ -985,13 +992,12 @@ pub fn named_as_read(core: &Core, identity: &OccurrenceIdentity) -> OccurrenceRe
     }
 }
 
-/// An Occurrence Reference of `of` that no read gave, at no Entry Version,
-/// for a change to an identity that names nothing current.
-pub fn unread(of: impl Identifies) -> OccurrenceReference {
-    let version = serde_json::json!({ "event": null, "exception": null });
+/// An Occurrence Reference of `of` that no read gave, at the newest
+/// Snapshot, for a change to an identity that names nothing current.
+pub fn unread(harness: &Harness, of: impl Identifies) -> OccurrenceReference {
     OccurrenceReference {
         identity: of.named(),
-        version: serde_json::from_value(version).unwrap(),
+        snapshot: newest_snapshot(harness),
         kind: EventKind::Single,
     }
 }

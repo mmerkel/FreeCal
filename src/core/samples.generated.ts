@@ -136,39 +136,19 @@ export const samples = {
       }
     }
   ],
-  OccurrenceVersion: [
-    {
-      "event": 11,
-      "exception": null
-    },
-    {
-      "event": 11,
-      "exception": 12
-    },
-    {
-      "event": null,
-      "exception": 12
-    }
-  ],
   OccurrenceReference: [
     {
       "identity": {
         "event": 7
       },
-      "version": {
-        "event": 11,
-        "exception": null
-      },
+      "snapshot": 11,
       "kind": "recurringEvent"
     },
     {
       "identity": {
         "event": 8
       },
-      "version": {
-        "event": 11,
-        "exception": 12
-      },
+      "snapshot": 11,
       "kind": "exception"
     }
   ],
@@ -178,10 +158,7 @@ export const samples = {
         "identity": {
           "event": 7
         },
-        "version": {
-          "event": 11,
-          "exception": null
-        },
+        "snapshot": 11,
         "kind": "recurringEvent"
       },
       "fingerprint": "e5cf300fe4f63eae",
@@ -240,10 +217,7 @@ export const samples = {
         "identity": {
           "event": 8
         },
-        "version": {
-          "event": 11,
-          "exception": 12
-        },
+        "snapshot": 11,
         "kind": "exception"
       },
       "fingerprint": "e5cf300fe4f63eae",
@@ -307,10 +281,7 @@ export const samples = {
         "identity": {
           "event": 8
         },
-        "version": {
-          "event": 11,
-          "exception": 12
-        },
+        "snapshot": 11,
         "kind": "single"
       },
       "fingerprint": "e5cf300fe4f63eae",
@@ -363,10 +334,7 @@ export const samples = {
           "event": 7,
           "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
         },
-        "version": {
-          "event": 11,
-          "exception": null
-        },
+        "snapshot": 11,
         "kind": "recurringEvent"
       },
       "fingerprint": null,
@@ -427,10 +395,7 @@ export const samples = {
         "identity": {
           "event": 9
         },
-        "version": {
-          "event": 13,
-          "exception": null
-        },
+        "snapshot": 11,
         "kind": "single"
       },
       "calendarId": 2,
@@ -448,10 +413,7 @@ export const samples = {
         "identity": {
           "event": 8
         },
-        "version": {
-          "event": 11,
-          "exception": 12
-        },
+        "snapshot": 11,
         "kind": "exception"
       },
       "calendarId": 2,
@@ -470,10 +432,7 @@ export const samples = {
           "event": 7,
           "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
         },
-        "version": {
-          "event": 11,
-          "exception": null
-        },
+        "snapshot": 11,
         "kind": "recurringEvent"
       },
       "calendarId": 2,
@@ -673,6 +632,9 @@ export const samples = {
     },
     {
       "kind": "deleted"
+    },
+    {
+      "kind": "unknown"
     }
   ],
   FieldGroup: [
@@ -1583,6 +1545,12 @@ export const samples = {
       }
     },
     {
+      "code": "changedSinceRead",
+      "meanwhile": {
+        "kind": "unknown"
+      }
+    },
+    {
       "code": "endBeforeStart"
     },
     {
@@ -1709,7 +1677,6 @@ type Samples = {
   RecurrenceId: Unbranded<T.RecurrenceId>[];
   ShownTimes: Unbranded<T.ShownTimes>[];
   EventDraft: Unbranded<T.EventDraft>[];
-  OccurrenceVersion: Unbranded<T.OccurrenceVersion>[];
   OccurrenceReference: Unbranded<T.OccurrenceReference>[];
   OccurrenceDetails: Unbranded<T.OccurrenceDetails>[];
   Occurrence: Unbranded<T.Occurrence>[];

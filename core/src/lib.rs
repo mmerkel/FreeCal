@@ -86,13 +86,11 @@ pub use view::View;
 
 use calendar::calendar_name;
 use event::{Edit, Opened};
-use history::SnapshotWriter;
+use history::{SnapshotRead, SnapshotWriter};
 use ical::read::PinningZones;
 use remote::Remote;
 use store::{CalendarToSync, Store};
-pub use store::{
-    EventEntryId, EventFingerprint, OccurrenceVersion, StoreCheckViolation, check_local_store,
-};
+pub use store::{EventEntryId, EventFingerprint, StoreCheckViolation, check_local_store};
 use sync_scheduler::SyncScheduler;
 use sync_status::{RunningSync, RunningSyncs, SyncStatusKeeper};
 
@@ -646,7 +644,8 @@ impl Core {
         // window shows of the Events it sends: their Unsent Changes go, or
         // get a Send Failure.
         let had_unsent = !self.store().unsent_uids(calendar.0)?.is_empty();
-        let record: sync::Recorder = &|origin, change| self.write_snapshot(origin, change);
+        let record: sync::Recorder =
+            &|origin, change| self.write_snapshot(origin, SnapshotRead::OwnTransaction, change);
         let synced = sync::sync_calendar(
             remote,
             &self.store,
@@ -828,9 +827,14 @@ impl Core {
     /// The Occurrences of shown Calendars on the dates `from` up to `to`
     /// (exclusive), in the Display Time Zone and ordered by start. Recurring
     /// Events are expanded here, in wall time in their Event Time Zone, and
-    /// their Exceptions stand in for the Occurrences they changed.
+    /// their Exceptions stand in for the Occurrences they changed. One
+    /// read, in one Database Transaction, so every Occurrence Reference
+    /// names the same Snapshot.
     pub fn occurrences(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<Occurrence>> {
-        event::occurrences(&self.store(), from, to, self.clock.time_zone())
+        let store = self.store();
+        // Only read in; dropped, it keeps nothing.
+        let read = store.begin()?;
+        event::occurrences(&read, from, to, self.clock.time_zone())
     }
 
     /// The details of the Occurrence `identity`, everything its details and
@@ -840,10 +844,14 @@ impl Core {
     /// ([`OccurrenceDetails`]). [`CoreError::EventNotFound`] where its Event
     /// is gone, [`CoreError::OccurrenceNotFound`] where the Event is current
     /// but the identity names none of its Occurrences, as the writes answer
-    /// where the Occurrence Version they hand back is current
-    /// ([`Opened::load_details`]).
+    /// where the Occurrence they hand back is as read
+    /// ([`Opened::load_details`]). One read, in one Database Transaction,
+    /// whose Snapshot its Occurrence Reference names.
     pub fn occurrence_details(&self, identity: &OccurrenceIdentity) -> Result<OccurrenceDetails> {
-        Opened::load_details(&self.store(), self.clock.time_zone(), identity)
+        let store = self.store();
+        // Only read in; dropped, it keeps nothing.
+        let read = store.begin()?;
+        Opened::load_details(&read, self.clock.time_zone(), identity)
     }
 
     /// The Server Object an Event belongs to (ADR 0015), as the server last
@@ -873,7 +881,8 @@ impl Core {
     /// after it, so a failure means nothing was created.
     pub fn create_event(&self, draft: EventDraft) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        self.write_snapshot(user_action(UserAction::Created), |snapshot_writer| {
+        let action = user_action(UserAction::Created);
+        self.write_snapshot(action, SnapshotRead::OwnTransaction, |snapshot_writer| {
             event::create_event(snapshot_writer, zone, draft)
         })
     }
@@ -944,9 +953,13 @@ impl Core {
         edit: Edit,
     ) -> Result<SavedEdit> {
         let zone = self.clock.time_zone();
-        let origin = edit.user_action(self.calendar_of(reference.identity.event)?);
-        self.write_snapshot(origin, |snapshot_writer| {
-            event::edit_event(snapshot_writer, zone, reference, fingerprint, choice, edit)
+        let (identity, read) = (
+            &reference.identity,
+            SnapshotRead::Handed(reference.snapshot),
+        );
+        let origin = edit.user_action(self.calendar_of(identity.event)?);
+        self.write_snapshot(origin, read, |snapshot_writer| {
+            event::edit_event(snapshot_writer, zone, identity, fingerprint, choice, edit)
         })
     }
 
@@ -1018,7 +1031,8 @@ impl Core {
         draft: EventDraft,
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
-        event::exception_counts(&*self.store(), zone, reference, &Edit::Draft(draft))
+        let (identity, read) = (&reference.identity, reference.snapshot);
+        event::exception_counts(&*self.store(), zone, identity, read, &Edit::Draft(draft))
     }
 
     /// The [`Core::exception_counts`] of a move of one Occurrence, as
@@ -1030,7 +1044,8 @@ impl Core {
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
         let edit = Edit::Reschedule(shown_times);
-        event::exception_counts(&*self.store(), zone, reference, &edit)
+        let (identity, read) = (&reference.identity, reference.snapshot);
+        event::exception_counts(&*self.store(), zone, identity, read, &edit)
     }
 
     /// Changes one Occurrence in a scope, and gives back the ID of the
@@ -1042,9 +1057,13 @@ impl Core {
         edit: Edit,
     ) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        let origin = edit.user_action(self.calendar_of(reference.identity.event)?);
-        self.write_snapshot(origin, |snapshot_writer| {
-            event::edit_occurrence(snapshot_writer, zone, reference, choice, edit)
+        let (identity, read) = (
+            &reference.identity,
+            SnapshotRead::Handed(reference.snapshot),
+        );
+        let origin = edit.user_action(self.calendar_of(identity.event)?);
+        self.write_snapshot(origin, read, |snapshot_writer| {
+            event::edit_occurrence(snapshot_writer, zone, identity, choice, edit)
         })
     }
 
@@ -1059,8 +1078,12 @@ impl Core {
     /// the whole series, and one Undo takes it back); an Event of the kind
     /// single, a single-kind Exception too, goes alone.
     pub fn delete_event(&self, reference: &OccurrenceReference) -> Result<()> {
-        self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
-            event::delete_event(snapshot_writer, reference)
+        let (identity, read) = (
+            &reference.identity,
+            SnapshotRead::Handed(reference.snapshot),
+        );
+        self.write_snapshot(user_action(UserAction::Deleted), read, |snapshot_writer| {
+            event::delete_event(snapshot_writer, identity)
         })
     }
 
@@ -1076,8 +1099,12 @@ impl Core {
     /// doesn't give; one read before the rule changed is refused as changed
     /// since the read.
     pub fn delete_occurrence(&self, reference: &OccurrenceReference) -> Result<()> {
-        self.write_snapshot(user_action(UserAction::Deleted), |snapshot_writer| {
-            event::cancel_occurrence(snapshot_writer, reference)
+        let (identity, read) = (
+            &reference.identity,
+            SnapshotRead::Handed(reference.snapshot),
+        );
+        self.write_snapshot(user_action(UserAction::Deleted), read, |snapshot_writer| {
+            event::cancel_occurrence(snapshot_writer, identity)
         })
     }
 
@@ -1108,7 +1135,8 @@ impl Core {
         preview: &ImportPreview,
         existing: ExistingEvents,
     ) -> Result<ImportOutcome> {
-        self.write_snapshot(SnapshotOrigin::Import, |snapshot_writer| {
+        let read = SnapshotRead::OwnTransaction;
+        self.write_snapshot(SnapshotOrigin::Import, read, |snapshot_writer| {
             import::run(snapshot_writer, preview, existing)
         })
     }
@@ -1129,7 +1157,9 @@ impl Core {
         uid: Option<&str>,
         answer: Option<UndoAnswer>,
     ) -> Result<UndoReply> {
-        self.write_snapshot(SnapshotOrigin::Undo, |snapshot_writer| {
+        // Until tickets 311 and 313 hand it the Snapshot the dialog read.
+        let read = SnapshotRead::OwnTransaction;
+        self.write_snapshot(SnapshotOrigin::Undo, read, |snapshot_writer| {
             history::undo_snapshot(snapshot_writer, snapshot, uid, answer)
         })
     }
@@ -1140,25 +1170,37 @@ impl Core {
     /// can be written or whose Undo would change nothing; none when there
     /// is none.
     pub fn ctrl_z(&self) -> Result<Option<UndoReply>> {
-        self.write_snapshot(SnapshotOrigin::Undo, history::ctrl_z)
+        // Until ticket 313 hands it the Snapshot the window read.
+        self.write_snapshot(
+            SnapshotOrigin::Undo,
+            SnapshotRead::OwnTransaction,
+            history::ctrl_z,
+        )
     }
 
     /// Redo (ADR 0020, "Redo"): takes back the newest Undo in effect that
     /// isn't a redo, as [`Core::undo_snapshot`] does; none when there is
     /// none, as after a change of the user's own since.
     pub fn redo(&self) -> Result<Option<UndoReply>> {
-        self.write_snapshot(SnapshotOrigin::Undo, history::redo)
+        // Until ticket 313 hands it the Snapshot the window read.
+        self.write_snapshot(
+            SnapshotOrigin::Undo,
+            SnapshotRead::OwnTransaction,
+            history::redo,
+        )
     }
 
-    /// Runs `change` as one Snapshot of `origin` and sends "Occurrences
-    /// changed" for the Calendars it changed Events in.
+    /// Runs `change` as one Snapshot of `origin`, handed the Snapshot `read`
+    /// its caller read at, and sends "Occurrences changed" for the
+    /// Calendars it changed Events in.
     fn write_snapshot<T>(
         &self,
         origin: SnapshotOrigin,
+        read: SnapshotRead,
         change: impl FnOnce(&mut SnapshotWriter) -> Result<T>,
     ) -> Result<T> {
-        let written =
-            history::write_snapshot(&self.store(), origin, self.clock.now().timestamp(), change)?;
+        let made_at = self.clock.now().timestamp();
+        let written = history::write_snapshot(&self.store(), origin, made_at, read, change)?;
         Ok(self.signal(written, origin))
     }
 

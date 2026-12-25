@@ -20,18 +20,16 @@ use serde::{Deserialize, Serialize};
 use super::rule::{EndDate, RepeatRule};
 use super::{
     AsRead, EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded,
-    OccurrenceReference, Opened, RecurrenceId, Source, new_uid, rule, uid_versions,
+    OccurrenceIdentity, OccurrenceParts, Opened, RecurrenceId, Source, new_uid, rule, uid_versions,
 };
 use crate::comparison::{
     FieldGroup, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions, clashing_groups,
     compare_event,
 };
-use crate::history::SnapshotWriter;
+use crate::history::{SnapshotId, SnapshotWriter};
 use crate::history::{SnapshotOrigin, UserAction};
 use crate::ical::read::looks_like_html;
-use crate::store::{
-    CurrentVersions, EventEntryId, EventFingerprint, StoredEvent, UidEvent, VersionsRead,
-};
+use crate::store::{CurrentVersions, EventEntryId, EventFingerprint, StoredEvent, UidEvent};
 use crate::{CalendarId, CoreError, Meanwhile, Repeat, Result, ShownTimes};
 
 /// Which Occurrences of a Recurring Event a change to one of them changes.
@@ -190,9 +188,9 @@ pub struct ScopeExceptions {
     pub cancelled_back: u32,
 }
 
-/// The [`ExceptionCounts`] of `change` to the Occurrence of `reference`, as
+/// The [`ExceptionCounts`] of `change` to the Occurrence `identity`, as
 /// [`edit_occurrence`] would make it, refused where the Occurrence changed
-/// since it was read, as the change is (the counts take no Event
+/// since the Snapshot `read`, as the change is (the counts take no Event
 /// Fingerprint, they give one), counted by the step that carries the
 /// Exceptions over. None when the change can only be to that Occurrence
 /// alone, with no question: an Exception that names no Occurrence of its
@@ -202,10 +200,11 @@ pub struct ScopeExceptions {
 pub(crate) fn exception_counts(
     source: &impl Source,
     zone: Tz,
-    reference: &OccurrenceReference,
+    identity: &OccurrenceIdentity,
+    read: SnapshotId,
     change: &Edit,
 ) -> Result<Option<ExceptionCounts>> {
-    let (opened, named) = Opened::load_occurrence_as_read(source, reference)?;
+    let (opened, named) = Opened::load_occurrence_as_read(source, identity, read)?;
     let named = &named;
     let loaded = &opened.loaded;
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {
@@ -294,10 +293,11 @@ impl Edit {
     }
 }
 
-/// Changes the Occurrence of `reference`, as its [`crate::Occurrence`] has
-/// it, in the scope and with the Exceptions as `choice` says (see
-/// [`ExceptionCounts`]), refused where the Occurrence changed since it was
-/// read ([`Opened::load_as_read`]), and in a wider scope where the Event
+/// Changes the Occurrence `identity`, as its [`crate::Occurrence`] has it,
+/// in the scope and with the Exceptions as `choice` says (see
+/// [`ExceptionCounts`]), refused where the Occurrence changed since the
+/// Snapshot `snapshot_writer` was handed as read
+/// ([`Opened::load_as_read`]), and in a wider scope where the Event
 /// Fingerprint `choice` carries is no longer current
 /// ([`ScopeChoice::checked`]): its identity's recurrence ID
 /// compared with the stored ones as it is, so one in another form than the
@@ -310,11 +310,12 @@ impl Edit {
 pub(crate) fn edit_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    reference: &OccurrenceReference,
+    identity: &OccurrenceIdentity,
     choice: ScopeChoice,
     change: Edit,
 ) -> Result<EventEntryId> {
-    let (opened, recurrence_id) = Opened::load_occurrence_as_read(snapshot_writer, reference)?;
+    let read = snapshot_writer.read();
+    let (opened, recurrence_id) = Opened::load_occurrence_as_read(snapshot_writer, identity, read)?;
     let choice = choice.checked(&opened.loaded)?;
     edit_opened(
         snapshot_writer,
@@ -443,9 +444,10 @@ pub struct SavedEdit {
     pub combined_with: Vec<FieldGroup>,
 }
 
-/// Changes the Event of `reference` as a whole, refused for an identity
-/// with a recurrence ID. A single Event or an Exception alone, compared
-/// as a Stale Edit where it changed since it was read ([`Stale`]): refused
+/// Changes the Event `identity` as a whole, refused for an identity with a
+/// recurrence ID. A single Event or an Exception alone, compared as a Stale
+/// Edit where it changed since the Snapshot `snapshot_writer` was handed as
+/// read ([`Stale`]): refused
 /// with the clashing Field Groups unless `choice` saves the user's change,
 /// and where it was deleted since, refused, or created again as an Event of
 /// its own in the Calendar the change names. A Recurring Event with all its
@@ -459,22 +461,24 @@ pub struct SavedEdit {
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    reference: &OccurrenceReference,
+    identity: &OccurrenceIdentity,
     fingerprint: Option<&EventFingerprint>,
     choice: StaleChoice,
     change: Edit,
 ) -> Result<SavedEdit> {
-    if reference.identity.recurrence_id.is_some() {
+    if identity.recurrence_id.is_some() {
         // An Occurrence of the rule is changed in a scope, never as an Event.
         return Err(CoreError::OccurrenceNotFound);
     }
-    let (opened, stale) = match Opened::find_as_read(snapshot_writer, reference)? {
+    let read = snapshot_writer.read();
+    let (opened, stale) = match Opened::find_as_read(snapshot_writer, identity, read)? {
         AsRead::Current(opened) => (opened, None),
         AsRead::Changed { opened, read } => {
-            let touched = opened.touched_since(read.as_deref(), None);
+            let touched = opened.touched_since(&read, None);
             let own = opened.event_entry();
-            let stale = (read.filter(|_| opened.changes_alone()))
-                .and_then(|read| Stale::of(&opened, *read, own, choice, touched.clone()));
+            let stale = (opened.changes_alone())
+                .then(|| Stale::of(&opened, *read, own, choice, touched.clone()))
+                .flatten();
             match stale {
                 Some(stale) => (opened, Some(stale)),
                 None => {
@@ -560,7 +564,7 @@ impl Stale {
     /// where `read` holds no version of `own`.
     fn of(
         opened: &Opened,
-        read: VersionsRead,
+        read: OccurrenceParts,
         own: EventEntryId,
         choice: StaleChoice,
         touched: Vec<FieldGroup>,
@@ -708,12 +712,11 @@ impl Changing {
 
 /// The Event that the changed Occurrences became, `event`, written under
 /// the UID `uid` to the Event Entry `event_entry`; no Exceptions yet. It
-/// was written, not read, so it has no current Entry Versions. No
-/// Occurrence Version is taken from it, as only [`Opened`] and the grid's
-/// read take one, from what they loaded; held by review, and by the panic
-/// in [`CurrentVersions::occurrence_version`] were one taken. A type of its
-/// own without versions would hold it, at the cost of the scope's changes,
-/// which take a [`Loaded`] whether read or written, taking two types.
+/// was written, not read, so it has no current Entry Versions. No read is
+/// compared with it, as only [`Opened::find_as_read`] compares one, with
+/// what it loaded; held by review. A type of its own without versions
+/// would hold it, at the cost of the scope's changes, which take a
+/// [`Loaded`] whether read or written, taking two types.
 fn became(event: &StoredEvent, (uid, event_entry): (String, EventEntryId)) -> Loaded {
     Loaded {
         calendar_id: event.calendar_id,

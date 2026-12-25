@@ -448,20 +448,16 @@ _Avoid_: Occurrence Name, Occurrence ID, occurrence key
 An Occurrence that no Exception changed, as its Recurring Event's Repeat Rule gives it, with the Recurring Event's fields and its own times. Its Occurrence Identity is the Recurring Event's ID with its recurrence ID.
 _Avoid_: Plain occurrence, unchanged occurrence
 
-**Occurrence Version**:
-Points to the Entry Versions an Occurrence was read at: the current one of the Event Entry without a recurrence ID in its Calendar and UID (the single Event or the Recurring Event), and the current one of the Exception at the Occurrence's recurrence ID, each or none. It is current while both still are, so a change to either, an Exception created at the Occurrence included, makes it stale; an Exception removed since leaves its own identity naming nothing current. An Event opened whole is read at its own Entry Version alone, so a change to one of its Exceptions doesn't make it stale; its Event Fingerprint covers those.
-_Avoid_: Version (on its own), Read Versions
-
 **Occurrence Reference**:
-An Occurrence Identity with the Occurrence Version it was read at and its Event Kind. Every Occurrence and every Occurrence's details carry one, and every change to an Occurrence, and every count before one, hands it back; the core refuses one whose Occurrence Version is no longer current, or, from ticket 302, combines it as a Stale Edit. The window compares two only whole, and reads only the identity and the kind.
-_Avoid_: Occurrence handle, read token
+An Occurrence Identity with the Snapshot it was read at and its Event Kind. Every Occurrence and every Occurrence's details carry one, the core copying the Snapshot from the read's Database Transaction, so all the references one read answers name the same Snapshot. Every change to an Occurrence, and every count before one, hands it back; the core treats one whose Snapshot is no longer current for the Event as a Stale Edit, and refuses one at a Snapshot it can't tell the Event at: older than the oldest kept, or newer than the newest. The window compares two only whole, and reads only the identity and the kind.
+_Avoid_: Occurrence handle, read token, Occurrence Version
 
 **Event Fingerprint**:
 A hash of the current Entry Version IDs of all of an Event's Event Entries in its Calendar and UID, its Recurring Event's and every Exception's, which the counts of the Scope Prompt and the details of an Event opened whole (and of an Exception, read by its ID alone too) carry. A change to "this and following" or "all events" hands back the counts', and an edit or a move of a Recurring Event opened whole, which writes its Exceptions too, hands back its details'; the core refuses either when any of them changed since, or when none is handed. A change to one Occurrence alone ("this", or an Exception changed whole) or to a single Event doesn't hand one. The window never looks inside one.
 _Avoid_: Event hash, version hash
 
 **Stale Edit**:
-A change of the user's (an edit, a move, a resize, a delete, a Save in the Field Group Comparison) made on a read whose Snapshot is no longer current for that Event: a User-Triggered Divergence, with what was read as the Base, the change as Ours and the current state as Theirs. Without a Clash the two are combined and saved, with a toast; with one nothing is saved and the Field Group Comparison asks, Cancel going back to the draft. It is never a Conflict: the user is there when it happens and is asked at once (ADR 0019). Planned as so worded (tickets 311, 306, 291 and 301; tickets 300 and 302 built the first form).
+A change of the user's (an edit, a move, a resize, a delete, a Save in the Field Group Comparison) made on a read whose Snapshot is no longer current for that Event: the Entry Versions the change would write differ between that Snapshot and now. Those are the Occurrence's two parts, the Event Entry without a recurrence ID in its Calendar and UID (the single Event or the Recurring Event) and the Exception at its recurrence ID, each or none; an Event opened whole is its own Event Entry alone, its Event Fingerprint covering its Exceptions. An Undo that brings back what was read makes the read current again. A Stale Edit is a User-Triggered Divergence, with what was read as the Base, the change as Ours and the current state as Theirs. Without a Clash the two are combined and saved, with a toast; with one nothing is saved and the Field Group Comparison asks, Cancel going back to the draft. It is never a Conflict: the user is there when it happens and is asked at once (ADR 0019). Planned as so worded (tickets 311, 306, 291 and 301; tickets 300 and 302 built the first form).
 _Avoid_: Stale write, edit conflict
 
 **Window Shown**:

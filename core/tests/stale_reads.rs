@@ -1,6 +1,8 @@
 //! A change made on a stale read is refused: an edit or a move hands back
 //! the Occurrence Reference it read, and the core refuses one whose
-//! Occurrence Version is no longer current, writing nothing (ticket 294);
+//! Snapshot is no longer current for the Occurrence, writing nothing
+//! (tickets 294 and 303), or one at a Snapshot it can't tell the
+//! Occurrence at (ticket 303);
 //! so does a delete, and the Scope Prompt's counts (ticket 295). A change
 //! that writes Event Entries the reference doesn't cover, in a wider scope
 //! or to a Recurring Event opened whole, hands back an Event Fingerprint
@@ -14,10 +16,10 @@ use freecal_core::{
     Occurrence, OccurrenceIdentity, OccurrenceReference, RepeatEnd, Scope, ScopeChoice, ShownTimes,
     WiderChoice,
 };
-use freecal_core::{Meanwhile, StaleChoice};
+use freecal_core::{Meanwhile, SnapshotId, StaleChoice};
 use support::{
-    Harness, calendar, choice, ctrl_z, details, draft, ics, identity_at, import, named_as_read,
-    newest_snapshot, on, timed, yoga,
+    Harness, calendar, choice, ctrl_z, details, draft, drop_snapshot, ics, identity_at, import,
+    named_as_read, newest_snapshot, on, timed, yoga,
 };
 
 /// The changes and counts that hand back an Occurrence Reference.
@@ -715,4 +717,90 @@ fn only_the_details_of_an_event_opened_whole_carry_a_fingerprint() {
     assert!(whole(exception).is_some(), "an Exception opened whole");
     let of_the_rule = core.occurrence_details(&occurrence.reference.identity);
     assert_eq!(of_the_rule.unwrap().fingerprint, None, "an Occurrence");
+}
+
+#[test]
+fn every_reference_a_read_answers_carries_its_snapshot() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home").id;
+    let first = dentist(&core, home);
+    let first_details = details(&core, first.reference.identity.event);
+    assert_eq!(
+        first.reference.snapshot,
+        newest_snapshot(&harness),
+        "the grid's"
+    );
+    assert_eq!(
+        first_details.reference.snapshot,
+        newest_snapshot(&harness),
+        "the details'"
+    );
+
+    second_yoga(&core, home);
+    let second = again(&core, "2026-10-07");
+
+    assert_eq!(second.reference.snapshot, newest_snapshot(&harness));
+    assert_ne!(second.reference.snapshot, first.reference.snapshot);
+}
+
+/// Asserts that `change` with `read` at the Snapshot `snapshot` is refused
+/// as `Unknown` and writes nothing.
+fn assert_unknown(harness: &Harness, core: &Core, change: Change, read: &Occurrence, at: i64) {
+    let reference = OccurrenceReference {
+        snapshot: SnapshotId(at),
+        ..read.reference.clone()
+    };
+    let before = (newest_snapshot(harness), shown(core));
+    let made = change.make(core, read.calendar_id, &reference, &read.shown_times);
+    assert!(
+        matches!(made, Err(CoreError::ChangedSinceRead(Meanwhile::Unknown))),
+        "{change:?} at {at}: {made:?}"
+    );
+    assert_eq!(
+        (newest_snapshot(harness), shown(core)),
+        before,
+        "{change:?} at {at} wrote nothing"
+    );
+}
+
+#[test]
+fn a_snapshot_newer_than_the_newest_is_refused_as_unknown() {
+    type Read = fn(&Core, CalendarId) -> Occurrence;
+    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
+    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
+    for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        let read = read_of(&core, home);
+
+        assert_unknown(
+            &harness,
+            &core,
+            change,
+            &read,
+            newest_snapshot(&harness).0 + 1,
+        );
+    }
+}
+
+#[test]
+fn a_snapshot_older_than_the_oldest_kept_is_refused_as_unknown() {
+    type Read = fn(&Core, CalendarId) -> Occurrence;
+    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
+    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
+    for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        let read = read_of(&core, home);
+        let times = timed("2026-10-20T10:00:00", "2026-10-20T11:00:00");
+        core.create_event(draft(home, "Dentist", times)).unwrap();
+        drop(core);
+        drop_snapshot(&harness, read.reference.snapshot);
+        let core = harness.open();
+
+        assert_unknown(&harness, &core, change, &read, read.reference.snapshot.0);
+    }
 }

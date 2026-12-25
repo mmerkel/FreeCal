@@ -50,10 +50,9 @@ pub struct StoredEvent {
 /// and an Undo brings back an earlier one (ADR 0020), so its ID is named
 /// only inside the Local Store and the Calendar History, as Clippy's
 /// `disallowed-types` holds (`core/clippy.toml`): the rest of the core names
-/// an Event by its [`EventEntryId`]. It leaves them only inside an
-/// [`OccurrenceVersion`], whose private fields the rest of the core and the
-/// window can only compare and hand back, and hashed in an
-/// [`EventFingerprint`].
+/// an Event by its [`EventEntryId`]. It leaves them only hashed in an
+/// [`EventFingerprint`], and inside a [`UidEvent`] or [`CurrentVersions`],
+/// which the rest of the core compares only through their methods.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct EntryVersionId(pub i64);
@@ -79,34 +78,11 @@ pub(crate) struct EntryVersionId(pub i64);
 pub struct EventEntryId(pub(crate) i64);
 
 /// Which Entry Versions of a Calendar's UID are current, by row ID, each
-/// with its Event Entry, for telling whether they changed between two
-/// reads: an Entry Version never changes, so other content gives other
-/// rows, and an Undo may give back the rows of an earlier read with their
-/// content. An Occurrence's [`OccurrenceVersion`] is taken from them.
+/// with its Event Entry, for telling whether they changed since a read: an
+/// Entry Version never changes, so other content gives other rows, and an
+/// Undo may give back the rows of an earlier read with their content.
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct CurrentVersions(Vec<(EventEntryId, EntryVersionId)>);
-
-/// An Occurrence Version: the Entry Versions an Occurrence was read at, by
-/// row ID, that of the Event Entry without a recurrence ID in its Calendar
-/// and UID and that of the Exception at the Occurrence's recurrence ID,
-/// each or none. A write handed one other than the current is refused
-/// ([`crate::CoreError::ChangedSinceRead`]), but for a Stale Edit of an
-/// Event as it is alone, which is compared with the Entry Versions it names
-/// as the base (ticket 302); an Undo that brings back the
-/// Entry Versions read makes it current again (ADR 0020). Plain on the wire
-/// and opaque to the window, which hands it back as it got it; its fields
-/// are private to the Local Store, so the rest of the core only compares it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    test,
-    derive(ts_rs::TS),
-    ts(type = "{ readonly __brand: \"OccurrenceVersion\" }")
-)]
-#[serde(deny_unknown_fields)]
-pub struct OccurrenceVersion {
-    event: Option<EntryVersionId>,
-    exception: Option<EntryVersionId>,
-}
 
 /// An Event Fingerprint: a hash of the current Entry Version IDs of all of
 /// an Event's Event Entries in its Calendar and UID, the Recurring Event's
@@ -135,8 +111,7 @@ pub struct EventFingerprint(String);
 /// Entry Version comes after, and one an Undo brings back keeps its place
 /// (ADR 0020). It is the Entry Version's row ID, so outside the Local Store,
 /// where its field is private, it only compares and can't name an Event
-/// (see [`EntryVersionId`]); inside, it gives a [`RangeEvent`]'s
-/// [`OccurrenceVersion`].
+/// (see [`EntryVersionId`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WriteOrder(EntryVersionId);
 
@@ -161,14 +136,6 @@ pub struct KeptUnsentChange {
     pub recurrence_id: Option<RecurrenceId>,
     pub since: DateTime<Utc>,
     pub send_failure: Option<SendFailure>,
-}
-
-/// The Entry Versions an [`OccurrenceVersion`] was read at, as
-/// [`Store::versions_read`] reads them: that of the Event Entry without a
-/// recurrence ID, and that of the Exception, each or none.
-pub(crate) struct VersionsRead {
-    pub event: Option<UidEvent>,
-    pub exception: Option<UidEvent>,
 }
 
 /// An Event with its Calendar and UID, as one of its Entry Versions holds
@@ -207,34 +174,11 @@ impl CurrentVersions {
         EventFingerprint(format!("{:016x}", hasher.finish()))
     }
 
-    /// The Occurrence Version of an Occurrence whose Event Entry without a
-    /// recurrence ID is `event` and whose Exception is `exception`, each
-    /// one of these or none.
-    pub(crate) fn occurrence_version(
-        &self,
-        event: Option<EventEntryId>,
-        exception: Option<EventEntryId>,
-    ) -> OccurrenceVersion {
-        let version_of = |entry: EventEntryId| {
-            let found = self.0.iter().find(|(current, _)| *current == entry);
-            found.expect("an Event Entry of the UID read").1
-        };
-        OccurrenceVersion {
-            event: event.map(version_of),
-            exception: exception.map(version_of),
-        }
-    }
-}
-
-impl OccurrenceVersion {
-    /// One at the Entry Versions with the row IDs `event` and `exception`,
-    /// for the generated TypeScript samples.
-    #[cfg(test)]
-    pub(crate) fn sample(event: Option<i64>, exception: Option<i64>) -> Self {
-        Self {
-            event: event.map(EntryVersionId),
-            exception: exception.map(EntryVersionId),
-        }
+    /// Whether `version`, an Entry Version read of one of their Event
+    /// Entries, is still that Event Entry's current one.
+    pub(crate) fn hold(&self, version: &UidEvent) -> bool {
+        (self.0.iter())
+            .any(|&(event_entry, id)| event_entry == version.event_entry && id == version.id)
     }
 }
 
@@ -244,18 +188,6 @@ impl EventFingerprint {
     #[cfg(test)]
     pub(crate) fn sample(version: i64) -> Self {
         CurrentVersions(vec![(EventEntryId(1), EntryVersionId(version))]).fingerprint()
-    }
-}
-
-impl RangeEvent {
-    /// The Occurrence Version of the Occurrences of this Event, which isn't
-    /// an Exception: its own Entry Version, and no Exception's, as an
-    /// Exception stands in for the Occurrence it changed.
-    pub(crate) fn own_occurrence_version(&self) -> OccurrenceVersion {
-        OccurrenceVersion {
-            event: Some(self.write_order.0),
-            exception: None,
-        }
     }
 }
 

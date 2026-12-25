@@ -34,8 +34,7 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::{
-    EntryVersionId, EventEntryId, KeptUnsentChange, OccurrenceVersion, RangeEvent, Store, UidEvent,
-    VersionsRead, WriteOrder,
+    EntryVersionId, EventEntryId, KeptUnsentChange, RangeEvent, Store, UidEvent, WriteOrder,
 };
 use crate::event::{
     EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
@@ -1166,37 +1165,52 @@ impl Store {
             .optional()?)
     }
 
-    /// The Entry Versions the Occurrence Version `version` was read at,
-    /// current or not, each with its Event Entry's Calendar and UID; none
-    /// where one of its row IDs names no Entry Version, as when it is no
-    /// longer kept (ADR 0023, "Keeping and dropping"). `version` comes from
-    /// the window, untrusted: its caller checks they are of the Event it
-    /// changes.
-    pub(crate) fn versions_read(
+    /// The Snapshot a read is made at (`GLOSSARY.md`, "Snapshot"): the
+    /// newest, which in a Database Transaction stays so while it lasts;
+    /// `SnapshotId(0)` before the first, as `AUTOINCREMENT` starts at 1.
+    pub(crate) fn read_snapshot(&self) -> Result<SnapshotId> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT coalesce(max(id), 0) FROM snapshot")?
+            .query_row([], |row| computed(row, 0).map(SnapshotId))?)
+    }
+
+    /// Every Event of the Calendar `calendar_id` with the UID `uid` as it
+    /// was at the Snapshot `snapshot`, Exceptions too, in the order their
+    /// Entry Versions were written: the Entry Version of each Event Entry
+    /// whose Version Span began at or before it, an empty `begin` before
+    /// the oldest Snapshot kept, and hadn't ended by it. None for a
+    /// Snapshot they can't be told at: newer than the newest, as `snapshot`
+    /// comes from the window, untrusted, or older than the oldest kept,
+    /// since the Version Spans that ended with a dropped Snapshot are gone
+    /// (ADR 0023, "Keeping and dropping").
+    pub(crate) fn events_with_uid_at(
         &self,
-        version: &OccurrenceVersion,
-    ) -> Result<Option<VersionsRead>> {
-        let read = |id: Option<EntryVersionId>| -> Result<Option<Option<UidEvent>>> {
-            let Some(id) = id else {
-                return Ok(Some(None));
-            };
-            let found = self
-                .conn
-                .prepare_cached(&format!(
-                    "SELECT entry_version.id, entry_version.event_entry, calendar_id, uid, {} \
-                     FROM entry_version JOIN event_entry ON event_entry.id = entry_version.event_entry \
-                     WHERE entry_version.id = ?1",
-                    event_fields_of("entry_version")
-                ))?
-                .query_row([id.0], uid_event)
-                .optional()?;
-            Ok(found.map(Some))
-        };
-        let (Some(event), Some(exception)) = (read(version.event)?, read(version.exception)?)
-        else {
+        calendar_id: CalendarId,
+        uid: &str,
+        snapshot: SnapshotId,
+    ) -> Result<Option<Vec<UidEvent>>> {
+        let (oldest, newest) = self
+            .conn
+            .prepare_cached("SELECT min(id), coalesce(max(id), 0) FROM snapshot")?
+            .query_row([], |row| {
+                Ok((computed::<Option<i64>>(row, 0)?, computed(row, 1)?))
+            })?;
+        if snapshot.0 > newest || oldest.is_some_and(|oldest| snapshot.0 < oldest) {
             return Ok(None);
-        };
-        Ok(Some(VersionsRead { event, exception }))
+        }
+        // Prepared once, as every change handed a read runs it.
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM {VERSION_SPANS} \
+             WHERE calendar_id = ?1 AND uid = ?2 \
+               AND (\"begin\" IS NULL OR \"begin\" <= ?3) \
+               AND (\"end\" IS NULL OR \"end\" > ?3) \
+             ORDER BY id"
+        ))?;
+        let events = stmt
+            .query_map(params![calendar_id.0, uid, snapshot.0], uid_event)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some(events))
     }
 
     /// The Calendar and UID of the Event Entry `id`, with a current Entry

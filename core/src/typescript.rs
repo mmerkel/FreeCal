@@ -19,10 +19,9 @@ use crate::{
     Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
     Colour, ErrorCode, EventDraft, EventEntryId, EventFingerprint, EventKind, ExceptionCounts,
     ExistingEvents, Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails,
-    OccurrenceIdentity, OccurrenceReference, OccurrenceVersion, Piece, PinnedZone, Provider,
-    Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings,
-    SettingsUpdate, ShownTimes, SidebarState, Signal, StructuredText, TakenFields, UnsentChange,
-    View, WiderChoice,
+    OccurrenceIdentity, OccurrenceReference, Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope,
+    ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes,
+    SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View, WiderChoice,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -190,16 +189,15 @@ fn samples_file() -> (String, Vec<String>) {
     let event_id = EventEntryId(7);
     let exception_id = EventEntryId(8);
     let recurrence_id = RecurrenceId::read("2026-10-05T09:30:00[Europe/Berlin]").unwrap();
-    let reference = |identity, kind, exception| OccurrenceReference {
+    let reference = |identity, kind| OccurrenceReference {
         identity,
-        version: OccurrenceVersion::sample(Some(11), exception),
+        snapshot: SnapshotId(11),
         kind,
     };
     let event = OccurrenceDetails {
         reference: reference(
             OccurrenceIdentity::of_event(event_id),
             EventKind::RecurringEvent,
-            None,
         ),
         fingerprint: Some(EventFingerprint::sample(11)),
         calendar_id: CalendarId(2),
@@ -225,7 +223,6 @@ fn samples_file() -> (String, Vec<String>) {
         reference: reference(
             OccurrenceIdentity::of_event(exception_id),
             EventKind::Exception,
-            Some(12),
         ),
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
@@ -235,7 +232,6 @@ fn samples_file() -> (String, Vec<String>) {
         reference: reference(
             OccurrenceIdentity::of_event(exception_id),
             EventKind::Single,
-            Some(12),
         ),
         repeat: None,
         custom_repeat: false,
@@ -250,7 +246,6 @@ fn samples_file() -> (String, Vec<String>) {
                 recurrence_id: Some(recurrence_id.clone()),
             },
             EventKind::RecurringEvent,
-            None,
         ),
         fingerprint: None,
         ..event.clone()
@@ -431,18 +426,13 @@ fn samples_file() -> (String, Vec<String>) {
             description: description.text.clone(),
             repeat: Some(repeat),
         }]),
-        samples(&[
-            OccurrenceVersion::sample(Some(11), None),
-            OccurrenceVersion::sample(Some(11), Some(12)),
-            OccurrenceVersion::sample(None, Some(12)),
-        ]),
         samples(&[event.reference.clone(), exception.reference.clone()]),
         samples(&[event.clone(), exception, apart, of_the_rule]),
         samples(&[
             Occurrence {
                 reference: OccurrenceReference {
                     identity: OccurrenceIdentity::of_event(EventEntryId(9)),
-                    version: OccurrenceVersion::sample(Some(13), None),
+                    snapshot: SnapshotId(11),
                     kind: EventKind::Single,
                 },
                 calendar_id: CalendarId(2),
@@ -455,7 +445,6 @@ fn samples_file() -> (String, Vec<String>) {
                 reference: reference(
                     OccurrenceIdentity::of_event(exception_id),
                     EventKind::Exception,
-                    Some(12),
                 ),
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
@@ -470,7 +459,6 @@ fn samples_file() -> (String, Vec<String>) {
                         recurrence_id: Some(recurrence_id),
                     },
                     EventKind::RecurringEvent,
-                    None,
                 ),
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
@@ -598,6 +586,7 @@ fn samples_file() -> (String, Vec<String>) {
             },
             Meanwhile::Changed { groups: Vec::new() },
             Meanwhile::Deleted,
+            Meanwhile::Unknown,
         ]),
         samples(&[
             FieldGroup::Times,

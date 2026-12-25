@@ -31,8 +31,8 @@ use crate::history::{SnapshotId, SnapshotWriter};
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
 use crate::store::{
-    CurrentVersions, EventEntryId, EventFingerprint, KeptUnsentChange, OccurrenceVersion,
-    RangeEvent, Store, StoredEvent, UidEvent, VersionsRead, WriteOrder,
+    CurrentVersions, DatabaseTransaction, EventEntryId, EventFingerprint, KeptUnsentChange,
+    RangeEvent, Store, StoredEvent, UidEvent, WriteOrder,
 };
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
@@ -256,18 +256,21 @@ pub struct OccurrenceIdentity {
 }
 
 /// An Occurrence Reference: an Occurrence as it was read, which a change
-/// to it hands back: its Occurrence Identity, the Occurrence Version it was
-/// read at, and its Event Kind, which the window decides on the Scope
-/// Prompt by. A change whose version is no longer current is a Stale Edit,
+/// to it hands back: its Occurrence Identity, the Snapshot the read was made
+/// at, copied from the read's Database Transaction, and its Event Kind,
+/// which the window decides on the Scope Prompt by. A change to an
+/// Occurrence whose parts changed since that Snapshot is a Stale Edit,
 /// compared with the later change or refused
-/// ([`CoreError::ChangedSinceRead`]); the core computes the kind again and
-/// ignores the one handed back.
+/// ([`CoreError::ChangedSinceRead`]; [`Opened::find_as_read`]); the core
+/// computes the kind again and ignores the one handed back. Only the core
+/// interface (`Core`) takes the identity and the Snapshot out of it: inside
+/// the core a change takes them apart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OccurrenceReference {
     pub identity: OccurrenceIdentity,
-    pub version: OccurrenceVersion,
+    pub snapshot: SnapshotId,
     pub kind: EventKind,
 }
 
@@ -316,9 +319,14 @@ pub(crate) trait Source {
     /// The Calendar and UID of the Event Entry `id`, none for an ID that
     /// names no Event Entry.
     fn calendar_and_uid_of(&self, id: EventEntryId) -> Result<Option<(CalendarId, String)>>;
-    /// The Entry Versions an Occurrence Version was read at
-    /// ([`Store::versions_read`]).
-    fn versions_read(&self, version: &OccurrenceVersion) -> Result<Option<VersionsRead>>;
+    /// The Events of a Calendar with a UID at a Snapshot, none at one it
+    /// can't tell them at ([`Store::events_with_uid_at`]).
+    fn events_with_uid_at(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+        snapshot: SnapshotId,
+    ) -> Result<Option<Vec<UidEvent>>>;
 }
 
 impl Source for Store {
@@ -330,8 +338,13 @@ impl Source for Store {
         Store::calendar_and_uid_of(self, id)
     }
 
-    fn versions_read(&self, version: &OccurrenceVersion) -> Result<Option<VersionsRead>> {
-        Store::versions_read(self, version)
+    fn events_with_uid_at(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+        snapshot: SnapshotId,
+    ) -> Result<Option<Vec<UidEvent>>> {
+        Store::events_with_uid_at(self, calendar_id, uid, snapshot)
     }
 }
 
@@ -357,8 +370,8 @@ pub(crate) struct Loaded {
     event: Option<(EventEntryId, EventFields)>,
     /// Every Exception with the UID, in the order they were added.
     exceptions: Vec<Exception>,
-    /// The current Entry Versions of them all, from the same read, which
-    /// their Occurrence Versions are taken from.
+    /// The current Entry Versions of them all, from the same read, which a
+    /// change compares with those of its read ([`Opened::is_as_read`]).
     versions: CurrentVersions,
 }
 
@@ -439,14 +452,6 @@ impl Loaded {
             exceptions,
             versions,
         }
-    }
-
-    /// The Occurrence Version of an Occurrence of the UID's Events that the
-    /// Exception `exception` changed, or none did: the current Entry
-    /// Versions of the Event that isn't an Exception and of `exception`.
-    fn occurrence_version(&self, exception: Option<&Exception>) -> OccurrenceVersion {
-        let exception = exception.map(|exception| exception.event_entry);
-        (self.versions).occurrence_version(self.event_entry(), exception)
     }
 
     /// The Event Fingerprint of the Event's Event Entries in its Calendar
@@ -898,36 +903,61 @@ pub(crate) struct ServerPairing<'a> {
     pub recurring: Option<EventTimes>,
 }
 
-/// What a change handed an Occurrence Reference finds of its Occurrence
-/// ([`Opened::find_as_read`]).
+/// What a change handed an Occurrence Identity and the Snapshot it was
+/// read at finds of its Occurrence ([`Opened::find_as_read`]).
 pub(crate) enum AsRead {
-    /// At the Occurrence Version it was read at.
+    /// Its parts as they were read.
     Current(Opened),
-    /// Changed since; `read`, the Entry Versions it was read at, none where
-    /// they aren't at hand.
+    /// Changed since; `read`, its parts at the read.
     Changed {
         opened: Opened,
-        read: Option<Box<VersionsRead>>,
+        read: Box<OccurrenceParts>,
     },
     /// Its Event Entry deleted since; `read`, the Entry Version read of it,
-    /// none where it isn't at hand.
+    /// none where it had none then, the read being untrusted.
     Deleted { read: Option<UidEvent> },
 }
 
-impl VersionsRead {
-    /// These, where they are of the Calendar `calendar_id` and UID `uid`,
-    /// that of the Event Entry without a recurrence ID without one and the
-    /// Exception's with one; none otherwise, as the Occurrence Version they
-    /// were read by is untrusted.
-    fn of_uid(self, calendar_id: CalendarId, uid: &str) -> Option<Self> {
-        let fits = |part: &Option<UidEvent>, exception: bool| {
-            part.as_ref().is_none_or(|part| {
-                part.calendar_id == calendar_id
-                    && part.uid == uid
-                    && part.fields.recurrence_id.is_some() == exception
-            })
-        };
-        (fits(&self.event, false) && fits(&self.exception, true)).then_some(self)
+/// (new term, code only) An Occurrence's parts at one Snapshot, the Entry
+/// Versions a change to it alone writes over: that of the Event Entry
+/// without a recurrence ID in its Calendar and UID, and that of the
+/// Exception at the Occurrence's recurrence ID, each or none.
+pub(crate) struct OccurrenceParts {
+    pub event: Option<UidEvent>,
+    pub exception: Option<UidEvent>,
+}
+
+impl OccurrenceParts {
+    /// The parts of the Occurrence `identity` among `events`, those of its
+    /// Calendar and UID at one Snapshot: the Exception is the identity's own
+    /// Event Entry where that is an Exception, else the first at its
+    /// recurrence ID, compared as [`Loaded::exception_at`] compares.
+    fn of(events: Vec<UidEvent>, identity: &OccurrenceIdentity) -> Self {
+        let mut event = None;
+        let mut own = None;
+        let mut at_named = None;
+        for part in events {
+            match &part.fields.recurrence_id {
+                None => event = Some(part),
+                Some(_) if part.event_entry == identity.event => own = Some(part),
+                Some(recurrence_id) => {
+                    if at_named.is_none() && identity.recurrence_id.as_ref() == Some(recurrence_id)
+                    {
+                        at_named = Some(part);
+                    }
+                }
+            }
+        }
+        Self {
+            event,
+            exception: own.or(at_named),
+        }
+    }
+
+    /// Their Event Entries, that without a recurrence ID's and the
+    /// Exception's.
+    fn event_entries(&self) -> [Option<EventEntryId>; 2] {
+        [&self.event, &self.exception].map(|part| part.as_ref().map(|part| part.event_entry))
     }
 
     /// Their contents, keyed as the Event Comparison keys them.
@@ -975,67 +1005,72 @@ impl Opened {
         Ok(Self { loaded, exception })
     }
 
-    /// The Event the Occurrence of `reference` belongs to, as
-    /// [`Opened::load`] finds it, if the Occurrence is still at the
-    /// Occurrence Version it was read at; [`CoreError::ChangedSinceRead`]
-    /// if not, with the Field Groups the later change touched on it
-    /// ([`Opened::touched_since`]), or as deleted ([`Opened::find_as_read`]).
-    pub fn load_as_read(source: &impl Source, reference: &OccurrenceReference) -> Result<Self> {
-        let named = reference.identity.recurrence_id.as_ref();
-        let meanwhile = match Self::find_as_read(source, reference)? {
+    /// The Event the Occurrence `identity` belongs to, as [`Opened::load`]
+    /// finds it, if its parts are as they were at the Snapshot `read`;
+    /// [`CoreError::ChangedSinceRead`] if not, with the Field Groups the
+    /// later change touched on it ([`Opened::touched_since`]), or as
+    /// deleted or unknown ([`Opened::find_as_read`]).
+    pub fn load_as_read(
+        source: &impl Source,
+        identity: &OccurrenceIdentity,
+        read: SnapshotId,
+    ) -> Result<Self> {
+        let named = identity.recurrence_id.as_ref();
+        let meanwhile = match Self::find_as_read(source, identity, read)? {
             AsRead::Current(opened) => return Ok(opened),
             AsRead::Changed { opened, read } => Meanwhile::Changed {
-                groups: opened.touched_since(read.as_deref(), named),
+                groups: opened.touched_since(&read, named),
             },
             AsRead::Deleted { .. } => Meanwhile::Deleted,
         };
         Err(CoreError::ChangedSinceRead(meanwhile))
     }
 
-    /// What a change handed `reference` finds of its Occurrence: the Event
-    /// it belongs to as read, or changed since, with the Entry Versions it
-    /// was read at; or its Event Entry deleted since, with the Entry Version
-    /// read of it. The read versions are none where they are no longer kept
-    /// or aren't of the Event's Calendar and UID, the reference being
-    /// untrusted. An identity that names no Event Entry is
-    /// [`CoreError::EventNotFound`].
-    pub fn find_as_read(source: &impl Source, reference: &OccurrenceReference) -> Result<AsRead> {
-        let identity = &reference.identity;
+    /// What a change to the Occurrence `identity`, read at the Snapshot
+    /// `read`, finds of it: the Event it belongs to with the Occurrence's
+    /// parts ([`OccurrenceParts`]) as they were then, or changed since,
+    /// with its parts then; or its Event Entry deleted since, with the Entry
+    /// Version read of it. An Undo that brings back the Entry Versions read
+    /// makes them current again (ADR 0020). An identity that names no Event
+    /// Entry is [`CoreError::EventNotFound`]; a Snapshot the Local Store
+    /// can't tell the Event at, newer than the newest or older than the
+    /// oldest kept, is refused as [`Meanwhile::Unknown`], `read` being
+    /// untrusted.
+    pub fn find_as_read(
+        source: &impl Source,
+        identity: &OccurrenceIdentity,
+        read: SnapshotId,
+    ) -> Result<AsRead> {
+        let Some((calendar_id, uid)) = source.calendar_and_uid_of(identity.event)? else {
+            return Err(CoreError::EventNotFound);
+        };
+        let read = (source.events_with_uid_at(calendar_id, &uid, read)?)
+            .ok_or(CoreError::ChangedSinceRead(Meanwhile::Unknown))?;
         let opened = match Self::load(source, identity.event) {
             Ok(opened) => opened,
             Err(CoreError::EventNotFound) => {
-                let Some((calendar_id, uid)) = source.calendar_and_uid_of(identity.event)? else {
-                    return Err(CoreError::EventNotFound);
-                };
-                let read = (source.versions_read(&reference.version)?)
-                    .and_then(|read| read.of_uid(calendar_id, &uid))
-                    .and_then(|read| read.exception.or(read.event))
-                    .filter(|read| read.event_entry == identity.event);
+                let read = (read.into_iter()).find(|read| read.event_entry == identity.event);
                 return Ok(AsRead::Deleted { read });
             }
             Err(error) => return Err(error),
         };
-        if opened.occurrence_version(identity.recurrence_id.as_ref()) == reference.version {
+        let read = OccurrenceParts::of(read, identity);
+        if opened.is_as_read(identity.recurrence_id.as_ref(), &read) {
             return Ok(AsRead::Current(opened));
         }
-        let read = (source.versions_read(&reference.version)?)
-            .and_then(|read| read.of_uid(opened.loaded.calendar_id, &opened.loaded.uid))
-            .map(Box::new);
+        let read = Box::new(read);
         Ok(AsRead::Changed { opened, read })
     }
 
     /// The Field Groups the change since the read `read` touched on the
     /// Occurrence `named`, or on the opened Event where none is named, as
     /// [`touched_groups`] counts them over its Entry Versions without
-    /// recurrence ID and of the Exception; none where `read` is.
+    /// recurrence ID and of the Exception.
     pub fn touched_since(
         &self,
-        read: Option<&VersionsRead>,
+        read: &OccurrenceParts,
         named: Option<&RecurrenceId>,
     ) -> Vec<FieldGroup> {
-        let Some(read) = read else {
-            return Vec::new();
-        };
         touched_groups(&read.versions(), &self.versions_at(named))
     }
 
@@ -1043,26 +1078,45 @@ impl Opened {
     /// where none is named: that of the Event that isn't an Exception and
     /// that of the Exception, each or none.
     pub(crate) fn versions_at(&self, named: Option<&RecurrenceId>) -> UidVersions {
-        let exception = match self.exception() {
-            Some(own) => Some(own),
-            None => named.and_then(|named| self.loaded.exception_at(named)),
-        };
         let parts = [
             self.loaded.event_fields(),
-            exception.map(|exception| &exception.fields),
+            self.exception_of(named).map(|exception| &exception.fields),
         ];
         uid_versions(parts.into_iter().flatten())
     }
 
-    /// The Event the Occurrence of `reference` belongs to, and the
-    /// Occurrence's recurrence ID: refused where it changed since it was
-    /// read ([`Opened::load_as_read`]) first, then named as
+    /// The Exception among the Occurrence `named`'s parts, or the opened
+    /// Event's where none is named: the opened Exception, else the one at
+    /// `named`, compared as [`Loaded::exception_at`] compares.
+    fn exception_of(&self, named: Option<&RecurrenceId>) -> Option<&Exception> {
+        match self.exception() {
+            Some(own) => Some(own),
+            None => named.and_then(|named| self.loaded.exception_at(named)),
+        }
+    }
+
+    /// Whether the Occurrence `named`'s parts, or the opened Event's where
+    /// none is named, are those `read` holds: the same Event Entries, each
+    /// still at the Entry Version read.
+    fn is_as_read(&self, named: Option<&RecurrenceId>, read: &OccurrenceParts) -> bool {
+        let exception = self
+            .exception_of(named)
+            .map(|exception| exception.event_entry);
+        let read_versions = [&read.event, &read.exception].into_iter().flatten();
+        [self.loaded.event_entry(), exception] == read.event_entries() && { read_versions }
+            .all(|part| self.loaded.versions.hold(part))
+    }
+
+    /// The Event the Occurrence `identity` belongs to, and the
+    /// Occurrence's recurrence ID: refused where it changed since the
+    /// Snapshot `read` ([`Opened::load_as_read`]) first, then named as
     /// [`Opened::occurrence_of`] names it.
     pub fn load_occurrence_as_read(
         source: &impl Source,
-        reference: &OccurrenceReference,
+        identity: &OccurrenceIdentity,
+        read: SnapshotId,
     ) -> Result<(Self, RecurrenceId)> {
-        Self::load_as_read(source, reference)?.occurrence_of(&reference.identity)
+        Self::load_as_read(source, identity, read)?.occurrence_of(identity)
     }
 
     /// The recurrence ID of the Occurrence `identity`, which names this
@@ -1081,18 +1135,6 @@ impl Opened {
         Ok((self, recurrence_id))
     }
 
-    /// The Occurrence Version of the opened Event's Occurrence with the
-    /// recurrence ID `named`, or of the opened Event whole for none: its
-    /// Exception is the opened Exception, else the one at `named`, compared
-    /// as [`Opened::exception_named`] compares it.
-    fn occurrence_version(&self, named: Option<&RecurrenceId>) -> OccurrenceVersion {
-        let exception = match self.exception() {
-            Some(own) => Some(own),
-            None => named.and_then(|named| self.loaded.exception_at(named)),
-        };
-        self.loaded.occurrence_version(exception)
-    }
-
     /// The details of the Occurrence `identity`, in the Display Time Zone
     /// `zone`, with whether `store` finds guests for its UID. An identity
     /// with a recurrence ID gives that Occurrence of its Recurring Event's
@@ -1108,11 +1150,11 @@ impl Opened {
     /// it, as the grid still shows it, where a write by that identity is
     /// refused.
     pub fn load_details(
-        store: &Store,
+        store: &DatabaseTransaction,
         zone: Tz,
         identity: &OccurrenceIdentity,
     ) -> Result<OccurrenceDetails> {
-        let opened = Self::load(store, identity.event)?;
+        let opened = Self::load(&**store, identity.event)?;
         let Some(named) = &identity.recurrence_id else {
             return opened.to_details(store, zone, None);
         };
@@ -1227,7 +1269,7 @@ impl Opened {
     /// change from it.
     fn to_details(
         &self,
-        store: &Store,
+        store: &DatabaseTransaction,
         zone: Tz,
         occurrence: Option<(OccurrenceIdentity, EventTimes)>,
     ) -> Result<OccurrenceDetails> {
@@ -1245,7 +1287,7 @@ impl Opened {
                 *fields.times(),
             ),
         };
-        let version = self.occurrence_version(identity.recurrence_id.as_ref());
+        let snapshot = store.read_snapshot()?;
         let fingerprint = match identity.recurrence_id {
             None => Some(self.loaded.fingerprint()),
             Some(_) => None,
@@ -1253,7 +1295,7 @@ impl Opened {
         Ok(OccurrenceDetails {
             reference: OccurrenceReference {
                 identity,
-                version,
+                snapshot,
                 kind,
             },
             fingerprint,
@@ -1294,21 +1336,23 @@ impl Opened {
     }
 }
 
-/// Deletes the Event of `reference` as [`Opened::delete`] does, refused
-/// where it changed since it was read ([`Opened::load_as_read`]). A
-/// reference with a recurrence ID, read of one Occurrence, names it as the
+/// Deletes the Event of the Occurrence `identity` as [`Opened::delete`]
+/// does, refused where it changed since the Snapshot `snapshot_writer`
+/// was handed as read ([`Opened::load_as_read`]). An identity with a
+/// recurrence ID, read of one Occurrence, names it as the
 /// changes to one Occurrence do: `OccurrenceNotFound` for one with an
 /// Exception's or a single Event's ID, or a recurrence ID that no Exception
 /// stands at and the rule doesn't give, compared as
 /// [`RecurrenceId::original_start_named`] compares it.
 pub(crate) fn delete_event(
     snapshot_writer: &mut SnapshotWriter,
-    reference: &OccurrenceReference,
+    identity: &OccurrenceIdentity,
 ) -> Result<()> {
-    if reference.identity.recurrence_id.is_none() {
-        return Opened::load_as_read(snapshot_writer, reference)?.delete(snapshot_writer);
+    let read = snapshot_writer.read();
+    if identity.recurrence_id.is_none() {
+        return Opened::load_as_read(snapshot_writer, identity, read)?.delete(snapshot_writer);
     }
-    let (opened, named) = Opened::load_occurrence_as_read(snapshot_writer, reference)?;
+    let (opened, named) = Opened::load_occurrence_as_read(snapshot_writer, identity, read)?;
     if opened.loaded.exception_at(&named).is_none() {
         let recurring = (opened.loaded.recurring()).ok_or(CoreError::OccurrenceNotFound)?;
         let original = named.original_start_named(recurring.times())?;
@@ -1317,8 +1361,9 @@ pub(crate) fn delete_event(
     opened.delete(snapshot_writer)
 }
 
-/// Cancels the Occurrence of `reference`, as its [`Occurrence`] has it,
-/// refused where it changed since it was read ([`Opened::load_as_read`]),
+/// Cancels the Occurrence `identity`, as its [`Occurrence`] has it,
+/// refused where it changed since the Snapshot `snapshot_writer` was
+/// handed as read ([`Opened::load_as_read`]),
 /// its recurrence ID compared as [`Opened::exception_named`] and
 /// [`RecurrenceId::original_start_named`] compare it, and leaves the rest of
 /// the Recurring Event in place: the Occurrence becomes a cancelled
@@ -1329,9 +1374,10 @@ pub(crate) fn delete_event(
 /// `OccurrenceNotFound` for one the rule doesn't give.
 pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
-    reference: &OccurrenceReference,
+    identity: &OccurrenceIdentity,
 ) -> Result<()> {
-    let (opened, cancelled) = Opened::load_occurrence_as_read(snapshot_writer, reference)?;
+    let read = snapshot_writer.read();
+    let (opened, cancelled) = Opened::load_occurrence_as_read(snapshot_writer, identity, read)?;
     let cancelled = &cancelled;
     let exception = opened.exception_named(cancelled)?;
     if let Some(own) = exception
@@ -1394,12 +1440,14 @@ pub(crate) fn create_event(
 /// ([`OccurrenceIdentity`]). Each says since when its Event has an
 /// Unsent Change, if it has one.
 pub(crate) fn occurrences(
-    store: &Store,
+    store: &DatabaseTransaction,
     from: NaiveDate,
     to: NaiveDate,
     zone: Tz,
 ) -> Result<Vec<Occurrence>> {
     let range = StoredRange::new(from, to, zone);
+    // One read, so one Snapshot for every Occurrence.
+    let snapshot = store.read_snapshot()?;
     let mut occurrences = Vec::new();
     // The Events with each UID, loaded once.
     let mut loaded = HashMap::new();
@@ -1417,7 +1465,7 @@ pub(crate) fn occurrences(
             }
         };
         let kept: &[KeptUnsentChange] = kept;
-        let (kind, version, unsent_since) = if event.fields.recurrence_id.is_some() {
+        let (kind, unsent_since) = if event.fields.recurrence_id.is_some() {
             let with_uid = with_uid_of(&mut loaded, store, &event)?;
             // The UID's Entries are read under the same lock on the Local
             // Store as the range (`Core::store`), and every one with a
@@ -1430,15 +1478,10 @@ pub(crate) fn occurrences(
                 .or_insert_with(|| with_uid.slots_of(&with_uid.exceptions));
             (
                 with_uid.kind_among(own, named),
-                with_uid.occurrence_version(Some(own)),
                 UnsentChange::of_event(kept, Some(own)),
             )
         } else {
-            (
-                EventKind::Single,
-                event.own_occurrence_version(),
-                UnsentChange::of_event(kept, None),
-            )
+            (EventKind::Single, UnsentChange::of_event(kept, None))
         };
         let unsent_since = unsent_since.map(|unsent| unsent.since);
         let expanded = match event.fields.rule() {
@@ -1456,7 +1499,7 @@ pub(crate) fn occurrences(
             Ok(Occurrence {
                 reference: OccurrenceReference {
                     identity,
-                    version,
+                    snapshot,
                     kind,
                 },
                 calendar_id: event.calendar_id,
