@@ -25,7 +25,7 @@ A Calendar that a server Account offers but that the user hasn't added to FreeCa
 _Avoid_: Subscribe/unsubscribe (for adding or removing), unsubscribed calendar, hidden calendar (a hidden Calendar is added and syncs, just not shown)
 
 **Read-only Calendar**:
-A Calendar marked read-only in FreeCal, by the user or, when it is added, by FreeCal because its server doesn't allow changes. The user can't change its Events in FreeCal. The mark only stops new changes: Unsent Changes made before it are still sent. A Calendar whose server refuses changes but that isn't marked is writable, and its changes wait under a Sync Error. Every other Calendar is writable.
+A Calendar marked read-only in FreeCal, by the user or, when it is added, by FreeCal because its server doesn't allow changes. The user can't change its Events in FreeCal. It has no Unsent Change and no open Conflict: setting the mark drops the one and ends the other with the server's version, after a confirmation that counts them. A Calendar whose server refuses changes but that isn't marked is writable, and its changes wait under a Sync Error. Every other Calendar is writable.
 _Avoid_: Locked, view-only, subscribed calendar
 
 **Event**:
@@ -101,7 +101,7 @@ The last Server Version that FreeCal and the server both held for one Calendar a
 _Avoid_: Common version, common reference version, base version, ancestor, original
 
 **Resolution**:
-How the user ends a Conflict: by choosing, part by part, between the server's version and theirs (the Field Group Comparison), by "Stop waiting and mark read-only", or by any change of theirs to the Event, a Restore Version among them. FreeCal keeps the resolved Conflict for as long as its Incoming Sync Snapshot. A Conflict that ends because the server came to match the user's version, or by Conflict Expiry, ends without one.
+How the user ends a Conflict: by choosing, part by part, between the server's version and theirs (the Field Group Comparison), by marking its Calendar read-only, or by any change of theirs to the Event, a Restore Version among them. FreeCal keeps the resolved Conflict for as long as its Incoming Sync Snapshot. A Conflict that ends because the server came to match the user's version, or by Conflict Expiry, ends without one.
 _Avoid_: Merge (a Server Event Merge ends no Conflict), Automatic Resolution, conflict decision
 
 **Conflict Expiry**:
