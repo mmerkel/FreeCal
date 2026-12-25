@@ -69,7 +69,7 @@ The time zone in which the editor shows an Event's times and the user types them
 The zone a Calendar's setting gives its Floating Events. Planned (tickets 247 to 251).
 
 **Editor Notice**:
-A strip at the top of the editor, above the fields, that tells the user something about the Event being edited and offers its choices: that the Event changed meanwhile in the same part as the draft (a Stale Edit), that it was deleted meanwhile, or that it is in an open Conflict. The draft stays editable below it. Planned (tickets 291 and 205).
+A strip at the top of the editor, above the fields, that tells the user something about the Event being edited and offers its choices: that the Event changed meanwhile, that it was deleted meanwhile, or that it is in an open Conflict. The draft stays editable below it. Where the user has to choose between their draft and a change made meanwhile, part by part, the Field Group Comparison asks, not the Notice. Planned (tickets 291 and 205, as `.scratch/freecal-v1/undo-and-conflicts-decisions.md` changes them).
 _Avoid_: Banner, editor warning
 
 ## Storage
@@ -85,7 +85,7 @@ _Avoid_: Diagnostic log, debug log
 ## Sync
 
 **Conflict**:
-An Event changed differently in FreeCal and on the server in the same part (its times, title, Location, description, or the fields FreeCal doesn't show), or in its times on one side and another part it shows on the other, or as a whole Recurring Event on one side and in one Occurrence on the other. FreeCal takes the server's version and keeps the user's; the Conflict stays open until the user resolves it, or for 90 days at most (Conflict Expiry). Changes to different parts are combined instead, in a Server Event Merge, and are no Conflict.
+An Event changed differently in FreeCal and on the server in the same part (its time, its length, its title, Location, description, or the fields FreeCal doesn't show), deleted on one side and changed on the other, or changed in how its Occurrences repeat on one side and in that or its Occurrences on the other. FreeCal shows the server's version of the whole Event, combines nothing of it, sends nothing of it, and keeps the user's; the Conflict stays open until the user resolves it, until the server comes to match the user's version, or for 90 days at most (Conflict Expiry). One Event in one Calendar has at most one open Conflict. Changes to different parts are combined instead, in a Server Event Merge, and are no Conflict. Planned as so worded (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`).
 _Avoid_: Collision, sync error
 
 **Server Version**:
@@ -97,15 +97,15 @@ The Events FreeCal holds for one Calendar and UID, with the changes not sent yet
 _Avoid_: Local version (Local is for Local Accounts and Calendars), mine, client version
 
 **Last Agreed Version**:
-The last Server Version that FreeCal and the server both held for one Calendar and UID, before either side changed it: the version with the server's mark, against which an Incoming Sync tells what each side changed. A Conflict keeps it, to show what each side changed.
+The last Server Version that FreeCal and the server both held for one Calendar and UID, before either side changed it: the version with the server's mark, against which an Incoming Sync tells what each side changed. A Conflict keeps it, to compare the user's version with the server's for as long as it is open.
 _Avoid_: Common version, common reference version, base version, ancestor, original
 
 **Resolution**:
-How a Conflict ends: by the user keeping the server's version, restoring their own, or changing the Event again. FreeCal keeps the resolved Conflict for as long as its Incoming Sync Snapshot.
+How the user ends a Conflict: by choosing, part by part, between the server's version and theirs (the Field Group Comparison), by "Stop waiting and mark read-only", or by any change of theirs to the Event, a Restore Version among them. FreeCal keeps the resolved Conflict for as long as its Incoming Sync Snapshot. A Conflict that ends because the server came to match the user's version, or by Conflict Expiry, ends without one.
 _Avoid_: Merge (a Server Event Merge ends no Conflict), Automatic Resolution, conflict decision
 
 **Conflict Expiry**:
-The end of a Conflict left open for 90 days, when its Incoming Sync Snapshot is dropped: the server's version, already current, stays, and the User's Version is gone for good, as nothing older than 90 days can be undone. Until then the Conflict says until when the user's version is kept; when it happens, a toast names the Conflicts it ended (ADR 0019).
+The end of a Conflict left open for 90 days, when its Incoming Sync Snapshot is dropped: the server's version, already current, stays, and the User's Version, its changes that didn't clash included, is gone for good with that Snapshot. Until then the Conflict says until when the user's version is kept; when it happens, a toast names the Conflicts it ended (ADR 0019).
 _Avoid_: Timeout, automatic resolution (a Resolution is the user's)
 
 **Unsent Change**:
@@ -127,12 +127,20 @@ One Event Entry at one moment: the fields FreeCal manages and its Unimplemented 
 _Avoid_: Event Version, Version (on its own), revision, snapshot (a Snapshot is a whole Calendar's state)
 
 **Undo**:
-A Snapshot that takes back one earlier Snapshot: what that Snapshot changed goes back to how it was before, and everything else stays. It takes back every Event it can; where it would leave some out, because something it would take back has changed since or their Calendar is read-only or removed, it asks first. A redo is an Undo of an Undo.
-_Avoid_: Reverting Undo, revert, rollback
+A Snapshot made by Ctrl+Z that takes back one earlier Snapshot, whole: what that Snapshot changed goes back to how it was before, and changes made since are combined with it. Where something it takes back was changed since in the same part, it asks first, part by part (the Field Group Comparison); an Event in a Calendar that is read-only or removed is left out and named. A redo takes back an Undo the same way. An Undo that finds everything as before still counts as a step. Planned as so worded (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`).
+_Avoid_: Reverting Undo, revert (Revert Change is an action of its own), rollback
 
 **Undo History**:
-What Ctrl+Z and Ctrl+Shift+Z step through, read from the Calendar History: for Ctrl+Z the user's own changes, imports and restores still in effect, newest first across all Calendars, passing over what the server brought in; for Ctrl+Shift+Z the Undos still in effect, newest first, until the user's next change. A restart doesn't reset it.
+What Ctrl+Z and Ctrl+Shift+Z step through, read from the Calendar History, newest first across all Calendars, passing over what the server brought in: Ctrl+Z takes back the newest of the user's own steps not yet taken back (a change, an import, a restore, a redo); Ctrl+Shift+Z takes back the newest Undo not yet taken back, until the user's next change. Ctrl+Z right after a redo takes back that redo. Steps only in Calendars marked read-only aren't in it until the mark goes. A restart doesn't reset it.
 _Avoid_: Session Undo, undo stack, History (on its own: an Event's History)
+
+**Restore Version**:
+The action in An Event's History that makes one of its earlier versions current again, whole, the Recurring Event with all its Exceptions, in the Calendar it is in now, over every later change without asking. It is a change of the user's, sent like any and taken back by Ctrl+Z. It also restores the user's version of an Event in Conflict, or the version before a Server Event Merge.
+_Avoid_: Undo this Event, rollback, restore mine
+
+**Revert Change**:
+The action in the Calendar History that takes back what one Snapshot changed, the server's included, and keeps what came after: computed as an Undo, always asking first in the Field Group Comparison, and made as a change of the user's, which Ctrl+Z takes back.
+_Avoid_: Undo (Ctrl+Z's), undo this change, rollback
 
 **Mass-Change Guard**:
 The safeguard that pauses a Calendar and asks the user before one Outgoing Sync deletes or changes an unusually large number of its Events on the server.
@@ -147,7 +155,7 @@ The existing Calendar that one source of an import or a restore goes into: an `.
 _Avoid_: Association, mapping, destination
 
 **Snapshot**:
-The state of every Calendar's Events at one moment, as the Calendar History keeps it. Each change makes a new one from the one before: an action of the user, an import, a restore, an Undo, what an Incoming Sync brings in (an Incoming Sync Snapshot, with a Server Event Merge or a Server Event Replacement for each Event both sides changed), or "Stop waiting and mark read-only". A step that changes several Calendars together, such as a move, is one Snapshot. A read is named by the Snapshot it was made at and by what read it, e.g. the grid's Snapshot, the details' Snapshot, the editor's Snapshot (the details' when the editor opened), the Scope Prompt's Snapshot.
+The state of every Calendar's Events at one moment, as the Calendar History keeps it. Each change makes a new one from the one before: an action of the user (Restore Version and Revert Change among them), an import, a restore, an Undo, a redo, what an Incoming Sync brings in (an Incoming Sync Snapshot, with a Server Event Merge or a Server Event Replacement for each Event both sides changed), or "Stop waiting and mark read-only". A step that changes several Calendars together, such as a move, is one Snapshot. A read is named by the Snapshot it was made at and by what read it, e.g. the grid's Snapshot, the details' Snapshot, the editor's Snapshot (the details' when the editor opened), the Scope Prompt's Snapshot.
 _Avoid_: Commit, version (on its own), backup (a Backup is a file), Read Snapshot, Grid Snapshot
 
 **Calendar History**:
@@ -155,7 +163,7 @@ The line of Snapshots of all Calendars together, each arisen from the one before
 _Avoid_: History (on its own: an Event's History), undo history (the Undo History is what Ctrl+Z steps through), log
 
 **An Event's History**:
-One Event's versions as its details show them, read from the Calendar History, newest first: for each Snapshot that changed the Event, when it was made, what made it, and the Field Groups that changed with their old and new values. An Exception's continues with its Recurring Event's from before the Exception existed. It reaches back 90 days at most, its oldest line reading "since before <date>". It has no undo of its own.
+One Event's versions as its details show them, read from the Calendar History, newest first: for each Snapshot that changed the Event, when it was made, what made it, and the Field Groups that changed with their old and new values. An Exception's continues with its Recurring Event's from before the Exception existed. It reaches back 90 days at most, its oldest line reading "since before <date>". Each earlier version offers Restore Version (planned).
 _Avoid_: Event log, change list, History (on its own)
 
 ## Internals
@@ -204,7 +212,7 @@ How severe a line of the Log is: `error` where FreeCal broke a rule of its own, 
 _Avoid_: Severity, log priority
 
 **Incoming Sync Snapshot**:
-The Snapshot in which an Incoming Sync takes in what it fetched from one Calendar. The server's versions of Events only the server changed, or in Conflict (a Server Event Replacement), become current; those of Events merged are taken in beside the combination, which becomes current instead (a Server Event Merge). Each Event's part can be undone alone. A First Sync's takes in everything. Ctrl+Z passes over it.
+The Snapshot in which an Incoming Sync takes in what it fetched from one Calendar. The server's versions of Events only the server changed, or in Conflict (a Server Event Replacement), become current; those of Events merged are taken in beside the combination, which becomes current instead (a Server Event Merge). Revert Change can take it back, and Restore Version one Event's part of it. A First Sync's takes in everything. Ctrl+Z passes over it.
 _Avoid_: Server Intake, Join, pull, fetch (both name the Incoming Sync)
 
 **Full Fetch**:
@@ -216,7 +224,7 @@ A Full Fetch run because a Calendar's last Full Fetch is more than a week old, t
 _Avoid_: Resync, consistency check, audit
 
 **Server Event Replacement**:
-What an Incoming Sync Snapshot does to one Event in Conflict: the Server Version takes the place of the User's Version, and the Conflict is recorded. Undoing the Incoming Sync Snapshot for that Event restores the User's Version.
+What an Incoming Sync Snapshot does to one Event with a Clash: the Server Version takes the place of the User's Version whole, the Recurring Event with every Exception, nothing of the two combined, and the Conflict is recorded. Restore Version brings back the User's Version.
 _Avoid_: Override (an Exception's name elsewhere), merge, auto-merge, resolution (the Resolution is the user's)
 
 **Conflict Event Entry**:
@@ -224,12 +232,44 @@ One Event Entry of a Conflict, found on either side or in the Last Agreed Versio
 _Avoid_: Conflict row, conflict entry
 
 **Server Event Merge**:
-What an Incoming Sync Snapshot does to one Event that both sides changed in different field groups: it takes their combination, each group from the side that changed it. No Conflict: it is sent like any change. Undoing the Incoming Sync Snapshot for that Event restores the User's Version without the server's change. Short form: Merge.
+What an Incoming Sync Snapshot does to one Event that both sides changed without a Clash: it takes their combination, each part from the side that changed it. No Conflict: it is sent like any change. Restore Version of the version before it, from the merge's toast, brings back the User's Version without the server's change. Short form: Merge.
 _Avoid_: Automatic Resolution, auto-merge, merge (lowercase: a Snapshot with two parents, `design/snapshot-tree`)
 
 **Field Group**:
-One of the parts an Event is compared by where both sides changed it: the times (with the time zone and the Repeat Rule), the title, the Location, the description, or the Unimplemented Fields. Changes to different Field Groups are combined; changes to the same one, or to the times against another group of the fields FreeCal shows, are a Conflict.
+One of the parts an Event or an Occurrence is compared by where both sides changed it: the duration (the length, the end's time zone, all-day), the title, the Location, the description, each with the Unimplemented Fields that belong to it, and one group for the Unimplemented Fields that belong to none. The start, its time zone, all-day and the Repeat Rule aren't one: they make the Occurrences, compared as one (a Repeat Rule Clash where both sides changed them). Changes to different Field Groups are combined; changes to the same one are a Clash. Planned as so worded (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`; until then the times are a group with the time zone and the Repeat Rule, and clash with every other group shown).
 _Avoid_: Part (on its own), field set, section
+
+**Divergence**:
+One Event changed along two lines since a common Base, from which FreeCal makes one state: an Incoming Sync's comparison (with the read-back of FreeCal's own write), an Undo, a redo or a Revert Change over changes made since, or a Stale Edit. The sides are the Base, Ours and Theirs; it ends combined or in a Clash. An action over several Calendars or UIDs is one Divergence per Calendar and UID.
+_Avoid_: Generalized conflict, conflict (a Conflict is a Clash left open), three-way merge
+
+**Clash**:
+Where a Divergence can't combine: both lines changed the same Field Group differently, deleted against changed (the whole Event or one Occurrence), or a Repeat Rule Clash. A Clash anywhere in an Event combines nothing of it. A Clash that an Incoming Sync leaves open is a Conflict.
+_Avoid_: Conflict (the one left open), collision
+
+**User-Triggered Divergence**:
+A Divergence that appears while the core handles an action of the user, so that the window can ask before anything is written: an Undo, a redo, a Revert Change, a Stale Edit.
+_Avoid_: Interactive conflict, local divergence
+
+**Sync Divergence**:
+A Divergence that appears without an action of the user: an Incoming Sync's, the read-back's included. A Clash in it becomes a Conflict.
+_Avoid_: Sync conflict, remote divergence
+
+**Two-Way Comparison**:
+Comparing two states without a Base, by choosing a side for each part where they differ: the import compared with its Calendar (no Divergence: the user always chooses), an Event created on both sides, a Stale Edit whose read Snapshot is gone, a Conflict with no Last Agreed Version.
+_Avoid_: Two-way merge, diff
+
+**Repeat Rule Clash**:
+The Clash where one side changed what makes an Event's Occurrences (its Repeat Rule, its start, its time zone, all-day or timed, repeating at all) and the other changed that too, or any Exception or Excluded Date: the Occurrences and their Exceptions are then chosen whole, from one side.
+_Avoid_: Shape Clash, rule conflict
+
+**Field Group Comparison**:
+The one dialog for a Divergence of one Event, and for an import compared with its Calendar: a row per part where the two sides differ, each chosen from one side, preset to the side the combination takes, Clashes to Theirs and marked, with "All …" for each side; only Save writes. Its title reads "Compare '<title>'".
+_Avoid_: Undo Prompt, conflict dialog, merge dialog, Clash dialog
+
+**Event Comparison List**:
+The dialog for a Divergence over several Events: a line per Event that differs, chosen Theirs, Ours or "select", which opens that Event's Field Group Comparison; its Save writes them all as one Snapshot. Its title reads "Compare 3 Events".
+_Avoid_: Conflict list (the window's list of open Conflicts), Clash list
 
 **Current-Version Mark**:
 One of two marks saying which Entry Version is the current version of its Event on that side. The user's is the Event's open Version Span; the server's, on the Event's row (`server_version`), is FreeCal's record of what the server holds. An Entry Version that both sides agree on is named by both.
@@ -389,7 +429,7 @@ The frontend module that holds what the window shows (the Accounts and Calendars
 _Avoid_: Store (on its own: the Local Store), app state, view model
 
 **Window Dialogs**:
-The frontend module that holds what is open over the calendar grid, one at a time, and the steps between them: an Event's details and editor, the recurrence scope question, import, notices, settings and About, with the message at the bottom of the window.
+The frontend module that holds what is open over the calendar grid, one at a time, and the steps between them: an Event's details and editor, the recurrence scope question, the Field Group Comparison and the Event Comparison List, import, notices, settings and About, with the message at the bottom of the window.
 _Avoid_: Modal manager, dialog stack, overlays
 
 **Scope Prompt**:
@@ -421,7 +461,7 @@ A hash of the current Entry Version IDs of all of an Event's Event Entries in it
 _Avoid_: Event hash, version hash
 
 **Stale Edit**:
-A change of the user's (an edit, a move, a resize, a delete) handed an Occurrence Reference whose Occurrence Version is no longer current. The core compares it by the Field Groups, with the Occurrence Version as the base: where the later change touched other groups, the two are combined and saved, with a toast; where both changed the same group, or the Event was deleted meanwhile, nothing is saved and the editor shows an Editor Notice. It is never a Conflict: the user is there when it happens and is asked at once (ADR 0019). Planned (tickets 300, 302, 291, 301).
+A change of the user's (an edit, a move, a resize, a delete, a Save in the Field Group Comparison) made on a read whose Snapshot is no longer current for that Event: a User-Triggered Divergence, with what was read as the Base, the change as Ours and the current state as Theirs. Without a Clash the two are combined and saved, with a toast; with one nothing is saved and the Field Group Comparison asks, Cancel going back to the draft. It is never a Conflict: the user is there when it happens and is asked at once (ADR 0019). Planned as so worded (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`; tickets 300 and 302 built the first form).
 _Avoid_: Stale write, edit conflict
 
 **Window Shown**:

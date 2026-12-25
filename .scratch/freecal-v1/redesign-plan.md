@@ -63,6 +63,8 @@ Record the commit at the start of each phase here when implementation begins, fo
 
 ## Tickets added during implementation
 
+From 2026-12-25 the tickets of the Undo and Divergence decisions are planned in `.scratch/freecal-v1/undo-and-conflicts-decisions.md`, "Writing the docs"; its batch D7 adds them here.
+
 Tickets that reviews found outside their ticket, with the review that found them. `/code-review-redesign` writes them as `needs-triage`; the user promotes them. This list keeps where each came from; its order, run constraints and changes are in `redesign-layout.md`, its status in the ticket and `tickets.pdf`.
 
 - 215, every recurrence ID is readable: from the review of 174.
