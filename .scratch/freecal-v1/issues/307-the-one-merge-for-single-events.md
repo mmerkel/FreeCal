@@ -11,7 +11,7 @@
 
 Spec: US-73, US-156, US-157; "Sync engine", "Calendar History". ADRs 0019 ("Server Event Merge"), 0020 ("An Undo or redo merges where nothing clashes, and asks where something does"), 0024. Layout: "The comparison: `compare_event`".
 
-**Blocked by:** 304
+**Blocked by:** 315
 
 **Status:** ready-for-agent
 
