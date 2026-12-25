@@ -83,3 +83,15 @@ Conformance Breaches: none
 - Superseded by 303 and 304: the empty groups for a read Entry Version no longer kept, not of the Event's Calendar and UID, or refused by the fingerprint (`Meanwhile::Unknown` and the touched groups over the whole UID replace them).
 - Superseded by 305 and 306: only a change to an Event alone is compared.
 - The review of 302 checks the comparison, its outcomes and "save mine", and doesn't fix what 303 replaces (the Occurrence Version, `VersionsRead`, `find_as_read`'s reading of the versions, the fingerprint refusals).
+
+**2026-12-25, the open decisions against the Undo and Divergence decisions** (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`, batch D5; tickets 307 to 315 written the same day). Each "Decision, for review" above:
+- **Only a change to an Event alone is compared:** superseded by decision 31 / ticket 315 (no Recurring Event is opened whole, so 305 is `wontfix`) and decision 17 / ticket 306 (a scoped change is compared through the Divergence call, 311).
+- **The refusal names the Field Groups in one type (`Meanwhile`):** still to review, the type and its `Deleted` case. Its rule for the groups is superseded: the times clashing with every shown group by decision 5 / ticket 307, the groups touched where refused without a comparison by decision 17 / tickets 306 and 311 (every Stale Edit is compared, and the dialog's rows name what differs).
+- **`FieldGroup` becomes the public type:** still to review. Ticket 307 changes its members (the times become the duration group; the start, its time zone and all-day join the Occurrence part).
+- **"Win" after "deleted meanwhile" makes a new UID:** superseded by decision 8 / ticket 309 (a change chosen over a deletion keeps its UID; `created_again` goes). "Win" itself, `StaleChoice`, goes with ticket 311, its "Save mine anyway" replaced by the Field Group Comparison's rows.
+- **"Save mine" for a Recurring Event opened whole and deleted meanwhile; an Exception made again becomes a single Event:** the series half superseded by decision 31 / ticket 315, the Exception half by decision 8 / ticket 309 (it comes back as an Exception in its UID).
+- **Refused without a comparison, an Occurrence present on one side counts as Times:** superseded by decisions 10 and 17 / tickets 308 and 306 (an Exception made or removed is compared at its Occurrence, level 3 of the merge; nothing stale is refused without a comparison).
+- **No groups for a read no longer kept or not of the Event, or refused by the fingerprint:** superseded by 303 and 304 (recorded 2026-12-22); a read Snapshot no longer kept becomes a Two-Way Comparison by decision 3 / ticket 311.
+- **A stale reschedule combines only with Unimplemented Fields:** superseded by decision 5 / ticket 307 (only the same Field Group clashes).
+
+So the review of 302 (`/code-review-redesign 302`) covers what survives: `Meanwhile`, `FieldGroup` public, and the comparison's outcomes (combined, clashing, deleted meanwhile) as 311 will build on them. It doesn't fix what 303, 307, 309 and 311 replace.

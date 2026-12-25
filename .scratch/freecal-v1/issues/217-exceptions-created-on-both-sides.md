@@ -10,7 +10,7 @@ Spec: "Sync engine". ADRs 0019 ("Whether the server changed"), 0020 ("Where both
 
 **Blocked by:** 198
 
-**Status:** ready-for-agent
+**Status:** wontfix
 
 **Effort:** S
 
@@ -19,3 +19,5 @@ Spec: "Sync engine". ADRs 0019 ("Whether the server changed"), 0020 ("Where both
 - [ ] An Occurrence the base's rule doesn't give, or a base without a Recurring Event: a Conflict, as before
 - [ ] A new Exception made by FreeCal through each scope compares unchanged against its stand-in in every Field Group but those the edit changed (test through the scope edit and the comparison)
 - [ ] 177's decision 6 in its ticket comment says 217 replaced it
+
+2026-12-25: `wontfix`, taken into ticket 308 (the Undo and Divergence decisions, `.scratch/freecal-v1/undo-and-conflicts-decisions.md`; ADR 0024, "One merge at four levels"). Where an Exception is missing, its Occurrence is the one the state's Recurring Event makes, so an Exception created on both sides is an ordinary comparison per Field Group at its Occurrence, with no stand-in base; 308 carries this ticket's cases as a box, and the note in 177's comment.
