@@ -7,11 +7,12 @@
 - **The mark when added:** set only if the server doesn't allow changes (US-18 is dropped; remove any pre-1.0 default left in the code).
 - **Removing the mark asks the server:** the call first reads the server's privileges (`current-user-privilege-set` for CalDAV) and fails with an error of its own when the server can't be reached or says no; a server that says nothing counts as allowing changes. Local Calendars are exempt.
 - **"Stop waiting":** a call for one Calendar, with or without setting the mark: one Snapshot of a new origin, "stop waiting" (`snapshot.origin`), that puts the versions with the server's mark in place of the user's for every UID that differs, and sets the mark if asked, in one Database Transaction. It is one of the user's own Snapshots, so once the mark is removed Ctrl+Z takes it back and brings the waiting changes back (180). The core also gives the number of Events waiting in a Calendar, for 203's confirmation.
+- **Setting the mark ends every open Conflict of the Calendar** (ADR 0019, "How a Conflict ends", "When the server refuses changes"): "Stop waiting and mark read-only" sets `resolved_at` on each, with the server's version, already current, staying, in the same Database Transaction, as a Read-only Calendar offers no choice of the user's. The core counts them for 203's confirmation beside the waiting Events, and "Conflicts changed" names them. Ctrl+Z of it leaves them ended, as nothing reopens a Conflict (191). Without the mark the Calendar stays writable and its Conflicts stay open.
 - **Types:** the new Sync Error kind, the calls and the error are interface types; regenerate the TypeScript types. The window's part stays what the type change forces (a plain fallback text); 203 writes the bar and the words.
 
-Spec: US-16, US-17, US-19, US-154; "Writability"; "Calendar History". ADRs 0019 ("When the server refuses changes"), 0020 ("Read-only Calendars"). Layout: "Tables (end state)" (`snapshot.origin`, `calendar`'s "writes refused" state); "Seams for `/tdd`", 3; "By phase", P4, 200.
+Spec: US-16, US-17, US-19, US-154; "Writability"; "Calendar History". ADRs 0019 ("When the server refuses changes", "How a Conflict ends"), 0020 ("Read-only Calendars"). Layout: "Tables (end state)" (`snapshot.origin`, `calendar`'s "writes refused" state); "Seams for `/tdd`", 3; "By phase", P4, 200.
 
-**Blocked by:** 180, 192
+**Blocked by:** 180, 190, 192
 
 **Status:** ready-for-agent
 
@@ -24,10 +25,12 @@ Spec: US-16, US-17, US-19, US-154; "Writability"; "Calendar History". ADRs 0019 
 - [ ] Removing the mark asks the server first and fails with an error when it can't be reached or says no; a Local Calendar's mark is removed without asking
 - [ ] Every Poll reads privileges while writes are refused without the mark, and sends once they are back
 - [ ] "Stop waiting", with or without the mark, is one Snapshot of origin "stop waiting" in one Database Transaction; Ctrl+Z takes it back once the mark is gone
-- [ ] The core counts a Calendar's waiting Events
+- [ ] The core counts a Calendar's waiting Events and its open Conflicts
+- [ ] "Stop waiting and mark read-only" ends every open Conflict of the Calendar in its Database Transaction, and Ctrl+Z of it leaves them ended; "Stop waiting" without the mark leaves them open
 - [ ] Tests through the core interface against Radicale with a user whose rights change, test-first: a refused write leaves the Calendar editable and the change waiting; an edit made while writes are refused waits too; a Poll that finds the rights back sends the waiting changes; removing the mark fails while the server says no and works once it allows; "Stop waiting" drops the waiting changes and sets the mark; after it and removing the mark, Ctrl+Z brings the dropped changes back; a Calendar added without rights is marked, one with rights isn't
 - [ ] The tests above rewritten; the Store Check passes after every scenario
 
 ## Comments
 
 - 2026-12-02 (from the discussion of 181's decisions): 181's Undo leaves out an Event, and Ctrl+Z and redo pass over a Snapshot, by the same `ReadOnly::calendar_read_only` (`core/src/read_only.rs`) that refuses edits; it is called in `Plan::make` (`core/src/history/undo.rs`). Making it follow the mark alone covers the Undo too. The test of "Undo, redo … work as in any writable Calendar" should include an Undo that would have asked first, as 181's did for a Calendar refusing writes.
+- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal-v1/undo-and-conflicts-decisions.md`): setting the mark through "Stop waiting" ends every open Conflict of the Calendar, counted in the confirmation. Blocked by 190. The comment above names 181's Undo that asks first; since 313 an Undo answers its Divergences instead, tested the same way. Inferred here, for review: "Stop waiting" without the mark leaves the Conflicts open, as ADR 0019's reason (a Read-only Calendar offers no choice of the user's) holds only with the mark.
