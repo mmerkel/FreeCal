@@ -2,7 +2,7 @@
 
 From the discussion with the user starting 2026-12-23 (session "last"). Kept up to date as we go; written into ADRs, the glossary and tickets at the end, not before.
 
-"Generalized conflict" here means one of the three cases that choose or combine between versions of one Event: (i) an Incoming Sync (Conflict, Server Event Merge, Server Event Replacement, untrusted base), (ii) an Undo or redo over later changes, (iii) a Stale Edit.
+"Generalized conflict" was the first name of the Divergence (decision 17): one Event changed along two lines since a common Base, in (i) an Incoming Sync (with the read-back), (ii) an Undo, Redo or Revert Change over later changes, (iii) a Stale Edit. The import is no Divergence but a Two-Way Comparison (decision 29).
 
 ## Decided
 
@@ -68,13 +68,13 @@ From the discussion with the user starting 2026-12-23 (session "last"). Kept up 
 18. **Two kinds of Divergence** (2026-12-24; glossary, Internals, approved): a **User-Triggered Divergence** appears while the core handles a user action, so the window can ask before anything is written: (ii) and (iii) (and (iv) until decision 29). A **Sync Divergence** appears without one: (i), the read-back included (it arrives on its own schedule).
 19. **Restoring a Backup replaces the Calendar's content** (2026-12-24): no Divergence, the whole-Calendar form of Restore Version. One Snapshot, taken back by Ctrl+Z; it warns first with the counts, Events made since the Backup that it deletes included, and "This changes N Events on the server, for everyone who shares '…'"; the Mass Change Guard (201) applies. Strongest con, accepted: no skip, copy or update for a Backup any more.
 20. **Automatic merge, always** (2026-12-24): what combines without a Clash is made without asking, in every case, with a toast, and Ctrl+Z takes it back (decision 2 already did so for the Undo). A setting to turn it off was considered: off, every User-Triggered Divergence opens the dialog of decision 21 and every Sync Divergence becomes a Conflict. Kept for v2, to see first how merges turn out in practice; maybe a separate option for the sync. **Note it in the tickets that build the merges, and write a v2 ticket, once the full picture is there.**
-21. **One dialog for every Divergence** (2026-12-24, the user's idea; name later). It replaces the Undo Prompt's answers (decision 2), the Editor Notice's choice for a Clash and the Conflict's Resolution (191, 205: a button in the Conflict banner opens it).
+21. **One dialog for every Divergence** (2026-12-24, the user's idea). Named (2026-12-25; glossary, Internals, approved): the **Field Group Comparison** for one Event, and the **Event Comparison List** for many, each line opening its Field Group Comparison; window titles "Compare 'Standup'", "Compare 3 Events". "Clash" stays out of the names: the import's comparison and Events without a Clash are listed too. It replaces the Undo Prompt's answers (decision 2), the Editor Notice's choice for a Clash and the Conflict's Resolution (191, 205: a button in the Conflict banner opens it).
     - Two columns, Theirs on the left, Ours on the right, labels from each case (Undo: Before / Now; Stale Edit: Changed meanwhile / Your edit; sync: Server / Yours; import: File / Calendar).
     - One row per Field Group that either side changed (for an import: that differs), and a row for a whole Event deleted on one side. Each row chooses its side; "All theirs" and "All ours"; only Cancel and Save close it.
     - Changes show as a diff: removed red and struck through, added blue and bold, the same black. With a Base, against the Base on each side; for an import, the file's against the Calendar's.
     - The core: one call computes the Divergences and writes nothing, a second writes a choice of side per Field Group. Replaces `OnConflict`, `StaleChoice`, `UndoAnswer` and the proposed `WhenClashing`.
     - Decision 4's text (what is lost) comes from the rows; the line "This changes N Events on the server…" stays.
-    - Recurring Events: when the Recurring Rule changed, the Exceptions aren't offered for comparison; when it didn't, they are (the user, 2026-12-24; to work out under (2)).
+    - Recurring Events: when the Recurring Rule changed, the Exceptions aren't offered for comparison; when it didn't, they are (the user, 2026-12-24; worked out in decision 35: where the rule, start, time zone or all-day differ, the Occurrences are one row, a Repeat Rule Clash).
     - **Many Events: nested** (2026-12-24). An outer dialog lists the Events that diverge (title, date, the Field Groups that differ, whether there is a Clash), each Theirs / Ours / "select"; "select" opens the Field Group dialog of one Event, which closes with OK or Cancel (Cancel drops that Event's choices only), and the row then says "mixed". Only the outer Save writes: one action, one Snapshot. One Event: the inner dialog alone, with Save and Cancel. Strongest con: going through many Events field by field is tedious.
     - **A Save over a changed Event is a Stale Edit** (2026-12-24): the Save hands over the Snapshot it read (as 303 to 306); an Event changed meanwhile is a Divergence with Base = what the dialog showed, Ours = the choice, Theirs = the current state: merged, or the dialog again on a Clash. Strongest con: every Snapshot writer (the Undo's too, not only edits) takes the Snapshot read.
     - **An import asks first: copy, replace or compare** (2026-12-24). Compare opens the dialog. "Skip" goes: compare and "All ours" does it. Strongest con: an import over many Events costs one more step than today when compared.
@@ -85,9 +85,9 @@ From the discussion with the user starting 2026-12-23 (session "last"). Kept up 
     - Where one side changed what makes the Occurrences (the Repeat Rule, the start, the time zone, all-day or timed, repeating or not) and the other changed that too, or any Exception or Excluded Date, the Occurrences and Exceptions are one row, chosen whole (proposed term: Shape Clash, not yet approved). Excluded Dates don't count as making the Occurrences: they are compared per Occurrence, like Exceptions.
     - Otherwise the Recurring Event's Field Groups combine as usual, even beside a change of the Occurrences on one side, and each Occurrence is compared on its own.
     - **Wherever an Exception is missing (in the Base, Ours or Theirs), it stands for the Occurrence as that state's Recurring Event makes it**, or for a cancelled Occurrence where that state excludes it. So an Exception created on one or both sides (217), removed, or changing nothing is an ordinary three-way comparison by Field Group.
-23. **No invalid Exception is made** (2026-12-24, the user): no Divergence, Undo, merge, choice in the dialog or import leaves an Exception that names no Occurrence of its Recurring Event (`Loaded::names_no_occurrence`, `core/src/event/mod.rs:733`), unless it named none already in the state it was taken from. How it is enforced: open.
+23. **No invalid Exception is made** (2026-12-24, the user): no Divergence, Undo, merge, choice in the dialog or import leaves an Exception that names no Occurrence of its Recurring Event (`Loaded::names_no_occurrence`, `core/src/event/mod.rs:733`), unless it named none already in the state it was taken from. Enforced by decision 32.
 24. **The times no longer clash with the other Field Groups** (2026-12-24): only the same Field Group changed on both sides is a Clash (with a deletion against a change, and the Repeat Rule Clash of decision 22). Reverses ADR 0019's and 0020's rule (`clashing_groups`, `core/src/comparison/mod.rs:300`). Reason: the risk of a wrong guess is no greater than for other pairs, and the rule made a Conflict of the most common case in shared Calendars (one moves, another adds the agenda); a merge has its toast and Ctrl+Z. Strongest con, accepted: a wrong guess is sent to everyone sharing the Calendar before anyone sees the toast. The switch for automatic merge (decision 20, v2) can still come later.
-25. ~~**A Clash in one Occurrence leaves the others combined**~~ (2026-12-25; reversed by decision 36): a Conflict holds only the clashing rows; what combines is merged, the server's version wins the clashing rows until the Conflict is resolved.
+25. Replaced by decision 36 (a Clash in one Occurrence left the others combined).
 26. **An action over several UIDs or Calendars is a Divergence per Calendar and UID** (2026-12-25): a split ("this and following") and a move between Calendars aren't coupled in the comparison or its resolution. Strongest con, accepted: the dialog can leave duplicates (a split whose old Recurring Event comes back uncut beside the new one; a moved Event back in its old Calendar, against the server's change there), visible and resolvable.
 27. **A change winning over a deletion keeps the UID** (2026-12-25): the same Event, as an Undo of a deletion brings it back; replaces the new UID of `created_again` (`core/src/event/scope.rs:611`). A server that refuses it gives a Sync Error. Strongest con, accepted: with attendees, the Event may come back half-cancelled for others (ticket 126).
 28. **Repeat Rule Clash** (2026-12-25; glossary, Internals, approved; "Shape Clash" declined): decision 22's whole choice. A Repeat Rule is built at its Event Times, so the start, the time zone, all-day or timed, and repeating at all belong to it; the Excluded Dates don't.
@@ -130,12 +130,28 @@ From the discussion with the user starting 2026-12-23 (session "last"). Kept up 
     - **A Conflict with no rows left ends in the Incoming Sync** that empties it (the server now matches the user's version, e.g. resolved on another device), with a toast joined to that sync's merge toast ("The Conflict on 'Standup' ended: the server now matches your version"). Strongest con: a second way for the Incoming Sync to write `conflict`, ending as well as opening.
     - **Any change by the user ends the Conflict** (ADR 0019 kept), the `import` origin and Restore Backup included where they change the Event; a drag that touches no clashing row too, with the chip's Conflict badge as its only notice.
     - **"Stop waiting and mark read-only" ends every open Conflict of the Calendar** with the server's version, counted in its confirmation: a Read-only Calendar offers no choice of the user's. Con: the User's Versions are then reachable only through the History.
+    - **Rows and "All …" (r1)**: the rows are the parts where Ours and Theirs differ; "All theirs" and "All ours" take that side whole. One rule for every Divergence: in a sync "All yours" is the whole User's Version, the Conflict's "restore mine"; in an Undo "All before" is a Restore Version to before the Snapshot, so it also takes back later changes the Snapshot didn't touch, unlike decision 2's "overwrite". Declined: (r2) rows the Snapshot didn't change shown but not choosable. Strongest con, accepted: "All before" can undo more than expected; the rows' diff shows it before Save.
     - **Conflict Expiry keeps the server's version (e1)**, counted from the Incoming Sync that opened the Conflict, the non-clashing rows going with the User's Version; its toast names the ended Conflicts. Declined: (e2) Expiry saving the presets, sending 90-day-old changes with a rule of its own.
+
+## How Divergences interact
+
+Summary of decisions 19, 21, 26, 29 and 36. Three rules:
+
+1. **Only an Incoming Sync leaves something open: a Conflict.** Undo, Redo, Revert Change, Stale Edit and import ask before writing; Restore Version and Restore Backup replace without comparing (decision 19); a Calendar has one sync activity at a time, the read-back inside the Outgoing Sync.
+2. **While a Conflict is open, its Event shows the Server Version and has nothing unsent**: on a Clash nothing of that Calendar and UID is merged.
+3. **Any change by the user to the Event ends its Conflict.**
+
+So three kinds of interaction:
+
+- **A. Something changes while a dialog or editor is open** (editor, or the dialog of an Undo, import or Conflict): Save is a Stale Edit, Base what was shown, Theirs the state now; merged, or the dialog again on a Clash.
+- **B. Something reaches an Event in an open Conflict:**
+    - Incoming Sync or read-back: takes the server's version (nothing unsent, so no Divergence and no second Conflict); the Conflict's rows are recomputed; none left ends it, with a toast.
+    - A user action that changes the Event (edit, drag, delete, move, split, Undo, Redo, Revert Change, Restore Version, import "replace" or "compare" with a change, Restore Backup): ends the Conflict. Where the action is a Divergence itself (a Stale Edit from an editor opened before the Conflict; an Undo, Redo or Revert Change of a change the Conflict replaced, e.g. the user's rename against the server's), it is resolved first, merged or in its own dialog, and its result then ends the Conflict.
+    - Import "copy", or "compare" with "All ours": nothing changes, the Conflict stays.
+    - "Stop waiting and mark read-only": every open Conflict of the Calendar ends with the server's version.
+    - Conflict Expiry (90 days): ends with the server's version.
+- **C. Different Calendars and UIDs never interact** (decision 26): a move, a split, an import into another Calendar, one UID in two Calendars, the rows of a many-Event dialog.
 
 ## Open
 
-- **Docs**: ADRs, glossary and tickets only after (2), as things may change (the user, 2026-12-24).
-- ~~**X2's lifecycle**~~: settled by decision 36, nothing of an Event in Conflict is merged.
-- ~~**Enforcing decision 23**~~ (decision 32) (H2: one row for the Occurrences once either side changed how they are made; H3: Excluded Dates derived per Occurrence; P1 and P2 with a whole-Event fallback): later in this session.
-- **(4) One Calendar and UID in several Divergences at once**: decision 36; to check whether anything is left.
-- ~~**Undo order**~~: settled in decisions 7 to 11.
+- **Docs**: ADRs, glossary and tickets, now that (1) to (4) are settled (the user, 2026-12-24: only after (2)). With them the v2 ticket for switching the automatic merge off (decision 20), and the note on automatic merge in the tickets that build merges.
