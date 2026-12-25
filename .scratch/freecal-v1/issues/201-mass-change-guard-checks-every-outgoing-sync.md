@@ -27,4 +27,4 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 
 ## Comments
 
-- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal-v1/undo-and-conflicts-decisions.md`): the Undo of an Incoming Sync Snapshot limited to one Event is gone, and Restore Version and Revert Change count in its place; a Backup restore replaces, so its deletions of the Events made since the Backup aren't counted, like its changes (inferred from ADR 0023's warning naming them, for review).
+- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal-v1/undo-and-conflicts-decisions.md`): the Undo of an Incoming Sync Snapshot limited to one Event is gone, and Restore Version and Revert Change count in its place; a Backup restore replaces, so its deletions of the Events made since the Backup aren't counted, like its changes (inferred from ADR 0023's warning naming them; approved by the user, 2026-12-25).
