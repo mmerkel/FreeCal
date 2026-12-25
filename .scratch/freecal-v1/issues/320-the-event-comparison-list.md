@@ -30,3 +30,5 @@ Spec: US-157, US-150, US-73; "Core application interface" (Divergences); "Untrus
 ## Comments
 
 - 2026-12-25 (batch D7): split from 316, which sized L with the list in it. Inferred in D7, for review: Events merged without a Clash aren't listed, as the merge toast names them; the server line counts only the lines whose chosen side changes something, one line per server Calendar.
+
+2026-12-25: the user approved the component's name `EventComparisonList.svelte` (`src/lib/`), code only.

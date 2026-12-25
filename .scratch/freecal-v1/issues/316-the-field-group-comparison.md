@@ -35,3 +35,5 @@ Spec: US-157, US-73, US-150, US-156, US-97; "Core application interface" (Diverg
 ## Comments
 
 - 2026-12-25 (batch D7 of `undo-and-conflicts-decisions.md`): the decisions' ticket 316 sized L, so it is split: this ticket the Field Group Comparison of one Event, 320 the Event Comparison List with the nesting, the presets of a move or split and the server line. Inferred in D7, for review: the import's one column shows each row as a checkbox "take the file's"; the diff is by word for text and by line for the description and "Other details"; a Save answered with Divergences again keeps the choices of rows that didn't change.
+
+2026-12-25: the user approved the component's name `FieldGroupComparison.svelte` (`src/lib/`), code only.
