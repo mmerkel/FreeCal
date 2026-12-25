@@ -10,8 +10,12 @@
 
 **Condition:** users resolving Conflicts by restoring and then editing again, seen in feedback.
 
-**Status:** needs-triage
+**Status:** wontfix
 
 **Effort:** M
 
 **Blocked by:** none
+
+## Comments
+
+- 2026-12-25 (batch D7 of `.scratch/freecal-v1/undo-and-conflicts-decisions.md`): wontfix: the Field Group Comparison (v1's 316, with 191 and 205) brings choosing per Field Group into v1, for every Divergence and every Conflict, with "All server" and "All yours" and presets, as this ticket's con asked.

@@ -6,11 +6,11 @@
 - **The Unimplemented Fields** are shown as the dialog shows them: in the row of the Field Group they belong to, and those of no Managed Field's group in "Other details", property names and values as text, diffed line by line. This replaces 186's "changed in fields FreeCal doesn't show".
 - **Collapsible:** each line starts collapsed, with a summary naming the rows that differ in the words the dialogs use (decision 17, "What is lost is named from the rows"); opened, it shows the Field Group Comparison's rows read-only, through the same component. The core gives every line's rows with An Event's History in one read; the window keys the open lines by their Snapshot, so a refresh keeps them open. Keyboard and screen reader: a disclosure with `aria-expanded`, focus kept across a refresh.
 - **Goes:** `ShownGroup`, `FieldGroupChange`, `ScheduleShown`, `field_group_changes` and the History's "changed only in what isn't shown" line where a row shows the change; the window's History texts (`src/lib/historyTexts.ts`, `EventDetails.svelte`, `src/i18n/en.ts`) give way to the dialog's.
-- **Runs after 316**, the Field Group Comparison, which batch D7 of `.scratch/freecal-v1/undo-and-conflicts-decisions.md` writes; D7 adds 316 to Blocked by and places this ticket in "By phase".
+- **Runs after 316**, the Field Group Comparison, and after 186, its interim History line.
 
 Spec: US-148; "Calendar History". ADRs 0018, 0023 ("An Event's History"), 0024. Layout: "By phase", 319.
 
-**Blocked by:** 186, 311
+**Blocked by:** 186, 311, 316
 
 **Status:** ready-for-agent
 
@@ -29,3 +29,5 @@ From the review of 302. Strongest con: it waits for 316, late in the order; unti
 Decided with the user (2026-12-25): the History uses the Field Group Comparison's rows and words, not only its Field Groups, in a collapsible form. Strongest con: the values are one click away, where today the History shows the old and new title at once. The content of the Unimplemented Fields is shown as the dialog shows it, not "changed in fields FreeCal doesn't show". Strongest con: a server that rewrites its own `X-` properties on every sync fills Histories with lines of raw property names and values the user can't act on; collapsed, each takes one line.
 
 Blocked by 311 (the Two-Way Comparison) and 186 (its interim History line); 316 doesn't exist yet, so D7 adds it.
+
+2026-12-25 (batch D7 of `.scratch/freecal-v1/undo-and-conflicts-decisions.md`): blocked by 316; placed in "By phase" after 186, which comes after 316 in P2, so it runs after both.

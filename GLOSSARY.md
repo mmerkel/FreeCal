@@ -69,7 +69,7 @@ The time zone in which the editor shows an Event's times and the user types them
 The zone a Calendar's setting gives its Floating Events. Planned (tickets 247 to 251).
 
 **Editor Notice**:
-A strip at the top of the editor, above the fields, that tells the user something about the Event being edited and offers its choices: that the Event changed meanwhile, that it was deleted meanwhile, or that it is in an open Conflict. The draft stays editable below it. Where the user has to choose between their draft and a change made meanwhile, part by part, the Field Group Comparison asks, not the Notice. Planned (tickets 291 and 205, as `.scratch/freecal-v1/undo-and-conflicts-decisions.md` changes them).
+A strip at the top of the editor, above the fields, that tells the user something about the Event being edited and offers its choices: that the Event changed meanwhile, that it was deleted meanwhile, or that it is in an open Conflict. The draft stays editable below it. Where the user has to choose between their draft and a change made meanwhile, part by part, the Field Group Comparison asks, not the Notice. Planned (tickets 291 and 205).
 _Avoid_: Banner, editor warning
 
 ## Storage
@@ -85,7 +85,7 @@ _Avoid_: Diagnostic log, debug log
 ## Sync
 
 **Conflict**:
-An Event changed differently in FreeCal and on the server in the same part (its time, its length, its title, Location, description, or the fields FreeCal doesn't show), deleted on one side and changed on the other, or changed in how its Occurrences repeat on one side and in that or its Occurrences on the other. FreeCal shows the server's version of the whole Event, combines nothing of it, sends nothing of it, and keeps the user's; the Conflict stays open until the user resolves it, until the server comes to match the user's version, or for 90 days at most (Conflict Expiry). One Event in one Calendar has at most one open Conflict. Changes to different parts are combined instead, in a Server Event Merge, and are no Conflict. Planned as so worded (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`).
+An Event changed differently in FreeCal and on the server in the same part (its time, its length, its title, Location, description, or the fields FreeCal doesn't show), deleted on one side and changed on the other, or changed in how its Occurrences repeat on one side and in that or its Occurrences on the other. FreeCal shows the server's version of the whole Event, combines nothing of it, sends nothing of it, and keeps the user's; the Conflict stays open until the user resolves it, until the server comes to match the user's version, or for 90 days at most (Conflict Expiry). One Event in one Calendar has at most one open Conflict. Changes to different parts are combined instead, in a Server Event Merge, and are no Conflict. Planned as so worded (tickets 190, 199, 191 and 205).
 _Avoid_: Collision, sync error
 
 **Server Version**:
@@ -127,7 +127,7 @@ One Event Entry at one moment: the fields FreeCal manages and its Unimplemented 
 _Avoid_: Event Version, Version (on its own), revision, snapshot (a Snapshot is a whole Calendar's state)
 
 **Undo**:
-A Snapshot made by Ctrl+Z that takes back one earlier Snapshot, whole: what that Snapshot changed goes back to how it was before, and changes made since are combined with it. Where something it takes back was changed since in the same part, it asks first, part by part (the Field Group Comparison); an Event in a Calendar that is read-only or removed is left out and named. A redo takes back an Undo the same way. An Undo that finds everything as before still counts as a step. Planned as so worded (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`).
+A Snapshot made by Ctrl+Z that takes back one earlier Snapshot, whole: what that Snapshot changed goes back to how it was before, and changes made since are combined with it. Where something it takes back was changed since in the same part, it asks first, part by part (the Field Group Comparison); an Event in a Calendar that is read-only or removed is left out and named. A redo takes back an Undo the same way. An Undo that finds everything as before still counts as a step. Planned as so worded (tickets 312, 313 and 317).
 _Avoid_: Reverting Undo, revert (Revert Change is an action of its own), rollback
 
 **Undo History**:
@@ -236,7 +236,7 @@ What an Incoming Sync Snapshot does to one Event that both sides changed without
 _Avoid_: Automatic Resolution, auto-merge, merge (lowercase: a Snapshot with two parents, `design/snapshot-tree`)
 
 **Field Group**:
-One of the parts an Event or an Occurrence is compared by where both sides changed it: the duration (the length, the end's time zone, all-day), the title, the Location, the description, each with the Unimplemented Fields that belong to it, and one group for the Unimplemented Fields that belong to none. The start, its time zone, all-day and the Repeat Rule aren't one: they make the Occurrences, compared as one (a Repeat Rule Clash where both sides changed them). Changes to different Field Groups are combined; changes to the same one are a Clash. Planned as so worded (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`; until then the times are a group with the time zone and the Repeat Rule, and clash with every other group shown).
+One of the parts an Event or an Occurrence is compared by where both sides changed it: the duration (the length, the end's time zone, all-day), the title, the Location, the description, each with the Unimplemented Fields that belong to it, and one group for the Unimplemented Fields that belong to none. The start, its time zone, all-day and the Repeat Rule aren't one: they make the Occurrences, compared as one (a Repeat Rule Clash where both sides changed them). Changes to different Field Groups are combined; changes to the same one are a Clash. Planned as so worded (tickets 307 and 316; until then the times are a group with the time zone and the Repeat Rule, and clash with every other group shown).
 _Avoid_: Part (on its own), field set, section
 
 **Divergence**:
@@ -461,7 +461,7 @@ A hash of the current Entry Version IDs of all of an Event's Event Entries in it
 _Avoid_: Event hash, version hash
 
 **Stale Edit**:
-A change of the user's (an edit, a move, a resize, a delete, a Save in the Field Group Comparison) made on a read whose Snapshot is no longer current for that Event: a User-Triggered Divergence, with what was read as the Base, the change as Ours and the current state as Theirs. Without a Clash the two are combined and saved, with a toast; with one nothing is saved and the Field Group Comparison asks, Cancel going back to the draft. It is never a Conflict: the user is there when it happens and is asked at once (ADR 0019). Planned as so worded (`.scratch/freecal-v1/undo-and-conflicts-decisions.md`; tickets 300 and 302 built the first form).
+A change of the user's (an edit, a move, a resize, a delete, a Save in the Field Group Comparison) made on a read whose Snapshot is no longer current for that Event: a User-Triggered Divergence, with what was read as the Base, the change as Ours and the current state as Theirs. Without a Clash the two are combined and saved, with a toast; with one nothing is saved and the Field Group Comparison asks, Cancel going back to the draft. It is never a Conflict: the user is there when it happens and is asked at once (ADR 0019). Planned as so worded (tickets 311, 306, 291 and 301; tickets 300 and 302 built the first form).
 _Avoid_: Stale write, edit conflict
 
 **Window Shown**:
