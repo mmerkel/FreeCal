@@ -169,7 +169,7 @@ B1's tickets. Those added during implementation are listed under "Tickets added 
 | 197 | The round-trip check at fetch | 169 as written. | core (+ a note in the details) | P3 | 186, 187 | 169 |
 | 198 | The Server Event Merge | 168's core part; its toast moves to 206. | core | P4 | 190 | 168 (core) |
 | 199 | A Conflict shows what each side changed | 135, with old 21's Occurrences named per side for a Recurring Event. | core | P4 | 190 | 135, part of 21 |
-| 200 | Writes refused: changes wait as when offline | 166's core part: the Sync Error "writes refused", privileges read on every Poll, the mark only by the user or when added, "Stop waiting" as a Snapshot of its own origin, removing the mark asks the server. | core | P4 | 180, 192 | 166 (core) |
+| 200 | Writes refused: changes wait as when offline | 166's core part: the Sync Error "writes refused", privileges read on every Poll, the mark only by the user or when added, setting the mark drops the Unsent Changes as a Snapshot of its own origin and ends the open Conflicts, removing the mark asks the server. | core | P4 | 180, 192 | 166 (core) |
 | 201 | The Mass-Change Guard checks every Outgoing Sync | 22's core part, including the call "Send". | core | P4 | 192 | 22 (core) |
 | 202 | Status Marks, the Unsent Mark and the progress of a long sync | 161 as written. | window (+ the Signal) | P5 | 192, 194 | 161 |
 | 203 | The window's actions on Sync Errors | "Send" on a paused Calendar (22), the bar for "writes refused" with "Stop waiting and mark read-only" and removing the read-only mark (166). | window | P5 | 200, 201, 202 | 22 (window), 166 (window) |
