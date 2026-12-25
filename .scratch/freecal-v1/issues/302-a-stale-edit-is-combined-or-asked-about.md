@@ -116,3 +116,5 @@ So the review of 302 (`/code-review-redesign 302`) covers what survives: `Meanwh
 - New terms (code only): **touched groups** (`comparison::touched_groups`, `Opened::touched_since`), the Field Groups a later change changed against the versions read; **clashing groups** (`comparison::clashing_groups`), those that make ours and theirs a Clash against the base; **shown groups** (`comparison::SHOWN`), Title, Location and Description; **changes alone** (`Opened::changes_alone`), a single Event or an Exception, whose change writes no other Event Entry; `Opened::versions_at`, `uid_versions`, `EntryVersionContent::of_row`, `keys_of`, `changed_at`, `ByGroup::groups`, `Stale::recurring_read`, `Stale::current`, `Stale::compared`, `applied_to`, and the test helpers `change_meanwhile` and `stale_edit`.
 
 Conformance Breaches: none
+
+Approved by the user (2026-12-25), the two decisions left for review: **`FieldGroup` the public type** (319 makes An Event's History use the comparison's rows, so `ShownGroup` goes), and **`Meanwhile` with its `Deleted` case**, until 311 replaces it (311's "Replaces" now says `Meanwhile::Deleted` goes).
