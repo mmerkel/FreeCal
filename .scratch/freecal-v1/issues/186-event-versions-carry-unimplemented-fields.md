@@ -9,7 +9,7 @@
 - **A new Exception,** made by changing one Occurrence, takes the Recurring Event's tree, so the changed Occurrence keeps its alarm. **"This and following events":** the new Recurring Event takes the original's tree. Since 242 the tree holds no calendar-level entries, so neither leaves anything out.
 - **A move to another Calendar** carries the neutral entries and those with a prefix the target's Provider holds, and drops the rest: Local holds `ical:`, CalDAV `ical:` and `caldav:`. No move drops anything yet; the rule is still one function that asks the target's Provider for its prefixes, and a unit test gives it a `google:` entry and a Local target.
 - **Undo** brings a tree back with its Entry Version, with no code of its own.
-- **An Event's History** (184): a version that differs from the one before in the Unimplemented Fields alone reads "changed in fields FreeCal doesn't show"; their content isn't shown.
+- **An Event's History** (184): a version that differs from the one before in the Unimplemented Fields alone reads "changed in fields FreeCal doesn't show"; their content isn't shown. Until 319, which shows them as the Field Group Comparison's rows do (decided with the user, 2026-12-25, in the review of 302).
 - **Untrusted content:** the tree comes from files and servers; it is stored and compared, never interpreted beyond 175's reader.
 
 Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Import/export". ADR 0017 ("What is in the tree", "Part of the version"). Layout: "Tables (end state)" (`entry_version.unimplemented`); "By phase", P2, 186.

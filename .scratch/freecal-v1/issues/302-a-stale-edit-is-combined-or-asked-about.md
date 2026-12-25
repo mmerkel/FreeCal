@@ -112,7 +112,7 @@ So the review of 302 (`/code-review-redesign 302`) covers what survives: `Meanwh
 - Declined: GLOSSARY's **Clash** counts "deleted against changed", where the code has a separate `Meanwhile::Deleted`; 311 answers both as Divergences.
 - Decision, for review (still open from the build): **`FieldGroup` the public type.** The review adds a second con: An Event's History names the same groups by `ShownGroup`, so the window gets two enums for one concept. Follow-up 319.
 - Decision, for review (still open from the build): **`Meanwhile` with its `Deleted` case** stays as built.
-- Follow-up: 319, An Event's History names the comparison's Field Groups (needs triage, blocked by 307).
+- Follow-up: 319, An Event's History names the comparison's Field Groups (needs triage, blocked by 307). Rewritten the same day with the user: 319, An Event's History shows the Field Group Comparison's rows, collapsible, the Unimplemented Fields shown as "Other details" shows them; `ready-for-agent`, blocked by 186 and 311, after 316.
 - New terms (code only): **touched groups** (`comparison::touched_groups`, `Opened::touched_since`), the Field Groups a later change changed against the versions read; **clashing groups** (`comparison::clashing_groups`), those that make ours and theirs a Clash against the base; **shown groups** (`comparison::SHOWN`), Title, Location and Description; **changes alone** (`Opened::changes_alone`), a single Event or an Exception, whose change writes no other Event Entry; `Opened::versions_at`, `uid_versions`, `EntryVersionContent::of_row`, `keys_of`, `changed_at`, `ByGroup::groups`, `Stale::recurring_read`, `Stale::current`, `Stale::compared`, `applied_to`, and the test helpers `change_meanwhile` and `stale_edit`.
 
 Conformance Breaches: none

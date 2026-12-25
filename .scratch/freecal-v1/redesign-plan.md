@@ -110,7 +110,7 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 268, a Recurring Event's rule is walked once per step, not once per Exception or Excluded Date: from the review of 252. Blocked by none; approved by the user on 2026-12-11, runs after 252.
 - 269, a scope edit walks each rule once, for every question it asks: from the fourth P2 `/simplify`. Wontfix (with the user, 2026-12-11): at the walk's limit a step takes about 50 ms in a release build.
 - 292 to 296, the Occurrence Identity, the details read by it, the Occurrence Reference checked by every edit, delete and count, and the Event Fingerprint for the wider scopes; 291 rewritten as the window's part; 297 (Exceptions that name no Occurrence) and 298 (a Conflict has a kind) from the grilling of 291 (with the user, 2026-12-21); 297 done 2026-12-22 (ADR 0022 stays, nothing built); 298 done 2026-12-22 (no Conflict kind: a Stale Edit is combined by Field Group or asked about in the editor), giving 300 (winning by Field Group, core), 302 (a Stale Edit combined or asked about, core), 291 rewritten again (the editor) and 301 (the grid, split from 291), in that order after 296, and amending 205. 294 stays open until 186: its last box, a change to Unimplemented Fields only refusing each change, needs Entry Versions that hold them (2026-12-22).
-- 319, An Event's History names the comparison's Field Groups: from the review of 302. Blocked by 307.
+- 319, An Event's History shows the Field Group Comparison's rows: from the review of 302 (with the user, 2026-12-25). Blocked by 186, 311; runs after 316, which D7 adds.
 
 ## Ticket plan
 
