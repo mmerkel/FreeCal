@@ -97,6 +97,30 @@ From the discussion with the user starting 2026-12-23 (session "last"). Kept up 
 32. **Decision 23 is enforced by construction** (2026-12-25): the combining step's result is the Repeat Rule plus one outcome per Occurrence it makes; Exceptions and Excluded Dates are built from that alone, and a property test over random states checks that no new invalid Exception appears. An Exception or Excluded Date that names no Occurrence already in the state it comes from is compared by its recurrence ID as a key of its own, with the same matrix. In a Two-Way Comparison, Repeat Rules that differ make the rule and its Occurrences one row.
 33. **No extra rules for rare cases** (2026-12-25, the user): fewer exception cases, even where a user decision replaces an automatic merge that would have done. So a cancelled Occurrence against a series change is a Clash (decision 31's con stands), and the same Repeat Rule change on both sides with any Occurrence change on either is a Repeat Rule Clash, unless the Occurrences agree too. Rare: the read-back's Base is what was sent (ticket 193), so it only comes from two independent equal changes, or an Undo of a rule change someone else already reverted.
 34. **The Snapshot Writer writes a Log line for a new invalid Exception** (2026-12-25, the user): for each UID it writes, an Exception that names no Occurrence of the new Repeat Rule but named one before; nothing else happens. No second check in the combining step. Enough under ADR 0021, as such an Exception still shows, as a single Event (ADR 0022). Strongest con: a rule walk per written Recurring Event with Exceptions.
+35. **One merge at four levels** (2026-12-25, approved): every comparison is of three values of one kind, Base `b`, Ours `o`, Theirs `t`, absent being a value too. Three values fall into five equality patterns, and four steps cover them, so no case is missing:
+    ```
+    merge(b, o, t):
+      o == t  → agreed          (covers b == o == t)
+      o == b  → take t
+      t == b  → take o
+      else    → descend into the parts, if the level allows it; otherwise Clash
+    ```
+    | Level | Value | Parts | Descend when | Otherwise |
+    |---|---|---|---|---|
+    | 1. UID | the Event with its Exceptions | the Recurring Event's Field Groups, and the Occurrence part | `o` and `t` both present | whole-Event Clash (deleted against changed) |
+    | 2. Occurrence part | the schedule (rule, start, time zone, all-day), Exceptions, Excluded Dates | one Occurrence per key k | rule, start, time zone and all-day agree on every present state | Repeat Rule Clash |
+    | 3. Occurrence k | the Exception, the rule-made Occurrence, or absent | its Field Groups | `o_k` and `t_k` both present | Clash of the Occurrence (cancelled against changed) |
+    | 4. Field Group | title, Location, … | none | never | Clash of the row |
+    - The Occurrence at k in a state: its Exception there; else the Occurrence its Recurring Event makes, so changes of the series are inherited (decision 31); absent where it excludes k or its rule doesn't make k.
+    - The keys K: those of the Exceptions and Excluded Dates in Ours or Theirs; every other Occurrence follows the merged Recurring Event and has no row.
+    - A UID created on both sides: `b` and all its parts are absent, and the same steps give the Two-Way Comparison (decision 29), with differing rules a Repeat Rule Clash (decision 32).
+    - An Exception that names no Occurrence already (decision 32): its key has no rule-made Occurrence, so a missing Exception there is absent.
+    - Recurrence IDs in different forms can't meet: level 2 only descends where the forms agree.
+    - The result: the Recurring Event from the merged Field Groups; at each k, absent gives an Excluded Date (where the rule makes k), present an Exception unless it equals what the merged Recurring Event makes. So no Exception lands where the rule makes none unless it was there already (decision 32).
+    - A single Event: no rule, no Exceptions, K empty; its start belongs to the Occurrence part, so both moving it differently is the same row as a times Clash; becoming or stopping repeating is a change of the Occurrence part.
+    - Before level 1 each state is read into this form: two versions of one Occurrence stay an error (X6, `UidVersions::new`, `core/src/comparison/mod.rs:161`); a rule that doesn't read makes no Occurrence, its keys are compared as stored and the rule as text (X7).
+    - O1 to O5 leave the code: they name equality patterns, and the matrix becomes a test table, one case per pair of change kinds. The code is one `merge` over a value type and one `parts` per level; it replaces X1, X2, X5 and X9 in `compare_event` (`core/src/comparison/mod.rs:240`) and the Undo's `as_before` (`core/src/history/undo.rs:874`).
+    - **Where the rule differs nothing is inherited** (option a, approved): with Ours making the series all-day and Theirs renaming it, level 2 takes Ours' Occurrence part as stored, so Ours' Exceptions keep the old title. Declined: (b), the Recurring Event's Field Groups joining level 2 when a side has Exceptions (an extra rule). Strongest con, accepted: the one place where a change on one side silently fails to reach some Occurrences.
 
 ## Open
 
