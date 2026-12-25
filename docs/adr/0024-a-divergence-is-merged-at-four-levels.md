@@ -84,8 +84,8 @@ merge(b, o, t):
 - **"Keep both"** for an Event created on both sides, the two as different Events: right only for a broken UID generator, and it doubles the common case of the same Event twice.
 - **A new UID for a change chosen over a deletion** (until 2026-12-25, after "deleted meanwhile"): no server can refuse it, but the same Event comes back as another, with its History and any invitation cut off.
 - **A switch for the automatic merge in v1**: lets a cautious user see every merge first; kept for v2, to see first how merges turn out in practice, perhaps with a separate option for the sync.
-- **"Shape Clash"** as the name of the Repeat Rule Clash: a word the glossary has nowhere else, where the Repeat Rule already names what the Clash is about.
-- **Other layouts of the dialog**: a row per Field Group for every Event of a many-Event Divergence in one long list (tiring past a few Events, and no place for an Event chosen whole), or a dialog per Event one after another (no single Save, so no single Snapshot). A second layout with one column serves the import alone.
+- **"Shape Clash"** as the name of the Repeat Rule Clash: less telling, as "shape" can mean a lot; the Repeat Rule names what the Clash is about.
+- **Other layouts of the dialog**: a row per Field Group for every Event of a many-Event Divergence in one long list (tiring past a few Events, and no place for an Event chosen whole), a dialog per Event one after another (no single Save, so no single Snapshot), or the Event Comparison List always, also for one Event (no list is needed where the Divergence is about one Event). A second layout with one column serves the import alone.
 - **Each case keeping its own rules and dialog** (until 2026-12-23): no rework of built code, but four sets of rules that differ in ways nobody chose, and four dialogs to keep consistent.
 
 ## Consequences
