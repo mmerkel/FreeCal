@@ -1,12 +1,13 @@
 //! The Event Comparison (ADR 0019, "Whether the server changed"; ADR 0020,
 //! "Where both changed"): two sides of one UID compared with what both are
 //! compared with, per Occurrence and by Field Group, with the outcome for
-//! the whole UID. Incoming Sync and Undo both call [`compare_event`]; it
-//! writes nothing.
+//! the whole UID. Incoming Sync, Undo and a Stale Edit call
+//! [`compare_event`]; it writes nothing.
 //!
-//! The sides are `base` (what both last agreed on), `ours` (the user's
-//! current versions) and `theirs` (the fetched versions, or those a
-//! taken-back Snapshot ended).
+//! The sides are `base` (what both last agreed on, or the versions a Stale
+//! Edit read), `ours` (the user's current versions, or the Stale Edit's
+//! change) and `theirs` (the fetched versions, those a taken-back Snapshot
+//! ended, or the current ones a Stale Edit is compared with).
 //!
 //! **Changed** means a different canonical form ([`EntryVersionContent`]),
 //! a deletion and a creation included. Per Occurrence: changed on one side

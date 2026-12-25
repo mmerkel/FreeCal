@@ -116,7 +116,22 @@ export function errorText(error: unknown): string {
     if (error.code === 'serverRefused' && !params.message) {
       return t('error.serverRefusedWithoutText', params);
     }
+    if (error.code === 'changedSinceRead' && deletedMeanwhile(error)) {
+      return t('error.eventNotFound', params);
+    }
     return t(errorMessages[error.code as ErrorCode['code']], params);
   }
   return String(error);
+}
+
+/** Whether a `changedSinceRead` refusal says the Event was deleted meanwhile. */
+function deletedMeanwhile(error: object): boolean {
+  if (!('meanwhile' in error)) return false;
+  const { meanwhile } = error;
+  return (
+    typeof meanwhile === 'object' &&
+    meanwhile !== null &&
+    'kind' in meanwhile &&
+    meanwhile.kind === 'deleted'
+  );
 }

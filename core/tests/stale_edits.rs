@@ -96,10 +96,21 @@ fn a_stale_edit_of_other_groups_is_saved_combined_naming_the_later_groups() {
     let home = calendar(&core, "Home").id;
     let read = dentist(&core, home);
     change_meanwhile(&core, &read, located("Main Street 1"));
+    let before = newest_snapshot(&harness);
 
     let saved = stale_edit(&core, &read, StaleChoice::Refuse, renamed("Dr. Weiss")).unwrap();
 
     assert_eq!(saved.combined_with, vec![FieldGroup::Location]);
+    let written = newest_snapshot(&harness);
+    assert!(written > before, "the combination is written");
+    assert_eq!(
+        harness.read_local_store::<String>(&format!(
+            "SELECT origin FROM snapshot WHERE id = {}",
+            written.0
+        )),
+        vec!["user".to_owned()],
+        "as a Snapshot of the user's own"
+    );
     assert_eq!(
         title_and_location(&core, &saved),
         ("Dr. Weiss".to_owned(), "Main Street 1".to_owned())

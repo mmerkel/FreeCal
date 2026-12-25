@@ -95,3 +95,24 @@ Conformance Breaches: none
 - **A stale reschedule combines only with Unimplemented Fields:** superseded by decision 5 / ticket 307 (only the same Field Group clashes).
 
 So the review of 302 (`/code-review-redesign 302`) covers what survives: `Meanwhile`, `FieldGroup` public, and the comparison's outcomes (combined, clashing, deleted meanwhile) as 311 will build on them. It doesn't fix what 303, 307, 309 and 311 replace.
+
+2026-12-25: Review of 9635312..fc060ea (the code is all in 6638652; the later commits touch docs only). Reviewed what survives: `Meanwhile`, `FieldGroup` public, the comparison's outcomes.
+- Fixed: a change refused "deleted meanwhile" read to the user as "the event changed in the meantime" (ADR 0021); `errorText` (`src/i18n/index.ts`) now says "the event no longer exists" for `Meanwhile::Deleted` (test in `src/i18n/index.test.ts`).
+- Fixed: the combined test (`core/tests/stale_edits.rs`) now checks that the combination is written as a Snapshot of the user's own.
+- Fixed: `tauriCore.test.ts` mocked a bare Event Entry ID as the answer of `editEvent` and `rescheduleEvent`; it now answers a `SavedEdit`, and the test is renamed.
+- Fixed, comments made untrue: `CoreError::ChangedSinceRead` (`error.rs`, now also "or was deleted", its message too), `Meanwhile::Deleted` (an Occurrence the rule no longer gives is `Changed` in the times, by the decision above), `OccurrenceReference` (`event/mod.rs`: a stale change is compared or refused), the comparison's module doc (`comparison/mod.rs`: the Stale Edit calls `compare_event`, and its sides), `windowDialogs.svelte.ts` `save` (a Stale Edit is combined; only a refusal is shown until 291; the dropped `combined_with`). `event_ids.rs`'s `the_id_of_a_deleted_event_is_not_found` renamed to `..._reads_as_not_found_and_changes_as_deleted`.
+- Fixed: `edit_event` worked out the touched groups twice; `Stale::of` takes them. `Stale::now` renamed `current`, `alone`'s `was` renamed `applied_to`; `VersionsRead` imported.
+- Declined: an Occurrence of the rule removed meanwhile is refused `Changed { [Times] }`, not `Deleted`, as the decision above on an Occurrence present on one side says; 306 compares it as a Clash. Strongest con: until then the window says "changed" for an Occurrence that is gone.
+- Declined: the fake core gives the combined and the refused answers only by its samples, and no window test drives them; the window acts on none of them until 291 and 301. Strongest con: nothing in the window tests the new answers yet.
+- Declined: with "save mine", `combined_with` names the later change's groups the user's change overrode too; "save mine" goes with 311. Strongest con: 291's toast must not be built on it before 311.
+- Declined: the clash rule in two places (`combined` and `clashing_groups`, `comparison/mod.rs`) and the shown groups in three (`SHOWN`, `combined`'s literal, `ShownGroup`): 307 removes the rule from both. Strongest con: until 307 a change to the rule must be made twice.
+- Declined: `alone` and `edit_opened` take seven arguments, `alone` building the Changing as read from the `Stale`; 311 replaces the Stale path. Strongest con: the long lists stay through 307 to 310.
+- Declined: `Meanwhile::Changed { groups }` holds the clashing groups when compared and the touched ones when not; by 306 and 311 every Stale Edit is compared. Strongest con: the meaning stays split until 306.
+- Declined: the `.expect`s in `uid_versions` (`event/mod.rs`) and `Stale::compared` are held by how callers build their input; 303 replaces that input. Strongest con: a wrong input panics until then.
+- Declined: GLOSSARY's **Clash** counts "deleted against changed", where the code has a separate `Meanwhile::Deleted`; 311 answers both as Divergences.
+- Decision, for review (still open from the build): **`FieldGroup` the public type.** The review adds a second con: An Event's History names the same groups by `ShownGroup`, so the window gets two enums for one concept. Follow-up 319.
+- Decision, for review (still open from the build): **`Meanwhile` with its `Deleted` case** stays as built.
+- Follow-up: 319, An Event's History names the comparison's Field Groups (needs triage, blocked by 307).
+- New terms (code only): **touched groups** (`comparison::touched_groups`, `Opened::touched_since`), the Field Groups a later change changed against the versions read; **clashing groups** (`comparison::clashing_groups`), those that make ours and theirs a Clash against the base; **shown groups** (`comparison::SHOWN`), Title, Location and Description; **changes alone** (`Opened::changes_alone`), a single Event or an Exception, whose change writes no other Event Entry; `Opened::versions_at`, `uid_versions`, `EntryVersionContent::of_row`, `keys_of`, `changed_at`, `ByGroup::groups`, `Stale::recurring_read`, `Stale::current`, `Stale::compared`, `applied_to`, and the test helpers `change_meanwhile` and `stale_edit`.
+
+Conformance Breaches: none

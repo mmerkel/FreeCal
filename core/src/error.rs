@@ -19,7 +19,9 @@ pub enum Meanwhile {
     /// when only other Event Entries of the Event changed, or when the
     /// Entry Versions read are no longer kept.
     Changed { groups: Vec<FieldGroup> },
-    /// The Event, or the Occurrence, was deleted.
+    /// The Event Entry changed was deleted: a single Event, an Exception,
+    /// or a Recurring Event. An Occurrence its rule no longer gives is
+    /// `Changed`, in the times.
     Deleted,
 }
 
@@ -41,11 +43,14 @@ pub enum CoreError {
     EventHasGuests,
     #[error("there is no such Event")]
     EventNotFound,
-    /// A change handed an Occurrence Reference whose Occurrence Version is
-    /// no longer current: the Occurrence changed since the window read it;
-    /// or, for a change that writes Exceptions the reference doesn't cover,
-    /// handed an Event Fingerprint that is no longer current, or none.
-    #[error("the Event changed since it was read: {0:?}")]
+    /// A Stale Edit refused (ADR 0019, "A Stale Edit is no Conflict"): a
+    /// change handed an Occurrence Reference whose Occurrence Version is no
+    /// longer current, where the Occurrence changed since the window read
+    /// it and the change can't be combined with the later one, or was
+    /// deleted since; or, for a change that writes Exceptions the reference
+    /// doesn't cover, handed an Event Fingerprint that is no longer
+    /// current, or none.
+    #[error("the Event changed or was deleted since it was read: {0:?}")]
     ChangedSinceRead(Meanwhile),
     #[error("an Event can't end before it starts")]
     EndBeforeStart,

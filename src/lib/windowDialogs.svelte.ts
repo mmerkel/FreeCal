@@ -332,10 +332,12 @@ export class WindowDialogs {
     }
     if (editor?.kind !== 'editing') return;
     const { reference, fingerprint } = editor;
-    // The ID the edit answers is dropped: the editor closes, and nothing
-    // stays open to follow the Event.
+    // The answer is dropped: the editor closes, and nothing stays open to
+    // follow the Event. The Field Groups a Stale Edit was combined with go
+    // to the toast of ticket 291.
     if (!asksScope(reference)) {
-      // Asking about a Stale Edit is ticket 301's: until then it is refused.
+      // A Stale Edit is combined where it can be; asking about one the core
+      // refuses is ticket 291's: until then the refusal is shown.
       await this.#core.editEvent(reference, fingerprint, 'refuse', draft);
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';

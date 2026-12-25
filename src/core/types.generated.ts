@@ -446,7 +446,8 @@ export type OccurrenceIdentity = { event: EventEntryId, recurrenceId?: Recurrenc
  * An Occurrence Reference: an Occurrence as it was read, which a change
  * to it hands back: its Occurrence Identity, the Occurrence Version it was
  * read at, and its Event Kind, which the window decides on the Scope
- * Prompt by. A change whose version is no longer current is refused
+ * Prompt by. A change whose version is no longer current is a Stale Edit,
+ * compared with the later change or refused
  * ([`CoreError::ChangedSinceRead`]); the core computes the kind again and
  * ignores the one handed back.
  */

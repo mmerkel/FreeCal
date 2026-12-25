@@ -191,10 +191,12 @@ test('the Event commands pass their arguments under the names the shell expects'
   ]);
 });
 
-test('the edits hand back the ID of the Event the shell answers', async () => {
+test('the edits hand back what the shell answers', async () => {
   // As after a move to another Calendar, or "this event only": another Event.
   const answered = eventEntryId(9);
-  mockIPC(() => answered);
+  // A Stale Edit combined with a later change to the title.
+  const saved = { event: answered, combinedWith: ['title'] } as const;
+  mockIPC((command) => (command.endsWith('_event') ? saved : answered));
   const id = eventEntryId(7);
   const identity = seriesIdentity(id, '2026-10-12T09:00:00');
   const whole = occurrenceReference({ event: id }, 'single');
@@ -214,8 +216,8 @@ test('the edits hand back the ID of the Event the shell answers', async () => {
     repeat: null,
   } as const;
 
-  expect(await tauriCore.editEvent(whole, null, 'refuse', draft)).toBe(answered);
-  expect(await tauriCore.rescheduleEvent(whole, null, 'refuse', shownTimes)).toBe(answered);
+  expect(await tauriCore.editEvent(whole, null, 'refuse', draft)).toEqual(saved);
+  expect(await tauriCore.rescheduleEvent(whole, null, 'refuse', shownTimes)).toEqual(saved);
   expect(await tauriCore.editOccurrence(reference, choice, draft)).toBe(answered);
   expect(await tauriCore.rescheduleOccurrence(reference, choice, shownTimes)).toBe(answered);
 });

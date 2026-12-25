@@ -191,7 +191,7 @@ fn all_events_answers_the_occurrences_event_afterwards() {
 /// (A single Event made again with its UID is the same Event Entry, so
 /// its ID names it again: `core/tests/events.rs`.)
 #[test]
-fn the_id_of_a_deleted_event_is_not_found() {
+fn the_id_of_a_deleted_event_reads_as_not_found_and_changes_as_deleted() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");

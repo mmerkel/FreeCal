@@ -29,7 +29,9 @@ use crate::comparison::{
 use crate::history::SnapshotWriter;
 use crate::history::{SnapshotOrigin, UserAction};
 use crate::ical::read::looks_like_html;
-use crate::store::{CurrentVersions, EventEntryId, EventFingerprint, StoredEvent, UidEvent};
+use crate::store::{
+    CurrentVersions, EventEntryId, EventFingerprint, StoredEvent, UidEvent, VersionsRead,
+};
 use crate::{CalendarId, CoreError, Meanwhile, Repeat, Result, ShownTimes};
 
 /// Which Occurrences of a Recurring Event a change to one of them changes.
@@ -472,7 +474,7 @@ pub(crate) fn edit_event(
             let touched = opened.touched_since(read.as_deref(), None);
             let own = opened.event_entry();
             let stale = (read.filter(|_| opened.changes_alone()))
-                .and_then(|read| Stale::of(&opened, *read, own, choice));
+                .and_then(|read| Stale::of(&opened, *read, own, choice, touched.clone()));
             match stale {
                 Some(stale) => (opened, Some(stale)),
                 None => {
@@ -545,21 +547,23 @@ struct Stale {
     recurring_read: Option<EventFields>,
     /// The Event changed, as read.
     read: EventFields,
-    /// It now.
-    now: EventFields,
+    /// The Event changed, as it is now.
+    current: EventFields,
     on_conflict: OnConflict,
     /// The Field Groups the later change touched.
     touched: Vec<FieldGroup>,
 }
 
 impl Stale {
-    /// The Stale Edit of the Event Entry `own` of `opened`, read at `read`;
-    /// none where `read` holds no version of `own`.
+    /// The Stale Edit of the Event Entry `own` of `opened`, read at `read`,
+    /// where the later change touched the Field Groups `touched`; none
+    /// where `read` holds no version of `own`.
     fn of(
         opened: &Opened,
-        read: crate::store::VersionsRead,
+        read: VersionsRead,
         own: EventEntryId,
         choice: StaleChoice,
+        touched: Vec<FieldGroup>,
     ) -> Option<Self> {
         let own_read = read.exception.as_ref().or(read.event.as_ref())?;
         if own_read.event_entry != own {
@@ -573,12 +577,12 @@ impl Stale {
             theirs: opened.versions_at(None),
             read: own_read.fields.clone(),
             recurring_read,
-            now: opened.fields().clone(),
+            current: opened.fields().clone(),
             on_conflict: match choice {
                 StaleChoice::Refuse => OnConflict::Report,
                 StaleChoice::SaveMine => OnConflict::Win(Side::Ours),
             },
-            touched: opened.touched_since(Some(&read), None),
+            touched,
         })
     }
 
@@ -600,7 +604,7 @@ impl Stale {
                 OccurrenceOutcome::Combined(combined) => combined.fields,
                 OccurrenceOutcome::Theirs
                 | OccurrenceOutcome::Agreed
-                | OccurrenceOutcome::Unchanged => self.now.clone(),
+                | OccurrenceOutcome::Unchanged => self.current.clone(),
             },
         )
     }
@@ -1338,12 +1342,19 @@ fn alone(
         fields: stale.read.clone(),
         slot: changing.slot,
     });
-    let was = as_read.as_ref().unwrap_or(changing);
-    let changes = Changes::of(change, was, &was.fields, calendar_id, repeat, zone)?;
-    let mut fields = changes.applied(&was.fields)?;
+    let applied_to = as_read.as_ref().unwrap_or(changing);
+    let changes = Changes::of(
+        change,
+        applied_to,
+        &applied_to.fields,
+        calendar_id,
+        repeat,
+        zone,
+    )?;
+    let mut fields = changes.applied(&applied_to.fields)?;
     match changes.repeat {
         None => {}
-        Some(Some(repeat)) if recurring.is_none() && was.fields.recurrence_id.is_none() => {
+        Some(Some(repeat)) if recurring.is_none() && applied_to.fields.recurrence_id.is_none() => {
             fields.schedule = rule::schedule_for(repeat, None, fields.times())?;
         }
         // An Exception can't repeat.

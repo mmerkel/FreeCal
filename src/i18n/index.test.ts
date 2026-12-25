@@ -58,3 +58,12 @@ test('a placeholder inside a filled-in value stays as it is', () => {
     '2 events have times without a time zone; they will use {count}.',
   );
 });
+
+test('a change to an Event deleted since it was read says it no longer exists', () => {
+  expect(errorText({ code: 'changedSinceRead', meanwhile: { kind: 'deleted' } })).toBe(
+    'the event no longer exists',
+  );
+  expect(errorText({ code: 'changedSinceRead', meanwhile: { kind: 'changed', groups: [] } })).toBe(
+    'the event changed in the meantime; look at it again and repeat your change',
+  );
+});
