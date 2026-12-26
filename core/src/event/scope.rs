@@ -454,12 +454,12 @@ pub struct SavedEdit {
 /// `snapshot_writer` was handed as read ([`Stale`]): refused with the
 /// clashing Field Groups unless `choice` saves the user's change, and where
 /// it was deleted since, refused, or created again as an Event of its own
-/// in the Calendar the change names. Refused as
-/// [`CoreError::OccurrenceNotFound`] for an identity with a recurrence ID
-/// and for an Event read as a Recurring Event
-/// ([`AsRead::read_a_recurring_event`]), which is changed in a scope from
-/// one of its Occurrences (ADR 0020, "No Recurring Event is opened whole");
-/// one read as a single Event that repeats now is a Stale Edit refused.
+/// in the Calendar the change names. An identity with a recurrence ID, or
+/// an Event read as a Recurring Event ([`AsRead::read_a_recurring_event`]),
+/// which is changed in a scope from one of its Occurrences (ADR 0020, "No
+/// Recurring Event is opened whole"), the window never hands: a
+/// [`CoreError::Bug`]. One read as a single Event that repeats now is a
+/// Stale Edit refused.
 /// Gives back the Event Entry of the Event afterwards.
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
@@ -469,13 +469,16 @@ pub(crate) fn edit_event(
     change: Edit,
 ) -> Result<SavedEdit> {
     if identity.recurrence_id.is_some() {
-        // An Occurrence of the rule is changed in a scope, never as an Event.
-        return Err(CoreError::OccurrenceNotFound);
+        return Err(CoreError::Bug(
+            "an Occurrence of a rule was changed as an Event",
+        ));
     }
     let read = snapshot_writer.read();
     let as_read = Opened::find_as_read(snapshot_writer, identity, read)?;
     if as_read.read_a_recurring_event() {
-        return Err(CoreError::OccurrenceNotFound);
+        return Err(CoreError::Bug(
+            "a Recurring Event was changed as an Event alone",
+        ));
     }
     let (opened, stale) = match as_read {
         AsRead::Current(opened) => (opened, None),

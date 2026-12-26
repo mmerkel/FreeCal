@@ -890,8 +890,8 @@ impl Core {
     /// were read with, by its Event's ID alone; a Recurring Event is
     /// changed in a scope from one of its Occurrences
     /// ([`Core::edit_occurrence`]), and one handed here, or an Occurrence of
-    /// its rule, is refused with [`CoreError::OccurrenceNotFound`] (ADR
-    /// 0020, "No Recurring Event is opened whole"). The Event is a Stale
+    /// its rule, is a [`CoreError::Bug`] (ADR 0020, "No Recurring Event is
+    /// opened whole"). The Event is a Stale
     /// Edit where it changed since: compared by Field Group
     /// with what was read and saved combined where the later change touched
     /// other groups; otherwise refused with [`CoreError::ChangedSinceRead`]

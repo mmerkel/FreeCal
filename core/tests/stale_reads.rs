@@ -779,13 +779,41 @@ fn a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted() {
 
             let case = (moving, meanwhile);
             assert!(
-                matches!(made, Err(CoreError::OccurrenceNotFound)),
+                matches!(made, Err(CoreError::Bug(_))),
                 "{case:?} refused, got {made:?}"
             );
             let after = (newest_snapshot(&harness), shown(&core));
             assert_eq!(after, before, "{case:?} wrote nothing");
         }
     }
+}
+
+#[test]
+fn an_occurrence_of_a_rule_handed_as_an_event_is_refused_as_a_bug() {
+    // The window changes an Occurrence of a rule in a scope, never as an Event.
+    let harness = Harness::new();
+    let core = harness.open();
+    let home = calendar(&core, "Home").id;
+    second_yoga(&core, home);
+    let occurrence = again(&core, "2026-10-12");
+    let reference = &occurrence.reference;
+    assert!(reference.identity.recurrence_id.is_some());
+    let before = (newest_snapshot(&harness), shown(&core));
+
+    let draft = renamed(
+        &core,
+        home,
+        &reference.identity,
+        "Pilates",
+        &occurrence.shown_times,
+    );
+    let edited = core.edit_event(reference, StaleChoice::SaveMine, draft);
+    let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
+    let moved = core.reschedule_event(reference, StaleChoice::SaveMine, later);
+
+    assert!(matches!(edited, Err(CoreError::Bug(_))), "{edited:?}");
+    assert!(matches!(moved, Err(CoreError::Bug(_))), "{moved:?}");
+    assert_eq!((newest_snapshot(&harness), shown(&core)), before);
 }
 
 #[test]

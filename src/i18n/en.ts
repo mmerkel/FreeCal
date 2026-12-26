@@ -473,6 +473,7 @@ export const en = {
   'error.passwordNotInKeyring': 'the system keyring no longer has the password for this account',
   'error.redirectedElsewhere':
     'the server sends FreeCal on to “\u2068{url}\u2069”; enter that address if you trust it',
+  'error.internal': 'something went wrong inside FreeCal; the log has the details',
   'error.noFileToImport': 'the file is no longer open; choose it again',
   'error.linkNotAllowed': 'FreeCal opens only web and email links',
   'error.linkNotOpened': 'the system couldn’t open it',

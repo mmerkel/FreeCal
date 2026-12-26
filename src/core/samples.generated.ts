@@ -1635,6 +1635,9 @@ export const samples = {
       "url": "https://caldav.example.org/dav/"
     },
     {
+      "code": "internal"
+    },
+    {
       "code": "noFileToImport"
     },
     {

@@ -72,6 +72,7 @@ const errorMessages: Record<ErrorCode['code'], MessageKey> = {
   keyringUnavailable: 'error.keyringUnavailable',
   passwordNotInKeyring: 'error.passwordNotInKeyring',
   redirectedElsewhere: 'error.redirectedElsewhere',
+  internal: 'error.internal',
   noFileToImport: 'error.noFileToImport',
   linkNotAllowed: 'error.linkNotAllowed',
   linkNotOpened: 'error.linkNotOpened',
