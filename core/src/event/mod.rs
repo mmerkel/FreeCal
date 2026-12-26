@@ -918,7 +918,7 @@ pub(crate) enum AsRead {
     Deleted { read: Option<UidEvent> },
 }
 
-/// (new term, code only) An Occurrence's parts at one Snapshot, the Entry
+/// An Occurrence's parts at one Snapshot, the Entry
 /// Versions a change to it alone writes over: that of the Event Entry
 /// without a recurrence ID in its Calendar and UID, and that of the
 /// Exception at the Occurrence's recurrence ID, each or none.
