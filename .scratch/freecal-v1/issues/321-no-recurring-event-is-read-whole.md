@@ -26,7 +26,7 @@ Spec: "Creating and editing Events". ADRs 0020, 0021. Layout: "By phase", 321.
 
 **Blocked by:** 315
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Effort:** M
 
