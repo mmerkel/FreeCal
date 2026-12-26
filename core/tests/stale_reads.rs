@@ -19,7 +19,7 @@ use freecal_core::{
 use freecal_core::{Meanwhile, SnapshotId, StaleChoice};
 use support::{
     Harness, calendar, choice, ctrl_z, details, draft, drop_snapshot, ics, identity_at, import,
-    named_as_read, newest_snapshot, on, timed, yoga,
+    named_as_read, newest_snapshot, on, panic_message, timed, yoga,
 };
 
 /// The changes and counts that hand back an Occurrence Reference.
@@ -255,9 +255,9 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 #[test]
 fn an_exception_made_at_the_occurrence_refuses_each_change() {
     // Not the edit and the move of an Event as a whole: they refuse an
-    // Occurrence of the rule and a Recurring Event as a bug
-    // (`an_occurrence_of_a_rule_handed_as_an_event_is_refused_as_a_bug`,
-    // `a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted`).
+    // Occurrence of the rule and a Recurring Event as a bug, stopping FreeCal
+    // (`an_occurrence_of_a_rule_handed_as_an_event_is_a_bug`,
+    // `a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted`).
     // The delete of a whole Event from an Occurrence read is refused in
     // `deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are`.
     for change in OF_AN_OCCURRENCE {
@@ -751,7 +751,7 @@ fn change_whole(
 }
 
 #[test]
-fn a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted() {
+fn a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted() {
     // A change as a whole takes a single Event or an Exception alone; a
     // Recurring Event is changed in a scope from one of its Occurrences.
     for moving in [false, true] {
@@ -775,13 +775,16 @@ fn a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted() {
             }
             let before = (newest_snapshot(&harness), shown(&core));
 
-            let made = change_whole(&core, &opened, moving, StaleChoice::SaveMine);
+            let message =
+                panic_message(|| change_whole(&core, &opened, moving, StaleChoice::SaveMine));
 
             let case = (moving, meanwhile);
-            assert!(
-                matches!(made, Err(CoreError::Bug(_))),
-                "{case:?} refused, got {made:?}"
+            assert_eq!(
+                message, "a bug: a Recurring Event was changed as an Event alone",
+                "{case:?}"
             );
+            drop(core);
+            let core = harness.open();
             let after = (newest_snapshot(&harness), shown(&core));
             assert_eq!(after, before, "{case:?} wrote nothing");
         }
@@ -821,31 +824,41 @@ fn a_single_event_that_repeats_since_its_read_is_refused_as_changed() {
 }
 
 #[test]
-fn an_occurrence_of_a_rule_handed_as_an_event_is_refused_as_a_bug() {
-    // The window changes an Occurrence of a rule in a scope, never as an Event.
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home").id;
-    second_yoga(&core, home);
-    let occurrence = again(&core, "2026-10-12");
-    let reference = &occurrence.reference;
-    assert!(reference.identity.recurrence_id.is_some());
-    let before = (newest_snapshot(&harness), shown(&core));
+fn an_occurrence_of_a_rule_handed_as_an_event_is_a_bug() {
+    // The window changes an Occurrence of a rule in a scope, never as an
+    // Event. A bug stops FreeCal, so each change has a Core of its own.
+    for moving in [false, true] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        second_yoga(&core, home);
+        let occurrence = again(&core, "2026-10-12");
+        let reference = &occurrence.reference;
+        assert!(reference.identity.recurrence_id.is_some());
+        let before = (newest_snapshot(&harness), shown(&core));
 
-    let draft = renamed(
-        &core,
-        home,
-        &reference.identity,
-        "Pilates",
-        &occurrence.shown_times,
-    );
-    let edited = core.edit_event(reference, StaleChoice::SaveMine, draft);
-    let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
-    let moved = core.reschedule_event(reference, StaleChoice::SaveMine, later);
+        let message = panic_message(|| {
+            if moving {
+                let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
+                core.reschedule_event(reference, StaleChoice::SaveMine, later)
+                    .map(drop)
+            } else {
+                let identity = &reference.identity;
+                let draft = renamed(&core, home, identity, "Pilates", &occurrence.shown_times);
+                core.edit_event(reference, StaleChoice::SaveMine, draft)
+                    .map(drop)
+            }
+        });
 
-    assert!(matches!(edited, Err(CoreError::Bug(_))), "{edited:?}");
-    assert!(matches!(moved, Err(CoreError::Bug(_))), "{moved:?}");
-    assert_eq!((newest_snapshot(&harness), shown(&core)), before);
+        assert_eq!(
+            message, "a bug: an Occurrence of a rule was changed as an Event",
+            "moving {moving}"
+        );
+        drop(core);
+        let core = harness.open();
+        let after = (newest_snapshot(&harness), shown(&core));
+        assert_eq!(after, before, "moving {moving}: wrote nothing");
+    }
 }
 
 #[test]

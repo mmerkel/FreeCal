@@ -140,11 +140,6 @@ pub enum CoreError {
     /// Only redirects within the server the user named are followed.
     #[error("the server redirected to another server: {0}")]
     RedirectedElsewhere(url::Url),
-    /// A call the window never makes while it works right, a bug: the fixed
-    /// text says which. The window is told only that something went wrong
-    /// inside FreeCal ([`ErrorCode::Internal`]); the text goes to the Log.
-    #[error("a bug: {0}")]
-    Bug(&'static str),
 }
 
 /// SQLite reporting the Local Store's file damaged stops FreeCal, as a
@@ -163,9 +158,7 @@ impl From<rusqlite::Error> for CoreError {
 
 impl CoreError {
     /// What the frontend is told: a code it translates, never this English
-    /// text, which is for logs. A bug writes an `error` Log line with its
-    /// fixed text here, as every error crosses to the window through this,
-    /// which shows only that something went wrong inside FreeCal (ADR 0021).
+    /// text, which is for logs.
     pub fn code(&self) -> ErrorCode {
         match self {
             CoreError::Store(_) => ErrorCode::LocalStoreFailed,
@@ -222,10 +215,6 @@ impl CoreError {
             CoreError::RedirectedElsewhere(url) => ErrorCode::RedirectedElsewhere {
                 url: url.to_string(),
             },
-            CoreError::Bug(text) => {
-                log::error!("A bug: {text}");
-                ErrorCode::Internal
-            }
         }
     }
 }
@@ -340,9 +329,6 @@ pub enum ErrorCode {
     RedirectedElsewhere {
         url: String,
     },
-    /// Something went wrong inside FreeCal, a bug ([`CoreError::Bug`]),
-    /// which the Log names.
-    Internal,
     /// The window asked to preview or run an import before a file was
     /// picked, or after it was run or discarded.
     NoFileToImport,
@@ -432,7 +418,6 @@ impl ErrorCode {
             ErrorCode::RedirectedElsewhere {
                 url: "https://caldav.example.org/dav/".to_owned(),
             },
-            ErrorCode::Internal,
             ErrorCode::NoFileToImport,
             ErrorCode::LinkNotAllowed,
             ErrorCode::LinkNotOpened,
@@ -443,20 +428,8 @@ impl ErrorCode {
     }
 }
 
-/// An error as it crosses to the window ([`CoreError::code`]).
 impl From<CoreError> for ErrorCode {
     fn from(error: CoreError) -> Self {
         error.code()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bug_reaches_the_window_as_something_gone_wrong_inside() {
-        let code = ErrorCode::from(CoreError::Bug("a call the window never makes"));
-        assert_eq!(code, ErrorCode::Internal);
     }
 }

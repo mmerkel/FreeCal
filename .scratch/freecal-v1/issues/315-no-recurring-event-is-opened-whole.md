@@ -54,3 +54,7 @@ Conformance Breaches: none.
 - New terms (code only, not yet approved): `AsRead::read_a_recurring_event`; the test helpers `edit_all`, `reschedule_all`, `first_occurrence`; the i18n key `error.internal` and its text "something went wrong inside FreeCal; the log has the details".
 
 Conformance Breaches: none.
+
+2026-12-26 (the user, on the decision for review above): a call the window never makes is a bug like any other, so FreeCal stops; ADR 0021 is amended ("A call the window never makes", and the rejected option "An error for a call the window never makes"). Built: `edit_event` (`core/src/event/scope.rs`) panics with a fixed text, for an identity with a recurrence ID and for an Event read as a Recurring Event, inside the Database Transaction, which is rolled back; the shell's panic hook writes the Log line and ends FreeCal. `CoreError::Bug`, `ErrorCode::Internal` and `error.internal` go (the terms approved before go with them, and the review's fix moving the Log line into `CoreError::code` with them). The tests, renamed `a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted` and `an_occurrence_of_a_rule_handed_as_an_event_is_a_bug`, take the panic by `panic_message` and check, on a Core opened again, that nothing was written. Where the rule applies: `edit_event`, behind `Core::edit_event` and `Core::reschedule_event`; the other ways in are 321's, rewritten for it: what decides is the read, so the details, which have none, refuse a Recurring Event by its ID alone as a stale identity, never as a bug.
+
+Conformance Breaches: none.

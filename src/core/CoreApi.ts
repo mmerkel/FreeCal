@@ -151,7 +151,7 @@ export interface CoreApi {
    * another writable Calendar. A repeat rule left as the Event's `repeat`
    * keeps its stored rule. A Recurring Event is changed in a scope from one
    * of its Occurrences; one handed here, or an Occurrence of its rule, is
-   * a bug, rejected with `internal`. Answers the
+   * a bug that stops FreeCal. Answers the
    * Event's ID afterwards (a new one after a move to another Calendar, or
    * after one deleted meanwhile is made again), with the Field Groups of a
    * later change it was combined with. A single Event or an Exception that

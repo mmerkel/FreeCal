@@ -459,8 +459,11 @@ pub struct SavedEdit {
 /// which is changed in a scope from one of its Occurrences (ADR 0020, "No
 /// Recurring Event is opened whole"), the window never hands, as its
 /// Scope Prompt asks for both by Event Kind (`asksScope`,
-/// `src/lib/windowDialogs.svelte.ts`): a [`CoreError::Bug`]. One read as
-/// a single Event that repeats now is a Stale Edit refused. Gives back
+/// `src/lib/windowDialogs.svelte.ts`): a bug, so it panics inside the
+/// Database Transaction, which is rolled back, and FreeCal stops (ADR 0021,
+/// "A call the window never makes"). One read as a single Event that
+/// repeats now is a Stale Edit refused, as what decides is the read, never
+/// a change since. Gives back
 /// the Event Entry of the Event afterwards.
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
@@ -470,16 +473,12 @@ pub(crate) fn edit_event(
     change: Edit,
 ) -> Result<SavedEdit> {
     if identity.recurrence_id.is_some() {
-        return Err(CoreError::Bug(
-            "an Occurrence of a rule was changed as an Event",
-        ));
+        panic!("a bug: an Occurrence of a rule was changed as an Event");
     }
     let read = snapshot_writer.read();
     let as_read = Opened::find_as_read(snapshot_writer, identity, read)?;
     if as_read.read_a_recurring_event() {
-        return Err(CoreError::Bug(
-            "a Recurring Event was changed as an Event alone",
-        ));
+        panic!("a bug: a Recurring Event was changed as an Event alone");
     }
     let (opened, stale) = match as_read {
         AsRead::Current(opened) => (opened, None),
