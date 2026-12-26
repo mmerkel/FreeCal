@@ -5,7 +5,7 @@ use support::reference;
 use freecal_core::StaleChoice;
 use freecal_core::{
     Calendar, CalendarId, Core, CoreError, EventEntryId, ExistingEvents, ImportFile, ImportOutcome,
-    ImportPreview, OccurrenceDetails, Signal, SnapshotId, link_allowed,
+    ImportPreview, OccurrenceDetails, Signal, link_allowed,
 };
 use support::{Harness, calendar, date, details, event, ics, import, recurrence_id, timed};
 
@@ -36,10 +36,10 @@ fn titled(core: &Core, title: &str) -> Vec<OccurrenceDetails> {
         .collect()
 }
 
-/// `details` as the window shows them: without the Snapshot they were read
-/// at, which a read after a write names anew.
-fn shown(mut details: OccurrenceDetails) -> OccurrenceDetails {
-    details.reference.snapshot = SnapshotId(0);
+/// `details` named as at the Snapshot `read` was read at: what a read
+/// shows apart from the Snapshot, which a read after a write names anew.
+fn at_snapshot_of(mut details: OccurrenceDetails, read: &OccurrenceDetails) -> OccurrenceDetails {
+    details.reference.snapshot = read.reference.snapshot;
     details
 }
 
@@ -161,7 +161,7 @@ fn skip_leaves_events_the_calendar_has_as_they_are() {
         (outcome.imported, outcome.updated, outcome.skipped),
         (1, 0, 1)
     );
-    assert_eq!(shown(the_one(&core, "kept")), shown(kept));
+    assert_eq!(at_snapshot_of(the_one(&core, "kept"), &kept), kept);
     assert_eq!(titled(&core, "new").len(), 1);
 }
 
@@ -183,8 +183,7 @@ fn copy_adds_events_the_calendar_has_as_new_events_beside_them() {
     assert!(
         both.iter()
             .cloned()
-            .map(shown)
-            .any(|one| one == shown(kept.clone()))
+            .any(|one| at_snapshot_of(one, &kept) == kept)
     );
     assert!(both.iter().any(
         |copy| copy.reference.identity.event != kept.reference.identity.event
