@@ -31,8 +31,8 @@ use crate::history::{SnapshotId, SnapshotWriter};
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
 use crate::store::{
-    CurrentVersions, DatabaseTransaction, EventEntryId, EventFingerprint, KeptUnsentChange,
-    RangeEvent, Store, StoredEvent, UidEvent, WriteOrder,
+    CurrentVersions, DatabaseTransaction, EventEntryId, KeptUnsentChange, RangeEvent, Store,
+    StoredEvent, UidEvent, WriteOrder,
 };
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
@@ -97,13 +97,6 @@ pub struct OccurrenceDetails {
     /// says whether a change to it asks the Scope Prompt: an Occurrence of
     /// the rule is the Recurring Event's.
     pub reference: OccurrenceReference,
-    /// For an identity that names no recurrence ID (an Event opened whole,
-    /// or an Exception wherever it was opened), the Event Fingerprint of its
-    /// Event's Event Entries, from the same read, which the edit and the move
-    /// of an Event opened whole hand back: a Recurring Event's writes its
-    /// Exceptions too. None for an Occurrence of the rule, whose changes
-    /// hand back the counts' instead.
-    pub fingerprint: Option<EventFingerprint>,
     pub calendar_id: CalendarId,
     pub title: String,
     /// When it happens: an Occurrence of the rule's own times, else its
@@ -454,24 +447,55 @@ impl Loaded {
         }
     }
 
-    /// The Event Fingerprint of the Event's Event Entries in its Calendar
-    /// and UID, from the same read.
-    fn fingerprint(&self) -> EventFingerprint {
-        self.versions.fingerprint()
+    /// Refuses with [`CoreError::ChangedSinceRead`] a change that writes
+    /// Event Entries its Occurrence Reference doesn't cover, read at the
+    /// Snapshot `read` (the Scope Prompt's), where any of the Event's Event
+    /// Entries in its Calendar and UID differs from what it was then: made,
+    /// changed or deleted since. The refusal names the Field Groups the
+    /// later change touched ([`Loaded::touched_since`]); a Snapshot the Local
+    /// Store can't tell them at is refused as [`Meanwhile::Unknown`], `read`
+    /// being untrusted. An Undo that brings back the Entry Versions read
+    /// makes them as read again (ADR 0020).
+    fn check_as_read(&self, source: &impl Source, read: SnapshotId) -> Result<()> {
+        let then = (source.events_with_uid_at(self.calendar_id, &self.uid, read)?)
+            .ok_or(CoreError::ChangedSinceRead(Meanwhile::Unknown))?;
+        if self.versions.are(&then) {
+            return Ok(());
+        }
+        let groups = self.touched_since(&then);
+        Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups }))
     }
 
-    /// Refuses with [`CoreError::ChangedSinceRead`] a change handed the
-    /// Event Fingerprint `read` where the Event's Event Entries in its
-    /// Calendar and UID now have another,
-    /// or where it was handed none: without one nothing says the Exceptions
-    /// it writes are those that were read.
-    fn check_fingerprint(&self, read: Option<&EventFingerprint>) -> Result<()> {
-        if read != Some(&self.fingerprint()) {
-            // Which Exceptions changed, the fingerprint doesn't say.
-            let groups = Vec::new();
-            return Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups }));
+    /// The Field Groups in which the Event's Event Entries differ from
+    /// `then`, their Entry Versions at a read, in the order of
+    /// [`FieldGroup`]: each Event Entry compared with itself, as
+    /// [`touched_groups`] counts them, one made or deleted since counting
+    /// as a change of the times. Compared by Event Entry, not by recurrence
+    /// ID, as two Exceptions of a UID may name one Occurrence.
+    fn touched_since(&self, then: &[UidEvent]) -> Vec<FieldGroup> {
+        let now = (self
+            .event
+            .iter()
+            .map(|(event_entry, fields)| (*event_entry, fields)))
+        .chain(
+            (self.exceptions.iter()).map(|exception| (exception.event_entry, &exception.fields)),
+        );
+        let mut by_entry: BTreeMap<EventEntryId, [Option<&EventFields>; 2]> = BTreeMap::new();
+        for version in then {
+            by_entry.entry(version.event_entry).or_default()[0] = Some(&version.fields);
         }
-        Ok(())
+        for (event_entry, fields) in now {
+            by_entry.entry(event_entry).or_default()[1] = Some(fields);
+        }
+        let mut touched = BTreeSet::new();
+        for [before, after] in by_entry.into_values() {
+            let (before, after) = (
+                uid_versions(before.into_iter()),
+                uid_versions(after.into_iter()),
+            );
+            touched.extend(touched_groups(&before, &after));
+        }
+        touched.into_iter().collect()
     }
 
     /// The Event Schedule of the Event that isn't an Exception, which gives
@@ -1289,17 +1313,12 @@ impl Opened {
             ),
         };
         let snapshot = store.read_snapshot()?;
-        let fingerprint = match identity.recurrence_id {
-            None => Some(self.loaded.fingerprint()),
-            Some(_) => None,
-        };
         Ok(OccurrenceDetails {
             reference: OccurrenceReference {
                 identity,
                 snapshot,
                 kind,
             },
-            fingerprint,
             calendar_id: self.loaded.calendar_id,
             title: fields.title.clone(),
             shown_times: times.to_shown(zone),

@@ -44,7 +44,6 @@ fn change_meanwhile(core: &Core, read: &Occurrence, change: impl FnOnce(&mut Eve
     let details = now(core, read);
     core.edit_event(
         &details.reference,
-        None,
         StaleChoice::Refuse,
         changed(&details, change),
     )
@@ -70,7 +69,7 @@ fn stale_edit(
     };
     let mut draft = draft;
     change(&mut draft);
-    core.edit_event(&read.reference, None, choice, draft)
+    core.edit_event(&read.reference, choice, draft)
 }
 
 /// The title and location of the Event `saved` names.
@@ -138,7 +137,7 @@ fn a_stale_reschedule_clashes_with_a_shown_group_and_saving_mine_keeps_it() {
     change_meanwhile(&core, &read, located("Main Street 1"));
     let later = timed("2026-10-07T07:00:00", "2026-10-07T08:00:00");
 
-    let refused = core.reschedule_event(&read.reference, None, StaleChoice::Refuse, later);
+    let refused = core.reschedule_event(&read.reference, StaleChoice::Refuse, later);
     match refused {
         Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups })) => {
             assert_eq!(groups, vec![FieldGroup::Times, FieldGroup::Location]);
@@ -147,7 +146,7 @@ fn a_stale_reschedule_clashes_with_a_shown_group_and_saving_mine_keeps_it() {
     }
 
     let saved = core
-        .reschedule_event(&read.reference, None, StaleChoice::SaveMine, later)
+        .reschedule_event(&read.reference, StaleChoice::SaveMine, later)
         .unwrap();
 
     assert_eq!(saved.combined_with, vec![FieldGroup::Location]);
@@ -285,7 +284,6 @@ fn a_stale_count_is_refused_with_what_changed() {
         .unwrap();
     core.edit_event(
         &whole.reference,
-        whole.fingerprint.as_ref(),
         StaleChoice::Refuse,
         changed(&whole, located("Gym")),
     )
@@ -326,7 +324,6 @@ fn a_stale_edit_of_an_exception_alone_is_compared_too() {
         .unwrap();
     core.edit_event(
         &meanwhile.reference,
-        None,
         StaleChoice::Refuse,
         changed(&meanwhile, located("Room 3")),
     )
@@ -335,7 +332,6 @@ fn a_stale_edit_of_an_exception_alone_is_compared_too() {
     let saved = core
         .edit_event(
             &opened.reference,
-            None,
             StaleChoice::Refuse,
             changed(&opened, renamed("Yoga, room 4")),
         )

@@ -3,15 +3,15 @@
 
 mod support;
 
-use support::{fingerprint, named_as_read, reference, removing_dropped};
+use support::{named_as_read, read_now, reference, removing_dropped};
 
 use support::{assert_malfunction, at_snapshot_of, details, panic_message};
 
 use freecal_core::StaleChoice;
 use freecal_core::{
-    Apart, CalendarId, Core, CoreError, EventDraft, EventEntryId, EventFingerprint, EventKind,
-    ExceptionCounts, ExistingEvents, Frequency, LeftOutReason, Occurrence, OccurrenceIdentity,
-    RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ShownTimes, TakenFields,
+    Apart, CalendarId, Core, CoreError, EventDraft, EventEntryId, EventKind, ExceptionCounts,
+    ExistingEvents, Frequency, LeftOutReason, Occurrence, OccurrenceIdentity, RecurrenceId, Repeat,
+    RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ShownTimes, SnapshotId, TakenFields,
     UndoAnswer,
 };
 use support::{
@@ -1168,7 +1168,6 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
 
     core.edit_event(
         &reference(&core, id),
-        Some(&fingerprint(&core, id)),
         StaleChoice::Refuse,
         EventDraft {
             calendar_id: work.id,
@@ -1184,10 +1183,6 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
 
     core.edit_event(
         &reference(&core, on(&core, "2026-10-05").reference.identity.event),
-        Some(&fingerprint(
-            &core,
-            on(&core, "2026-10-05").reference.identity.event,
-        )),
         StaleChoice::Refuse,
         EventDraft {
             calendar_id: work.id,
@@ -1704,7 +1699,6 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
     let stopped = panic_message(|| {
         core.edit_event(
             &reference(&core, id),
-            None,
             StaleChoice::Refuse,
             EventDraft {
                 calendar_id: event.calendar_id,
@@ -1779,9 +1773,9 @@ const TITLE: TakenFields = TakenFields {
 
 /// The counts of a change that touches `taken`: `stay` and `dropped` for
 /// "this and following events", then for "all events", with no cancelled
-/// Occurrence coming back, read with the Event Fingerprint `fingerprint`.
+/// Occurrence coming back, read at the Snapshot `snapshot`.
 fn counts(
-    fingerprint: &EventFingerprint,
+    snapshot: SnapshotId,
     taken: TakenFields,
     following: (u32, u32),
     all: (u32, u32),
@@ -1796,7 +1790,7 @@ fn counts(
         all: Some(scope(all)),
         taken,
         own_values: NONE_TAKEN,
-        fingerprint: fingerprint.clone(),
+        snapshot,
     })
 }
 
@@ -1864,7 +1858,7 @@ fn exception_counts_are_the_exceptions_with_values_of_their_own_in_each_scope() 
     let home = calendar(&core, "Home");
     yoga_with_exceptions(&core, home.id);
     let first = on(&core, "2026-10-05");
-    let printed = fingerprint(&core, &first.reference.identity);
+    let printed = read_now(&core, &first.reference.identity);
     let outside = on(&core, "2026-10-12");
     let moved = on(&core, "2026-10-19");
     let renamed = |occurrence| EventDraft {
@@ -1877,18 +1871,18 @@ fn exception_counts_are_the_exceptions_with_values_of_their_own_in_each_scope() 
     assert_eq!(
         core.exception_counts(&first.reference, renamed(&first))
             .unwrap(),
-        counts(&printed, TITLE, (1, 0), (1, 0))
+        counts(printed, TITLE, (1, 0), (1, 0))
     );
     // The Exception being changed takes the change anyway.
     assert_eq!(
         core.exception_counts(&outside.reference, renamed(&outside))
             .unwrap(),
-        counts(&printed, TITLE, (0, 0), (0, 0))
+        counts(printed, TITLE, (0, 0), (0, 0))
     );
     assert_eq!(
         core.exception_counts(&moved.reference, renamed(&moved))
             .unwrap(),
-        counts(&printed, TITLE, (0, 0), (1, 0))
+        counts(printed, TITLE, (0, 0), (1, 0))
     );
 }
 
@@ -1913,7 +1907,7 @@ fn an_exception_with_the_values_of_its_recurring_event_isnt_counted() {
          END:VEVENT\n",
     );
     let first = on(&core, "2026-10-05");
-    let printed = fingerprint(&core, &first.reference.identity);
+    let printed = read_now(&core, &first.reference.identity);
     let described = EventDraft {
         title: "Pilates".into(),
         description: "Warm up".into(),
@@ -1923,7 +1917,7 @@ fn an_exception_with_the_values_of_its_recurring_event_isnt_counted() {
     assert_eq!(
         core.exception_counts(&first.reference, described).unwrap(),
         counts(
-            &printed,
+            printed,
             TakenFields {
                 description: true,
                 ..TITLE
@@ -1946,20 +1940,20 @@ fn a_change_of_no_field_an_exception_takes_counts_none_that_stay() {
     let work = calendar(&core, "Work");
     yoga_with_exceptions(&core, home.id);
     let first = on(&core, "2026-10-05");
-    let printed = fingerprint(&core, &first.reference.identity);
+    let printed = read_now(&core, &first.reference.identity);
     let counted = |draft| core.exception_counts(&first.reference, draft).unwrap();
 
     let moved = EventDraft {
         calendar_id: work.id,
         ..draft_of(&core, &first)
     };
-    assert_eq!(counted(moved), counts(&printed, NONE_TAKEN, (0, 0), (0, 0)));
+    assert_eq!(counted(moved), counts(printed, NONE_TAKEN, (0, 0), (0, 0)));
     // Longer at the same start: both stay.
     let longer = timed("2026-10-05T18:00:00", "2026-10-05T19:30:00");
     assert_eq!(
         core.reschedule_exception_counts(&first.reference, longer)
             .unwrap(),
-        counts(&printed, NONE_TAKEN, (0, 0), (0, 0))
+        counts(printed, NONE_TAKEN, (0, 0), (0, 0))
     );
     let located = EventDraft {
         location: "Gym".into(),
@@ -1971,7 +1965,7 @@ fn a_change_of_no_field_an_exception_takes_counts_none_that_stay() {
     };
     assert_eq!(
         counted(located.clone()),
-        counts(&printed, location, (0, 0), (0, 0))
+        counts(printed, location, (0, 0), (0, 0))
     );
     // The renamed one has a title of its own; the moved one takes it either
     // way.
@@ -1982,7 +1976,7 @@ fn a_change_of_no_field_an_exception_takes_counts_none_that_stay() {
     assert_eq!(
         counted(renamed),
         counts(
-            &printed,
+            printed,
             TakenFields {
                 title: true,
                 ..location
@@ -2035,7 +2029,7 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
     let home = calendar(&core, "Home");
     yoga_with_three_exceptions(&core, home.id);
     let third = on(&core, "2026-10-19");
-    let printed = fingerprint(&core, &third.reference.identity);
+    let printed = read_now(&core, &third.reference.identity);
     let counted = |repeat| {
         core.exception_counts(&third.reference, repeating(&core, &third, repeat))
             .unwrap()
@@ -2044,12 +2038,12 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
     // Not repeating any more: all three go, from 19 October on two. A
     // change of the repeat rule alone gives those that stay nothing to take
     // (ticket 260).
-    assert_eq!(counted(None), counts(&printed, NONE_TAKEN, (0, 2), (0, 3)));
+    assert_eq!(counted(None), counts(printed, NONE_TAKEN, (0, 2), (0, 3)));
     // Until 31 October: 2 November goes.
     let until_october = Some(weekly(until("2026-10-31")));
     assert_eq!(
         counted(until_october),
-        counts(&printed, NONE_TAKEN, (0, 1), (0, 1))
+        counts(printed, NONE_TAKEN, (0, 1), (0, 1))
     );
     // Every two weeks: from 5 October, 12 and 26 October go; from 19
     // October, 26 October.
@@ -2059,7 +2053,7 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
     });
     assert_eq!(
         counted(fortnightly),
-        counts(&printed, NONE_TAKEN, (0, 1), (0, 2))
+        counts(printed, NONE_TAKEN, (0, 1), (0, 2))
     );
     // A change of the title drops none, and counts the one before the
     // third with a title of its own.
@@ -2069,7 +2063,7 @@ fn a_change_that_drops_exceptions_counts_those_whose_occurrence_goes_in_each_sco
     };
     assert_eq!(
         core.exception_counts(&third.reference, renamed).unwrap(),
-        counts(&printed, TITLE, (0, 0), (1, 0))
+        counts(printed, TITLE, (0, 0), (1, 0))
     );
 }
 
@@ -2082,14 +2076,14 @@ fn a_change_with_no_occurrence_in_one_scope_is_counted_for_the_other() {
     let home = calendar(&core, "Home");
     yoga_with_three_exceptions(&core, home.id);
     let third = on(&core, "2026-10-19");
-    let printed = fingerprint(&core, &third.reference.identity);
+    let printed = read_now(&core, &third.reference.identity);
     let ended = |date| repeating(&core, &third, Some(weekly(until(date))));
     let counted = |draft| core.exception_counts(&third.reference, draft);
 
     // From 19 October none is before the 10th; from 5 October, that one.
     assert_eq!(
         counted(ended("2026-10-10")).unwrap(),
-        counts(&printed, NONE_TAKEN, (0, 0), (0, 3))
+        counts(printed, NONE_TAKEN, (0, 0), (0, 3))
     );
     // None in either scope is the error.
     assert!(matches!(
@@ -2612,7 +2606,6 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
     let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
     core.reschedule_event(
         &reference(&core, apart.reference.identity.event),
-        None,
         StaleChoice::Refuse,
         later,
     )
@@ -2702,13 +2695,8 @@ fn a_drop_on_an_occurrence_whose_rule_is_gone_now_is_refused() {
         repeat: None,
         ..draft_of(&core, &on(&core, "2026-10-05"))
     };
-    core.edit_event(
-        &reference(&core, id),
-        Some(&fingerprint(&core, id)),
-        StaleChoice::Refuse,
-        single,
-    )
-    .unwrap();
+    core.edit_event(&reference(&core, id), StaleChoice::Refuse, single)
+        .unwrap();
 
     let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
     let counted = core.reschedule_exception_counts(&second.reference, later);
@@ -2810,7 +2798,7 @@ fn an_exception_naming_no_occurrence_stays_until_a_change_of_timing() {
     let home = calendar(&core, "Home");
     yoga_with_a_tuesday(&core, home.id);
     let first = on(&core, "2026-10-05");
-    let printed = fingerprint(&core, &first.reference.identity);
+    let printed = read_now(&core, &first.reference.identity);
     let tuesday = on(&core, "2026-10-13");
     assert_eq!(
         harness.stored_recurrence_id(tuesday.reference.identity.event),
@@ -2823,7 +2811,7 @@ fn an_exception_naming_no_occurrence_stays_until_a_change_of_timing() {
     assert_eq!(
         core.exception_counts(&first.reference, renamed.clone())
             .unwrap(),
-        counts(&printed, TITLE, (1, 0), (1, 0))
+        counts(printed, TITLE, (1, 0), (1, 0))
     );
 
     // A new title keeps it, with its own title, or with "Also change …"
@@ -2859,7 +2847,7 @@ fn an_exception_naming_no_occurrence_stays_until_a_change_of_timing() {
     assert_eq!(
         core.reschedule_exception_counts(&first.reference, later)
             .unwrap(),
-        counts(&printed, NONE_TAKEN, (0, 1), (0, 1))
+        counts(printed, NONE_TAKEN, (0, 1), (0, 1))
     );
     for remove_dropped in [true, false] {
         let harness = Harness::new();
@@ -3587,7 +3575,6 @@ fn an_event_moved_into_a_calendar_with_its_uid_gets_a_new_one() {
 
     core.edit_event(
         &reference(core, at_home.reference.identity.event),
-        None,
         StaleChoice::Refuse,
         both.moved_to_work(&at_home),
     )
@@ -3657,7 +3644,6 @@ fn a_lone_exception_moved_into_a_calendar_with_its_uid_stays_an_event_of_its_own
     both.core
         .edit_event(
             &reference(&both.core, lone.reference.identity.event),
-            None,
             StaleChoice::Refuse,
             both.moved_to_work(&lone),
         )

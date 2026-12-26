@@ -187,7 +187,6 @@ mod original_server_data {
 
         core.edit_event(
             &reference(&core, id),
-            None,
             StaleChoice::Refuse,
             draft(
                 work,
@@ -209,7 +208,6 @@ mod original_server_data {
 
         core.edit_event(
             &reference(&core, id),
-            None,
             StaleChoice::Refuse,
             draft(
                 home,

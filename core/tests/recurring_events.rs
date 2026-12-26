@@ -2,7 +2,7 @@ mod support;
 
 use support::reference;
 
-use support::{assert_malfunction, details, fingerprint, panic_message};
+use support::{assert_malfunction, details, panic_message};
 
 use freecal_core::StaleChoice;
 use freecal_core::{
@@ -321,7 +321,6 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
 
     core.edit_event(
         &reference(&core, created.reference.identity.event),
-        Some(&fingerprint(&core, created.reference.identity.event)),
         StaleChoice::Refuse,
         recurring(
             home.id,
@@ -358,7 +357,6 @@ fn an_edit_can_change_or_remove_the_repeat_rule() {
     let daily = repeat(Frequency::Daily, 1, count(2));
     core.edit_event(
         &reference(&core, id),
-        Some(&fingerprint(&core, id)),
         StaleChoice::Refuse,
         recurring(home.id, "Yoga", shown_times, daily),
     )
@@ -368,7 +366,6 @@ fn an_edit_can_change_or_remove_the_repeat_rule() {
 
     core.edit_event(
         &reference(&core, id),
-        Some(&fingerprint(&core, id)),
         StaleChoice::Refuse,
         draft(home.id, "Yoga", shown_times),
     )
@@ -399,7 +396,6 @@ fn a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop() {
 
     let edited = core.edit_event(
         &reference(&core, id),
-        Some(&fingerprint(&core, id)),
         StaleChoice::Refuse,
         recurring(
             home.id,
@@ -1091,7 +1087,6 @@ fn a_custom_rule_from_a_file_keeps_its_weekdays_while_its_frequency_stays() {
 
     core.edit_event(
         &reference(&core, id),
-        Some(&fingerprint(&core, id)),
         StaleChoice::Refuse,
         recurring(
             home.id,
@@ -1216,7 +1211,6 @@ mod exceptions_alone {
         assert_eq!(invited.repeat, None);
         core.edit_event(
             &reference(&core, id),
-            None,
             StaleChoice::Refuse,
             draft(home.id, "Team (renamed)", shown_times),
         )
@@ -1566,7 +1560,6 @@ fn a_stored_rule_is_written_back_as_the_same_text() {
 
     core.edit_event(
         &reference(&core, key),
-        Some(&fingerprint(&core, key)),
         StaleChoice::Refuse,
         recurring(
             home.id,

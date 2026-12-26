@@ -90,7 +90,7 @@ use history::{SnapshotRead, SnapshotWriter};
 use ical::read::PinningZones;
 use remote::Remote;
 use store::{CalendarToSync, Store};
-pub use store::{EventEntryId, EventFingerprint, StoreCheckViolation, check_local_store};
+pub use store::{EventEntryId, StoreCheckViolation, check_local_store};
 use sync_scheduler::SyncScheduler;
 use sync_status::{RunningSync, RunningSyncs, SyncStatusKeeper};
 
@@ -903,22 +903,19 @@ impl Core {
     /// user's change ("Save mine anyway", which wins by the Field Groups).
     /// One deleted since is refused as deleted, or created again from the
     /// change with "Save mine anyway". A Recurring Event, whose change
-    /// writes its Exceptions too, is refused where it changed since, and
-    /// needs the [`EventFingerprint`] its details were read with as well,
-    /// refused the same where any of its Exceptions changed since, or
-    /// without one; a single Event and an Exception don't look at it. Gives
-    /// back the ID of the Event afterwards, a new one after a move to
-    /// another Calendar, which an Undo of the move takes back to the old
+    /// writes its Exceptions too, is refused where it changed since; until
+    /// ticket 315, which opens no Recurring Event whole, not where only an
+    /// Exception did. Gives back the ID of the Event afterwards, a new one
+    /// after a move to another Calendar, which an Undo of the move takes back to the old
     /// one, with the groups the later change touched that it was combined
     /// with.
     pub fn edit_event(
         &self,
         reference: &OccurrenceReference,
-        fingerprint: Option<&EventFingerprint>,
         choice: StaleChoice,
         draft: EventDraft,
     ) -> Result<SavedEdit> {
-        self.edit_whole(reference, fingerprint, choice, Edit::Draft(draft))
+        self.edit_whole(reference, choice, Edit::Draft(draft))
     }
 
     /// Moves an Event to another time, as a drag or a resize in the grid
@@ -931,16 +928,10 @@ impl Core {
     pub fn reschedule_event(
         &self,
         reference: &OccurrenceReference,
-        fingerprint: Option<&EventFingerprint>,
         choice: StaleChoice,
         shown_times: ShownTimes,
     ) -> Result<SavedEdit> {
-        self.edit_whole(
-            reference,
-            fingerprint,
-            choice,
-            Edit::Reschedule(shown_times),
-        )
+        self.edit_whole(reference, choice, Edit::Reschedule(shown_times))
     }
 
     /// Changes an Event as a whole, and gives back what was saved
@@ -948,7 +939,6 @@ impl Core {
     fn edit_whole(
         &self,
         reference: &OccurrenceReference,
-        fingerprint: Option<&EventFingerprint>,
         choice: StaleChoice,
         edit: Edit,
     ) -> Result<SavedEdit> {
@@ -959,7 +949,7 @@ impl Core {
         );
         let origin = edit.user_action(self.calendar_of(identity.event)?);
         self.write_snapshot(origin, read, |snapshot_writer| {
-            event::edit_event(snapshot_writer, zone, identity, fingerprint, choice, edit)
+            event::edit_event(snapshot_writer, zone, identity, choice, edit)
         })
     }
 
@@ -980,8 +970,8 @@ impl Core {
     /// Occurrence changed since: its Recurring Event, or an Exception made
     /// or changed at it; in "this and following events" and "all events",
     /// which write Exceptions the window never read, also where any of the
-    /// Event's Event Entries changed since the counts whose
-    /// [`EventFingerprint`] `choice` carries. The scope is
+    /// Event's Event Entries changed since the Snapshot of the counts
+    /// `choice` carries, the Scope Prompt's. The scope is
     /// alone, as an Exception; with every later one, as a Recurring Event of
     /// their own; or with all of them. What the user changed is what differs
     /// from the Occurrence as it was. Exceptions in the scope keep what they
@@ -1022,9 +1012,9 @@ impl Core {
     /// alone, with no Scope Prompt: an Exception that names no Occurrence
     /// of its rule (ADR 0022). Refused where the Occurrence changed since it
     /// was read, as [`Core::edit_occurrence`] refuses the edit, so that the
-    /// Scope Prompt never counts for a stale read. The counts carry the
-    /// [`EventFingerprint`] of their read, which the choice of a wider scope
-    /// hands back.
+    /// Scope Prompt never counts for a stale read. One read, in one
+    /// Database Transaction, whose Snapshot the counts carry, which the
+    /// choice of a wider scope hands back.
     pub fn exception_counts(
         &self,
         reference: &OccurrenceReference,
@@ -1032,7 +1022,10 @@ impl Core {
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
         let (identity, read) = (&reference.identity, reference.snapshot);
-        event::exception_counts(&*self.store(), zone, identity, read, &Edit::Draft(draft))
+        let store = self.store();
+        // Only read in; dropped, it keeps nothing.
+        let counted = store.begin()?;
+        event::exception_counts(&counted, zone, identity, read, &Edit::Draft(draft))
     }
 
     /// The [`Core::exception_counts`] of a move of one Occurrence, as
@@ -1045,7 +1038,10 @@ impl Core {
         let zone = self.clock.time_zone();
         let edit = Edit::Reschedule(shown_times);
         let (identity, read) = (&reference.identity, reference.snapshot);
-        event::exception_counts(&*self.store(), zone, identity, read, &edit)
+        let store = self.store();
+        // Only read in; dropped, it keeps nothing.
+        let counted = store.begin()?;
+        event::exception_counts(&counted, zone, identity, read, &edit)
     }
 
     /// Changes one Occurrence in a scope, and gives back the ID of the

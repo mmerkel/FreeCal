@@ -20,11 +20,11 @@ use std::time::Duration;
 use chrono::NaiveDate;
 use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
-    Core, ErrorCode, EventDraft, EventEntryId, EventFingerprint, EventHistoryLine, ExceptionCounts,
-    ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence,
-    OccurrenceDetails, OccurrenceIdentity, OccurrenceReference, SavedEdit, ScopeChoice, Settings,
-    SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SnapshotId, StaleChoice,
-    SyncStatuses, SyncTrigger, SystemClock, UndoAnswer, UndoReply, View, link_allowed,
+    Core, ErrorCode, EventDraft, EventEntryId, EventHistoryLine, ExceptionCounts, ExistingEvents,
+    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, OccurrenceDetails,
+    OccurrenceIdentity, OccurrenceReference, SavedEdit, ScopeChoice, Settings, SettingsUpdate,
+    ShownTimes, SidebarState, Signal, SignalSink, SnapshotId, StaleChoice, SyncStatuses,
+    SyncTrigger, SystemClock, UndoAnswer, UndoReply, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -390,11 +390,10 @@ fn create_event(core: State<Core>, draft: EventDraft) -> CommandResult<EventEntr
 fn edit_event(
     core: State<Core>,
     reference: OccurrenceReference,
-    fingerprint: Option<EventFingerprint>,
     choice: StaleChoice,
     draft: EventDraft,
 ) -> CommandResult<SavedEdit> {
-    core.edit_event(&reference, fingerprint.as_ref(), choice, draft)
+    core.edit_event(&reference, choice, draft)
         .map_err(ErrorCode::from)
 }
 
@@ -402,11 +401,10 @@ fn edit_event(
 fn reschedule_event(
     core: State<Core>,
     reference: OccurrenceReference,
-    fingerprint: Option<EventFingerprint>,
     choice: StaleChoice,
     shown_times: ShownTimes,
 ) -> CommandResult<SavedEdit> {
-    core.reschedule_event(&reference, fingerprint.as_ref(), choice, shown_times)
+    core.reschedule_event(&reference, choice, shown_times)
         .map_err(ErrorCode::from)
 }
 

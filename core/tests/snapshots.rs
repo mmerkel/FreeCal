@@ -39,7 +39,6 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
 
     core.edit_event(
         &reference(&core, key),
-        None,
         StaleChoice::Refuse,
         EventDraft {
             title: "Dentist, again".into(),
@@ -49,7 +48,6 @@ fn each_user_action_makes_one_snapshot_recording_its_kind() {
     .unwrap();
     core.reschedule_event(
         &reference(&core, key),
-        None,
         StaleChoice::Refuse,
         support::timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
     )
@@ -97,7 +95,6 @@ fn a_move_between_calendars_is_one_snapshot_spanning_both() {
 
     core.edit_event(
         &reference(&core, key),
-        None,
         StaleChoice::Refuse,
         dentist(work.id),
     )
@@ -127,7 +124,6 @@ fn removing_a_calendar_removes_its_entry_versions_and_the_snapshots_left_empty()
     let key = core.create_event(dentist(home.id)).unwrap();
     core.edit_event(
         &reference(&core, key),
-        None,
         StaleChoice::Refuse,
         dentist(work.id),
     )

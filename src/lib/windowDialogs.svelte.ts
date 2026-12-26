@@ -4,7 +4,6 @@ import type {
   Calendar,
   CalendarId,
   EventDraft,
-  EventFingerprint,
   ExceptionCounts,
   LaterChange,
   LeftOut,
@@ -43,14 +42,6 @@ type Open =
        * it asks the Scope Prompt.
        */
       reference: OccurrenceReference;
-      /**
-       * For an identity without a recurrence ID (an Event opened whole, or
-       * an Exception), the Event Fingerprint of the same read, which Save
-       * hands back so that the core refuses a change to a Recurring Event
-       * opened whole where one of its Exceptions changed since; null for an
-       * Occurrence of the rule, which hands back the counts' instead.
-       */
-      fingerprint: EventFingerprint | null;
     }
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
@@ -311,7 +302,6 @@ export class WindowDialogs {
       customRepeat: event.customRepeat,
       repeatable: event.repeatEditable,
       reference: event.reference,
-      fingerprint: event.fingerprint,
     });
   }
 
@@ -331,14 +321,14 @@ export class WindowDialogs {
       return;
     }
     if (editor?.kind !== 'editing') return;
-    const { reference, fingerprint } = editor;
+    const { reference } = editor;
     // The answer is dropped: the editor closes, and nothing stays open to
     // follow the Event. The Field Groups a Stale Edit was combined with go
     // to the toast of ticket 291.
     if (!asksScope(reference)) {
       // A Stale Edit is combined where it can be; asking about one the core
       // refuses is ticket 291's: until then the refusal is shown.
-      await this.#core.editEvent(reference, fingerprint, 'refuse', draft);
+      await this.#core.editEvent(reference, 'refuse', draft);
     } else {
       const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
       const choice = await this.#askScope(change, () =>
@@ -375,9 +365,9 @@ export class WindowDialogs {
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
     if (!asksScope(reference)) {
-      // A grid Occurrence carries no Event Fingerprint, and what moves here,
-      // a single Event or an Exception that changes alone, needs none.
-      write = () => this.#core.rescheduleEvent(reference, null, 'refuse', shownTimes);
+      // What moves here is a single Event or an Exception, which changes
+      // alone.
+      write = () => this.#core.rescheduleEvent(reference, 'refuse', shownTimes);
     } else {
       // The counts fail as the move does, as when the Occurrence changed
       // since the grid read it.

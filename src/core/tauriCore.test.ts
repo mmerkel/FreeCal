@@ -1,14 +1,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, test } from 'vitest';
-import {
-  accountId,
-  calendarId,
-  eventEntryId,
-  eventFingerprint,
-  occurrenceReference,
-  snapshotId,
-} from '../test/ids';
+import { accountId, calendarId, eventEntryId, occurrenceReference, snapshotId } from '../test/ids';
 import { seriesIdentity } from '../test/answers';
 import { tauriCore } from './tauriCore';
 
@@ -122,7 +115,7 @@ test('the Event commands pass their arguments under the names the shell expects'
   const identity = seriesIdentity(id, '2026-10-12T09:00:00');
   const whole = occurrenceReference({ event: id }, 'single');
   const reference = occurrenceReference(identity, 'recurringEvent');
-  const fingerprint = eventFingerprint('5e1f');
+  const snapshot = snapshotId(5);
 
   await tauriCore.listOccurrences(
     Temporal.PlainDate.from('2026-09-28'),
@@ -131,11 +124,11 @@ test('the Event commands pass their arguments under the names the shell expects'
   await tauriCore.occurrenceDetails(identity);
   await tauriCore.eventHistory(id);
   await tauriCore.createEvent(draft);
-  await tauriCore.editEvent(whole, fingerprint, 'refuse', draft);
-  await tauriCore.rescheduleEvent(whole, null, 'saveMine', draft.shownTimes);
+  await tauriCore.editEvent(whole, 'refuse', draft);
+  await tauriCore.rescheduleEvent(whole, 'saveMine', draft.shownTimes);
   await tauriCore.editOccurrence(
     reference,
-    { scope: 'all', fingerprint, exceptionsToo: true, removeDropped: false },
+    { scope: 'all', snapshot, exceptionsToo: true, removeDropped: false },
     draft,
   );
   await tauriCore.rescheduleOccurrence(reference, { scope: 'this' }, draft.shownTimes);
@@ -150,16 +143,13 @@ test('the Event commands pass their arguments under the names the shell expects'
     ['occurrence_details', { identity }],
     ['event_history', { id }],
     ['create_event', { draft }],
-    ['edit_event', { reference: whole, fingerprint, choice: 'refuse', draft }],
-    [
-      'reschedule_event',
-      { reference: whole, fingerprint: null, choice: 'saveMine', shownTimes: draft.shownTimes },
-    ],
+    ['edit_event', { reference: whole, choice: 'refuse', draft }],
+    ['reschedule_event', { reference: whole, choice: 'saveMine', shownTimes: draft.shownTimes }],
     [
       'edit_occurrence',
       {
         reference,
-        choice: { scope: 'all', fingerprint, exceptionsToo: true, removeDropped: false },
+        choice: { scope: 'all', snapshot, exceptionsToo: true, removeDropped: false },
         draft,
       },
     ],
@@ -216,8 +206,8 @@ test('the edits hand back what the shell answers', async () => {
     repeat: null,
   } as const;
 
-  expect(await tauriCore.editEvent(whole, null, 'refuse', draft)).toEqual(saved);
-  expect(await tauriCore.rescheduleEvent(whole, null, 'refuse', shownTimes)).toEqual(saved);
+  expect(await tauriCore.editEvent(whole, 'refuse', draft)).toEqual(saved);
+  expect(await tauriCore.rescheduleEvent(whole, 'refuse', shownTimes)).toEqual(saved);
   expect(await tauriCore.editOccurrence(reference, choice, draft)).toBe(answered);
   expect(await tauriCore.rescheduleOccurrence(reference, choice, shownTimes)).toBe(answered);
 });

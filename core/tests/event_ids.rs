@@ -4,7 +4,7 @@
 
 mod support;
 
-use support::{fingerprint, reference, unread};
+use support::{reference, unread};
 
 use freecal_core::{
     Calendar, Core, CoreError, EventDraft, OccurrenceIdentity, RepeatEnd, Scope, ScopeChoice,
@@ -46,14 +46,12 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
 
     let edited = core.edit_event(
         &reference(&core, old),
-        None,
         StaleChoice::Refuse,
         draft(home.id, "Doctor", times),
     );
     assert_eq!(edited.unwrap().event, old);
     let moved = core.edit_event(
         &reference(&core, old),
-        None,
         StaleChoice::Refuse,
         draft(work.id, "Doctor", times),
     );
@@ -212,14 +210,13 @@ fn the_id_of_a_deleted_event_reads_as_not_found_and_changes_as_deleted() {
     assert!(deleted(
         core.edit_event(
             &unread(&harness, gone),
-            None,
             StaleChoice::Refuse,
             draft(home.id, "Dentist", times)
         )
         .map(drop)
     ));
     assert!(deleted(
-        core.reschedule_event(&unread(&harness, gone), None, StaleChoice::Refuse, times)
+        core.reschedule_event(&unread(&harness, gone), StaleChoice::Refuse, times)
             .map(drop)
     ));
     assert!(deleted(core.delete_event(&unread(&harness, gone))));
@@ -287,13 +284,8 @@ fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
     let read = on(&core, "2026-10-12").reference;
     let second = read.identity.clone();
     let later = timed("2026-10-05T19:00:00", "2026-10-05T20:00:00");
-    core.reschedule_event(
-        &reference(&core, series),
-        Some(&fingerprint(&core, series)),
-        StaleChoice::Refuse,
-        later,
-    )
-    .unwrap();
+    core.reschedule_event(&reference(&core, series), StaleChoice::Refuse, later)
+        .unwrap();
 
     let changed =
         |result: &Result<(), CoreError>| matches!(result, Err(CoreError::ChangedSinceRead(_)));

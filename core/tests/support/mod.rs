@@ -14,8 +14,8 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
-    Colour, Core, CoreError, EventDraft, EventEntryId, EventFingerprint, EventKind, ExistingEvents,
-    Frequency, ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails,
+    Colour, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Frequency,
+    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails,
     OccurrenceIdentity, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
     ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus, WiderChoice,
 };
@@ -919,7 +919,7 @@ pub fn undo(core: &Core, snapshot: SnapshotId) -> Undone {
 /// The choice in the Scope Prompt of `scope` for a change to the
 /// Occurrence `identity`, with `exceptions_too`, and the Exceptions whose
 /// Occurrence the change drops removed, as the question has it at first;
-/// for a wider scope with the Event Fingerprint read now.
+/// for a wider scope with the Snapshot a read of it is made at now.
 pub fn choice(
     core: &Core,
     identity: &OccurrenceIdentity,
@@ -927,7 +927,7 @@ pub fn choice(
     exceptions_too: bool,
 ) -> ScopeChoice {
     let wider = || WiderChoice {
-        fingerprint: fingerprint(core, identity),
+        snapshot: read_now(core, identity),
         exceptions_too,
         remove_dropped: true,
     };
@@ -952,12 +952,10 @@ pub fn removing_dropped(choice: ScopeChoice, remove_dropped: bool) -> ScopeChoic
     }
 }
 
-/// The Event Fingerprint of the Event of the Occurrence or Event `of`, read
-/// now with the details of its Event opened whole.
-pub fn fingerprint(core: &Core, of: impl Identifies) -> EventFingerprint {
-    let whole = OccurrenceIdentity::of_event(of.named().event);
-    let details = core.occurrence_details(&whole).unwrap();
-    details.fingerprint.expect("an Event opened whole has one")
+/// The Snapshot a read of the Occurrence or Event `of` is made at now, as
+/// the Scope Prompt's counts would carry it.
+pub fn read_now(core: &Core, of: impl Identifies) -> SnapshotId {
+    reference(core, of).snapshot
 }
 
 /// What a test names an Occurrence or an Event by, to read its

@@ -22,7 +22,6 @@ pub(crate) use sql::{
 };
 
 use std::cell::Cell;
-use std::hash::{DefaultHasher, Hasher};
 use std::ops::Deref;
 use std::path::Path;
 
@@ -50,9 +49,9 @@ pub struct StoredEvent {
 /// and an Undo brings back an earlier one (ADR 0020), so its ID is named
 /// only inside the Local Store and the Calendar History, as Clippy's
 /// `disallowed-types` holds (`core/clippy.toml`): the rest of the core names
-/// an Event by its [`EventEntryId`]. It leaves them only hashed in an
-/// [`EventFingerprint`], and inside a [`UidEvent`] or [`CurrentVersions`],
-/// which the rest of the core compares only through their methods.
+/// an Event by its [`EventEntryId`]. It leaves them only inside a
+/// [`UidEvent`] or [`CurrentVersions`], which the rest of the core compares
+/// only through their methods.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct EntryVersionId(pub i64);
@@ -83,29 +82,6 @@ pub struct EventEntryId(pub(crate) i64);
 /// Undo may give back the rows of an earlier read with their content.
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct CurrentVersions(Vec<(EventEntryId, EntryVersionId)>);
-
-/// An Event Fingerprint: a hash of the current Entry Version IDs of all of
-/// an Event's Event Entries in its Calendar and UID, the Recurring Event's
-/// and every Exception's, from one read. A change that writes Event Entries
-/// its [`crate::OccurrenceReference`] doesn't cover, in a wider scope or to
-/// a Recurring Event opened whole, hands it back, and is refused
-/// ([`crate::CoreError::ChangedSinceRead`]) when the current one differs;
-/// an Undo that brings back the Entry Versions read makes it equal again.
-/// A 64-bit SipHash (Rust's `DefaultHasher`), as hex: two sets of Entry
-/// Versions give one by chance about once in 2^64 comparisons. Rust doesn't
-/// promise the same hash across its versions, so a fingerprint compares
-/// equal only within one run of the app, and nothing stores one.
-/// Plain on the wire and opaque to the window, which hands it back as it
-/// got it; its field is private to the Local Store, so the rest of the core
-/// only compares it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    test,
-    derive(ts_rs::TS),
-    ts(type = "string & { readonly __brand: \"EventFingerprint\" }")
-)]
-#[serde(transparent)]
-pub struct EventFingerprint(String);
 
 /// When an Entry Version was first written, beside others: a later new
 /// Entry Version comes after, and one an Undo brings back keeps its place
@@ -160,34 +136,18 @@ impl CurrentVersions {
         )
     }
 
-    /// Their Event Fingerprint, the same whatever order they were read in.
-    pub(crate) fn fingerprint(&self) -> EventFingerprint {
-        let mut sorted = self.0.clone();
-        sorted.sort_unstable();
-        let mut hasher = DefaultHasher::new();
-        for (event_entry, version) in sorted {
-            hasher.write_i64(event_entry.0);
-            hasher.write_i64(version.0);
-        }
-        // A string on the wire, as a JSON number would lose precision in the
-        // window past 2^53.
-        EventFingerprint(format!("{:016x}", hasher.finish()))
-    }
-
     /// Whether `version`, an Entry Version read of one of their Event
     /// Entries, is still that Event Entry's current one.
     pub(crate) fn holds(&self, version: &UidEvent) -> bool {
         (self.0.iter())
             .any(|&(event_entry, id)| event_entry == version.event_entry && id == version.id)
     }
-}
 
-impl EventFingerprint {
-    /// The fingerprint of Entry Versions with the row ID `version` alone,
-    /// for the generated TypeScript samples.
-    #[cfg(test)]
-    pub(crate) fn sample(version: i64) -> Self {
-        CurrentVersions(vec![(EventEntryId(1), EntryVersionId(version))]).fingerprint()
+    /// Whether they are exactly `versions`, Entry Versions read of one UID,
+    /// in whatever order: the same Event Entries, each at the Entry Version
+    /// read.
+    pub(crate) fn are(&self, versions: &[UidEvent]) -> bool {
+        self.0.len() == versions.len() && versions.iter().all(|version| self.holds(version))
     }
 }
 

@@ -12,15 +12,29 @@ Spec: US-156; "Core application interface". ADRs 0019 (as amended by 303), 0020 
 
 **Blocked by:** 303
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
-- [ ] A change in "this and following" or "all events" is refused where any Event Entry of its UID changed since its Snapshot, naming the groups touched, and goes ahead where an Undo brought back what was read (tests through the core interface)
-- [ ] The tests of a Recurring Event opened whole switched off until 315
-- [ ] The Event Fingerprint is gone from the core, the window, `GLOSSARY.md` and the layout plan
-- [ ] The types regenerated, the window and the fake core without the fingerprint (window tests)
+- [x] A change in "this and following" or "all events" is refused where any Event Entry of its UID changed since its Snapshot, naming the groups touched, and goes ahead where an Undo brought back what was read (tests through the core interface)
+- [x] The tests of a Recurring Event opened whole switched off until 315
+- [x] The Event Fingerprint is gone from the core, the window, `GLOSSARY.md` and the layout plan
+- [x] The types regenerated, the window and the fake core without the fingerprint (window tests)
 
 ## Comments
 
 2026-12-25: shrunk to the Scope Prompt's Snapshot (the Undo and Divergence decisions, `.scratch/freecal-v1/undo-and-conflicts-decisions.md`): a Recurring Event opened whole goes with 315, the next ticket, its tests switched off here until then; Effort M to S.
+
+2026-12-26 (implementation): Started from commit f2c311a.
+
+Decisions, for review:
+- **The counts' Snapshot is their own read's**, not the reference's: `Core::exception_counts` and `Core::reschedule_exception_counts` read in one Database Transaction they drop, as `occurrence_details` does, and the counts carry its Snapshot (`Store::read_snapshot`), so a change to another Exception between the read and the Scope Prompt doesn't refuse the change the user chose by counts that already saw it. Strongest con: one more Database Transaction per Scope Prompt, and the counts' Snapshot can be newer than the reference's, so the window holds two Snapshots for one change.
+- **The refusal's groups are compared per Event Entry** (`Loaded::touched_since`, `core/src/event/mod.rs`), each Event Entry's Entry Version then against now through `touched_groups`, one made or deleted since counting as the times, rather than one `UidVersions` keyed by recurrence ID over the whole UID: the Local Store lets two Exceptions of a UID name one Occurrence, where `UidVersions::new` fails. Strongest con: an Exception deleted and another made at the same Occurrence since reads as the times touched, not as the groups in which their contents differ.
+- **`only_the_details_of_an_event_opened_whole_carry_a_fingerprint` deleted**, not switched off until 315 as the ticket says: it reads `OccurrenceDetails::fingerprint`, which goes here, so it can't compile. `a_recurring_event_opened_whole_is_refused_…` (without its "none handed" case, as no fingerprint is handed) and `a_recurring_event_opened_whole_goes_ahead_…` are switched off `until ticket 315`; `an_exception_opened_whole_needs_no_fingerprint` stays on, renamed `an_exception_opened_whole_goes_ahead_when_another_exception_changed`. Strongest con: 315 has one test fewer to delete, and the name of the switched-off `…_goes_ahead_with_the_fingerprint_of_its_details` still says "fingerprint", kept as switching off keeps a name.
+
+Built: `WiderChoice::snapshot` and `ExceptionCounts::snapshot` (`event/scope.rs`) in place of the fingerprint; `ScopeChoice::checked` refuses through `Loaded::check_as_read` (the UID at that Snapshot by `Source::events_with_uid_at`, compared by `CurrentVersions::are`), `Meanwhile::Unknown` at a Snapshot the Local Store can't tell; `edit_event`, `reschedule_event` and `OccurrenceDetails` lose the fingerprint, and until 315 a Recurring Event opened whole is refused only where its reference is stale. New tests in `core/tests/stale_reads.rs`: the counts carry their read's Snapshot; refused naming the groups (an Exception made since: the times; renamed: the title; deleted since: the times); going ahead after an Undo and after a change to another Event; unknown Snapshots. The window, the fake core's samples and their tests hand back the counts' `snapshot`.
+
+New terms: none (code names only: `Loaded::check_as_read`, `Loaded::touched_since`, `CurrentVersions::are`, the test helper `read_now`).
+
+Conformance Breaches: none.
+

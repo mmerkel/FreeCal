@@ -88,7 +88,6 @@ impl OnServer {
         self.core
             .edit_event(
                 &reference(&self.core, event.reference.identity.event),
-                None,
                 StaleChoice::Refuse,
                 EventDraft {
                     title: new_title.to_owned(),
@@ -472,7 +471,6 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
                 &on_server.core,
                 on_server.event("Standup").reference.identity.event,
             ),
-            None,
             StaleChoice::Refuse,
             EventDraft {
                 title: "Standup moved".to_owned(),

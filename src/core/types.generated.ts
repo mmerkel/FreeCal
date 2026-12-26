@@ -147,24 +147,6 @@ repeat: Repeat | null, };
 export type EventEntryId = number & { readonly __brand: "EventEntryId" };
 
 /**
- * An Event Fingerprint: a hash of the current Entry Version IDs of all of
- * an Event's Event Entries in its Calendar and UID, the Recurring Event's
- * and every Exception's, from one read. A change that writes Event Entries
- * its [`crate::OccurrenceReference`] doesn't cover, in a wider scope or to
- * a Recurring Event opened whole, hands it back, and is refused
- * ([`crate::CoreError::ChangedSinceRead`]) when the current one differs;
- * an Undo that brings back the Entry Versions read makes it equal again.
- * A 64-bit SipHash (Rust's `DefaultHasher`), as hex: two sets of Entry
- * Versions give one by chance about once in 2^64 comparisons. Rust doesn't
- * promise the same hash across its versions, so a fingerprint compares
- * equal only within one run of the app, and nothing stores one.
- * Plain on the wire and opaque to the window, which hands it back as it
- * got it; its field is private to the Local Store, so the rest of the core
- * only compares it.
- */
-export type EventFingerprint = string & { readonly __brand: "EventFingerprint" };
-
-/**
  * What the Snapshot of an [`EventHistoryLine`] did to the Event.
  */
 export type EventHistoryChange = { "kind": "appeared", title: string, } | { "kind": "changed", changes: Array<FieldGroupChange>, } | { "kind": "deleted" };
@@ -193,8 +175,8 @@ export type EventKind = "single" | "recurringEvent" | "exception";
  * The Exceptions that a change to an Occurrence reaches in each scope,
  * besides the one changed (see [`ScopeExceptions`]), the fields in which
  * the Recurring Event changes, and those of them it takes from the changed
- * Occurrence beyond the edit, and the Event Fingerprint of the read they
- * were counted in, which the user's choice hands back.
+ * Occurrence beyond the edit, and the Snapshot of the read they were
+ * counted in, the Scope Prompt's, which the user's choice hands back.
  */
 export type ExceptionCounts = { thisAndFollowing: ScopeExceptions,
 /**
@@ -213,7 +195,12 @@ taken: TakenFields,
  * the changed Occurrence, an Exception, that the Recurring Event takes
  * beyond the edit, which the question names in a line (ticket 262).
  */
-ownValues: TakenFields, fingerprint: EventFingerprint, };
+ownValues: TakenFields,
+/**
+ * The Snapshot the counts were read at (`GLOSSARY.md`, "Snapshot"),
+ * which a change in a wider scope hands back in its [`WiderChoice`].
+ */
+snapshot: SnapshotId, };
 
 /**
  * What an import does with the Events its Calendar already has (same UID),
@@ -363,16 +350,7 @@ export type OccurrenceDetails = {
  * says whether a change to it asks the Scope Prompt: an Occurrence of
  * the rule is the Recurring Event's.
  */
-reference: OccurrenceReference,
-/**
- * For an identity that names no recurrence ID (an Event opened whole,
- * or an Exception wherever it was opened), the Event Fingerprint of its
- * Event's Event Entries, from the same read, which the edit and the move
- * of an Event opened whole hand back: a Recurring Event's writes its
- * Exceptions too. None for an Occurrence of the rule, whose changes
- * hand back the counts' instead.
- */
-fingerprint: EventFingerprint | null, calendarId: CalendarId, title: string,
+reference: OccurrenceReference, calendarId: CalendarId, title: string,
 /**
  * When it happens: an Occurrence of the rule's own times, else its
  * Event's.
@@ -553,10 +531,10 @@ export type Scope = "this" | "thisAndFollowing" | "all";
 /**
  * What the user chose in the Scope Prompt: the scope, and for "this and
  * following events" and "all events", which write Exceptions the window
- * never read, what becomes of them with the Event Fingerprint of the counts
- * the user chose by ([`WiderChoice`]). "This" carries none, by its type:
- * the Occurrence Reference covers what it writes, and a fingerprint would
- * refuse it over another Exception's change.
+ * never read, what becomes of them with the Snapshot of the counts the
+ * user chose by ([`WiderChoice`]). "This" carries none, by its type: the
+ * Occurrence Reference covers what it writes, and the counts' Snapshot
+ * would refuse it over another Exception's change.
  */
 export type ScopeChoice = { "scope": "this" } | { "scope": "thisAndFollowing" } & WiderChoice | { "scope": "all" } & WiderChoice;
 
@@ -771,11 +749,11 @@ export type UserAction = "created" | "edited" | "rescheduled" | "movedBetweenCal
 export type View = "day" | "week" | "month";
 
 /**
- * The choice of "this and following events" or "all events": the Event
- * Fingerprint of the [`ExceptionCounts`] it was made by, which the change
- * is refused by when the Event's Event Entries changed since
+ * The choice of "this and following events" or "all events": the Snapshot
+ * of the [`ExceptionCounts`] it was made by, the Scope Prompt's, which the
+ * change is refused by when any of the Event's Event Entries changed since
  * ([`CoreError::ChangedSinceRead`]), whether the Exceptions that stay take
  * the change of the [`TakenFields`] too, and whether those whose
  * Occurrence the change drops are removed, else kept as single Events.
  */
-export type WiderChoice = { fingerprint: EventFingerprint, exceptionsToo: boolean, removeDropped: boolean, };
+export type WiderChoice = { snapshot: SnapshotId, exceptionsToo: boolean, removeDropped: boolean, };

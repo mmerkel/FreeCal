@@ -15,13 +15,7 @@ import type {
 import hostile from '../../fixtures/hostile-event.json';
 import { t } from '../i18n';
 import { caldavAccount, calendar, dateChanged, localAccount, scriptWindow } from '../test/answers';
-import {
-  calendarId,
-  eventEntryId,
-  eventFingerprint,
-  occurrenceReference,
-  snapshotId,
-} from '../test/ids';
+import { calendarId, eventEntryId, occurrenceReference, snapshotId } from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
 import { WindowDialogs } from './windowDialogs.svelte';
 import { WindowModel } from './windowModel.svelte';
@@ -78,15 +72,15 @@ const draftOf = (dialogs: WindowDialogs): EventDraft => {
   return open.draft;
 };
 
-/** The Event Fingerprint the counts carry. */
-const counted = eventFingerprint('counted');
+/** The Snapshot the counts carry. */
+const counted = snapshotId(7);
 /** Counts of 4 Exceptions that stay from the Occurrence on, and 5 for all events. */
 const fourAndFive = {
   thisAndFollowing: { stay: 4, dropped: 0, cancelledBack: 0 },
   all: { stay: 5, dropped: 0, cancelledBack: 0 },
   taken: { title: true, location: false, description: false },
   ownValues: { title: false, location: false, description: false },
-  fingerprint: counted,
+  snapshot: counted,
 };
 
 describe('the Scope Prompt of an edit', () => {
@@ -111,7 +105,7 @@ describe('the Scope Prompt of an edit', () => {
 
     dialogs.chooseScope({
       scope: 'thisAndFollowing',
-      fingerprint: counted,
+      snapshot: counted,
       exceptionsToo: true,
       removeDropped: true,
     });
@@ -123,7 +117,7 @@ describe('the Scope Prompt of an edit', () => {
         recurringDetails.reference,
         {
           scope: 'thisAndFollowing',
-          fingerprint: counted,
+          snapshot: counted,
           exceptionsToo: true,
           removeDropped: true,
         },
@@ -187,9 +181,7 @@ describe('the Scope Prompt of an edit', () => {
     await dialogs.save(draft);
 
     expect(core.callsOf('exceptionCounts')).toEqual([]);
-    expect(core.callsOf('editEvent')).toEqual([
-      [sampleEvent.reference, sampleEvent.fingerprint, 'refuse', draft],
-    ]);
+    expect(core.callsOf('editEvent')).toEqual([[sampleEvent.reference, 'refuse', draft]]);
   });
 
   test('an edit of an Exception opened by its ID alone asks the Scope Prompt', async () => {
@@ -243,7 +235,7 @@ describe('the Scope Prompt of an edit', () => {
       dialogs.chooseScope(
         scope === 'this'
           ? { scope }
-          : { scope, fingerprint: counted, exceptionsToo: false, removeDropped: true },
+          : { scope, snapshot: counted, exceptionsToo: false, removeDropped: true },
       );
       await saved;
       await settled();
@@ -279,7 +271,7 @@ describe('the Scope Prompt of a changed repeat', () => {
 
     dialogs.chooseScope({
       scope: 'all',
-      fingerprint: counted,
+      snapshot: counted,
       exceptionsToo: false,
       removeDropped: true,
     });
@@ -288,7 +280,7 @@ describe('the Scope Prompt of a changed repeat', () => {
     expect(core.callsOf('editOccurrence')).toEqual([
       [
         recurringDetails.reference,
-        { scope: 'all', fingerprint: counted, exceptionsToo: false, removeDropped: true },
+        { scope: 'all', snapshot: counted, exceptionsToo: false, removeDropped: true },
         draft,
       ],
     ]);
@@ -366,9 +358,7 @@ describe('the Scope Prompt of a drop', () => {
     await dialogs.reschedule(singleReference, shownTimes);
 
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
-    expect(core.callsOf('rescheduleEvent')).toEqual([
-      [singleReference, null, 'refuse', shownTimes],
-    ]);
+    expect(core.callsOf('rescheduleEvent')).toEqual([[singleReference, 'refuse', shownTimes]]);
   });
 
   test('a failed move says why and rejects, until a move succeeds', async () => {

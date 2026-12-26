@@ -17,11 +17,11 @@ use crate::event::RecurrenceId;
 
 use crate::{
     Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
-    Colour, ErrorCode, EventDraft, EventEntryId, EventFingerprint, EventKind, ExceptionCounts,
-    ExistingEvents, Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails,
-    OccurrenceIdentity, OccurrenceReference, Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope,
-    ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes,
-    SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View, WiderChoice,
+    Colour, ErrorCode, EventDraft, EventEntryId, EventKind, ExceptionCounts, ExistingEvents,
+    Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails, OccurrenceIdentity,
+    OccurrenceReference, Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope, ScopeChoice,
+    ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes, SidebarState,
+    Signal, StructuredText, TakenFields, UnsentChange, View, WiderChoice,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -87,7 +87,6 @@ fn types() -> (String, Vec<String>) {
     types.visit::<TakenFields>();
     types.visit::<ScopeChoice>();
     types.visit::<WiderChoice>();
-    types.visit::<EventFingerprint>();
     types.visit::<StaleChoice>();
     types.visit::<SavedEdit>();
     types.visit::<Signal>();
@@ -199,7 +198,6 @@ fn samples_file() -> (String, Vec<String>) {
             OccurrenceIdentity::of_event(event_id),
             EventKind::RecurringEvent,
         ),
-        fingerprint: Some(EventFingerprint::sample(11)),
         calendar_id: CalendarId(2),
         title: "Dentist".to_owned(),
         shown_times: timed,
@@ -247,7 +245,6 @@ fn samples_file() -> (String, Vec<String>) {
             },
             EventKind::RecurringEvent,
         ),
-        fingerprint: None,
         ..event.clone()
     };
     let server = ServerLogin {
@@ -518,7 +515,7 @@ fn samples_file() -> (String, Vec<String>) {
                     location: false,
                     description: true,
                 },
-                fingerprint: EventFingerprint::sample(11),
+                snapshot: SnapshotId(11),
             },
             ExceptionCounts {
                 this_and_following: ScopeExceptions {
@@ -537,7 +534,7 @@ fn samples_file() -> (String, Vec<String>) {
                     location: true,
                     description: false,
                 },
-                fingerprint: EventFingerprint::sample(12),
+                snapshot: SnapshotId(12),
             },
         ]),
         samples(&[ScopeExceptions {
@@ -553,22 +550,21 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[
             ScopeChoice::This,
             ScopeChoice::ThisAndFollowing(WiderChoice {
-                fingerprint: EventFingerprint::sample(11),
+                snapshot: SnapshotId(11),
                 exceptions_too: false,
                 remove_dropped: true,
             }),
             ScopeChoice::All(WiderChoice {
-                fingerprint: EventFingerprint::sample(11),
+                snapshot: SnapshotId(11),
                 exceptions_too: true,
                 remove_dropped: false,
             }),
         ]),
         samples(&[WiderChoice {
-            fingerprint: EventFingerprint::sample(11),
+            snapshot: SnapshotId(11),
             exceptions_too: true,
             remove_dropped: false,
         }]),
-        samples(&[EventFingerprint::sample(11)]),
         samples(&[StaleChoice::Refuse, StaleChoice::SaveMine]),
         samples(&[
             SavedEdit {

@@ -51,9 +51,9 @@ pub enum CoreError {
     /// change handed an Occurrence Reference whose Occurrence changed since
     /// the Snapshot it was read at, where the change can't be combined with
     /// the later one, or was deleted since, or read at a Snapshot the Local
-    /// Store can't tell it at; or, for a change that writes Exceptions the reference
-    /// doesn't cover, handed an Event Fingerprint that is no longer
-    /// current, or none.
+    /// Store can't tell it at; or, for a change in a wider scope, which
+    /// writes Exceptions the reference doesn't cover, where any of the
+    /// Event's Event Entries changed since the Scope Prompt's Snapshot.
     #[error("the Event changed or was deleted since it was read: {0:?}")]
     ChangedSinceRead(Meanwhile),
     #[error("an Event can't end before it starts")]

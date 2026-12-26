@@ -5,11 +5,11 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import type { ExceptionCounts, TakenFields } from '../core/types';
-import { eventFingerprint } from '../test/ids';
+import { snapshotId } from '../test/ids';
 import ScopeDialog, { type ScopeChange } from './ScopeDialog.svelte';
 
-/** The Event Fingerprint the counts carry. */
-const counted = eventFingerprint('counted');
+/** The Snapshot the counts carry. */
+const counted = snapshotId(7);
 const title: TakenFields = { title: true, location: false, description: false };
 const nothingTaken: TakenFields = { title: false, location: false, description: false };
 
@@ -19,7 +19,7 @@ const staying = (thisAndFollowing: number, all: number): ExceptionCounts => ({
   all: { stay: all, dropped: 0, cancelledBack: 0 },
   taken: title,
   ownValues: nothingTaken,
-  fingerprint: counted,
+  snapshot: counted,
 });
 
 function show(change: ScopeChange, counts: ExceptionCounts = staying(0, 0)) {
@@ -60,7 +60,7 @@ test('a changed repeat rule can’t be for this event alone', async () => {
 
   expect(onchoose).toHaveBeenCalledExactlyOnceWith({
     scope: 'thisAndFollowing',
-    fingerprint: counted,
+    snapshot: counted,
     exceptionsToo: false,
     removeDropped: true,
   });
@@ -68,10 +68,10 @@ test('a changed repeat rule can’t be for this event alone', async () => {
 
 test.each([
   ['This event', { scope: 'this' }],
-  ['This and following events', { scope: 'thisAndFollowing', fingerprint: counted }],
-  ['All events', { scope: 'all', fingerprint: counted }],
+  ['This and following events', { scope: 'thisAndFollowing', snapshot: counted }],
+  ['All events', { scope: 'all', snapshot: counted }],
 ])(
-  'choosing %s hands back the Event Fingerprint of the counts for a wider scope only',
+  'choosing %s hands back the Snapshot of the counts for a wider scope only',
   async (name, chosen) => {
     const user = userEvent.setup();
     const onchoose = show('edit');
@@ -82,7 +82,7 @@ test.each([
     expect(onchoose).toHaveBeenCalledOnce();
     const [choice] = onchoose.mock.calls[0];
     expect(choice).toMatchObject(chosen);
-    if (chosen.scope === 'this') expect(choice).not.toHaveProperty('fingerprint');
+    if (chosen.scope === 'this') expect(choice).not.toHaveProperty('snapshot');
   },
 );
 
@@ -121,7 +121,7 @@ test('the checkbox counts the Exceptions in the chosen scope, ticked, greyed out
 
   expect(onchoose).toHaveBeenCalledExactlyOnceWith({
     scope: 'all',
-    fingerprint: counted,
+    snapshot: counted,
     exceptionsToo: true,
     removeDropped: true,
   });
@@ -137,7 +137,7 @@ test('unticked, the Exceptions keep their own values', async () => {
 
   expect(onchoose).toHaveBeenCalledExactlyOnceWith({
     scope: 'all',
-    fingerprint: counted,
+    snapshot: counted,
     exceptionsToo: false,
     removeDropped: true,
   });
@@ -176,7 +176,7 @@ test.each([
       ...staying(0, 0),
       taken: { ...title, location: true },
       ownValues: ownLocation,
-      fingerprint: counted,
+      snapshot: counted,
     });
     const line = 'The series takes this event’s location';
 
@@ -188,7 +188,7 @@ test.each([
 
     expect(onchoose).toHaveBeenCalledExactlyOnceWith({
       scope,
-      fingerprint: counted,
+      snapshot: counted,
       exceptionsToo: false,
       removeDropped: true,
     });
@@ -237,7 +237,7 @@ test('greyed out, the checkbox keeps its value and is ignored', async () => {
     [
       {
         scope: 'thisAndFollowing',
-        fingerprint: counted,
+        snapshot: counted,
         exceptionsToo: false,
         removeDropped: true,
       },
@@ -253,7 +253,7 @@ test('a change that drops Exceptions asks to remove them, ticked at first, count
     all: { stay: 1, dropped: 3, cancelledBack: 0 },
     taken: title,
     ownValues: nothingTaken,
-    fingerprint: counted,
+    snapshot: counted,
   });
 
   expect(removeDropped()).toBeChecked();
@@ -273,7 +273,7 @@ test('a change that drops Exceptions asks to remove them, ticked at first, count
 
   expect(onchoose).toHaveBeenCalledExactlyOnceWith({
     scope: 'all',
-    fingerprint: counted,
+    snapshot: counted,
     exceptionsToo: true,
     removeDropped: false,
   });
@@ -285,7 +285,7 @@ test('where none stay, only the checkbox for those dropped shows', () => {
     all: { stay: 0, dropped: 2, cancelledBack: 0 },
     taken: nothingTaken,
     ownValues: nothingTaken,
-    fingerprint: counted,
+    snapshot: counted,
   });
 
   expect(screen.getAllByRole('checkbox')).toEqual([removeDropped()]);
@@ -298,7 +298,7 @@ test('the cancelled events that come back are named for the chosen scope only', 
     all: { stay: 0, dropped: 0, cancelledBack: 2 },
     taken: nothingTaken,
     ownValues: nothingTaken,
-    fingerprint: counted,
+    snapshot: counted,
   });
 
   expect(screen.queryByText(/come.? back/)).toBeNull();
@@ -322,7 +322,7 @@ test('"All events" isn’t offered where the change moves another than the first
     all: null,
     taken: nothingTaken,
     ownValues: nothingTaken,
-    fingerprint: counted,
+    snapshot: counted,
   });
 
   expect(radio('All events')).toBeDisabled();

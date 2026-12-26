@@ -318,14 +318,12 @@ mod pinned_zones {
 
         core.edit_event(
             &reference(&core, renamed),
-            None,
             StaleChoice::Refuse,
             support::draft(home.id, "Renamed", shown_times),
         )
         .unwrap();
         core.reschedule_event(
             &reference(&core, rescheduled),
-            None,
             StaleChoice::Refuse,
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
@@ -632,7 +630,6 @@ mod a_recurring_event_replaces_its_uid {
             .remove(0);
         core.edit_event(
             &reference(&core, alone.reference.identity.event),
-            None,
             StaleChoice::Refuse,
             draft(home.id, "Moved, renamed", alone.shown_times),
         )

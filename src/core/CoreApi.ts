@@ -6,7 +6,6 @@ import type {
   Calendar,
   CalendarId,
   EventEntryId,
-  EventFingerprint,
   EventHistoryLine,
   ErrorCode,
   EventDraft,
@@ -159,15 +158,12 @@ export interface CoreApi {
    * `changedSinceRead` naming the clashing groups where they don't, or
    * `deleted` where it was deleted meanwhile. `choice` `saveMine` saves it
    * anyway: its groups win, and one deleted meanwhile is made again. A
-   * Recurring Event writes its Exceptions too, and needs the Event
-   * Fingerprint its details were read with: it rejects with
-   * `changedSinceRead` where anything changed since, or without one, and
-   * doesn't look at `choice`. A single Event or an Exception doesn't look at
-   * `fingerprint`.
+   * Recurring Event writes its Exceptions too: it rejects with
+   * `changedSinceRead` where it changed since, and doesn't look at
+   * `choice`.
    */
   editEvent(
     reference: OccurrenceReference,
-    fingerprint: EventFingerprint | null,
     choice: StaleChoice,
     draft: EventDraft,
   ): Promise<SavedEdit>;
@@ -179,7 +175,6 @@ export interface CoreApi {
    */
   rescheduleEvent(
     reference: OccurrenceReference,
-    fingerprint: EventFingerprint | null,
     choice: StaleChoice,
     shownTimes: ShownTimes,
   ): Promise<SavedEdit>;
@@ -195,7 +190,7 @@ export interface CoreApi {
    * to afterwards, such as the Exception it became. Rejects with
    * `changedSinceRead` if the Occurrence changed since the read, and for the
    * wider scopes also if any Event Entry of the Event changed since the
-   * counts whose Event Fingerprint `choice` hands back.
+   * Snapshot of the counts `choice` hands back.
    */
   editOccurrence(
     reference: OccurrenceReference,
@@ -214,8 +209,8 @@ export interface CoreApi {
    * the Occurrence itself: those that stay and those whose Occurrence it
    * drops. `null` when the edit can only be to the Occurrence alone, with no
    * Scope Prompt, as for an Exception that names no Occurrence of its rule.
-   * The counts carry the Event Fingerprint of their read, which a choice of
-   * a wider scope hands back. Rejects with `changedSinceRead` where the
+   * The counts carry the Snapshot of their read, which a choice of a wider
+   * scope hands back. Rejects with `changedSinceRead` where the
    * Occurrence changed since it was read, as `editOccurrence` does.
    */
   exceptionCounts(

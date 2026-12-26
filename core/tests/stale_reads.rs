@@ -4,16 +4,16 @@
 //! (tickets 294 and 303), or one at a Snapshot it can't tell the
 //! Occurrence at (ticket 303);
 //! so does a delete, and the Scope Prompt's counts (ticket 295). A change
-//! that writes Event Entries the reference doesn't cover, in a wider scope
-//! or to a Recurring Event opened whole, hands back an Event Fingerprint
-//! too, and is refused when any of the Event's Event Entries changed since
-//! (ticket 296).
+//! in a wider scope, which writes Event Entries the reference doesn't
+//! cover, hands back the Snapshot of the Scope Prompt's counts too, and is
+//! refused when any of the Event's Event Entries changed since, naming the
+//! Field Groups the later change touched (tickets 296 and 304).
 
 mod support;
 
 use freecal_core::{
-    CalendarId, Core, CoreError, EventDraft, EventFingerprint, EventKind, ExistingEvents,
-    Occurrence, OccurrenceIdentity, OccurrenceReference, RepeatEnd, Scope, ScopeChoice, ShownTimes,
+    CalendarId, Core, CoreError, EventDraft, EventKind, ExistingEvents, FieldGroup, Occurrence,
+    OccurrenceIdentity, OccurrenceReference, RepeatEnd, Scope, ScopeChoice, ShownTimes,
     WiderChoice,
 };
 use freecal_core::{Meanwhile, SnapshotId, StaleChoice};
@@ -61,18 +61,13 @@ impl Change {
     ) -> Result<(), CoreError> {
         let renamed = renamed(core, calendar_id, &reference.identity, "Renamed", times);
         let moved = moved_to_seven(times);
-        // The Event Fingerprint read now, so that only the reference can
-        // refuse the change.
-        let now = (core.occurrence_details(&reference.identity).ok())
-            .and_then(|details| details.fingerprint);
-        let now = now.as_ref();
         let this = ScopeChoice::This;
         match self {
             Change::EditEvent => core
-                .edit_event(reference, now, StaleChoice::Refuse, renamed)
+                .edit_event(reference, StaleChoice::Refuse, renamed)
                 .map(drop),
             Change::RescheduleEvent => core
-                .reschedule_event(reference, now, StaleChoice::Refuse, moved)
+                .reschedule_event(reference, StaleChoice::Refuse, moved)
                 .map(drop),
             Change::DeleteEvent => core.delete_event(reference),
             Change::EditOccurrence => core.edit_occurrence(reference, this, renamed).map(drop),
@@ -196,7 +191,7 @@ fn a_change_to_the_event_it_names_refuses_each_change() {
         let read = dentist(&core, home);
         let now = again(&core, "2026-10-07");
         let renamed = draft(home, "Dentist, Dr. Weiss", now.shown_times);
-        core.edit_event(&now.reference, None, StaleChoice::Refuse, renamed)
+        core.edit_event(&now.reference, StaleChoice::Refuse, renamed)
             .unwrap();
 
         assert_refused(&harness, &core, change, &read);
@@ -250,13 +245,8 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
         let recurring = details(&core, first.reference.identity.event);
         let identity = &recurring.reference.identity;
         let renamed = renamed(&core, home, identity, "Pilates", &recurring.shown_times);
-        core.edit_event(
-            &recurring.reference,
-            recurring.fingerprint.as_ref(),
-            StaleChoice::Refuse,
-            renamed,
-        )
-        .unwrap();
+        core.edit_event(&recurring.reference, StaleChoice::Refuse, renamed)
+            .unwrap();
 
         assert_refused(&harness, &core, change, &read);
     }
@@ -266,8 +256,8 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 fn an_exception_made_at_the_occurrence_refuses_each_change() {
     // Not the edit and the move of an Event as a whole: they refuse an
     // Occurrence of the rule as not found, and a Recurring Event opened
-    // whole isn't made stale by its Exceptions (ticket 294's decisions), but
-    // refused by its Event Fingerprint (ticket 296's tests below). The
+    // whole isn't made stale by its Exceptions (ticket 294's decisions), nor
+    // refused by them until ticket 315 (tests below). The
     // delete of a whole Event from an Occurrence read is refused in
     // `deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are`.
     for change in OF_AN_OCCURRENCE {
@@ -511,23 +501,23 @@ fn renamed_in_scope(core: &Core, read: &Occurrence) -> EventDraft {
     )
 }
 
-/// The Event Fingerprint the Scope Prompt's counts give for the change of
+/// The Snapshot the Scope Prompt's counts carry for the change of
 /// [`change_in_scope`] to the Occurrence `read`.
-fn counted_fingerprint(core: &Core, read: &Occurrence, moving: bool) -> EventFingerprint {
+fn counted_snapshot(core: &Core, read: &Occurrence, moving: bool) -> SnapshotId {
     let counts = if moving {
         let moved = moved_to_seven(&read.shown_times);
         core.reschedule_exception_counts(&read.reference, moved)
     } else {
         core.exception_counts(&read.reference, renamed_in_scope(core, read))
     };
-    counts.unwrap().expect("the Scope Prompt asks").fingerprint
+    counts.unwrap().expect("the Scope Prompt asks").snapshot
 }
 
-/// The choice of the wider scope `scope` with the Event Fingerprint
-/// `fingerprint`.
-fn wider(scope: Scope, fingerprint: EventFingerprint) -> ScopeChoice {
+/// The choice of the wider scope `scope` with the counts' Snapshot
+/// `snapshot`.
+fn wider(scope: Scope, snapshot: SnapshotId) -> ScopeChoice {
     let chosen = WiderChoice {
-        fingerprint,
+        snapshot,
         exceptions_too: false,
         remove_dropped: true,
     };
@@ -539,11 +529,30 @@ fn wider(scope: Scope, fingerprint: EventFingerprint) -> ScopeChoice {
 }
 
 #[test]
+fn the_counts_carry_the_snapshot_of_their_read() {
+    for moving in [false, true] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        let read = second_yoga(&core, home);
+        // A write to another Event since the read moves the Snapshot a read
+        // is made at, and leaves the Occurrence as read.
+        dentist(&core, home);
+
+        let counted = counted_snapshot(&core, &read, moving);
+
+        assert_eq!(counted, newest_snapshot(&harness), "moving {moving}");
+        assert!(counted > read.reference.snapshot, "moving {moving}");
+    }
+}
+
+#[test]
 fn a_wider_scope_change_is_refused_when_an_exception_changed_since_the_counts() {
     for scope in [Scope::ThisAndFollowing, Scope::All] {
         for moving in [false, true] {
-            // An Exception made since the counts, and one changed since.
-            for made_before in [false, true] {
+            // An Exception made since the counts, which counts as a change
+            // of the times, and one renamed since.
+            for (made_before, touched) in [(false, FieldGroup::Times), (true, FieldGroup::Title)] {
                 let harness = Harness::new();
                 let core = harness.open();
                 let home = calendar(&core, "Home").id;
@@ -551,20 +560,44 @@ fn a_wider_scope_change_is_refused_when_an_exception_changed_since_the_counts() 
                 if made_before {
                     rename_alone(&core, "2026-10-19", "Yoga, room 3");
                 }
-                let counted = counted_fingerprint(&core, &read, moving);
+                let counted = counted_snapshot(&core, &read, moving);
                 rename_alone(&core, "2026-10-19", "Yoga, room 4");
                 let before = (newest_snapshot(&harness), shown(&core));
 
                 let made = change_in_scope(&core, &read, moving, wider(scope, counted));
 
                 let case = (scope, moving, made_before);
-                assert!(
-                    matches!(made, Err(CoreError::ChangedSinceRead(_))),
-                    "{case:?} refused, got {made:?}"
-                );
+                match made {
+                    Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups })) => {
+                        assert_eq!(groups, vec![touched], "{case:?}");
+                    }
+                    made => panic!("{case:?} refused, got {made:?}"),
+                }
                 let after = (newest_snapshot(&harness), shown(&core));
                 assert_eq!(after, before, "{case:?} wrote nothing");
             }
+        }
+    }
+}
+
+#[test]
+fn a_wider_scope_change_is_refused_when_an_exception_was_deleted_since_the_counts() {
+    for scope in [Scope::ThisAndFollowing, Scope::All] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        let read = second_yoga(&core, home);
+        rename_alone(&core, "2026-10-19", "Yoga, room 3");
+        let counted = counted_snapshot(&core, &read, false);
+        ctrl_z(&core);
+
+        let made = change_in_scope(&core, &read, false, wider(scope, counted));
+
+        match made {
+            Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups })) => {
+                assert_eq!(groups, vec![FieldGroup::Times], "{scope:?}");
+            }
+            made => panic!("{scope:?} refused, got {made:?}"),
         }
     }
 }
@@ -578,9 +611,9 @@ fn a_wider_scope_change_goes_ahead_with_the_counts_of_what_is_current() {
             let home = calendar(&core, "Home").id;
             let read = second_yoga(&core, home);
             rename_alone(&core, "2026-10-19", "Yoga, room 3");
-            let counted = counted_fingerprint(&core, &read, moving);
-            // An Undo that brings back what the counts read makes their
-            // fingerprint current again.
+            let counted = counted_snapshot(&core, &read, moving);
+            // An Undo that brings back what the counts read makes it as
+            // read again.
             rename_alone(&core, "2026-10-19", "Yoga, room 4");
             ctrl_z(&core);
 
@@ -590,6 +623,56 @@ fn a_wider_scope_change_goes_ahead_with_the_counts_of_what_is_current() {
                 made.is_ok(),
                 "{:?} went ahead, got {made:?}",
                 (scope, moving)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_wider_scope_change_goes_ahead_after_a_change_to_another_event() {
+    for scope in [Scope::ThisAndFollowing, Scope::All] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        let read = second_yoga(&core, home);
+        let counted = counted_snapshot(&core, &read, false);
+        dentist(&core, home);
+
+        let made = change_in_scope(&core, &read, false, wider(scope, counted));
+
+        assert!(made.is_ok(), "{scope:?} went ahead, got {made:?}");
+    }
+}
+
+#[test]
+fn a_wider_scope_change_with_counts_at_a_snapshot_it_cant_tell_is_refused_as_unknown() {
+    for scope in [Scope::ThisAndFollowing, Scope::All] {
+        // Newer than the newest made, and older than the History Horizon.
+        for drop_first in [false, true] {
+            let harness = Harness::new();
+            let core = harness.open();
+            let home = calendar(&core, "Home").id;
+            let read = second_yoga(&core, home);
+            let counted = if drop_first {
+                let oldest = SnapshotId(1);
+                drop_snapshot(&harness, oldest);
+                SnapshotId(0)
+            } else {
+                SnapshotId(newest_snapshot(&harness).0 + 1)
+            };
+            let before = (newest_snapshot(&harness), shown(&core));
+
+            let made = change_in_scope(&core, &read, false, wider(scope, counted));
+
+            let case = (scope, drop_first);
+            assert!(
+                matches!(made, Err(CoreError::ChangedSinceRead(Meanwhile::Unknown))),
+                "{case:?}: {made:?}"
+            );
+            assert_eq!(
+                (newest_snapshot(&harness), shown(&core)),
+                before,
+                "{case:?}"
             );
         }
     }
@@ -611,17 +694,16 @@ fn a_change_to_this_occurrence_alone_goes_ahead_when_another_exception_changed()
 }
 
 /// A change of the title, or a move to 7:00, of the Event `opened` as a
-/// whole, handing back `fingerprint`.
+/// whole.
 fn change_whole(
     core: &Core,
     opened: &freecal_core::OccurrenceDetails,
-    fingerprint: Option<&EventFingerprint>,
     moving: bool,
 ) -> Result<(), CoreError> {
     let reference = &opened.reference;
     if moving {
         let moved = moved_to_seven(&opened.shown_times);
-        core.reschedule_event(reference, fingerprint, StaleChoice::Refuse, moved)
+        core.reschedule_event(reference, StaleChoice::Refuse, moved)
             .map(drop)
     } else {
         let identity = &reference.identity;
@@ -632,21 +714,17 @@ fn change_whole(
             "Pilates",
             &opened.shown_times,
         );
-        core.edit_event(reference, fingerprint, StaleChoice::Refuse, renamed)
+        core.edit_event(reference, StaleChoice::Refuse, renamed)
             .map(drop)
     }
 }
 
 #[test]
+#[ignore = "until ticket 315: no Recurring Event is opened whole, so this test goes with the feature"]
 fn a_recurring_event_opened_whole_is_refused_when_an_exception_changed_since_its_details() {
     for moving in [false, true] {
-        // An Exception made since the details, one changed since, and
-        // none: a change handed no fingerprint can't tell, and is refused too.
-        for (made_before, changed_since, handed) in [
-            (false, true, true),
-            (true, true, true),
-            (false, false, false),
-        ] {
+        // An Exception made since the details, and one changed since.
+        for made_before in [false, true] {
             let harness = Harness::new();
             let core = harness.open();
             let home = calendar(&core, "Home").id;
@@ -655,15 +733,12 @@ fn a_recurring_event_opened_whole_is_refused_when_an_exception_changed_since_its
                 rename_alone(&core, "2026-10-12", "Yoga, room 3");
             }
             let opened = details(&core, series);
-            if changed_since {
-                rename_alone(&core, "2026-10-12", "Yoga, room 4");
-            }
+            rename_alone(&core, "2026-10-12", "Yoga, room 4");
             let before = (newest_snapshot(&harness), shown(&core));
-            let fingerprint = opened.fingerprint.as_ref().filter(|_| handed);
 
-            let made = change_whole(&core, &opened, fingerprint, moving);
+            let made = change_whole(&core, &opened, moving);
 
-            let case = (moving, made_before, changed_since);
+            let case = (moving, made_before);
             assert!(
                 matches!(made, Err(CoreError::ChangedSinceRead(_))),
                 "{case:?} refused, got {made:?}"
@@ -675,6 +750,7 @@ fn a_recurring_event_opened_whole_is_refused_when_an_exception_changed_since_its
 }
 
 #[test]
+#[ignore = "until ticket 315: no Recurring Event is opened whole, so this test goes with the feature"]
 fn a_recurring_event_opened_whole_goes_ahead_with_the_fingerprint_of_its_details() {
     for moving in [false, true] {
         let harness = Harness::new();
@@ -684,14 +760,14 @@ fn a_recurring_event_opened_whole_goes_ahead_with_the_fingerprint_of_its_details
         rename_alone(&core, "2026-10-12", "Yoga, room 3");
         let opened = details(&core, series);
 
-        let made = change_whole(&core, &opened, opened.fingerprint.as_ref(), moving);
+        let made = change_whole(&core, &opened, moving);
 
         assert!(made.is_ok(), "moving {moving}: went ahead, got {made:?}");
     }
 }
 
 #[test]
-fn an_exception_opened_whole_needs_no_fingerprint() {
+fn an_exception_opened_whole_goes_ahead_when_another_exception_changed() {
     // It changes alone, so another Exception's change doesn't refuse it.
     for moving in [false, true] {
         let harness = Harness::new();
@@ -702,29 +778,10 @@ fn an_exception_opened_whole_needs_no_fingerprint() {
         let opened = details(&core, again(&core, "2026-10-12").reference.identity.event);
         rename_alone(&core, "2026-10-19", "Yoga, room 4");
 
-        let made = change_whole(&core, &opened, None, moving);
+        let made = change_whole(&core, &opened, moving);
 
         assert!(made.is_ok(), "moving {moving}: went ahead, got {made:?}");
     }
-}
-
-#[test]
-fn only_the_details_of_an_event_opened_whole_carry_a_fingerprint() {
-    // An Occurrence's changes hand back the counts' instead.
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home").id;
-    second_yoga(&core, home);
-    rename_alone(&core, "2026-10-12", "Yoga, room 3");
-    let exception = again(&core, "2026-10-12").reference.identity.event;
-    let occurrence = again(&core, "2026-10-19");
-    let whole = |event| details(&core, event).fingerprint;
-    let series = occurrence.reference.identity.event;
-
-    assert!(whole(series).is_some(), "a Recurring Event opened whole");
-    assert!(whole(exception).is_some(), "an Exception opened whole");
-    let of_the_rule = core.occurrence_details(&occurrence.reference.identity);
-    assert_eq!(of_the_rule.unwrap().fingerprint, None, "an Occurrence");
 }
 
 #[test]

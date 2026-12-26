@@ -161,7 +161,6 @@ export const samples = {
         "snapshot": 11,
         "kind": "recurringEvent"
       },
-      "fingerprint": "e5cf300fe4f63eae",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -220,7 +219,6 @@ export const samples = {
         "snapshot": 11,
         "kind": "exception"
       },
-      "fingerprint": "e5cf300fe4f63eae",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -284,7 +282,6 @@ export const samples = {
         "snapshot": 11,
         "kind": "single"
       },
-      "fingerprint": "e5cf300fe4f63eae",
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -337,7 +334,6 @@ export const samples = {
         "snapshot": 11,
         "kind": "recurringEvent"
       },
-      "fingerprint": null,
       "calendarId": 2,
       "title": "Dentist",
       "shownTimes": {
@@ -539,7 +535,7 @@ export const samples = {
         "location": false,
         "description": true
       },
-      "fingerprint": "e5cf300fe4f63eae"
+      "snapshot": 11
     },
     {
       "thisAndFollowing": {
@@ -558,7 +554,7 @@ export const samples = {
         "location": true,
         "description": false
       },
-      "fingerprint": "729a941091e5aa85"
+      "snapshot": 12
     }
   ],
   ScopeExceptions: [
@@ -581,26 +577,23 @@ export const samples = {
     },
     {
       "scope": "thisAndFollowing",
-      "fingerprint": "e5cf300fe4f63eae",
+      "snapshot": 11,
       "exceptionsToo": false,
       "removeDropped": true
     },
     {
       "scope": "all",
-      "fingerprint": "e5cf300fe4f63eae",
+      "snapshot": 11,
       "exceptionsToo": true,
       "removeDropped": false
     }
   ],
   WiderChoice: [
     {
-      "fingerprint": "e5cf300fe4f63eae",
+      "snapshot": 11,
       "exceptionsToo": true,
       "removeDropped": false
     }
-  ],
-  EventFingerprint: [
-    "e5cf300fe4f63eae"
   ],
   StaleChoice: [
     "refuse",
@@ -1693,7 +1686,6 @@ type Samples = {
   TakenFields: Unbranded<T.TakenFields>[];
   ScopeChoice: Unbranded<T.ScopeChoice>[];
   WiderChoice: Unbranded<T.WiderChoice>[];
-  EventFingerprint: Unbranded<T.EventFingerprint>[];
   StaleChoice: Unbranded<T.StaleChoice>[];
   SavedEdit: Unbranded<T.SavedEdit>[];
   Meanwhile: Unbranded<T.Meanwhile>[];

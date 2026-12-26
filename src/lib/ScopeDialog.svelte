@@ -94,11 +94,11 @@
       onchoose({ scope });
       return;
     }
-    // The counts' Event Fingerprint, so that the core refuses the change
-    // where the Event changed since they were counted.
+    // The counts' Snapshot, so that the core refuses the change where the
+    // Event changed since they were counted.
     onchoose({
       scope,
-      fingerprint: counts.fingerprint,
+      snapshot: counts.snapshot,
       exceptionsToo: reaches && exceptionsToo,
       removeDropped: !drops || removeDropped,
     });

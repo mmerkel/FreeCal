@@ -100,13 +100,11 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
     let shown_times = timed("2026-10-13T09:00:00", "2026-10-13T10:00:00");
     refused_for_guests(core.edit_event(
         &reference(core, id),
-        None,
         StaleChoice::Refuse,
         draft(server.work, "renamed", shown_times),
     ));
     refused_for_guests(core.reschedule_event(
         &reference(core, id),
-        None,
         StaleChoice::Refuse,
         shown_times,
     ));
@@ -119,7 +117,6 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
         .id;
     refused_for_guests(core.edit_event(
         &reference(core, id),
-        None,
         StaleChoice::Refuse,
         draft(home, "meeting", shown_times),
     ));
@@ -169,7 +166,6 @@ fn mine_is_writable(server: &OnServer) {
         .core
         .edit_event(
             &reference(&server.core, id),
-            None,
             StaleChoice::Refuse,
             draft(server.work, "renamed", shown_times),
         )
