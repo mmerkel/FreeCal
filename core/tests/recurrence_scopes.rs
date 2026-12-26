@@ -3,6 +3,8 @@
 
 mod support;
 
+use support::edit_all;
+
 use support::{named_as_read, read_now, reference, removing_dropped};
 
 use support::{assert_malfunction, at_snapshot_of, details, panic_message};
@@ -1150,7 +1152,7 @@ fn this_and_following_from_the_first_occurrence_changes_all_events() {
 }
 
 #[test]
-fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them() {
+fn editing_all_events_takes_their_exceptions_along_or_removes_them() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -1166,9 +1168,9 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
         repeat: event.repeat,
     };
 
-    core.edit_event(
-        &reference(&core, id),
-        StaleChoice::Refuse,
+    edit_all(
+        &core,
+        id,
         EventDraft {
             calendar_id: work.id,
             ..whole.clone()
@@ -1181,9 +1183,9 @@ fn editing_the_whole_recurring_event_takes_its_exceptions_along_or_removes_them(
             .all(|occurrence| occurrence.calendar_id == work.id)
     );
 
-    core.edit_event(
-        &reference(&core, on(&core, "2026-10-05").reference.identity.event),
-        StaleChoice::Refuse,
+    edit_all(
+        &core,
+        on(&core, "2026-10-05").reference.identity.event,
         EventDraft {
             calendar_id: work.id,
             repeat: None,
@@ -2695,8 +2697,7 @@ fn a_drop_on_an_occurrence_whose_rule_is_gone_now_is_refused() {
         repeat: None,
         ..draft_of(&core, &on(&core, "2026-10-05"))
     };
-    core.edit_event(&reference(&core, id), StaleChoice::Refuse, single)
-        .unwrap();
+    edit_all(&core, id, single).unwrap();
 
     let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
     let counted = core.reschedule_exception_counts(&second.reference, later);

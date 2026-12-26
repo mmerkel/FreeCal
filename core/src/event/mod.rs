@@ -229,12 +229,11 @@ pub struct Occurrence {
 /// An Occurrence Identity: how the core and the window identify an Occurrence,
 /// which the window compares whole and reads the `event` of (held by review:
 /// `src/lib/occurrenceIdentity.ts` is the one place the window turns an
-/// identity into text, compares two or asks whether one opens an Event
-/// whole). `event` is the Exception's ID for an Occurrence an Exception
-/// changed, the Recurring Event's for any other Occurrence of its rule, and
-/// the Event's own for a single Event or a Recurring Event opened whole; it
-/// stays when an Exception's Event Kind changes, as when its Recurring Event
-/// goes. A recurrence ID, in its one form
+/// identity into text or compares two). `event` is the Exception's ID for
+/// an Occurrence an Exception changed, the Recurring Event's for any other
+/// Occurrence of its rule, and the Event's own for a single Event or a
+/// Recurring Event opened whole; it stays when an Exception's Event Kind
+/// changes, as when its Recurring Event goes. A recurrence ID, in its one form
 /// (ADR 0022) and compared with the stored ones as it is, only for an
 /// Occurrence no Exception changed: an Exception's can change its form, and its
 /// ID already identifies it. The Event Kind stands beside it, never in it.
@@ -920,6 +919,26 @@ pub(crate) enum AsRead {
     /// Its Event Entry deleted since; `read`, the Entry Version read of it,
     /// none where it had none then, the read being untrusted.
     Deleted { read: Option<UidEvent> },
+}
+
+impl AsRead {
+    /// Whether the Event was read as a Recurring Event: the version of its
+    /// own Event Entry at the read is one without recurrence ID that
+    /// repeats. A change to an Event as a whole refuses one (ADR 0020, "No
+    /// Recurring Event is opened whole"), which is changed in a scope from
+    /// one of its Occurrences.
+    pub fn read_a_recurring_event(&self) -> bool {
+        let repeats =
+            |then: &UidEvent| then.fields.recurrence_id.is_none() && then.fields.rule().is_some();
+        match self {
+            Self::Current(opened) => !opened.changes_alone(),
+            Self::Changed { opened, read } => (read.exception.iter())
+                .chain(&read.event)
+                .find(|then| then.event_entry == opened.event_entry())
+                .is_some_and(repeats),
+            Self::Deleted { read } => read.as_ref().is_some_and(repeats),
+        }
+    }
 }
 
 /// An Occurrence's parts at one Snapshot, the Entry

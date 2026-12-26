@@ -50,8 +50,7 @@
     calendars: Calendar[];
     /**
      * The identity of what is open, which the grid marks
-     * (`WindowDialogs.selected`): the Occurrence whose details are shown, or
-     * all Occurrences of an Event opened whole.
+     * (`WindowDialogs.selected`): the Occurrence whose details are shown.
      */
     selected?: OccurrenceIdentity;
     /** The view now shows these dates. */

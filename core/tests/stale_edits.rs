@@ -5,6 +5,8 @@
 
 mod support;
 
+use support::{details, edit_all};
+
 use freecal_core::{
     CalendarId, Core, CoreError, EventDraft, FieldGroup, Meanwhile, Occurrence, OccurrenceDetails,
     OccurrenceIdentity, RepeatEnd, SavedEdit, ScopeChoice, StaleChoice,
@@ -279,15 +281,8 @@ fn a_stale_count_is_refused_with_what_changed() {
     let home = calendar(&core, "Home").id;
     let series = yoga(&core, home, RepeatEnd::Count { count: 3 });
     let read = on(&core, "2026-10-12");
-    let whole = core
-        .occurrence_details(&OccurrenceIdentity::of_event(series))
-        .unwrap();
-    core.edit_event(
-        &whole.reference,
-        StaleChoice::Refuse,
-        changed(&whole, located("Gym")),
-    )
-    .unwrap();
+    let whole = details(&core, series);
+    edit_all(&core, series, changed(&whole, located("Gym"))).unwrap();
 
     let draft = changed(&now(&core, &read), renamed("Pilates"));
     let made = core.exception_counts(&read.reference, draft);

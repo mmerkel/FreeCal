@@ -5,6 +5,8 @@
 
 mod support;
 
+use support::edit_all;
+
 use support::reference;
 
 use freecal_core::StaleChoice;
@@ -128,9 +130,9 @@ fn of_an_occurrence_is_its_recurring_events() {
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let key = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
-    core.edit_event(
-        &reference(&core, key),
-        StaleChoice::Refuse,
+    edit_all(
+        &core,
+        key,
         EventDraft {
             repeat: None,
             ..yoga_draft(home.id, RepeatEnd::Count { count: 3 })
@@ -184,9 +186,9 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
         shown_times,
         ..yoga_draft(home.id, RepeatEnd::Count { count: 3 })
     };
-    core.edit_event(
-        &reference(&core, series),
-        StaleChoice::Refuse,
+    edit_all(
+        &core,
+        series,
         renamed(
             "Yoga class",
             timed("2026-10-05T18:00:00", "2026-10-05T19:00:00"),
@@ -207,9 +209,9 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
         renamed("Yoga in the park", second.shown_times),
     )
     .unwrap();
-    core.edit_event(
-        &reference(&core, series),
-        StaleChoice::Refuse,
+    edit_all(
+        &core,
+        series,
         EventDraft {
             location: "Gym".into(),
             ..renamed(

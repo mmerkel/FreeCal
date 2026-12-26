@@ -4,6 +4,8 @@
 
 mod support;
 
+use support::reschedule_all;
+
 use support::{reference, unread};
 
 use freecal_core::{
@@ -284,8 +286,7 @@ fn an_identity_whose_occurrence_the_rule_no_longer_gives_is_gone() {
     let read = on(&core, "2026-10-12").reference;
     let second = read.identity.clone();
     let later = timed("2026-10-05T19:00:00", "2026-10-05T20:00:00");
-    core.reschedule_event(&reference(&core, series), StaleChoice::Refuse, later)
-        .unwrap();
+    reschedule_all(&core, series, later).unwrap();
 
     let changed =
         |result: &Result<(), CoreError>| matches!(result, Err(CoreError::ChangedSinceRead(_)));

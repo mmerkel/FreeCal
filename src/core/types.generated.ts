@@ -408,12 +408,11 @@ madeBy: SnapshotId | null, };
  * An Occurrence Identity: how the core and the window identify an Occurrence,
  * which the window compares whole and reads the `event` of (held by review:
  * `src/lib/occurrenceIdentity.ts` is the one place the window turns an
- * identity into text, compares two or asks whether one opens an Event
- * whole). `event` is the Exception's ID for an Occurrence an Exception
- * changed, the Recurring Event's for any other Occurrence of its rule, and
- * the Event's own for a single Event or a Recurring Event opened whole; it
- * stays when an Exception's Event Kind changes, as when its Recurring Event
- * goes. A recurrence ID, in its one form
+ * identity into text or compares two). `event` is the Exception's ID for
+ * an Occurrence an Exception changed, the Recurring Event's for any other
+ * Occurrence of its rule, and the Event's own for a single Event or a
+ * Recurring Event opened whole; it stays when an Exception's Event Kind
+ * changes, as when its Recurring Event goes. A recurrence ID, in its one form
  * (ADR 0022) and compared with the stored ones as it is, only for an
  * Occurrence no Exception changed: an Exception's can change its form, and its
  * ID already identifies it. The Event Kind stands beside it, never in it.

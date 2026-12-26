@@ -242,10 +242,10 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
         rename_alone(&core, "2026-10-12", "Yoga, room 3");
         let read = again(&core, "2026-10-12");
         let first = again(&core, "2026-10-05");
-        let recurring = details(&core, first.reference.identity.event);
-        let identity = &recurring.reference.identity;
-        let renamed = renamed(&core, home, identity, "Pilates", &recurring.shown_times);
-        core.edit_event(&recurring.reference, StaleChoice::Refuse, renamed)
+        let identity = &first.reference.identity;
+        let renamed = renamed(&core, home, identity, "Pilates", &first.shown_times);
+        let all = choice(&core, identity, Scope::All, false);
+        core.edit_occurrence(&first.reference, all, renamed)
             .unwrap();
 
         assert_refused(&harness, &core, change, &read);
@@ -255,10 +255,10 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 #[test]
 fn an_exception_made_at_the_occurrence_refuses_each_change() {
     // Not the edit and the move of an Event as a whole: they refuse an
-    // Occurrence of the rule as not found, and a Recurring Event opened
-    // whole isn't made stale by its Exceptions (ticket 294's decisions), and
-    // isn't refused by them either: ticket 315 opens none whole and deletes
-    // the switched-off tests below. The
+    // Occurrence of the rule and a Recurring Event as not found (ticket
+    // 315,
+    // `a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted`).
+    // The
     // delete of a whole Event from an Occurrence read is refused in
     // `deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are`.
     for change in OF_AN_OCCURRENCE {
@@ -727,17 +727,17 @@ fn a_change_to_this_occurrence_alone_goes_ahead_when_another_exception_changed()
 }
 
 /// A change of the title, or a move to 7:00, of the Event `opened` as a
-/// whole.
+/// whole, `choice` answering a Stale Edit.
 fn change_whole(
     core: &Core,
     opened: &freecal_core::OccurrenceDetails,
     moving: bool,
+    choice: StaleChoice,
 ) -> Result<(), CoreError> {
     let reference = &opened.reference;
     if moving {
         let moved = moved_to_seven(&opened.shown_times);
-        core.reschedule_event(reference, StaleChoice::Refuse, moved)
-            .map(drop)
+        core.reschedule_event(reference, choice, moved).map(drop)
     } else {
         let identity = &reference.identity;
         let renamed = renamed(
@@ -747,58 +747,44 @@ fn change_whole(
             "Pilates",
             &opened.shown_times,
         );
-        core.edit_event(reference, StaleChoice::Refuse, renamed)
-            .map(drop)
+        core.edit_event(reference, choice, renamed).map(drop)
     }
 }
 
 #[test]
-#[ignore = "until ticket 315: no Recurring Event is opened whole, so this test goes with the feature"]
-fn a_recurring_event_opened_whole_is_refused_when_an_exception_changed_since_its_details() {
+fn a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted() {
+    // A change as a whole takes a single Event or an Exception alone; a
+    // Recurring Event is changed in a scope from one of its Occurrences.
     for moving in [false, true] {
-        // An Exception made since the details, and one changed since.
-        for made_before in [false, true] {
+        for meanwhile in ["nothing", "the series renamed", "deleted"] {
             let harness = Harness::new();
             let core = harness.open();
             let home = calendar(&core, "Home").id;
             let series = second_yoga(&core, home).reference.identity.event;
-            if made_before {
-                rename_alone(&core, "2026-10-12", "Yoga, room 3");
-            }
             let opened = details(&core, series);
-            rename_alone(&core, "2026-10-12", "Yoga, room 4");
+            match meanwhile {
+                "nothing" => {}
+                "the series renamed" => {
+                    let now = again(&core, "2026-10-12");
+                    let identity = &now.reference.identity;
+                    let all = choice(&core, identity, Scope::All, false);
+                    let renamed = renamed(&core, home, identity, "Pilates", &now.shown_times);
+                    core.edit_occurrence(&now.reference, all, renamed).unwrap();
+                }
+                _ => core.delete_event(&opened.reference).unwrap(),
+            }
             let before = (newest_snapshot(&harness), shown(&core));
 
-            let made = change_whole(&core, &opened, moving);
+            let made = change_whole(&core, &opened, moving, StaleChoice::SaveMine);
 
-            let case = (moving, made_before);
+            let case = (moving, meanwhile);
             assert!(
-                matches!(made, Err(CoreError::ChangedSinceRead(_))),
+                matches!(made, Err(CoreError::OccurrenceNotFound)),
                 "{case:?} refused, got {made:?}"
             );
             let after = (newest_snapshot(&harness), shown(&core));
             assert_eq!(after, before, "{case:?} wrote nothing");
         }
-    }
-}
-
-// Named after the Event Fingerprint, gone in ticket 304: if ticket 315
-// switches it on rather than deleting it, rename it, e.g. to
-// `a_recurring_event_opened_whole_goes_ahead_as_read`.
-#[test]
-#[ignore = "until ticket 315: no Recurring Event is opened whole, so this test goes with the feature"]
-fn a_recurring_event_opened_whole_goes_ahead_with_the_fingerprint_of_its_details() {
-    for moving in [false, true] {
-        let harness = Harness::new();
-        let core = harness.open();
-        let home = calendar(&core, "Home").id;
-        let series = second_yoga(&core, home).reference.identity.event;
-        rename_alone(&core, "2026-10-12", "Yoga, room 3");
-        let opened = details(&core, series);
-
-        let made = change_whole(&core, &opened, moving);
-
-        assert!(made.is_ok(), "moving {moving}: went ahead, got {made:?}");
     }
 }
 
@@ -814,7 +800,7 @@ fn an_exception_opened_whole_goes_ahead_when_another_exception_changed() {
         let opened = details(&core, again(&core, "2026-10-12").reference.identity.event);
         rename_alone(&core, "2026-10-19", "Yoga, room 4");
 
-        let made = change_whole(&core, &opened, moving);
+        let made = change_whole(&core, &opened, moving, StaleChoice::Refuse);
 
         assert!(made.is_ok(), "moving {moving}: went ahead, got {made:?}");
     }

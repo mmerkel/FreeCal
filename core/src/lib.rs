@@ -885,24 +885,23 @@ impl Core {
     /// A timed Event keeps its Event Time Zones, and what the user left as
     /// it was stays exactly as stored: an unchanged time its wall time, an
     /// unchanged description its original bytes, even if it was HTML, and an
-    /// unchanged repeat rule its stored rule. A Recurring Event changes with
-    /// all its Occurrences, from its first date, and an Exception alone (see
-    /// [`Core::edit_occurrence`]). The Event is given by the
-    /// [`OccurrenceReference`] its details were read with, by its Event's ID
-    /// alone. A single Event and an Exception, which change alone, are a
-    /// Stale Edit where the Event changed since: compared by Field Group
+    /// unchanged repeat rule its stored rule. It changes a single Event or
+    /// an Exception alone, given by the [`OccurrenceReference`] its details
+    /// were read with, by its Event's ID alone; a Recurring Event is
+    /// changed in a scope from one of its Occurrences
+    /// ([`Core::edit_occurrence`]), and one handed here, or an Occurrence of
+    /// its rule, is refused with [`CoreError::OccurrenceNotFound`] (ADR
+    /// 0020, "No Recurring Event is opened whole"). The Event is a Stale
+    /// Edit where it changed since: compared by Field Group
     /// with what was read and saved combined where the later change touched
     /// other groups; otherwise refused with [`CoreError::ChangedSinceRead`]
     /// and the clashing groups, writing nothing, unless `choice` saves the
     /// user's change ("Save mine anyway", which wins by the Field Groups).
     /// One deleted since is refused as deleted, or created again from the
-    /// change with "Save mine anyway". A Recurring Event, whose change
-    /// writes its Exceptions too, is refused where it changed since; until
-    /// ticket 315, which opens no Recurring Event whole, not where only an
-    /// Exception did. Gives back the ID of the Event afterwards, a new one
-    /// after a move to another Calendar, which an Undo of the move takes back to the old
-    /// one, with the groups the later change touched that it was combined
-    /// with.
+    /// change with "Save mine anyway". Gives back the ID of the Event
+    /// afterwards, a new one after a move to another Calendar, which an Undo
+    /// of the move takes back to the old one, with the groups the later
+    /// change touched that it was combined with.
     pub fn edit_event(
         &self,
         reference: &OccurrenceReference,
@@ -914,9 +913,10 @@ impl Core {
 
     /// Moves an Event to another time, as a drag or a resize in the grid
     /// does, and leaves everything else as stored. `shown_times` is in the Display
-    /// Time Zone; a timed Event keeps its Event Time Zones. A Recurring Event
-    /// moves with all its Occurrences, and an Exception alone, refused as
-    /// [`Core::edit_event`] compares or refuses a change. Gives back the ID
+    /// Time Zone; a timed Event keeps its Event Time Zones. A single Event
+    /// or an Exception moves alone, compared or refused as
+    /// [`Core::edit_event`] compares or refuses a change, a Recurring Event
+    /// refused as there. Gives back the ID
     /// of the Event afterwards, which a move in time keeps, as
     /// [`Core::edit_event`] does.
     pub fn reschedule_event(

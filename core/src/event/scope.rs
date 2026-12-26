@@ -449,20 +449,18 @@ pub struct SavedEdit {
     pub combined_with: Vec<FieldGroup>,
 }
 
-/// Changes the Event `identity` as a whole, refused for an identity with a
-/// recurrence ID. A single Event or an Exception alone, compared as a Stale
-/// Edit where it changed since the Snapshot `snapshot_writer` was handed as
-/// read ([`Stale`]): refused
-/// with the clashing Field Groups unless `choice` saves the user's change,
-/// and where it was deleted since, refused, or created again as an Event of
-/// its own in the Calendar the change names. A Recurring Event with all its
-/// Occurrences, from its first date, removing the Exceptions whose
-/// Occurrence the change drops, refused where it changed since it was
-/// read, as [`edit_occurrence`] refuses a change; it writes its Exceptions
-/// too, which its Occurrence Reference doesn't cover, and until ticket 315,
-/// which opens no Recurring Event whole, a change of one of them since
-/// isn't caught. Gives back the Event Entry of the Event afterwards, as
-/// [`edit_occurrence`] does for its first Occurrence.
+/// Changes the Event `identity` as a whole: a single Event or an Exception
+/// alone, compared as a Stale Edit where it changed since the Snapshot
+/// `snapshot_writer` was handed as read ([`Stale`]): refused with the
+/// clashing Field Groups unless `choice` saves the user's change, and where
+/// it was deleted since, refused, or created again as an Event of its own
+/// in the Calendar the change names. Refused as
+/// [`CoreError::OccurrenceNotFound`] for an identity with a recurrence ID
+/// and for an Event read as a Recurring Event
+/// ([`AsRead::read_a_recurring_event`]), which is changed in a scope from
+/// one of its Occurrences (ADR 0020, "No Recurring Event is opened whole");
+/// one read as a single Event that repeats now is a Stale Edit refused.
+/// Gives back the Event Entry of the Event afterwards.
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
@@ -475,7 +473,11 @@ pub(crate) fn edit_event(
         return Err(CoreError::OccurrenceNotFound);
     }
     let read = snapshot_writer.read();
-    let (opened, stale) = match Opened::find_as_read(snapshot_writer, identity, read)? {
+    let as_read = Opened::find_as_read(snapshot_writer, identity, read)?;
+    if as_read.read_a_recurring_event() {
+        return Err(CoreError::OccurrenceNotFound);
+    }
+    let (opened, stale) = match as_read {
         AsRead::Current(opened) => (opened, None),
         AsRead::Changed { opened, read } => {
             let touched = opened.touched_since(&read, None);
@@ -512,32 +514,21 @@ pub(crate) fn edit_event(
         )
         .map(saved);
     }
-    let fields = opened.fields();
-    let loaded = &opened.loaded;
-    if loaded.recurring().is_none() {
-        // An Event that doesn't repeat is changed as its start's Occurrence
-        // alone would be.
-        let changing = Changing::stored(opened.event_entry(), fields.clone(), None);
-        return alone(
-            snapshot_writer,
-            zone,
-            loaded,
-            &changing,
-            None,
-            change,
-            stale.as_ref(),
-        )
-        .map(saved);
-    }
-    // A Recurring Event's start is its first Occurrence's original start.
-    let start = fields.times().first_start();
-    let changing = Changing::occurrence(fields, start, *fields.times(), None);
-    let choice = Chosen {
-        scope: Scope::All,
-        ..Chosen::ALONE
-    };
-    let reshape = loaded.reshape(&changing, start, change, zone, choice)?;
-    in_scope(snapshot_writer, loaded, &changing, &reshape).map(saved)
+    // A single Event: one read as a Recurring Event is refused above, and
+    // one that repeats since its read is refused as changed, as it doesn't
+    // change alone. It is changed as its start's Occurrence alone would be.
+    debug_assert!(opened.changes_alone(), "a single Event");
+    let changing = Changing::stored(opened.event_entry(), opened.fields().clone(), None);
+    alone(
+        snapshot_writer,
+        zone,
+        &opened.loaded,
+        &changing,
+        None,
+        change,
+        stale.as_ref(),
+    )
+    .map(saved)
 }
 
 /// A Stale Edit of an Event changed alone, as it is compared (ADR 0019, "A
@@ -618,8 +609,7 @@ impl Stale {
 /// A change to an Event deleted since it was read, `read` as it was then:
 /// refused "deleted meanwhile", or with "Save mine anyway" created again
 /// from the change, as an Event of its own with a new UID in the Calendar
-/// the change names. A Recurring Event opened whole, which isn't compared
-/// ([`edit_event`]), and one whose read is no longer at hand stay refused.
+/// the change names. One whose read is no longer at hand stays refused.
 fn created_again(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
@@ -628,9 +618,7 @@ fn created_again(
     mut change: Edit,
 ) -> Result<SavedEdit> {
     let refused = || Err(CoreError::ChangedSinceRead(Meanwhile::Deleted));
-    let Some(read) =
-        read.filter(|read| choice == StaleChoice::SaveMine && read.fields.rule().is_none())
-    else {
+    let Some(read) = read.filter(|_| choice == StaleChoice::SaveMine) else {
         return refused();
     };
     if let (Some(_), Edit::Draft(draft)) = (&read.fields.recurrence_id, &mut change) {

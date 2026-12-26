@@ -48,7 +48,6 @@ function show(asked: AsksFirst, redo = false) {
     names,
     now,
     onanswer: vi.fn(),
-    onopen: vi.fn(),
     onrestore: vi.fn(),
     oncancel: vi.fn(),
   };
@@ -152,7 +151,7 @@ test('a redo’s dialog says "Redo" and names the change it brings back', () => 
   expect(screen.getByRole('button', { name: 'Redo all over the later changes' })).toBeVisible();
 });
 
-test('each line opens its Event, and a replaced one restores the user’s version', async () => {
+test('a replaced line restores the user’s version, and no line opens its Event', async () => {
   const user = userEvent.setup();
   const replacement = later({ kind: 'incomingSync' }, true);
   const replaced = leftOut({ kind: 'conflict', later_changes: [replacement] });
@@ -161,10 +160,9 @@ test('each line opens its Event, and a replaced one restores the user’s versio
   const [first, second] = screen.getAllByRole('listitem');
 
   expect(within(second).queryByRole('button', { name: 'Restore my version' })).toBeNull();
-  await user.click(within(second).getByRole('button', { name: 'Open' }));
+  expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
   await user.click(within(first).getByRole('button', { name: 'Restore my version' }));
 
-  expect(props.onopen).toHaveBeenCalledExactlyOnceWith(readOnly.event);
   expect(props.onrestore).toHaveBeenCalledExactlyOnceWith(replaced, replacement);
 });
 
@@ -196,7 +194,6 @@ test('a hostile title and Calendar name are shown as text', () => {
     names,
     now,
     onanswer: vi.fn(),
-    onopen: vi.fn(),
     onrestore: vi.fn(),
     oncancel: vi.fn(),
   });

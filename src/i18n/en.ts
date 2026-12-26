@@ -354,7 +354,6 @@ export const en = {
   'undo.ask.redoOthers': 'Redo the others ({count})',
   'undo.ask.undoAll': 'Undo all over the later changes',
   'undo.ask.redoAll': 'Redo all over the later changes',
-  'undo.ask.open': 'Open',
   'undo.ask.restore': 'Restore my version',
   'undo.leftOut.changed': '“\u2068{title}\u2069” was changed since.',
   'undo.leftOut.server': '“\u2068{title}\u2069” was changed on the server since.',

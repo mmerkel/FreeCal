@@ -17,7 +17,7 @@ import type {
 import { errorText, startupText, t } from '../i18n';
 import { dateChanged, opening, type Navigation } from './navigation';
 import { NewestRead } from './newestRead';
-import { opensWhole, sameIdentity } from './occurrenceIdentity';
+import { sameIdentity } from './occurrenceIdentity';
 import { logFailure } from './logFailure';
 import { DEFAULT_SETTINGS } from './settings';
 import { SyncingDelay } from './syncDisplay.svelte';
@@ -68,13 +68,10 @@ export interface Directory {
 /**
  * Whether the grid marks `occurrence` for `selected`, the Occurrence
  * Identity of what the details or the editor show (`WindowDialogs.selected`):
- * that Occurrence, or every Occurrence of a Recurring Event opened whole, by
- * its ID alone, as from the Asks First dialog.
+ * that Occurrence alone, as no Recurring Event is opened whole (ADR 0020).
  */
 export function marks(selected: OccurrenceIdentity | undefined, occurrence: Occurrence): boolean {
-  const { identity } = occurrence.reference;
-  if (selected === undefined || identity.event !== selected.event) return false;
-  return opensWhole(selected) || sameIdentity(selected, identity);
+  return selected !== undefined && sameIdentity(selected, occurrence.reference.identity);
 }
 
 /** The details of the Selection Key are open, as the window told the model (Open Details). */

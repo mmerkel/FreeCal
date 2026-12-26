@@ -1008,7 +1008,45 @@ pub fn unread(harness: &Harness, of: impl Identifies) -> OccurrenceReference {
     }
 }
 
-/// The details of the Event `id` opened whole.
+/// The first Occurrence of the Recurring Event `id` in 2026 that its rule
+/// gives, as the grid reads it.
+pub fn first_occurrence(core: &Core, id: EventEntryId) -> Occurrence {
+    let year = core.occurrences(date("2026-01-01"), date("2027-01-01"));
+    (year.unwrap().into_iter())
+        .filter(|occurrence| occurrence.reference.identity.event == id)
+        .min_by_key(|occurrence| start_text(&occurrence.shown_times))
+        .unwrap_or_else(|| panic!("{id:?} has an Occurrence in 2026"))
+}
+
+/// Changes the Recurring Event `id` with all its Occurrences to `draft`,
+/// as "All events" does from its first Occurrence, its Exceptions keeping
+/// what they changed: the only change to a Recurring Event as a whole (ADR
+/// 0020, "No Recurring Event is opened whole").
+pub fn edit_all(
+    core: &Core,
+    id: EventEntryId,
+    draft: EventDraft,
+) -> Result<EventEntryId, CoreError> {
+    let first = first_occurrence(core, id);
+    let all = choice(core, &first.reference.identity, Scope::All, false);
+    core.edit_occurrence(&first.reference, all, draft)
+}
+
+/// Moves the Recurring Event `id` with all its Occurrences to `shown_times`,
+/// its first Occurrence's, as [`edit_all`] changes it.
+pub fn reschedule_all(
+    core: &Core,
+    id: EventEntryId,
+    shown_times: ShownTimes,
+) -> Result<EventEntryId, CoreError> {
+    let first = first_occurrence(core, id);
+    let all = choice(core, &first.reference.identity, Scope::All, false);
+    core.reschedule_occurrence(&first.reference, all, shown_times)
+}
+
+/// The details of the Event `id` opened by its ID alone: a single Event or
+/// an Exception, or a Recurring Event as stored, which no change takes
+/// whole.
 pub fn details(core: &Core, id: EventEntryId) -> OccurrenceDetails {
     core.occurrence_details(&OccurrenceIdentity::of_event(id))
         .unwrap()

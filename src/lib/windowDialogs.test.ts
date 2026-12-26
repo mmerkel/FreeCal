@@ -171,17 +171,21 @@ describe('the Scope Prompt of an edit', () => {
     expect(dialogs.isOpen).toBe(false);
   });
 
-  test('an edit of a Recurring Event opened whole asks nothing', async () => {
+  test('an edit of a Recurring Event asks the Scope Prompt, even by its ID alone', async () => {
+    // No Recurring Event is changed whole (ADR 0020): the Event Kind alone decides.
     const { core, dialogs } = await started();
     dialogs.openDetails(sampleEvent.reference.identity);
     await settled();
     dialogs.startEditing();
     const draft = draftOf(dialogs);
+    core.answer('exceptionCounts', fourAndFive);
 
-    await dialogs.save(draft);
+    void dialogs.save(draft);
+    await settled();
 
-    expect(core.callsOf('exceptionCounts')).toEqual([]);
-    expect(core.callsOf('editEvent')).toEqual([[sampleEvent.reference, 'refuse', draft]]);
+    expect(dialogs.scopePrompt).toBeDefined();
+    expect(core.callsOf('exceptionCounts')).toEqual([[sampleEvent.reference, draft]]);
+    expect(core.callsOf('editEvent')).toEqual([]);
   });
 
   test('an edit of an Exception opened by its ID alone asks the Scope Prompt', async () => {
@@ -209,9 +213,13 @@ describe('the Scope Prompt of an edit', () => {
     expect(core.callsOf('editEvent')).toEqual([]);
   });
 
-  test('saving an edit of an Event opened whole closes the editor, opens no details and says so', async () => {
+  test('saving an edit of a single Event closes the editor, opens no details and says so', async () => {
     const { core, dialogs } = await started();
-    dialogs.openDetails(sampleEvent.reference.identity);
+    const single = branded<OccurrenceDetails>(
+      samples.OccurrenceDetails.find((details) => details.reference.kind === 'single')!,
+    );
+    core.answer('occurrenceDetails', single);
+    dialogs.openDetails(single.reference.identity);
     await settled();
     dialogs.startEditing();
     core.calls.splice(0);
@@ -1046,18 +1054,14 @@ describe('Ctrl+Z and redo', () => {
     );
   });
 
-  test('"Open" opens the Event left out, and Cancel takes nothing back', async () => {
+  test('Cancel takes nothing back', async () => {
     const { core, dialogs } = await withWork();
     core.answer('ctrlZ', asksFirst);
     await dialogs.undo();
 
     dialogs.close();
-    expect(dialogs.open).toBeUndefined();
-    await dialogs.undo();
-    dialogs.openDetails({ event: asksFirst.leftOut[0].event });
 
-    expect(dialogs.open?.kind).toBe('details');
-    expect(dialogs.selected).toEqual({ event: asksFirst.leftOut[0].event });
+    expect(dialogs.open).toBeUndefined();
     expect(core.callsOf('undoSnapshot')).toEqual([]);
   });
 });

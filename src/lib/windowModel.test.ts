@@ -5,7 +5,7 @@ import { calendar, dateChanged } from '../test/answers';
 import { eventEntryId } from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
 import { DEFAULT_SETTINGS } from './settings';
-import { canEdit, whyReadOnly, WindowModel } from './windowModel.svelte';
+import { canEdit, marks, whyReadOnly, WindowModel } from './windowModel.svelte';
 
 const date = (iso: string) => Temporal.PlainDate.from(iso);
 /** The sample Signal of `kind`. */
@@ -405,6 +405,19 @@ describe('the window’s own state', () => {
 
     expect(model.startAtLoginPending).toBe(false);
     expect(model.settingsFailure).toBeTruthy();
+  });
+});
+
+describe('marks', () => {
+  const ofTheRule = branded<Occurrence>(
+    samples.Occurrence.find((occurrence) => 'recurrenceId' in occurrence.reference.identity)!,
+  );
+  const series = ofTheRule.reference.identity.event;
+
+  test('marks the Occurrence selected, and none of a Recurring Event for its ID alone', () => {
+    expect(marks(ofTheRule.reference.identity, ofTheRule)).toBe(true);
+    // No Recurring Event is opened whole (ADR 0020).
+    expect(marks({ event: series }, ofTheRule)).toBe(false);
   });
 });
 

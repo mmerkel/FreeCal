@@ -17,7 +17,7 @@ import type {
 } from '../core/types';
 import { errorText, t, tCount, titleText } from '../i18n';
 import { logFailure } from './logFailure';
-import { opensWhole, sameIdentity } from './occurrenceIdentity';
+import { sameIdentity } from './occurrenceIdentity';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
 import { undoneText } from './undoTexts';
@@ -53,12 +53,12 @@ type Open =
 
 /**
  * Whether a change to the Occurrence with the Occurrence Reference
- * `reference` asks the Scope Prompt: an Exception's, wherever it was
- * opened, and an Occurrence of a Recurring Event's rule; a single Event's
- * and a Recurring Event's opened whole, by its ID alone, ask none.
+ * `reference` asks the Scope Prompt: an Exception's and a Recurring
+ * Event's, by its Event Kind alone, as no Recurring Event is changed whole
+ * (ADR 0020); a single Event's asks none.
  */
-function asksScope({ identity, kind }: OccurrenceReference) {
-  return kind === 'exception' || (kind === 'recurringEvent' && !opensWhole(identity));
+function asksScope({ kind }: OccurrenceReference) {
+  return kind === 'exception' || kind === 'recurringEvent';
 }
 
 /** Whether `open` is open on the Window Model's Selection Key: the details or the editor. */

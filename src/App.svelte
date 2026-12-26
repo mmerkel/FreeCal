@@ -291,7 +291,6 @@
       names={directory}
       now={new Date()}
       onanswer={(answer) => dialogs.answerAsksFirst(answer)}
-      onopen={(id) => dialogs.openDetails({ event: id })}
       onrestore={(leftOut, replacement) => dialogs.restoreMyVersion(leftOut, replacement)}
       oncancel={() => dialogs.close()}
     />

@@ -1,5 +1,7 @@
 mod support;
 
+use support::edit_all;
+
 use support::reference;
 
 use support::{assert_malfunction, details, panic_message};
@@ -319,9 +321,9 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
     assert!(!created.custom_repeat);
     assert_eq!(created.reference.kind, EventKind::RecurringEvent);
 
-    core.edit_event(
-        &reference(&core, created.reference.identity.event),
-        StaleChoice::Refuse,
+    edit_all(
+        &core,
+        created.reference.identity.event,
         recurring(
             home.id,
             "Yin yoga",
@@ -355,21 +357,11 @@ fn an_edit_can_change_or_remove_the_repeat_rule() {
     );
 
     let daily = repeat(Frequency::Daily, 1, count(2));
-    core.edit_event(
-        &reference(&core, id),
-        StaleChoice::Refuse,
-        recurring(home.id, "Yoga", shown_times, daily),
-    )
-    .unwrap();
+    edit_all(&core, id, recurring(home.id, "Yoga", shown_times, daily)).unwrap();
     assert_eq!(details(&core, id).repeat, Some(daily));
     assert_eq!(starts(&core, "2026-10-01", "2026-11-01").len(), 2);
 
-    core.edit_event(
-        &reference(&core, id),
-        StaleChoice::Refuse,
-        draft(home.id, "Yoga", shown_times),
-    )
-    .unwrap();
+    edit_all(&core, id, draft(home.id, "Yoga", shown_times)).unwrap();
     assert_eq!(details(&core, id).repeat, None);
     assert_eq!(starts(&core, "2026-10-01", "2026-11-01").len(), 1);
 }
@@ -394,9 +386,9 @@ fn a_rule_an_edit_makes_that_doesnt_build_is_refused_not_a_stop() {
         ),
     );
 
-    let edited = core.edit_event(
-        &reference(&core, id),
-        StaleChoice::Refuse,
+    let edited = edit_all(
+        &core,
+        id,
         recurring(
             home.id,
             "Yoga",
@@ -1085,9 +1077,9 @@ fn a_custom_rule_from_a_file_keeps_its_weekdays_while_its_frequency_stays() {
         ["2026-10-04", "2026-10-06", "2026-10-18", "2026-10-20"]
     );
 
-    core.edit_event(
-        &reference(&core, id),
-        StaleChoice::Refuse,
+    edit_all(
+        &core,
+        id,
         recurring(
             home.id,
             "Swim",
@@ -1558,9 +1550,9 @@ fn a_stored_rule_is_written_back_as_the_same_text() {
     let shown = details(&core, key);
     assert!(shown.custom_repeat);
 
-    core.edit_event(
-        &reference(&core, key),
-        StaleChoice::Refuse,
+    edit_all(
+        &core,
+        key,
         recurring(
             home.id,
             "Renamed",
