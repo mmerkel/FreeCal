@@ -453,7 +453,7 @@ An Occurrence that no Exception changed, as its Recurring Event's Repeat Rule gi
 _Avoid_: Plain occurrence, unchanged occurrence
 
 **Occurrence Reference**:
-An Occurrence Identity with the Snapshot it was read at and its Event Kind. Every Occurrence and every Occurrence's details carry one, the core copying the Snapshot from the read's Database Transaction, so all the references one read answers name the same Snapshot. Every change to an Occurrence, and every count before one, hands it back; the core treats one whose Snapshot is no longer current for the Event as a Stale Edit, and refuses one at a Snapshot it can't tell the Event at: older than the oldest kept, or newer than the newest. The window compares two only whole, and reads only the identity and the kind.
+An Occurrence Identity with the Snapshot it was read at and its Event Kind. Every Occurrence and every Occurrence's details carry one, the core copying the Snapshot from the read's Database Transaction, so all the references one read answers name the same Snapshot. Every change to an Occurrence, and every count before one, hands it back; the core treats one whose Snapshot is no longer current for the Event as a Stale Edit, and refuses one at a Snapshot it can't tell the Event at: older than the History Horizon, or newer than the newest made. The window compares two only whole, and reads only the identity and the kind.
 _Avoid_: Occurrence handle, read token, Occurrence Version
 
 **Event Fingerprint**:

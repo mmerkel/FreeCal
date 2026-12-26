@@ -862,9 +862,14 @@ pub fn assert_malfunction(message: &str, field: &str) {
     );
 }
 
-/// The newest Snapshot.
+/// The newest Snapshot made, kept or dropped, 0 before the first: what a
+/// read made now names.
 pub fn newest_snapshot(harness: &Harness) -> SnapshotId {
-    SnapshotId(harness.read_local_store::<i64>("SELECT coalesce(max(id), 0) FROM snapshot")[0])
+    SnapshotId(
+        harness.read_local_store::<i64>(
+            "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)",
+        )[0],
+    )
 }
 
 /// Drops the Snapshot `snapshot` as ticket 185 will (ADR 0023, "Keeping

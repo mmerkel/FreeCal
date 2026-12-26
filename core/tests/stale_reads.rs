@@ -142,6 +142,17 @@ fn assert_refused(harness: &Harness, core: &Core, change: Change, read: &Occurre
     );
 }
 
+/// A read of an Occurrence by the grid, in the Calendar it is handed.
+type Read = fn(&Core, CalendarId) -> Occurrence;
+
+/// Each change with the read it is made on: one of Dentist for a change to
+/// an Event, one of the second Yoga for a change to an Occurrence.
+fn each_change_with_its_read() -> impl Iterator<Item = (Change, Read)> {
+    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
+    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
+    of_an_event.into_iter().chain(of_an_occurrence)
+}
+
 /// A single Event, Dentist on 7 October 2026, as the grid reads it.
 fn dentist(core: &Core, calendar_id: CalendarId) -> Occurrence {
     let times = timed("2026-10-07T10:00:00", "2026-10-07T11:00:00");
@@ -388,10 +399,7 @@ fn the_details_hand_back_the_reference_the_grid_reads() {
 
 #[test]
 fn the_event_kind_handed_back_is_ignored() {
-    type Read = fn(&Core, CalendarId) -> Occurrence;
-    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
-    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
-    for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
+    for (change, read_of) in each_change_with_its_read() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
@@ -744,8 +752,8 @@ fn every_reference_a_read_answers_carries_its_snapshot() {
     assert_ne!(second.reference.snapshot, first.reference.snapshot);
 }
 
-/// Asserts that `change` with `read` at the Snapshot `snapshot` is refused
-/// as `Unknown` and writes nothing.
+/// Asserts that `change` on `read`, its reference at the Snapshot `at`
+/// instead, is refused as `Unknown` and writes nothing.
 fn assert_unknown(harness: &Harness, core: &Core, change: Change, read: &Occurrence, at: i64) {
     let reference = OccurrenceReference {
         snapshot: SnapshotId(at),
@@ -766,10 +774,7 @@ fn assert_unknown(harness: &Harness, core: &Core, change: Change, read: &Occurre
 
 #[test]
 fn a_snapshot_newer_than_the_newest_is_refused_as_unknown() {
-    type Read = fn(&Core, CalendarId) -> Occurrence;
-    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
-    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
-    for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
+    for (change, read_of) in each_change_with_its_read() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
@@ -785,12 +790,22 @@ fn a_snapshot_newer_than_the_newest_is_refused_as_unknown() {
     }
 }
 
+#[test]
+fn a_snapshot_before_the_first_is_refused_as_unknown() {
+    // No History Horizon yet: 0 is the place before the first Snapshot,
+    // and a reference from the window is untrusted.
+    for (change, read_of) in each_change_with_its_read() {
+        let harness = Harness::new();
+        let core = harness.open();
+        let read = read_of(&core, calendar(&core, "Home").id);
+
+        assert_unknown(&harness, &core, change, &read, -1);
+    }
+}
+
 /// Reads `read_of`'s Occurrence, then creates another Event in the same
 /// Calendar, a Snapshot after the read.
-fn read_then_written(
-    harness: &Harness,
-    read_of: fn(&Core, CalendarId) -> Occurrence,
-) -> (Core, Occurrence) {
+fn read_then_written(harness: &Harness, read_of: Read) -> (Core, Occurrence) {
     let core = harness.open();
     let home = calendar(&core, "Home").id;
     let read = read_of(&core, home);
@@ -813,10 +828,7 @@ fn assert_made(core: &Core, change: Change, read: &Occurrence) {
 fn a_snapshot_older_than_the_history_horizon_is_refused_as_unknown() {
     // The Snapshot after the read is dropped: the versions the read saw
     // that it ended are gone.
-    type Read = fn(&Core, CalendarId) -> Occurrence;
-    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
-    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
-    for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
+    for (change, read_of) in each_change_with_its_read() {
         let harness = Harness::new();
         let (core, read) = read_then_written(&harness, read_of);
         drop(core);
@@ -830,10 +842,7 @@ fn a_snapshot_older_than_the_history_horizon_is_refused_as_unknown() {
 #[test]
 fn a_read_at_the_history_horizon_goes_through() {
     // What the drop of the read's own Snapshot took had ended by then.
-    type Read = fn(&Core, CalendarId) -> Occurrence;
-    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
-    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
-    for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
+    for (change, read_of) in each_change_with_its_read() {
         let harness = Harness::new();
         let (core, read) = read_then_written(&harness, read_of);
         drop(core);
@@ -905,9 +914,14 @@ fn a_read_at_a_snapshot_gone_with_a_removed_calendar_goes_through() {
         let times = timed("2026-10-20T10:00:00", "2026-10-20T11:00:00");
         core.create_event(draft(work, "Meeting", times)).unwrap();
         let read = on(&core, "2026-10-07");
-        let before = newest_snapshot(&harness);
+        let works = newest_snapshot(&harness);
         core.delete_calendar(work).unwrap();
-        assert_ne!(newest_snapshot(&harness), before, "Work's Snapshot is gone");
+        let kept = format!("SELECT count(*) FROM snapshot WHERE id = {}", works.0);
+        assert_eq!(
+            harness.read_local_store::<i64>(&kept),
+            [0],
+            "Work's Snapshot is gone"
+        );
 
         assert_made(&core, change, &read);
     }

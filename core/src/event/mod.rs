@@ -1033,9 +1033,9 @@ impl Opened {
     /// Version read of it. An Undo that brings back the Entry Versions read
     /// makes them current again (ADR 0020). An identity that names no Event
     /// Entry is [`CoreError::EventNotFound`]; a Snapshot the Local Store
-    /// can't tell the Event at, newer than the newest or older than the
-    /// oldest kept, is refused as [`Meanwhile::Unknown`], `read` being
-    /// untrusted.
+    /// can't tell the Event at, newer than the newest made or older than
+    /// the History Horizon, is refused as [`Meanwhile::Unknown`], `read`
+    /// being untrusted.
     pub fn find_as_read(
         source: &impl Source,
         identity: &OccurrenceIdentity,
@@ -1044,21 +1044,22 @@ impl Opened {
         let Some((calendar_id, uid)) = source.calendar_and_uid_of(identity.event)? else {
             return Err(CoreError::EventNotFound);
         };
-        let read = (source.events_with_uid_at(calendar_id, &uid, read)?)
+        let events_then = (source.events_with_uid_at(calendar_id, &uid, read)?)
             .ok_or(CoreError::ChangedSinceRead(Meanwhile::Unknown))?;
         let opened = match Self::load(source, identity.event) {
             Ok(opened) => opened,
             Err(CoreError::EventNotFound) => {
-                let read = (read.into_iter()).find(|read| read.event_entry == identity.event);
+                let read =
+                    (events_then.into_iter()).find(|then| then.event_entry == identity.event);
                 return Ok(AsRead::Deleted { read });
             }
             Err(error) => return Err(error),
         };
-        let read = OccurrenceParts::of(read, identity);
-        if opened.is_as_read(identity.recurrence_id.as_ref(), &read) {
+        let parts = OccurrenceParts::of(events_then, identity);
+        if opened.is_as_read(identity.recurrence_id.as_ref(), &parts) {
             return Ok(AsRead::Current(opened));
         }
-        let read = Box::new(read);
+        let read = Box::new(parts);
         Ok(AsRead::Changed { opened, read })
     }
 
@@ -1102,9 +1103,9 @@ impl Opened {
         let exception = self
             .exception_of(named)
             .map(|exception| exception.event_entry);
-        let read_versions = [&read.event, &read.exception].into_iter().flatten();
-        [self.loaded.event_entry(), exception] == read.event_entries() && { read_versions }
-            .all(|part| self.loaded.versions.hold(part))
+        let same_entries = [self.loaded.event_entry(), exception] == read.event_entries();
+        let mut versions_read = [&read.event, &read.exception].into_iter().flatten();
+        same_entries && versions_read.all(|part| self.loaded.versions.holds(part))
     }
 
     /// The Event the Occurrence `identity` belongs to, and the

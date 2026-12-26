@@ -1,5 +1,5 @@
-//! A Stale Edit, a change handed an Occurrence Reference whose Occurrence
-//! Version is no longer current, compared by Field Group with what was read
+//! A Stale Edit, a change handed an Occurrence Reference whose Snapshot is
+//! no longer current for its Event, compared by Field Group with what was read
 //! (ADR 0019, "A Stale Edit is no Conflict"): combined, refused with the
 //! clashing Field Groups, or refused "deleted meanwhile"; and saved anyway.
 

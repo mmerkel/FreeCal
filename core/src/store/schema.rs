@@ -211,13 +211,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX snapshot_undoes ON snapshot (undoes) WHERE undoes IS NOT NULL;
     -- ADR 0023, \"Keeping and dropping\": the History Horizon, the newest
     -- Snapshot the drop has taken, no row before the first drop (ticket
-    -- 185). A read older than it can't be told: the Version Spans that
-    -- ended after it are gone. No foreign key, as it names a dropped
+    -- 185). A read older than it can't be told: Version Spans that ended
+    -- after the read are gone. No foreign key, as it names a dropped
     -- Snapshot; the Store Check's `kept_after_the_history_horizon` holds it
-    -- older than every kept Snapshot.
+    -- older than every kept Snapshot and no newer than the newest made.
     CREATE TABLE history_horizon (
         id INTEGER PRIMARY KEY CHECK (id = 1),
-        snapshot INTEGER NOT NULL
+        snapshot INTEGER NOT NULL CHECK (snapshot >= 1)
     ) STRICT;
     -- ADR 0023, \"Who may write\": a Snapshot never changes, but for
     -- `undoes`, from a Snapshot to empty alone, which the drop's `ON DELETE
@@ -582,6 +582,20 @@ mod tests {
         ] {
             assert!(conn.execute_batch(&refused).is_err(), "{refused}");
         }
+    }
+
+    /// Ticket 303 (ADR 0023, "Keeping and dropping"): the History Horizon
+    /// is a Snapshot, so its ID is at least 1.
+    #[test]
+    fn the_history_horizon_refuses_an_id_below_the_first_snapshot() {
+        let conn = with_two_snapshots();
+        for refused in [0, -1] {
+            let insert =
+                format!("INSERT INTO history_horizon (id, snapshot) VALUES (1, {refused})");
+            assert!(conn.execute_batch(&insert).is_err(), "{insert}");
+        }
+        conn.execute_batch("INSERT INTO history_horizon (id, snapshot) VALUES (1, 1)")
+            .unwrap();
     }
 
     /// Tickets 256, 277 and 272 (ADR 0022, ADR 0023): a recurrence ID has

@@ -248,7 +248,7 @@ pub(crate) struct Written<T> {
     pub value: T,
 }
 
-/// (new term, code only) The Snapshot a Snapshot Writer's caller read at,
+/// The Snapshot a Snapshot Writer's caller read at,
 /// which every one is handed ([`write_snapshot`]; ADR 0024, "A Save over a
 /// changed Event is a Stale Edit").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,12 +258,13 @@ pub(crate) enum SnapshotRead {
     /// Store gives at it ([`Store::events_with_uid_at`]).
     Handed(SnapshotId),
     /// The caller's claim that it read nothing before the Snapshot Writer's
-    /// own Database Transaction, so the newest Snapshot in it stands for
-    /// the read. True of a creation, which depends on no read, and of an
+    /// own Database Transaction, so the newest Snapshot made in it stands
+    /// for the read. True of a creation, which depends on no read, and of an
     /// Incoming Sync, which compares inside its own write. Untrue, until
     /// the tickets named, of an import (318 hands it the preview's
     /// Snapshot) and of an Undo and a redo (311 and 313 hand the Snapshot
-    /// their dialog or the window read). No other caller makes it.
+    /// their dialog or the window read). The core makes it for these
+    /// alone; tests make it too.
     NothingReadBefore,
 }
 

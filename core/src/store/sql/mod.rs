@@ -270,15 +270,15 @@ impl RowId for Option<i64> {}
 /// aggregate such as `count(*)` or `min(id)`, a literal, a text the query
 /// builds, or a `PRAGMA`'s. A column read straight from a table is never
 /// read through it, but through [`stored`] or [`row_id`].
+pub(in crate::store) fn computed<T: FromSql>(row: &Row, index: usize) -> rusqlite::Result<T> {
+    read_column(row, index)
+}
+
 /// The newest Snapshot ever made, kept or dropped, 0 before the first:
 /// SQLite's record of the last ID `AUTOINCREMENT` gave out, which no
 /// delete lowers.
 const NEWEST_SNAPSHOT_MADE: &str =
     "coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)";
-
-pub(in crate::store) fn computed<T: FromSql>(row: &Row, index: usize) -> rusqlite::Result<T> {
-    read_column(row, index)
-}
 
 /// The instant in Unix seconds in column `index` of the Stored Row `at`,
 /// none for NULL; one outside the times FreeCal holds doesn't read either
@@ -1183,6 +1183,18 @@ impl Store {
             .query_row([], |row| computed(row, 0).map(SnapshotId))?)
     }
 
+    /// The History Horizon (`GLOSSARY.md`), 0 before the first drop: the
+    /// place before the first Snapshot, the oldest a read can name.
+    fn history_horizon(&self) -> Result<SnapshotId> {
+        const ROW: StoredRow = StoredRow::of("history_horizon", 1);
+        let horizon = self
+            .conn
+            .prepare_cached("SELECT snapshot FROM history_horizon")?
+            .query_row([], |row| Ok(SnapshotId(stored(row, 0, ROW))))
+            .optional()?;
+        Ok(horizon.unwrap_or(SnapshotId(0)))
+    }
+
     /// Every Event of the Calendar `calendar_id` with the UID `uid` as it
     /// was at the Snapshot `snapshot`, Exceptions too, in the order their
     /// Entry Versions were written: the Entry Version of each Event Entry
@@ -1200,15 +1212,7 @@ impl Store {
         uid: &str,
         snapshot: SnapshotId,
     ) -> Result<Option<Vec<UidEvent>>> {
-        let (horizon, newest) = self
-            .conn
-            .prepare_cached(&format!(
-                "SELECT (SELECT snapshot FROM history_horizon), {NEWEST_SNAPSHOT_MADE}"
-            ))?
-            .query_row([], |row| {
-                Ok((computed::<Option<i64>>(row, 0)?, computed(row, 1)?))
-            })?;
-        if snapshot.0 > newest || horizon.is_some_and(|horizon| snapshot.0 < horizon) {
+        if snapshot > self.read_snapshot()? || snapshot < self.history_horizon()? {
             return Ok(None);
         }
         // Prepared once, as every change handed a read runs it.

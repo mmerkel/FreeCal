@@ -92,7 +92,7 @@ const INVARIANTS: &[Invariant] = &[
                 WHERE snapshot.id <= history_horizon.snapshot \
                 UNION ALL \
                 SELECT 'history_horizon ' || history_horizon.snapshot FROM history_horizon \
-                WHERE history_horizon.snapshot < 1 OR history_horizon.snapshot > coalesce( \
+                WHERE history_horizon.snapshot > coalesce( \
                     (SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)",
     },
     Invariant {

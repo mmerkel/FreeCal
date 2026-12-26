@@ -176,7 +176,7 @@ impl CurrentVersions {
 
     /// Whether `version`, an Entry Version read of one of their Event
     /// Entries, is still that Event Entry's current one.
-    pub(crate) fn hold(&self, version: &UidEvent) -> bool {
+    pub(crate) fn holds(&self, version: &UidEvent) -> bool {
         (self.0.iter())
             .any(|&(event_entry, id)| event_entry == version.event_entry && id == version.id)
     }

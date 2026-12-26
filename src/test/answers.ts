@@ -90,8 +90,9 @@ export function caldavAccount(username: string, id: AccountId = accountId(nextId
 
 /**
  * The parts of an Occurrence Reference a test may give: its identity and
- * Event Kind. Its version is the one `event` makes from the Event's ID,
- * which `occurrence` keeps from the details whatever identity it gives.
+ * Event Kind. Its Snapshot is the one `occurrenceReference` gives by
+ * default, which `occurrence` keeps from the details whatever identity it
+ * gives.
  */
 interface ReferenceParts {
   identity?: OccurrenceIdentity;

@@ -23,9 +23,9 @@ pub enum Meanwhile {
     /// `Changed`, in the times.
     Deleted,
     /// The Snapshot the read was made at is one the Local Store can't tell
-    /// the Event at: older than the oldest kept (ADR 0023, "Keeping and
-    /// dropping"), or newer than the newest, the Occurrence Reference being
-    /// untrusted.
+    /// the Event at: older than the History Horizon (ADR 0023, "Keeping and
+    /// dropping"), or newer than the newest made, the Occurrence Reference
+    /// being untrusted.
     Unknown,
 }
 
