@@ -60,3 +60,5 @@ Review of the decisions (with the user, 2026-12-22): all eight approved; the cor
   - Follow-ups: none.
   - New terms (code only, test helpers, for approval): `support::unread`, `support::named_as_read`, `support::Identifies`, `support::reference` (`core/tests/support/mod.rs`); `ReferenceParts` (`src/test/answers.ts`); `referenceOf` (`src/lib/gridDrag.ts`).
   - Conformance Breaches: none.
+
+2026-12-26 (review of 321): Event Kind is now Occurrence Kind (`OccurrenceKind`, `OfTheRule` for an Occurrence of the rule), and the core no longer ignores it on input: the one check of a reference (`Opened::find_as_read`, `core/src/event/mod.rs`) judges the kind at the reference's Snapshot, and a kind the read didn't give, or one the call doesn't take, is a bug that stops FreeCal (ticket 321). `the_event_kind_handed_back_is_ignored` is now `a_kind_other_than_the_read_gave_is_a_bug` (`core/tests/stale_reads.rs`).

@@ -78,7 +78,8 @@ export function marks(selected: OccurrenceIdentity | undefined, occurrence: Occu
 interface OpenDetails {
   /**
    * Runs when the details can't be read any more: their Event was deleted
-   * (`eventNotFound`), or it no longer has the Occurrence (`occurrenceNotFound`).
+   * (`eventNotFound`), or it no longer has the Occurrence, as when a single
+   * Event started repeating (`occurrenceNotFound`).
    */
   ongone: () => void;
 }

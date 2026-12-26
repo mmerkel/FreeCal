@@ -101,8 +101,11 @@ interface ReferenceParts {
 /**
  * The details of a single Event with `fields`, by a new ID alone, or when
  * they give a `repeat`, of the Occurrence of the rule at their start of a
- * Recurring Event with a new ID, unless the test gives the `identity`. Its location and description are one line of plain text unless
- * the test gives the structured text the core would build.
+ * Recurring Event with a new ID, unless the test gives the `identity`. Its
+ * Occurrence Kind follows the identity, an Occurrence of the rule with a
+ * recurrence ID and else single, unless the test gives the `kind`. Its
+ * location and description are one line of plain text unless the test
+ * gives the structured text the core would build.
  */
 export function event(
   fields: Partial<Omit<OccurrenceDetails, 'location' | 'description' | 'reference'>> &
@@ -117,7 +120,7 @@ export function event(
     location = '',
     description = '',
     identity = fields.repeat ? seriesIdentity(id, fields.shownTimes.start) : { event: id },
-    kind = fields.repeat ? 'ofTheRule' : 'single',
+    kind = 'recurrenceId' in identity ? 'ofTheRule' : 'single',
     ...rest
   } = fields;
   return {

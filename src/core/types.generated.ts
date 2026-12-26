@@ -429,7 +429,7 @@ export type OccurrenceKind = "single" | "ofTheRule" | "exception";
  * no Occurrence of that kind at its Snapshot, or of a kind the change
  * doesn't take, is a bug ([`Opened::find_as_read`], the one check). Only
  * the core interface (`Core`) takes the identity and the Snapshot out of
- * it: inside the core a change takes them apart.
+ * it: inside the core a change or a count takes them apart ([`Handed`]).
  */
 export type OccurrenceReference = { identity: OccurrenceIdentity, snapshot: SnapshotId, kind: OccurrenceKind, };
 

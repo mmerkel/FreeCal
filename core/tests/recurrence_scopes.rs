@@ -287,16 +287,18 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_names_no_occurrence(
                 scope,
                 false,
             );
-            core = assert_no_read_gave(&harness, core, |core| {
+            core = assert_no_read_gave(&harness, core, "reschedule_occurrence", |core| {
                 core.reschedule_occurrence(&handed, all, shown_times)
             });
         }
     }
     let handed = named_as_read(&core, &same_instant);
-    core = assert_no_read_gave(&harness, core, |core| {
+    core = assert_no_read_gave(&harness, core, "reschedule_exception_counts", |core| {
         core.reschedule_exception_counts(&handed, shown_times)
     });
-    core = assert_no_read_gave(&harness, core, |core| core.delete_occurrence(&handed));
+    core = assert_no_read_gave(&harness, core, "delete_occurrence", |core| {
+        core.delete_occurrence(&handed)
+    });
     assert_eq!((newest_snapshot(&harness), shown(&core)), before);
 }
 
@@ -331,16 +333,18 @@ fn an_identity_whose_recurrence_id_does_not_fit_its_event_names_no_occurrence() 
         let handed = named_as_read(&core, &identity);
         let draft = draft_of(&core, &second);
         let later = timed("2026-10-12T20:00:00", "2026-10-12T21:00:00");
-        core = assert_no_read_gave(&harness, core, |core| {
+        core = assert_no_read_gave(&harness, core, "exception_counts", |core| {
             core.exception_counts(&handed, draft.clone())
         });
-        core = assert_no_read_gave(&harness, core, |core| {
+        core = assert_no_read_gave(&harness, core, "edit_occurrence", |core| {
             core.edit_occurrence(&handed, ScopeChoice::This, draft)
         });
-        core = assert_no_read_gave(&harness, core, |core| {
+        core = assert_no_read_gave(&harness, core, "reschedule_occurrence", |core| {
             core.reschedule_occurrence(&handed, ScopeChoice::This, later)
         });
-        core = assert_no_read_gave(&harness, core, |core| core.delete_occurrence(&handed));
+        core = assert_no_read_gave(&harness, core, "delete_occurrence", |core| {
+            core.delete_occurrence(&handed)
+        });
     }
     for identity in [
         OccurrenceIdentity {
@@ -2706,7 +2710,7 @@ fn an_edit_asks_the_scope_prompt_exactly_where_the_occurrence_kind_does() {
         let reference = &occurrence.reference;
         match reference.kind {
             OccurrenceKind::Single => {
-                core = assert_no_read_gave(&harness, core, |core| {
+                core = assert_no_read_gave(&harness, core, "exception_counts", |core| {
                     core.exception_counts(reference, draft)
                 });
             }

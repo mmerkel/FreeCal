@@ -825,23 +825,27 @@ pub fn calendar_sync_status(core: &Core, id: CalendarId) -> CalendarSyncStatus {
         .unwrap()
 }
 
-/// The text FreeCal stops with where a change or a count is handed an
-/// Occurrence Reference no read gave (ADR 0021, "A call the window never
-/// makes").
-pub const NO_READ_GAVE: &str = "a bug: a change was handed an Occurrence Reference no read gave";
+/// The text FreeCal stops with where the `Core` method `call`, a change or
+/// a count, is handed an Occurrence Reference no read gave (ADR 0021, "A
+/// call the window never makes"): a fixed text naming the call.
+pub fn no_read_gave(call: &str) -> String {
+    format!("a bug: {call} was handed an Occurrence Reference no read gave")
+}
 
-/// Checks that `change`, made on `core`, ends in the panic of a reference
-/// no read gave ([`NO_READ_GAVE`]), writing nothing; the Core opened again
-/// after it, as a bug stops FreeCal.
+/// Checks that `change`, a call of the `Core` method `call` on `core`,
+/// ends in the panic of a reference no read gave ([`no_read_gave`]),
+/// writing nothing; the Core opened again after it, as a bug stops
+/// FreeCal.
 pub fn assert_no_read_gave<T: std::fmt::Debug>(
     harness: &Harness,
     core: Core,
+    call: &str,
     change: impl FnOnce(&Core) -> T,
 ) -> Core {
     let before = newest_snapshot(harness);
     let message = panic_message(|| change(&core));
     drop(core);
-    assert_eq!(message, NO_READ_GAVE);
+    assert_eq!(message, no_read_gave(call));
     assert_eq!(newest_snapshot(harness), before, "wrote nothing");
     harness.open()
 }
@@ -1000,7 +1004,7 @@ impl Identifies for &OccurrenceIdentity {
 /// The Occurrence Reference of `of` as `core` reads it now, for a change
 /// that is to what is current, as [`details`] reads it.
 pub fn reference(core: &Core, of: impl Identifies) -> OccurrenceReference {
-    opened(core, &of.named()).reference
+    details_or_first_occurrence(core, &of.named()).reference
 }
 
 /// An Occurrence Reference naming `identity`, at the Snapshot its Event is
@@ -1055,12 +1059,14 @@ pub fn reschedule_all(
 /// whose ID alone names no Occurrence, by its first Occurrence of the rule
 /// in 2026 ([`first_occurrence`]).
 pub fn details(core: &Core, id: EventEntryId) -> OccurrenceDetails {
-    opened(core, &OccurrenceIdentity::of_event(id))
+    details_or_first_occurrence(core, &OccurrenceIdentity::of_event(id))
 }
 
-/// The details of `identity`, or for a Recurring Event's ID alone, of its
-/// first Occurrence of the rule, as [`details`] opens them.
-fn opened(core: &Core, identity: &OccurrenceIdentity) -> OccurrenceDetails {
+/// The details of `identity`, or for a Recurring Event's ID alone, which
+/// names no Occurrence, of its first Occurrence of the rule, as
+/// [`details`] opens them: a test's shorthand, not an identity the core
+/// reads as another.
+fn details_or_first_occurrence(core: &Core, identity: &OccurrenceIdentity) -> OccurrenceDetails {
     let read = match core.occurrence_details(identity) {
         Err(CoreError::OccurrenceNotFound) if identity.recurrence_id.is_none() => {
             let first = first_occurrence(core, identity.event);

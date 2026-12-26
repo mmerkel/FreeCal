@@ -333,8 +333,8 @@ mod tests {
                 "{identity}"
             );
         }
-        let whole = serde_json::json!({ "event": 2 });
-        assert!(serde_json::from_value::<crate::OccurrenceIdentity>(whole).is_ok());
+        let alone = serde_json::json!({ "event": 2 });
+        assert!(serde_json::from_value::<crate::OccurrenceIdentity>(alone).is_ok());
         let of_rule = serde_json::json!({ "event": 2, "recurrenceId": recurrence_id });
         assert!(serde_json::from_value::<crate::OccurrenceIdentity>(of_rule).is_ok());
     }

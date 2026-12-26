@@ -130,10 +130,10 @@ export interface CoreApi {
   listOccurrences(from: Temporal.PlainDate, to: Temporal.PlainDate): Promise<Occurrence[]>;
   /**
    * The details of the Occurrence `identity`, everything its details and
-   * editor show, in one read: an Occurrence of the rule's own times and Event
-   * Kind, or, by an Event's ID alone, the Event's own. Rejects with
-   * `eventNotFound` where its Event is gone, and with `occurrenceNotFound`
-   * where the Event is current but the identity names none of its Occurrences.
+   * editor show, in one read, with its own times and Occurrence Kind.
+   * Rejects with `eventNotFound` where its Event is gone, and with
+   * `occurrenceNotFound` where the Event is current but the identity names
+   * none of its Occurrences, a Recurring Event's ID alone included.
    */
   occurrenceDetails(identity: OccurrenceIdentity): Promise<OccurrenceDetails>;
   /**

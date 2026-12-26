@@ -20,8 +20,7 @@ use serde::{Deserialize, Serialize};
 use super::rule::{EndDate, RepeatRule};
 use super::{
     AsRead, EventDraft, EventFields, EventSchedule, EventTimes, Exception, Handed, Loaded,
-    OccurrenceParts, OccurrenceReference, Opened, RecurrenceId, Source, TakenKinds, new_uid, rule,
-    uid_versions,
+    OccurrenceParts, Opened, RecurrenceId, Source, TakenKinds, new_uid, rule, uid_versions,
 };
 use crate::comparison::{
     FieldGroup, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions, clashing_groups,
@@ -192,8 +191,8 @@ pub struct ScopeExceptions {
     pub cancelled_back: u32,
 }
 
-/// The [`ExceptionCounts`] of `change` to the Occurrence `reference`
-/// names, as [`edit_occurrence`] would make it, judged and refused where
+/// The [`ExceptionCounts`] of `change` to the Occurrence `handed`, read
+/// at the Snapshot `read`, as [`edit_occurrence`] would make it, judged and refused where
 /// the Occurrence changed since its read as the change is, counted by the step that
 /// carries the Exceptions over, in the Database Transaction `store`, whose
 /// Snapshot they carry (they take no counts' Snapshot, they give one).
@@ -206,12 +205,12 @@ pub struct ScopeExceptions {
 pub(crate) fn exception_counts(
     store: &DatabaseTransaction,
     zone: Tz,
-    reference: &OccurrenceReference,
+    handed: Handed,
+    read: SnapshotId,
     change: &Edit,
 ) -> Result<Option<ExceptionCounts>> {
     let source = &**store;
-    let handed = Handed::of(reference);
-    let (opened, named) = Opened::load_occurrence_as_read(source, handed, reference.snapshot)?;
+    let (opened, named) = Opened::load_occurrence_as_read(source, handed, read)?;
     let named = &named;
     let loaded = &opened.loaded;
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {

@@ -53,9 +53,9 @@ type Open =
 
 /**
  * Whether a change to the Occurrence with the Occurrence Reference
- * `reference` asks the Scope Prompt: an Exception's and a Recurring
- * Event's, by its Occurrence Kind alone, as no Recurring Event is changed whole
- * (ADR 0020); a single Event's asks none.
+ * `reference` asks the Scope Prompt: an Occurrence of the rule's and an
+ * Exception's, by its Occurrence Kind alone, as no Recurring Event is changed
+ * whole (ADR 0020); one of the kind single asks none.
  */
 function asksScope({ kind }: OccurrenceReference) {
   return kind === 'exception' || kind === 'ofTheRule';
@@ -272,7 +272,7 @@ export class WindowDialogs {
 
   /**
    * Opens the details of the Occurrence with the Occurrence Identity
-   * `identity`, or, by an Event's ID alone, of that Event whole.
+   * `identity`.
    */
   openDetails(identity: OccurrenceIdentity) {
     this.#failure = undefined;
@@ -309,8 +309,8 @@ export class WindowDialogs {
    * Saves the open editor's draft and closes the editor, without opening
    * the details again: the grid shows the change. Where the change asks the
    * Scope Prompt (`asksScope`) it asks which Occurrences the change is for
-   * first, and cancelling that leaves the editor open; any other Event is
-   * changed whole. Rejects when the core does, for the editor to say why.
+   * first, and cancelling that leaves the editor open; one of the kind
+   * single is changed alone. Rejects when the core does, for the editor to say why.
    */
   async save(draft: EventDraft) {
     const editor = this.#open;

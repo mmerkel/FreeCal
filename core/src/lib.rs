@@ -907,7 +907,12 @@ impl Core {
         choice: StaleChoice,
         draft: EventDraft,
     ) -> Result<SavedEdit> {
-        self.edit_whole(reference, choice, Edit::Draft(draft))
+        self.edit_whole(
+            Handed::of(reference, "edit_event"),
+            reference.snapshot,
+            choice,
+            Edit::Draft(draft),
+        )
     }
 
     /// Moves an Event to another time, as a drag or a resize in the grid
@@ -923,22 +928,28 @@ impl Core {
         choice: StaleChoice,
         shown_times: ShownTimes,
     ) -> Result<SavedEdit> {
-        self.edit_whole(reference, choice, Edit::Reschedule(shown_times))
+        self.edit_whole(
+            Handed::of(reference, "reschedule_event"),
+            reference.snapshot,
+            choice,
+            Edit::Reschedule(shown_times),
+        )
     }
 
-    /// Changes an Event of the kind single alone, and gives back what was
-    /// saved ([`event::edit_event`]).
+    /// Changes an Event of the kind single alone, handed it as read at
+    /// the Snapshot `read`, and gives back what was saved
+    /// ([`event::edit_event`]).
     fn edit_whole(
         &self,
-        reference: &OccurrenceReference,
+        handed: Handed,
+        read: SnapshotId,
         choice: StaleChoice,
         edit: Edit,
     ) -> Result<SavedEdit> {
         let zone = self.clock.time_zone();
-        let read = SnapshotRead::Handed(reference.snapshot);
-        let origin = edit.user_action(self.calendar_of(reference.identity.event)?);
-        self.write_snapshot(origin, read, |snapshot_writer| {
-            event::edit_event(snapshot_writer, zone, Handed::of(reference), choice, edit)
+        let origin = edit.user_action(self.calendar_of(handed.identity.event)?);
+        self.write_snapshot(origin, SnapshotRead::Handed(read), |snapshot_writer| {
+            event::edit_event(snapshot_writer, zone, handed, choice, edit)
         })
     }
 
@@ -981,7 +992,12 @@ impl Core {
         choice: ScopeChoice,
         draft: EventDraft,
     ) -> Result<EventEntryId> {
-        self.edit_in_scope(reference, choice, Edit::Draft(draft))
+        self.edit_in_scope(
+            Handed::of(reference, "edit_occurrence"),
+            reference.snapshot,
+            choice,
+            Edit::Draft(draft),
+        )
     }
 
     /// Moves one Occurrence of a Recurring Event to another time in a scope,
@@ -992,7 +1008,12 @@ impl Core {
         choice: ScopeChoice,
         shown_times: ShownTimes,
     ) -> Result<EventEntryId> {
-        self.edit_in_scope(reference, choice, Edit::Reschedule(shown_times))
+        self.edit_in_scope(
+            Handed::of(reference, "reschedule_occurrence"),
+            reference.snapshot,
+            choice,
+            Edit::Reschedule(shown_times),
+        )
     }
 
     /// The Exceptions with values of their own that the edit `draft` of one
@@ -1015,7 +1036,9 @@ impl Core {
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
         let edit = Edit::Draft(draft);
-        self.in_one_read(|counted| event::exception_counts(counted, zone, reference, &edit))
+        let handed = Handed::of(reference, "exception_counts");
+        let read = reference.snapshot;
+        self.in_one_read(|counted| event::exception_counts(counted, zone, handed, read, &edit))
     }
 
     /// The [`Core::exception_counts`] of a move of one Occurrence, as
@@ -1027,22 +1050,25 @@ impl Core {
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
         let edit = Edit::Reschedule(shown_times);
-        self.in_one_read(|counted| event::exception_counts(counted, zone, reference, &edit))
+        let handed = Handed::of(reference, "reschedule_exception_counts");
+        let read = reference.snapshot;
+        self.in_one_read(|counted| event::exception_counts(counted, zone, handed, read, &edit))
     }
 
-    /// Changes one Occurrence in a scope, and gives back the ID of the
-    /// Event it belongs to afterwards ([`event::edit_occurrence`]).
+    /// Changes one Occurrence in a scope, handed it as read at the
+    /// Snapshot `read`, and gives back the ID of the Event it belongs to
+    /// afterwards ([`event::edit_occurrence`]).
     fn edit_in_scope(
         &self,
-        reference: &OccurrenceReference,
+        handed: Handed,
+        read: SnapshotId,
         choice: ScopeChoice,
         edit: Edit,
     ) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        let read = SnapshotRead::Handed(reference.snapshot);
-        let origin = edit.user_action(self.calendar_of(reference.identity.event)?);
-        self.write_snapshot(origin, read, |snapshot_writer| {
-            event::edit_occurrence(snapshot_writer, zone, Handed::of(reference), choice, edit)
+        let origin = edit.user_action(self.calendar_of(handed.identity.event)?);
+        self.write_snapshot(origin, SnapshotRead::Handed(read), |snapshot_writer| {
+            event::edit_occurrence(snapshot_writer, zone, handed, choice, edit)
         })
     }
 
@@ -1059,7 +1085,7 @@ impl Core {
     pub fn delete_event(&self, reference: &OccurrenceReference) -> Result<()> {
         let read = SnapshotRead::Handed(reference.snapshot);
         self.write_snapshot(user_action(UserAction::Deleted), read, |snapshot_writer| {
-            event::delete_event(snapshot_writer, Handed::of(reference))
+            event::delete_event(snapshot_writer, Handed::of(reference, "delete_event"))
         })
     }
 
@@ -1076,7 +1102,7 @@ impl Core {
     pub fn delete_occurrence(&self, reference: &OccurrenceReference) -> Result<()> {
         let read = SnapshotRead::Handed(reference.snapshot);
         self.write_snapshot(user_action(UserAction::Deleted), read, |snapshot_writer| {
-            event::cancel_occurrence(snapshot_writer, Handed::of(reference))
+            event::cancel_occurrence(snapshot_writer, Handed::of(reference, "delete_occurrence"))
         })
     }
 

@@ -18,9 +18,8 @@ use freecal_core::{
 };
 use freecal_core::{Meanwhile, SnapshotId, StaleChoice};
 use support::{
-    Harness, NO_READ_GAVE, assert_no_read_gave, calendar, choice, ctrl_z, details, draft,
-    drop_snapshot, ics, identity_at, import, named_as_read, newest_snapshot, on, panic_message,
-    timed, yoga,
+    Harness, assert_no_read_gave, calendar, choice, ctrl_z, details, draft, drop_snapshot, ics,
+    identity_at, import, named_as_read, newest_snapshot, on, timed, yoga,
 };
 
 /// The changes and counts that hand back an Occurrence Reference.
@@ -50,6 +49,20 @@ const OF_AN_OCCURRENCE: [Change; 5] = [
 ];
 
 impl Change {
+    /// The `Core` method the change or count calls.
+    fn call(self) -> &'static str {
+        match self {
+            Change::EditEvent => "edit_event",
+            Change::RescheduleEvent => "reschedule_event",
+            Change::DeleteEvent => "delete_event",
+            Change::EditOccurrence => "edit_occurrence",
+            Change::RescheduleOccurrence => "reschedule_occurrence",
+            Change::DeleteOccurrence => "delete_occurrence",
+            Change::ExceptionCounts => "exception_counts",
+            Change::RescheduleExceptionCounts => "reschedule_exception_counts",
+        }
+    }
+
     /// Makes the change to what `reference` was read of, in the Calendar
     /// `calendar_id`: a new title or a move to 7:00 that day, `times` being
     /// what was read; a delete, or the counts of such a change.
@@ -258,10 +271,10 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 
 #[test]
 fn an_exception_made_at_the_occurrence_refuses_each_change() {
-    // Not the edit and the move of an Event as a whole: they refuse an
-    // Occurrence of the rule and a Recurring Event as a bug, stopping FreeCal
-    // (`an_occurrence_of_a_rule_handed_as_an_event_is_a_bug`,
-    // `a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted`).
+    // Not the edit and the move of an Event alone: they take the kind
+    // single, so an Occurrence of the rule handed to them is a bug, stopping
+    // FreeCal (`an_occurrence_of_a_rule_handed_as_an_event_is_a_bug`,
+    // `a_recurring_event_by_its_id_alone_is_a_bug_as_read_now_changed_or_deleted`).
     // The delete of a whole Event from an Occurrence read is refused in
     // `deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are`.
     for change in OF_AN_OCCURRENCE {
@@ -411,8 +424,30 @@ fn a_kind_other_than_the_read_gave_is_a_bug() {
         };
         let before = shown(&core);
 
-        let core = assert_no_read_gave(&harness, core, |core| {
+        let core = assert_no_read_gave(&harness, core, change.call(), |core| {
             change.make(core, home, &reference, &read.shown_times)
+        });
+
+        assert_eq!(shown(&core), before, "{change:?}");
+    }
+}
+
+/// A reference of the kind single, as the grid reads it, handed to a
+/// change or a count in a series, which takes an Occurrence of the rule or
+/// an Exception, is a bug that stops FreeCal: the kind is the read's, but
+/// not one the call takes (ticket 321).
+#[test]
+fn a_single_event_handed_to_a_change_in_a_series_is_a_bug() {
+    for change in OF_AN_OCCURRENCE {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        let read = dentist(&core, home);
+        assert_eq!(read.reference.kind, OccurrenceKind::Single);
+        let before = shown(&core);
+
+        let core = assert_no_read_gave(&harness, core, change.call(), |core| {
+            change.make(core, home, &read.reference, &read.shown_times)
         });
 
         assert_eq!(shown(&core), before, "{change:?}");
@@ -473,7 +508,9 @@ fn deleting_the_whole_event_by_an_identity_that_names_no_occurrence_is_a_bug() {
         identity_at(exception, "2026-10-12T18:00:00[Europe/Berlin]"),
     ] {
         let handed = named_as_read(&core, &identity);
-        core = assert_no_read_gave(&harness, core, |core| core.delete_event(&handed));
+        core = assert_no_read_gave(&harness, core, "delete_event", |core| {
+            core.delete_event(&handed)
+        });
     }
     assert_eq!((newest_snapshot(&harness), shown(&core)), before);
 }
@@ -733,6 +770,15 @@ fn a_change_to_this_occurrence_alone_goes_ahead_when_another_exception_changed()
     }
 }
 
+/// The `Core` method [`change_whole`] calls.
+fn whole_call(moving: bool) -> &'static str {
+    if moving {
+        "reschedule_event"
+    } else {
+        "edit_event"
+    }
+}
+
 /// A change of the title, or a move to 7:00, of the Event `opened` as a
 /// whole, `choice` answering a Stale Edit.
 fn change_whole(
@@ -759,7 +805,7 @@ fn change_whole(
 }
 
 #[test]
-fn a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted() {
+fn a_recurring_event_by_its_id_alone_is_a_bug_as_read_now_changed_or_deleted() {
     // A change alone takes an Event of the kind single; a Recurring Event is
     // changed in a scope from one of its Occurrences, and no read gives its
     // ID alone (ticket 321).
@@ -786,17 +832,13 @@ fn a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted() {
                 "deleted" => core.delete_event(&read.reference).unwrap(),
                 _ => unreachable!("{meanwhile} is one of the cases"),
             }
-            let before = (newest_snapshot(&harness), shown(&core));
+            let before = shown(&core);
 
-            let message =
-                panic_message(|| change_whole(&core, &opened, moving, StaleChoice::SaveMine));
+            let core = assert_no_read_gave(&harness, core, whole_call(moving), |core| {
+                change_whole(core, &opened, moving, StaleChoice::SaveMine)
+            });
 
-            let case = (moving, meanwhile);
-            assert_eq!(message, NO_READ_GAVE, "{case:?}");
-            drop(core);
-            let core = harness.open();
-            let after = (newest_snapshot(&harness), shown(&core));
-            assert_eq!(after, before, "{case:?} wrote nothing");
+            assert_eq!(shown(&core), before, "{:?}", (moving, meanwhile));
         }
     }
 }
@@ -814,7 +856,7 @@ fn an_exception_in_a_series_handed_to_a_change_alone_is_a_bug() {
         let opened = details(&core, again(&core, "2026-10-12").reference.identity.event);
         assert_eq!(opened.reference.kind, OccurrenceKind::Exception);
 
-        assert_no_read_gave(&harness, core, |core| {
+        assert_no_read_gave(&harness, core, whole_call(moving), |core| {
             change_whole(core, &opened, moving, StaleChoice::SaveMine)
         });
     }
@@ -864,26 +906,22 @@ fn an_occurrence_of_a_rule_handed_as_an_event_is_a_bug() {
         let occurrence = again(&core, "2026-10-12");
         let reference = &occurrence.reference;
         assert!(reference.identity.recurrence_id.is_some());
-        let before = (newest_snapshot(&harness), shown(&core));
+        let before = shown(&core);
 
-        let message = panic_message(|| {
+        let core = assert_no_read_gave(&harness, core, whole_call(moving), |core| {
             if moving {
                 let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
                 core.reschedule_event(reference, StaleChoice::SaveMine, later)
                     .map(drop)
             } else {
                 let identity = &reference.identity;
-                let draft = renamed(&core, home, identity, "Pilates", &occurrence.shown_times);
+                let draft = renamed(core, home, identity, "Pilates", &occurrence.shown_times);
                 core.edit_event(reference, StaleChoice::SaveMine, draft)
                     .map(drop)
             }
         });
 
-        assert_eq!(message, NO_READ_GAVE, "moving {moving}");
-        drop(core);
-        let core = harness.open();
-        let after = (newest_snapshot(&harness), shown(&core));
-        assert_eq!(after, before, "moving {moving}: wrote nothing");
+        assert_eq!(shown(&core), before, "moving {moving}");
     }
 }
 

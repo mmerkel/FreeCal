@@ -257,7 +257,7 @@ pub struct OccurrenceIdentity {
 /// no Occurrence of that kind at its Snapshot, or of a kind the change
 /// doesn't take, is a bug ([`Opened::find_as_read`], the one check). Only
 /// the core interface (`Core`) takes the identity and the Snapshot out of
-/// it: inside the core a change takes them apart.
+/// it: inside the core a change or a count takes them apart ([`Handed`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -803,8 +803,9 @@ impl Loaded {
     /// cancelled Exception, and an Exception that changed it is deleted.
     fn cancel(&self, snapshot_writer: &mut SnapshotWriter, original: NaiveDateTime) -> Result<()> {
         let fields = self.recurring_event();
+        let cancelled = RecurrenceId::of_start(original, fields.times());
         for exception in &self.exceptions {
-            if exception.recurrence_id.original_start(fields.times()) == original {
+            if exception.recurrence_id == cancelled {
                 snapshot_writer.delete(exception.event_entry)?;
             }
         }
@@ -911,20 +912,25 @@ pub(crate) enum AsRead {
 
 /// An Occurrence as a change or a count is handed it, by the Occurrence
 /// Reference it was read with: its identity and the Occurrence Kind read
-/// with it. The Snapshot the read was made at is handed beside it, to the
-/// Snapshot Writer for a change ([`SnapshotWriter::read`]).
+/// with it, and the call of the core interface it was handed to, which a
+/// bug's panic names (ADR 0021, "A call the window never makes"). The
+/// Snapshot the read was made at is handed beside it, to the Snapshot
+/// Writer for a change ([`SnapshotWriter::read`]).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Handed<'a> {
     pub identity: &'a OccurrenceIdentity,
     pub kind: OccurrenceKind,
+    pub call: &'static str,
 }
 
 impl<'a> Handed<'a> {
-    /// The identity and kind of `reference`.
-    pub fn of(reference: &'a OccurrenceReference) -> Self {
+    /// The identity and kind of `reference`, handed to the `Core` method
+    /// named `call`.
+    pub fn of(reference: &'a OccurrenceReference, call: &'static str) -> Self {
         Self {
             identity: &reference.identity,
             kind: reference.kind,
+            call,
         }
     }
 }
@@ -943,7 +949,7 @@ pub(crate) enum TakenKinds {
 }
 
 impl TakenKinds {
-    fn take(self, kind: OccurrenceKind) -> bool {
+    fn takes(self, kind: OccurrenceKind) -> bool {
         match self {
             Self::Single => kind == OccurrenceKind::Single,
             Self::InASeries => kind != OccurrenceKind::Single,
@@ -1100,7 +1106,8 @@ impl Opened {
     /// `read` being untrusted. Any other that doesn't name an Occurrence at
     /// `read`, of the Occurrence Kind handed with it and one of the kinds
     /// `taken`, is one no read gave, which the window never
-    /// hands: a bug, so it panics inside the Database Transaction, which is
+    /// hands: a bug, so it panics with a fixed text naming the call
+    /// ([`Handed::call`]) inside the Database Transaction, which is
     /// rolled back, and FreeCal stops (ADR 0021, "A call the window never
     /// makes").
     pub fn find_as_read(
@@ -1118,8 +1125,9 @@ impl Opened {
         let then = Loaded::sorted(calendar_id, uid, events_then.clone());
         let kind_then =
             (Self::among(then, identity.event)).and_then(|then| then.kind_named(identity));
-        if kind_then.is_none_or(|kind| kind != handed.kind || !taken.take(kind)) {
-            panic!("a bug: a change was handed an Occurrence Reference no read gave");
+        if kind_then.is_none_or(|kind| kind != handed.kind || !taken.takes(kind)) {
+            let call = handed.call;
+            panic!("a bug: {call} was handed an Occurrence Reference no read gave");
         }
         let opened = match Self::load(source, identity.event) {
             Ok(opened) => opened,
@@ -1222,8 +1230,9 @@ impl Opened {
     /// Exception standing at it changed, compared as it is, which an
     /// Exception of an Event that stopped repeating is too, else the
     /// Occurrence of the rule at it, in the form FreeCal gives it
-    /// ([`RecurrenceId::original_start_named`]), or the one an Exception
-    /// changed, which the grid shows as that Exception.
+    /// ([`RecurrenceId::original_start_named`]). The recurrence IDs are
+    /// compared as text (ADR 0022, "Compared as text"): the Local Store
+    /// holds each in its one form.
     fn named(&self, identity: &OccurrenceIdentity) -> Named {
         let Some(named) = &identity.recurrence_id else {
             return match self.kind() {
@@ -1243,12 +1252,6 @@ impl Opened {
         let Ok(original) = named.original_start_named(recurring.times()) else {
             return Named::Nothing;
         };
-        let changed = (self.loaded.exceptions.iter()).position(|exception| {
-            exception.recurrence_id.original_start(recurring.times()) == original
-        });
-        if let Some(index) = changed {
-            return Named::Changed(index);
-        }
         match rule::occurrence_at(recurring, original) {
             Some(times) => Named::OfTheRule(times),
             None => Named::Nothing,
