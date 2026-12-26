@@ -280,7 +280,7 @@ The handle through which one Database Transaction makes one Snapshot: Entry Vers
 _Avoid_: History writer, version store
 
 **Snapshot ID**:
-A Snapshot named by its place in the line: the line's order is the order of the Snapshots' IDs, and an ID is never given out again.
+A Snapshot named by its place in the line: the line's order is the order of the Snapshots' IDs, and an ID is never given out again. The **newest Snapshot made** is the highest ID given out, its Snapshot kept or dropped since; a read names it.
 _Avoid_: Snapshot number, revision
 
 **History Horizon**:

@@ -76,3 +76,5 @@ Decision 5 approved: the tests that compare reads around a write compare apart f
 - New terms (code only): `OccurrenceParts` (from the build, still to approve), `Store::history_horizon` (the History Horizon, 0 before the first drop), `CurrentVersions::holds`, `each_change_with_its_read` (test). Proposed (glossary): the **newest Snapshot made**, the highest Snapshot ID given out, kept or dropped, what a read names, as a sentence in "Snapshot ID".
 
 Conformance Breaches: none.
+
+2026-12-26 (with the user): terms approved: `Store::history_horizon`, `CurrentVersions::holds`, `each_change_with_its_read` (code only); the **newest Snapshot made** (glossary, in "Snapshot ID"). `OccurrenceParts` still to approve. The decision for review (a trigger for `kept_after_the_history_horizon`) is open.
