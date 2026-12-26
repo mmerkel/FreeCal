@@ -1166,8 +1166,8 @@ impl Store {
     }
 
     /// The Snapshot a read is made at (`GLOSSARY.md`, "Snapshot"): the
-    /// newest, which in a Database Transaction stays so while it lasts;
-    /// `SnapshotId(0)` before the first, as `AUTOINCREMENT` starts at 1.
+    /// newest, which in a Database Transaction stays so while it lasts, or
+    /// the place before the first ([`SnapshotId`]) while none is kept.
     pub(crate) fn read_snapshot(&self) -> Result<SnapshotId> {
         Ok(self
             .conn

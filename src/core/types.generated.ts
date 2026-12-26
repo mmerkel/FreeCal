@@ -645,7 +645,10 @@ export type SidebarState = { shown: boolean, width: number | null, };
 export type Signal = { "kind": "calendarsChanged" } | { "kind": "occurrencesChanged", calendarIds: Array<CalendarId>, } | { "kind": "dateChanged", date: string, } | { "kind": "accountSyncStatusChanged" } & AccountSyncStatus | { "kind": "calendarSyncStatusChanged" } & CalendarSyncStatus;
 
 /**
- * A Snapshot (ADR 0023, "Snapshots"), by its place in the line.
+ * A Snapshot (ADR 0023, "Snapshots"), by its place in the line. 0 is the
+ * place before the first Snapshot, as `AUTOINCREMENT` starts at 1: a read
+ * names it while no Snapshot is kept, in a new Local Store or after a drop
+ * of every Snapshot ([`Store::read_snapshot`]), and it names no row.
  */
 export type SnapshotId = number & { readonly __brand: "SnapshotId" };
 

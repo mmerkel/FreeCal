@@ -804,3 +804,52 @@ fn a_snapshot_older_than_the_oldest_kept_is_refused_as_unknown() {
         assert_unknown(&harness, &core, change, &read, read.reference.snapshot.0);
     }
 }
+
+/// Drops every Snapshot, as the 90-day drop does after 90 days with no
+/// write (ADR 0023, "Keeping and dropping"): every Version Span left is
+/// current, begun before every Snapshot kept.
+fn drop_every_snapshot(harness: &Harness) {
+    harness.arrange_local_store(
+        "UPDATE entry_version_span SET \"begin\" = NULL;
+         DELETE FROM snapshot;",
+    );
+}
+
+/// The Dentist Event of `dentist`, read again after every Snapshot was
+/// dropped.
+fn dentist_with_no_snapshot_kept(harness: &Harness) -> (Core, Occurrence) {
+    let core = harness.open();
+    let home = calendar(&core, "Home").id;
+    dentist(&core, home);
+    drop(core);
+    drop_every_snapshot(harness);
+    let core = harness.open();
+    let read = on(&core, "2026-10-07");
+    (core, read)
+}
+
+#[test]
+fn a_read_with_no_snapshot_kept_names_the_position_before_the_first() {
+    for change in OF_AN_EVENT {
+        let harness = Harness::new();
+        let (core, read) = dentist_with_no_snapshot_kept(&harness);
+        assert_eq!(read.reference.snapshot, SnapshotId(0));
+
+        let made = change.make(&core, read.calendar_id, &read.reference, &read.shown_times);
+
+        assert!(made.is_ok(), "{change:?}: {made:?}");
+    }
+}
+
+#[test]
+fn a_read_before_the_first_snapshot_kept_is_unknown_once_one_is_written() {
+    for change in OF_AN_EVENT {
+        let harness = Harness::new();
+        let (core, read) = dentist_with_no_snapshot_kept(&harness);
+        let times = timed("2026-10-20T10:00:00", "2026-10-20T11:00:00");
+        core.create_event(draft(read.calendar_id, "Other", times))
+            .unwrap();
+
+        assert_unknown(&harness, &core, change, &read, 0);
+    }
+}
