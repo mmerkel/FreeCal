@@ -116,7 +116,8 @@ Tickets that reviews found outside their ticket, with the review that found them
 - 305 wontfix and 307 to 318, the Undo and Divergence decisions (with the user, 2026-12-24 and 2026-12-25, `.scratch/freecal-v1/undo-and-conflicts-decisions.md`; ADR 0024): every Divergence is merged Field Group by Field Group and written at once where nothing clashes, a Clash answered in the Field Group Comparison, never one side winning whole. 315 (no Recurring Event opened whole, replacing 305), 307 to 309 (the one merge: single Events, Recurring Events, one Event on both sides; 217 wontfix, taken into 308), 310 (a Log line for a new invalid Exception), 311 (the Divergence call, replacing `OnConflict`), 312 to 314 (Ctrl+Z and redo by `undoes`, an Undo as a Divergence, Restore Version and Revert Change), 316 (the Field Group Comparison), 317 (Undo and redo in the window), 318 (the import asks first). 303, 304 and 306 changed; 291 and 301 rewritten on the Field Group Comparison; 185, 190, 191, 193, 195, 198 to 201, 204 to 207, 11, 24, 71 and 126 rewritten (batches D6 and D7). Run in that order after 302, then P2 from 276; two `/simplify` runs more (decision 7).
 - 320, the Event Comparison List: split from 316 in batch D7 (2026-12-25), as one ticket for both components was L. Blocked by 316, runs after it; 291, 317 and 318 wait for it.
 - 321, No Recurring Event is read whole: from the review of 315. Blocked by 315; ready-for-agent (2026-12-26), runs after 315, before 307.
-- 322, A change acts on what the check found: from the review of 321. Blocked by 321; needs-triage.
+- 322, An Occurrence is followed in one place, and a change acts on what it found: from the review of 321, rewritten with the user (ADR 0025). Blocked by 321; needs-triage.
+- 323, The window holds only Occurrence References: with the user after the review of 321 (ADR 0025). Blocked by 322; needs-triage.
 
 ## Ticket plan
 
