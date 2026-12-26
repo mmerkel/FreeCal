@@ -209,6 +209,16 @@ const MIGRATIONS: &[&str] = &[
         CHECK (undo_over_later_change = 0 OR origin = 'undo')
     ) STRICT;
     CREATE INDEX snapshot_undoes ON snapshot (undoes) WHERE undoes IS NOT NULL;
+    -- ADR 0023, \"Keeping and dropping\": the History Horizon, the newest
+    -- Snapshot the drop has taken, no row before the first drop (ticket
+    -- 185). A read older than it can't be told: the Version Spans that
+    -- ended after it are gone. No foreign key, as it names a dropped
+    -- Snapshot; the Store Check's `kept_after_the_history_horizon` holds it
+    -- older than every kept Snapshot.
+    CREATE TABLE history_horizon (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        snapshot INTEGER NOT NULL
+    ) STRICT;
     -- ADR 0023, \"Who may write\": a Snapshot never changes, but for
     -- `undoes`, from a Snapshot to empty alone, which the drop's `ON DELETE
     -- SET NULL` will do (ticket 185; SQLite runs it as an update). Until

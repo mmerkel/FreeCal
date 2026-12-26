@@ -864,14 +864,17 @@ pub fn assert_malfunction(message: &str, field: &str) {
 
 /// The newest Snapshot.
 pub fn newest_snapshot(harness: &Harness) -> SnapshotId {
-    SnapshotId(harness.read_local_store::<i64>("SELECT max(id) FROM snapshot")[0])
+    SnapshotId(harness.read_local_store::<i64>("SELECT coalesce(max(id), 0) FROM snapshot")[0])
 }
 
 /// Drops the Snapshot `snapshot` as ticket 185 will (ADR 0023, "Keeping
-/// and dropping"): the Version Spans it began keep an empty `begin`.
+/// and dropping"): the Version Spans it began keep an empty `begin`, and
+/// the History Horizon is at least `snapshot`.
 pub fn drop_snapshot(harness: &Harness, snapshot: SnapshotId) {
     harness.arrange_local_store(&format!(
-        "UPDATE entry_version_span SET \"begin\" = NULL WHERE \"begin\" = {0};
+        "INSERT INTO history_horizon (id, snapshot) VALUES (1, {0})
+             ON CONFLICT (id) DO UPDATE SET snapshot = max(snapshot, excluded.snapshot);
+         UPDATE entry_version_span SET \"begin\" = NULL WHERE \"begin\" = {0};
          DELETE FROM snapshot WHERE id = {0};",
         snapshot.0
     ));

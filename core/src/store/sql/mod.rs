@@ -270,6 +270,12 @@ impl RowId for Option<i64> {}
 /// aggregate such as `count(*)` or `min(id)`, a literal, a text the query
 /// builds, or a `PRAGMA`'s. A column read straight from a table is never
 /// read through it, but through [`stored`] or [`row_id`].
+/// The newest Snapshot ever made, kept or dropped, 0 before the first:
+/// SQLite's record of the last ID `AUTOINCREMENT` gave out, which no
+/// delete lowers.
+const NEWEST_SNAPSHOT_MADE: &str =
+    "coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)";
+
 pub(in crate::store) fn computed<T: FromSql>(row: &Row, index: usize) -> rusqlite::Result<T> {
     read_column(row, index)
 }
@@ -1166,12 +1172,14 @@ impl Store {
     }
 
     /// The Snapshot a read is made at (`GLOSSARY.md`, "Snapshot"): the
-    /// newest, which in a Database Transaction stays so while it lasts, or
-    /// the place before the first ([`SnapshotId`]) while none is kept.
+    /// newest ever made, which in a Database Transaction stays so while it
+    /// lasts, kept or dropped since, as the newest kept may have gone with
+    /// the drop or with a removed Calendar; 0 before the first
+    /// ([`SnapshotId`]).
     pub(crate) fn read_snapshot(&self) -> Result<SnapshotId> {
         Ok(self
             .conn
-            .prepare_cached("SELECT coalesce(max(id), 0) FROM snapshot")?
+            .prepare_cached(&format!("SELECT {NEWEST_SNAPSHOT_MADE}"))?
             .query_row([], |row| computed(row, 0).map(SnapshotId))?)
     }
 
@@ -1180,23 +1188,27 @@ impl Store {
     /// Entry Versions were written: the Entry Version of each Event Entry
     /// whose Version Span began at or before it, an empty `begin` before
     /// the oldest Snapshot kept, and hadn't ended by it. None for a
-    /// Snapshot they can't be told at: newer than the newest, as `snapshot`
-    /// comes from the window, untrusted, or older than the oldest kept,
-    /// since the Version Spans that ended with a dropped Snapshot are gone
-    /// (ADR 0023, "Keeping and dropping").
+    /// Snapshot they can't be told at: newer than the newest ever made, as
+    /// `snapshot` comes from the window, untrusted, or older than the
+    /// History Horizon, since the Version Spans that ended with a dropped
+    /// Snapshot are gone (ADR 0023, "Keeping and dropping"). One at or after
+    /// it is told even where its own Snapshot is dropped: what the drop took
+    /// had ended by then.
     pub(crate) fn events_with_uid_at(
         &self,
         calendar_id: CalendarId,
         uid: &str,
         snapshot: SnapshotId,
     ) -> Result<Option<Vec<UidEvent>>> {
-        let (oldest, newest) = self
+        let (horizon, newest) = self
             .conn
-            .prepare_cached("SELECT min(id), coalesce(max(id), 0) FROM snapshot")?
+            .prepare_cached(&format!(
+                "SELECT (SELECT snapshot FROM history_horizon), {NEWEST_SNAPSHOT_MADE}"
+            ))?
             .query_row([], |row| {
                 Ok((computed::<Option<i64>>(row, 0)?, computed(row, 1)?))
             })?;
-        if snapshot.0 > newest || oldest.is_some_and(|oldest| snapshot.0 < oldest) {
+        if snapshot.0 > newest || horizon.is_some_and(|horizon| snapshot.0 < horizon) {
             return Ok(None);
         }
         // Prepared once, as every change handed a read runs it.

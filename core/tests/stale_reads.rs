@@ -785,71 +785,130 @@ fn a_snapshot_newer_than_the_newest_is_refused_as_unknown() {
     }
 }
 
+/// Reads `read_of`'s Occurrence, then creates another Event in the same
+/// Calendar, a Snapshot after the read.
+fn read_then_written(
+    harness: &Harness,
+    read_of: fn(&Core, CalendarId) -> Occurrence,
+) -> (Core, Occurrence) {
+    let core = harness.open();
+    let home = calendar(&core, "Home").id;
+    let read = read_of(&core, home);
+    let times = timed("2026-10-20T10:00:00", "2026-10-20T11:00:00");
+    core.create_event(draft(home, "Other", times)).unwrap();
+    (core, read)
+}
+
+/// Asserts that `change` with `read` goes through.
+fn assert_made(core: &Core, change: Change, read: &Occurrence) {
+    let made = change.make(core, read.calendar_id, &read.reference, &read.shown_times);
+    assert!(
+        made.is_ok(),
+        "{change:?} at {:?}: {made:?}",
+        read.reference.snapshot
+    );
+}
+
 #[test]
-fn a_snapshot_older_than_the_oldest_kept_is_refused_as_unknown() {
+fn a_snapshot_older_than_the_history_horizon_is_refused_as_unknown() {
+    // The Snapshot after the read is dropped: the versions the read saw
+    // that it ended are gone.
     type Read = fn(&Core, CalendarId) -> Occurrence;
     let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
     let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
     for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
         let harness = Harness::new();
-        let core = harness.open();
-        let home = calendar(&core, "Home").id;
-        let read = read_of(&core, home);
-        let times = timed("2026-10-20T10:00:00", "2026-10-20T11:00:00");
-        core.create_event(draft(home, "Dentist", times)).unwrap();
+        let (core, read) = read_then_written(&harness, read_of);
         drop(core);
-        drop_snapshot(&harness, read.reference.snapshot);
+        drop_every_snapshot(&harness);
         let core = harness.open();
 
         assert_unknown(&harness, &core, change, &read, read.reference.snapshot.0);
     }
 }
 
+#[test]
+fn a_read_at_the_history_horizon_goes_through() {
+    // What the drop of the read's own Snapshot took had ended by then.
+    type Read = fn(&Core, CalendarId) -> Occurrence;
+    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
+    let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
+    for (change, read_of) in of_an_event.into_iter().chain(of_an_occurrence) {
+        let harness = Harness::new();
+        let (core, read) = read_then_written(&harness, read_of);
+        drop(core);
+        drop_snapshot(&harness, read.reference.snapshot);
+        let core = harness.open();
+
+        assert_made(&core, change, &read);
+    }
+}
+
 /// Drops every Snapshot, as the 90-day drop does after 90 days with no
 /// write (ADR 0023, "Keeping and dropping"): every Version Span left is
-/// current, begun before every Snapshot kept.
+/// current, begun before every Snapshot kept, and the History Horizon is
+/// the newest Snapshot made.
 fn drop_every_snapshot(harness: &Harness) {
     harness.arrange_local_store(
-        "UPDATE entry_version_span SET \"begin\" = NULL;
+        "INSERT INTO history_horizon (id, snapshot)
+             SELECT 1, seq FROM sqlite_sequence WHERE name = 'snapshot'
+             ON CONFLICT (id) DO UPDATE SET snapshot = excluded.snapshot;
+         UPDATE entry_version_span SET \"begin\" = NULL;
          DELETE FROM snapshot;",
     );
 }
 
-/// The Dentist Event of `dentist`, read again after every Snapshot was
-/// dropped.
-fn dentist_with_no_snapshot_kept(harness: &Harness) -> (Core, Occurrence) {
-    let core = harness.open();
-    let home = calendar(&core, "Home").id;
-    dentist(&core, home);
-    drop(core);
-    drop_every_snapshot(harness);
-    let core = harness.open();
-    let read = on(&core, "2026-10-07");
-    (core, read)
-}
-
 #[test]
-fn a_read_with_no_snapshot_kept_names_the_position_before_the_first() {
+fn a_read_made_before_every_snapshot_was_dropped_goes_through() {
+    // A window left open over 90 days with no write.
     for change in OF_AN_EVENT {
         let harness = Harness::new();
-        let (core, read) = dentist_with_no_snapshot_kept(&harness);
-        assert_eq!(read.reference.snapshot, SnapshotId(0));
+        let core = harness.open();
+        let read = dentist(&core, calendar(&core, "Home").id);
+        drop(core);
+        drop_every_snapshot(&harness);
+        let core = harness.open();
 
-        let made = change.make(&core, read.calendar_id, &read.reference, &read.shown_times);
-
-        assert!(made.is_ok(), "{change:?}: {made:?}");
+        assert_made(&core, change, &read);
     }
 }
 
 #[test]
-fn a_read_before_the_first_snapshot_kept_is_unknown_once_one_is_written() {
+fn a_read_made_after_every_snapshot_was_dropped_names_the_newest_made() {
+    // And goes through after a later write.
     for change in OF_AN_EVENT {
         let harness = Harness::new();
-        let (core, read) = dentist_with_no_snapshot_kept(&harness);
+        let core = harness.open();
+        let first = dentist(&core, calendar(&core, "Home").id);
+        drop(core);
+        drop_every_snapshot(&harness);
+        let core = harness.open();
+        let read = on(&core, "2026-10-07");
+        assert_eq!(read.reference.snapshot, first.reference.snapshot);
         let times = timed("2026-10-20T10:00:00", "2026-10-20T11:00:00");
         core.create_event(draft(read.calendar_id, "Other", times))
             .unwrap();
 
-        assert_unknown(&harness, &core, change, &read, 0);
+        assert_made(&core, change, &read);
+    }
+}
+
+#[test]
+fn a_read_at_a_snapshot_gone_with_a_removed_calendar_goes_through() {
+    // Deleting Work drops its Snapshot, the newest, and the drop's History
+    // Horizon stays.
+    for change in OF_AN_EVENT {
+        let harness = Harness::new();
+        let core = harness.open();
+        dentist(&core, calendar(&core, "Home").id);
+        let work = calendar(&core, "Work").id;
+        let times = timed("2026-10-20T10:00:00", "2026-10-20T11:00:00");
+        core.create_event(draft(work, "Meeting", times)).unwrap();
+        let read = on(&core, "2026-10-07");
+        let before = newest_snapshot(&harness);
+        core.delete_calendar(work).unwrap();
+        assert_ne!(newest_snapshot(&harness), before, "Work's Snapshot is gone");
+
+        assert_made(&core, change, &read);
     }
 }

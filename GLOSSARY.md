@@ -283,6 +283,10 @@ _Avoid_: History writer, version store
 A Snapshot named by its place in the line: the line's order is the order of the Snapshots' IDs, and an ID is never given out again.
 _Avoid_: Snapshot number, revision
 
+**History Horizon**:
+The newest Snapshot the 90-day drop has taken. A read made at an older Snapshot can't be told any more, and is refused as unknown (a Two-Way Comparison from ticket 311); one at the History Horizon or newer can, even where its own Snapshot is gone.
+_Avoid_: Oldest kept Snapshot (a removed Calendar can take one too), cutoff
+
 **Event Times**:
 An Event's start and end as the Event holds them: an all-day Event's dates, or a timed Event's wall times, each with its own Event Time Zone (ADR 0007). Ends are exclusive. An import reads them from the file, and the Local Store's reader parses them once from their Event Times Text.
 _Avoid_: When, stored when, imported when
