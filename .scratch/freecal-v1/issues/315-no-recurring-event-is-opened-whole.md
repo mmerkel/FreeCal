@@ -18,3 +18,5 @@ Spec: "Creating and editing Events". ADRs 0020, 0024. Layout: "By phase", 315.
 - [ ] `opensWhole`, `asksScope`'s second clause and the Asks First dialog's "Open" gone (window tests)
 
 ## Comments
+
+2026-12-26 (from the 304 decisions): `a_recurring_event_opened_whole_goes_ahead_with_the_fingerprint_of_its_details` (`core/tests/stale_reads.rs`) still names the Event Fingerprint, gone in 304; if a switched-off test is switched on here rather than deleted, rename it (the user, 2026-12-26).

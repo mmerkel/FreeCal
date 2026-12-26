@@ -749,6 +749,9 @@ fn a_recurring_event_opened_whole_is_refused_when_an_exception_changed_since_its
     }
 }
 
+// Named after the Event Fingerprint, gone in ticket 304: if ticket 315
+// switches it on rather than deleting it, rename it, e.g. to
+// `a_recurring_event_opened_whole_goes_ahead_as_read`.
 #[test]
 #[ignore = "until ticket 315: no Recurring Event is opened whole, so this test goes with the feature"]
 fn a_recurring_event_opened_whole_goes_ahead_with_the_fingerprint_of_its_details() {

@@ -466,36 +466,16 @@ impl Loaded {
         Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups }))
     }
 
-    /// The Field Groups in which the Event's Event Entries differ from
-    /// `then`, their Entry Versions at a read, in the order of
-    /// [`FieldGroup`]: each Event Entry compared with itself, as
-    /// [`touched_groups`] counts them, one made or deleted since counting
-    /// as a change of the times. Compared by Event Entry, not by recurrence
-    /// ID, as two Exceptions of a UID may name one Occurrence.
+    /// The Field Groups in which the Event's UID differs from `then`, its
+    /// Entry Versions at a read, as [`touched_groups`] counts them over the
+    /// whole UID by recurrence ID, as the Divergence compares it: one
+    /// current Exception per recurrence ID at any Snapshot (the Local
+    /// Store's `entry_version_span_one_current_exception`).
     fn touched_since(&self, then: &[UidEvent]) -> Vec<FieldGroup> {
-        let now = (self
-            .event
-            .iter()
-            .map(|(event_entry, fields)| (*event_entry, fields)))
-        .chain(
-            (self.exceptions.iter()).map(|exception| (exception.event_entry, &exception.fields)),
-        );
-        let mut by_entry: BTreeMap<EventEntryId, [Option<&EventFields>; 2]> = BTreeMap::new();
-        for version in then {
-            by_entry.entry(version.event_entry).or_default()[0] = Some(&version.fields);
-        }
-        for (event_entry, fields) in now {
-            by_entry.entry(event_entry).or_default()[1] = Some(fields);
-        }
-        let mut touched = BTreeSet::new();
-        for [before, after] in by_entry.into_values() {
-            let (before, after) = (
-                uid_versions(before.into_iter()),
-                uid_versions(after.into_iter()),
-            );
-            touched.extend(touched_groups(&before, &after));
-        }
-        touched.into_iter().collect()
+        let now = (self.event.iter().map(|(_, fields)| fields))
+            .chain(self.exceptions.iter().map(|exception| &exception.fields));
+        let then = uid_versions(then.iter().map(|version| &version.fields));
+        touched_groups(&then, &uid_versions(now))
     }
 
     /// The Event Schedule of the Event that isn't an Exception, which gives
@@ -991,11 +971,13 @@ impl OccurrenceParts {
     }
 }
 
-/// The versions of one UID of `fields`, at most one without recurrence ID
-/// and one Exception, as their callers hand them.
+/// The versions of one UID of `fields`, current together at one Snapshot:
+/// at most one without recurrence ID and one Exception per recurrence ID,
+/// as the Local Store holds them (`event_entry_not_exception`,
+/// `entry_version_span_one_current_exception`).
 pub(crate) fn uid_versions<'a>(fields: impl Iterator<Item = &'a EventFields>) -> UidVersions {
     UidVersions::new(fields.map(|fields| EntryVersionContent::of_row(fields.clone())))
-        .expect("one version without a recurrence ID and one Exception at most")
+        .expect("one version without a recurrence ID and one per recurrence ID at most")
 }
 
 /// An Event as the window gives it, loaded: a single Event, a Recurring
