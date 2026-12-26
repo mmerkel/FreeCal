@@ -7,15 +7,18 @@ use support::edit_all;
 
 use support::{named_as_read, read_now, reference, removing_dropped};
 
-use support::{assert_malfunction, at_snapshot_of, details, panic_message};
+use support::{
+    assert_malfunction, assert_no_read_gave, at_snapshot_of, details, first_occurrence,
+    panic_message,
+};
 
-use freecal_core::StaleChoice;
 use freecal_core::{
     Apart, CalendarId, Core, CoreError, EventDraft, EventEntryId, ExceptionCounts, ExistingEvents,
     Frequency, LeftOutReason, Occurrence, OccurrenceIdentity, OccurrenceKind, RecurrenceId, Repeat,
     RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ShownTimes, SnapshotId, TakenFields,
     UndoAnswer,
 };
+use freecal_core::{Meanwhile, StaleChoice};
 use support::{
     Harness, all_day, asks, calendar, choice, ctrl_z, date, draft, ics, identity_at,
     newest_snapshot, on, recurrence_id, rid, timed, titles, undone, weekly, yoga,
@@ -244,12 +247,14 @@ fn this_event_cant_change_the_repeat_rule() {
 /// The window's recurrence ID is compared as it is (ticket 221): one in
 /// another form than the Occurrence's, another zone for the same instant or
 /// a time without a zone, names no Occurrence, as one the Recurring Event
-/// doesn't have doesn't. One that doesn't read is refused before, when it is
-/// deserialized (`store/mod.rs`'s tests).
+/// doesn't have doesn't. The details refuse it; no read gives it, so a
+/// change handed it is a bug that stops FreeCal (ticket 321). One that
+/// doesn't read is refused before, when it is deserialized
+/// (`store/mod.rs`'s tests).
 #[test]
-fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_is_refused() {
+fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_names_no_occurrence() {
     let harness = Harness::new();
-    let core = harness.open();
+    let mut core = harness.open();
     let home = calendar(&core, "Home");
     let id = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
     let shown_times = timed("2026-10-13T18:00:00", "2026-10-13T19:00:00");
@@ -259,51 +264,51 @@ fn a_recurrence_id_the_recurring_event_doesnt_have_as_it_is_is_refused() {
     );
     let same_instant = identity_at(id, "2026-10-12T16:00:00[UTC]");
 
+    let texts = [
+        "2026-10-12T16:00:00[UTC]",
+        "2026-10-12T18:00:00",
+        "2026-10-13T18:00:00[Europe/Berlin]",
+        "2026-10-26T18:00:00[Europe/Berlin]",
+    ];
+    for text in texts {
+        let details = core.occurrence_details(&identity_at(id, text));
+        assert!(
+            matches!(details, Err(CoreError::OccurrenceNotFound)),
+            "{text}: {details:?}"
+        );
+    }
+    let before = (newest_snapshot(&harness), shown(&core));
     for scope in [Scope::This, Scope::ThisAndFollowing, Scope::All] {
-        for text in [
-            "2026-10-12T16:00:00[UTC]",
-            "2026-10-12T18:00:00",
-            "2026-10-13T18:00:00[Europe/Berlin]",
-            "2026-10-26T18:00:00[Europe/Berlin]",
-        ] {
-            assert!(
-                matches!(
-                    core.reschedule_occurrence(
-                        &named_as_read(&core, &identity_at(id, text)),
-                        crate::support::choice(
-                            &core,
-                            &OccurrenceIdentity::of_event(id),
-                            scope,
-                            false
-                        ),
-                        shown_times
-                    ),
-                    Err(CoreError::OccurrenceNotFound)
-                ),
-                "{text}"
+        for text in texts {
+            let handed = named_as_read(&core, &identity_at(id, text));
+            let all = crate::support::choice(
+                &core,
+                &first_occurrence(&core, id).reference.identity,
+                scope,
+                false,
             );
+            core = assert_no_read_gave(&harness, core, |core| {
+                core.reschedule_occurrence(&handed, all, shown_times)
+            });
         }
     }
-    assert!(matches!(
-        core.reschedule_exception_counts(&named_as_read(&core, &same_instant), shown_times),
-        Err(CoreError::OccurrenceNotFound)
-    ));
-    assert!(matches!(
-        core.delete_occurrence(&named_as_read(&core, &same_instant)),
-        Err(CoreError::OccurrenceNotFound)
-    ));
-    assert_eq!(shown(&core).len(), 3);
+    let handed = named_as_read(&core, &same_instant);
+    core = assert_no_read_gave(&harness, core, |core| {
+        core.reschedule_exception_counts(&handed, shown_times)
+    });
+    core = assert_no_read_gave(&harness, core, |core| core.delete_occurrence(&handed));
+    assert_eq!((newest_snapshot(&harness), shown(&core)), before);
 }
 
 /// An Exception's Occurrence Identity is its ID alone (ticket 271): its ID with
 /// a recurrence ID, another Occurrence's or its own in another zone for the
-/// same instant, names no Occurrence, for every Occurrence function and the
-/// details (ticket 293); nor does its Recurring Event's ID alone, which names
-/// the whole Event (ticket 292).
+/// same instant, names no Occurrence (ticket 293); nor does its Recurring
+/// Event's ID alone (ticket 321). The details refuse each; no read gives
+/// one, so a change or a count handed one is a bug that stops FreeCal.
 #[test]
-fn an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused() {
+fn an_identity_whose_recurrence_id_does_not_fit_its_event_names_no_occurrence() {
     let harness = Harness::new();
-    let core = harness.open();
+    let mut core = harness.open();
     let home = calendar(&core, "Home");
     yoga_with_exceptions(&core, home.id);
     let first = on(&core, "2026-10-05");
@@ -323,51 +328,27 @@ fn an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused() {
         identity_at(exception, "2026-10-12T16:00:00[UTC]"),
         OccurrenceIdentity::of_event(first.reference.identity.event),
     ] {
-        assert!(
-            matches!(
-                core.exception_counts(&named_as_read(&core, &identity), draft_of(&core, &second)),
-                Err(CoreError::OccurrenceNotFound)
-            ),
-            "{identity:?}"
-        );
-        assert!(
-            matches!(
-                core.edit_occurrence(
-                    &named_as_read(&core, &identity),
-                    ScopeChoice::This,
-                    draft_of(&core, &second)
-                ),
-                Err(CoreError::OccurrenceNotFound)
-            ),
-            "{identity:?}"
-        );
-        assert!(
-            matches!(
-                core.reschedule_occurrence(
-                    &named_as_read(&core, &identity),
-                    ScopeChoice::This,
-                    timed("2026-10-12T20:00:00", "2026-10-12T21:00:00")
-                ),
-                Err(CoreError::OccurrenceNotFound)
-            ),
-            "{identity:?}"
-        );
-        assert!(
-            matches!(
-                core.delete_occurrence(&named_as_read(&core, &identity)),
-                Err(CoreError::OccurrenceNotFound)
-            ),
-            "{identity:?}"
-        );
+        let handed = named_as_read(&core, &identity);
+        let draft = draft_of(&core, &second);
+        let later = timed("2026-10-12T20:00:00", "2026-10-12T21:00:00");
+        core = assert_no_read_gave(&harness, core, |core| {
+            core.exception_counts(&handed, draft.clone())
+        });
+        core = assert_no_read_gave(&harness, core, |core| {
+            core.edit_occurrence(&handed, ScopeChoice::This, draft)
+        });
+        core = assert_no_read_gave(&harness, core, |core| {
+            core.reschedule_occurrence(&handed, ScopeChoice::This, later)
+        });
+        core = assert_no_read_gave(&harness, core, |core| core.delete_occurrence(&handed));
     }
-    // Its details are none: an Exception's ID with a recurrence ID names no
-    // current Occurrence, but the Recurring Event's ID alone names it whole.
     for identity in [
         OccurrenceIdentity {
             event: exception,
             recurrence_id: Some(rid(&first).clone()),
         },
         identity_at(exception, "2026-10-12T16:00:00[UTC]"),
+        OccurrenceIdentity::of_event(first.reference.identity.event),
     ] {
         assert!(
             matches!(
@@ -377,11 +358,6 @@ fn an_identity_whose_recurrence_id_does_not_fit_its_event_is_refused() {
             "{identity:?}"
         );
     }
-    let whole = OccurrenceIdentity::of_event(first.reference.identity.event);
-    assert_eq!(
-        core.occurrence_details(&whole).unwrap().reference.identity,
-        whole
-    );
     assert_eq!(shown(&core), before);
 }
 
@@ -2499,32 +2475,31 @@ fn the_details_of_each_occurrence_are_its_own() {
     }
 }
 
-/// A Recurring Event opened whole, by its ID alone, has its own times, its
-/// first Occurrence's, and the Occurrence Kind Recurring Event (ticket 293).
+/// A Recurring Event's ID alone names none of its Occurrences (ticket 321):
+/// its details are refused, writing nothing, where each Occurrence of the
+/// rule has its own times and its kind.
 #[test]
-fn a_recurring_event_opened_whole_has_its_own_times() {
+fn the_details_of_a_recurring_event_by_its_id_alone_are_refused() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
     let series = yoga(&core, home.id, RepeatEnd::Count { count: 3 });
+    let before = (newest_snapshot(&harness), shown(&core));
 
-    let whole = details(&core, series);
-    assert_eq!(
-        whole.reference.identity,
-        OccurrenceIdentity::of_event(series)
+    let alone = core.occurrence_details(&OccurrenceIdentity::of_event(series));
+
+    assert!(
+        matches!(alone, Err(CoreError::OccurrenceNotFound)),
+        "{alone:?}"
     );
-    assert_eq!(
-        whole.shown_times,
-        timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")
-    );
-    assert_eq!(whole.reference.kind, OccurrenceKind::OfTheRule);
+    assert_eq!((newest_snapshot(&harness), shown(&core)), before);
     let third = on(&core, "2026-10-19");
+    let details = core.occurrence_details(&third.reference.identity).unwrap();
     assert_eq!(
-        core.occurrence_details(&third.reference.identity)
-            .unwrap()
-            .shown_times,
+        details.shown_times,
         timed("2026-10-19T18:00:00", "2026-10-19T19:00:00")
     );
+    assert_eq!(details.reference.kind, OccurrenceKind::OfTheRule);
 }
 
 /// The details of an Occurrence of the rule, read again after an Exception
@@ -2581,7 +2556,8 @@ fn the_details_of_an_occurrence_read_the_rule_again_once_its_exception_is_gone()
 
 /// A drop the window asks by an Occurrence Kind that changed since the grid's
 /// read: an Event read as single that is an Exception now moves alone, as
-/// "this event" would move it (decision of ticket 271's review).
+/// "this event" would move it (decision of ticket 271's review), by the
+/// grid's read: its Recurring Event's move is a Stale Edit, here saved over.
 #[test]
 fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
     let harness = Harness::new();
@@ -2606,12 +2582,16 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
     );
 
     let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
-    core.reschedule_event(
-        &reference(&core, apart.reference.identity.event),
-        StaleChoice::Refuse,
-        later,
-    )
-    .unwrap();
+    let refused = core.reschedule_event(&apart.reference, StaleChoice::Refuse, later);
+    assert!(
+        matches!(
+            refused,
+            Err(CoreError::ChangedSinceRead(Meanwhile::Changed { .. }))
+        ),
+        "{refused:?}"
+    );
+    core.reschedule_event(&apart.reference, StaleChoice::SaveMine, later)
+        .unwrap();
 
     let shown: Vec<_> = occurrences(&core, "2026-10-01", "2026-11-01")
         .into_iter()
@@ -2631,9 +2611,9 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
     );
 }
 
-/// An Exception read as one that names no Occurrence of its rule now gets
-/// no Scope Prompt, as the core counts nothing, and moves alone (decision
-/// of ticket 271's review).
+/// An Exception read as one that names no Occurrence of its rule now is of
+/// the kind single, so it gets no Scope Prompt and moves alone (decision of
+/// ticket 271's review).
 #[test]
 fn a_drop_on_an_exception_that_stands_apart_now_moves_it_alone() {
     let harness = Harness::new();
@@ -2661,16 +2641,12 @@ fn a_drop_on_an_exception_that_stands_apart_now_moves_it_alone() {
     );
 
     let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
-    let counted =
-        core.reschedule_exception_counts(&reference(&core, &exception.reference.identity), later);
-    assert!(matches!(counted, Ok(None)));
-    (core.reschedule_occurrence(
+    (core.reschedule_event(
         &reference(&core, &exception.reference.identity),
-        ScopeChoice::This,
+        StaleChoice::Refuse,
         later,
     ))
     .unwrap();
-
     assert_eq!(
         titles(&core, home.id),
         ["Yoga", "Yoga", "Yoga on Tuesday", "Yoga"]
@@ -2714,48 +2690,37 @@ fn a_drop_on_an_occurrence_whose_rule_is_gone_now_is_refused() {
 }
 
 /// The window asks the Scope Prompt by the Occurrence Kind, and the edit in a
-/// scope agrees, for every Occurrence Kind: an Occurrence of a kind not single
-/// is changed in a scope, with counts; a single-kind Exception alone, with
-/// none; a single Event that isn't an Exception has no Occurrence to change
-/// in a scope (`OccurrenceNotFound`), as the window changes it whole.
+/// scope agrees, for every Occurrence Kind: an Occurrence of a kind not
+/// single is changed in a scope, with counts; one of the kind single, a
+/// single Event or a single-kind Exception, is changed alone, so its counts
+/// are a call the window never makes (ticket 321).
 #[test]
-fn an_edit_asks_the_scope_prompt_exactly_where_the_event_kind_does() {
+fn an_edit_asks_the_scope_prompt_exactly_where_the_occurrence_kind_does() {
     let harness = Harness::new();
-    let core = harness.open();
+    let mut core = harness.open();
     let home = calendar(&core, "Home");
     every_kind(&core, home.id);
-
-    let asked: Vec<_> = occurrences(&core, "2026-10-01", "2026-10-20")
-        .into_iter()
-        .map(|occurrence| {
-            let counts = core.exception_counts(&occurrence.reference, draft_of(&core, &occurrence));
-            let stands_apart = details(&core, occurrence.reference.identity.event)
-                .apart
-                .is_some();
-            let edit = match counts {
-                Ok(Some(_)) => "in a scope",
-                Ok(None) => "alone",
-                Err(CoreError::OccurrenceNotFound) => "whole",
-                Err(error) => panic!("{}: {error}", occurrence.title),
-            };
-            (
-                occurrence.title,
-                occurrence.reference.kind,
-                stands_apart,
-                edit,
-            )
-        })
-        .collect();
-    for (title, kind, stands_apart, edit) in &asked {
-        let expected = match kind {
-            OccurrenceKind::Single if *stands_apart => "alone",
-            OccurrenceKind::Single => "whole",
-            OccurrenceKind::OfTheRule | OccurrenceKind::Exception => "in a scope",
-        };
-        assert_eq!(*edit, expected, "{title}");
+    let mut kinds = Vec::new();
+    for occurrence in occurrences(&core, "2026-10-01", "2026-10-20") {
+        let draft = draft_of(&core, &occurrence);
+        let reference = &occurrence.reference;
+        match reference.kind {
+            OccurrenceKind::Single => {
+                core = assert_no_read_gave(&harness, core, |core| {
+                    core.exception_counts(reference, draft)
+                });
+            }
+            OccurrenceKind::OfTheRule | OccurrenceKind::Exception => {
+                let counts = core.exception_counts(reference, draft);
+                let title = &occurrence.title;
+                assert!(matches!(counts, Ok(Some(_))), "{title}: {counts:?}");
+            }
+        }
+        kinds.push(reference.kind);
     }
-    for edit in ["in a scope", "alone", "whole"] {
-        assert!(asked.iter().any(|asked| asked.3 == edit), "{edit}");
+    use OccurrenceKind::{Exception, OfTheRule, Single};
+    for kind in [Single, OfTheRule, Exception] {
+        assert!(kinds.contains(&kind), "{kind:?}");
     }
 }
 
@@ -2901,22 +2866,14 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
     let tuesday = on(&core, "2026-10-13");
     let exdates = "SELECT exdates FROM current_entry_version WHERE recurrence_id IS NULL";
 
-    // An edit started on it shows no Scope Prompt and changes only it.
+    // Of the kind single, it shows no Scope Prompt and changes only it.
+    assert_eq!(tuesday.reference.kind, OccurrenceKind::Single);
     let renamed = EventDraft {
         title: "Pilates".into(),
         ..draft_of(&core, &tuesday)
     };
-    assert_eq!(
-        core.exception_counts(&tuesday.reference, renamed.clone())
-            .unwrap(),
-        None
-    );
-    core.edit_occurrence(
-        &reference(&core, &tuesday.reference.identity),
-        choice(&core, &tuesday.reference.identity, Scope::All, true),
-        renamed,
-    )
-    .unwrap();
+    core.edit_event(&tuesday.reference, StaleChoice::Refuse, renamed)
+        .unwrap();
     assert_eq!(
         harness.stored_recurrence_id(on(&core, "2026-10-13").reference.identity.event),
         harness.stored_recurrence_id(tuesday.reference.identity.event)
@@ -2924,7 +2881,7 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
     assert_eq!(titles(&core, home.id), ["Yoga", "Yoga", "Pilates", "Yoga"]);
 
     let tuesday = on(&core, "2026-10-13");
-    core.delete_occurrence(&tuesday.reference).unwrap();
+    core.delete_event(&tuesday.reference).unwrap();
     assert_eq!(titles(&core, home.id), ["Yoga", "Yoga", "Yoga"]);
     assert_eq!(harness.read_local_store::<String>(exdates), [""]);
     ctrl_z(&core);
@@ -3952,7 +3909,8 @@ fn an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict() {
     let late = (occurrences(&core, "2026-10-12", "2026-10-13").into_iter())
         .find(|occurrence| occurrence.title == "Yoga late")
         .unwrap();
-    core.delete_occurrence(&late.reference).unwrap();
+    assert_eq!(late.reference.kind, OccurrenceKind::Single);
+    core.delete_event(&late.reference).unwrap();
     let deleted = newest_snapshot(&harness);
     import(
         &core,

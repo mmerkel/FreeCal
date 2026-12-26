@@ -26,14 +26,14 @@ Spec: "Creating and editing Events". ADRs 0020, 0021. Layout: "By phase", 321.
 
 **Blocked by:** 315
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
-- [ ] `EventKind` is `OccurrenceKind`, with `OfTheRule` for an Occurrence of the rule, in the core, the window and `GLOSSARY.md`
-- [ ] The details of a Recurring Event by its ID alone are refused as `OccurrenceNotFound`, writing nothing (a test through the core interface); the window closes them (a window test); the samples and window tests follow
-- [ ] One check judges every reference a change or count hands back at its Snapshot, kind included; a reference no read gave panics, a Snapshot that can't be told is refused as now (tests through the core interface for each way in, the panic by `panic_message`); `edit_event`'s own checks go
-- [ ] No doc, test name or `GLOSSARY.md` entry names a Recurring Event opened or read whole
+- [x] `EventKind` is `OccurrenceKind`, with `OfTheRule` for an Occurrence of the rule, in the core, the window and `GLOSSARY.md`
+- [x] The details of a Recurring Event by its ID alone are refused as `OccurrenceNotFound`, writing nothing (a test through the core interface); the window closes them (a window test); the samples and window tests follow
+- [x] One check judges every reference a change or count hands back at its Snapshot, kind included; a reference no read gave panics, a Snapshot that can't be told is refused as now (tests through the core interface for each way in, the panic by `panic_message`); `edit_event`'s own checks go
+- [x] No doc, test name or `GLOSSARY.md` entry names a Recurring Event opened or read whole
 
 ## Comments
 
@@ -42,3 +42,19 @@ Spec: "Creating and editing Events". ADRs 0020, 0021. Layout: "By phase", 321.
 2026-12-26 (rewritten with the user): an identity without a recurrence ID has one meaning; open details close when their Event switches between single and repeating, silently, as on deletion ("fine for now"). An alias (the ID alone of a Recurring Event as its first Occurrence) was weighed and rejected: it reads one form two ways and must follow an Exception at the start. Putting the whole kind into the identity was rejected too: an Exception that becomes single-kind would close its details. Approved by the user: the rename Event Kind → **Occurrence Kind** (glossary), its value **Occurrence of the rule** (`OfTheRule`, code only, after the glossary term); the reference check in this ticket, sized to stay under about 130k tokens.
 
 2026-12-26 (build): Started from commit e71ddb1.
+
+2026-12-26 (build, done): Decisions, for review:
+1. **Decision, for review:** the details, and the check with them (`Opened::named`, `core/src/event/mod.rs`), follow an Exception that changed the Occurrence by its original start, also one stored in another form, as the grid does, so the details never give a reference the check stops at. Strongest con: wider than "as now", which followed only an Exception at the exact recurrence ID.
+2. **Decision, for review:** the delete of one Occurrence (`Loaded::cancel`) deletes the Exception that changed it by its original start too, for the same reason. Strongest con: a change of behaviour for an Exception stored in another form, with no test of its own.
+3. **Decision, for review:** the one check (`Opened::find_as_read`) takes the reference's identity and kind (`Handed`) with the Snapshot read apart: a change's from the Snapshot Writer (`SnapshotWriter::read`, layout plan 303), a count's from the reference. Strongest con: a change's Snapshot goes two ways, the reference and the Snapshot Writer, which hold the same one.
+4. **Decision, for review:** the counts keep `Option`, though their `None` (a single-kind Exception) is now stopped by the check first. Strongest con: a case in the core interface nothing reaches; a follow-up could drop it with the window's handling.
+5. **Decision, for review:** tests that changed a single-kind Exception in a scope, counted it, or changed an Exception of the kind Exception alone now take the window's way in: `edit_event`/`delete_event` for the kind single, `ScopeChoice::This` for an Exception; "a Stale Edit of an Exception alone is compared too" now uses an imported single-kind Exception. Strongest con: an Exception of the kind Exception changed alone ("this event") compares no Field Groups, so no test covers a combined Stale Edit there.
+6. **Decision, for review:** a drop on an Event read as single that is an Exception now (decision of 271's review) is a Stale Edit by the grid's read: refused as changed, then moved alone with "Save mine anyway". Strongest con: before, the test moved it without asking, by a reference read again.
+
+Built: `OccurrenceKind` (green point 0d1cae4); the details refuse a Recurring Event's ID alone as `OccurrenceNotFound` (`the_details_of_a_recurring_event_by_its_id_alone_are_refused`, and in `an_identity_whose_recurrence_id_does_not_fit_its_event_names_no_occurrence`); the window closes such details showing nothing ("details of a single Event close, showing nothing, once it repeats"); the first `OccurrenceDetails` sample is an Occurrence of the rule, the window fixture `event()` gives a Recurring Event an Occurrence's identity; one check for every change and count, panicking with "a bug: a change was handed an Occurrence Reference no read gave" (tests through each way in: `a_kind_other_than_the_read_gave_is_a_bug` for all eight, `an_exception_in_a_series_handed_to_a_change_alone_is_a_bug`, `a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted`, `an_occurrence_of_a_rule_handed_as_an_event_is_a_bug`, `deleting_the_whole_event_by_an_identity_that_names_no_occurrence_is_a_bug`, the counts of the kind single in `an_edit_asks_the_scope_prompt_exactly_where_the_occurrence_kind_does`); `edit_event`'s two 315 panics go; the test helpers `details`/`reference` open a Recurring Event by its first Occurrence, as the window does; references of deleted Events are those read before the delete (`unread` goes). Docs and `GLOSSARY.md` (Occurrence Identity, Occurrence Reference, Stale Edit) reworded.
+
+New terms (code only): `Handed` (the identity and kind a change was handed), `TakenKinds` (`Single`, `InASeries`, `Any`: the kinds a way in takes), `Named` (`Itself`, `OfTheRule`, `Changed`, `Nothing`: what an identity names among an Event's entries), `Opened::among`, `Opened::named`, `Opened::kind_named`; in the tests, `NO_READ_GAVE` and `assert_no_read_gave`.
+
+Switched-off tests: none turned off, none waited on 321. Layout plan: the 321 line carries the `(changed in ticket 321: …)` note.
+
+Conformance Breaches: none.

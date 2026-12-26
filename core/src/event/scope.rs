@@ -19,8 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::{EndDate, RepeatRule};
 use super::{
-    AsRead, EventDraft, EventFields, EventSchedule, EventTimes, Exception, Loaded,
-    OccurrenceIdentity, OccurrenceParts, Opened, RecurrenceId, Source, new_uid, rule, uid_versions,
+    AsRead, EventDraft, EventFields, EventSchedule, EventTimes, Exception, Handed, Loaded,
+    OccurrenceParts, OccurrenceReference, Opened, RecurrenceId, Source, TakenKinds, new_uid, rule,
+    uid_versions,
 };
 use crate::comparison::{
     FieldGroup, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions, clashing_groups,
@@ -191,25 +192,26 @@ pub struct ScopeExceptions {
     pub cancelled_back: u32,
 }
 
-/// The [`ExceptionCounts`] of `change` to the Occurrence `identity`, as
-/// [`edit_occurrence`] would make it, refused where the Occurrence changed
-/// since the Snapshot `read`, as the change is, counted by the step that
+/// The [`ExceptionCounts`] of `change` to the Occurrence `reference`
+/// names, as [`edit_occurrence`] would make it, judged and refused where
+/// the Occurrence changed since its read as the change is, counted by the step that
 /// carries the Exceptions over, in the Database Transaction `store`, whose
 /// Snapshot they carry (they take no counts' Snapshot, they give one).
 /// None when the change can only be to that Occurrence alone, with no
 /// question: an Exception that names no Occurrence of its rule, or whose
-/// Recurring Event is gone (ADR 0022). A scope in which the change gives
+/// Recurring Event is gone (ADR 0022), which as single-kind Exceptions the
+/// check of the read refuses first. A scope in which the change gives
 /// no Occurrence counts none, and the change is refused only where it
 /// gives none in either.
 pub(crate) fn exception_counts(
     store: &DatabaseTransaction,
     zone: Tz,
-    identity: &OccurrenceIdentity,
-    read: SnapshotId,
+    reference: &OccurrenceReference,
     change: &Edit,
 ) -> Result<Option<ExceptionCounts>> {
     let source = &**store;
-    let (opened, named) = Opened::load_occurrence_as_read(source, identity, read)?;
+    let handed = Handed::of(reference);
+    let (opened, named) = Opened::load_occurrence_as_read(source, handed, reference.snapshot)?;
     let named = &named;
     let loaded = &opened.loaded;
     let Target::InSeries { original, changing } = Target::of(&opened, named)? else {
@@ -298,16 +300,12 @@ impl Edit {
     }
 }
 
-/// Changes the Occurrence `identity`, as its [`crate::Occurrence`] has it,
-/// in the scope and with the Exceptions as `choice` says (see
-/// [`ExceptionCounts`]), refused where the Occurrence changed since the
-/// Snapshot `snapshot_writer` was handed as read
-/// ([`Opened::load_as_read`]), and in a wider scope where any of the
-/// Event's Event Entries changed since the Snapshot of the counts `choice`
-/// carries ([`ScopeChoice::checked`]): its identity's recurrence ID
-/// compared with the stored ones as it is, so one in another form than the
-/// stored one names no Occurrence
-/// (`OccurrenceNotFound`), as an ID that names no Event names none. Times
+/// Changes the Occurrence of a Recurring Event `handed`, in the scope and
+/// with the Exceptions as `choice` says (see [`ExceptionCounts`]), refused
+/// where the Occurrence changed since the Snapshot `snapshot_writer` was
+/// handed as read ([`Opened::load_occurrence_as_read`]), and in a wider scope where
+/// any of the Event's Event Entries changed since the Snapshot of the
+/// counts `choice` carries ([`ScopeChoice::checked`]). Times
 /// in `change` are in the Display Time Zone `zone`. Gives back the Event
 /// Entry of the Event the Occurrence belongs to afterwards: the Exception it
 /// became or that changed it, else its Recurring Event, or the Event it
@@ -315,12 +313,12 @@ impl Edit {
 pub(crate) fn edit_occurrence(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    identity: &OccurrenceIdentity,
+    handed: Handed,
     choice: ScopeChoice,
     change: Edit,
 ) -> Result<EventEntryId> {
     let read = snapshot_writer.read();
-    let (opened, recurrence_id) = Opened::load_occurrence_as_read(snapshot_writer, identity, read)?;
+    let (opened, recurrence_id) = Opened::load_occurrence_as_read(snapshot_writer, handed, read)?;
     let choice = choice.checked(snapshot_writer, &opened.loaded)?;
     edit_opened(
         snapshot_writer,
@@ -449,37 +447,27 @@ pub struct SavedEdit {
     pub combined_with: Vec<FieldGroup>,
 }
 
-/// Changes the Event `identity` as a whole: a single Event or an Exception
-/// alone, compared as a Stale Edit where it changed since the Snapshot
-/// `snapshot_writer` was handed as read ([`Stale`]): refused with the
-/// clashing Field Groups unless `choice` saves the user's change, and where
-/// it was deleted since, refused, or created again as an Event of its own
-/// in the Calendar the change names. An identity with a recurrence ID, or
-/// an Event read as a Recurring Event ([`AsRead::read_a_recurring_event`]),
-/// which is changed in a scope from one of its Occurrences (ADR 0020, "No
-/// Recurring Event is opened whole"), the window never hands, as its
-/// Scope Prompt asks for both by Occurrence Kind (`asksScope`,
-/// `src/lib/windowDialogs.svelte.ts`): a bug, so it panics inside the
-/// Database Transaction, which is rolled back, and FreeCal stops (ADR 0021,
-/// "A call the window never makes"). One read as a single Event that
+/// Changes the Event `handed` alone, of the Occurrence Kind single as read
+/// ([`Opened::find_as_read`], [`TakenKinds::Single`]): a single Event or a
+/// single-kind Exception, compared as a Stale Edit where it changed since
+/// the Snapshot `snapshot_writer` was handed as read ([`Stale`]): refused
+/// with the clashing Field Groups unless `choice` saves the user's change,
+/// and where it was deleted since, refused, or created again as an Event
+/// of its own in the Calendar the change names. Any other kind is changed
+/// in a scope, as the window's Scope Prompt asks for it by the kind
+/// (`asksScope`, `src/lib/windowDialogs.svelte.ts`), and handed here is a
+/// bug. One read as a single Event that
 /// repeats now is a Stale Edit refused, as what decides is the read, never
-/// a change since. Gives back
-/// the Event Entry of the Event afterwards.
+/// a change since. Gives back the Event Entry of the Event afterwards.
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
-    identity: &OccurrenceIdentity,
+    handed: Handed,
     choice: StaleChoice,
     change: Edit,
 ) -> Result<SavedEdit> {
-    if identity.recurrence_id.is_some() {
-        panic!("a bug: an Occurrence of a rule was changed as an Event");
-    }
     let read = snapshot_writer.read();
-    let as_read = Opened::find_as_read(snapshot_writer, identity, read)?;
-    if as_read.read_a_recurring_event() {
-        panic!("a bug: a Recurring Event was changed as an Event alone");
-    }
+    let as_read = Opened::find_as_read(snapshot_writer, handed, read, TakenKinds::Single)?;
     let (opened, stale) = match as_read {
         AsRead::Current(opened) => (opened, None),
         AsRead::Changed { opened, read } => {
@@ -517,9 +505,9 @@ pub(crate) fn edit_event(
         )
         .map(saved);
     }
-    // A single Event: one read as a Recurring Event is refused above, and
-    // one that repeats since its read is refused as changed, as it doesn't
-    // change alone. It is changed as its start's Occurrence alone would be.
+    // A single Event, as read: one that repeats since its read is refused
+    // as changed, as it doesn't change alone. It is changed as its start's
+    // Occurrence alone would be.
     debug_assert!(opened.changes_alone(), "a single Event");
     let changing = Changing::stored(opened.event_entry(), opened.fields().clone(), None);
     alone(

@@ -44,7 +44,7 @@
   import { canEdit } from './windowModel.svelte';
 
   interface Props {
-    /** The details of the Occurrence opened, or of an Event opened whole. */
+    /** The details of the Occurrence opened: a single Event, an Exception or an Occurrence of the rule. */
     event: OccurrenceDetails;
     /** The Event's Calendar, if it is still there. */
     calendar: CalendarType | undefined;

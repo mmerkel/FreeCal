@@ -328,12 +328,11 @@ hasGuests: boolean,
 unsentSince: string | null, };
 
 /**
- * An Occurrence, or an Event opened whole, with everything its details and
- * editor show, read by its Occurrence Identity in one read
+ * An Occurrence with everything its details and editor show, read by its
+ * Occurrence Identity in one read
  * ([`Core::occurrence_details`](crate::Core::occurrence_details)): an
  * Occurrence of the rule has its own times with its Recurring Event's other
- * values and Occurrence Kind, an Exception, a single Event and a Recurring Event
- * opened whole their own.
+ * values, an Exception and a single Event their own.
  */
 export type OccurrenceDetails = {
 /**
@@ -404,9 +403,9 @@ madeBy: SnapshotId | null, };
  * `src/lib/occurrenceIdentity.ts` is the one place the window turns an
  * identity into text or compares two). `event` is the Exception's ID for
  * an Occurrence an Exception changed, the Recurring Event's for any other
- * Occurrence of its rule, and the Event's own for a single Event or a
- * Recurring Event opened whole; it stays when an Exception's Occurrence Kind
- * changes, as when its Recurring Event goes. A recurrence ID, in its one form
+ * Occurrence of its rule, and the Event's own for a single Event; it stays
+ * when an Exception's Occurrence Kind changes, as when its Recurring Event
+ * goes. A recurrence ID, in its one form
  * (ADR 0022) and compared with the stored ones as it is, only for an
  * Occurrence no Exception changed: an Exception's can change its form, and its
  * ID already identifies it. The Occurrence Kind stands beside it, never in it.
@@ -426,10 +425,11 @@ export type OccurrenceKind = "single" | "ofTheRule" | "exception";
  * which the window decides on the Scope Prompt by. A change to an
  * Occurrence whose parts changed since that Snapshot is a Stale Edit,
  * compared with the later change or refused
- * ([`CoreError::ChangedSinceRead`]; [`Opened::find_as_read`]); the core
- * computes the kind again and ignores the one handed back. Only the core
- * interface (`Core`) takes the identity and the Snapshot out of it: inside
- * the core a change takes them apart.
+ * ([`CoreError::ChangedSinceRead`]); one no read gave, whose identity names
+ * no Occurrence of that kind at its Snapshot, or of a kind the change
+ * doesn't take, is a bug ([`Opened::find_as_read`], the one check). Only
+ * the core interface (`Core`) takes the identity and the Snapshot out of
+ * it: inside the core a change takes them apart.
  */
 export type OccurrenceReference = { identity: OccurrenceIdentity, snapshot: SnapshotId, kind: OccurrenceKind, };
 

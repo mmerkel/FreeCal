@@ -80,12 +80,11 @@ impl EventDraft {
     }
 }
 
-/// An Occurrence, or an Event opened whole, with everything its details and
-/// editor show, read by its Occurrence Identity in one read
+/// An Occurrence with everything its details and editor show, read by its
+/// Occurrence Identity in one read
 /// ([`Core::occurrence_details`](crate::Core::occurrence_details)): an
 /// Occurrence of the rule has its own times with its Recurring Event's other
-/// values and Occurrence Kind, an Exception, a single Event and a Recurring Event
-/// opened whole their own.
+/// values, an Exception and a single Event their own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -232,9 +231,9 @@ pub struct Occurrence {
 /// `src/lib/occurrenceIdentity.ts` is the one place the window turns an
 /// identity into text or compares two). `event` is the Exception's ID for
 /// an Occurrence an Exception changed, the Recurring Event's for any other
-/// Occurrence of its rule, and the Event's own for a single Event or a
-/// Recurring Event opened whole; it stays when an Exception's Occurrence Kind
-/// changes, as when its Recurring Event goes. A recurrence ID, in its one form
+/// Occurrence of its rule, and the Event's own for a single Event; it stays
+/// when an Exception's Occurrence Kind changes, as when its Recurring Event
+/// goes. A recurrence ID, in its one form
 /// (ADR 0022) and compared with the stored ones as it is, only for an
 /// Occurrence no Exception changed: an Exception's can change its form, and its
 /// ID already identifies it. The Occurrence Kind stands beside it, never in it.
@@ -254,10 +253,11 @@ pub struct OccurrenceIdentity {
 /// which the window decides on the Scope Prompt by. A change to an
 /// Occurrence whose parts changed since that Snapshot is a Stale Edit,
 /// compared with the later change or refused
-/// ([`CoreError::ChangedSinceRead`]; [`Opened::find_as_read`]); the core
-/// computes the kind again and ignores the one handed back. Only the core
-/// interface (`Core`) takes the identity and the Snapshot out of it: inside
-/// the core a change takes them apart.
+/// ([`CoreError::ChangedSinceRead`]); one no read gave, whose identity names
+/// no Occurrence of that kind at its Snapshot, or of a kind the change
+/// doesn't take, is a bug ([`Opened::find_as_read`], the one check). Only
+/// the core interface (`Core`) takes the identity and the Snapshot out of
+/// it: inside the core a change takes them apart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -268,8 +268,8 @@ pub struct OccurrenceReference {
 }
 
 impl OccurrenceIdentity {
-    /// The identity of a single Event, an Exception or a Recurring Event
-    /// opened whole: its Event Entry's ID alone.
+    /// The identity of an Event Entry that is itself one Occurrence, a
+    /// single Event or an Exception: its ID alone.
     pub fn of_event(event: EventEntryId) -> Self {
         Self {
             event,
@@ -552,7 +552,7 @@ impl Loaded {
     /// Exceptions are paired by Occurrence, in the form `incoming`'s start
     /// gives them ([`Loaded::pair`]): those `incoming` has replace them or
     /// are added. The others are deleted, those that name no Occurrence
-    /// ([`Loaded::names_no_occurrence`]) too. Returns the Exceptions lost,
+    /// ([`Loaded::kind_of_exception`]) too. Returns the Exceptions lost,
     /// whether `incoming` repeats or not: each stored one deleted counts
     /// removed, or left out where `incoming` has an Exception for its
     /// Occurrence, and each of `incoming`'s not written counts left out.
@@ -733,19 +733,13 @@ impl Loaded {
         }
     }
 
-    /// Whether `exception`, one of these Exceptions, names no Occurrence: it
-    /// is an Event of its own, without their Recurring Event, or it names
-    /// none of its Occurrences, such as one for a cancelled Occurrence
-    /// (ticket 88), and still belongs to it (ADR 0022). Either way a change
-    /// or a deletion reaches it alone. A Recurring Event whose rule doesn't
-    /// read is its error: which Occurrence the Exception changes can't be
-    /// told.
-    fn names_no_occurrence(&self, exception: &Exception) -> bool {
-        self.slot_of(exception).is_none()
-    }
-
-    /// The Occurrence Kind of `exception`, one of these Exceptions: single when
-    /// it names no Occurrence ([`Loaded::names_no_occurrence`]).
+    /// The Occurrence Kind of `exception`, one of these Exceptions: single
+    /// when it names no Occurrence, as an Event of its own, without their
+    /// Recurring Event, or as one that names none of its Occurrences, such
+    /// as one for a cancelled Occurrence (ticket 88), and still belongs to
+    /// it (ADR 0022). Either way a change or a deletion reaches it alone. A
+    /// Recurring Event whose rule doesn't read is its error: which
+    /// Occurrence the Exception changes can't be told.
     fn kind_of_exception(&self, exception: &Exception) -> OccurrenceKind {
         self.kind_among(exception, &self.slots_of([exception]))
     }
@@ -763,17 +757,10 @@ impl Loaded {
         }
     }
 
-    /// The time the rule of the Recurring Event gives the Occurrence that
-    /// `exception`, one of these Exceptions, changed; none when it names no
-    /// Occurrence ([`Loaded::names_no_occurrence`]).
-    fn slot_of(&self, exception: &Exception) -> Option<EventTimes> {
-        self.slot_among(exception, &self.slots_of([exception]))
-    }
-
     /// The time the rule of the Recurring Event gives the Occurrence each
     /// of `exceptions`, some of these Exceptions, changed, by the original
     /// start it names; without those that name none
-    /// ([`Loaded::names_no_occurrence`]). The rule is walked once for all of
+    /// ([`Loaded::kind_of_exception`]). The rule is walked once for all of
     /// them (ticket 268).
     fn slots_of<'a>(
         &self,
@@ -787,8 +774,9 @@ impl Loaded {
         rule::occurrences_at(recurring, originals)
     }
 
-    /// [`Loaded::slot_of`] `exception`, one of these Exceptions, looked up
-    /// in `slots`, those [`Loaded::slots_of`] gave for it among others.
+    /// The time the rule of the Recurring Event gives the Occurrence that
+    /// `exception`, one of these Exceptions, changed, looked up in `slots`,
+    /// those [`Loaded::slots_of`] gave for it among others.
     fn slot_among(
         &self,
         exception: &Exception,
@@ -815,9 +803,8 @@ impl Loaded {
     /// cancelled Exception, and an Exception that changed it is deleted.
     fn cancel(&self, snapshot_writer: &mut SnapshotWriter, original: NaiveDateTime) -> Result<()> {
         let fields = self.recurring_event();
-        let cancelled = RecurrenceId::of_start(original, fields.times());
         for exception in &self.exceptions {
-            if exception.recurrence_id == cancelled {
+            if exception.recurrence_id.original_start(fields.times()) == original {
                 snapshot_writer.delete(exception.event_entry)?;
             }
         }
@@ -922,24 +909,64 @@ pub(crate) enum AsRead {
     Deleted { read: Option<UidEvent> },
 }
 
-impl AsRead {
-    /// Whether the Event was read as a Recurring Event: the version of its
-    /// own Event Entry at the read is one without recurrence ID that
-    /// repeats. A change to an Event as a whole refuses one (ADR 0020, "No
-    /// Recurring Event is opened whole"), which is changed in a scope from
-    /// one of its Occurrences.
-    pub fn read_a_recurring_event(&self) -> bool {
-        let repeats =
-            |then: &UidEvent| then.fields.recurrence_id.is_none() && then.fields.rule().is_some();
-        match self {
-            Self::Current(opened) => !opened.changes_alone(),
-            Self::Changed { opened, read } => (read.exception.iter())
-                .chain(&read.event)
-                .find(|then| then.event_entry == opened.event_entry())
-                .is_some_and(repeats),
-            Self::Deleted { read } => read.as_ref().is_some_and(repeats),
+/// An Occurrence as a change or a count is handed it, by the Occurrence
+/// Reference it was read with: its identity and the Occurrence Kind read
+/// with it. The Snapshot the read was made at is handed beside it, to the
+/// Snapshot Writer for a change ([`SnapshotWriter::read`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Handed<'a> {
+    pub identity: &'a OccurrenceIdentity,
+    pub kind: OccurrenceKind,
+}
+
+impl<'a> Handed<'a> {
+    /// The identity and kind of `reference`.
+    pub fn of(reference: &'a OccurrenceReference) -> Self {
+        Self {
+            identity: &reference.identity,
+            kind: reference.kind,
         }
     }
+}
+
+/// The Occurrence Kinds a way into the core takes in the Occurrence
+/// Reference it is handed, as the window hands them ([`Opened::find_as_read`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TakenKinds {
+    /// A change alone, which asks no Scope Prompt: single.
+    Single,
+    /// A change in a scope, its counts and the deletion of one Occurrence:
+    /// an Occurrence of the rule or an Exception.
+    InASeries,
+    /// The deletion of an Event: any.
+    Any,
+}
+
+impl TakenKinds {
+    fn take(self, kind: OccurrenceKind) -> bool {
+        match self {
+            Self::Single => kind == OccurrenceKind::Single,
+            Self::InASeries => kind != OccurrenceKind::Single,
+            Self::Any => true,
+        }
+    }
+}
+
+/// What an Occurrence Identity names among the Events of its UID at one
+/// Snapshot ([`Opened::named`]).
+enum Named {
+    /// Its Event Entry, itself one Occurrence: a single Event or an
+    /// Exception, of the Occurrence Kind given.
+    Itself(OccurrenceKind),
+    /// The Occurrence of the rule its recurrence ID names, with its times.
+    OfTheRule(EventTimes),
+    /// The Occurrence its recurrence ID names, which the Exception at that
+    /// index of the Exceptions changed.
+    Changed(usize),
+    /// No Occurrence: a Recurring Event's ID alone, a recurrence ID with an
+    /// Exception's ID, in another form than FreeCal gives, or one the rule
+    /// doesn't give.
+    Nothing,
 }
 
 /// An Occurrence's parts at one Snapshot, the Entry
@@ -1021,28 +1048,36 @@ impl Opened {
             .calendar_and_uid_of(id)?
             .ok_or(CoreError::EventNotFound)?;
         let loaded = Loaded::of_uid(source, calendar_id, &uid)?;
+        Self::among(loaded, id).ok_or(CoreError::EventNotFound)
+    }
+
+    /// The Event of the Event Entry `id` among `loaded`, none where they
+    /// hold none.
+    fn among(loaded: Loaded, id: EventEntryId) -> Option<Self> {
         let exception = if loaded.event_entry() == Some(id) {
             None
         } else {
             let found =
                 (loaded.exceptions.iter()).position(|exception| exception.event_entry == id);
-            Some(found.ok_or(CoreError::EventNotFound)?)
+            Some(found?)
         };
-        Ok(Self { loaded, exception })
+        Some(Self { loaded, exception })
     }
 
-    /// The Event the Occurrence `identity` belongs to, as [`Opened::load`]
-    /// finds it, if its parts are as they were at the Snapshot `read`;
-    /// [`CoreError::ChangedSinceRead`] if not, with the Field Groups the
-    /// later change touched on it ([`Opened::touched_since`]), or as
-    /// deleted or unknown ([`Opened::find_as_read`]).
+    /// The Event the Occurrence `handed` names belongs to, as
+    /// [`Opened::load`] finds it, if its parts are as they were at the
+    /// Snapshot `read`; [`CoreError::ChangedSinceRead`] if not, with the
+    /// Field Groups the later change touched on it
+    /// ([`Opened::touched_since`]), or as deleted or unknown. `handed` is
+    /// judged as [`Opened::find_as_read`] judges it, by the kinds `taken`.
     pub fn load_as_read(
         source: &impl Source,
-        identity: &OccurrenceIdentity,
+        handed: Handed,
         read: SnapshotId,
+        taken: TakenKinds,
     ) -> Result<Self> {
-        let named = identity.recurrence_id.as_ref();
-        let meanwhile = match Self::find_as_read(source, identity, read)? {
+        let named = handed.identity.recurrence_id.as_ref();
+        let meanwhile = match Self::find_as_read(source, handed, read, taken)? {
             AsRead::Current(opened) => return Ok(opened),
             AsRead::Changed { opened, read } => Meanwhile::Changed {
                 groups: opened.touched_since(&read, named),
@@ -1052,26 +1087,40 @@ impl Opened {
         Err(CoreError::ChangedSinceRead(meanwhile))
     }
 
-    /// What a change to the Occurrence `identity`, read at the Snapshot
-    /// `read`, finds of it: the Event it belongs to with the Occurrence's
-    /// parts ([`OccurrenceParts`]) as they were then, or changed since,
-    /// with its parts then; or its Event Entry deleted since, with the Entry
-    /// Version read of it. An Undo that brings back the Entry Versions read
-    /// makes them current again (ADR 0020). An identity that names no Event
-    /// Entry is [`CoreError::EventNotFound`]; a Snapshot the Local Store
-    /// can't tell the Event at, newer than the newest made or older than
-    /// the History Horizon, is refused as [`Meanwhile::Unknown`], `read`
-    /// being untrusted.
+    /// What a change handed the Occurrence `handed`, read at the Snapshot
+    /// `read`, finds of it, the one check of every Occurrence Reference a
+    /// change or a count hands back: the Event it belongs to with the
+    /// Occurrence's parts ([`OccurrenceParts`]) as they were at `read`, or
+    /// changed since, with its parts then; or its Event Entry deleted since,
+    /// with the Entry Version read of it. An Undo that brings back the Entry
+    /// Versions read makes them current again (ADR 0020). An identity that
+    /// names no Event Entry is [`CoreError::EventNotFound`]; a Snapshot the
+    /// Local Store can't tell the Event at, newer than the newest made or
+    /// older than the History Horizon, is refused as [`Meanwhile::Unknown`],
+    /// `read` being untrusted. Any other that doesn't name an Occurrence at
+    /// `read`, of the Occurrence Kind handed with it and one of the kinds
+    /// `taken`, is one no read gave, which the window never
+    /// hands: a bug, so it panics inside the Database Transaction, which is
+    /// rolled back, and FreeCal stops (ADR 0021, "A call the window never
+    /// makes").
     pub fn find_as_read(
         source: &impl Source,
-        identity: &OccurrenceIdentity,
+        handed: Handed,
         read: SnapshotId,
+        taken: TakenKinds,
     ) -> Result<AsRead> {
+        let identity = handed.identity;
         let Some((calendar_id, uid)) = source.calendar_and_uid_of(identity.event)? else {
             return Err(CoreError::EventNotFound);
         };
         let events_then = (source.events_with_uid_at(calendar_id, &uid, read)?)
             .ok_or(CoreError::ChangedSinceRead(Meanwhile::Unknown))?;
+        let then = Loaded::sorted(calendar_id, uid, events_then.clone());
+        let kind_then =
+            (Self::among(then, identity.event)).and_then(|then| then.kind_named(identity));
+        if kind_then.is_none_or(|kind| kind != handed.kind || !taken.take(kind)) {
+            panic!("a bug: a change was handed an Occurrence Reference no read gave");
+        }
         let opened = match Self::load(source, identity.event) {
             Ok(opened) => opened,
             Err(CoreError::EventNotFound) => {
@@ -1134,76 +1183,112 @@ impl Opened {
         same_entries && versions_read.all(|part| self.loaded.versions.holds(part))
     }
 
-    /// The Event the Occurrence `identity` belongs to, and the
-    /// Occurrence's recurrence ID: refused where it changed since the
-    /// Snapshot `read` ([`Opened::load_as_read`]) first, then named as
-    /// [`Opened::occurrence_of`] names it.
+    /// The Event the Occurrence of a Recurring Event `handed` belongs to,
+    /// and the Occurrence's recurrence ID: an Exception's own for an
+    /// Exception's ID, the identity's for an Occurrence of the rule.
+    /// Refused where it changed since the Snapshot `read`, judged as an
+    /// Occurrence in a series ([`Opened::load_as_read`],
+    /// [`TakenKinds::InASeries`]), so that it names now what it named then.
     pub fn load_occurrence_as_read(
         source: &impl Source,
-        identity: &OccurrenceIdentity,
+        handed: Handed,
         read: SnapshotId,
     ) -> Result<(Self, RecurrenceId)> {
-        Self::load_as_read(source, identity, read)?.occurrence_of(identity)
+        let opened = Self::load_as_read(source, handed, read, TakenKinds::InASeries)?;
+        let recurrence_id = match (opened.exception(), &handed.identity.recurrence_id) {
+            (Some(own), None) => own.recurrence_id.clone(),
+            (None, Some(named)) => named.clone(),
+            _ => unreachable!("an Occurrence in a series, as read"),
+        };
+        Ok((opened, recurrence_id))
     }
 
-    /// The recurrence ID of the Occurrence `identity`, which names this
-    /// opened Event: an Exception's own for an Exception's ID, the
-    /// identity's for a Recurring Event's ID with a recurrence ID.
-    /// [`CoreError::OccurrenceNotFound`] for an ID that names an Event
-    /// that isn't an Exception, or a recurrence ID with an Exception's ID;
-    /// whether a recurrence ID names an Occurrence of the rule is for the
-    /// caller to find.
-    pub fn occurrence_of(self, identity: &OccurrenceIdentity) -> Result<(Self, RecurrenceId)> {
-        let recurrence_id = match (self.exception(), identity.recurrence_id.as_ref()) {
-            (Some(own), None) => own.recurrence_id.clone(),
-            (None, Some(named)) if self.loaded.recurring().is_some() => named.clone(),
-            _ => return Err(CoreError::OccurrenceNotFound),
+    /// The Occurrence Kind of the Occurrence `identity`, whose Event this
+    /// is, names here ([`Opened::named`]); none where it names none of
+    /// these Events' Occurrences as itself.
+    fn kind_named(&self, identity: &OccurrenceIdentity) -> Option<OccurrenceKind> {
+        match self.named(identity) {
+            Named::Itself(kind) => Some(kind),
+            Named::OfTheRule(_) => Some(OccurrenceKind::OfTheRule),
+            Named::Changed(_) | Named::Nothing => None,
+        }
+    }
+
+    /// What the Occurrence Identity `identity`, whose Event this is, names
+    /// among these Events. An identity without a recurrence ID names its
+    /// Event Entry where that is itself one Occurrence, a single Event or
+    /// an Exception; a Recurring Event's ID alone names none. One with a
+    /// recurrence ID names, with a Recurring Event's ID, the Occurrence the
+    /// Exception standing at it changed, compared as it is, which an
+    /// Exception of an Event that stopped repeating is too, else the
+    /// Occurrence of the rule at it, in the form FreeCal gives it
+    /// ([`RecurrenceId::original_start_named`]), or the one an Exception
+    /// changed, which the grid shows as that Exception.
+    fn named(&self, identity: &OccurrenceIdentity) -> Named {
+        let Some(named) = &identity.recurrence_id else {
+            return match self.kind() {
+                OccurrenceKind::OfTheRule => Named::Nothing,
+                kind => Named::Itself(kind),
+            };
         };
-        Ok((self, recurrence_id))
+        if self.is_exception() {
+            return Named::Nothing;
+        }
+        if let Some(index) = self.loaded.exception_index_at(named) {
+            return Named::Changed(index);
+        }
+        let Some(recurring) = self.loaded.recurring() else {
+            return Named::Nothing;
+        };
+        let Ok(original) = named.original_start_named(recurring.times()) else {
+            return Named::Nothing;
+        };
+        let changed = (self.loaded.exceptions.iter()).position(|exception| {
+            exception.recurrence_id.original_start(recurring.times()) == original
+        });
+        if let Some(index) = changed {
+            return Named::Changed(index);
+        }
+        match rule::occurrence_at(recurring, original) {
+            Some(times) => Named::OfTheRule(times),
+            None => Named::Nothing,
+        }
     }
 
     /// The details of the Occurrence `identity`, in the Display Time Zone
-    /// `zone`, with whether `store` finds guests for its UID. An identity
-    /// with a recurrence ID gives that Occurrence of its Recurring Event's
-    /// rule, or the Exception that changed it since; one without gives its
-    /// Event as it is. [`CoreError::EventNotFound`] where the Event is gone;
-    /// [`CoreError::OccurrenceNotFound`] where the Event is current but the
-    /// identity names none of its Occurrences: a recurrence ID the rule no
-    /// longer gives, or one that doesn't fit its Event, as when the Recurring
-    /// Event stopped repeating and no Exception stands at it. The writes
-    /// answer the same ([`Opened::occurrence_of`]) where the Occurrence
-    /// Version they hand back is current, but for an Exception standing at
-    /// a recurrence ID of an Event that stopped repeating: the details follow
-    /// it, as the grid still shows it, where a write by that identity is
-    /// refused.
+    /// `zone`, with whether `store` finds guests for its UID, as
+    /// [`Opened::named`] names it: an Event Entry that is itself one
+    /// Occurrence as it is, an Occurrence of the rule, or the Exception
+    /// that changed the Occurrence since, which the details follow, with
+    /// that Exception's identity. [`CoreError::EventNotFound`] where the
+    /// Event is gone; [`CoreError::OccurrenceNotFound`] where the Event is
+    /// current but the identity names none of its Occurrences: a Recurring
+    /// Event's ID alone, as when a single Event started repeating, a
+    /// recurrence ID the rule no longer gives, or one that doesn't fit its
+    /// Event, as when the Recurring Event stopped repeating and no
+    /// Exception stands at it. Every reference the details give is one a
+    /// change takes ([`Opened::find_as_read`]).
     pub fn load_details(
         store: &DatabaseTransaction,
         zone: Tz,
         identity: &OccurrenceIdentity,
     ) -> Result<OccurrenceDetails> {
         let opened = Self::load(&**store, identity.event)?;
-        let Some(named) = &identity.recurrence_id else {
-            return opened.to_details(store, zone, None);
-        };
-        if opened.is_exception() {
-            return Err(CoreError::OccurrenceNotFound);
+        match opened.named(identity) {
+            Named::Itself(_) => opened.to_details(store, zone, None),
+            Named::OfTheRule(times) => {
+                let occurrence = (identity.clone(), times);
+                opened.to_details(store, zone, Some(occurrence))
+            }
+            Named::Changed(index) => {
+                let followed = Self {
+                    exception: Some(index),
+                    ..opened
+                };
+                followed.to_details(store, zone, None)
+            }
+            Named::Nothing => Err(CoreError::OccurrenceNotFound),
         }
-        if let Some(index) = opened.loaded.exception_index_at(named) {
-            let followed = Self {
-                exception: Some(index),
-                ..opened
-            };
-            return followed.to_details(store, zone, None);
-        }
-        let recurring = (opened.loaded.recurring()).ok_or(CoreError::OccurrenceNotFound)?;
-        let original = named.original_start_named(recurring.times())?;
-        let times =
-            rule::occurrence_at(recurring, original).ok_or(CoreError::OccurrenceNotFound)?;
-        let occurrence = OccurrenceIdentity {
-            event: opened.event_entry(),
-            recurrence_id: Some(named.clone()),
-        };
-        opened.to_details(store, zone, Some((occurrence, times)))
     }
 
     /// The opened Exception, none when it isn't one.
@@ -1223,9 +1308,9 @@ impl Opened {
         }
     }
 
-    /// Whether a change to it as a whole changes it alone: a single Event
-    /// or an Exception, not a Recurring Event, which a change as a whole
-    /// never takes (ADR 0020, "No Recurring Event is opened whole").
+    /// Whether a change to its Event Entry changes it alone: a single Event
+    /// or an Exception, not a Recurring Event, which is changed in a scope
+    /// (ADR 0020, "No Recurring Event is opened whole").
     pub(crate) fn changes_alone(&self) -> bool {
         self.exception().is_some() || self.loaded.recurring().is_none()
     }
@@ -1234,7 +1319,8 @@ impl Opened {
         self.exception.is_some()
     }
 
-    /// Its Occurrence Kind.
+    /// Its Occurrence Kind, that of each of its Occurrences for a Recurring
+    /// Event: an Occurrence of the rule.
     fn kind(&self) -> OccurrenceKind {
         match self.exception() {
             Some(exception) => self.loaded.kind_of_exception(exception),
@@ -1358,66 +1444,30 @@ impl Opened {
     }
 }
 
-/// Deletes the Event of the Occurrence `identity` as [`Opened::delete`]
-/// does, refused where it changed since the Snapshot `snapshot_writer`
-/// was handed as read ([`Opened::load_as_read`]). An identity with a
-/// recurrence ID, read of one Occurrence, names it as the
-/// changes to one Occurrence do: `OccurrenceNotFound` for one with an
-/// Exception's or a single Event's ID, or a recurrence ID that no Exception
-/// stands at and the rule doesn't give, compared as
-/// [`RecurrenceId::original_start_named`] compares it.
-pub(crate) fn delete_event(
-    snapshot_writer: &mut SnapshotWriter,
-    identity: &OccurrenceIdentity,
-) -> Result<()> {
+/// Deletes the Event of the Occurrence `handed`, of any Occurrence Kind,
+/// as [`Opened::delete`] does, refused where it changed since the Snapshot
+/// `snapshot_writer` was handed as read ([`Opened::load_as_read`]).
+pub(crate) fn delete_event(snapshot_writer: &mut SnapshotWriter, handed: Handed) -> Result<()> {
     let read = snapshot_writer.read();
-    if identity.recurrence_id.is_none() {
-        return Opened::load_as_read(snapshot_writer, identity, read)?.delete(snapshot_writer);
-    }
-    let (opened, named) = Opened::load_occurrence_as_read(snapshot_writer, identity, read)?;
-    if opened.loaded.exception_at(&named).is_none() {
-        let recurring = (opened.loaded.recurring()).ok_or(CoreError::OccurrenceNotFound)?;
-        let original = named.original_start_named(recurring.times())?;
-        rule::occurrence_at(recurring, original).ok_or(CoreError::OccurrenceNotFound)?;
-    }
-    opened.delete(snapshot_writer)
+    Opened::load_as_read(snapshot_writer, handed, read, TakenKinds::Any)?.delete(snapshot_writer)
 }
 
-/// Cancels the Occurrence `identity`, as its [`Occurrence`] has it,
-/// refused where it changed since the Snapshot `snapshot_writer` was
-/// handed as read ([`Opened::load_as_read`]),
-/// its recurrence ID compared as [`Opened::exception_named`] and
-/// [`RecurrenceId::original_start_named`] compare it, and leaves the rest of
-/// the Recurring Event in place: the Occurrence becomes a cancelled
-/// Exception, and an Exception that changed it is deleted. The only
-/// Occurrence of an Exception that names no Occurrence
-/// ([`Loaded::names_no_occurrence`]) is the Exception, which goes with no
-/// Excluded Date, as no Occurrence comes back (ADR 0022).
-/// `OccurrenceNotFound` for one the rule doesn't give.
+/// Cancels the Occurrence of a Recurring Event `handed`, an Occurrence of
+/// the rule or an Exception, refused where it changed since the Snapshot
+/// `snapshot_writer` was handed as read
+/// ([`Opened::load_occurrence_as_read`]), and leaves the rest of the
+/// Recurring Event in place: the Occurrence becomes a cancelled Exception,
+/// and an Exception that changed it is deleted.
 pub(crate) fn cancel_occurrence(
     snapshot_writer: &mut SnapshotWriter,
-    identity: &OccurrenceIdentity,
+    handed: Handed,
 ) -> Result<()> {
     let read = snapshot_writer.read();
-    let (opened, cancelled) = Opened::load_occurrence_as_read(snapshot_writer, identity, read)?;
-    let cancelled = &cancelled;
-    let exception = opened.exception_named(cancelled)?;
-    if let Some(own) = exception
-        && opened.loaded.names_no_occurrence(own)
-    {
-        return snapshot_writer.delete(own.event_entry);
-    }
-    // Without a Recurring Event, an Occurrence is only one an Exception
-    // names, handled above.
-    let recurring = opened
-        .loaded
-        .recurring()
-        .ok_or(CoreError::OccurrenceNotFound)?;
-    let original = cancelled.original_start_named(recurring.times())?;
-    // One the rule no longer gives, as after its start changed, is gone.
-    if exception.is_none() && rule::occurrence_at(recurring, original).is_none() {
-        return Err(CoreError::OccurrenceNotFound);
-    }
+    let (opened, cancelled) = Opened::load_occurrence_as_read(snapshot_writer, handed, read)?;
+    // As read, where the Occurrence was one of the Recurring Event's.
+    let recurring = (opened.loaded.recurring())
+        .expect("an Occurrence in a series, as read, with its Recurring Event");
+    let original = cancelled.original_start(recurring.times());
     opened.loaded.cancel(snapshot_writer, original)
 }
 

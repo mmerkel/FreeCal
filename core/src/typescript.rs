@@ -195,7 +195,10 @@ fn samples_file() -> (String, Vec<String>) {
     };
     let event = OccurrenceDetails {
         reference: reference(
-            OccurrenceIdentity::of_event(event_id),
+            OccurrenceIdentity {
+                event: event_id,
+                recurrence_id: Some(recurrence_id.clone()),
+            },
             OccurrenceKind::OfTheRule,
         ),
         calendar_id: CalendarId(2),
@@ -235,16 +238,6 @@ fn samples_file() -> (String, Vec<String>) {
         custom_repeat: false,
         repeat_editable: false,
         apart: Some(Apart::NamesNoOccurrence),
-        ..event.clone()
-    };
-    let of_the_rule = OccurrenceDetails {
-        reference: reference(
-            OccurrenceIdentity {
-                event: event_id,
-                recurrence_id: Some(recurrence_id.clone()),
-            },
-            OccurrenceKind::OfTheRule,
-        ),
         ..event.clone()
     };
     let server = ServerLogin {
@@ -424,7 +417,7 @@ fn samples_file() -> (String, Vec<String>) {
             repeat: Some(repeat),
         }]),
         samples(&[event.reference.clone(), exception.reference.clone()]),
-        samples(&[event.clone(), exception, apart, of_the_rule]),
+        samples(&[event.clone(), exception, apart]),
         samples(&[
             Occurrence {
                 reference: OccurrenceReference {

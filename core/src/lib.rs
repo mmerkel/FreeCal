@@ -85,7 +85,7 @@ pub use sync_status::{
 pub use view::View;
 
 use calendar::calendar_name;
-use event::{Edit, Opened};
+use event::{Edit, Handed, Opened};
 use history::{SnapshotRead, SnapshotWriter};
 use ical::read::PinningZones;
 use remote::Remote;
@@ -836,14 +836,13 @@ impl Core {
 
     /// The details of the Occurrence `identity`, everything its details and
     /// editor show, in one read: an Occurrence of the rule's own times and
-    /// Occurrence Kind with its Recurring Event's other values, or an Event's
-    /// own, for an identity without a recurrence ID
-    /// ([`OccurrenceDetails`]). [`CoreError::EventNotFound`] where its Event
-    /// is gone, [`CoreError::OccurrenceNotFound`] where the Event is current
-    /// but the identity names none of its Occurrences, as the writes answer
-    /// where the Occurrence they hand back is as read
-    /// ([`Opened::load_details`]). One read, in one Database Transaction,
-    /// whose Snapshot its Occurrence Reference names.
+    /// Occurrence Kind with its Recurring Event's other values, or, for an
+    /// identity without a recurrence ID, a single Event's or an Exception's
+    /// own ([`OccurrenceDetails`]). [`CoreError::EventNotFound`] where its
+    /// Event is gone, [`CoreError::OccurrenceNotFound`] where the Event is
+    /// current but the identity names none of its Occurrences, a Recurring
+    /// Event's ID alone too ([`Opened::load_details`]). One read, in one
+    /// Database Transaction, whose Snapshot its Occurrence Reference names.
     pub fn occurrence_details(&self, identity: &OccurrenceIdentity) -> Result<OccurrenceDetails> {
         self.in_one_read(|read| Opened::load_details(read, self.clock.time_zone(), identity))
     }
@@ -886,12 +885,12 @@ impl Core {
     /// it was stays exactly as stored: an unchanged time its wall time, an
     /// unchanged description its original bytes, even if it was HTML, and an
     /// unchanged repeat rule its stored rule. It changes a single Event or
-    /// an Exception alone, given by the [`OccurrenceReference`] its details
-    /// were read with, by its Event's ID alone; a Recurring Event is
-    /// changed in a scope from one of its Occurrences
-    /// ([`Core::edit_occurrence`]), and one handed here, or an Occurrence of
-    /// its rule, is a bug that stops FreeCal (ADR 0020, "No Recurring Event
-    /// is opened whole"; ADR 0021, "A call the window never makes"). The
+    /// an Exception alone, given by the [`OccurrenceReference`] of the kind
+    /// single its details were read with; an Occurrence of a Recurring Event
+    /// is changed in a scope ([`Core::edit_occurrence`]), and one handed
+    /// here, as any reference no read gave, is a bug that stops FreeCal
+    /// ([`Opened::find_as_read`]; ADR 0020, "No Recurring Event is opened
+    /// whole"; ADR 0021, "A call the window never makes"). The
     /// Event is a Stale Edit where it changed since: compared by Field Group
     /// with what was read and saved combined where the later change touched
     /// other groups; otherwise refused with [`CoreError::ChangedSinceRead`]
@@ -915,10 +914,9 @@ impl Core {
     /// does, and leaves everything else as stored. `shown_times` is in the Display
     /// Time Zone; a timed Event keeps its Event Time Zones. A single Event
     /// or an Exception moves alone, compared or refused as
-    /// [`Core::edit_event`] compares or refuses a change, a Recurring Event
-    /// refused as there. Gives back the ID
-    /// of the Event afterwards, which a move in time keeps, as
-    /// [`Core::edit_event`] does.
+    /// [`Core::edit_event`] compares or refuses a change, an Occurrence of a
+    /// Recurring Event a bug as there. Gives back the ID of the Event
+    /// afterwards, which a move in time keeps, as [`Core::edit_event`] does.
     pub fn reschedule_event(
         &self,
         reference: &OccurrenceReference,
@@ -928,8 +926,8 @@ impl Core {
         self.edit_whole(reference, choice, Edit::Reschedule(shown_times))
     }
 
-    /// Changes an Event as a whole, and gives back what was saved
-    /// ([`event::edit_event`]).
+    /// Changes an Event of the kind single alone, and gives back what was
+    /// saved ([`event::edit_event`]).
     fn edit_whole(
         &self,
         reference: &OccurrenceReference,
@@ -937,13 +935,10 @@ impl Core {
         edit: Edit,
     ) -> Result<SavedEdit> {
         let zone = self.clock.time_zone();
-        let (identity, read) = (
-            &reference.identity,
-            SnapshotRead::Handed(reference.snapshot),
-        );
-        let origin = edit.user_action(self.calendar_of(identity.event)?);
+        let read = SnapshotRead::Handed(reference.snapshot);
+        let origin = edit.user_action(self.calendar_of(reference.identity.event)?);
         self.write_snapshot(origin, read, |snapshot_writer| {
-            event::edit_event(snapshot_writer, zone, identity, choice, edit)
+            event::edit_event(snapshot_writer, zone, Handed::of(reference), choice, edit)
         })
     }
 
@@ -972,8 +967,11 @@ impl Core {
     /// changed on their own, unless `choice` asks for them to take the
     /// change as well, and those whose Occurrence the change drops are
     /// removed or kept as single Events as it says (see
-    /// [`Core::exception_counts`]). An Exception that names no Occurrence of
-    /// its rule is changed alone, whatever the scope (ADR 0022). Gives back
+    /// [`Core::exception_counts`]). It takes an Occurrence of the rule or an
+    /// Exception of the kind Exception; an Exception that names no
+    /// Occurrence of its rule is of the kind single (ADR 0022), changed by
+    /// [`Core::edit_event`], and handed here, as any reference no read gave,
+    /// is a bug that stops FreeCal ([`Opened::find_as_read`]). Gives back
     /// the ID of the Event the Occurrence belongs to afterwards: the
     /// Exception it became or that changed it, else its Recurring Event, or
     /// the Event it became in another Calendar.
@@ -1002,11 +1000,12 @@ impl Core {
     /// [`Core::edit_occurrence`], reaches in "this and following events" and
     /// in "all events", besides the Occurrence itself: those that stay and
     /// those whose Occurrence it drops, counted by the step that then
-    /// carries them over. None when the edit can only be to the Occurrence
-    /// alone, with no Scope Prompt: an Exception that names no Occurrence
-    /// of its rule (ADR 0022). Refused where the Occurrence changed since it
-    /// was read, as [`Core::edit_occurrence`] refuses the edit, so that the
-    /// Scope Prompt never counts for a stale read. One read, in one
+    /// carries them over. None only for an Exception that names no
+    /// Occurrence of its rule, which is of the kind single, so that the
+    /// check of the read stops FreeCal first as for any reference no read
+    /// gave ([`Opened::find_as_read`]). Refused where the Occurrence changed
+    /// since it was read, as [`Core::edit_occurrence`] refuses the edit, so
+    /// that the Scope Prompt never counts for a stale read. One read, in one
     /// Database Transaction, whose Snapshot the counts carry, which the
     /// choice of a wider scope hands back.
     pub fn exception_counts(
@@ -1015,9 +1014,8 @@ impl Core {
         draft: EventDraft,
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
-        let (identity, read) = (&reference.identity, reference.snapshot);
         let edit = Edit::Draft(draft);
-        self.in_one_read(|counted| event::exception_counts(counted, zone, identity, read, &edit))
+        self.in_one_read(|counted| event::exception_counts(counted, zone, reference, &edit))
     }
 
     /// The [`Core::exception_counts`] of a move of one Occurrence, as
@@ -1029,8 +1027,7 @@ impl Core {
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
         let edit = Edit::Reschedule(shown_times);
-        let (identity, read) = (&reference.identity, reference.snapshot);
-        self.in_one_read(|counted| event::exception_counts(counted, zone, identity, read, &edit))
+        self.in_one_read(|counted| event::exception_counts(counted, zone, reference, &edit))
     }
 
     /// Changes one Occurrence in a scope, and gives back the ID of the
@@ -1042,33 +1039,27 @@ impl Core {
         edit: Edit,
     ) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
-        let (identity, read) = (
-            &reference.identity,
-            SnapshotRead::Handed(reference.snapshot),
-        );
-        let origin = edit.user_action(self.calendar_of(identity.event)?);
+        let read = SnapshotRead::Handed(reference.snapshot);
+        let origin = edit.user_action(self.calendar_of(reference.identity.event)?);
         self.write_snapshot(origin, read, |snapshot_writer| {
-            event::edit_occurrence(snapshot_writer, zone, identity, choice, edit)
+            event::edit_occurrence(snapshot_writer, zone, Handed::of(reference), choice, edit)
         })
     }
 
     /// Deletes an Event from a writable Calendar, given by the
     /// [`OccurrenceReference`] its details or one of its Occurrences were
     /// read with, refused as [`Core::edit_occurrence`] refuses a change
-    /// ([`event::delete_event`]): changed since the read, or an identity
-    /// that names no Occurrence. For a Recurring Event or an Exception of
-    /// the [`OccurrenceKind`] Exception, that is the whole Recurring Event with
-    /// all its Exceptions, also those made since the read, which the
+    /// ([`event::delete_event`]), of any kind: changed since the read; a
+    /// reference no read gave is a bug. For an Occurrence of the rule or an
+    /// Exception of the [`OccurrenceKind`] Exception, that is the whole
+    /// Recurring Event with all its Exceptions, also those made since the read, which the
     /// reference doesn't cover (decided in ticket 295: the user asked for
     /// the whole series, and one Undo takes it back); an Event of the kind
     /// single, a single-kind Exception too, goes alone.
     pub fn delete_event(&self, reference: &OccurrenceReference) -> Result<()> {
-        let (identity, read) = (
-            &reference.identity,
-            SnapshotRead::Handed(reference.snapshot),
-        );
+        let read = SnapshotRead::Handed(reference.snapshot);
         self.write_snapshot(user_action(UserAction::Deleted), read, |snapshot_writer| {
-            event::delete_event(snapshot_writer, identity)
+            event::delete_event(snapshot_writer, Handed::of(reference))
         })
     }
 
@@ -1077,19 +1068,15 @@ impl Core {
     /// with, refused as [`Core::edit_occurrence`] refuses a change, and
     /// leaves the rest of the Recurring Event in place: the Occurrence
     /// becomes a cancelled Exception, and an Exception that changed it is
-    /// deleted. The only Occurrence of an Exception whose Recurring Event is
-    /// gone is the Exception, which goes. `OccurrenceNotFound` for an
-    /// identity with no Occurrence of a Recurring Event to cancel: a single
-    /// Event's, a Recurring Event's as a whole, or a recurrence ID the rule
-    /// doesn't give; one read before the rule changed is refused as changed
-    /// since the read.
+    /// deleted. It takes an Occurrence of the rule or an Exception of the kind
+    /// Exception; an Event of the kind single, handed here, as any reference
+    /// no read gave, is a bug that stops FreeCal ([`Opened::find_as_read`]).
+    /// One read before the rule changed is refused as changed since the
+    /// read.
     pub fn delete_occurrence(&self, reference: &OccurrenceReference) -> Result<()> {
-        let (identity, read) = (
-            &reference.identity,
-            SnapshotRead::Handed(reference.snapshot),
-        );
+        let read = SnapshotRead::Handed(reference.snapshot);
         self.write_snapshot(user_action(UserAction::Deleted), read, |snapshot_writer| {
-            event::cancel_occurrence(snapshot_writer, identity)
+            event::cancel_occurrence(snapshot_writer, Handed::of(reference))
         })
     }
 

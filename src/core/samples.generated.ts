@@ -139,7 +139,8 @@ export const samples = {
   OccurrenceReference: [
     {
       "identity": {
-        "event": 7
+        "event": 7,
+        "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
       },
       "snapshot": 11,
       "kind": "ofTheRule"
@@ -156,7 +157,8 @@ export const samples = {
     {
       "reference": {
         "identity": {
-          "event": 7
+          "event": 7,
+          "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
         },
         "snapshot": 11,
         "kind": "ofTheRule"
@@ -321,65 +323,6 @@ export const samples = {
       "customRepeat": false,
       "repeatEditable": false,
       "apart": "namesNoOccurrence",
-      "hasGuests": false,
-      "unsentChange": null,
-      "madeBy": 6
-    },
-    {
-      "reference": {
-        "identity": {
-          "event": 7,
-          "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
-        },
-        "snapshot": 11,
-        "kind": "ofTheRule"
-      },
-      "calendarId": 2,
-      "title": "Dentist",
-      "shownTimes": {
-        "kind": "timed",
-        "start": "2026-10-05T09:30:00",
-        "end": "2026-10-05T10:00:00"
-      },
-      "location": {
-        "paragraphs": [
-          [
-            {
-              "kind": "text",
-              "text": "Main Street 1"
-            }
-          ]
-        ],
-        "text": "Main Street 1"
-      },
-      "description": {
-        "paragraphs": [
-          [
-            {
-              "kind": "text",
-              "text": "Agenda: "
-            },
-            {
-              "kind": "link",
-              "text": "notes",
-              "url": "https://example.org/notes"
-            }
-          ]
-        ],
-        "text": "Agenda: notes (https://example.org/notes)"
-      },
-      "pinnedZone": "Europe/Berlin",
-      "repeat": {
-        "frequency": "weekly",
-        "interval": 2,
-        "end": {
-          "kind": "until",
-          "date": "2026-10-31"
-        }
-      },
-      "customRepeat": true,
-      "repeatEditable": true,
-      "apart": null,
       "hasGuests": false,
       "unsentChange": null,
       "madeBy": 6

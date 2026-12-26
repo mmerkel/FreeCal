@@ -1,10 +1,10 @@
 mod support;
 
-use support::{reference, unread};
+use support::reference;
 
 use freecal_core::{
     CalendarId, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, ImportFile,
-    OccurrenceIdentity, Piece, Signal, link_allowed,
+    OccurrenceIdentity, OccurrenceReference, Piece, Signal, link_allowed,
 };
 use freecal_core::{Meanwhile, StaleChoice};
 use support::{
@@ -429,7 +429,7 @@ fn rescheduling_is_refused_for_read_only_events_and_backwards_times() {
         StaleChoice::Refuse,
         timed("2026-10-05T10:00:00", "2026-10-05T09:00:00"),
     );
-    let missing = core.reschedule_event(&unread(&harness, missing), StaleChoice::Refuse, day);
+    let missing = core.reschedule_event(&missing, StaleChoice::Refuse, day);
 
     assert!(matches!(read_only, Err(CoreError::CalendarReadOnly(id)) if id == work.id));
     assert!(matches!(backwards, Err(CoreError::EndBeforeStart)));
@@ -501,8 +501,8 @@ fn an_id_whose_event_was_deleted_and_made_again_names_it_again() {
     );
 }
 
-/// The ID of an Event that was deleted.
-fn gone(core: &Core, calendar_id: CalendarId) -> EventEntryId {
+/// The Occurrence Reference of an Event as read before it was deleted.
+fn gone(core: &Core, calendar_id: CalendarId) -> OccurrenceReference {
     let gone = core
         .create_event(draft(
             calendar_id,
@@ -510,8 +510,9 @@ fn gone(core: &Core, calendar_id: CalendarId) -> EventEntryId {
             all_day("2026-10-05", "2026-10-06"),
         ))
         .unwrap();
-    core.delete_event(&reference(core, gone)).unwrap();
-    gone
+    let read = reference(core, gone);
+    core.delete_event(&read).unwrap();
+    read
 }
 
 #[test]
@@ -651,15 +652,11 @@ fn changing_a_missing_event_or_calendar_is_refused_without_a_signal() {
         Err(CoreError::CalendarNotFound(_))
     ));
     assert!(matches!(
-        core.edit_event(
-            &unread(&harness, missing),
-            StaleChoice::Refuse,
-            draft(home.id, "Lost", day)
-        ),
+        core.edit_event(&missing, StaleChoice::Refuse, draft(home.id, "Lost", day)),
         Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))
     ));
     assert!(matches!(
-        core.delete_event(&unread(&harness, missing)),
+        core.delete_event(&missing),
         Err(CoreError::ChangedSinceRead(Meanwhile::Deleted))
     ));
     assert_eq!(harness.signals.received().len(), signals_before);

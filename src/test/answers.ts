@@ -99,9 +99,9 @@ interface ReferenceParts {
 }
 
 /**
- * The details of a single Event with `fields`, or of a Recurring Event when
- * they give a `repeat`, opened whole by a new ID unless the test gives the
- * `identity`. Its location and description are one line of plain text unless
+ * The details of a single Event with `fields`, by a new ID alone, or when
+ * they give a `repeat`, of the Occurrence of the rule at their start of a
+ * Recurring Event with a new ID, unless the test gives the `identity`. Its location and description are one line of plain text unless
  * the test gives the structured text the core would build.
  */
 export function event(
@@ -112,10 +112,11 @@ export function event(
       description?: StructuredText | string;
     },
 ): OccurrenceDetails {
+  const id = eventEntryId(nextId++);
   const {
     location = '',
     description = '',
-    identity = { event: eventEntryId(nextId++) },
+    identity = fields.repeat ? seriesIdentity(id, fields.shownTimes.start) : { event: id },
     kind = fields.repeat ? 'ofTheRule' : 'single',
     ...rest
   } = fields;

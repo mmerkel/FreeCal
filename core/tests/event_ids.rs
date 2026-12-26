@@ -6,7 +6,7 @@ mod support;
 
 use support::reschedule_all;
 
-use support::{reference, unread};
+use support::reference;
 
 use freecal_core::{
     Calendar, Core, CoreError, EventDraft, OccurrenceIdentity, RepeatEnd, Scope, ScopeChoice,
@@ -197,7 +197,8 @@ fn the_id_of_a_deleted_event_reads_as_not_found_and_changes_as_deleted() {
     let home = calendar(&core, "Home");
     let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
     let gone = core.create_event(draft(home.id, "Dentist", times)).unwrap();
-    core.delete_event(&reference(&core, gone)).unwrap();
+    let read = reference(&core, gone);
+    core.delete_event(&read).unwrap();
     core.create_event(draft(home.id, "Doctor", times)).unwrap();
 
     let not_found = |result: Result<(), CoreError>| matches!(result, Err(CoreError::EventNotFound));
@@ -210,18 +211,14 @@ fn the_id_of_a_deleted_event_reads_as_not_found_and_changes_as_deleted() {
         matches!(result, Err(CoreError::ChangedSinceRead(Meanwhile::Deleted)))
     };
     assert!(deleted(
-        core.edit_event(
-            &unread(&harness, gone),
-            StaleChoice::Refuse,
-            draft(home.id, "Dentist", times)
-        )
-        .map(drop)
-    ));
-    assert!(deleted(
-        core.reschedule_event(&unread(&harness, gone), StaleChoice::Refuse, times)
+        core.edit_event(&read, StaleChoice::Refuse, draft(home.id, "Dentist", times))
             .map(drop)
     ));
-    assert!(deleted(core.delete_event(&unread(&harness, gone))));
+    assert!(deleted(
+        core.reschedule_event(&read, StaleChoice::Refuse, times)
+            .map(drop)
+    ));
+    assert!(deleted(core.delete_event(&read)));
     assert!(!core.event_history(gone).unwrap().is_empty());
     assert_eq!(on(&core, "2026-10-05").title, "Doctor");
 }

@@ -16,8 +16,8 @@ use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
     Colour, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Frequency, ImportFile,
     ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails, OccurrenceIdentity,
-    OccurrenceKind, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
-    ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus, WiderChoice,
+    OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ServerObject,
+    ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus, WiderChoice,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
 use tempfile::TempDir;
@@ -825,6 +825,27 @@ pub fn calendar_sync_status(core: &Core, id: CalendarId) -> CalendarSyncStatus {
         .unwrap()
 }
 
+/// The text FreeCal stops with where a change or a count is handed an
+/// Occurrence Reference no read gave (ADR 0021, "A call the window never
+/// makes").
+pub const NO_READ_GAVE: &str = "a bug: a change was handed an Occurrence Reference no read gave";
+
+/// Checks that `change`, made on `core`, ends in the panic of a reference
+/// no read gave ([`NO_READ_GAVE`]), writing nothing; the Core opened again
+/// after it, as a bug stops FreeCal.
+pub fn assert_no_read_gave<T: std::fmt::Debug>(
+    harness: &Harness,
+    core: Core,
+    change: impl FnOnce(&Core) -> T,
+) -> Core {
+    let before = newest_snapshot(harness);
+    let message = panic_message(|| change(&core));
+    drop(core);
+    assert_eq!(message, NO_READ_GAVE);
+    assert_eq!(newest_snapshot(harness), before, "wrote nothing");
+    harness.open()
+}
+
 /// The message of the panic `run` ends in, as a Local Store Malfunction
 /// stops FreeCal (ADR 0021, case 1); fails when `run` returns.
 pub fn panic_message<T: std::fmt::Debug>(run: impl FnOnce() -> T) -> String {
@@ -977,14 +998,9 @@ impl Identifies for &OccurrenceIdentity {
 }
 
 /// The Occurrence Reference of `of` as `core` reads it now, for a change
-/// that is to what is current; [`unread`] for one that names nothing
-/// current.
+/// that is to what is current, as [`details`] reads it.
 pub fn reference(core: &Core, of: impl Identifies) -> OccurrenceReference {
-    let identity = of.named();
-    let details = core.occurrence_details(&identity);
-    details
-        .unwrap_or_else(|error| panic!("{identity:?} reads: {error}"))
-        .reference
+    opened(core, &of.named()).reference
 }
 
 /// An Occurrence Reference naming `identity`, at the Snapshot its Event is
@@ -995,16 +1011,6 @@ pub fn named_as_read(core: &Core, identity: &OccurrenceIdentity) -> OccurrenceRe
     OccurrenceReference {
         identity: identity.clone(),
         ..reference(core, identity.event)
-    }
-}
-
-/// An Occurrence Reference of `of` that no read gave, at the newest
-/// Snapshot, for a change to an identity that names nothing current.
-pub fn unread(harness: &Harness, of: impl Identifies) -> OccurrenceReference {
-    OccurrenceReference {
-        identity: of.named(),
-        snapshot: newest_snapshot(harness),
-        kind: OccurrenceKind::Single,
     }
 }
 
@@ -1044,10 +1050,23 @@ pub fn reschedule_all(
     core.reschedule_occurrence(&first.reference, all, shown_times)
 }
 
-/// The details of the Event `id` opened by its ID alone: a single Event or
-/// an Exception, or a Recurring Event as stored, which no change takes
-/// whole.
+/// The details of the Event `id` as the window opens them: by its ID
+/// alone for a single Event or an Exception, and for a Recurring Event,
+/// whose ID alone names no Occurrence, by its first Occurrence of the rule
+/// in 2026 ([`first_occurrence`]).
 pub fn details(core: &Core, id: EventEntryId) -> OccurrenceDetails {
-    core.occurrence_details(&OccurrenceIdentity::of_event(id))
-        .unwrap()
+    opened(core, &OccurrenceIdentity::of_event(id))
+}
+
+/// The details of `identity`, or for a Recurring Event's ID alone, of its
+/// first Occurrence of the rule, as [`details`] opens them.
+fn opened(core: &Core, identity: &OccurrenceIdentity) -> OccurrenceDetails {
+    let read = match core.occurrence_details(identity) {
+        Err(CoreError::OccurrenceNotFound) if identity.recurrence_id.is_none() => {
+            let first = first_occurrence(core, identity.event);
+            core.occurrence_details(&first.reference.identity)
+        }
+        read => read,
+    };
+    read.unwrap_or_else(|error| panic!("{identity:?} reads: {error}"))
 }

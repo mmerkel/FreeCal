@@ -14,7 +14,14 @@ import type {
 } from '../core/types';
 import hostile from '../../fixtures/hostile-event.json';
 import { t } from '../i18n';
-import { caldavAccount, calendar, dateChanged, localAccount, scriptWindow } from '../test/answers';
+import {
+  caldavAccount,
+  calendar,
+  dateChanged,
+  event,
+  localAccount,
+  scriptWindow,
+} from '../test/answers';
 import { calendarId, eventEntryId, occurrenceReference, snapshotId } from '../test/ids';
 import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
 import { WindowDialogs } from './windowDialogs.svelte';
@@ -171,7 +178,7 @@ describe('the Scope Prompt of an edit', () => {
     expect(dialogs.isOpen).toBe(false);
   });
 
-  test('an edit of a Recurring Event asks the Scope Prompt, even by its ID alone', async () => {
+  test('an edit of an Occurrence of the rule asks the Scope Prompt', async () => {
     // No Recurring Event is changed whole (ADR 0020): the Occurrence Kind alone decides.
     const { core, dialogs } = await started();
     dialogs.openDetails(sampleEvent.reference.identity);
@@ -586,6 +593,25 @@ describe('one dialog at a time', () => {
       expect(dialogs.open).toBeUndefined();
     },
   );
+
+  test('details of a single Event close, showing nothing, once it repeats', async () => {
+    // Its ID alone names no Occurrence of a Recurring Event (ticket 321).
+    const { core, model, dialogs } = await started();
+    core.answer(
+      'occurrenceDetails',
+      event({ calendarId: calendarId(2), title: 'Dentist', shownTimes, identity: singleIdentity }),
+    );
+    dialogs.openDetails(singleIdentity);
+    await settled();
+    expect(dialogs.open).toBeDefined();
+
+    core.answer('occurrenceDetails', failure({ code: 'occurrenceNotFound' }));
+    core.emit(samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal);
+    await settled();
+
+    expect(dialogs.open).toBeUndefined();
+    expect(model.readFailure).toBeUndefined();
+  });
 });
 
 describe('writes', () => {

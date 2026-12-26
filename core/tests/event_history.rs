@@ -203,9 +203,9 @@ fn of_an_exception_is_its_own_then_its_recurring_events_from_before() {
     )
     .unwrap();
     let exception = on(&core, "2026-10-12").reference.identity.event;
-    core.edit_event(
+    core.edit_occurrence(
         &reference(&core, exception),
-        StaleChoice::Refuse,
+        ScopeChoice::This,
         renamed("Yoga in the park", second.shown_times),
     )
     .unwrap();

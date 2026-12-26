@@ -18,8 +18,9 @@ use freecal_core::{
 };
 use freecal_core::{Meanwhile, SnapshotId, StaleChoice};
 use support::{
-    Harness, calendar, choice, ctrl_z, details, draft, drop_snapshot, ics, identity_at, import,
-    named_as_read, newest_snapshot, on, panic_message, timed, yoga,
+    Harness, NO_READ_GAVE, assert_no_read_gave, calendar, choice, ctrl_z, details, draft,
+    drop_snapshot, ics, identity_at, import, named_as_read, newest_snapshot, on, panic_message,
+    timed, yoga,
 };
 
 /// The changes and counts that hand back an Occurrence Reference.
@@ -233,8 +234,11 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 
         assert_refused(&harness, &core, change, &read);
     }
-    // An Exception read whole is refused too when its Recurring Event changed.
-    for change in OF_AN_EVENT {
+    // The delete of the whole Event from an Exception's read is refused too
+    // when its Recurring Event changed; the edit and the move of an Event
+    // alone take no Exception in a series.
+    {
+        let change = Change::DeleteEvent;
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
@@ -273,7 +277,7 @@ fn an_exception_made_at_the_occurrence_refuses_each_change() {
 
 #[test]
 fn an_exception_removed_since_is_refused_as_deleted() {
-    for change in OF_AN_EVENT.into_iter().chain(OF_AN_OCCURRENCE) {
+    for change in [Change::DeleteEvent].into_iter().chain(OF_AN_OCCURRENCE) {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
@@ -387,8 +391,11 @@ fn the_details_hand_back_the_reference_the_grid_reads() {
     assert_eq!(opened.reference, exception.reference);
 }
 
+/// A reference no read gave, its kind not the one its identity has at its
+/// Snapshot, is a bug that stops FreeCal for each change and count, even
+/// one whose kind the change would take (ticket 321).
 #[test]
-fn the_event_kind_handed_back_is_ignored() {
+fn a_kind_other_than_the_read_gave_is_a_bug() {
     for (change, read_of) in each_change_with_its_read() {
         let harness = Harness::new();
         let core = harness.open();
@@ -402,9 +409,13 @@ fn the_event_kind_handed_back_is_ignored() {
             kind: wrong_kind,
             ..read.reference.clone()
         };
+        let before = shown(&core);
 
-        let made = change.make(&core, home, &reference, &read.shown_times);
-        assert!(made.is_ok(), "{change:?}: {made:?}");
+        let core = assert_no_read_gave(&harness, core, |core| {
+            change.make(core, home, &reference, &read.shown_times)
+        });
+
+        assert_eq!(shown(&core), before, "{change:?}");
     }
 }
 
@@ -442,12 +453,12 @@ fn deleting_a_whole_recurring_event_takes_an_exception_made_after_the_read_along
 }
 
 #[test]
-fn deleting_the_whole_event_by_an_identity_that_names_no_occurrence_is_refused() {
-    // As the edits refuse one (ticket 295's decision): a recurrence ID the
+fn deleting_the_whole_event_by_an_identity_that_names_no_occurrence_is_a_bug() {
+    // As the edits take one (ticket 321): no read gives a recurrence ID the
     // rule doesn't give, also the same instant in another form, one with a
-    // single Event's ID, and one with an Exception's ID.
+    // single Event's ID, or one with an Exception's ID.
     let harness = Harness::new();
-    let core = harness.open();
+    let mut core = harness.open();
     let home = calendar(&core, "Home").id;
     let single = dentist(&core, home).reference.identity.event;
     let series = second_yoga(&core, home).reference.identity.event;
@@ -461,11 +472,8 @@ fn deleting_the_whole_event_by_an_identity_that_names_no_occurrence_is_refused()
         identity_at(single, "2026-10-07T10:00:00[Europe/Berlin]"),
         identity_at(exception, "2026-10-12T18:00:00[Europe/Berlin]"),
     ] {
-        let deleted = core.delete_event(&named_as_read(&core, &identity));
-        assert!(
-            matches!(deleted, Err(CoreError::OccurrenceNotFound)),
-            "{identity:?}: {deleted:?}"
-        );
+        let handed = named_as_read(&core, &identity);
+        core = assert_no_read_gave(&harness, core, |core| core.delete_event(&handed));
     }
     assert_eq!((newest_snapshot(&harness), shown(&core)), before);
 }
@@ -752,15 +760,20 @@ fn change_whole(
 
 #[test]
 fn a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted() {
-    // A change as a whole takes a single Event or an Exception alone; a
-    // Recurring Event is changed in a scope from one of its Occurrences.
+    // A change alone takes an Event of the kind single; a Recurring Event is
+    // changed in a scope from one of its Occurrences, and no read gives its
+    // ID alone (ticket 321).
     for moving in [false, true] {
         for meanwhile in ["nothing", "the series renamed", "deleted"] {
             let harness = Harness::new();
             let core = harness.open();
             let home = calendar(&core, "Home").id;
             let series = second_yoga(&core, home).reference.identity.event;
-            let opened = details(&core, series);
+            let read = details(&core, series);
+            let opened = freecal_core::OccurrenceDetails {
+                reference: named_as_read(&core, &OccurrenceIdentity::of_event(series)),
+                ..read.clone()
+            };
             match meanwhile {
                 "nothing" => {}
                 "the series renamed" => {
@@ -770,7 +783,7 @@ fn a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted() {
                     let renamed = renamed(&core, home, identity, "Pilates", &now.shown_times);
                     core.edit_occurrence(&now.reference, all, renamed).unwrap();
                 }
-                "deleted" => core.delete_event(&opened.reference).unwrap(),
+                "deleted" => core.delete_event(&read.reference).unwrap(),
                 _ => unreachable!("{meanwhile} is one of the cases"),
             }
             let before = (newest_snapshot(&harness), shown(&core));
@@ -779,15 +792,31 @@ fn a_recurring_event_handed_whole_is_a_bug_as_read_now_changed_or_deleted() {
                 panic_message(|| change_whole(&core, &opened, moving, StaleChoice::SaveMine));
 
             let case = (moving, meanwhile);
-            assert_eq!(
-                message, "a bug: a Recurring Event was changed as an Event alone",
-                "{case:?}"
-            );
+            assert_eq!(message, NO_READ_GAVE, "{case:?}");
             drop(core);
             let core = harness.open();
             let after = (newest_snapshot(&harness), shown(&core));
             assert_eq!(after, before, "{case:?} wrote nothing");
         }
+    }
+}
+
+#[test]
+fn an_exception_in_a_series_handed_to_a_change_alone_is_a_bug() {
+    // The window changes an Exception of the kind Exception in a scope, as
+    // the Occurrence it changed (ticket 321).
+    for moving in [false, true] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        second_yoga(&core, home);
+        rename_alone(&core, "2026-10-12", "Yoga, room 3");
+        let opened = details(&core, again(&core, "2026-10-12").reference.identity.event);
+        assert_eq!(opened.reference.kind, OccurrenceKind::Exception);
+
+        assert_no_read_gave(&harness, core, |core| {
+            change_whole(core, &opened, moving, StaleChoice::SaveMine)
+        });
     }
 }
 
@@ -850,10 +879,7 @@ fn an_occurrence_of_a_rule_handed_as_an_event_is_a_bug() {
             }
         });
 
-        assert_eq!(
-            message, "a bug: an Occurrence of a rule was changed as an Event",
-            "moving {moving}"
-        );
+        assert_eq!(message, NO_READ_GAVE, "moving {moving}");
         drop(core);
         let core = harness.open();
         let after = (newest_snapshot(&harness), shown(&core));
@@ -862,8 +888,9 @@ fn an_occurrence_of_a_rule_handed_as_an_event_is_a_bug() {
 }
 
 #[test]
-fn an_exception_opened_whole_goes_ahead_when_another_exception_changed() {
-    // It changes alone, so another Exception's change doesn't refuse it.
+fn an_exception_changed_alone_goes_ahead_when_another_exception_changed() {
+    // "This event" changes it alone, so another Exception's change doesn't
+    // refuse it.
     for moving in [false, true] {
         let harness = Harness::new();
         let core = harness.open();
@@ -873,7 +900,16 @@ fn an_exception_opened_whole_goes_ahead_when_another_exception_changed() {
         let opened = details(&core, again(&core, "2026-10-12").reference.identity.event);
         rename_alone(&core, "2026-10-19", "Yoga, room 4");
 
-        let made = change_whole(&core, &opened, moving, StaleChoice::Refuse);
+        let made = if moving {
+            let moved = moved_to_seven(&opened.shown_times);
+            core.reschedule_occurrence(&opened.reference, ScopeChoice::This, moved)
+                .map(drop)
+        } else {
+            let identity = &opened.reference.identity;
+            let renamed = renamed(&core, home, identity, "Pilates", &opened.shown_times);
+            core.edit_occurrence(&opened.reference, ScopeChoice::This, renamed)
+                .map(drop)
+        };
 
         assert!(made.is_ok(), "moving {moving}: went ahead, got {made:?}");
     }

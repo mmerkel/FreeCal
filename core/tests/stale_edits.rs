@@ -8,10 +8,10 @@ mod support;
 use support::{details, edit_all};
 
 use freecal_core::{
-    CalendarId, Core, CoreError, EventDraft, FieldGroup, Meanwhile, Occurrence, OccurrenceDetails,
-    OccurrenceIdentity, RepeatEnd, SavedEdit, ScopeChoice, StaleChoice,
+    CalendarId, Core, CoreError, EventDraft, ExistingEvents, FieldGroup, Meanwhile, Occurrence,
+    OccurrenceDetails, OccurrenceIdentity, OccurrenceKind, RepeatEnd, SavedEdit, StaleChoice,
 };
-use support::{Harness, calendar, draft, newest_snapshot, on, timed, yoga};
+use support::{Harness, calendar, draft, ics, import, newest_snapshot, on, timed, yoga};
 
 /// A single Event, Dentist on 7 October 2026 at 10:00, as the grid reads it.
 fn dentist(core: &Core, calendar_id: CalendarId) -> Occurrence {
@@ -295,28 +295,30 @@ fn a_stale_count_is_refused_with_what_changed() {
     }
 }
 
+/// A single-kind Exception, one that names no Occurrence of its rule, is
+/// changed alone as a single Event is, so its Stale Edit is compared too.
 #[test]
 fn a_stale_edit_of_an_exception_alone_is_compared_too() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
-    yoga(&core, home, RepeatEnd::Count { count: 3 });
-    let second = on(&core, "2026-10-12");
-    let details = now(&core, &second);
-    core.edit_occurrence(
-        &details.reference,
-        ScopeChoice::This,
-        changed(&details, renamed("Yoga, room 3")),
-    )
-    .unwrap();
-    // The Exception opened whole, as its details give it.
-    let exception = on(&core, "2026-10-12").reference.identity.event;
-    let opened = core
-        .occurrence_details(&OccurrenceIdentity::of_event(exception))
-        .unwrap();
-    let meanwhile = core
-        .occurrence_details(&OccurrenceIdentity::of_event(exception))
-        .unwrap();
+    import(
+        &core,
+        home,
+        ics("BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
+             DTSTART;TZID=Europe/Berlin:20261005T180000\n\
+             DTEND;TZID=Europe/Berlin:20261005T190000\n\
+             RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga on Tuesday\n\
+             RECURRENCE-ID;TZID=Europe/Berlin:20261013T180000\n\
+             DTSTART;TZID=Europe/Berlin:20261013T180000\n\
+             DTEND;TZID=Europe/Berlin:20261013T190000\nEND:VEVENT\n"),
+        ExistingEvents::Update,
+    );
+    let tuesday = on(&core, "2026-10-13");
+    assert_eq!(tuesday.reference.kind, OccurrenceKind::Single);
+    let opened = now(&core, &tuesday);
+    let meanwhile = now(&core, &tuesday);
     core.edit_event(
         &meanwhile.reference,
         StaleChoice::Refuse,
