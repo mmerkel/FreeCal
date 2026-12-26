@@ -859,11 +859,11 @@ fn a_read_at_the_history_horizon_goes_through() {
 /// the newest Snapshot made.
 fn drop_every_snapshot(harness: &Harness) {
     harness.arrange_local_store(
-        "INSERT INTO history_horizon (id, snapshot)
+        "UPDATE entry_version_span SET \"begin\" = NULL;
+         DELETE FROM snapshot;
+         INSERT INTO history_horizon (id, snapshot)
              SELECT 1, seq FROM sqlite_sequence WHERE name = 'snapshot'
-             ON CONFLICT (id) DO UPDATE SET snapshot = excluded.snapshot;
-         UPDATE entry_version_span SET \"begin\" = NULL;
-         DELETE FROM snapshot;",
+             ON CONFLICT (id) DO UPDATE SET snapshot = excluded.snapshot;",
     );
 }
 

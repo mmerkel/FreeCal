@@ -85,17 +85,6 @@ const INVARIANTS: &[Invariant] = &[
                     OR NOT EXISTS (SELECT 1 FROM snapshot WHERE id = undo.undoes))",
     },
     Invariant {
-        name: "kept_after_the_history_horizon",
-        rule: "Every kept Snapshot is newer than the History Horizon, and the History \
-               Horizon is a Snapshot that was made (ADR 0023, \"Keeping and dropping\").",
-        query: "SELECT 'snapshot ' || snapshot.id FROM snapshot JOIN history_horizon \
-                WHERE snapshot.id <= history_horizon.snapshot \
-                UNION ALL \
-                SELECT 'history_horizon ' || history_horizon.snapshot FROM history_horizon \
-                WHERE history_horizon.snapshot > coalesce( \
-                    (SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)",
-    },
-    Invariant {
         name: "recurrence_id_of_an_exception",
         rule: "An Entry Version has a recurrence ID exactly when its Event Entry is an \
                Exception (ADR 0023, \"Where the invariants are recorded\").",
@@ -554,45 +543,6 @@ mod tests {
             broken(&sql),
             [("undo_takes_back_an_older_snapshot", "snapshot 4".to_owned())]
         );
-    }
-
-    /// A History Horizon at a kept Snapshot, and one past every Snapshot
-    /// made; one below every kept Snapshot is no violation.
-    #[test]
-    fn a_kept_snapshot_at_the_history_horizon_is_reported() {
-        let sql = keeping_every_invariant();
-        sql.execute(
-            "INSERT INTO history_horizon (id, snapshot) VALUES (1, 1)",
-            [],
-        )
-        .unwrap();
-        assert_eq!(
-            broken(&sql),
-            [("kept_after_the_history_horizon", "snapshot 1".to_owned())]
-        );
-
-        sql.execute("UPDATE history_horizon SET snapshot = 3", [])
-            .unwrap();
-        assert_eq!(
-            broken(&sql),
-            [
-                ("kept_after_the_history_horizon", "snapshot 1".to_owned()),
-                ("kept_after_the_history_horizon", "snapshot 2".to_owned()),
-                (
-                    "kept_after_the_history_horizon",
-                    "history_horizon 3".to_owned()
-                ),
-            ]
-        );
-
-        sql.execute_batch(
-            "UPDATE history_horizon SET snapshot = 1;
-             UPDATE entry_version_span SET \"begin\" = NULL WHERE \"begin\" = 1;
-             DELETE FROM entry_version_span WHERE \"end\" = 1;
-             DELETE FROM snapshot WHERE id = 1;",
-        )
-        .unwrap();
-        assert_eq!(broken(&sql), []);
     }
 
     /// Each kind of stored field that doesn't read as FreeCal stores it,

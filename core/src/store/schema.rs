@@ -213,12 +213,29 @@ const MIGRATIONS: &[&str] = &[
     -- Snapshot the drop has taken, no row before the first drop (ticket
     -- 185). A read older than it can't be told: Version Spans that ended
     -- after the read are gone. No foreign key, as it names a dropped
-    -- Snapshot; the Store Check's `kept_after_the_history_horizon` holds it
-    -- older than every kept Snapshot and no newer than the newest made.
+    -- Snapshot. It is older than every kept Snapshot and no newer than the
+    -- newest made: the two triggers below refuse a write of it that breaks
+    -- that, so the drop writes it after its deletes, and
+    -- `snapshot_id_never_given_out_again` refuses a Snapshot at or before
+    -- it.
     CREATE TABLE history_horizon (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         snapshot INTEGER NOT NULL CHECK (snapshot >= 1)
     ) STRICT;
+    CREATE TRIGGER history_horizon_after_every_kept_snapshot
+        BEFORE INSERT ON history_horizon
+        WHEN EXISTS (SELECT 1 FROM snapshot WHERE id <= NEW.snapshot)
+            OR NEW.snapshot > coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)
+    BEGIN
+        SELECT RAISE(ABORT, 'the History Horizon is older than every kept Snapshot and no newer than the newest made');
+    END;
+    CREATE TRIGGER history_horizon_moved_after_every_kept_snapshot
+        BEFORE UPDATE ON history_horizon
+        WHEN EXISTS (SELECT 1 FROM snapshot WHERE id <= NEW.snapshot)
+            OR NEW.snapshot > coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)
+    BEGIN
+        SELECT RAISE(ABORT, 'the History Horizon is older than every kept Snapshot and no newer than the newest made');
+    END;
     -- ADR 0023, \"Who may write\": a Snapshot never changes, but for
     -- `undoes`, from a Snapshot to empty alone, which the drop's `ON DELETE
     -- SET NULL` will do (ticket 185; SQLite runs it as an update). Until
@@ -231,6 +248,19 @@ const MIGRATIONS: &[&str] = &[
             AND NEW.undo_over_later_change IS OLD.undo_over_later_change)
     BEGIN
         SELECT RAISE(ABORT, 'a Snapshot never changes, but for losing the Snapshot it undoes to the drop');
+    END;
+    -- ADR 0023, \"Keeping and dropping\": a new Snapshot is newer than the
+    -- newest made, so newer than the History Horizon, and a read naming an
+    -- ID tells what was made after it. `AUTOINCREMENT` does so for an ID
+    -- it gives; this refuses an ID written that is not newer. `AFTER`, as
+    -- SQLite writes `sqlite_sequence` at the end of the statement, so it
+    -- still holds the newest made before this insert
+    -- (`a_snapshot_id_is_never_given_out_again`).
+    CREATE TRIGGER snapshot_id_never_given_out_again
+        AFTER INSERT ON snapshot
+        WHEN NEW.id <= coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)
+    BEGIN
+        SELECT RAISE(ABORT, 'a Snapshot ID is never given out again');
     END;
     CREATE TABLE event_entry (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -589,6 +619,8 @@ mod tests {
     #[test]
     fn the_history_horizon_refuses_an_id_below_the_first_snapshot() {
         let conn = with_two_snapshots();
+        conn.execute_batch("DELETE FROM snapshot WHERE id = 1")
+            .unwrap();
         for refused in [0, -1] {
             let insert =
                 format!("INSERT INTO history_horizon (id, snapshot) VALUES (1, {refused})");
@@ -596,6 +628,76 @@ mod tests {
         }
         conn.execute_batch("INSERT INTO history_horizon (id, snapshot) VALUES (1, 1)")
             .unwrap();
+    }
+
+    /// Review of ticket 303 (ADR 0023, "Keeping and dropping"): the History
+    /// Horizon is older than every kept Snapshot and no newer than the
+    /// newest made, written so or moved so; the drop writes it after its
+    /// deletes.
+    #[test]
+    fn the_history_horizon_is_older_than_every_kept_snapshot() {
+        let conn = with_two_snapshots();
+        let horizon = |snapshot: i64| {
+            format!(
+                "INSERT INTO history_horizon (id, snapshot) VALUES (1, {snapshot}) \
+                 ON CONFLICT (id) DO UPDATE SET snapshot = excluded.snapshot"
+            )
+        };
+        for refused in [1, 2, 3] {
+            assert!(conn.execute_batch(&horizon(refused)).is_err(), "{refused}");
+        }
+
+        conn.execute_batch("DELETE FROM snapshot WHERE id = 1")
+            .unwrap();
+        conn.execute_batch(&horizon(1)).unwrap();
+        for refused in [2, 3] {
+            assert!(conn.execute_batch(&horizon(refused)).is_err(), "{refused}");
+        }
+
+        conn.execute_batch("DELETE FROM snapshot WHERE id = 2")
+            .unwrap();
+        conn.execute_batch(&horizon(2)).unwrap();
+        assert!(conn.execute_batch(&horizon(3)).is_err());
+    }
+
+    /// Review of ticket 303 (ADR 0023, "Keeping and dropping"): a Snapshot
+    /// written with an ID not newer than the newest made is refused, one
+    /// dropped or at the History Horizon too; one given by `AUTOINCREMENT`
+    /// or written newer goes through. This pins that the trigger, run after
+    /// the insert, still reads the newest made before it.
+    #[test]
+    fn a_snapshot_id_is_never_given_out_again() {
+        let conn = with_two_snapshots();
+        let insert = |id: &str| {
+            format!("INSERT INTO snapshot (id, made_at, origin) VALUES ({id}, 2, 'incoming_sync')")
+        };
+        conn.execute_batch(
+            "DELETE FROM snapshot WHERE id = 1; \
+             INSERT INTO history_horizon (id, snapshot) VALUES (1, 1)",
+        )
+        .unwrap();
+
+        for refused in ["0", "1", "2"] {
+            assert!(conn.execute_batch(&insert(refused)).is_err(), "{refused}");
+        }
+        conn.execute_batch(&insert("NULL")).unwrap();
+        conn.execute_batch(&insert("5")).unwrap();
+        conn.execute_batch("DELETE FROM snapshot WHERE id = 5")
+            .unwrap();
+        assert!(conn.execute_batch(&insert("5")).is_err());
+        conn.execute_batch(
+            "INSERT INTO snapshot (made_at, origin) VALUES (3, 'incoming_sync'), \
+             (4, 'incoming_sync')",
+        )
+        .unwrap();
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM snapshot ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(ids, [2, 3, 6, 7]);
     }
 
     /// Tickets 256, 277 and 272 (ADR 0022, ADR 0023): a recurrence ID has
