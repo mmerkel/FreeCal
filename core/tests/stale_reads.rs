@@ -12,9 +12,9 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, Core, CoreError, EventDraft, EventKind, ExistingEvents, FieldGroup, Occurrence,
-    OccurrenceIdentity, OccurrenceReference, RepeatEnd, Scope, ScopeChoice, ShownTimes,
-    WiderChoice,
+    CalendarId, Core, CoreError, EventDraft, ExistingEvents, FieldGroup, Occurrence,
+    OccurrenceIdentity, OccurrenceKind, OccurrenceReference, RepeatEnd, Scope, ScopeChoice,
+    ShownTimes, WiderChoice,
 };
 use freecal_core::{Meanwhile, SnapshotId, StaleChoice};
 use support::{
@@ -395,8 +395,8 @@ fn the_event_kind_handed_back_is_ignored() {
         let home = calendar(&core, "Home").id;
         let read = read_of(&core, home);
         let wrong_kind = match read.reference.kind {
-            EventKind::Single => EventKind::RecurringEvent,
-            _ => EventKind::Single,
+            OccurrenceKind::Single => OccurrenceKind::OfTheRule,
+            _ => OccurrenceKind::Single,
         };
         let reference = OccurrenceReference {
             kind: wrong_kind,

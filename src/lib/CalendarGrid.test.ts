@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import hostile from '../../fixtures/hostile-event.json';
-import type { Calendar, EventKind, Occurrence, OccurrenceIdentity } from '../core/types';
+import type { Calendar, OccurrenceKind, Occurrence, OccurrenceIdentity } from '../core/types';
 import { seriesIdentity } from '../test/answers';
 import { accountId, calendarId, eventEntryId, occurrenceReference } from '../test/ids';
 import CalendarGrid from './CalendarGrid.svelte';
@@ -39,7 +39,7 @@ function occurrence({
   Pick<Occurrence, 'title'> & {
     id?: number;
     identity?: OccurrenceIdentity;
-    kind?: EventKind;
+    kind?: OccurrenceKind;
   }): Occurrence {
   return {
     reference: occurrenceReference(identity, kind),
@@ -58,7 +58,7 @@ const recurring = ['05', '06'].map((day) =>
     title: `Yoga ${day}`,
     shownTimes: { kind: 'timed', start: `2026-10-${day}T09:00:00`, end: `2026-10-${day}T10:00:00` },
     identity: seriesIdentity(eventEntryId(7), `2026-10-${day}T09:00:00`),
-    kind: 'recurringEvent',
+    kind: 'ofTheRule',
   }),
 );
 

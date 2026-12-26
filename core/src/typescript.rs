@@ -17,11 +17,11 @@ use crate::event::RecurrenceId;
 
 use crate::{
     Account, AccountId, AddedAccount, Apart, Appearance, AvailableCalendar, Calendar, CalendarId,
-    Colour, ErrorCode, EventDraft, EventEntryId, EventKind, ExceptionCounts, ExistingEvents,
-    Frequency, ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails, OccurrenceIdentity,
-    OccurrenceReference, Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope, ScopeChoice,
-    ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes, SidebarState,
-    Signal, StructuredText, TakenFields, UnsentChange, View, WiderChoice,
+    Colour, ErrorCode, EventDraft, EventEntryId, ExceptionCounts, ExistingEvents, Frequency,
+    ImportOutcome, ImportSummary, Occurrence, OccurrenceDetails, OccurrenceIdentity,
+    OccurrenceKind, OccurrenceReference, Piece, PinnedZone, Provider, Repeat, RepeatEnd, Scope,
+    ScopeChoice, ScopeExceptions, SendFailure, ServerLogin, Settings, SettingsUpdate, ShownTimes,
+    SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View, WiderChoice,
 };
 use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
@@ -196,7 +196,7 @@ fn samples_file() -> (String, Vec<String>) {
     let event = OccurrenceDetails {
         reference: reference(
             OccurrenceIdentity::of_event(event_id),
-            EventKind::RecurringEvent,
+            OccurrenceKind::OfTheRule,
         ),
         calendar_id: CalendarId(2),
         title: "Dentist".to_owned(),
@@ -220,7 +220,7 @@ fn samples_file() -> (String, Vec<String>) {
     let exception = OccurrenceDetails {
         reference: reference(
             OccurrenceIdentity::of_event(exception_id),
-            EventKind::Exception,
+            OccurrenceKind::Exception,
         ),
         has_guests: true,
         unsent_change: Some(unsent_change.clone()),
@@ -229,7 +229,7 @@ fn samples_file() -> (String, Vec<String>) {
     let apart = OccurrenceDetails {
         reference: reference(
             OccurrenceIdentity::of_event(exception_id),
-            EventKind::Single,
+            OccurrenceKind::Single,
         ),
         repeat: None,
         custom_repeat: false,
@@ -243,7 +243,7 @@ fn samples_file() -> (String, Vec<String>) {
                 event: event_id,
                 recurrence_id: Some(recurrence_id.clone()),
             },
-            EventKind::RecurringEvent,
+            OccurrenceKind::OfTheRule,
         ),
         ..event.clone()
     };
@@ -430,7 +430,7 @@ fn samples_file() -> (String, Vec<String>) {
                 reference: OccurrenceReference {
                     identity: OccurrenceIdentity::of_event(EventEntryId(9)),
                     snapshot: SnapshotId(11),
-                    kind: EventKind::Single,
+                    kind: OccurrenceKind::Single,
                 },
                 calendar_id: CalendarId(2),
                 title: "Holiday".to_owned(),
@@ -441,7 +441,7 @@ fn samples_file() -> (String, Vec<String>) {
             Occurrence {
                 reference: reference(
                     OccurrenceIdentity::of_event(exception_id),
-                    EventKind::Exception,
+                    OccurrenceKind::Exception,
                 ),
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
@@ -455,7 +455,7 @@ fn samples_file() -> (String, Vec<String>) {
                         event: event_id,
                         recurrence_id: Some(recurrence_id),
                     },
-                    EventKind::RecurringEvent,
+                    OccurrenceKind::OfTheRule,
                 ),
                 calendar_id: CalendarId(2),
                 title: "Dentist".to_owned(),
@@ -488,9 +488,9 @@ fn samples_file() -> (String, Vec<String>) {
         ]),
         samples(&[Scope::This, Scope::ThisAndFollowing, Scope::All]),
         samples(&[
-            EventKind::Single,
-            EventKind::RecurringEvent,
-            EventKind::Exception,
+            OccurrenceKind::Single,
+            OccurrenceKind::OfTheRule,
+            OccurrenceKind::Exception,
         ]),
         samples(&[Apart::OfItsOwn, Apart::NamesNoOccurrence]),
         samples(&[

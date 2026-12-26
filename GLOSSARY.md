@@ -440,12 +440,12 @@ _Avoid_: Modal manager, dialog stack, overlays
 The open question which Occurrences of a Recurring Event a change applies to (this one, this and following, or all of them), with the counts of the Exceptions it would change once read. Window Dialogs holds it; the Scope Dialog shows it.
 _Avoid_: Scope question, recurrence dialog
 
-**Event Kind**:
-What the core says an Event or an Occurrence is, in its Occurrence Reference, which decides whether a change to it asks the Scope Prompt: single, Recurring Event, or Exception, one that changes an Occurrence of its Recurring Event. A **single-kind Exception** is an Exception that changes alone: an Event of its own, or one that names no Occurrence of its rule and still belongs to its Recurring Event (ADR 0022).
+**Occurrence Kind**:
+What the core says an Event or an Occurrence is, in its Occurrence Reference, which decides whether a change to it asks the Scope Prompt: single, Occurrence of the rule, or Exception, one that changes an Occurrence of its Recurring Event. A **single-kind Exception** is an Exception that changes alone: an Event of its own, or one that names no Occurrence of its rule and still belongs to its Recurring Event (ADR 0022).
 _Avoid_: Event type, recurrence kind, is-exception
 
 **Occurrence Identity**:
-How the core and the window identify an Occurrence: the ID of an Event Entry, with a recurrence ID only for an Occurrence no Exception changed. The Event Entry is the Exception's for an Occurrence an Exception changed, the Recurring Event's for any other Occurrence of its rule, and the Event's own for a single Event or a Recurring Event opened whole. An Exception's has no recurrence ID, as that can change its form and the Exception's ID already identifies it. It holds no Event Kind and no version. A recurrence ID that names no Occurrence any more names one that is gone.
+How the core and the window identify an Occurrence: the ID of an Event Entry, with a recurrence ID only for an Occurrence no Exception changed. The Event Entry is the Exception's for an Occurrence an Exception changed, the Recurring Event's for any other Occurrence of its rule, and the Event's own for a single Event or a Recurring Event opened whole. An Exception's has no recurrence ID, as that can change its form and the Exception's ID already identifies it. It holds no Occurrence Kind and no version. A recurrence ID that names no Occurrence any more names one that is gone.
 _Avoid_: Occurrence Name, Occurrence ID, occurrence key
 
 **Occurrence of the rule**:
@@ -453,7 +453,7 @@ An Occurrence that no Exception changed, as its Recurring Event's Repeat Rule gi
 _Avoid_: Plain occurrence, unchanged occurrence
 
 **Occurrence Reference**:
-An Occurrence Identity with the Snapshot it was read at and its Event Kind. Every Occurrence and every Occurrence's details carry one, the core copying the Snapshot from the read's Database Transaction, so all the references one read answers name the same Snapshot. Every change to an Occurrence, and every count before one, hands it back; the core treats one whose Snapshot is no longer current for the Event as a Stale Edit, and refuses one at a Snapshot it can't tell the Event at: older than the History Horizon, or newer than the newest made. The window compares two only whole, and reads only the identity and the kind.
+An Occurrence Identity with the Snapshot it was read at and its Occurrence Kind. Every Occurrence and every Occurrence's details carry one, the core copying the Snapshot from the read's Database Transaction, so all the references one read answers name the same Snapshot. Every change to an Occurrence, and every count before one, hands it back; the core treats one whose Snapshot is no longer current for the Event as a Stale Edit, and refuses one at a Snapshot it can't tell the Event at: older than the History Horizon, or newer than the newest made. The window compares two only whole, and reads only the identity and the kind.
 _Avoid_: Occurrence handle, read token, Occurrence Version
 
 **Stale Edit**:

@@ -86,7 +86,7 @@ test('a drop moves the Event’s start and end by the drag’s shift', () => {
   });
 });
 
-test('a drop of an Occurrence of a Recurring Event says which one it was, and its Event Kind', () => {
+test('a drop of an Occurrence of a Recurring Event says which one it was, and its Occurrence Kind', () => {
   const series = seriesIdentity(id, '2026-10-05T09:00:00');
   const occurrence = (start: Date, end: Date): GridEvent => ({
     id: 'grid-7',
@@ -94,7 +94,7 @@ test('a drop of an Occurrence of a Recurring Event says which one it was, and it
     start,
     end,
     extendedProps: {
-      reference: occurrenceReference(series, 'recurringEvent'),
+      reference: occurrenceReference(series, 'ofTheRule'),
       shownTimes: monday,
     },
   });
@@ -102,7 +102,7 @@ test('a drop of an Occurrence of a Recurring Event says which one it was, and it
   const event = occurrence(new Date(2026, 9, 6, 9), new Date(2026, 9, 6, 10));
 
   expect(rescheduleOfDrop({ event, oldEvent, delta: { ...still, days: 1 } })).toEqual({
-    reference: occurrenceReference(series, 'recurringEvent'),
+    reference: occurrenceReference(series, 'ofTheRule'),
     shownTimes: { kind: 'timed', start: '2026-10-06T09:00:00', end: '2026-10-06T10:00:00' },
   });
 });

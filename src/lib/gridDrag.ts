@@ -24,7 +24,7 @@ export interface GridEvent {
 export interface Reschedule {
   /**
    * Its Occurrence Reference, as the grid read it: the core refuses the move
-   * if the Occurrence changed since. Its Event Kind says whether the move
+   * if the Occurrence changed since. Its Occurrence Kind says whether the move
    * asks the Scope Prompt.
    */
   reference: OccurrenceReference;

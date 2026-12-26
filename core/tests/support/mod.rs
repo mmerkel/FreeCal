@@ -14,9 +14,9 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
-    Colour, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails,
-    OccurrenceIdentity, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
+    Colour, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Frequency, ImportFile,
+    ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails, OccurrenceIdentity,
+    OccurrenceKind, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
     ServerObject, ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus, WiderChoice,
 };
 use freecal_core::{AsksFirst, UndoReply, Undone};
@@ -1004,7 +1004,7 @@ pub fn unread(harness: &Harness, of: impl Identifies) -> OccurrenceReference {
     OccurrenceReference {
         identity: of.named(),
         snapshot: newest_snapshot(harness),
-        kind: EventKind::Single,
+        kind: OccurrenceKind::Single,
     }
 }
 

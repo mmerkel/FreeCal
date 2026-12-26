@@ -23,7 +23,7 @@ import { WindowModel } from './windowModel.svelte';
 const sampleEvent = first<OccurrenceDetails>(samples.OccurrenceDetails);
 /** The sample Occurrence of a Recurring Event. */
 const recurring = branded<Occurrence>(
-  samples.Occurrence.find((occurrence) => occurrence.reference.kind === 'recurringEvent')!,
+  samples.Occurrence.find((occurrence) => occurrence.reference.kind === 'ofTheRule')!,
 );
 const identity = recurring.reference.identity;
 /** The sample details of that Occurrence, as the core reads them by its identity. */
@@ -172,7 +172,7 @@ describe('the Scope Prompt of an edit', () => {
   });
 
   test('an edit of a Recurring Event asks the Scope Prompt, even by its ID alone', async () => {
-    // No Recurring Event is changed whole (ADR 0020): the Event Kind alone decides.
+    // No Recurring Event is changed whole (ADR 0020): the Occurrence Kind alone decides.
     const { core, dialogs } = await started();
     dialogs.openDetails(sampleEvent.reference.identity);
     await settled();

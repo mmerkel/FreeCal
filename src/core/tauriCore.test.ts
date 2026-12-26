@@ -114,7 +114,7 @@ test('the Event commands pass their arguments under the names the shell expects'
   const id = eventEntryId(7);
   const identity = seriesIdentity(id, '2026-10-12T09:00:00');
   const whole = occurrenceReference({ event: id }, 'single');
-  const reference = occurrenceReference(identity, 'recurringEvent');
+  const reference = occurrenceReference(identity, 'ofTheRule');
   const snapshot = snapshotId(5);
 
   await tauriCore.listOccurrences(
@@ -190,7 +190,7 @@ test('the edits hand back what the shell answers', async () => {
   const id = eventEntryId(7);
   const identity = seriesIdentity(id, '2026-10-12T09:00:00');
   const whole = occurrenceReference({ event: id }, 'single');
-  const reference = occurrenceReference(identity, 'recurringEvent');
+  const reference = occurrenceReference(identity, 'ofTheRule');
   const choice = { scope: 'this' } as const;
   const shownTimes = {
     kind: 'timed',

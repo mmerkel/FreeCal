@@ -3,7 +3,7 @@ mod support;
 use support::reference;
 
 use freecal_core::{
-    Apart, CalendarId, ErrorCode, EventKind, ExistingEvents, Signal, SnapshotId, StartedBy,
+    Apart, CalendarId, ErrorCode, ExistingEvents, OccurrenceKind, Signal, SnapshotId, StartedBy,
     SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
@@ -1768,7 +1768,7 @@ mod server_objects {
                 .into_iter()
                 .map(|occurrence| {
                     let event = details(&synced.core, occurrence.reference.identity.event);
-                    let of_recurring = occurrence.reference.kind != EventKind::Single
+                    let of_recurring = occurrence.reference.kind != OccurrenceKind::Single
                         || event.apart == Some(Apart::NamesNoOccurrence);
                     (occurrence.title, of_recurring)
                 })

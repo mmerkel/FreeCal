@@ -8,7 +8,7 @@ import type {
   AccountId,
   Calendar,
   EventEntryId,
-  EventKind,
+  OccurrenceKind,
   Occurrence,
   OccurrenceDetails,
   OccurrenceIdentity,
@@ -89,13 +89,13 @@ export function caldavAccount(username: string, id: AccountId = accountId(nextId
 
 /**
  * The parts of an Occurrence Reference a test may give: its identity and
- * Event Kind. Its Snapshot is the one `occurrenceReference` gives by
+ * Occurrence Kind. Its Snapshot is the one `occurrenceReference` gives by
  * default, which `occurrence` keeps from the details whatever identity it
  * gives.
  */
 interface ReferenceParts {
   identity?: OccurrenceIdentity;
-  kind?: EventKind;
+  kind?: OccurrenceKind;
 }
 
 /**
@@ -116,7 +116,7 @@ export function event(
     location = '',
     description = '',
     identity = { event: eventEntryId(nextId++) },
-    kind = fields.repeat ? 'recurringEvent' : 'single',
+    kind = fields.repeat ? 'ofTheRule' : 'single',
     ...rest
   } = fields;
   return {

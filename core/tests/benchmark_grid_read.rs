@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{Days, NaiveDate};
 use freecal_core::StaleChoice;
-use freecal_core::{CalendarId, Core, EventKind, ExistingEvents, Occurrence};
+use freecal_core::{CalendarId, Core, ExistingEvents, Occurrence, OccurrenceKind};
 use support::{Harness, calendar, ctrl_z, date, draft, ics, import, redo};
 
 /// The single Events and the Recurring Events of the file.
@@ -134,7 +134,7 @@ fn add_entry_versions(core: &Core, calendar_id: CalendarId) {
 fn single_events(occurrences: &[Occurrence]) -> Vec<&Occurrence> {
     occurrences
         .iter()
-        .filter(|occurrence| occurrence.reference.kind == EventKind::Single)
+        .filter(|occurrence| occurrence.reference.kind == OccurrenceKind::Single)
         .collect()
 }
 

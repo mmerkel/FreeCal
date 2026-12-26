@@ -11,8 +11,8 @@ use support::{assert_malfunction, at_snapshot_of, details, panic_message};
 
 use freecal_core::StaleChoice;
 use freecal_core::{
-    Apart, CalendarId, Core, CoreError, EventDraft, EventEntryId, EventKind, ExceptionCounts,
-    ExistingEvents, Frequency, LeftOutReason, Occurrence, OccurrenceIdentity, RecurrenceId, Repeat,
+    Apart, CalendarId, Core, CoreError, EventDraft, EventEntryId, ExceptionCounts, ExistingEvents,
+    Frequency, LeftOutReason, Occurrence, OccurrenceIdentity, OccurrenceKind, RecurrenceId, Repeat,
     RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ShownTimes, SnapshotId, TakenFields,
     UndoAnswer,
 };
@@ -73,7 +73,7 @@ fn moving_this_event_changes_only_that_occurrence() {
             harness.stored_recurrence_id(exception.reference.identity.event),
             exception.reference.kind
         ),
-        (Some(rid(&second).clone()), EventKind::Exception)
+        (Some(rid(&second).clone()), OccurrenceKind::Exception)
     );
 
     core.ctrl_z().unwrap().unwrap();
@@ -215,7 +215,7 @@ fn this_event_in_another_calendar_leaves_the_recurring_event() {
     let single = details(&core, moved.reference.identity.event);
     assert_eq!(
         (single.repeat, single.reference.kind),
-        (None, EventKind::Single)
+        (None, OccurrenceKind::Single)
     );
     assert_eq!(shown(&core).len(), 3);
 }
@@ -723,7 +723,7 @@ fn located(core: &Core) -> Vec<(String, ShownTimes, String, bool)> {
                 occurrence.title,
                 occurrence.shown_times,
                 event.location.text,
-                event.reference.kind == EventKind::Exception,
+                event.reference.kind == OccurrenceKind::Exception,
             )
         })
         .collect()
@@ -2317,7 +2317,7 @@ fn this_and_following_events_drop_only_the_exceptions_from_the_changed_occurrenc
         .map(|occurrence| {
             (
                 occurrence.title,
-                occurrence.reference.kind != EventKind::Single,
+                occurrence.reference.kind != OccurrenceKind::Single,
             )
         })
         .collect();
@@ -2351,7 +2351,7 @@ fn yoga_with_a_tuesday(core: &Core, calendar_id: CalendarId) {
     );
 }
 
-/// Ticket 288: each Event and Occurrence says its Event Kind, and an Event
+/// Ticket 288: each Event and Occurrence says its Occurrence Kind, and an Event
 /// whether the editor may change its repeat rule. An Exception that names
 /// no Occurrence of its rule, or whose Recurring Event is gone, is single
 /// and keeps no repeat rule of its own; an Exception with its Recurring
@@ -2382,11 +2382,11 @@ fn each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands
         (title.to_owned(), occurrence, event, repeat_editable, apart)
     };
     use Apart::{NamesNoOccurrence, OfItsOwn};
-    use EventKind::{Exception, RecurringEvent, Single};
+    use OccurrenceKind::{Exception, OfTheRule, Single};
     assert_eq!(
         kinds,
         [
-            of("Yoga", RecurringEvent, RecurringEvent, true, None),
+            of("Yoga", OfTheRule, OfTheRule, true, None),
             of("Yoga", Exception, Exception, true, None),
             of(
                 "Yoga on Tuesday",
@@ -2397,15 +2397,15 @@ fn each_event_says_its_kind_whether_its_repeat_rule_can_change_and_why_it_stands
             ),
             of("Lunch", Single, Single, true, None),
             of("Orphan", Single, Single, false, Some(OfItsOwn)),
-            of("Pulse", RecurringEvent, RecurringEvent, true, None),
+            of("Pulse", OfTheRule, OfTheRule, true, None),
             of("Pulse moved", Exception, Exception, true, None),
-            of("Yoga", RecurringEvent, RecurringEvent, true, None),
+            of("Yoga", OfTheRule, OfTheRule, true, None),
         ]
     );
 }
 
 /// An Occurrence's identity has a recurrence ID exactly where no Exception
-/// changed it, for every Event Kind (ticket 292): an Occurrence of the rule
+/// changed it, for every Occurrence Kind (ticket 292): an Occurrence of the rule
 /// has its Recurring Event's ID and a recurrence ID, an Exception's, a
 /// single-kind one too, and a single Event's have their own ID alone, and
 /// the ID is that of the Event its details open: an Exception's own, which
@@ -2426,7 +2426,7 @@ fn an_identity_has_a_recurrence_id_only_where_no_exception_changed_it() {
     }
     for occurrence in found {
         let opened = details(&core, occurrence.reference.identity.event);
-        let of_rule = occurrence.reference.kind == EventKind::RecurringEvent;
+        let of_rule = occurrence.reference.kind == OccurrenceKind::OfTheRule;
         assert_eq!(
             occurrence.reference.identity.recurrence_id.is_some(),
             of_rule,
@@ -2453,7 +2453,7 @@ fn an_identity_has_a_recurrence_id_only_where_no_exception_changed_it() {
 }
 
 /// The details of each Occurrence, read by its Occurrence Identity, are its
-/// own (ticket 293): an Occurrence of the rule's times and Event Kind, an
+/// own (ticket 293): an Occurrence of the rule's times and Occurrence Kind, an
 /// Exception's, a single-kind one's too, and a single Event's, each as the
 /// grid shows it, with the identity it was read by.
 #[test]
@@ -2469,16 +2469,16 @@ fn the_details_of_each_occurrence_are_its_own() {
         .map(|occurrence| occurrence.reference.kind)
         .collect();
     for kind in [
-        EventKind::Single,
-        EventKind::RecurringEvent,
-        EventKind::Exception,
+        OccurrenceKind::Single,
+        OccurrenceKind::OfTheRule,
+        OccurrenceKind::Exception,
     ] {
         assert!(kinds.contains(&kind), "{kind:?}");
     }
     // An Occurrence of the rule other than the first, whose times aren't its
     // Recurring Event's.
     let later = on(&core, "2026-10-19");
-    assert_eq!(later.reference.kind, EventKind::RecurringEvent);
+    assert_eq!(later.reference.kind, OccurrenceKind::OfTheRule);
     assert!(found.contains(&later));
     for occurrence in found {
         let details = core
@@ -2500,7 +2500,7 @@ fn the_details_of_each_occurrence_are_its_own() {
 }
 
 /// A Recurring Event opened whole, by its ID alone, has its own times, its
-/// first Occurrence's, and the Event Kind Recurring Event (ticket 293).
+/// first Occurrence's, and the Occurrence Kind Recurring Event (ticket 293).
 #[test]
 fn a_recurring_event_opened_whole_has_its_own_times() {
     let harness = Harness::new();
@@ -2517,7 +2517,7 @@ fn a_recurring_event_opened_whole_has_its_own_times() {
         whole.shown_times,
         timed("2026-10-05T18:00:00", "2026-10-05T19:00:00")
     );
-    assert_eq!(whole.reference.kind, EventKind::RecurringEvent);
+    assert_eq!(whole.reference.kind, OccurrenceKind::OfTheRule);
     let third = on(&core, "2026-10-19");
     assert_eq!(
         core.occurrence_details(&third.reference.identity)
@@ -2551,7 +2551,7 @@ fn the_details_of_an_occurrence_follow_the_exception_made_since() {
     );
     assert_ne!(details.reference.identity, second.reference.identity);
     assert_eq!(details.shown_times, moved);
-    assert_eq!(details.reference.kind, EventKind::Exception);
+    assert_eq!(details.reference.kind, OccurrenceKind::Exception);
 }
 
 /// The details of an Occurrence of the rule, read again after the Exception
@@ -2576,10 +2576,10 @@ fn the_details_of_an_occurrence_read_the_rule_again_once_its_exception_is_gone()
     let details = core.occurrence_details(&second.reference.identity).unwrap();
     assert_eq!(details.reference.identity, second.reference.identity);
     assert_eq!(details.shown_times, second.shown_times);
-    assert_eq!(details.reference.kind, EventKind::RecurringEvent);
+    assert_eq!(details.reference.kind, OccurrenceKind::OfTheRule);
 }
 
-/// A drop the window asks by an Event Kind that changed since the grid's
+/// A drop the window asks by an Occurrence Kind that changed since the grid's
 /// read: an Event read as single that is an Exception now moves alone, as
 /// "this event" would move it (decision of ticket 271's review).
 #[test]
@@ -2589,7 +2589,7 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
     let home = calendar(&core, "Home");
     yoga_with_a_tuesday(&core, home.id);
     let apart = on(&core, "2026-10-13");
-    assert_eq!(apart.reference.kind, EventKind::Single);
+    assert_eq!(apart.reference.kind, OccurrenceKind::Single);
     let first = on(&core, "2026-10-05");
     let tuesdays = timed("2026-10-06T18:00:00", "2026-10-06T19:00:00");
     (core.reschedule_occurrence(
@@ -2602,7 +2602,7 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
         details(&core, apart.reference.identity.event)
             .reference
             .kind,
-        EventKind::Exception
+        OccurrenceKind::Exception
     );
 
     let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
@@ -2617,14 +2617,14 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
         .into_iter()
         .map(|occurrence| (occurrence.reference.kind, occurrence.shown_times))
         .collect();
-    use EventKind::{Exception, RecurringEvent};
+    use OccurrenceKind::{Exception, OfTheRule};
     assert_eq!(
         shown,
         [
-            (RecurringEvent, tuesdays),
+            (OfTheRule, tuesdays),
             (Exception, later),
             (
-                RecurringEvent,
+                OfTheRule,
                 timed("2026-10-20T18:00:00", "2026-10-20T19:00:00")
             ),
         ]
@@ -2651,13 +2651,13 @@ fn a_drop_on_an_exception_that_stands_apart_now_moves_it_alone() {
     let exception = (occurrences(&core, "2026-10-13", "2026-10-14").into_iter())
         .find(|occurrence| occurrence.title == "Yoga on Tuesday")
         .unwrap();
-    assert_eq!(exception.reference.kind, EventKind::Exception);
+    assert_eq!(exception.reference.kind, OccurrenceKind::Exception);
     ctrl_z(&core);
     assert_eq!(
         details(&core, exception.reference.identity.event)
             .reference
             .kind,
-        EventKind::Single
+        OccurrenceKind::Single
     );
 
     let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
@@ -2713,8 +2713,8 @@ fn a_drop_on_an_occurrence_whose_rule_is_gone_now_is_refused() {
     assert_eq!(titles(&core, home.id), ["Yoga"]);
 }
 
-/// The window asks the Scope Prompt by the Event Kind, and the edit in a
-/// scope agrees, for every Event Kind: an Occurrence of a kind not single
+/// The window asks the Scope Prompt by the Occurrence Kind, and the edit in a
+/// scope agrees, for every Occurrence Kind: an Occurrence of a kind not single
 /// is changed in a scope, with counts; a single-kind Exception alone, with
 /// none; a single Event that isn't an Exception has no Occurrence to change
 /// in a scope (`OccurrenceNotFound`), as the window changes it whole.
@@ -2748,9 +2748,9 @@ fn an_edit_asks_the_scope_prompt_exactly_where_the_event_kind_does() {
         .collect();
     for (title, kind, stands_apart, edit) in &asked {
         let expected = match kind {
-            EventKind::Single if *stands_apart => "alone",
-            EventKind::Single => "whole",
-            EventKind::RecurringEvent | EventKind::Exception => "in a scope",
+            OccurrenceKind::Single if *stands_apart => "alone",
+            OccurrenceKind::Single => "whole",
+            OccurrenceKind::OfTheRule | OccurrenceKind::Exception => "in a scope",
         };
         assert_eq!(*edit, expected, "{title}");
     }
@@ -2759,7 +2759,7 @@ fn an_edit_asks_the_scope_prompt_exactly_where_the_event_kind_does() {
     }
 }
 
-/// Every Event Kind in October 2026: Yoga, a Recurring Event with an
+/// Every Occurrence Kind in October 2026: Yoga, a Recurring Event with an
 /// Exception that changed one of its Occurrences and one that names none;
 /// Lunch, a single Event; Orphan, an Exception whose Recurring Event isn't
 /// there; Pulse, a Recurring Event with an imported Exception.
@@ -2931,7 +2931,7 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
     assert_eq!(titles(&core, home.id), ["Yoga", "Yoga", "Pilates", "Yoga"]);
 }
 
-/// Ticket 288: Delete follows the Event Kind. A single-kind Exception, one
+/// Ticket 288: Delete follows the Occurrence Kind. A single-kind Exception, one
 /// naming no Occurrence of its rule, goes alone; its Recurring Event goes
 /// with it, as it still belongs to it (ADR 0022).
 #[test]

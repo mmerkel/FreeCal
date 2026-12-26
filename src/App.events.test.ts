@@ -1154,7 +1154,7 @@ test('editing an Occurrence starts from its date, asks which events to change on
 
   expect(core.callsOf('editOccurrence')).toEqual([
     [
-      occurrenceReference(seriesIdentity(yoga, '2026-10-19T09:00:00'), 'recurringEvent'),
+      occurrenceReference(seriesIdentity(yoga, '2026-10-19T09:00:00'), 'ofTheRule'),
       { scope: 'thisAndFollowing', snapshot: counted, exceptionsToo: true, removeDropped: true },
       expect.objectContaining({ title: 'Pilates', shownTimes: yogaOccurrences[2].shownTimes }),
     ],
@@ -1179,7 +1179,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
   };
 
   const dropped = stubGrid.props!.onreschedule!(
-    occurrenceReference(seriesIdentity(yoga, '2026-10-12T09:00:00'), 'recurringEvent'),
+    occurrenceReference(seriesIdentity(yoga, '2026-10-12T09:00:00'), 'ofTheRule'),
     moved,
   );
   const prompt = await screen.findByRole('dialog', { name: 'Change a recurring event' });
@@ -1191,7 +1191,7 @@ test('dropping an Occurrence asks which events to move, and moves them through t
 
   expect(core.callsOf('rescheduleOccurrence')).toEqual([
     [
-      occurrenceReference(seriesIdentity(yoga, '2026-10-12T09:00:00'), 'recurringEvent'),
+      occurrenceReference(seriesIdentity(yoga, '2026-10-12T09:00:00'), 'ofTheRule'),
       { scope: 'this' },
       moved,
     ],
@@ -1205,7 +1205,7 @@ test('a Recurring Event whose rule the editor can’t show still asks which Occu
     calendarId: home.id,
     title: 'Hourly',
     shownTimes: monday,
-    kind: 'recurringEvent',
+    kind: 'ofTheRule',
   });
   const shown = occurrence(hourly, { identity: seriesIdentity(hourly, '2026-10-05T09:00:00') });
   const core = firstLaunch({ calendars: [home], events: [shown] });
@@ -1347,7 +1347,7 @@ test('an Exception stays open and marked while its Recurring Event’s start cha
   expect(marked('Yoga')).toEqual(['false', 'false']);
 });
 
-test('an Exception whose Event Kind changes between two reads stays open and marked', async () => {
+test('an Exception whose Occurrence Kind changes between two reads stays open and marked', async () => {
   const user = userEvent.setup();
   const core = firstLaunch({ calendars: [home], events: withLater });
   await showApp(core);

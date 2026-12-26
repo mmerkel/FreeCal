@@ -54,8 +54,8 @@ pub use clock::{Clock, SystemClock};
 pub use comparison::FieldGroup;
 pub use error::{CoreError, ErrorCode, Meanwhile};
 pub use event::{
-    Apart, EventDraft, EventKind, EventTimes, ExceptionCounts, Frequency, Occurrence,
-    OccurrenceDetails, OccurrenceIdentity, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd,
+    Apart, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, OccurrenceDetails,
+    OccurrenceIdentity, OccurrenceKind, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd,
     SavedEdit, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, StaleChoice,
     TakenFields, UnsentChange, WiderChoice,
 };
@@ -836,7 +836,7 @@ impl Core {
 
     /// The details of the Occurrence `identity`, everything its details and
     /// editor show, in one read: an Occurrence of the rule's own times and
-    /// Event Kind with its Recurring Event's other values, or an Event's
+    /// Occurrence Kind with its Recurring Event's other values, or an Event's
     /// own, for an identity without a recurrence ID
     /// ([`OccurrenceDetails`]). [`CoreError::EventNotFound`] where its Event
     /// is gone, [`CoreError::OccurrenceNotFound`] where the Event is current
@@ -1057,7 +1057,7 @@ impl Core {
     /// read with, refused as [`Core::edit_occurrence`] refuses a change
     /// ([`event::delete_event`]): changed since the read, or an identity
     /// that names no Occurrence. For a Recurring Event or an Exception of
-    /// the [`EventKind`] Exception, that is the whole Recurring Event with
+    /// the [`OccurrenceKind`] Exception, that is the whole Recurring Event with
     /// all its Exceptions, also those made since the read, which the
     /// reference doesn't cover (decided in ticket 295: the user asked for
     /// the whole series, and one Undo takes it back); an Event of the kind

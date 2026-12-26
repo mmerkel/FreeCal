@@ -2,7 +2,7 @@ import type {
   AccountId,
   CalendarId,
   EventEntryId,
-  EventKind,
+  OccurrenceKind,
   OccurrenceIdentity,
   OccurrenceReference,
   RecurrenceId,
@@ -19,6 +19,6 @@ export const snapshotId = (id: number) => id as SnapshotId;
 /** The Occurrence Reference of `identity` and `kind`, read at `snapshot`. */
 export const occurrenceReference = (
   identity: OccurrenceIdentity,
-  kind: EventKind,
+  kind: OccurrenceKind,
   snapshot: SnapshotId = snapshotId(1),
 ): OccurrenceReference => ({ identity, snapshot, kind });

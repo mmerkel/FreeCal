@@ -142,7 +142,7 @@ export const samples = {
         "event": 7
       },
       "snapshot": 11,
-      "kind": "recurringEvent"
+      "kind": "ofTheRule"
     },
     {
       "identity": {
@@ -159,7 +159,7 @@ export const samples = {
           "event": 7
         },
         "snapshot": 11,
-        "kind": "recurringEvent"
+        "kind": "ofTheRule"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -332,7 +332,7 @@ export const samples = {
           "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
         },
         "snapshot": 11,
-        "kind": "recurringEvent"
+        "kind": "ofTheRule"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -429,7 +429,7 @@ export const samples = {
           "recurrenceId": "2026-10-05T09:30:00[Europe/Berlin]"
         },
         "snapshot": 11,
-        "kind": "recurringEvent"
+        "kind": "ofTheRule"
       },
       "calendarId": 2,
       "title": "Dentist",
@@ -504,9 +504,9 @@ export const samples = {
     "thisAndFollowing",
     "all"
   ],
-  EventKind: [
+  OccurrenceKind: [
     "single",
-    "recurringEvent",
+    "ofTheRule",
     "exception"
   ],
   Apart: [
@@ -1679,7 +1679,7 @@ type Samples = {
   Frequency: Unbranded<T.Frequency>[];
   RepeatEnd: Unbranded<T.RepeatEnd>[];
   Scope: Unbranded<T.Scope>[];
-  EventKind: Unbranded<T.EventKind>[];
+  OccurrenceKind: Unbranded<T.OccurrenceKind>[];
   Apart: Unbranded<T.Apart>[];
   ExceptionCounts: Unbranded<T.ExceptionCounts>[];
   ScopeExceptions: Unbranded<T.ScopeExceptions>[];

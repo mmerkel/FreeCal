@@ -8,8 +8,8 @@ use support::{assert_malfunction, details, panic_message};
 
 use freecal_core::StaleChoice;
 use freecal_core::{
-    CalendarId, Core, CoreError, EventDraft, EventEntryId, EventKind, ExistingEvents, Frequency,
-    ImportFile, ImportOutcome, Occurrence, OccurrenceIdentity, Repeat, RepeatEnd, ScopeChoice,
+    CalendarId, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Frequency, ImportFile,
+    ImportOutcome, Occurrence, OccurrenceIdentity, OccurrenceKind, Repeat, RepeatEnd, ScopeChoice,
     ShownTimes, Signal,
 };
 use support::{
@@ -152,7 +152,7 @@ fn only_the_occurrences_in_the_range_are_given_and_a_single_event_has_no_recurre
             .iter()
             .map(|occurrence| (
                 occurrence.title.as_str(),
-                occurrence.reference.kind != EventKind::Single
+                occurrence.reference.kind != OccurrenceKind::Single
             ))
             .collect::<Vec<_>>(),
         [("Standup", true), ("Standup", true), ("Lunch", false)]
@@ -319,7 +319,7 @@ fn the_repeat_rule_reads_back_and_an_edit_of_other_fields_keeps_it() {
     let created = details(&core, created);
     assert_eq!(created.repeat, Some(rule));
     assert!(!created.custom_repeat);
-    assert_eq!(created.reference.kind, EventKind::RecurringEvent);
+    assert_eq!(created.reference.kind, OccurrenceKind::OfTheRule);
 
     edit_all(
         &core,
@@ -607,7 +607,7 @@ fn an_import_carries_the_rule_the_cancelled_occurrences_and_the_changed_ones() {
         harness.stored_recurrence_id(moved.reference.identity.event),
         Some(recurrence_id("2026-10-26T09:00:00[Europe/Berlin]"))
     );
-    assert_eq!(moved.reference.kind, EventKind::Exception);
+    assert_eq!(moved.reference.kind, OccurrenceKind::Exception);
     assert_eq!(
         details(&core, found[0].reference.identity.event).repeat,
         Some(repeat(Frequency::Weekly, 1, until("2026-11-02")))
@@ -1115,7 +1115,7 @@ fn a_rule_freecal_cant_read_leaves_the_event_as_its_first_occurrence() {
     let found = occurrences(&core, "2026-10-01", "2026-12-01");
 
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].reference.kind, EventKind::Single);
+    assert_eq!(found[0].reference.kind, OccurrenceKind::Single);
     assert_eq!(
         details(&core, found[0].reference.identity.event).repeat,
         None
@@ -1167,7 +1167,7 @@ mod exceptions_alone {
         occurrences(core, "2026-10-01", "2026-11-30")
             .into_iter()
             .map(|occurrence| {
-                let of_recurring = occurrence.reference.kind != EventKind::Single;
+                let of_recurring = occurrence.reference.kind != OccurrenceKind::Single;
                 (occurrence.title, occurrence.shown_times, of_recurring)
             })
             .collect()

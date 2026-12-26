@@ -458,7 +458,7 @@ pub struct SavedEdit {
 /// an Event read as a Recurring Event ([`AsRead::read_a_recurring_event`]),
 /// which is changed in a scope from one of its Occurrences (ADR 0020, "No
 /// Recurring Event is opened whole"), the window never hands, as its
-/// Scope Prompt asks for both by Event Kind (`asksScope`,
+/// Scope Prompt asks for both by Occurrence Kind (`asksScope`,
 /// `src/lib/windowDialogs.svelte.ts`): a bug, so it panics inside the
 /// Database Transaction, which is rolled back, and FreeCal stops (ADR 0021,
 /// "A call the window never makes"). One read as a single Event that

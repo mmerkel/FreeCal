@@ -84,7 +84,7 @@ impl EventDraft {
 /// editor show, read by its Occurrence Identity in one read
 /// ([`Core::occurrence_details`](crate::Core::occurrence_details)): an
 /// Occurrence of the rule has its own times with its Recurring Event's other
-/// values and Event Kind, an Exception, a single Event and a Recurring Event
+/// values and Occurrence Kind, an Exception, a single Event and a Recurring Event
 /// opened whole their own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -93,7 +93,7 @@ pub struct OccurrenceDetails {
     /// Its Occurrence Reference, from the same read. For an Occurrence an
     /// Exception changed its identity is the Exception's, also when the
     /// identity it was read by named it by its Recurring Event and
-    /// recurrence ID, as when the Exception was made since. Its Event Kind
+    /// recurrence ID, as when the Exception was made since. Its Occurrence Kind
     /// says whether a change to it asks the Scope Prompt: an Occurrence of
     /// the rule is the Recurring Event's.
     pub reference: OccurrenceReference,
@@ -137,20 +137,21 @@ pub struct OccurrenceDetails {
     pub made_by: Option<SnapshotId>,
 }
 
-/// What kind of Event an Event or an Occurrence is, which says whether a
-/// change to it asks the Scope Prompt.
+/// What kind of Occurrence an Event or an Occurrence is, which says whether
+/// a change to it asks the Scope Prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub enum EventKind {
+pub enum OccurrenceKind {
     /// An Event that is changed and deleted alone: one that doesn't repeat,
     /// or an Exception that is an Event of its own (without its Recurring
     /// Event) or names no Occurrence of its rule (ADR 0022). A Recurring
     /// Event whose stored rule doesn't read stops FreeCal, so its Exceptions
     /// are none of these.
     Single,
-    /// An Event with a Repeat Rule, or one of the Occurrences the rule gives.
-    RecurringEvent,
+    /// An Occurrence of the rule: one of the Occurrences a Recurring
+    /// Event's Repeat Rule gives, that no Exception changed.
+    OfTheRule,
     /// An Exception of a Recurring Event that names one of its Occurrences.
     Exception,
 }
@@ -208,7 +209,7 @@ impl UnsentChange {
 pub struct Occurrence {
     /// Its Occurrence Reference, from the same read: its identity, which its
     /// details are read by, with its `event` the Event it belongs to, an
-    /// Exception's own; and the Event Kind of its Event, an Occurrence the
+    /// Exception's own; and the Occurrence Kind of its Event, an Occurrence the
     /// rule gives the Recurring Event's.
     pub reference: OccurrenceReference,
     pub calendar_id: CalendarId,
@@ -232,11 +233,11 @@ pub struct Occurrence {
 /// identity into text or compares two). `event` is the Exception's ID for
 /// an Occurrence an Exception changed, the Recurring Event's for any other
 /// Occurrence of its rule, and the Event's own for a single Event or a
-/// Recurring Event opened whole; it stays when an Exception's Event Kind
+/// Recurring Event opened whole; it stays when an Exception's Occurrence Kind
 /// changes, as when its Recurring Event goes. A recurrence ID, in its one form
 /// (ADR 0022) and compared with the stored ones as it is, only for an
 /// Occurrence no Exception changed: an Exception's can change its form, and its
-/// ID already identifies it. The Event Kind stands beside it, never in it.
+/// ID already identifies it. The Occurrence Kind stands beside it, never in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -249,7 +250,7 @@ pub struct OccurrenceIdentity {
 
 /// An Occurrence Reference: an Occurrence as it was read, which a change
 /// to it hands back: its Occurrence Identity, the Snapshot the read was made
-/// at, copied from the read's Database Transaction, and its Event Kind,
+/// at, copied from the read's Database Transaction, and its Occurrence Kind,
 /// which the window decides on the Scope Prompt by. A change to an
 /// Occurrence whose parts changed since that Snapshot is a Stale Edit,
 /// compared with the later change or refused
@@ -263,7 +264,7 @@ pub struct OccurrenceIdentity {
 pub struct OccurrenceReference {
     pub identity: OccurrenceIdentity,
     pub snapshot: SnapshotId,
-    pub kind: EventKind,
+    pub kind: OccurrenceKind,
 }
 
 impl OccurrenceIdentity {
@@ -743,9 +744,9 @@ impl Loaded {
         self.slot_of(exception).is_none()
     }
 
-    /// The Event Kind of `exception`, one of these Exceptions: single when
+    /// The Occurrence Kind of `exception`, one of these Exceptions: single when
     /// it names no Occurrence ([`Loaded::names_no_occurrence`]).
-    fn kind_of_exception(&self, exception: &Exception) -> EventKind {
+    fn kind_of_exception(&self, exception: &Exception) -> OccurrenceKind {
         self.kind_among(exception, &self.slots_of([exception]))
     }
 
@@ -755,10 +756,10 @@ impl Loaded {
         &self,
         exception: &Exception,
         slots: &BTreeMap<NaiveDateTime, EventTimes>,
-    ) -> EventKind {
+    ) -> OccurrenceKind {
         match self.slot_among(exception, slots) {
-            Some(_) => EventKind::Exception,
-            None => EventKind::Single,
+            Some(_) => OccurrenceKind::Exception,
+            None => OccurrenceKind::Single,
         }
     }
 
@@ -1233,20 +1234,20 @@ impl Opened {
         self.exception.is_some()
     }
 
-    /// Its Event Kind.
-    fn kind(&self) -> EventKind {
+    /// Its Occurrence Kind.
+    fn kind(&self) -> OccurrenceKind {
         match self.exception() {
             Some(exception) => self.loaded.kind_of_exception(exception),
-            None if self.loaded.recurring().is_some() => EventKind::RecurringEvent,
-            None => EventKind::Single,
+            None if self.loaded.recurring().is_some() => OccurrenceKind::OfTheRule,
+            None => OccurrenceKind::Single,
         }
     }
 
-    /// Why it stands apart from its series ([`Apart`]), given its Event Kind
+    /// Why it stands apart from its series ([`Apart`]), given its Occurrence Kind
     /// `kind`: none unless it is a single-kind Exception, so the reason and
     /// the kind follow one rule.
-    fn apart(&self, kind: EventKind) -> Option<Apart> {
-        if !self.is_exception() || kind != EventKind::Single {
+    fn apart(&self, kind: OccurrenceKind) -> Option<Apart> {
+        if !self.is_exception() || kind != OccurrenceKind::Single {
             None
         } else if self.loaded.recurring().is_none() {
             Some(Apart::OfItsOwn)
@@ -1302,7 +1303,7 @@ impl Opened {
         let fields = self.fields();
         let kind = self.kind();
         let repeats = match self.loaded.recurring() {
-            Some(recurring) if kind == EventKind::Exception => recurring,
+            Some(recurring) if kind == OccurrenceKind::Exception => recurring,
             _ => fields,
         };
         let (repeat, custom_repeat) = rule::repeat_of(repeats);
@@ -1328,7 +1329,7 @@ impl Opened {
             pinned_zone: fields.pinned_zone().map(|zone| zone.name().to_owned()),
             repeat,
             custom_repeat,
-            repeat_editable: !self.is_exception() || kind == EventKind::Exception,
+            repeat_editable: !self.is_exception() || kind == OccurrenceKind::Exception,
             apart: self.apart(kind),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
@@ -1349,10 +1350,10 @@ impl Opened {
     /// goes alone.
     pub fn delete(&self, snapshot_writer: &mut SnapshotWriter) -> Result<()> {
         match self.kind() {
-            EventKind::RecurringEvent | EventKind::Exception => {
+            OccurrenceKind::OfTheRule | OccurrenceKind::Exception => {
                 self.loaded.delete_all(snapshot_writer)
             }
-            EventKind::Single => snapshot_writer.delete(self.event_entry()),
+            OccurrenceKind::Single => snapshot_writer.delete(self.event_entry()),
         }
     }
 }
@@ -1502,7 +1503,7 @@ pub(crate) fn occurrences(
                 UnsentChange::of_event(kept, Some(own)),
             )
         } else {
-            (EventKind::Single, UnsentChange::of_event(kept, None))
+            (OccurrenceKind::Single, UnsentChange::of_event(kept, None))
         };
         let unsent_since = unsent_since.map(|unsent| unsent.since);
         let expanded = match event.fields.rule() {
@@ -1543,7 +1544,7 @@ pub(crate) fn occurrences(
                     occurrences.push((
                         start_utc,
                         written,
-                        occurrence(&times, identity, EventKind::RecurringEvent)?,
+                        occurrence(&times, identity, OccurrenceKind::OfTheRule)?,
                     ));
                 }
             }

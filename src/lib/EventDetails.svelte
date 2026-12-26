@@ -283,7 +283,7 @@
             </li>
           {/each}
         </ol>
-        {#if event.reference.kind === 'recurringEvent'}
+        {#if event.reference.kind === 'ofTheRule'}
           <!-- A Recurring Event's History is its own versions only (ticket 184, decision 2). -->
           <p class="note">{t('history.singleOccurrences')}</p>
         {/if}

@@ -38,7 +38,7 @@ type Open =
       repeatable: boolean;
       /**
        * The Occurrence Reference of the details the editor started from,
-       * one read, which Save changes by and whose Event Kind says whether
+       * one read, which Save changes by and whose Occurrence Kind says whether
        * it asks the Scope Prompt.
        */
       reference: OccurrenceReference;
@@ -54,11 +54,11 @@ type Open =
 /**
  * Whether a change to the Occurrence with the Occurrence Reference
  * `reference` asks the Scope Prompt: an Exception's and a Recurring
- * Event's, by its Event Kind alone, as no Recurring Event is changed whole
+ * Event's, by its Occurrence Kind alone, as no Recurring Event is changed whole
  * (ADR 0020); a single Event's asks none.
  */
 function asksScope({ kind }: OccurrenceReference) {
-  return kind === 'exception' || kind === 'recurringEvent';
+  return kind === 'exception' || kind === 'ofTheRule';
 }
 
 /** Whether `open` is open on the Window Model's Selection Key: the details or the editor. */

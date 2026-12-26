@@ -166,12 +166,6 @@ madeAt: string, origin: SnapshotOrigin,
 ofRecurringEvent: boolean, change: EventHistoryChange, };
 
 /**
- * What kind of Event an Event or an Occurrence is, which says whether a
- * change to it asks the Scope Prompt.
- */
-export type EventKind = "single" | "recurringEvent" | "exception";
-
-/**
  * The Exceptions that a change to an Occurrence reaches in each scope,
  * besides the one changed (see [`ScopeExceptions`]), the fields in which
  * the Recurring Event changes, and those of them it takes from the changed
@@ -315,7 +309,7 @@ export type Occurrence = {
 /**
  * Its Occurrence Reference, from the same read: its identity, which its
  * details are read by, with its `event` the Event it belongs to, an
- * Exception's own; and the Event Kind of its Event, an Occurrence the
+ * Exception's own; and the Occurrence Kind of its Event, an Occurrence the
  * rule gives the Recurring Event's.
  */
 reference: OccurrenceReference, calendarId: CalendarId, title: string, shownTimes: ShownTimes,
@@ -338,7 +332,7 @@ unsentSince: string | null, };
  * editor show, read by its Occurrence Identity in one read
  * ([`Core::occurrence_details`](crate::Core::occurrence_details)): an
  * Occurrence of the rule has its own times with its Recurring Event's other
- * values and Event Kind, an Exception, a single Event and a Recurring Event
+ * values and Occurrence Kind, an Exception, a single Event and a Recurring Event
  * opened whole their own.
  */
 export type OccurrenceDetails = {
@@ -346,7 +340,7 @@ export type OccurrenceDetails = {
  * Its Occurrence Reference, from the same read. For an Occurrence an
  * Exception changed its identity is the Exception's, also when the
  * identity it was read by named it by its Recurring Event and
- * recurrence ID, as when the Exception was made since. Its Event Kind
+ * recurrence ID, as when the Exception was made since. Its Occurrence Kind
  * says whether a change to it asks the Scope Prompt: an Occurrence of
  * the rule is the Recurring Event's.
  */
@@ -411,18 +405,24 @@ madeBy: SnapshotId | null, };
  * identity into text or compares two). `event` is the Exception's ID for
  * an Occurrence an Exception changed, the Recurring Event's for any other
  * Occurrence of its rule, and the Event's own for a single Event or a
- * Recurring Event opened whole; it stays when an Exception's Event Kind
+ * Recurring Event opened whole; it stays when an Exception's Occurrence Kind
  * changes, as when its Recurring Event goes. A recurrence ID, in its one form
  * (ADR 0022) and compared with the stored ones as it is, only for an
  * Occurrence no Exception changed: an Exception's can change its form, and its
- * ID already identifies it. The Event Kind stands beside it, never in it.
+ * ID already identifies it. The Occurrence Kind stands beside it, never in it.
  */
 export type OccurrenceIdentity = { event: EventEntryId, recurrenceId?: RecurrenceId, };
 
 /**
+ * What kind of Occurrence an Event or an Occurrence is, which says whether
+ * a change to it asks the Scope Prompt.
+ */
+export type OccurrenceKind = "single" | "ofTheRule" | "exception";
+
+/**
  * An Occurrence Reference: an Occurrence as it was read, which a change
  * to it hands back: its Occurrence Identity, the Snapshot the read was made
- * at, copied from the read's Database Transaction, and its Event Kind,
+ * at, copied from the read's Database Transaction, and its Occurrence Kind,
  * which the window decides on the Scope Prompt by. A change to an
  * Occurrence whose parts changed since that Snapshot is a Stale Edit,
  * compared with the later change or refused
@@ -431,7 +431,7 @@ export type OccurrenceIdentity = { event: EventEntryId, recurrenceId?: Recurrenc
  * interface (`Core`) takes the identity and the Snapshot out of it: inside
  * the core a change takes them apart.
  */
-export type OccurrenceReference = { identity: OccurrenceIdentity, snapshot: SnapshotId, kind: EventKind, };
+export type OccurrenceReference = { identity: OccurrenceIdentity, snapshot: SnapshotId, kind: OccurrenceKind, };
 
 /**
  * The most important state of all server Accounts and Calendars, as the
