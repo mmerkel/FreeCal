@@ -408,7 +408,7 @@ mod tests {
             &store,
             SnapshotOrigin::IncomingSync,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| {
                 ignore(
                     snapshot_writer,

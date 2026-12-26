@@ -645,7 +645,7 @@ impl Core {
         // get a Send Failure.
         let had_unsent = !self.store().unsent_uids(calendar.0)?.is_empty();
         let record: sync::Recorder =
-            &|origin, change| self.write_snapshot(origin, SnapshotRead::OwnTransaction, change);
+            &|origin, change| self.write_snapshot(origin, SnapshotRead::NothingReadBefore, change);
         let synced = sync::sync_calendar(
             remote,
             &self.store,
@@ -882,7 +882,7 @@ impl Core {
     pub fn create_event(&self, draft: EventDraft) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
         let action = user_action(UserAction::Created);
-        self.write_snapshot(action, SnapshotRead::OwnTransaction, |snapshot_writer| {
+        self.write_snapshot(action, SnapshotRead::NothingReadBefore, |snapshot_writer| {
             event::create_event(snapshot_writer, zone, draft)
         })
     }
@@ -1135,7 +1135,8 @@ impl Core {
         preview: &ImportPreview,
         existing: ExistingEvents,
     ) -> Result<ImportOutcome> {
-        let read = SnapshotRead::OwnTransaction;
+        // Until ticket 318 hands it the Snapshot the preview read.
+        let read = SnapshotRead::NothingReadBefore;
         self.write_snapshot(SnapshotOrigin::Import, read, |snapshot_writer| {
             import::run(snapshot_writer, preview, existing)
         })
@@ -1158,7 +1159,7 @@ impl Core {
         answer: Option<UndoAnswer>,
     ) -> Result<UndoReply> {
         // Until tickets 311 and 313 hand it the Snapshot the dialog read.
-        let read = SnapshotRead::OwnTransaction;
+        let read = SnapshotRead::NothingReadBefore;
         self.write_snapshot(SnapshotOrigin::Undo, read, |snapshot_writer| {
             history::undo_snapshot(snapshot_writer, snapshot, uid, answer)
         })
@@ -1173,7 +1174,7 @@ impl Core {
         // Until ticket 313 hands it the Snapshot the window read.
         self.write_snapshot(
             SnapshotOrigin::Undo,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             history::ctrl_z,
         )
     }
@@ -1185,7 +1186,7 @@ impl Core {
         // Until ticket 313 hands it the Snapshot the window read.
         self.write_snapshot(
             SnapshotOrigin::Undo,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             history::redo,
         )
     }

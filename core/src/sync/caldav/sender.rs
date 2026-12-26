@@ -485,7 +485,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| {
                 snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist"))?;
                 Ok(())
@@ -679,7 +679,7 @@ mod tests {
                 &store.lock().unwrap(),
                 SnapshotOrigin::EDITED,
                 0,
-                SnapshotRead::OwnTransaction,
+                SnapshotRead::NothingReadBefore,
                 |snapshot_writer| change(snapshot_writer),
             )
             .unwrap();
@@ -688,7 +688,7 @@ mod tests {
             &store.lock().unwrap(),
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist")),
         )
         .unwrap()

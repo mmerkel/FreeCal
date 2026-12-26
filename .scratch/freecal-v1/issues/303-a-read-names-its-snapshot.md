@@ -44,3 +44,5 @@ Spec: US-156; "Core application interface". ADRs 0019, 0020 ("An Undo"), 0023 ("
 - Not done here: the window words `unknown` as it words `changed` (291 words it); the Event Fingerprint stays (304).
 
 Conformance Breaches: none.
+
+2026-12-26 (decision review, with the user): decision 1 kept, `OwnTransaction` renamed `NothingReadBefore`, so that a use reads as the caller's claim that it read nothing before; its doc names the callers it is true of (creation, Incoming Sync) and those it is untrue of until their tickets (import until 318, Undo and redo until 311 and 313). The import is to be treated as an edit: ticket 318 extended so every import choice hands back the preview's Snapshot.

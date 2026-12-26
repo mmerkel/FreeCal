@@ -482,7 +482,7 @@ mod tests {
                 &store,
                 SnapshotOrigin::Import,
                 0,
-                history::SnapshotRead::OwnTransaction,
+                history::SnapshotRead::NothingReadBefore,
                 |snapshot_writer| run(snapshot_writer, &preview, ExistingEvents::Copy),
             )
             .unwrap();

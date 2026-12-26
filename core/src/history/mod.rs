@@ -255,11 +255,14 @@ pub(crate) enum SnapshotRead {
     /// names it: untrusted, so a change compares only with what the Local
     /// Store gives at it ([`Store::events_with_uid_at`]).
     Handed(SnapshotId),
-    /// The Snapshot Writer's own Database Transaction's: its caller reads
-    /// only in it, as a creation, an import and an Incoming Sync do, and an
-    /// Undo and a redo until tickets 311 and 313 hand the Snapshot their
-    /// dialog read.
-    OwnTransaction,
+    /// The caller's claim that it read nothing before the Snapshot Writer's
+    /// own Database Transaction, so the newest Snapshot in it stands for
+    /// the read. True of a creation, which depends on no read, and of an
+    /// Incoming Sync, which compares inside its own write. Untrue, until
+    /// the tickets named, of an import (318 hands it the preview's
+    /// Snapshot) and of an Undo and a redo (311 and 313 hand the Snapshot
+    /// their dialog or the window read). No other caller makes it.
+    NothingReadBefore,
 }
 
 /// Runs `change` in one Database Transaction as one Snapshot of `origin`,
@@ -276,7 +279,7 @@ pub(crate) fn write_snapshot<T>(
     let database_transaction = store.begin()?;
     let read = match read {
         SnapshotRead::Handed(snapshot) => snapshot,
-        SnapshotRead::OwnTransaction => database_transaction.read_snapshot()?,
+        SnapshotRead::NothingReadBefore => database_transaction.read_snapshot()?,
     };
     let mut snapshot_writer = SnapshotWriter {
         database_transaction,
@@ -693,7 +696,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.create("dentist", &dentist(calendar_id, "Dentist")),
         )
         .unwrap()
@@ -718,7 +721,7 @@ mod tests {
                 &store,
                 SnapshotOrigin::EDITED,
                 0,
-                SnapshotRead::OwnTransaction,
+                SnapshotRead::NothingReadBefore,
                 |snapshot_writer| snapshot_writer.replace(id, &dentist(calendar_id, title)),
             )
             .unwrap();
@@ -728,7 +731,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.delete(id),
         )
         .unwrap();
@@ -754,7 +757,7 @@ mod tests {
                 &store,
                 SnapshotOrigin::EDITED,
                 0,
-                SnapshotRead::OwnTransaction,
+                SnapshotRead::NothingReadBefore,
                 |snapshot_writer| snapshot_writer.replace(own, &dentist(calendar_id, title)),
             )
             .unwrap()
@@ -767,7 +770,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.replace(own, &dentist(other, "Doctor")),
         )
         .unwrap();
@@ -846,7 +849,7 @@ mod tests {
             &store,
             SnapshotOrigin::IncomingSync,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.replace(id, &dentist(calendar_id, "Dentist, moved")),
         )
         .unwrap();
@@ -854,7 +857,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.delete(id),
         )
         .unwrap();
@@ -881,7 +884,7 @@ mod tests {
                 &store,
                 origin,
                 0,
-                SnapshotRead::OwnTransaction,
+                SnapshotRead::NothingReadBefore,
                 |snapshot_writer| {
                     snapshot_writer.replace(id, &dentist(calendar_id, "Dentist, moved"))
                 },
@@ -907,7 +910,7 @@ mod tests {
                 &store,
                 origin,
                 0,
-                SnapshotRead::OwnTransaction,
+                SnapshotRead::NothingReadBefore,
                 |snapshot_writer| {
                     snapshot_writer.replace(id, &dentist(calendar_id, "Doctor"))?;
                     snapshot_writer.replace(id, &dentist(calendar_id, "Dentist again"))
@@ -930,7 +933,7 @@ mod tests {
             store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| {
                 snapshot_writer.write_contents(&contents)?;
                 Ok(snapshot_writer.made())
@@ -976,7 +979,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| {
                 snapshot_writer.write_contents(&BTreeMap::from([(id, None)]))?;
                 snapshot_writer.write_contents(&BTreeMap::from([(id, Some(brought_back))]))
@@ -1016,7 +1019,7 @@ mod tests {
             store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.create(uid, event),
         )
         .unwrap()
@@ -1095,7 +1098,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.delete(deleted),
         )
         .unwrap();
@@ -1105,7 +1108,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| snapshot_writer.replace(moved, &dentist(other, "Doctor")),
         )
         .unwrap();
@@ -1117,7 +1120,7 @@ mod tests {
                 &store,
                 SnapshotOrigin::EDITED,
                 0,
-                SnapshotRead::OwnTransaction,
+                SnapshotRead::NothingReadBefore,
                 |snapshot_writer| {
                     snapshot_writer.replace(missing, &dentist(calendar_id, "Dentist, moved"))
                 },
@@ -1130,7 +1133,7 @@ mod tests {
                 &store,
                 SnapshotOrigin::EDITED,
                 0,
-                SnapshotRead::OwnTransaction,
+                SnapshotRead::NothingReadBefore,
                 |snapshot_writer| snapshot_writer.delete(missing),
             );
             assert!(
@@ -1171,7 +1174,7 @@ mod tests {
             &store,
             SnapshotOrigin::EDITED,
             0,
-            SnapshotRead::OwnTransaction,
+            SnapshotRead::NothingReadBefore,
             |snapshot_writer| {
                 let recurring = snapshot_writer.replace(recurring, &yoga(other))?;
                 let moved = snapshot_writer.replace(moving, &exception(other, 12))?;

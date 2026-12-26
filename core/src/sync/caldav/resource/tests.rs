@@ -59,7 +59,7 @@ fn rows_of(text: &str) -> Vec<UidEvent> {
         &store,
         SnapshotOrigin::Import,
         0,
-        history::SnapshotRead::OwnTransaction,
+        history::SnapshotRead::NothingReadBefore,
         |snapshot_writer| import::run(snapshot_writer, &preview, ExistingEvents::Update),
     )
     .unwrap();
