@@ -163,7 +163,9 @@ impl From<rusqlite::Error> for CoreError {
 
 impl CoreError {
     /// What the frontend is told: a code it translates, never this English
-    /// text, which is for logs.
+    /// text, which is for logs. A bug writes an `error` Log line with its
+    /// fixed text here, as every error crosses to the window through this,
+    /// which shows only that something went wrong inside FreeCal (ADR 0021).
     pub fn code(&self) -> ErrorCode {
         match self {
             CoreError::Store(_) => ErrorCode::LocalStoreFailed,
@@ -220,7 +222,10 @@ impl CoreError {
             CoreError::RedirectedElsewhere(url) => ErrorCode::RedirectedElsewhere {
                 url: url.to_string(),
             },
-            CoreError::Bug(_) => ErrorCode::Internal,
+            CoreError::Bug(text) => {
+                log::error!("A bug: {text}");
+                ErrorCode::Internal
+            }
         }
     }
 }
@@ -438,14 +443,9 @@ impl ErrorCode {
     }
 }
 
-/// An error as it crosses to the window. A bug writes an `error` Log line
-/// with its fixed text as it does, as the window shows only that something
-/// went wrong inside FreeCal (ADR 0021).
+/// An error as it crosses to the window ([`CoreError::code`]).
 impl From<CoreError> for ErrorCode {
     fn from(error: CoreError) -> Self {
-        if let CoreError::Bug(text) = error {
-            log::error!("A bug: {text}");
-        }
         error.code()
     }
 }

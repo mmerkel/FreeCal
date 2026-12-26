@@ -1020,8 +1020,8 @@ pub fn first_occurrence(core: &Core, id: EventEntryId) -> Occurrence {
 
 /// Changes the Recurring Event `id` with all its Occurrences to `draft`,
 /// as "All events" does from its first Occurrence, its Exceptions keeping
-/// what they changed: the only change to a Recurring Event as a whole (ADR
-/// 0020, "No Recurring Event is opened whole").
+/// what they changed, as the window edits a series (ADR 0020, "No
+/// Recurring Event is opened whole").
 pub fn edit_all(
     core: &Core,
     id: EventEntryId,

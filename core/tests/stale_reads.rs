@@ -255,11 +255,10 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 #[test]
 fn an_exception_made_at_the_occurrence_refuses_each_change() {
     // Not the edit and the move of an Event as a whole: they refuse an
-    // Occurrence of the rule and a Recurring Event as not found (ticket
-    // 315,
+    // Occurrence of the rule and a Recurring Event as a bug
+    // (`an_occurrence_of_a_rule_handed_as_an_event_is_refused_as_a_bug`,
     // `a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted`).
-    // The
-    // delete of a whole Event from an Occurrence read is refused in
+    // The delete of a whole Event from an Occurrence read is refused in
     // `deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are`.
     for change in OF_AN_OCCURRENCE {
         let harness = Harness::new();
@@ -771,7 +770,8 @@ fn a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted() {
                     let renamed = renamed(&core, home, identity, "Pilates", &now.shown_times);
                     core.edit_occurrence(&now.reference, all, renamed).unwrap();
                 }
-                _ => core.delete_event(&opened.reference).unwrap(),
+                "deleted" => core.delete_event(&opened.reference).unwrap(),
+                _ => unreachable!("{meanwhile} is one of the cases"),
             }
             let before = (newest_snapshot(&harness), shown(&core));
 
@@ -785,6 +785,38 @@ fn a_recurring_event_handed_whole_is_refused_as_read_now_changed_or_deleted() {
             let after = (newest_snapshot(&harness), shown(&core));
             assert_eq!(after, before, "{case:?} wrote nothing");
         }
+    }
+}
+
+#[test]
+fn a_single_event_that_repeats_since_its_read_is_refused_as_changed() {
+    // It doesn't change alone now, so it is no Stale Edit to save over,
+    // even with "Save mine anyway".
+    for moving in [false, true] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home").id;
+        let read = dentist(&core, home);
+        let opened = details(&core, read.reference.identity.event);
+        let repeating = EventDraft {
+            repeat: Some(support::weekly(RepeatEnd::Never)),
+            ..draft(home, "Dentist", read.shown_times)
+        };
+        core.edit_event(&opened.reference, StaleChoice::Refuse, repeating)
+            .unwrap();
+        let before = (newest_snapshot(&harness), shown(&core));
+
+        let made = change_whole(&core, &opened, moving, StaleChoice::SaveMine);
+
+        assert!(
+            matches!(
+                made,
+                Err(CoreError::ChangedSinceRead(Meanwhile::Changed { .. }))
+            ),
+            "moving {moving}: refused as changed, got {made:?}"
+        );
+        let after = (newest_snapshot(&harness), shown(&core));
+        assert_eq!(after, before, "moving {moving}: wrote nothing");
     }
 }
 

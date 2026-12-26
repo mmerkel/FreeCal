@@ -457,10 +457,11 @@ pub struct SavedEdit {
 /// in the Calendar the change names. An identity with a recurrence ID, or
 /// an Event read as a Recurring Event ([`AsRead::read_a_recurring_event`]),
 /// which is changed in a scope from one of its Occurrences (ADR 0020, "No
-/// Recurring Event is opened whole"), the window never hands: a
-/// [`CoreError::Bug`]. One read as a single Event that repeats now is a
-/// Stale Edit refused.
-/// Gives back the Event Entry of the Event afterwards.
+/// Recurring Event is opened whole"), the window never hands, as its
+/// Scope Prompt asks for both by Event Kind (`asksScope`,
+/// `src/lib/windowDialogs.svelte.ts`): a [`CoreError::Bug`]. One read as
+/// a single Event that repeats now is a Stale Edit refused. Gives back
+/// the Event Entry of the Event afterwards.
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,

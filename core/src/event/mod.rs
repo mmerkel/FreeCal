@@ -1223,8 +1223,8 @@ impl Opened {
     }
 
     /// Whether a change to it as a whole changes it alone: a single Event
-    /// or an Exception, not a Recurring Event, whose change writes its
-    /// Exceptions too.
+    /// or an Exception, not a Recurring Event, which a change as a whole
+    /// never takes (ADR 0020, "No Recurring Event is opened whole").
     pub(crate) fn changes_alone(&self) -> bool {
         self.exception().is_some() || self.loaded.recurring().is_none()
     }

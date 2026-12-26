@@ -146,10 +146,12 @@ export interface CoreApi {
   /** Creates an Event in a writable Calendar; answers the new Event Entry's ID. */
   createEvent(draft: EventDraft): Promise<EventEntryId>;
   /**
-   * Changes an Event, given by the Occurrence Reference its details or its
-   * `Occurrence` has, possibly moving it to another writable Calendar. A
-   * repeat rule left as the Event's `repeat` keeps its stored rule. A
-   * Recurring Event changes as a whole, an Exception alone. Answers the
+   * Changes a single Event or an Exception alone, given by the Occurrence
+   * Reference its details or its `Occurrence` has, possibly moving it to
+   * another writable Calendar. A repeat rule left as the Event's `repeat`
+   * keeps its stored rule. A Recurring Event is changed in a scope from one
+   * of its Occurrences; one handed here, or an Occurrence of its rule, is
+   * a bug, rejected with `internal`. Answers the
    * Event's ID afterwards (a new one after a move to another Calendar, or
    * after one deleted meanwhile is made again), with the Field Groups of a
    * later change it was combined with. A single Event or an Exception that
@@ -157,10 +159,7 @@ export interface CoreApi {
    * later change where they touch different groups, and rejected with
    * `changedSinceRead` naming the clashing groups where they don't, or
    * `deleted` where it was deleted meanwhile. `choice` `saveMine` saves it
-   * anyway: its groups win, and one deleted meanwhile is made again. A
-   * Recurring Event writes its Exceptions too: it rejects with
-   * `changedSinceRead` where it changed since, and doesn't look at
-   * `choice`.
+   * anyway: its groups win, and one deleted meanwhile is made again.
    */
   editEvent(
     reference: OccurrenceReference,

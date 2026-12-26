@@ -1,8 +1,8 @@
 <!--
   Asks first where an Undo or a redo would leave Events out (ADR 0020,
   "Asking first"): it names the Snapshot and lists each Event left out with
-  why, and "Restore my version" for one the server's version replaced. "Undo the others" with their number while any can be
-  taken back, "Undo all over the later changes" while a Conflict leaves any
+  why, and "Restore my version" for one the server's version replaced.
+  "Undo the others" with their number while any can be taken back, "Undo all over the later changes" while a Conflict leaves any
   out, and "Cancel", which Escape also means and which has the focus. A
   redo's says "Redo" in their place. The list scrolls for a large import.
 -->

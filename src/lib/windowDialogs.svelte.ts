@@ -365,8 +365,7 @@ export class WindowDialogs {
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
     if (!asksScope(reference)) {
-      // What moves here is a single Event or an Exception, which changes
-      // alone.
+      // What moves here is a single Event, which changes alone.
       write = () => this.#core.rescheduleEvent(reference, 'refuse', shownTimes);
     } else {
       // The counts fail as the move does, as when the Occurrence changed
