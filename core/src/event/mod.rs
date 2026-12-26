@@ -452,7 +452,7 @@ impl Loaded {
     /// Snapshot `read` (the Scope Prompt's), where any of the Event's Event
     /// Entries in its Calendar and UID differs from what it was then: made,
     /// changed or deleted since. The refusal names the Field Groups the
-    /// later change touched ([`Loaded::touched_since`]); a Snapshot the Local
+    /// later change touched ([`Loaded::touched_over_uid`]); a Snapshot the Local
     /// Store can't tell them at is refused as [`Meanwhile::Unknown`], `read`
     /// being untrusted. An Undo that brings back the Entry Versions read
     /// makes them as read again (ADR 0020).
@@ -462,7 +462,7 @@ impl Loaded {
         if self.versions.are(&then) {
             return Ok(());
         }
-        let groups = self.touched_since(&then);
+        let groups = self.touched_over_uid(&then);
         Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups }))
     }
 
@@ -471,7 +471,7 @@ impl Loaded {
     /// whole UID by recurrence ID, as the Divergence compares it: one
     /// current Exception per recurrence ID at any Snapshot (the Local
     /// Store's `entry_version_span_one_current_exception`).
-    fn touched_since(&self, then: &[UidEvent]) -> Vec<FieldGroup> {
+    fn touched_over_uid(&self, then: &[UidEvent]) -> Vec<FieldGroup> {
         let now = (self.event.iter().map(|(_, fields)| fields))
             .chain(self.exceptions.iter().map(|exception| &exception.fields));
         let then = uid_versions(then.iter().map(|version| &version.fields));

@@ -38,3 +38,21 @@ New terms: none (code names only: `Loaded::check_as_read`, `Loaded::touched_sinc
 
 Conformance Breaches: none.
 
+
+2026-12-26: Review of f2c311a..edb5b94.
+- Fixed: no test refused a change in a wider scope where the Recurring Event itself changed since the counts; `a_wider_scope_change_is_refused_when_the_recurring_event_changed_since_the_counts` (`core/tests/stale_reads.rs`), naming the title.
+- Fixed: the doc of `Meanwhile::Changed` (`core/src/error.rs`) still said a refusal without a comparison names none where only other Event Entries changed; it now names the groups touched over the whole UID for a change in a wider scope.
+- Fixed: the doc of `CoreError::ChangedSinceRead` now says a change in a wider scope whose counts' Snapshot the Local Store can't tell is refused too (as `Meanwhile::Unknown`).
+- Fixed: `CurrentVersions::are` (`core/src/store/mod.rs`) claimed "exactly"; it now names what holds it, a read at one Snapshot naming each Event Entry once.
+- Fixed: the comment in `an_exception_made_at_the_occurrence_refuses_each_change` read as if 315 would refuse a Recurring Event opened whole over its Exceptions; 315 deletes those tests.
+- Fixed: the read in one Database Transaction that is dropped, copied four times in `core/src/lib.rs` (the grid's read, the details, both counts), is `Core::in_one_read`. Strongest con: one more indirection to read past in `lib.rs`.
+- Fixed: `Loaded::touched_since` renamed `Loaded::touched_over_uid` (`core/src/event/mod.rs`), as `Opened::touched_since` compares the Occurrence's two parts; the layout plan follows. Strongest con: a name in this ticket's comment above and in 302's layout entry history changes after the fact.
+- Declined: the layout plan's 296 and 302 entries still say "Event Fingerprint": history, with the `(changed in ticket 304 …)` notes, as "Departures" asks. Strongest con: a grep for the term still finds it.
+- Declined: until 315, the edit or move of a Recurring Event opened whole doesn't catch an Exception changed since (ADR 0021): the ticket and `redesign-plan.md` decision 1 accept the gap. Strongest con: an Exception changed meanwhile can be overwritten without a word until 315.
+- Declined: renaming the test helper `read_now` (it gives the Snapshot a read made now names; its doc says so). Strongest con: at a call site the name doesn't say it is a Snapshot.
+- Declined: renaming `CurrentVersions::are`: `self.versions.are(&then)` reads as meant. Strongest con: the name is weak in a search.
+- Declined: `GLOSSARY.md` "Stale Edit" says an Event opened whole is its own Event Entry alone, untrue for a Recurring Event opened whole until 315; the entry is "Planned as so worded". Strongest con: the glossary misdescribes the app between the two tickets.
+
+New terms: none (code names only: `Core::in_one_read`, `Loaded::touched_over_uid`).
+
+Conformance Breaches: none.

@@ -143,9 +143,10 @@ impl CurrentVersions {
             .any(|&(event_entry, id)| event_entry == version.event_entry && id == version.id)
     }
 
-    /// Whether they are exactly `versions`, Entry Versions read of one UID,
-    /// in whatever order: the same Event Entries, each at the Entry Version
-    /// read.
+    /// Whether they are `versions`, Entry Versions read of one UID, in
+    /// whatever order: the same Event Entries, each at the Entry Version
+    /// read. Exactly so where `versions` names each Event Entry once, as a
+    /// read at one Snapshot does (`Source::events_with_uid_at`).
     pub(crate) fn are(&self, versions: &[UidEvent]) -> bool {
         self.0.len() == versions.len() && versions.iter().all(|version| self.holds(version))
     }

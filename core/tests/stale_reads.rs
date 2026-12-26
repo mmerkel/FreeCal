@@ -256,8 +256,9 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
 fn an_exception_made_at_the_occurrence_refuses_each_change() {
     // Not the edit and the move of an Event as a whole: they refuse an
     // Occurrence of the rule as not found, and a Recurring Event opened
-    // whole isn't made stale by its Exceptions (ticket 294's decisions), nor
-    // refused by them until ticket 315 (tests below). The
+    // whole isn't made stale by its Exceptions (ticket 294's decisions), and
+    // isn't refused by them either: ticket 315 opens none whole and deletes
+    // the switched-off tests below. The
     // delete of a whole Event from an Occurrence read is refused in
     // `deleting_the_whole_event_from_an_occurrence_read_is_refused_as_its_changes_are`.
     for change in OF_AN_OCCURRENCE {
@@ -576,6 +577,38 @@ fn a_wider_scope_change_is_refused_when_an_exception_changed_since_the_counts() 
                 let after = (newest_snapshot(&harness), shown(&core));
                 assert_eq!(after, before, "{case:?} wrote nothing");
             }
+        }
+    }
+}
+
+#[test]
+fn a_wider_scope_change_is_refused_when_the_recurring_event_changed_since_the_counts() {
+    for scope in [Scope::ThisAndFollowing, Scope::All] {
+        for moving in [false, true] {
+            let harness = Harness::new();
+            let core = harness.open();
+            let home = calendar(&core, "Home").id;
+            let read = second_yoga(&core, home);
+            let counted = counted_snapshot(&core, &read, moving);
+            let first = again(&core, "2026-10-05");
+            let identity = &first.reference.identity;
+            let renamed = renamed(&core, home, identity, "Yoga, room 3", &first.shown_times);
+            let all = choice(&core, identity, Scope::All, false);
+            core.edit_occurrence(&first.reference, all, renamed)
+                .unwrap();
+            let before = (newest_snapshot(&harness), shown(&core));
+
+            let made = change_in_scope(&core, &read, moving, wider(scope, counted));
+
+            let case = (scope, moving);
+            match made {
+                Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups })) => {
+                    assert_eq!(groups, vec![FieldGroup::Title], "{case:?}");
+                }
+                made => panic!("{case:?} refused, got {made:?}"),
+            }
+            let after = (newest_snapshot(&harness), shown(&core));
+            assert_eq!(after, before, "{case:?} wrote nothing");
         }
     }
 }

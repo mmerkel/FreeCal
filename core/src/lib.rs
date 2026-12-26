@@ -89,7 +89,7 @@ use event::{Edit, Opened};
 use history::{SnapshotRead, SnapshotWriter};
 use ical::read::PinningZones;
 use remote::Remote;
-use store::{CalendarToSync, Store};
+use store::{CalendarToSync, DatabaseTransaction, Store};
 pub use store::{EventEntryId, StoreCheckViolation, check_local_store};
 use sync_scheduler::SyncScheduler;
 use sync_status::{RunningSync, RunningSyncs, SyncStatusKeeper};
@@ -831,10 +831,7 @@ impl Core {
     /// read, in one Database Transaction, so every Occurrence Reference
     /// names the same Snapshot.
     pub fn occurrences(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<Occurrence>> {
-        let store = self.store();
-        // Only read in; dropped, it keeps nothing.
-        let read = store.begin()?;
-        event::occurrences(&read, from, to, self.clock.time_zone())
+        self.in_one_read(|read| event::occurrences(read, from, to, self.clock.time_zone()))
     }
 
     /// The details of the Occurrence `identity`, everything its details and
@@ -848,10 +845,7 @@ impl Core {
     /// ([`Opened::load_details`]). One read, in one Database Transaction,
     /// whose Snapshot its Occurrence Reference names.
     pub fn occurrence_details(&self, identity: &OccurrenceIdentity) -> Result<OccurrenceDetails> {
-        let store = self.store();
-        // Only read in; dropped, it keeps nothing.
-        let read = store.begin()?;
-        Opened::load_details(&read, self.clock.time_zone(), identity)
+        self.in_one_read(|read| Opened::load_details(read, self.clock.time_zone(), identity))
     }
 
     /// The Server Object an Event belongs to (ADR 0015), as the server last
@@ -1022,10 +1016,8 @@ impl Core {
     ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
         let (identity, read) = (&reference.identity, reference.snapshot);
-        let store = self.store();
-        // Only read in; dropped, it keeps nothing.
-        let counted = store.begin()?;
-        event::exception_counts(&counted, zone, identity, read, &Edit::Draft(draft))
+        let edit = Edit::Draft(draft);
+        self.in_one_read(|counted| event::exception_counts(counted, zone, identity, read, &edit))
     }
 
     /// The [`Core::exception_counts`] of a move of one Occurrence, as
@@ -1038,10 +1030,7 @@ impl Core {
         let zone = self.clock.time_zone();
         let edit = Edit::Reschedule(shown_times);
         let (identity, read) = (&reference.identity, reference.snapshot);
-        let store = self.store();
-        // Only read in; dropped, it keeps nothing.
-        let counted = store.begin()?;
-        event::exception_counts(&counted, zone, identity, read, &edit)
+        self.in_one_read(|counted| event::exception_counts(counted, zone, identity, read, &edit))
     }
 
     /// Changes one Occurrence in a scope, and gives back the ID of the
@@ -1244,6 +1233,14 @@ impl Core {
     /// released, so a subscriber can read straight away.
     fn store(&self) -> std::sync::MutexGuard<'_, Store> {
         self.store.lock().unwrap()
+    }
+
+    /// What `read` reads in one Database Transaction, which it only reads
+    /// in: dropped, it keeps nothing.
+    fn in_one_read<T>(&self, read: impl FnOnce(&DatabaseTransaction) -> Result<T>) -> Result<T> {
+        let store = self.store();
+        let transaction = store.begin()?;
+        read(&transaction)
     }
 }
 

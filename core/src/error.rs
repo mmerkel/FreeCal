@@ -15,8 +15,9 @@ pub enum Meanwhile {
     /// and the times with the shown groups where one changed the times and
     /// the other a shown group (ADR 0020, "Where both changed"). Where it
     /// was refused without a comparison, they are those the later change
-    /// touched on the Occurrence read, in the order of [`FieldGroup`]; none
-    /// when only other Event Entries of the Event changed.
+    /// touched, in the order of [`FieldGroup`]: on the Occurrence read, or
+    /// for a change in a wider scope over the Event's whole UID, an
+    /// Exception made or deleted since counting as the times.
     Changed { groups: Vec<FieldGroup> },
     /// The Event Entry changed was deleted: a single Event, an Exception,
     /// or a Recurring Event. An Occurrence its rule no longer gives is
@@ -53,7 +54,8 @@ pub enum CoreError {
     /// the later one, or was deleted since, or read at a Snapshot the Local
     /// Store can't tell it at; or, for a change in a wider scope, which
     /// writes Exceptions the reference doesn't cover, where any of the
-    /// Event's Event Entries changed since the Scope Prompt's Snapshot.
+    /// Event's Event Entries changed since the Scope Prompt's Snapshot, or
+    /// where the Local Store can't tell them at that Snapshot.
     #[error("the Event changed or was deleted since it was read: {0:?}")]
     ChangedSinceRead(Meanwhile),
     #[error("an Event can't end before it starts")]
