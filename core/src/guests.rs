@@ -3,10 +3,10 @@
 //! Server Object of its UID names a Guest in an `ATTENDEE` of any of its
 //! Events. It is then read-only, as an Event of a Read-only Calendar is
 //! (US-46): the Snapshot Writer refuses every change to it but an Incoming
-//! Sync's and an Undo's. That holds for the whole Recurring Event, as FreeCal writes a
-//! UID's Server Object as one piece: an Exception with a Guest makes all of
-//! it read-only. An Event that no Server Object holds, such as one of a
-//! Local Calendar, has none.
+//! Sync's, an Undo's and a redo's. That holds for the whole Recurring Event,
+//! as FreeCal writes a UID's Server Object as one piece: an Exception with a
+//! Guest makes all of it read-only. An Event that no Server Object holds, such
+//! as one of a Local Calendar, has none.
 //!
 //! How the core knows the user: by an Account's Own Addresses (new term:
 //! the calendar user addresses that name the user on its server), read

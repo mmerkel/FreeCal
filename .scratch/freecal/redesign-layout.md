@@ -89,7 +89,7 @@ All in `store/schema.rs`, in its one baseline migration, which each ticket edits
 |---|---|---|
 | `account`, `calendar`, `app_state` | `STRICT`, with `CHECK`s on the flags and on `account.provider` | 243 |
 | `calendar` | `synced`, the First Sync flag, goes. No sync token means a Full Fetch; "Not loaded yet" is read from the Sync Record (`last_synced_at` empty) | 194 |
-| `snapshot` | origin `redo`; `undoes` is `UNIQUE`, `ON DELETE SET NULL`, on an Undo or a redo only; `undo_over_later_change` goes | 312 |
+| `snapshot` | origin `redo`; `undoes` is `UNIQUE`, `ON DELETE SET NULL`, on an Undo or a redo only, and a trigger refuses one made without it (changed in ticket 312: the `CHECK` has to allow an emptied one); `undo_over_later_change` goes | 312 |
 | `entry_version` | `unimplemented`: the Unimplemented Fields in their canonical form | 186 |
 | `event_entry` | `server_version`, the server's Current-Version Mark: (`id`, `server_version`) → `entry_version` (`event_entry`, `id`), `DEFERRABLE INITIALLY DEFERRED`, so that it names only a version of its own Event. The trigger `event_entry_never_changes` allows an update of this column alone | 188 |
 | `caldav_server_object` | the text (`data`) goes; Calendar, UID, href and ETag stay | 187 |

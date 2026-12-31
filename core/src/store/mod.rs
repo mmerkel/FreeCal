@@ -41,9 +41,9 @@ pub struct StoredEvent {
     pub fields: EventFields,
 }
 
-/// An Entry Version's row ID. Every write but an Undo makes a new Entry
-/// Version (ADR 0023, "Event Entries, Entry Versions and Version Spans"),
-/// and an Undo brings back an earlier one (ADR 0027), so its ID is named
+/// An Entry Version's row ID. Every write but an Undo's or a redo's makes a
+/// new Entry Version (ADR 0023, "Event Entries, Entry Versions and Version
+/// Spans"), and those bring back an earlier one, so its ID is named
 /// only inside the Local Store and the Calendar History, as Clippy's
 /// `disallowed-types` holds (`core/clippy.toml`): the rest of the core names
 /// an Event by its [`EventEntryId`]. It leaves them only inside a
@@ -76,13 +76,13 @@ pub struct EventEntryId(pub(crate) i64);
 /// Which Entry Versions of a Calendar's UID are current, by row ID, each
 /// with its Event Entry, for telling whether they changed since a read: an
 /// Entry Version never changes, so other content gives other rows, and an
-/// Undo may give back the rows of an earlier read with their content.
+/// Undo or a redo may give back the rows of an earlier read with their content.
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct CurrentVersions(Vec<(EventEntryId, EntryVersionId)>);
 
 /// When an Entry Version was first written, beside others: a later new
-/// Entry Version comes after, and one an Undo brings back keeps its place
-/// (ADR 0027). It is the Entry Version's row ID, so outside the Local Store,
+/// Entry Version comes after, and one an Undo or a redo brings back keeps
+/// its place (ADR 0023). It is the Entry Version's row ID, so outside the Local Store,
 /// where its field is private, it only compares and can't name an Event
 /// (see [`EntryVersionId`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

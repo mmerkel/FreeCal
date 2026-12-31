@@ -365,8 +365,8 @@ impl<'a> SnapshotWriter<'a> {
         Ok(event_entry)
     }
 
-    /// (new term) Writes `contents`: how an Undo leaves the Event Entries
-    /// it knows (ADR 0027), deleted ones brought back, and the one write
+    /// (new term) Writes `contents`: how an Undo or a redo leaves the
+    /// Event Entries it knows (ADR 0020), deleted ones brought back, and the one write
     /// that ends and opens Version Spans, which [`Self::replace`] and
     /// [`Self::delete`] go through too. Content equal to the
     /// current Entry Version's writes nothing. An Entry Version brought back

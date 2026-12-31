@@ -94,8 +94,8 @@ export type CalendarSyncStatus = { calendarId: CalendarId, report: SyncStatusRep
 firstSyncUnfinished: boolean, };
 
 /**
- * (new term) How many Events, UIDs in the Calendar `calendar`, an Undo
- * changed there.
+ * (new term) How many Events, UIDs in the Calendar `calendar`, an Undo or
+ * a redo changed there.
  */
 export type ChangedIn = { calendar: CalendarId, events: number, };
 
@@ -643,16 +643,16 @@ export type SyncStatuses = { overall: OverallStatus, accounts: Array<AccountSync
 export type TakenFields = { title: boolean, location: boolean, description: boolean, };
 
 /**
- * What Ctrl+Z or redo gives back: the Undo made, why the next step is
- * blocked, with nothing written, or that there is no step to take back.
+ * What Ctrl+Z or redo gives back: the Undo or redo made, why the next step
+ * is blocked, with nothing written, or that there is no step to take back.
  */
 export type UndoReply = { "kind": "undone" } & Undone | { "kind": "blocked", reason: BlockedReason, } | { "kind": "nothingToTakeBack" };
 
 /**
- * What an Undo took back, for its toast: the Snapshot it took back, the
- * change its toast names ([`NamedChange`]), the title of its Events where
- * they share one ([`shared_title`]), and how many Events the Undo changed
- * in each Calendar, by Calendar.
+ * What an Undo or a redo took back, for its toast: the Snapshot it took
+ * back, the change its toast names ([`NamedChange`]), the title of its
+ * Events where they share one ([`shared_title`]), and how many Events the
+ * Undo or redo changed in each Calendar, by Calendar.
  */
 export type Undone = { takenBack: SnapshotId, namedChange: NamedChange, title: string | null, changed: Array<ChangedIn>, };
 

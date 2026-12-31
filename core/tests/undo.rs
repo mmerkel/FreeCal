@@ -924,6 +924,27 @@ fn redo_stops_at_an_undo_of_a_dropped_snapshot() {
     assert!(titles(&core, home.id).is_empty());
 }
 
+/// ADR 0020, "An Undo": likewise Ctrl+Z at a redo whose Undo was dropped.
+#[test]
+fn ctrl_z_stops_at_a_redo_of_a_dropped_undo() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    core.create_event(dentist(home.id)).unwrap();
+    let created = newest(&harness);
+    ctrl_z(&core);
+    let undo = newest(&harness);
+    redo(&core);
+    drop(core);
+    drop_snapshot(&harness, created);
+    drop_snapshot(&harness, undo);
+
+    let core = harness.open();
+    assert_eq!(origins_and_undoes(&harness), ["3 redo"]);
+    assert_eq!(core.ctrl_z().unwrap(), UndoReply::NothingToTakeBack);
+    assert_eq!(titles(&core, home.id), ["Dentist"]);
+}
+
 /// Each Ctrl+Z takes back the next older of the user's own Snapshots, not
 /// the Undo before it; redo brings them back newest Undo first.
 #[test]
@@ -1101,6 +1122,49 @@ mod passing_over {
         server_refuses(0);
         redo(&core);
         assert_eq!(titles(&core, work.id), ["Dentist"]);
+    }
+
+    /// An Undo whose taken-back Snapshot was dropped isn't in the list
+    /// either while its Calendar is read-only, so redo doesn't stop at it.
+    #[test]
+    fn redo_passes_over_an_undo_of_a_dropped_snapshot_too() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let work = calendar(&core, "Work");
+        core.create_event(dentist(work.id)).unwrap();
+        let dropped = newest(&harness);
+        let lunch = timed("2026-10-06T12:00:00", "2026-10-06T13:00:00");
+        core.create_event(draft(home.id, "Lunch", lunch)).unwrap();
+        ctrl_z(&core);
+        ctrl_z(&core);
+        drop(core);
+        drop_snapshot(&harness, dropped);
+
+        let core = harness.open();
+        assert_eq!(core.redo().unwrap(), UndoReply::NothingToTakeBack);
+        core.set_calendar_read_only(work.id, true).unwrap();
+        redo(&core);
+        assert_eq!(titles(&core, home.id), ["Lunch"]);
+        core.set_calendar_read_only(work.id, false).unwrap();
+        assert_eq!(core.redo().unwrap(), UndoReply::NothingToTakeBack);
+    }
+
+    /// Ctrl+Z passes over a change only in a Read-only Calendar, but redo
+    /// ends at it as at any change of the user's own.
+    #[test]
+    fn a_change_only_in_a_read_only_calendar_still_ends_redo() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let home = calendar(&core, "Home");
+        let work = calendar(&core, "Work");
+        core.create_event(dentist(home.id)).unwrap();
+        ctrl_z(&core);
+        core.create_event(dentist(work.id)).unwrap();
+        core.set_calendar_read_only(work.id, true).unwrap();
+
+        assert_eq!(core.redo().unwrap(), UndoReply::NothingToTakeBack);
+        assert!(titles(&core, home.id).is_empty());
     }
 
     /// Steps passed over and taken back later, among steps in another

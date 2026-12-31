@@ -33,10 +33,10 @@ use super::{ContentAfterwards, ContentsAfterwards, SnapshotId, SnapshotOrigin, U
 use crate::store::{DatabaseTransaction, EntryVersionId, StoredSnapshot, UidEvent};
 use crate::{CalendarId, Result};
 
-/// What an Undo took back, for its toast: the Snapshot it took back, the
-/// change its toast names ([`NamedChange`]), the title of its Events where
-/// they share one ([`shared_title`]), and how many Events the Undo changed
-/// in each Calendar, by Calendar.
+/// What an Undo or a redo took back, for its toast: the Snapshot it took
+/// back, the change its toast names ([`NamedChange`]), the title of its
+/// Events where they share one ([`shared_title`]), and how many Events the
+/// Undo or redo changed in each Calendar, by Calendar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -62,8 +62,8 @@ pub struct NamedChange {
     pub made_at: DateTime<Utc>,
 }
 
-/// (new term) How many Events, UIDs in the Calendar `calendar`, an Undo
-/// changed there.
+/// (new term) How many Events, UIDs in the Calendar `calendar`, an Undo or
+/// a redo changed there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -72,8 +72,8 @@ pub struct ChangedIn {
     pub events: usize,
 }
 
-/// What Ctrl+Z or redo gives back: the Undo made, why the next step is
-/// blocked, with nothing written, or that there is no step to take back.
+/// What Ctrl+Z or redo gives back: the Undo or redo made, why the next step
+/// is blocked, with nothing written, or that there is no step to take back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -125,12 +125,6 @@ fn take_back_next<'a>(
 ) -> Result<UndoReply> {
     for step in candidates {
         let store = snapshot_writer.database_transaction();
-        // ADR 0020, "An Undo": what the Undo or redo took back is dropped,
-        // and with it what taking it back would have to know, as whether it
-        // is a move, so Ctrl+Z and redo end here.
-        if step.undoes.is_none() && !step.origin.is_users_own() {
-            return Ok(UndoReply::NothingToTakeBack);
-        }
         let events = store.snapshot_uids(step.id)?;
         assert!(
             !events.is_empty(),
@@ -152,6 +146,12 @@ fn take_back_next<'a>(
         // No failure: it is back in its place once the mark goes.
         if read_only.len() == calendars.len() {
             continue;
+        }
+        // ADR 0020, "An Undo": what the Undo or redo took back is dropped,
+        // and with it what taking it back would have to know, as whether it
+        // is a move, so Ctrl+Z and redo end here.
+        if step.undoes.is_none() && !step.origin.is_users_own() {
+            return Ok(UndoReply::NothingToTakeBack);
         }
         if let Some(name) = read_only.into_iter().min() {
             let reason = BlockedReason::CalendarReadOnly { name };
@@ -259,7 +259,7 @@ fn assert_changed_by_a_sync(
 }
 
 /// A Calendar and UID: an Event as the Local Store keys it, the unit an
-/// Undo takes back.
+/// Undo or a redo takes back.
 type EventOf = (CalendarId, String);
 
 /// The Undo History (ADR 0020, "Ctrl+Z and redo scan the line"): every
@@ -312,7 +312,7 @@ impl UndoHistory {
 
     /// `step`, then the Snapshot it takes back, and so on down, while the
     /// line holds them.
-    fn down_the_undos<'a>(
+    fn down_by_undoes<'a>(
         &'a self,
         step: &'a StoredSnapshot,
     ) -> impl Iterator<Item = &'a StoredSnapshot> {
@@ -324,7 +324,7 @@ impl UndoHistory {
     /// The change an Undo or a redo of `step` names ([`NamedChange`]).
     fn named_change(&self, step: &StoredSnapshot) -> NamedChange {
         let named = self
-            .down_the_undos(step)
+            .down_by_undoes(step)
             .find(|current| current.origin.is_users_own())
             .unwrap_or(step);
         NamedChange {
@@ -338,7 +338,7 @@ impl UndoHistory {
     /// 0023), so one whose other Calendar was removed with its Entry
     /// Versions isn't taken for a creation or a deletion.
     fn is_move(&self, step: &StoredSnapshot) -> bool {
-        self.down_the_undos(step).any(|current| {
+        self.down_by_undoes(step).any(|current| {
             current.origin
                 == (SnapshotOrigin::UserAction {
                     action: UserAction::MovedBetweenCalendars,

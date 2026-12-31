@@ -207,8 +207,10 @@ const MIGRATIONS: &[&str] = &[
         CHECK ((origin = 'user') = (user_action IS NOT NULL)),
         CHECK (undoes IS NULL OR origin IN ('undo', 'redo'))
     ) STRICT;
-    -- ADR 0020: an Undo or a redo is made naming the Snapshot it takes
-    -- back; it names none only once that one is gone.
+    -- ADR 0020, \"What is taken back is recorded by `undoes`\": an Undo or a
+    -- redo is made naming the Snapshot it takes back. The `CHECK` can't ask
+    -- it, as `undoes` empties itself later, and nothing here can tell that
+    -- from code emptying it.
     CREATE TRIGGER undo_names_a_snapshot_when_made
         BEFORE INSERT ON snapshot
         WHEN NEW.origin IN ('undo', 'redo') AND NEW.undoes IS NULL

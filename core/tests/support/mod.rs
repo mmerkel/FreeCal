@@ -910,7 +910,7 @@ pub fn drop_snapshot(harness: &Harness, snapshot: SnapshotId) {
     ));
 }
 
-/// The Undo `reply` says was made.
+/// What the Undo or redo `reply` says was made took back.
 pub fn undone(reply: UndoReply) -> Undone {
     match reply {
         UndoReply::Undone(undone) => undone,
@@ -918,7 +918,7 @@ pub fn undone(reply: UndoReply) -> Undone {
     }
 }
 
-/// Why the Undo `reply` says the next step is blocked.
+/// Why `reply` says the next step is blocked.
 pub fn blocked(reply: UndoReply) -> BlockedReason {
     match reply {
         UndoReply::Blocked { reason } => reason,
@@ -926,12 +926,12 @@ pub fn blocked(reply: UndoReply) -> BlockedReason {
     }
 }
 
-/// The Undo Ctrl+Z made.
+/// What Ctrl+Z took back.
 pub fn ctrl_z(core: &Core) -> Undone {
     undone(core.ctrl_z().unwrap())
 }
 
-/// The Undo redo made.
+/// What redo took back.
 pub fn redo(core: &Core) -> Undone {
     undone(core.redo().unwrap())
 }

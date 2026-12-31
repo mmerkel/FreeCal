@@ -43,3 +43,18 @@ Spec: US-146; "Calendar History". ADRs 0020, 0023. Layout: "Tables (end state)" 
   - No test is switched off or on. No departure from the layout plan.
   - New terms (code only): **is_forward_step** (new term), whether Ctrl+Z may take a Snapshot of this origin back (`SnapshotOrigin`, `core/src/history/mod.rs`); **undo_names_a_snapshot_when_made** (new term), the trigger of decision 3; **undo_names_an_action_or_a_redo** and **redo_names_an_undo** (new terms), two rules of the Store Check. `UndoHistory` is named after the glossary's Undo History; `Undos` is gone.
   - Conformance Breaches: none.
+- 2026-12-31: Review of b5ae78a..30e1d16.
+  - Fixed: an Undo or redo whose taken-back Snapshot was dropped ended Ctrl+Z and redo even where it is only in a Read-only Calendar, so isn't in the list (ADR 0020, "Snapshots only in Read-only Calendars aren't in the list"); it is passed over now, until the mark goes (`take_back_next`, `core/src/history/undo.rs`; test `redo_passes_over_an_undo_of_a_dropped_snapshot_too`, red first). Belongs to decision 1; nothing in 0.1 leads there.
+  - Fixed: tests that were missing: `ctrl_z_stops_at_a_redo_of_a_dropped_undo` (decision 1 for Ctrl+Z), `a_change_only_in_a_read_only_calendar_still_ends_redo` (decision 5 as built).
+  - Fixed: comments that said only an Undo does what a redo does too, in `store/mod.rs`, `guests.rs`, `event/mod.rs`, `history/mod.rs`, `history/undo.rs` and the tests' `guests.rs` and `support/mod.rs`; the trigger's comment in `schema.rs` claimed that `undoes` is empty only once the Snapshot named is gone, which nothing enforces.
+  - Fixed: `down_the_undos` is `down_by_undoes`, as it walks redos too.
+  - Fixed: the layout plan's row for `snapshot` names the trigger of decision 3, so there is one departure. Tickets 185 and 244 no longer name what went here.
+  - Declined: renaming the trigger `undo_names_a_snapshot_when_made`, which covers redos: `undo_takes_back_an_older_snapshot` covers both as well. Con: `undo_names_an_action_or_a_redo` beside them is on Undos alone.
+  - Declined: tying `is_forward_step` to the Store Check's list of origins an Undo may name. Con: ticket 11's origin has to be added in both; forgotten in the Store Check, it is reported at the first Undo of a restore.
+  - Declined: a method on `SnapshotOrigin` for "an Undo or a redo" in `read_only.rs`: used once. Con: one more place that asks for the kind of origin outside the type.
+  - 6, decision, for review: ADR 0023's list of what holds `undoes` (the `CHECK`, `UNIQUE`, the rest the Store Check's) lacks the trigger of decision 3; the ADR is left as it is until 3 is approved. Alternative: amend it now. Con of waiting: the ADR and the schema differ meanwhile.
+  - Decision 5, a second look: read literally, ADR 0020 says the other thing, as a Snapshot not in the list can't end redo. Example: undo in Home, edit in Work, mark Work read-only: redo finds nothing. Left as built and in 329, for the user to choose; the change is one condition in `redo_candidates`.
+  - Follow-up: none as a ticket; a box in 185 for an Undo whose chain of `undoes` ends in a dropped Snapshot further down.
+  - Stop test: no decision stops the run and none is a near miss. Of part A, 331 and 243 build on none of 1 to 6; 1 matters to 185 (0.3) alone, and 2 to 6 are each confined to one place.
+  - New terms, beside those above: **forward step** and **back step** (new terms, glossary, Internals): a step of the Undo History that Ctrl+Z may take back (an action, an import, a redo), and an Undo, which redo may take back. ADR 0020 and this ticket use them; `GLOSSARY.md` has neither. `down_by_undoes` (new term, code only): a step, then the Snapshot it takes back, and so on down.
+  - Conformance Breaches: none.

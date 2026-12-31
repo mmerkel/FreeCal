@@ -449,8 +449,8 @@ impl Loaded {
     /// Entries in its Calendar and UID differs from what it was then: made,
     /// changed or deleted since. A Snapshot the Local Store can't tell them
     /// at is refused as [`Meanwhile::Unknown`], `read` being untrusted. An
-    /// Undo that brings back the Entry Versions read makes them as read again
-    /// (ADR 0027).
+    /// Undo or a redo that brings back the Entry Versions read makes them as
+    /// read again (ADR 0023).
     fn check_as_read(&self, source: &impl Source, read: SnapshotId) -> Result<()> {
         let then = (source.events_with_uid_at(self.calendar_id, &self.uid, read)?)
             .ok_or(CoreError::ChangedSinceRead(Meanwhile::Unknown))?;
@@ -1028,8 +1028,8 @@ impl Opened {
     /// one check of every Occurrence Reference a change or a count hands
     /// back. A Stale Edit is refused with [`CoreError::ChangedSinceRead`]:
     /// one whose parts changed since, or whose Event Entry was deleted
-    /// (ADR 0027). An Undo that brings back the Entry Versions read makes
-    /// them current again. An identity that names no Event Entry is
+    /// (ADR 0027). An Undo or a redo that brings back the Entry Versions read
+    /// makes them current again. An identity that names no Event Entry is
     /// [`CoreError::EventNotFound`]; a Snapshot the Local Store can't tell
     /// the Event at, newer than the newest made or older than the History
     /// Horizon, is refused as [`Meanwhile::Unknown`],
