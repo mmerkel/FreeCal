@@ -35,3 +35,15 @@ Spec: "Untrusted content". ADR 0021 (case 1). `CODING_STANDARDS.md`, "Conformanc
   - 2, noted for a later Provider: the `CHECK` lists the Providers a second time beside `Provider`, so adding Google (0.2) changes it too; an account of a Provider missing there can't be added, which fails loudly.
   - Departures from the layout plan: none. New terms: none. Switched-off tests: none off or on.
   - Conformance Breaches: none added; item 3 is narrowed, the loose tables left are `caldav_server_object` and `caldav_ignored_resource` (187) and `unsent_change` (192).
+- 2026-12-31: Review of 8f6732c..a23a205.
+  - Fixed: the comment before the baseline migration named the flags of every table but `derived_utc_instants`.
+  - Fixed: a test's name and comment claimed every reader of a server Calendar, where it calls some. Now `a_server_calendars_address_and_server_objects_that_dont_read_stop_freecal` (`core/src/store/sql/mod.rs`).
+  - Fixed: `conformance.md` item 3 dated the `STRICT` of all the Calendar History's tables to 178, which did two of them, and gave no end for a value of the right type in the wrong form: that stays with the readers (ADR 0021, case 1).
+  - Fixed: nothing held the `CHECK`'s list of Providers equal to FreeCal's. A test compares the two (`the_providers_an_account_may_have_are_those_of_freecal`, `core/src/store/schema.rs`), through a list of every Provider (`Provider::ALL`) that reading a stored one uses too. Con: a Provider left out of that list isn't noticed by the compiler. It answers note 2 above.
+  - Fixed: the name of the new refusal test leaves out no case (the unknown Provider).
+  - Fixed, correcting "Departures from the layout plan: none" above: three files of its regression net (`settings`, `sidebar_state`, `local_store`) each lost a test, as this ticket asks, and the `CHECK`s share one comment (decision 1). Both are noted in the layout plan.
+  - Declined: one helper for the refusals of this ticket's test and of 178's beside it. The older test belongs to other tickets and tests other rules. Con: it still takes any refusal, a foreign key's too, for the one meant.
+  - Declined: tests of text that isn't UTF-8 in a Calendar's name, its sync token and an Account's keyring key. They had none before, and all go through the one reader (`stored`), tested on the address. Con: a reader that bypassed it there would be caught by Clippy alone.
+  - 1, decision, for review, stays open: one comment for all these `CHECK`s. No later ticket builds on it, so no `Stop:` and no near miss.
+  - Terms: "Sync Outcome" (new term), how a finished sync ended: Synced, Offline or Sync Error; proposed place: glossary (Internals). It is older than this ticket (15) and in the new comment in `schema.rs`; no approval found in the tickets.
+  - Follow-up tickets: none. Conformance Breaches: none added or ended; item 3 only reworded.

@@ -83,7 +83,7 @@ Not in 0.1, so no module, type, column or parameter is prepared for it: the merg
 
 ## Tables (end state)
 
-All in `store/schema.rs`, in its one baseline migration, which each ticket edits in place until 63 (ADR 0008). No code converts old rows; a development Local Store from before a change is deleted. Each constraint has a comment naming its rule; the Store Check holds the rest (ADR 0023, "Where the invariants are recorded"). Every table is `STRICT` (`CODING_STANDARDS.md`, "Conformance"). Tables no ticket here changes aren't listed.
+All in `store/schema.rs`, in its one baseline migration, which each ticket edits in place until 63 (ADR 0008). No code converts old rows; a development Local Store from before a change is deleted. Each constraint has a comment naming its rule (changed in ticket 243: the `CHECK`s on flags and on `account.provider` share one, before the baseline migration, as their rule is one); the Store Check holds the rest (ADR 0023, "Where the invariants are recorded"). Every table is `STRICT` (`CODING_STANDARDS.md`, "Conformance"). Tables no ticket here changes aren't listed.
 
 | Table | Change | Ticket |
 |---|---|---|
@@ -108,7 +108,7 @@ All in `store/schema.rs`, in its one baseline migration, which each ticket edits
 3. **The core interface against a server:** `core/tests/support/radicale.rs` (`Radicale`, `RewritingProxy`), for sync wiring, ETags, refusals and rewritten answers (187 to 201).
 4. **The window:** `src/test/fakeCore` and the App tests.
 
-**The regression net:** these files of `core/tests/` stay green with at most mechanical changes: `caldav_accounts`, `caldav_discovery`, `caldav_calendars`, `clock`, `settings`, `sidebar_state`, `view_state`, `local_account`, `local_store`, `local_calendars`, `event_times`, `import`, `events`, `sync_timing`. A ticket that has to change one beyond that has departed from this plan and says why. (194 lets adding a Calendar return before its First Sync; a test here that relied on the wait is changed there.)
+**The regression net:** these files of `core/tests/` stay green with at most mechanical changes: `caldav_accounts`, `caldav_discovery`, `caldav_calendars`, `clock`, `settings`, `sidebar_state`, `view_state`, `local_account`, `local_store`, `local_calendars`, `event_times`, `import`, `events`, `sync_timing`. A ticket that has to change one beyond that has departed from this plan and says why. (194 lets adding a Calendar return before its First Sync; a test here that relied on the wait is changed there.) (changed in ticket 243: `settings`, `sidebar_state` and `local_store` each lost a test of a damaged value, which the schema now refuses.)
 
 ## By ticket
 

@@ -24,6 +24,9 @@ pub enum Provider {
 }
 
 impl Provider {
+    /// Every Provider.
+    pub(crate) const ALL: [Self; 2] = [Provider::Local, Provider::CalDav];
+
     /// How the Local Store records the Provider.
     pub(crate) fn as_str(self) -> &'static str {
         match self {
@@ -33,7 +36,7 @@ impl Provider {
     }
 
     pub(crate) fn parse(stored: &str) -> Option<Self> {
-        [Provider::Local, Provider::CalDav]
+        Self::ALL
             .into_iter()
             .find(|provider| provider.as_str() == stored)
     }

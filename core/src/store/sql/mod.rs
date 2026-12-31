@@ -1556,12 +1556,12 @@ mod tests {
         crate::logged::panic_text(&*payload).unwrap().to_owned()
     }
 
-    /// Each reader of a server Calendar's address and of its Server Objects
-    /// stops FreeCal on a value that doesn't read, naming it, where it
+    /// A server Calendar's address or a value of its Server Objects that
+    /// doesn't read stops FreeCal, naming it, where the readers called here
     /// skipped the row or took a default. `STRICT` keeps the address text,
     /// not UTF-8.
     #[test]
-    fn every_reader_of_a_server_calendar_stops_on_a_value_that_doesnt_read() {
+    fn a_server_calendars_address_and_server_objects_that_dont_read_stop_freecal() {
         let at = |damaged: &Damaged| StoredRow::calendar(damaged.calendar.0);
         let object = |damaged: &Damaged| {
             let id = damaged

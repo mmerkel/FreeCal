@@ -50,12 +50,13 @@ const MIGRATIONS: &[&str] = &[
     // Every table is `STRICT`, so a value of the wrong type is refused when
     // written, but until tickets 187 and 192 replace them
     // `caldav_server_object`, `caldav_ignored_resource` and `unsent_change`.
-    // The flags of `calendar`, `event_entry`, `entry_version` and `app_state`
-    // are 0 or 1 and an Account's `provider` is one FreeCal has (`Provider`),
-    // by their `CHECK`s (all `CODING_STANDARDS.md`, "Conformance"). A value of the
-    // right type in a form its reader doesn't read, such as a colour or a
-    // Sync Outcome, stops FreeCal when read (ADR 0021, case 1); the Store
-    // Check holds what SQL can't check of the Calendar History.
+    // The flags of `calendar`, `event_entry`, `entry_version`,
+    // `derived_utc_instants` and `app_state` are 0 or 1 and an Account's
+    // `provider` is one FreeCal has (`Provider`), by their `CHECK`s (all
+    // `CODING_STANDARDS.md`, "Conformance"). A value of the right type in a
+    // form its reader doesn't read, such as a colour or a Sync Outcome,
+    // stops FreeCal when read (ADR 0021, case 1); the Store Check holds what
+    // SQL can't check of the Calendar History.
     //
     // A Calendar has at most one Event Entry per UID that isn't an
     // Exception, so that Exceptions pair with one Recurring Event (ticket
@@ -505,6 +506,7 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::account::Provider;
 
     /// ADR 0015: the Local Store refuses an href both mirrored and ignored,
     /// whether the Ignored Resource or the Server Object comes second, or
@@ -629,7 +631,7 @@ mod tests {
     /// Accounts, Calendars and settings are `STRICT` too, their flags are 0
     /// or 1, and an Account's Provider is one FreeCal has.
     #[test]
-    fn accounts_calendars_and_settings_refuse_a_wrong_type_and_a_flag_of_two() {
+    fn accounts_calendars_and_settings_refuse_a_wrong_type_a_flag_of_two_and_an_unknown_provider() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         let refused = |sql: &str, why: &str| {
@@ -665,6 +667,26 @@ mod tests {
             "INSERT INTO account (provider) VALUES ('exchange')",
             "CHECK constraint failed",
         );
+    }
+
+    /// The `CHECK` on `account.provider` lists the Providers a second time,
+    /// as SQL can't read them from `Provider`: this keeps the two equal.
+    #[test]
+    fn the_providers_an_account_may_have_are_those_of_freecal() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let account: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE name = 'account'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        let providers = Provider::ALL.map(|provider| format!("'{}'", provider.as_str()));
+        let check = format!("CHECK (provider IN ({}))", providers.join(", "));
+
+        assert!(account.contains(&check), "{check}: {account}");
     }
 
     /// Ticket 303 (ADR 0023, "Keeping and dropping"): the History Horizon
