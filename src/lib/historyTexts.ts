@@ -24,6 +24,8 @@ export function originText(origin: SnapshotOrigin): string {
       return t('history.origin.import');
     case 'undo':
       return t('history.origin.undo');
+    case 'redo':
+      return t('history.origin.redo');
     case 'incomingSync':
     case 'firstSync':
       return t('history.origin.server');

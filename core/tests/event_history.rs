@@ -11,7 +11,7 @@ use support::reference;
 
 use freecal_core::{
     CoreError, EventDraft, EventHistoryChange, EventHistoryLine, ExistingEvents, FieldGroupChange,
-    RepeatEnd, ScopeChoice, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
+    RepeatEnd, ScopeChoice, ShownTimes, SnapshotOrigin, StartedBy, UndoReply, UserAction,
 };
 use support::{
     Harness, OnServer, calendar, ctrl_z, dentist, details, draft, drop_snapshot, event, ics,
@@ -31,6 +31,7 @@ fn described(line: &EventHistoryLine) -> String {
         },
         SnapshotOrigin::Import => "import",
         SnapshotOrigin::Undo => "undo",
+        SnapshotOrigin::Redo => "redo",
         SnapshotOrigin::FirstSync | SnapshotOrigin::IncomingSync => "server",
     };
     let change = match &line.change {
@@ -437,17 +438,19 @@ fn an_exception_that_came_with_its_recurring_event_appeared() {
 }
 
 #[test]
-fn a_delete_followed_by_an_undo_shows_as_gone_then_the_version_again() {
+fn an_undo_of_a_delete_and_its_redo_show_as_the_version_again_then_gone() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let home = calendar(&core, "Home");
     let key = core.create_event(dentist(home.id)).unwrap();
     core.delete_event(&reference(&core, key)).unwrap();
     ctrl_z(&core);
+    assert!(matches!(core.redo().unwrap(), UndoReply::Undone(_)));
 
     assert_eq!(
         described_all(&core.event_history(key).unwrap()),
         [
+            "redo: gone",
             "undo: appeared Dentist",
             "deleted: gone",
             "created: appeared Dentist",

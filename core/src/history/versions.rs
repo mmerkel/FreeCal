@@ -11,7 +11,7 @@ use crate::store::{EntryVersionId, EventEntryId};
 use crate::{CalendarId, CoreError, Result};
 
 /// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,
-/// the Undo of `undoes` where there is one.
+/// the Undo or the redo that takes back `undoes`, where there is one.
 pub(super) fn insert_snapshot(
     sql: &Transaction,
     origin: SnapshotOrigin,

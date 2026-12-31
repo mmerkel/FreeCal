@@ -77,12 +77,26 @@ const INVARIANTS: &[Invariant] = &[
     },
     Invariant {
         name: "undo_takes_back_an_older_snapshot",
-        rule: "An Undo takes back an older Snapshot, which is still kept \
-               (ADR 0020, \"An Undo\").",
+        rule: "An Undo or a redo takes back an older Snapshot (ADR 0020, \"What is taken \
+               back is recorded by `undoes`\").",
+        query: "SELECT 'snapshot ' || id FROM snapshot WHERE undoes >= id",
+    },
+    Invariant {
+        name: "undo_names_an_action_or_a_redo",
+        rule: "An Undo takes back an action, a user action or an import, or a redo (ADR \
+               0020, \"What is taken back is recorded by `undoes`\").",
         query: "SELECT 'snapshot ' || undo.id FROM snapshot AS undo \
-                WHERE undo.undoes IS NOT NULL \
-                  AND (undo.undoes >= undo.id \
-                    OR NOT EXISTS (SELECT 1 FROM snapshot WHERE id = undo.undoes))",
+                JOIN snapshot AS undone ON undone.id = undo.undoes \
+                WHERE undo.origin = 'undo' \
+                  AND undone.origin NOT IN ('user', 'import', 'redo')",
+    },
+    Invariant {
+        name: "redo_names_an_undo",
+        rule: "A redo takes back an Undo (ADR 0020, \"What is taken back is recorded by \
+               `undoes`\").",
+        query: "SELECT 'snapshot ' || redo.id FROM snapshot AS redo \
+                JOIN snapshot AS undone ON undone.id = redo.undoes \
+                WHERE redo.origin = 'redo' AND undone.origin <> 'undo'",
     },
     Invariant {
         name: "recurrence_id_of_an_exception",
@@ -524,15 +538,17 @@ mod tests {
         );
     }
 
-    /// The deferred foreign key refuses an Undo of no Snapshot at the
-    /// commit, so only the order is left to the Store Check.
+    /// The deferred foreign key refuses an Undo of a Snapshot that isn't
+    /// there at the commit, so the order is left to the Store Check.
     #[test]
     fn an_undo_of_a_newer_snapshot_is_reported() {
         let sql = keeping_every_invariant();
         sql.execute_batch(
-            "INSERT INTO snapshot (made_at, origin, undoes) VALUES (2, 'undo', 1);
-             INSERT INTO snapshot (made_at, origin, undoes) VALUES (2, 'undo', 4);
-             INSERT INTO snapshot (made_at, origin, user_action) VALUES (2, 'user', 'edited');",
+            "BEGIN;
+             INSERT INTO snapshot (made_at, origin, undoes) VALUES (2, 'undo', 1);
+             INSERT INTO snapshot (made_at, origin, undoes) VALUES (2, 'undo', 5);
+             INSERT INTO snapshot (made_at, origin, user_action) VALUES (2, 'user', 'edited');
+             COMMIT;",
         )
         .unwrap();
         insert(&sql, "lunch", 3, None);
@@ -542,6 +558,34 @@ mod tests {
         assert_eq!(
             broken(&sql),
             [("undo_takes_back_an_older_snapshot", "snapshot 4".to_owned())]
+        );
+    }
+
+    /// An Undo of a user action, an import or a redo and a redo of an Undo
+    /// pass; an Undo of an Incoming Sync or of an Undo, and a redo of an
+    /// action or of a redo, don't.
+    #[test]
+    fn an_undo_or_a_redo_of_the_wrong_origin_is_reported() {
+        let sql = keeping_every_invariant();
+        sql.execute_batch(
+            "INSERT INTO snapshot (id, made_at, origin, undoes) VALUES
+                 (3, 2, 'import', NULL), (4, 2, 'import', NULL),
+                 (5, 3, 'undo', 1), (6, 3, 'undo', 3), (7, 3, 'redo', 5), (8, 3, 'undo', 7),
+                 (9, 4, 'undo', 2), (10, 4, 'undo', 6), (11, 4, 'redo', 4), (12, 4, 'redo', 11);",
+        )
+        .unwrap();
+        for snapshot in 3..=12 {
+            insert(&sql, &format!("event {snapshot}"), snapshot, None);
+        }
+
+        assert_eq!(
+            broken(&sql),
+            [
+                ("undo_names_an_action_or_a_redo", "snapshot 9".to_owned()),
+                ("undo_names_an_action_or_a_redo", "snapshot 10".to_owned()),
+                ("redo_names_an_undo", "snapshot 11".to_owned()),
+                ("redo_names_an_undo", "snapshot 12".to_owned()),
+            ]
         );
     }
 

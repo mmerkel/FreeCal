@@ -508,22 +508,6 @@ const VERSION_SPANS: &str = "(SELECT entry_version.*, calendar_id, uid, \
        AND entry_version.event_entry = span.event_entry \
      JOIN event_entry ON event_entry.id = span.event_entry)";
 
-/// The Calendars and UIDs each Undo changed, by the Undo: the Version
-/// Spans its Snapshot began, then those it ended, each looked up per Undo
-/// through its own index (`entry_version_span_begin`,
-/// `entry_version_span_end`); `CROSS JOIN` keeps the Undos outside, as
-/// the Local Store has no statistics to choose it by.
-const UNDO_UIDS: &str = "SELECT changed.id, calendar_id, uid, min(changed.event_entry) FROM ( \
-       SELECT snapshot.id, span.event_entry FROM snapshot \
-       CROSS JOIN entry_version_span AS span ON span.\"begin\" = snapshot.id \
-       WHERE snapshot.undoes IS NOT NULL \
-       UNION ALL \
-       SELECT snapshot.id, span.event_entry FROM snapshot \
-       CROSS JOIN entry_version_span AS span ON span.\"end\" = snapshot.id \
-       WHERE snapshot.undoes IS NOT NULL) AS changed \
-     JOIN event_entry ON event_entry.id = changed.event_entry \
-     GROUP BY changed.id, calendar_id, uid";
-
 /// An Event read as [`UID_EVENT`], with [`EVENT_FIELDS`] from column
 /// `fields`: the one reader of an Event with its IDs, Calendar and UID.
 fn read_uid_event(row: &Row, fields: usize) -> rusqlite::Result<UidEvent> {
@@ -552,9 +536,10 @@ fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
     read_uid_event(row, 4)
 }
 
-/// A Snapshot as an Undo and the choice of Ctrl+Z and redo read it (ADR
-/// 0027): its place in the line, when it was made, its origin and, for an
-/// Undo, the Snapshot it takes back.
+/// A Snapshot as Ctrl+Z and redo read it when they scan the line (ADR 0020,
+/// "Ctrl+Z and redo scan the line"): its place in the line, when it was
+/// made, its origin and, for an Undo or a redo, the Snapshot it takes back,
+/// none once that one is gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StoredSnapshot {
     pub id: SnapshotId,
@@ -669,23 +654,6 @@ impl Store {
                 Ok(calendar_and_uid(row, 0, event_entry))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(uids)
-    }
-
-    /// The Calendars and UIDs each Undo changed, as
-    /// [`Store::snapshot_uids`] reads them for one Snapshot.
-    pub(crate) fn undo_uids(&self) -> Result<HashMap<SnapshotId, HashSet<(CalendarId, String)>>> {
-        let mut stmt = self.conn.prepare_cached(UNDO_UIDS)?;
-        let mut uids: HashMap<SnapshotId, HashSet<(CalendarId, String)>> = HashMap::new();
-        let rows = stmt.query_map([], |row| {
-            let event_entry = computed(row, 3)?;
-            let undo = SnapshotId(row_id(row, 0)?);
-            Ok((undo, calendar_and_uid(row, 1, event_entry)))
-        })?;
-        for row in rows {
-            let (undo, calendar_and_uid) = row?;
-            uids.entry(undo).or_default().insert(calendar_and_uid);
-        }
         Ok(uids)
     }
 
@@ -1546,34 +1514,6 @@ mod tests {
         }
     }
 
-    /// The Undos' Calendars and UIDs are read through the indexes on the
-    /// Version Spans' `begin` and `end`, not a scan of every Version Span,
-    /// as they are on every Ctrl+Z and redo.
-    #[test]
-    fn the_undos_uids_are_read_through_the_indexes() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-
-        let mut stmt = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {}", super::UNDO_UIDS))
-            .unwrap();
-        let plan = stmt
-            .query_map([], |row| row.get::<_, String>(3))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-
-        for expected in [
-            "SEARCH span USING INDEX entry_version_span_begin",
-            "SEARCH span USING INDEX entry_version_span_end",
-        ] {
-            assert!(
-                plan.iter().any(|step| step.contains(expected)),
-                "{expected}: {plan:#?}"
-            );
-        }
-    }
-
     /// A Local Store with a server Calendar, its Account, a Server Object of
     /// the UID "u", then damaged by `damage`.
     pub(super) struct Damaged {
@@ -1675,8 +1615,6 @@ mod tests {
         let (d, expected) = with_a_uid_that_doesnt_read();
 
         let stop = stop_of(|| drop(d.store.snapshot_uids(SnapshotId(2))));
-        assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(d.store.undo_uids()));
         assert_eq!(stop, expected);
     }
 

@@ -11,6 +11,7 @@ import type {
   Signal,
   Undone,
   UndoReply,
+  NamedChange,
 } from '../core/types';
 import hostile from '../../fixtures/hostile-event.json';
 import { t } from '../i18n';
@@ -1236,6 +1237,19 @@ describe('Ctrl+Z and redo', () => {
     await dialogs.redo();
 
     expect(dialogs.toast?.message).toMatch(/^Redone: what was undone at .*14:02, 4 events\.$/);
+  });
+
+  test('an undo of a redo whose change the line no longer holds says what was redone', async () => {
+    const { core, dialogs } = await withWork();
+    const namedChange: NamedChange = { origin: { kind: 'redo' }, madeAt };
+    const changed = [{ calendar: work.id, events: 4 }];
+    core.answer('ctrlZ', undone({ namedChange, title: null, changed }));
+    await dialogs.undo();
+    expect(dialogs.toast?.message).toMatch(/^Undone: what was redone at .*14:02, 4 events\.$/);
+
+    core.answer('ctrlZ', undone({ namedChange, title: 'Standup', changed }));
+    await dialogs.undo();
+    expect(dialogs.toast?.message).toMatch(/^Undone: “\u2068Standup\u2069”\.$/);
   });
 
   test('with nothing to take back, the toast says so', async () => {

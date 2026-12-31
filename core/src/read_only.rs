@@ -53,10 +53,10 @@ impl ReadOnly {
     /// the Calendar `id`, which have guests as `has_guests` reads, or why
     /// not: an Incoming Sync and a First Sync may always edit, as they load
     /// what the server has; every other origin may not edit a
-    /// Read-only Calendar, nor, but an Undo, an Event with guests (ADR
+    /// Read-only Calendar, nor, but an Undo or a redo, an Event with guests (ADR
     /// 0020, "Events with guests"). A Read-only Calendar is named first, as
     /// the user can change that in FreeCal. `has_guests` is read only when
-    /// it decides, so that a sync and an Undo cost no query for it.
+    /// it decides, so that a sync, an Undo and a redo cost no query for it.
     pub fn may_edit_event(
         self,
         id: CalendarId,
@@ -67,7 +67,7 @@ impl ReadOnly {
             Ok(())
         } else if self.calendar_read_only() {
             Err(CoreError::CalendarReadOnly(id))
-        } else if origin != SnapshotOrigin::Undo && has_guests()? {
+        } else if !matches!(origin, SnapshotOrigin::Undo | SnapshotOrigin::Redo) && has_guests()? {
             Err(CoreError::EventHasGuests)
         } else {
             Ok(())
@@ -81,10 +81,11 @@ mod tests {
 
     const ID: CalendarId = CalendarId(7);
 
-    const EDITS: [SnapshotOrigin; 3] = [
+    const EDITS: [SnapshotOrigin; 4] = [
         SnapshotOrigin::EDITED,
         SnapshotOrigin::Import,
         SnapshotOrigin::Undo,
+        SnapshotOrigin::Redo,
     ];
 
     const SYNCS: [SnapshotOrigin; 2] = [SnapshotOrigin::IncomingSync, SnapshotOrigin::FirstSync];
@@ -131,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn guests_refuse_every_edit_but_a_syncs_and_an_undos() {
+    fn guests_refuse_every_edit_but_a_syncs_an_undos_and_a_redos() {
         let calendar = ReadOnly::calendar(false, false);
         for origin in [SnapshotOrigin::EDITED, SnapshotOrigin::Import] {
             let refused = calendar.may_edit_event(ID, origin, || Ok(true));
@@ -140,7 +141,8 @@ mod tests {
                 "{origin:?}"
             );
         }
-        for origin in SYNCS.into_iter().chain([SnapshotOrigin::Undo]) {
+        let undo_and_redo = [SnapshotOrigin::Undo, SnapshotOrigin::Redo];
+        for origin in SYNCS.into_iter().chain(undo_and_redo) {
             assert!(calendar.may_edit_event(ID, origin, no_guests_read).is_ok());
         }
     }

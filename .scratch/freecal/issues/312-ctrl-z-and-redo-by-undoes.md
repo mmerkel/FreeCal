@@ -14,20 +14,32 @@ Spec: US-146; "Calendar History". ADRs 0020, 0023. Layout: "Tables (end state)" 
 
 **Blocked by:** 329
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
 **Version:** 0.1
 
-- [ ] Ctrl+Z and redo by the scan: undo, redo, undo again, an action ending redo, Ctrl+Z after a redo its inverse (tests through the core interface)
-- [ ] Order by Snapshot ID: a clock set back doesn't reorder the line
-- [ ] Origin `redo`; `undoes` `UNIQUE` with `ON DELETE SET NULL`; the Store Check's rules, each with a test that breaks it
-- [ ] A Snapshot only in a Read-only Calendar isn't reached, and is again once the mark is removed
-- [ ] A blocked step stays the next one for Ctrl+Z and for redo; removing a Calendar, the one thing that deletes Snapshots in 0.1, leaves a line the Store Check passes and Ctrl+Z works on
-- [ ] `passes_over`, the "in effect" functions, `Store::undo_uids` and `undo_over_later_change` gone; comments point to ADR 0020's new sections
+- [x] Ctrl+Z and redo by the scan: undo, redo, undo again, an action ending redo, Ctrl+Z after a redo its inverse (tests through the core interface)
+- [x] Order by Snapshot ID: a clock set back doesn't reorder the line
+- [x] Origin `redo`; `undoes` `UNIQUE` with `ON DELETE SET NULL`; the Store Check's rules, each with a test that breaks it
+- [x] A Snapshot only in a Read-only Calendar isn't reached, and is again once the mark is removed
+- [x] A blocked step stays the next one for Ctrl+Z and for redo; removing a Calendar, the one thing that deletes Snapshots in 0.1, leaves a line the Store Check passes and Ctrl+Z works on
+- [x] `passes_over`, the "in effect" functions, `Store::undo_uids` and `undo_over_later_change` gone; comments point to ADR 0020's new sections
 
 ## Comments
 
 - 2026-12-31 (session 3 of the 0.1 plan): reduced, and blocked by 329 in place of 306. The empty Undo moved to 313. Strongest con of keeping `ON DELETE SET NULL`, which 0.1 needs only when a Calendar is removed: a rule in the schema for a drop that comes in 0.3; without it 185 would need a migration.
 - 2026-12-31 (329): the order by Snapshot ID is done already, for Ctrl+Z and redo (329, decision 1), with tests for a clock set back; `first_to_take_back` and `passes_over` are gone. Left here: "in effect" and the walk, `Store::undo_uids`, `undo_over_later_change` (always 0 since 329), and the origin `redo`.
+- 2026-12-31: Started from commit b5ae78a5bd63ece9cd56407ec8eafc9756e91022.
+  - Builds on: 329, decision 1 (the order by Snapshot ID); 329, decision 2 (a move with a removed Calendar is blocked) and 3 (which reason is told), kept as they are; 329, decision 6 (the column `undo_over_later_change`, dropped here).
+  - Built: each Undo and each redo records in `undoes` the one Snapshot it took back, and a redo has the origin `redo`. Ctrl+Z and redo scan the Undo History (`UndoHistory`, `core/src/history/undo.rs`): Ctrl+Z takes back the newest action, import or redo that no Snapshot names, redo the newest Undo that none names and that comes after the user's newest change. Ctrl+Z right after a redo takes back that redo, not the change again. "In effect" and its functions, `Store::undo_uids` and `undo_over_later_change` are gone.
+  - Tests: `core/tests/undo.rs` through the core interface: `ctrl_z_and_redo_each_take_back_the_one_before`, `removing_a_calendar_leaves_a_line_to_go_on_with`, `redo_stops_at_an_undo_of_a_dropped_snapshot`, beside those of 329 for a clock set back, Read-only Calendars and blocked steps; the Store Check's rules in `core/src/store/check.rs`, the schema's in `core/src/store/schema.rs`.
+  - 1, decision, for review: where the Snapshot an Undo or redo took back was dropped, Ctrl+Z or redo that reaches it finds nothing to take back, already now (ADR 0020, "An Undo"). Alternative: leave it to 185. Con: nothing in 0.1 leads there, as removing a Calendar removes an Undo along with what it took back; the test drops the Snapshot by hand.
+  - 2, decision, for review: "the Events' current Calendar" is the Calendar of the Event Entries the step changed, as in 329. Alternative: follow an Event the server moved to another Calendar. Con: such an Event counts in its old Calendar, which a literal reading of the ADR wouldn't have.
+  - 3, decision, for review: the Local Store refuses to make an Undo or redo that names no Snapshot, by a trigger, as the `CHECK` has to allow an emptied `undoes`. Alternative: leave it to the code. Con: one more trigger than the ticket names.
+  - 4, decision, for review: texts the ticket doesn't give: an Event's History says "Redone" for a redo (until now "Undone"), and the toast "what was redone at <time>" where the change itself is no longer in the line. Alternative: leave both to 317. Con: 317 may word them again.
+  - 5, decision, for review: an action only in a Read-only Calendar still ends redo, as in 329. Alternative: leave it out there too, as Ctrl+Z does. Con: redo then says there is nothing to redo because of a change Ctrl+Z passes over.
+  - No test is switched off or on. No departure from the layout plan.
+  - New terms (code only): **is_forward_step** (new term), whether Ctrl+Z may take a Snapshot of this origin back (`SnapshotOrigin`, `core/src/history/mod.rs`); **undo_names_a_snapshot_when_made** (new term), the trigger of decision 3; **undo_names_an_action_or_a_redo** and **redo_names_an_undo** (new terms), two rules of the Store Check. `UndoHistory` is named after the glossary's Undo History; `Undos` is gone.
+  - Conformance Breaches: none.

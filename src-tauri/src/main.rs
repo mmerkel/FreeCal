@@ -559,14 +559,15 @@ async fn run_import(
     outcome.map_err(ErrorCode::from)
 }
 
-/// Ctrl+Z: takes back the user's newest own Snapshot in effect, or says why
-/// it is blocked.
+/// Ctrl+Z: takes back the newest change of the user's own or redo not taken
+/// back yet, or says why it is blocked.
 #[tauri::command]
 fn ctrl_z(core: State<Core>) -> CommandResult<UndoReply> {
     core.ctrl_z().map_err(ErrorCode::from)
 }
 
-/// Redo: takes back the newest Undo in effect, or says why it is blocked.
+/// Redo: takes back the newest Undo not taken back yet, or says why it is
+/// blocked.
 #[tauri::command]
 fn redo(core: State<Core>) -> CommandResult<UndoReply> {
     core.redo().map_err(ErrorCode::from)

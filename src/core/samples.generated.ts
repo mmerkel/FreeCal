@@ -1137,6 +1137,9 @@ export const samples = {
       "kind": "undo"
     },
     {
+      "kind": "redo"
+    },
+    {
       "kind": "firstSync"
     },
     {

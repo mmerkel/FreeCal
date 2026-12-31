@@ -616,8 +616,8 @@ export class WindowDialogs {
   }
 
   /**
-   * Ctrl+Z (ADR 0027): takes back the user's newest own change in effect,
-   * after the Undo or redo running, if any. The toast says what it undid
+   * Ctrl+Z (ADR 0027): takes back the newest of the user's own changes and
+   * redos not taken back yet, after the Undo or redo running, if any. The toast says what it undid
    * and offers "Redo", or stays and says what blocks it. While a dialog is
    * open, a Ctrl+Z waiting does nothing.
    */
@@ -625,7 +625,7 @@ export class WindowDialogs {
     return this.#take(() => this.#core.ctrlZ(), false);
   }
 
-  /** Ctrl+Shift+Z: takes back the newest Undo in effect, as `undo` does, without "Redo". */
+  /** Ctrl+Shift+Z: takes back the newest Undo not taken back yet, as `undo` does, without "Redo". */
   redo() {
     return this.#take(() => this.#core.redo(), true);
   }

@@ -252,11 +252,11 @@ export type ImportSummary = { calendarId: CalendarId, newEvents: number, existin
 export type Meanwhile = "changed" | "deleted" | "unknown";
 
 /**
- * The change an Undo's toast names, by its origin and when it
- * was made: the Snapshot taken back, or, where that is an Undo, the change
- * it brings back, so a redo's toast names it as the first Undo's toast
- * did: following the Undos down, the first Snapshot that isn't an Undo.
- * Where the line no longer holds that Snapshot, the Snapshot taken back.
+ * The change the toast of an Undo or a redo names, by its origin and when
+ * it was made: the first change of the user's own from the Snapshot taken
+ * back down by `undoes`, so a redo's toast names what it brings back, as
+ * the Undo's toast did. Where the line no longer holds that change, the
+ * Snapshot taken back.
  */
 export type NamedChange = { origin: SnapshotOrigin,
 /**
@@ -588,7 +588,7 @@ export type SnapshotId = number & { readonly __brand: "SnapshotId" };
  * also decides where they may write. A Backup restore comes with
  * ticket 11, "Stop waiting and mark read-only" with ticket 200.
  */
-export type SnapshotOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
+export type SnapshotOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "redo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
 
 /**
  * An Event's description or location, ready to show and to edit.

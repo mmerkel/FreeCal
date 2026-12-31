@@ -1,7 +1,8 @@
-//! Undo and redo (ADR 0027): an Undo is a Snapshot that takes back an
-//! earlier one, a step, whole; Ctrl+Z takes back the user's newest own
-//! Snapshot, redo the newest Undo. A step with an Event the server changed
-//! since, or a Calendar FreeCal can't write, is blocked.
+//! Undo and redo (ADRs 0020 and 0027): each is a Snapshot that takes back an
+//! earlier one, a step, whole, and records it; Ctrl+Z takes back the newest
+//! change of the user's own or redo not taken back yet, redo the newest
+//! Undo. A step with an Event the server changed since, or a Calendar
+//! FreeCal can't write, is blocked.
 
 mod support;
 
@@ -266,7 +267,7 @@ mod what_it_reports {
     }
 
     #[test]
-    fn for_an_undo_of_an_undo_the_change_it_brings_back() {
+    fn for_a_redo_the_change_it_brings_back() {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         harness.clock.set("2026-10-03T14:02:00+02:00");
@@ -826,6 +827,103 @@ fn ctrl_z_and_redo_go_on_across_a_restart() {
     assert!(titles(&core, home.id).is_empty());
 }
 
+/// Every Snapshot in the line's order: its origin and, for an Undo or a
+/// redo, the Snapshot it records as taken back.
+fn origins_and_undoes(harness: &Harness) -> Vec<String> {
+    harness.read_local_store::<String>(
+        "SELECT id || ' ' || origin || coalesce(' of ' || undoes, '') FROM snapshot ORDER BY id",
+    )
+}
+
+/// ADR 0020, "What is taken back is recorded by `undoes`": Ctrl+Z right
+/// after a redo takes back that redo, not the change again, and each step is
+/// taken back once.
+#[test]
+fn ctrl_z_and_redo_each_take_back_the_one_before() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    core.create_event(dentist(home.id)).unwrap();
+    rename(&core, "2026-10-05", "Doctor");
+
+    for id in [2, 4, 6] {
+        assert_eq!(ctrl_z(&core).taken_back, SnapshotId(id));
+        assert_eq!(titles(&core, home.id), ["Dentist"]);
+        assert_eq!(redo(&core).taken_back, SnapshotId(id + 1));
+        assert_eq!(titles(&core, home.id), ["Doctor"]);
+    }
+    ctrl_z(&core);
+    ctrl_z(&core);
+    assert!(titles(&core, home.id).is_empty());
+
+    assert_eq!(
+        origins_and_undoes(&harness),
+        [
+            "1 user",
+            "2 user",
+            "3 undo of 2",
+            "4 redo of 3",
+            "5 undo of 4",
+            "6 redo of 5",
+            "7 undo of 6",
+            "8 redo of 7",
+            "9 undo of 8",
+            "10 undo of 1",
+        ]
+    );
+}
+
+/// Removing a Calendar takes the Snapshots only in it out of the line, the
+/// Undos and redos with what they took back; Ctrl+Z and redo go on with the
+/// rest. The Harness runs the Store Check.
+#[test]
+fn removing_a_calendar_leaves_a_line_to_go_on_with() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    let work = calendar(&core, "Work");
+    core.create_event(dentist(home.id)).unwrap();
+    core.create_event(dentist(work.id)).unwrap();
+    ctrl_z(&core);
+    redo(&core);
+    ctrl_z(&core);
+    ctrl_z(&core);
+    redo(&core);
+
+    core.delete_calendar(work.id).unwrap();
+
+    let line = ["1 user", "6 undo of 1", "7 redo of 6"];
+    assert_eq!(origins_and_undoes(&harness), line);
+    assert_eq!(core.redo().unwrap(), UndoReply::NothingToTakeBack);
+    assert_eq!(ctrl_z(&core).taken_back, SnapshotId(7));
+    assert!(titles(&core, home.id).is_empty());
+    redo(&core);
+    assert_eq!(titles(&core, home.id), ["Dentist"]);
+}
+
+/// ADR 0020, "An Undo": redo stops at an Undo whose taken-back Snapshot was
+/// dropped, rather than pass over it to an older Undo.
+#[test]
+fn redo_stops_at_an_undo_of_a_dropped_snapshot() {
+    let harness = Harness::new();
+    let core = harness.open_without_starting_calendars();
+    let home = calendar(&core, "Home");
+    core.create_event(dentist(home.id)).unwrap();
+    let dropped = newest(&harness);
+    let lunch = timed("2026-10-06T12:00:00", "2026-10-06T13:00:00");
+    core.create_event(draft(home.id, "Lunch", lunch)).unwrap();
+    ctrl_z(&core);
+    ctrl_z(&core);
+    drop(core);
+    drop_snapshot(&harness, dropped);
+
+    let core = harness.open();
+    let line = ["2 user", "3 undo of 2", "4 undo"];
+    assert_eq!(origins_and_undoes(&harness), line);
+    assert_eq!(core.redo().unwrap(), UndoReply::NothingToTakeBack);
+    assert!(titles(&core, home.id).is_empty());
+}
+
 /// Each Ctrl+Z takes back the next older of the user's own Snapshots, not
 /// the Undo before it; redo brings them back newest Undo first.
 #[test]
@@ -957,7 +1055,7 @@ fn uid_begun_by(harness: &Harness, snapshot: SnapshotId) -> String {
     uids[0].clone()
 }
 
-/// ADR 0027: a step only in Read-only Calendars is passed over.
+/// ADR 0020, "Snapshots only in Read-only Calendars aren't in the list".
 mod passing_over {
     use super::*;
 

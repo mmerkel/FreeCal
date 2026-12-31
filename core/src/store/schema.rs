@@ -72,7 +72,8 @@ const MIGRATIONS: &[&str] = &[
     // the past (Undo, redo, An Event's History) read the Version Spans of an
     // Event Entry, as do the foreign key from a Version Span to its Entry
     // Version and the Store Check: the index `entry_version_span_event_entry`.
-    // Deleting a Snapshot looks for an Undo naming it: the index on `undoes`.
+    // Deleting a Snapshot looks for the Undo or redo naming it: the index
+    // that `UNIQUE` gives `undoes`.
     // `current_entry_version` shows the user's current Entry Versions, those
     // of the open Version Spans.
     //
@@ -192,22 +193,28 @@ const MIGRATIONS: &[&str] = &[
     CREATE TABLE snapshot (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         made_at INTEGER NOT NULL,
-        origin TEXT NOT NULL CHECK (origin IN ('user', 'import', 'undo', 'incoming_sync')),
+        origin TEXT NOT NULL CHECK (origin IN ('user', 'import', 'undo', 'redo', 'incoming_sync')),
         user_action TEXT CHECK (user_action IN
             ('created', 'edited', 'rescheduled', 'moved_between_calendars', 'deleted')),
-        -- ADR 0020, \"An Undo\": an Undo names the Snapshot it takes back,
-        -- an older one (the Store Check's `undo_takes_back_an_older_snapshot`),
-        -- and only an Undo names one.
-        undoes INTEGER REFERENCES snapshot (id) DEFERRABLE INITIALLY DEFERRED,
-        -- Nothing writes it, as no Undo is made over a later change (ADR
-        -- 0027); it goes with ticket 312.
-        undo_over_later_change INTEGER NOT NULL DEFAULT 0
-            CHECK (undo_over_later_change IN (0, 1)),
+        -- ADR 0020, \"What is taken back is recorded by `undoes`\": the
+        -- Snapshot an Undo or a redo takes back; no other Snapshot names
+        -- one, and each is named at most once. Which Snapshot may be named
+        -- is the Store Check's (`undo_takes_back_an_older_snapshot`,
+        -- `undo_names_an_action_or_a_redo`, `redo_names_an_undo`). It
+        -- empties itself when the Snapshot named goes.
+        undoes INTEGER UNIQUE REFERENCES snapshot (id) ON DELETE SET NULL
+            DEFERRABLE INITIALLY DEFERRED,
         CHECK ((origin = 'user') = (user_action IS NOT NULL)),
-        CHECK ((origin = 'undo') = (undoes IS NOT NULL)),
-        CHECK (undo_over_later_change = 0 OR origin = 'undo')
+        CHECK (undoes IS NULL OR origin IN ('undo', 'redo'))
     ) STRICT;
-    CREATE INDEX snapshot_undoes ON snapshot (undoes) WHERE undoes IS NOT NULL;
+    -- ADR 0020: an Undo or a redo is made naming the Snapshot it takes
+    -- back; it names none only once that one is gone.
+    CREATE TRIGGER undo_names_a_snapshot_when_made
+        BEFORE INSERT ON snapshot
+        WHEN NEW.origin IN ('undo', 'redo') AND NEW.undoes IS NULL
+    BEGIN
+        SELECT RAISE(ABORT, 'an Undo or a redo names the Snapshot it takes back');
+    END;
     -- ADR 0023, \"Keeping and dropping\": the History Horizon, the newest
     -- Snapshot the drop has taken, no row before the first drop (ticket
     -- 185). A read older than it can't be told: Version Spans that ended
@@ -236,17 +243,15 @@ const MIGRATIONS: &[&str] = &[
         SELECT RAISE(ABORT, 'the History Horizon is older than every kept Snapshot and no newer than the newest made');
     END;
     -- ADR 0023, \"Who may write\": a Snapshot never changes, but for
-    -- `undoes`, from a Snapshot to empty alone, which the drop's `ON DELETE
-    -- SET NULL` will do (ticket 185; SQLite runs it as an update). Until
-    -- 185 the `CHECK` that an Undo names a Snapshot refuses that too.
+    -- `undoes`, from a Snapshot to empty alone, which its `ON DELETE SET
+    -- NULL` does (SQLite runs it as an update).
     CREATE TRIGGER snapshot_never_changes
         BEFORE UPDATE ON snapshot
         WHEN NOT (OLD.undoes IS NOT NULL AND NEW.undoes IS NULL
             AND NEW.id IS OLD.id AND NEW.made_at IS OLD.made_at
-            AND NEW.origin IS OLD.origin AND NEW.user_action IS OLD.user_action
-            AND NEW.undo_over_later_change IS OLD.undo_over_later_change)
+            AND NEW.origin IS OLD.origin AND NEW.user_action IS OLD.user_action)
     BEGIN
-        SELECT RAISE(ABORT, 'a Snapshot never changes, but for losing the Snapshot it undoes to the drop');
+        SELECT RAISE(ABORT, 'a Snapshot never changes, but for losing the Snapshot it undoes');
     END;
     -- ADR 0023, \"Keeping and dropping\": a new Snapshot is newer than the
     -- newest made, so newer than the History Horizon, and a read naming an
@@ -805,15 +810,11 @@ mod tests {
 
     /// Ticket 286, ADR 0023 ("Who may write"): a Snapshot refuses every
     /// update, of each of its columns, but that of `undoes` from a Snapshot
-    /// to empty alone, which is what the drop's `ON DELETE SET NULL` does
-    /// (ticket 185). Until 185 loosens the `CHECK` that an Undo names a
-    /// Snapshot, only the trigger is tested here, with `CHECK`s ignored.
+    /// to empty alone, which is what its `ON DELETE SET NULL` does.
     #[test]
     fn a_snapshot_refuses_every_update_but_losing_what_it_undoes() {
         let conn = with_two_snapshots();
         conn.execute_batch("INSERT INTO snapshot (made_at, origin, undoes) VALUES (2, 'undo', 1)")
-            .unwrap();
-        conn.pragma_update(None, "ignore_check_constraints", true)
             .unwrap();
         let assert_refused = |update: &str| {
             let refused = conn.execute(update, []).unwrap_err();
@@ -837,6 +838,47 @@ mod tests {
         assert_refused("UPDATE snapshot SET undoes = NULL WHERE id = 1");
         conn.execute("UPDATE snapshot SET undoes = NULL WHERE id = 3", [])
             .unwrap();
+    }
+
+    /// ADR 0020, "What is taken back is recorded by `undoes`": an Undo and a
+    /// redo are made naming a Snapshot, which no other names; no other
+    /// Snapshot names one; and the name goes with the Snapshot named.
+    #[test]
+    fn a_snapshot_is_taken_back_at_most_once_by_an_undo_or_a_redo() {
+        let conn = with_two_snapshots();
+        let made = |values: &str| {
+            conn.execute(
+                &format!(
+                    "INSERT INTO snapshot (id, made_at, origin, user_action, undoes) \
+                     VALUES ({values})"
+                ),
+                [],
+            )
+        };
+        made("3, 2, 'undo', NULL, 1").unwrap();
+        made("4, 2, 'redo', NULL, 3").unwrap();
+        for refused in [
+            "5, 3, 'undo', NULL, 1",
+            "5, 3, 'redo', NULL, 3",
+            "5, 3, 'undo', NULL, NULL",
+            "5, 3, 'redo', NULL, NULL",
+            "5, 3, 'user', 'edited', 4",
+            "5, 3, 'import', NULL, 4",
+            "5, 3, 'incoming_sync', NULL, 4",
+        ] {
+            assert!(made(refused).is_err(), "{refused}");
+        }
+
+        conn.execute("DELETE FROM snapshot WHERE id = 1", [])
+            .unwrap();
+        let undoes: Vec<Option<i64>> = conn
+            .prepare("SELECT undoes FROM snapshot ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(undoes, [None, None, Some(3)]);
     }
 
     /// Ticket 286, ADR 0023 ("Who may write"): what an Incoming Sync took

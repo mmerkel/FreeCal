@@ -1136,10 +1136,11 @@ impl Core {
         })
     }
 
-    /// Ctrl+Z (ADR 0027): takes back the newest of the user's own
-    /// Snapshots in effect, across all Calendars, whole, with an Undo, a
-    /// Snapshot of its own; or says why it is blocked, writing nothing. One
-    /// whose every Event is in a Read-only Calendar is passed over.
+    /// Ctrl+Z (ADR 0020, "Ctrl+Z and redo scan the line"): takes back the
+    /// newest change of the user's own or redo not taken back yet, across
+    /// all Calendars, whole, with an Undo, a Snapshot of its own; or says
+    /// why it is blocked, writing nothing (ADR 0027). One whose every Event
+    /// is in a Read-only Calendar is passed over.
     pub fn ctrl_z(&self) -> Result<UndoReply> {
         // Until ticket 313 hands it the Snapshot the window read.
         self.write_snapshot(
@@ -1149,13 +1150,14 @@ impl Core {
         )
     }
 
-    /// Redo (ADR 0027): takes back the newest Undo in effect that isn't a
-    /// redo, as [`Core::ctrl_z`] does a change; after a change of the user's
-    /// own since, there is nothing to take back.
+    /// Redo (ADR 0020, "A redo"): takes back the newest Undo not taken back
+    /// yet, as [`Core::ctrl_z`] does a change, with a redo, a Snapshot of its
+    /// own; after a change of the user's own since, there is nothing to take
+    /// back.
     pub fn redo(&self) -> Result<UndoReply> {
         // Until ticket 313 hands it the Snapshot the window read.
         self.write_snapshot(
-            SnapshotOrigin::Undo,
+            SnapshotOrigin::Redo,
             SnapshotRead::NothingReadBefore,
             history::redo,
         )

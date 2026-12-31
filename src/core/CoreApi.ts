@@ -243,11 +243,11 @@ export interface CoreApi {
   /** Lets go of the picked file without importing it. */
   discardImport(): Promise<void>;
   /**
-   * Ctrl+Z (ADR 0027): takes back the user's newest own Snapshot in effect
-   * whole, or says why it is blocked, writing nothing.
+   * Ctrl+Z (ADR 0027): takes back the newest of the user's own changes and
+   * redos not taken back yet, whole, or says why it is blocked, writing nothing.
    */
   ctrlZ(): Promise<UndoReply>;
-  /** Redo: takes back the newest Undo in effect, as `ctrlZ` does. */
+  /** Redo: takes back the newest Undo not taken back yet, as `ctrlZ` does. */
   redo(): Promise<UndoReply>;
   /** Opens an `http(s)://` or `mailto:` link in the system browser. */
   openLink(url: string): Promise<void>;

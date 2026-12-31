@@ -357,6 +357,12 @@ test('History lists the Event’s versions newest first, old values as text, wit
       change: { kind: 'changed', changes: [] },
     },
     {
+      madeAt: '2026-10-01T09:00:00Z',
+      origin: { kind: 'redo' },
+      ofRecurringEvent: false,
+      change: { kind: 'deleted' },
+    },
+    {
       madeAt: '2026-10-01T08:00:00Z',
       origin: { kind: 'undo' },
       ofRecurringEvent: false,
@@ -417,6 +423,7 @@ test('History lists the Event’s versions newest first, old values as text, wit
     expect.stringMatching(/Changes from the server Title/),
     expect.stringMatching(/Changed Description/),
     expect.stringMatching(/Imported No change in what FreeCal shows$/),
+    expect.stringMatching(/Redone Removed from the calendar$/),
     expect.stringMatching(/Undone “\u2068<b>standup<\/b>\u2069”$/),
     expect.stringMatching(/Deleted All occurrences Removed from the calendar$/),
     expect.stringMatching(/Moved from another calendar “\u2068Standup\u2069”$/),

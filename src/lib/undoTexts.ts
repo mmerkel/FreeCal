@@ -38,6 +38,8 @@ function changeText({ origin, madeAt }: NamedChange, shared: string | null, now:
       return t('undo.what.import', { time });
     case 'undo':
       return title === null ? t('undo.what.undo', { time }) : t('undo.what.titled', { title });
+    case 'redo':
+      return title === null ? t('undo.what.redo', { time }) : t('undo.what.titled', { title });
     case 'incomingSync':
     case 'firstSync':
       return t('undo.what.server', { time });

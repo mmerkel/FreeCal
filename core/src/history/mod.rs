@@ -69,6 +69,8 @@ pub enum SnapshotOrigin {
     },
     Import,
     Undo,
+    /// A redo: it takes back an Undo (ADR 0020, "A redo").
+    Redo,
     /// A page of a Calendar's First Sync: its Snapshot is an Incoming Sync
     /// Snapshot, one per page until ticket 194.
     FirstSync,
@@ -130,6 +132,7 @@ impl SnapshotOrigin {
             SnapshotOrigin::UserAction { action } => ("user", Some(action.stored_as())),
             SnapshotOrigin::Import => ("import", None),
             SnapshotOrigin::Undo => ("undo", None),
+            SnapshotOrigin::Redo => ("redo", None),
             SnapshotOrigin::FirstSync | SnapshotOrigin::IncomingSync => ("incoming_sync", None),
         }
     }
@@ -146,21 +149,30 @@ impl SnapshotOrigin {
             },
             ("import", None) => SnapshotOrigin::Import,
             ("undo", None) => SnapshotOrigin::Undo,
+            ("redo", None) => SnapshotOrigin::Redo,
             ("incoming_sync", None) => SnapshotOrigin::IncomingSync,
             _ => return None,
         };
         Some(read)
     }
 
-    /// Whether it is one of the user's own changes, which Ctrl+Z takes
-    /// back (ADR 0027): a user action or an import.
+    /// Whether it is one of the user's own changes, a user action or an
+    /// import, which ends redo (ADR 0020, "Ctrl+Z and redo scan the line").
     pub(crate) fn is_users_own(self) -> bool {
         match self {
             SnapshotOrigin::UserAction { .. } | SnapshotOrigin::Import => true,
-            SnapshotOrigin::Undo | SnapshotOrigin::FirstSync | SnapshotOrigin::IncomingSync => {
-                false
-            }
+            SnapshotOrigin::Undo
+            | SnapshotOrigin::Redo
+            | SnapshotOrigin::FirstSync
+            | SnapshotOrigin::IncomingSync => false,
         }
+    }
+
+    /// (new term) Whether it is a forward step, which Ctrl+Z takes back: a
+    /// change of the user's own or a redo (ADR 0020, "Ctrl+Z and redo scan
+    /// the line").
+    pub(crate) fn is_forward_step(self) -> bool {
+        self.is_users_own() || self == SnapshotOrigin::Redo
     }
 
     /// Whether it is an Incoming Sync, whose changes come from the server
@@ -193,7 +205,7 @@ pub(crate) type ContentsAfterwards = BTreeMap<EventEntryId, Option<ContentAfterw
 /// [`SnapshotWriter::write_contents`].
 pub(crate) enum ContentAfterwards {
     /// An Entry Version of the Event Entry, brought back with a new Version
-    /// Span: what an Undo does (ADR 0027). `fields` are the Entry Version's
+    /// Span: what an Undo and a redo do (ADR 0020). `fields` are the Entry Version's
     /// own.
     BroughtBack {
         id: EntryVersionId,
@@ -218,8 +230,8 @@ impl ContentAfterwards {
 /// adds the derived UTC instants of each Version Span it opens and deletes
 /// those of each one it ends. It adds the new Entry Version, even when an
 /// earlier one holds the same, ends the open Version Span of the one it
-/// replaces and opens one on the new; only an Undo opens one on an Entry
-/// Version it brings back (ADR 0023), as [`Self::bring_back`] asserts. A
+/// replaces and opens one on the new; only an Undo or a redo opens one on an
+/// Entry Version it brings back (ADR 0023), as [`Self::bring_back`] asserts. A
 /// step writes each Event once: ending a Version Span that began with the
 /// same Snapshot is refused by the Local Store. Each write checks that its
 /// Calendar may be written, and, until ticket 192, adds the Unsent Changes.
@@ -227,7 +239,7 @@ pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: SnapshotOrigin,
     made_at: i64,
-    /// For an Undo, the Snapshot it takes back.
+    /// For an Undo or a redo, the Snapshot it takes back.
     undoes: Option<SnapshotId>,
     /// The Snapshot its caller read at ([`SnapshotRead`]).
     read: SnapshotId,
@@ -300,10 +312,14 @@ pub(crate) fn write_snapshot<T>(
 }
 
 impl<'a> SnapshotWriter<'a> {
-    /// Makes the Snapshot the Undo of `undone`, before its first change; the
-    /// Local Store refuses it for any origin but an Undo.
+    /// Makes the Snapshot the Undo or the redo that takes back `undone`,
+    /// before its first change; the Local Store refuses it for any other
+    /// origin.
     pub(crate) fn undoes(&mut self, undone: SnapshotId) {
-        debug_assert!(self.snapshot.is_none(), "an Undo names its target first");
+        debug_assert!(
+            self.snapshot.is_none(),
+            "an Undo or a redo names its target first"
+        );
         self.undoes = Some(undone);
     }
 
@@ -354,8 +370,8 @@ impl<'a> SnapshotWriter<'a> {
     /// that ends and opens Version Spans, which [`Self::replace`] and
     /// [`Self::delete`] go through too. Content equal to the
     /// current Entry Version's writes nothing. An Entry Version brought back
-    /// gets a new Version Span, and only an Undo brings one back (ADR 0023,
-    /// asserted by [`Self::bring_back`]);
+    /// gets a new Version Span, and only an Undo or a redo brings one back
+    /// (ADR 0023, asserted by [`Self::bring_back`]);
     /// other content is a new Entry Version. Every open Version Span that
     /// ends does so before any opens, so that an Exception may take the
     /// recurrence ID another gives up, in any order. `EventNotFound` when
@@ -461,7 +477,7 @@ impl<'a> SnapshotWriter<'a> {
     ) -> Result<()> {
         assert!(
             self.undoes.is_some(),
-            "only an Undo brings back an Entry Version (ADR 0023)"
+            "only an Undo or a redo brings back an Entry Version (ADR 0023)"
         );
         let snapshot = self.snapshot()?;
         versions::open(self.sql(), version, event_entry, fields, snapshot)
@@ -964,11 +980,11 @@ mod tests {
         assert_eq!(event_entries(&store), [(id.0, 3, Some("Dentist".into()))]);
     }
 
-    /// ADR 0023: only an Undo brings back an Entry Version; every other
-    /// write makes a new one.
+    /// ADR 0023: only an Undo or a redo brings back an Entry Version; every
+    /// other write makes a new one.
     #[test]
-    #[should_panic(expected = "only an Undo brings back an Entry Version")]
-    fn an_entry_version_is_brought_back_only_by_an_undo() {
+    #[should_panic(expected = "only an Undo or a redo brings back an Entry Version")]
+    fn an_entry_version_is_brought_back_only_by_an_undo_or_a_redo() {
         let (_directory, store, calendar_id, id) = with_dentist();
         let brought_back = ContentAfterwards::BroughtBack {
             id: EntryVersionId(1),

@@ -637,6 +637,7 @@ fn samples_file() -> (String, Vec<String>) {
             },
             SnapshotOrigin::Import,
             SnapshotOrigin::Undo,
+            SnapshotOrigin::Redo,
             SnapshotOrigin::FirstSync,
             SnapshotOrigin::IncomingSync,
         ]),
