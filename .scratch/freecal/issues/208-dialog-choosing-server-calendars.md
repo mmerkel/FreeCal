@@ -16,6 +16,8 @@ Spec: US-5, US-6, US-152; "Adding server Calendars" under the frontend; "Untrust
 
 **Effort:** S
 
+**Version:** 0.2
+
 - [ ] The dialog opens from both places and lists the Available Calendars
 - [ ] "Add" stores the chosen Calendars and closes at once; they show in the sidebar while loading
 - [ ] Names from the server are shown as text only

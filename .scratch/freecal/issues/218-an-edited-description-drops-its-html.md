@@ -13,6 +13,8 @@ Spec: "Untrusted content"; "Sync engine". ADRs 0017 ("Part of the version"). Lay
 
 **Effort:** S
 
+**Version:** 0.1
+
 - [ ] Editing the description of an Event with an `X-ALT-DESC` sends a resource without it; editing its title keeps it (tests through the core interface)
 - [ ] Each scope of a Recurring Event's edit follows the same rule, with a test
 - [ ] 177's Event Comparison combines one side's edited description (without its HTML) with an alarm the other side added, already tested in `the_html_description_goes_with_the_description`; a test through the edit shows the edit gives that shape

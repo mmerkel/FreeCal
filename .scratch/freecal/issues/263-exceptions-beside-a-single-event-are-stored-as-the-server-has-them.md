@@ -19,6 +19,8 @@ Spec: "Recurrence"; "Untrusted content". ADR 0019, ADR 0021, ADR 0022. Layout: "
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] An Incoming Sync of a resource with an Event that doesn't repeat and two Exceptions shows three Events, at their own times, and records no Ignored Resource (test through the core interface, written first and failing)
 - [ ] Renaming the Event that doesn't repeat makes both Exceptions single Events with new UIDs and their fields as they were, in the same Snapshot; the Outgoing Sync updates the original resource with the Event alone and creates two resources
 - [ ] The same for a change of one Exception, a deletion of the Event, and making the Event repeat, with no dialog

@@ -2,7 +2,8 @@ import glob, re, subprocess, html, sys, os, shutil
 from datetime import date
 
 # Usage: tickets_pdf.py [--check] [feature-dir] [out.pdf]
-# --check only checks the tickets' header lines and writes nothing.
+# --check only checks the tickets' header lines, and their versions against the
+# release documents (<feature-dir>/release-X.Y.md), and writes nothing.
 CHECK = "--check" in sys.argv[1:]
 ARGS = [a for a in sys.argv[1:] if a != "--check"]
 FEATURE = ARGS[0] if len(ARGS) > 0 else ".scratch/freecal"
@@ -32,10 +33,12 @@ for f in sorted(glob.glob(os.path.join(ISSUES, "*.md")), key=lambda f: int(re.ma
         errors.append(f"{f}: **Blocked by:** must be `none` or ticket numbers of at least two digits like `08, 69, 100`")
     if not s or s.group(1) not in STATUSES:
         errors.append(f"{f}: **Status:** must be one of {', '.join(sorted(STATUSES))}")
+    v = re.search(r"^\*\*Version:\*\*[ \t]*(.*?)[ \t]*$", t, re.M)
     split = re.findall(r"\d{2,}", sp.group(1)) if sp else []
     tickets[num] = dict(
         num=num, title=title, blocked=blocked, status=s.group(1) if s else "?",
         split=split, effort=e.group(1) if e else "-", file=f,
+        version=v.group(1) if v else None,
     )
 
 missing = [t["file"] for t in tickets.values() if t["effort"] == "-" and not t["split"] and t["status"] != "wontfix"]
@@ -44,6 +47,49 @@ for t in tickets.values():
     for n in t["blocked"] + t["split"]:
         if n not in tickets:
             errors.append(f"{t['file']}: ticket {n} doesn't exist")
+
+# A feature with a release document plans by version: every open ticket carries
+# one, and a release document's tables list exactly the tickets of its version.
+releases = {}
+for f in glob.glob(os.path.join(FEATURE, "release-*.md")):
+    if m := re.fullmatch(r"release-(\d+\.\d+(?:\.\d+)?)\.md", os.path.basename(f)):
+        releases[m.group(1)] = f
+
+def order(version):
+    """Sorts versions; `unassigned` comes after every version."""
+    return (float("inf"),) if version == "unassigned" else tuple(map(int, version.split(".")))
+
+if releases:
+    for t in tickets.values():
+        t["valid"] = bool(re.fullmatch(r"\d+\.\d+(\.\d+)?|unassigned", t["version"] or ""))
+        t["open"] = t["status"] not in ("done", "wontfix") and not t["split"]
+        if t["version"] is None and t["open"]:
+            errors.append(f"{t['file']}: no **Version:** line")
+        elif t["version"] is not None and not t["valid"]:
+            errors.append(f"{t['file']}: **Version:** must be a version like `0.1`, or `unassigned`")
+    for t in tickets.values():
+        for d in t["blocked"] if t["open"] and t["valid"] else []:
+            b = tickets.get(d)
+            if b and b["open"] and b["valid"] and order(b["version"]) > order(t["version"]):
+                errors.append(f"{t['file']}: version {t['version']}, but its blocker {d} is {b['version']}")
+    for version, f in sorted(releases.items()):
+        cells = re.findall(r"^\|\s*([^|]*?)\s*\|", open(f).read(), re.M)
+        listed = [c for c in cells if re.fullmatch(r"\d{2,}", c)]
+        errors += [f"{f}: a row `New` has no ticket number yet" for c in cells if c == "New"]
+        errors += [f"{f}: ticket {n} is listed twice" for n in sorted(set(listed)) if listed.count(n) > 1]
+        for n in sorted(set(listed), key=int):
+            t = tickets.get(n)
+            if not t:
+                errors.append(f"{f}: ticket {n} doesn't exist")
+            elif t["split"]:
+                errors.append(f"{f}: ticket {n} was split; list its parts")
+            elif t["status"] == "wontfix":
+                errors.append(f"{f}: ticket {n} is wontfix")
+            elif t["version"] != version:
+                errors.append(f"{f}: lists ticket {n}, whose **Version:** is {t['version'] or 'missing'}")
+        for n, t in tickets.items():
+            if t["version"] == version and n not in listed and not t["split"] and t["status"] != "wontfix":
+                errors.append(f"{t['file']}: version {version}, but {f} doesn't list it")
 
 def cycle(n, path=()):
     if n in path:
@@ -154,17 +200,17 @@ def eff(e):
 rows = []
 for n, t in tickets.items():
     if t["split"]:
-        rows.append(f'<tr class="dim"><td>{n}</td><td>{html.escape(t["title"])}<div class="note">Split into {", ".join(t["split"])}</div></td><td>{badge("wontfix", "split")}</td><td>–</td><td>{", ".join(t["blocked"]) or "–"}</td><td>–</td></tr>')
+        rows.append(f'<tr class="dim"><td>{n}</td><td>{html.escape(t["title"])}<div class="note">Split into {", ".join(t["split"])}</div></td><td>{badge("wontfix", "split")}</td><td>–</td><td>–</td><td>{", ".join(t["blocked"]) or "–"}</td><td>–</td></tr>')
         continue
     blocked_txt = ", ".join(
         (f'<b>{d}</b>' if active[d]["status"] != "done" else d) for d in t["deps"]) or "–"
     unblocks = ", ".join(sorted(blocks[n], key=int)) or "–"
     cls = "dim" if t["status"] in ("done", "wontfix") else ("crit" if n in crit_set else "")
-    rows.append(f'<tr class="{cls}"><td>{n}</td><td>{html.escape(t["title"])}</td><td>{badge(t["status"])}</td><td>{eff(t["effort"])}</td><td>{blocked_txt}</td><td>{unblocks}</td></tr>')
+    rows.append(f'<tr class="{cls}"><td>{n}</td><td>{html.escape(t["title"])}</td><td>{badge(t["status"])}</td><td>{eff(t["effort"])}</td><td>{t["version"] or "–"}</td><td>{blocked_txt}</td><td>{unblocks}</td></tr>')
 
 frontier = sorted((n for n, t in open_.items() if ready(t)), key=lambda n: (-len(downstream(n)), int(n)))
 front_rows = "".join(
-    f'<tr class="{"crit" if n in crit_set else ""}"><td>{n}</td><td>{html.escape(open_[n]["title"])}</td><td>{badge(open_[n]["status"])}</td><td>{eff(open_[n]["effort"])}</td><td>{len(downstream(n))}</td></tr>'
+    f'<tr class="{"crit" if n in crit_set else ""}"><td>{n}</td><td>{html.escape(open_[n]["title"])}</td><td>{badge(open_[n]["status"])}</td><td>{eff(open_[n]["effort"])}</td><td>{open_[n]["version"] or "–"}</td><td>{len(downstream(n))}</td></tr>'
     for n in frontier)
 
 cnt = lambda st: sum(1 for t in active.values() if t["status"] == st)
@@ -225,7 +271,7 @@ tr.dim td {{ color: #8a8a8a; }} tr.crit td:first-child {{ color: #dc2626; }}
 
 <h2>Ready to start now ({len(frontier)})</h2>
 <p style="margin-top:0">Open tickets whose blockers are all done, sorted by how many open tickets they eventually unblock.</p>
-<table><tr><th>#</th><th>Ticket</th><th>Status</th><th>Effort</th><th>Unblocks (transitively)</th></tr>{front_rows}</table>
+<table><tr><th>#</th><th>Ticket</th><th>Status</th><th>Effort</th><th>Version</th><th>Unblocks (transitively)</th></tr>{front_rows}</table>
 
 <div class="graph"><h2 style="margin-top:0">Dependency graph</h2>
 <div class="legend">Arrow = "must come before"; done and wontfix tickets are left out.<i style="background:#dbeafe;border-color:#2563eb"></i>ready for agent<i style="background:#fde7c7;border-color:#d97706"></i>ready for human<i style="background:#f3e8ff;border-color:#9333ea"></i>needs triage<i style="background:#fff;border-color:#555;border-style:dashed"></i>open but blocked<i style="background:#fff;border-color:#dc2626;border-width:2.5px"></i>critical path · [S/M/L/XL] effort</div>
@@ -234,7 +280,7 @@ tr.dim td {{ color: #8a8a8a; }} tr.crit td:first-child {{ color: #dc2626; }}
 
 <h2>All tickets</h2>
 <p style="margin-top:0">Blockers in <b>bold</b> are not done yet. Red numbers are on the critical path.</p>
-<table><tr><th>#</th><th>Ticket</th><th>Status</th><th>Effort</th><th>Blocked by</th><th>Blocks</th></tr>{"".join(rows)}</table>
+<table><tr><th>#</th><th>Ticket</th><th>Status</th><th>Effort</th><th>Version</th><th>Blocked by</th><th>Blocks</th></tr>{"".join(rows)}</table>
 </body></html>"""
 html_path = OUT[:-4] + ".html"
 open(html_path, "w").write(page)
@@ -246,4 +292,5 @@ subprocess.run([chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer",
 os.remove(html_path)
 print(f"Wrote {OUT}: {len(active)} tickets, {len(open_)} open, ~{open_days:.0f} days remaining, longest chain {crit_txt}")
 for n in frontier[:3]:
-    print(f"  ready: {n} [{open_[n]['effort']}] {open_[n]['title']} (unblocks {len(downstream(n))})")
+    version = f", {open_[n]['version']}" if open_[n]["version"] else ""
+    print(f"  ready: {n} [{open_[n]['effort']}{version}] {open_[n]['title']} (unblocks {len(downstream(n))})")

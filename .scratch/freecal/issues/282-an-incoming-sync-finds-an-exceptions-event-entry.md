@@ -19,6 +19,8 @@ ADRs 0019, 0022, 0023. Layout: "By phase", P3, 282.
 
 **Effort:** M
 
+**Version:** 0.1
+
 - [ ] Each of the four steps has a unit test, and so has each pair of steps that could both apply
 - [ ] Deleted here and changed on the server: one Event Entry
 - [ ] Deleted and made again here: unchanged on the server, changed on it, and equal to the second after a send whose answer was lost

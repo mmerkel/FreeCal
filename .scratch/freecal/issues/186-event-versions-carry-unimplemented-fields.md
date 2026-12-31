@@ -20,6 +20,8 @@ Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Impo
 
 **Effort:** M
 
+**Version:** 0.1
+
 - [ ] The tree's column on `entry_version`; equality of Entry Versions includes it
 - [ ] An Incoming Sync and a First Sync fill it; a change on the server to an alarm alone makes an Incoming Sync Snapshot, and an Undo of that Snapshot takes it back
 - [ ] An import fills it
@@ -27,6 +29,7 @@ Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Impo
 - [ ] A new Exception and the new Recurring Event of "this and following events" have the original's tree
 - [ ] A move between CalDAV Calendars, into a Local Calendar and out of one carries the tree
 - [ ] An Event's History reads "changed in fields FreeCal doesn't show" for a change to the tree alone
+- [ ] A change made on a read that is no longer current is refused also where only Unimplemented Fields changed since (from 294): `a_change_to_unimplemented_fields_only_refuses_each_change` (`core/tests/stale_reads.rs`) is switched on
 - [ ] The tree isn't in any type of the core interface; the Store Check passes after every scenario
 - [ ] 216's Store Check also reads each Entry Version's tree: it deserialises, is already in canonical form, holds a whole entry of a managed property only where 238's Property Rules column allows it, and holds no `ical:VCALENDAR` entry (242); a test breaks each by hand and sees it reported
 - [ ] `GLOSSARY.md` follows (Entry Version: Unimplemented Fields stored)
@@ -35,3 +38,4 @@ Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Impo
 
 - 2026-11-30 (from the discussion of 235): when an edit gives a pinned Event its zone (ADR 0007, rule 4), `DTSTART` is written with a `TZID`, but floating times in tree entries under other names stay floating: an `RDATE` (until 73), and an `RRULE` FreeCal can't expand, with its floating `UNTIL` and the `EXDATE`s kept beside it. RFC 5545 then no longer holds: an `UNTIL` must be UTC when the start has a zone, and `RDATE` and `EXDATE` should match the start's type. Decide here whether the edit drops, rewrites in the Pinned Zone, or keeps such entries (and says so). Not reproduced in a test.
 - 2026-12-02 (with the user): the calendar level is no longer kept (242, ADR 0017 amended), so a new Exception and "this and following events" take the tree whole, and the Store Check of the tree also finds an `ical:VCALENDAR` entry.
+- 2026-12-31 (session 3 of the 0.1 plan): took over the one open case of 294.

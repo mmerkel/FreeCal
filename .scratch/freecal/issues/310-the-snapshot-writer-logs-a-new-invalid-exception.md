@@ -14,6 +14,8 @@ Spec: "Untrusted content", "Calendar History". ADRs 0021, 0022, 0024 ("No invali
 
 **Effort:** S
 
+**Version:** 0.3
+
 - [ ] A computed write that leaves an Exception naming no Occurrence, which named one before, writes one Log line (a test that bypasses the merge, through the Snapshot Writer)
 - [ ] A Server Version taken in as it is, holding such an Exception, writes none; nor an Exception that named none already
 - [ ] The cost measured and named in the ticket comment

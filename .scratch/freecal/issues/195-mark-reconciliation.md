@@ -14,6 +14,8 @@ Spec: "Sync engine". ADR 0019 ("Whether the server changed", "An untrusted base"
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] An Incoming Sync of a Calendar whose last Full Fetch is more than 7 days old fetches every resource; one within 7 days fetches only what changed
 - [ ] Every kind of Full Fetch sets the time of the last Full Fetch
 - [ ] A server's mark left on the user's unsent version, with the server holding the older version under the same ETag, gives a Conflict with the user's version kept as the User's Version, never an Incoming Sync Snapshot that silently replaces it

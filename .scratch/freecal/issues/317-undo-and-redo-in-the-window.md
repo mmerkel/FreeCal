@@ -18,6 +18,8 @@ Spec: US-146, US-150; "Calendar History"; "Toasts"; "Untrusted content". ADRs 00
 
 **Effort:** S
 
+**Version:** 0.3
+
 - [ ] Ctrl+Z over a later change to the same Field Group opens the Field Group Comparison labelled "Now" / "Before"; over several Events, the Event Comparison List; Save writes and the next Ctrl+Z moves on; Cancel writes nothing (component tests on the fake core)
 - [ ] An Undo without a Clash is made at once with its toast, naming what combined
 - [ ] Events left out are named in the toast with why
@@ -28,3 +30,4 @@ Spec: US-146, US-150; "Calendar History"; "Toasts"; "Untrusted content". ADRs 00
 ## Comments
 
 - 2026-12-25 (batch D7): inferred in D7, for review: a redo's dialog labels its columns "Now" / "Redone" (wording open); the toast of an Undo that combined names what it combined with.
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`). The Undo Prompt and its answers, which "The Undo Prompt goes" names, are already deleted by 329; what replaces 329's blocked Undo starts from its toasts.

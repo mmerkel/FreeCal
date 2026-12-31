@@ -19,6 +19,8 @@ Spec: US-156, US-157; "Creating and editing Events" and "Sync". ADRs 0019 ("A St
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] A Save merged with a change made meanwhile closes the editor and shows the toast naming the other change's Field Groups (a window test)
 - [ ] A Save on a Clash opens the Field Group Comparison labelled "Changed meanwhile" / "Your edit"; its Save writes and closes the editor; its Cancel goes back to the editor with the draft and the Notice (window tests on the fake core)
 - [ ] An edit over several UIDs (a move) on a Clash opens the Event Comparison List
@@ -65,3 +67,5 @@ Spec: US-156, US-157; "Creating and editing Events" and "Sync". ADRs 0019 ("A St
 2026-12-25: the user approved the component's name `EditorNotice.svelte` (`src/lib/`), code only.
 
 2026-12-26 (review of 321): Event Kind is now Occurrence Kind (`OccurrenceKind`, `OfTheRule` for an Occurrence of the rule), and the core no longer ignores it on input: the one check of a reference (`Opened::find_as_read`, `core/src/event/mod.rs`) judges the kind at the reference's Snapshot, and a kind the read didn't give, or one the call doesn't take, is a bug that stops FreeCal (ticket 321). `the_event_kind_handed_back_is_ignored` is now `a_kind_other_than_the_read_gave_is_a_bug` (`core/tests/stale_reads.rs`).
+
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`): every Stale Edit is refused (330), and the code that combined one is deleted (tag `design/before-0.1`). This ticket's "today" is that code; check its premises against 330 before starting. Whether it is built is decided after some weeks of daily use (ADR 0027).

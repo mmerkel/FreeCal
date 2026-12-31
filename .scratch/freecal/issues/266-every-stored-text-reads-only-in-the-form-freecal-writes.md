@@ -18,6 +18,8 @@ Spec: "Untrusted content". ADR 0021. Layout: "By phase", P2, 266.
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] For each reader, a stored text with the same value in another spelling (a space, a repeat, another order, `9:0:0`, another case) doesn't read and is reported by the Store Check, naming its column (tests written first and failing)
 - [ ] An Event row with such a text stops FreeCal when it's read, as an unreadable value does today
 - [ ] Every text the Local Store's writers write reads back to the same value and the same text (round-trip tests per reader)

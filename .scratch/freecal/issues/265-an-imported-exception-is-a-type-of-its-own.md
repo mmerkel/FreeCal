@@ -25,6 +25,8 @@ Spec: "Recurrence"; "Untrusted content". ADR 0021, ADR 0022. Layout: "By phase",
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] An `ImportedException` without a recurrence ID, an `ImportedException` with Exceptions, and an `ImportedEvent` with a recurrence ID don't compile (`compile_fail` doctests)
 - [ ] `run` (`import/mod.rs`) has no `match` on a recurrence ID; an import of a Recurring Event with Exceptions, of Exceptions without their Recurring Event, and of an Exception beside a stored Event that doesn't repeat keep passing their tests unchanged
 - [ ] An Incoming Sync of a resource with a Recurring Event and its Exceptions keeps passing its tests unchanged

@@ -117,6 +117,7 @@ Criteria: code quality, robustness, maintainability, fewer special cases, user e
    - rebuild `tickets.pdf`.
 2. **When 322 runs.** Proposed: right after 307 and before 308, since 308 starts touching Recurring Events and 306, 311 and 301 would then build on the one function. The alternative is folding it into the `/simplify` after 310, which avoids churn now but builds 311's "Save mine anyway" on the old paths first.
 3. **Promotion.** 322 (and 323, if kept) to ready-for-agent once placed.
+4. **The open editor (added 2026-12-31, the user's idea).** Ticket 330 gives 0.1 a call of its own to tell an open editor that its Event changed. With either outcome of 1, once the details are read by their Occurrence Reference and answer it followed to now, that answer can also say whether the Occurrence is as read, changed since or gone. An open editor then uses the same read, and `Core::is_read_current` (330) goes. The core has to say it, by Entry Versions, as at Save: the window comparing the values the editor shows would miss a change to the Unimplemented Fields only, which Save refuses, and one Occurrence Reference differing from another proves nothing, as its Snapshot moves with every change to any Event.
 
 ## Pointers
 

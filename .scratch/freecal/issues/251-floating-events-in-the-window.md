@@ -14,6 +14,8 @@ Spec: as ticket 247 leaves it. ADR 0007.
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] The details and the editor say that a Floating Event has no time zone, and, in a Calendar that pins, which zone FreeCal uses
 - [ ] Changing a Floating Event's title or dragging it keeps it as ticket 247 decides
 - [ ] The Calendar's menu shows and changes the setting, with the keyboard too

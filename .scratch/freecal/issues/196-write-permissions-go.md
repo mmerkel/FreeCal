@@ -16,6 +16,8 @@ Spec: none. ADR 0023 ("Who may write", "Where the invariants are recorded", "Con
 
 **Effort:** S
 
+**Version:** unassigned
+
 **Rewritten:** `core/tests/read_only.rs`, without the Guards' exceptions. **Deleted tests:** `store/mod.rs`'s `only_its_guard_makes_a_write_permission`.
 
 - [ ] No Write Permission type, parameter or Guard is left in `core/`

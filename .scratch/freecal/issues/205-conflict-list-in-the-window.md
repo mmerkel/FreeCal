@@ -21,6 +21,8 @@ Spec: US-71, US-73 to US-77, US-153, US-157; "Core application interface"; the s
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] The list for all Calendars or one, grouped by Calendar, opened from the Conflict Status Mark, an Event's details and the bar, kept current by "Conflicts changed"
 - [ ] A Conflict opens its Field Group Comparison labelled "Server" / "Yours" with 199's rows; Save, "All server" and "All yours" each end it; a deleted side is a whole-Event row
 - [ ] "Compare all" opens the Event Comparison List for a Calendar's Conflicts; its Save ends each

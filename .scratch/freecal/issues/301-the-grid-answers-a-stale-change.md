@@ -16,6 +16,8 @@ Spec: US-156, US-157; "Creating and editing Events". ADRs 0019, 0024, 0021. Layo
 
 **Effort:** S
 
+**Version:** 0.3
+
 - [ ] A drag on a stale read that merges stays where dropped and shows the toast (a window test)
 - [ ] A drag on a Clash opens the Field Group Comparison; Save writes, Cancel shows the Event as it is now; a drag of "this and following" on a Clash opens the Event Comparison List (window tests on the fake core)
 - [ ] A stale delete against a change meanwhile asks in the dialog; one against nothing changed goes ahead
@@ -28,3 +30,5 @@ Spec: US-156, US-157; "Creating and editing Events". ADRs 0019, 0024, 0021. Layo
 
 
 **2026-12-25, rewritten for the Undo and Divergence decisions** (batch D7 of `.scratch/freecal/undo-and-conflicts-decisions.md`; approved by the user in D4): a drag on a stale read no longer opens the editor with the drag in its draft; a Clash asks in the Field Group Comparison (316, or 320 for several UIDs), as the glossary's Stale Edit says. A stale delete is compared too (306). The comment above this one (2026-12-22) stands only for a read the core refuses. Inferred in D7, for review: Cancel in the dialog after a drag leaves the Event as it is now, the drag dropped.
+
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`): every Stale Edit is refused (330), and the code that combined one is deleted (tag `design/before-0.1`). This ticket's "today" is that code; check its premises against 330 before starting. Whether it is built is decided after some weeks of daily use (ADR 0027).

@@ -15,6 +15,8 @@ Spec: US-33, US-71; "Event chips stay sparse"; "Signals". ADR 0019 ("Conflicts e
 
 **Effort:** S
 
+**Version:** 0.3
+
 - [ ] Occurrences say whether their Event is in Conflict (a core test through the interface, after an Incoming Sync with a Conflict and after resolving it); the TypeScript types are regenerated
 - [ ] An Event in Conflict shows the badge on its chips in every view, as the chip's only mark, on small chips too
 - [ ] Component tests on the fake core; one look in the real window in light and dark (`run-freecal`)

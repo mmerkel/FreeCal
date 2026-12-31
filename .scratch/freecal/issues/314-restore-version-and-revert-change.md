@@ -15,6 +15,8 @@ Spec: US-148, US-155; "Calendar History". ADRs 0019 ("How a Conflict ends"), 002
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] Restore Version of a single Event and of a Recurring Event with Exceptions created, changed and deleted since, and of an Event deleted or moved since; refused in a Read-only Calendar (tests through the core interface)
 - [ ] The counts for the Recurring Event's warning
 - [ ] Revert Change of a user's Snapshot and of an Incoming Sync Snapshot, with later changes kept; it always answers the Divergences with the server count, and writes only through the second call
@@ -22,3 +24,5 @@ Spec: US-148, US-155; "Calendar History". ADRs 0019 ("How a Conflict ends"), 002
 - [ ] The types regenerated and the fake core
 
 ## Comments
+
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`). Tests the Mass-Change Guard's cases left out of 201: a Revert Change of an Incoming Sync Snapshot past the thresholds is paused, and so are Restore Versions past them made one by one. The Undo's computation it reuses is 313's, as 0.1's Undo compares nothing (329). The window's part is 340.

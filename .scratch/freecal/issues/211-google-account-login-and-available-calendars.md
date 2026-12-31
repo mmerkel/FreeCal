@@ -18,6 +18,8 @@ Spec: US-6, US-9, US-12; "Choosing server Calendars"; "Keyring" under Desktop in
 
 **Effort:** M
 
+**Version:** 0.2
+
 - [ ] Browser login with a loopback redirect and PKCE; tokens stored in the keyring only, and renewed
 - [ ] Discovery lists the Account's Calendars as Available Calendars, with whether the server lets the user change each
 - [ ] The window offers Google when adding an Account; several Google Accounts can be connected

@@ -19,6 +19,8 @@ Spec: US-73, US-76, US-157; "Sync engine". ADRs 0019 ("Server Event Merge"), 002
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] Levels 2 and 3 with their keys; a series renamed on one side and one Occurrence moved on the other combine; the series renamed against an Exception given another title, or a cancelled Occurrence, is a Clash of that Occurrence (tests through the core interface)
 - [ ] A Repeat Rule Clash where both changed what makes the Occurrences, or one did and the other changed an Exception or Excluded Date; a series' length changed is no Repeat Rule Clash
 - [ ] 217's cases: an Exception's new title on one side against the same Occurrence's new Location on the other, neither in the Base, combine; the same Occurrence's new title on both sides, differently, clash

@@ -22,6 +22,8 @@ Spec: US-157, US-73, US-150, US-156, US-97; "Core application interface" (Diverg
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] The dialog shows a Divergence from the fake core with its two columns labelled per case, a row per part that differs, the presets, the clashing rows marked; Save hands back a side per row, Cancel nothing (component tests)
 - [ ] "All theirs" and "All ours" set every row; Save with the presets keeps Theirs on every Clash
 - [ ] The diff marks removed, added and the same, readable without colour

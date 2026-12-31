@@ -16,6 +16,8 @@ Spec: US-148; "Calendar History". ADRs 0018, 0023 ("An Event's History"), 0024. 
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] Each line of An Event's History is the Two-Way Comparison of its version against the one before, narrowed to its Event Entry, with the rows the Field Group Comparison has (tests through the core interface: a move, a change of length, a title, a rule, a creation, a deletion, an Exception's line from before it existed)
 - [ ] The Unimplemented Fields shown in their Field Group's row or in "Other details", as the dialog shows them (test with a hostile property value, shown as text)
 - [ ] Lines collapsed by default with the summary, opened to the read-only rows through the Field Group Comparison's component; an open line stays open across a refresh; `aria-expanded` and focus (window tests)

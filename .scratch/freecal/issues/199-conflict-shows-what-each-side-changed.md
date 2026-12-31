@@ -17,6 +17,8 @@ Spec: US-73, US-76, US-157; "Core application interface" (Divergences); "Untrust
 
 **Effort:** S
 
+**Version:** 0.3
+
 - [ ] Each listed Conflict comes with its rows, from the merge of the Last Agreed Version, the User's Version and the current state, computed on reading: the Clashes, and the parts where the user's change isn't in effect
 - [ ] A later change on the server that takes the user's value removes that row; one that changes a row the user's change was taking turns it into a Clash
 - [ ] A Recurring Event: per-Occurrence rows, and one Repeat Rule Clash row with its parts where the rule differs

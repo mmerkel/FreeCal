@@ -23,6 +23,8 @@ Spec: US-16, US-17, US-19, US-154; "Writability"; "Calendar History". ADRs 0019 
 
 **Effort:** M
 
+**Version:** unassigned
+
 **Rewritten:** `core/tests/caldav_sync.rs`'s read-only and permission group; `caldav_send.rs`'s `a_write_the_server_refuses_is_a_sync_error_of_the_calendar`; `caldav.rs`'s `a_write_refused_for_its_content_is_no_refusal_of_writes`. The privilege read once when adding survives.
 
 - [ ] A Calendar whose writes are refused but that isn't marked stays editable, and its changes wait under "writes refused"
@@ -41,3 +43,4 @@ Spec: US-16, US-17, US-19, US-154; "Writability"; "Calendar History". ADRs 0019 
 
 - 2026-12-02 (from the discussion of 181's decisions): 181's Undo leaves out an Event, and Ctrl+Z and redo pass over a Snapshot, by the same `ReadOnly::calendar_read_only` (`core/src/read_only.rs`) that refuses edits; it is called in `Plan::make` (`core/src/history/undo.rs`). Making it follow the mark alone covers the Undo too. The test of "Undo, redo … work as in any writable Calendar" should include an Undo that would have asked first, as 181's did for a Calendar refusing writes.
 - 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/undo-and-conflicts-decisions.md`): setting the mark through "Stop waiting" ends every open Conflict of the Calendar, counted in the confirmation. Blocked by 190. The comment above names 181's Undo that asks first; since 313 an Undo answers its Divergences instead, tested the same way. Corrected the same day with the user: "Stop waiting" without setting the mark is only for a Calendar already marked, so both forms end the Conflicts. Changed again the same day with the user: a Calendar with the read-only mark has no Unsent Change and no open Conflict, so setting the mark, from anywhere, drops the one and ends the other, and "Stop waiting" on a Calendar already marked goes; the old rule that the mark only stops new changes (130) is reversed. Approved by the user the same day: waiting for a running Outgoing Sync; the origin renamed from "stop waiting" to `mark_read_only`, a name for the code only, as the menu makes it too.
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`): a Calendar whose server says it can't be written to is read-only in FreeCal, as built today. The window's part is now 339, no longer 203.

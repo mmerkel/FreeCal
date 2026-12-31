@@ -8,6 +8,8 @@
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] Import keeps `RDATE` (dates, date-times in any zone, and comma-separated lists, as `EXDATE` does) as extra Occurrences, as a managed field of the Entry Version, in its own column like `exdates`. Until this ticket an `RDATE` sits among the Unimplemented Fields (ticket 186) and is written back untouched. A migration, in Rust, moves it from the tree to the column in every Entry Version (ADR 0017), from its `ical:` name or from its neutral name if ticket 210 gave it one; the reader and the writer (tickets 175 and 176) then read and write the column, so CalDAV and export carry it
 - [ ] An Event with `RDATE` and no `RRULE` is a Recurring Event: today it imports as its first Occurrence only
 - [ ] An `RDATE` with `VALUE=PERIOD` gives an Occurrence with that period's own length; every other extra Occurrence lasts as long as the Event, as rule Occurrences do

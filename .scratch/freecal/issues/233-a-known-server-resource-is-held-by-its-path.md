@@ -14,6 +14,8 @@ Spec: "Sync", "Untrusted content". ADRs 0019 ("Server Objects", "One CalDAV reso
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] A test first shows the case above holding two rows at one path and the old UID's Event left behind, then the fix holds one
 - [ ] A resource fetched with a full-URL href is held at its path, and a later answer giving it as a path finds it held, in the CalDAV table and as an Ignored Resource
 - [ ] `changes` takes the held paths as they are; no map of held resources can lose one

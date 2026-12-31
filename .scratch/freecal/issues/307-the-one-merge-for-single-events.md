@@ -17,6 +17,8 @@ Spec: US-73, US-156, US-157; "Sync engine", "Calendar History". ADRs 0019 ("Serv
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] One `merge` over a value type with `parts` for levels 1 and 4; `compare_event`'s X1, X2, X5 and X9 replaced for single Events, O1 to O5 gone from the code
 - [ ] Property tests: `merge(b, o, o) = o`, `merge(b, b, t) = t`, `merge(b, o, b) = o`; swapping Ours and Theirs swaps the outcome and keeps the same Clashes
 - [ ] A test table with one case per pair of change kinds (none, created, deleted, a Field Group changed, the Occurrence part changed), at the UID and the Field Group

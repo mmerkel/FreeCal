@@ -13,6 +13,8 @@ Spec: US-80, US-93; "Import/export"; "Keyring" under Desktop interfaces; "Untrus
 
 **Effort:** M
 
+**Version:** 0.2
+
 - [ ] An expired login is a Sync Error on the Account with "Log in again"; after logging in again, sync resumes and waiting changes are sent
 - [ ] Logging in again as another Google account is refused
 - [ ] Google-only fields are exported as `X-` properties and read back on import, round-tripping exactly for a Google Calendar and dropped for a Local one

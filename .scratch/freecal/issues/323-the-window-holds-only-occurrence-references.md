@@ -18,6 +18,8 @@ Spec: "Creating and editing Events", "Calendar grid". ADRs 0020, 0025. Layout: "
 
 **Effort:** M
 
+**Version:** 0.2
+
 - [ ] `OccurrenceReference` is opaque in TypeScript: no module of the window reads its identity or Snapshot; a type test or lint holds it, and review no longer needs to
 - [ ] The Selection Key, `marks`, the details, a drag and the grid's callbacks carry the Occurrence Reference; `identityText`, `sameIdentity` and `src/lib/occurrenceIdentity.ts` go
 - [ ] `Core::occurrences` takes the held references and answers them followed to its Snapshot, or gone; the window compares references only within one answer; `src/test/answers.ts` and the samples follow
@@ -28,3 +30,5 @@ Spec: "Creating and editing Events", "Calendar grid". ADRs 0020, 0025. Layout: "
 ## Comments
 
 2026-12-26: From the review of 321, with the user (ADR 0025). Approved by the user: **Following an Occurrence** (glossary). Strongest con: the window can no longer tell on its own that two Occurrences are the same; each read of the grid carries the held references and gives them back, and ranges read in different answers can't be compared, so the window marks by the answer a reference came back in.
+
+- 2026-12-31 (session 3 of the 0.1 plan): version 0.2. Not started before the open question in `.scratch/freecal/occurrence-following-discussion.md` ("Critique", "Open") is decided: it holds an alternative simpler than ADR 0025, and the outcome may replace this ticket.

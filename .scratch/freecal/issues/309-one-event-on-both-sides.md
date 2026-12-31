@@ -14,6 +14,8 @@ Spec: US-73, US-156, US-157; "Sync engine". ADRs 0019, 0020 ("An Undo"), 0024. L
 
 **Effort:** S
 
+**Version:** 0.3
+
 - [ ] A UID created on both sides, equal: agreed, nothing asked; differing in one Field Group: one row, no Base; with differing Repeat Rules: a Repeat Rule Clash (tests through the core interface)
 - [ ] A change chosen over a deletion, a single Event and an Exception, keeps its UID and recurrence ID; `created_again` gone
 - [ ] 302's tests of "deleted meanwhile" with "save mine" rewritten to the kept UID

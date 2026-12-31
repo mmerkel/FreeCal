@@ -15,6 +15,8 @@ Spec: "Untrusted content". ADRs 0023 (option E), 0021.
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] Grilled with the user; the decisions recorded in ADR 0021 or a new ADR
 - [ ] A Local Store with a damaged Event opens to the dialog, and each remedy mends it
 

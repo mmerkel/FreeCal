@@ -8,6 +8,8 @@
 
 **Effort:** S
 
+**Version:** unassigned
+
 The decisions, with the strongest con of each (details in ticket 13's comments):
 
 - **Core layer**

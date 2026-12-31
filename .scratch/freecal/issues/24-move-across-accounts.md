@@ -16,6 +16,8 @@ Spec: US-48; "Moves across Accounts". ADRs 0017, 0023, 0020, 0024 ("One Divergen
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] Changing an Event's Calendar to one in another Account is one Snapshot spanning both Calendars, sent as a create to the target and a delete to the source
 - [ ] Neutral entries and those the target's Provider holds are carried; the others are dropped
 - [ ] The warning appears only when entries would be dropped, and the move is skipped if the user cancels
@@ -27,3 +29,4 @@ Spec: US-48; "Moves across Accounts". ADRs 0017, 0023, 0020, 0024 ("One Divergen
 - 2026-11-16: Reworded from the triage against ADRs 0017 to 0020: one Snapshot spanning both Calendars; the neutral entries and the target Provider's are carried. Blocked by 149 and 153. The comment of 2026-11-07 is outdated where it names Journal Transactions and Unsent Changes; its conclusion holds, as the two Outgoing Syncs send the move without code of its own.
 - 2026-11-28: References in the body renumbered for the redesign (new tickets 173 to 214). Comments above this one cite the old numbers; `redesign-plan.md`, "Old tickets in scope", maps them.
 - 2026-12-25, rewritten for the Undo and Divergence decisions (batch D7 of `.scratch/freecal/undo-and-conflicts-decisions.md`): no one-sided Undo of a move; a move whose other side can't be written is left out whole (313). Blocked by 313.
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`).

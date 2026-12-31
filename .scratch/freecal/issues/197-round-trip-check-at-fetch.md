@@ -16,6 +16,8 @@ Spec: "Event details"; "Untrusted content". ADR 0017 ("The round-trip check"). L
 
 **Effort:** M
 
+**Version:** 0.1
+
 - [ ] A resource that reads and writes back whole gives no Log line and no mark
 - [ ] Folding, line endings, letter case, order, `DTSTAMP`, `LAST-MODIFIED`, `PRODID`, `VERSION` and a renamed `TZID` don't count as lost
 - [ ] A part the reader leaves out (a reader stub that drops a property) gives a Log line naming it and sets the mark

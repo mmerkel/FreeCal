@@ -2,25 +2,26 @@
 
 **What to build:** The user can create, edit, move and delete Events in server Calendars while offline, and the unsent changes are sent when the connection returns. That part is built. What is left is the end of the quit flow: the user is warned when quitting with unsent changes, with the reason for each Calendar. Spec: US-131 and "Quitting" under Frontend.
 
-- **What "unsent" is now:** a Calendar has unsent changes while its user's side differs from what the server holds, read from the Current-Version Marks (ticket 192). Nothing is queued, and "Sync status changed" says whether a Calendar has unsent changes, not how many (ticket 202). The ticked boxes below were built on `unsent_change` and are history; tickets 192 and 202 change what they read and show.
+- **What "unsent" is now:** a Calendar has unsent changes while its user's side differs from what the server holds, read from the Current-Version Marks (ticket 192). Nothing is queued. The ticked boxes below were built on `unsent_change` and are history; ticket 192 changes what they read, and later ticket 202 what they show.
 - **Sending before quit** (`Core::send_before_quit`) runs an Outgoing Sync of each Calendar that has unsent changes and waits for those, or 5 seconds on the core's clock. It keeps this form on ticket 192's Outgoing Sync.
 - **Quit in the tray menu** goes through the window's quit flow (`WindowDialogs::quit`, `src/lib/windowDialogs.svelte.ts`), as closing the window does through the "quit asked" event. Ticket 139 still lists "tray Quit in the background quits at once" for review; this box follows the spec unless that review decides otherwise.
 - **The dialog's reasons** are read from derived state, one per Calendar that still has unsent changes, the first that applies:
   - its Account is Offline, or has a Sync Error;
   - the Calendar is paused by the Mass-Change Guard (ticket 201's kind of Sync Error): needs attention;
-  - the Calendar has an open Conflict, whose change was replaced by the server's version and waits for the user (its number of Conflicts in the Sync Status, ticket 190): needs attention;
   - the Calendar has another Sync Error;
   - otherwise "not sent yet", or "still sending" while its sync runs.
-  The dialog says the changes will be sent at the next start, or, for a paused Calendar and one with a Conflict, that they need the user's attention. "Waiting for approval" is no reason any more: a paused Calendar is one.
-- **The numbers:** the dialog and "Sending 2 changes…" name Calendars, or Events where the core can count them from the marks; a count of Unsent Changes no longer exists.
+  The dialog says the changes will be sent at the next start, or, for a paused Calendar, that they need the user's attention. "Waiting for approval" is no reason any more: a paused Calendar is one.
+- **The numbers:** the dialog and "Sending 2 changes…" name Calendars, or Events as the core counts them from the marks (192).
 
 Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 
-**Blocked by:** 190, 192, 201
+**Blocked by:** 192, 201
 
 **Status:** ready-for-agent
 
 **Effort:** M
+
+**Version:** 0.1
 
 - [x] Edits while the Account is Offline succeed locally and are queued
 - [x] Queued changes are replayed when the network returns, in order, through the same conditional requests and Change Journal recording
@@ -29,7 +30,7 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 - [x] An Occurrence with unsent changes gets a dashed outline once the change has waited more than a few seconds, or immediately when its Account is Offline (component test)
 - [x] Event details show "Not yet synced: <reason>"
 - [ ] Quitting with unsent changes (Quit in the main menu, Quit in the tray menu, or closing the window when that quits FreeCal) first tries to send them for a few seconds under the "Working…" dialog, then quits if that worked
-- [ ] If changes are still unsent, a modal dialog lists the Calendars with the reason for each (Offline, Sync Error, paused, Conflict, not sent yet) and says they'll be sent at the next start, or that they need attention for a Conflict or a paused Calendar. "Cancel" has initial focus; "Quit anyway" quits
+- [ ] If changes are still unsent, a modal dialog lists the Calendars with the reason for each (Offline, Sync Error, paused, not sent yet) and says they'll be sent at the next start, or that they need attention for a paused Calendar. "Cancel" has initial focus; "Quit anyway" quits
 - [x] Logout and system shutdown never wait for this and never show the dialog; what is unsent stays in the Local Store
 - [x] Core tests for the send-before-quit attempt with a controllable clock; component tests against the fake core for the dialog, Cancel and Quit anyway
 
@@ -61,3 +62,4 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 - 2026-11-16: Reworded from the triage against ADRs 0017 to 0020. Only the two quit-flow boxes remain, and the dialog's reasons are read from derived state. Blocked by 153 and 22 as agreed in the triage. Added while rewording: blocked by 133 as well, since the Conflict reason reads the number of Conflicts that 133 puts into the Sync Status. The comments above are history where they name `unsent_change`, Send Failures stored on it, the Sender's replay and the dashed outline.
 - 2026-11-22: Reworded from the grilling on critique 2 (ADRs 0018 to 0020 rewritten): a Conflict no longer stops a Calendar from sending.
 - 2026-11-28: References in the body renumbered for the redesign (new tickets 173 to 214). Comments above this one cite the old numbers; `redesign-plan.md`, "Old tickets in scope", maps them.
+- 2026-12-31 (session 3 of the 0.1 plan): reduced for 0.1: a Conflict is no reason for unsent changes, as the server's version wins and nothing stays open (ADR 0027), so 190 no longer blocks this.

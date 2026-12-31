@@ -16,6 +16,8 @@ Spec: US-101, US-102; "Notifications" under Desktop interfaces; "Untrusted conte
 
 **Effort:** L
 
+**Version:** 0.2
+
 - [ ] Reminders are a column of the Entry Version, read by the reader, written by the writer; the migration moves them out of the Unimplemented Fields
 - [ ] A notification is shown when a reminder stored on an Event (or Occurrence) becomes due (tested with the controllable clock and a recording fake notifier)
 - [ ] Snooze re-shows the notification later; dismiss stops it; neither makes a Snapshot

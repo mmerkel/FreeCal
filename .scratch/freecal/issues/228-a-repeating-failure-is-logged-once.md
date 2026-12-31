@@ -13,6 +13,8 @@ Spec: "Sync". ADR 0021.
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] A test syncs a failing Account three times and finds one Log line, then a second when the cause changes
 - [ ] The ticket comment lists each Log line a sync can write again, with how it now follows the rule
 

@@ -22,6 +22,8 @@ Spec: US-151, US-31, US-46, US-47; "Attendees"; "Untrusted content".
 
 **Effort:** XL
 
+**Version:** unassigned
+
 - [ ] Grilling session with the user; decisions recorded here and in ADRs
 - [ ] Split into implementation tickets with Effort and Blocked by lines
 

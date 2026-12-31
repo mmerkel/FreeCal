@@ -6,7 +6,7 @@ Decided with the user on 2026-12-31. ADR 0024 merges every Divergence part by pa
 
 **An Undo or a redo happens only without a Divergence.** Any later change to an Event the step changed blocks it, also a change to another part. A toast says why, and the step stays the next one, so the steps before it can't be reached either. A step over several Events is taken back whole or not at all, so a step partly in a Read-only Calendar or a removed one is blocked too.
 
-**A Stale Edit is always refused.** The editor shows a notice; the draft stays editable and can be selected and copied, only Save is disabled, and Cancel closes the editor. A drag or a delete on a read that is no longer current is refused with a toast, and the drag snaps back.
+**A Stale Edit is always refused.** The editor shows a notice as soon as the change arrives, not only at Save; the draft stays editable and can be selected and copied, only Save is disabled, and Cancel closes the editor. A drag or a delete on a read that is no longer current is refused with a toast, and the drag snaps back.
 
 The rest of the design is the target's: sync compares with the server's Current-Version Marks and finds what each side changed (ADR 0019), an Undo is a Snapshot that names the one it takes back (ADR 0020), and every change is in the Calendar History (ADR 0023). So a later version replaces what happens when a Divergence is found, not how it is found. For each of the three kinds it is decided separately, after some weeks of daily use, whether and how far ADR 0024 is built (planned for 0.3).
 

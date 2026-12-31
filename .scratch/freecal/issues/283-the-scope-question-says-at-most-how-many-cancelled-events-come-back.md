@@ -18,6 +18,8 @@ Spec: US-42, US-43; "Recurrence". ADR 0022. Layout: "By phase", P2, 283.
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] The example above counts two, and the window says "Up to 2 cancelled events come back"; for one, "1 cancelled event may come back"
 - [ ] A change of the repeat rule alone counts none: the same series only shortened to two Occurrences (counts two today; test written first and failing), and one made every other week
 - [ ] A change of the time and of the frequency or interval in one edit counts each cancelled Occurrence it drops (counts none today; test written first and failing)

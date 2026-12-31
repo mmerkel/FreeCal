@@ -16,6 +16,8 @@ Spec: "Untrusted content". ADR 0021 (case 1). `CODING_STANDARDS.md`, "Conformanc
 
 **Effort:** S
 
+**Version:** 0.1
+
 - [ ] `account`, `calendar` and `app_state` are `STRICT`; their flags and `account.provider` carry `CHECK`s
 - [ ] A test sees a wrong type, a flag of 2 and an unknown provider refused
 - [ ] Each test of a damaged value still damages something SQLite accepts, or is deleted where nothing can be

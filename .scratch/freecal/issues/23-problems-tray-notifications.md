@@ -15,6 +15,8 @@ Spec: US-71, US-109, US-110, US-111; "Tray" and "Notifications" under Desktop in
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] The tray icon follows the same overall status as the window indicator, driven by the same Signals inside the shell
 - [ ] The tray menu: Open FreeCal, Sync now, a line per Calendar with Conflicts (with their number) and per Sync Error, at most 8 and then "n more…", Quit; choosing a problem line opens the window at it
 - [ ] With the window closed, one notification per new Sync Error and one per Calendar whose open Conflicts go from none to some, none for its further Conflicts

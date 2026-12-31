@@ -18,6 +18,8 @@ Spec: "Recurrence"; "Untrusted content". ADR 0021, ADR 0022. Layout: "By phase",
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] An Entry Version stored with a recurrence ID that isn't in its one form (written with an Unguarded Write) stops FreeCal when the writer builds its resource, and nothing is sent (test written first and failing)
 - [ ] Comparing an `ObtainedRecurrenceId`, or putting one into `EventFields`, doesn't compile (a `compile_fail` doctest)
 - [ ] A Snapshot that writes a start in another zone and leaves an Exception of its UID in the old form stops FreeCal before it commits, and the Local Store is as before (test through the Snapshot Writer, written first and failing)

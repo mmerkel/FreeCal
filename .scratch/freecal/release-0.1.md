@@ -11,7 +11,7 @@ Everything built so far stays, except what "Differences from the spec" and phase
 - **Calendars:** Local, CalDAV both ways, and **Subscribed Calendars** (`GLOSSARY.md`). A Subscribed Calendar is read-only, is listed in the sidebar group "Subscriptions", and is refreshed hourly and by "Sync now". Its changes are in the Calendar History. Its address is kept in the keyring, as a secret iCal address works like a password, and never reaches the Log or an error text. If a refresh fails, the last Events stay, with a Sync Error.
 - **Sync Divergence** (ADR 0027): the server's version wins, including all changed Occurrences of the Event. A toast stays until dismissed. The replaced change keeps a permanent mark in the Calendar History, also shown in the Event's History.
 - **Undo and redo** (ADR 0027): only without a Divergence; any later change blocks. A toast says so, and the step stays, so older steps are out of reach too. A step over several Events is all or nothing.
-- **Stale Edit** (ADR 0027): a notice in the editor. The draft stays editable and selectable, only Save is disabled, and Cancel closes. A stale drag or delete is refused with a toast, and the drag snaps back.
+- **Stale Edit** (ADR 0027): a notice in the editor as soon as the change arrives. The draft stays editable and selectable, only Save is disabled, and Cancel closes. A stale drag or delete is refused with a toast, and the drag snaps back.
 - **Histories:** An Event's History and the Calendar History, to view only.
 - **Import:** as it is built today.
 - **Mass-Change Guard:** with its "Send" button.
@@ -32,7 +32,7 @@ Everything built so far stays, except what "Differences from the spec" and phase
 | Editor, Stale Edit | "Standup" was changed meanwhile, so it can't be saved. Copy what you need, then cancel. |
 | Stale drag or delete | "Standup" was changed meanwhile. Please try again. |
 
-The Undo ticket checks that a sync is the only possible cause of a blocked Undo. Any other cause gets a text of its own. For a redo, the last two Undo texts begin with "Can't redo".
+Ticket 329 checks that a sync is the only possible cause of a blocked Undo. Any other cause gets a text of its own. For a redo, the last two Undo texts begin with "Can't redo".
 
 ## Differences from the spec
 
@@ -52,7 +52,7 @@ The Undo ticket checks that a sync is the only possible cause of a blocked Undo.
 | Attendees (US-151) | none; Events with guests stay read-only |
 | The Unsent Mark and the Status Marks of ticket 202, the progress of a sync (US-72, US-152) | what is built today |
 | Mark Reconciliation once a week (ticket 195) | none |
-| Changes wait when a server starts refusing writes (US-154, ticket 200) | today's behaviour (see "Open") |
+| Changes wait when a server starts refusing writes (US-154, ticket 200) | today's behaviour: a Calendar whose server refuses writes is read-only |
 | `.rpm` and AppImage (US-114, US-115) | `.deb` only |
 | A manual check against a Google test account before each release | against Posteo and Infomaniak |
 
@@ -60,16 +60,16 @@ Also not in 0.1: a copy of the Local Store before migrations.
 
 ## Tickets, in working order
 
-The order of the rows is the order of work. "New" tickets get their number when they are written. A ticket marked "reduced" is built only as far as this table says. A ticket that isn't in the table isn't in 0.1.
+The order of the rows is the order of work. Each ticket has the line `**Version:** 0.1`; a check before each commit compares those lines with these tables (`docs/agents/issue-tracker.md`). A ticket marked "reduced" is built only as far as this table says. A ticket that isn't in the table isn't in 0.1.
 
 ### A. Simplify first
 
 | Ticket | What 0.1 builds |
 |---|---|
-| New | Undo and redo without merging. Deleted, not switched off: the "asks first" dialog and its answers, the comparison inside Undo, the partial Undo |
-| New | A Stale Edit is always refused. The combining of a Stale Edit is deleted; the editor's notice and the toast for a drag or delete are added. The check that notices the change stays, and so does the comparison (`compare_event`), which 189 needs |
+| 329 | Undo and redo without merging. Deleted, not switched off: the "asks first" dialog and its answers, the comparison inside Undo, the partial Undo |
+| 330 | A Stale Edit is always refused. The combining of a Stale Edit is deleted; the editor's notice and the toast for a drag or delete are added. The check that notices the change stays, and so does the comparison (`compare_event`), which 189 needs |
 | 312 | Reduced: each Undo records the one step it took back. The column `snapshot.undo_over_later_change` goes |
-| New | Development and production are separate (ADRs 0005 and 0006) |
+| 331 | Development and production are separate (ADRs 0005 and 0006) |
 | 243 | `account`, `calendar` and `app_state` are `STRICT` |
 
 ### B. Sync
@@ -97,7 +97,7 @@ The order of the rows is the order of work. "New" tickets get their number when 
 
 | Ticket | What 0.1 builds |
 |---|---|
-| New | The toast and the permanent mark for a change replaced by the server |
+| 332 | The toast and the permanent mark for a change replaced by the server |
 | 207 | Reduced: the Calendar History window, to view only. If 0.1 takes too long, this is the first to be postponed, as the mark also shows in the Event's History |
 
 ### D. Around it
@@ -105,15 +105,16 @@ The order of the rows is the order of work. "New" tickets get their number when 
 | Ticket | What 0.1 builds |
 |---|---|
 | 11 | Reduced: Backups, one Calendar restored at a time |
-| New | Subscribed Calendars, probably two tickets: fetching and storing; the window |
-| New | One source for the version (ADR 0026) |
+| 333 | Subscribed Calendars: fetching and storing |
+| 334 | Subscribed Calendars in the window |
+| 335 | One source for the version (ADR 0026) |
 | 28 | Reduced: the `.deb` |
 
 ### E. Release
 
 | Ticket | What 0.1 builds |
 |---|---|
-| New | The manual test on Posteo and Infomaniak (below) |
+| 336 | The manual test on Posteo and Infomaniak (below) |
 | 63 | The migrations are squashed; from here on they are fixed (ADR 0008) |
 
 Then the tag `v0.1.0`.
@@ -122,7 +123,7 @@ Then the tag `v0.1.0`.
 
 - Creating, editing, moving and deleting, single and recurring, from both sides, and offline.
 - "Save, sync, reopen the editor": if the server rewrites the Event and the editor then says "was changed meanwhile", that is fixed in 0.1.
-- "Save, sync, Ctrl+Z": a blocked Undo is accepted in 0.1 and only noted for 0.2.
+- "Save, sync, Ctrl+Z": a blocked Undo is accepted in 0.1 and only noted for 0.2 (338).
 - Importing a Google export into the test calendar. **First** find out, from the code and with an invented Event whose only guest is an address of the user's own, whether importing Events with attendees makes the server send invitations. If it does, settle that before any real export is imported.
 
 ## After the tag, by the user
@@ -134,19 +135,14 @@ Then the tag `v0.1.0`.
 
 ## Later versions
 
-- **0.2:** Google and reminders (Google is reconsidered if the user's calendars have all moved to CalDAV); the relaxed Undo rule for a server that rewrites an Event after receiving it; tickets 322 and 323, after the open question of `occurrence-following-discussion.md` is decided.
-- **0.3:** the remaining Divergence work of ADR 0024, decided separately for each of the three kinds after some weeks of use; Restore Version; dropping old history (ticket 185). To be discussed with the user before the Undo's part (ticket 313) is built: a move whose other Calendar was removed, which blocks Ctrl+Z for good in 0.1.
-- **0.4:** feeds that change their Event IDs at every download.
-- **Before 1.0, unassigned:** attendees, time zone settings, Floating Events.
+- **0.2:** Google (27, 208, 210 to 214, with the export, 09, which 214 needs) and reminders (12, 141) (Google is reconsidered if the user's calendars have all moved to CalDAV); the relaxed Undo rule for a server that rewrites an Event after receiving it (338); tickets 322 and 323, after the open question of `occurrence-following-discussion.md` is decided.
+- **0.3:** the remaining Divergence work of ADR 0024, decided separately for each of the three kinds after some weeks of use; Restore Version and Revert Change (314, 340); dropping old history (185); the Status Marks (202), which the Conflict list needs. To be discussed with the user before the Undo's part (ticket 313) is built: a move whose other Calendar was removed, which blocks Ctrl+Z for good in 0.1.
+- **0.4:** feeds that change their Event IDs at every download (337).
+- **Before 1.0, unassigned:** attendees, time zone settings, Floating Events. Also unassigned, taken out of tickets reduced for 0.1: 339 (the window's part of refused writes), 341 (several Calendars restored at once), 342 (`.rpm` and AppImage).
 
-## Open
+The `**Version:**` line of each ticket decides; this list only sums up.
 
-To be settled when the tickets are written:
+## Settled when the tickets were written
 
-- **Assumed:** 208 (the dialog choosing server Calendars) and 200 (refused writes wait as if offline) aren't in 0.1. Check that today's way of adding server Calendars still works after 194.
-
-Decided on 2026-12-31, to be written into the tickets:
-
-- **An Undo or redo of a step partly in a read-only or removed Calendar** is blocked whole, with a text of its own. For a removed Calendar this concerns moves, as only a move still shows that its other side is gone: removing a Calendar deletes its part of the Calendar History (ADR 0023). Of an import into several Calendars, one of them removed since, only the rest is left, and is taken back as a whole step. The block by a removed Calendar is permanent in 0.1; what a later version does is to be discussed (ticket 313).
-- **A blocked redo** has a text of its own.
-- **An edit made while the previous one is being sent** needs no rule of its own (193): the server's answer is compared with what was sent. If the server stored it unchanged, only the user has changed the Event, and the newer edit is sent next. If the server rewrote it, both sides changed it, and the server's version wins, with the toast and the mark (ADR 0027, "Consequences").
+- **208 and 200 aren't in 0.1.** Today's way of adding server Calendars still works after 194, which now also keeps the sidebar's "Loading for the first time…" and "Not loaded yet", as 202 isn't in 0.1 either.
+- **What was decided on 2026-12-31** about a step partly in a read-only or removed Calendar and about a blocked redo is in 329, and about an edit made while the previous one is being sent in 193.

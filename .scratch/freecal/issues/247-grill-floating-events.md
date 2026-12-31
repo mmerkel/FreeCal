@@ -27,6 +27,8 @@ Spec: US-50 to US-54; "Out of Scope". ADRs 0007, 0012.
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] Grilling session with the user; decisions recorded in tickets 248 to 251
 - [ ] ADR 0007 amended, with its rejected option "Floating times as a third kind"; the spec has a user story for the setting and its passages on floating times; `GLOSSARY.md` has the agreed terms
 - [ ] Tickets 248 to 251 are reworded, split or re-sized from the decisions and set to `ready-for-agent`

@@ -14,6 +14,8 @@ Spec: US-91, US-92; "Import/export"; "Untrusted content". ADR 0017.
 
 **Effort:** M
 
+**Version:** 0.2
+
 - [ ] Export one Calendar to a single `.ics`
 - [ ] Export everything to a `.zip`, one `.ics` per Calendar, organised by Account
 - [ ] The file dialog goes through a portal-friendly API

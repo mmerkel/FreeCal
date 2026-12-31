@@ -8,6 +8,8 @@
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] Import keeps every `RRULE` and every `EXRULE` of an Event as managed fields of the Entry Version. Until this ticket the further `RRULE`s and the `EXRULE`s sit among the Unimplemented Fields (ticket 186) and are written back untouched. A migration, in Rust, moves them from the tree to their columns in every Entry Version (ADR 0017); the reader and the writer (tickets 175 and 176) then read and write the columns, so CalDAV and export carry them
 - [ ] Occurrences are the union of every `RRULE`'s starts with the Event's start (ticket 73), less every `EXRULE`'s starts and the `EXDATE`s; a start two rules give is one Occurrence
 - [ ] `COUNT` and `UNTIL` work per rule, as RFC 2445 defines them; the derived bounds (`start_utc`/`end_utc`) are open-ended when any `RRULE` is

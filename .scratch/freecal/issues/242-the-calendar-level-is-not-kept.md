@@ -16,6 +16,8 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
 
 **Effort:** S
 
+**Version:** 0.1
+
 - [ ] The reader keeps nothing of the calendar level but the `VTIMEZONE`s of unknown `TZID`s, for one UID and for several
 - [ ] What it left out is returned by name; the import and the Incoming Sync write one Log line per text, through a tested function; nothing the writer sets fresh, no `METHOD` and no `CALSCALE:GREGORIAN` is in it
 - [ ] A `CALSCALE` other than `GREGORIAN` is reported as an RFC violation

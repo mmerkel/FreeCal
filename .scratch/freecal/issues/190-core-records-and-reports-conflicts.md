@@ -25,6 +25,8 @@ Spec: US-33, US-71, US-76, US-77, US-148; "Core application interface"; "Signals
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] The `conflict` and `conflict_event_entry` tables, cascading with the Incoming Sync Snapshot, with the insert trigger and `resolved_at` set once
 - [ ] A second open Conflict of one Calendar and UID, inserted by hand, is refused by the unique index; a resolved one beside an open one is allowed
 - [ ] The Incoming Sync writes a Conflict with a Conflict Event Entry per single Event of the UID and their Last Agreed Versions for each UID it replaces, in its Database Transaction, and nowhere else
@@ -44,3 +46,4 @@ Spec: US-33, US-71, US-76, US-77, US-148; "Core application interface"; "Signals
 
 - 2026-12-22, the grilling of 298 (with the user): no change to this ticket. `conflict` gets no kind: a Stale Edit is never a Conflict (ADR 0019, "A Stale Edit is no Conflict"; 300, 302, 291, 301). One sentence added to ADR 0019, kept here: a later change on the server to an Event in an open Conflict is followed like any other, and the Conflict stays as it was; test it with the other cases.
 - 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/undo-and-conflicts-decisions.md`): at most one open Conflict per Calendar and UID, by a unique index; nothing of a UID is merged on a Clash; the Server Version isn't stored, and the list compares with the current state, so the comment of 2026-12-22 ("the Conflict stays as it was") no longer holds: what the Conflict shows follows the server's later changes (199); the Store Check asks that an open Conflict's Event has no Unsent Change. The box for `LaterChange`'s `replaced` goes with 183's Undo Prompt (313).
+- 2026-12-31 (session 3 of the 0.1 plan): builds on 332: a replaced change is recorded there in `server_event_replacement` and has its toast and mark. Decide here whether the Conflict's rows take its place or name it.

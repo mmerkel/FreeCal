@@ -16,6 +16,8 @@ Spec: "Untrusted content". ADR 0015; ADR 0023 ("Who may write"); ADR 0021 (case 
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] Every write runs through the Local Store Connection; `insert` returns the new row's ID; no `last_insert_rowid` is left
 - [ ] The Calendar History writes through a write-only handle; the Store Check and the migrations run on the Local Store Connection
 - [ ] No code outside the Local Store Connection's file names a rusqlite connection, transaction or row, test code aside

@@ -59,7 +59,7 @@ The existing ADRs stay the target. Those 0.1 departs from get a short "Not in 0.
 - Write two ADRs: versions and releases; 0.1's simpler Divergence rules. Add the "Not in 0.1" notes. ADR 0025 gets a note that nothing of it is built in 0.1 and that its design is under discussion.
 - Add Subscribed Calendar to `GLOSSARY.md`.
 
-### 3. Tickets
+### 3. Tickets (done 2026-12-31)
 
 - Every open ticket gets a `**Version:**` line. That line decides; a check before each commit compares it with the list in `release-0.1.md`.
 - Write the new tickets from 329 on, none larger than M, and reduce the existing ones (see "Building").
@@ -78,7 +78,7 @@ The existing ADRs stay the target. Those 0.1 departs from get a short "Not in 0.
 
 ## Building, in this order
 
-"New" tickets get their number in session 3.
+"New" tickets are 329 to 336 (`release-0.1.md`).
 
 ### A. Simplify first
 
@@ -123,6 +123,6 @@ Then a **first try against Posteo and Infomaniak**, each with a test calendar, s
 3. Mark the calendars read-only in FreeCal for a day or two. Allow writing once everything displays correctly.
 4. Use FreeCal daily for a week. What turns up becomes 0.1.1.
 
-## Assumed, to be confirmed in session 3
+## Assumed, confirmed in session 3
 
 - 208 (the dialog choosing server Calendars) and 200 (refused writes wait as if offline) are not in 0.1. Check that today's way of adding server Calendars still works after 194.

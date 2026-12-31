@@ -14,6 +14,8 @@ Spec: as ticket 247 leaves it. ADRs 0007, 0012.
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] An imported and a synced Floating Event are stored without a zone, and changing only the title, or the time, writes it back without one
 - [ ] An Exception stored alone with a floating recurrence ID joins its floating Recurring Event, also when the Display Time Zone changed in between, or when the Exception itself was moved to a time with a zone
 - [ ] A floating Recurring Event's `UNTIL` and Excluded Dates read and write without a zone

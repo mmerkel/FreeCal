@@ -21,6 +21,8 @@ Spec: US-101, US-102; "Out of Scope"; "Untrusted content".
 
 **Effort:** L
 
+**Version:** 0.2
+
 - [ ] Grilling session with the user; decisions recorded here, in the spec and in ADRs
 - [ ] Split into implementation tickets with Effort and Blocked by lines
 

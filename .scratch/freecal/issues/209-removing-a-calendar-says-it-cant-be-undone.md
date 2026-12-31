@@ -16,6 +16,8 @@ Spec: US-3, US-12, US-15; "Accounts and Calendars"; "Sidebar". ADR 0023 ("Removi
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [ ] The core reports a Calendar's number of Events, of unsent Events and its last Backup's date (core tests through the interface)
 - [ ] Deleting a Local Calendar, removing a server Calendar and removing an Account each say that it can't be undone and what is lost
 - [ ] Component tests on the fake core for each dialog

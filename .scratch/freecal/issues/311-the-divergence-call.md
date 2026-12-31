@@ -17,6 +17,8 @@ Spec: US-156, US-157; "Core application interface" (Divergences). ADRs 0019 ("St
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] A Stale Edit over several UIDs, one clashing, writes nothing and answers one Divergence per Calendar and UID with rows, presets, Clash marks and the UIDs of one move, and writes nothing (tests through the core interface)
 - [ ] The second call writes the chosen sides in one Snapshot; a key not among the rows is refused; with every row on Theirs it writes nothing on the clashing rows
 - [ ] A Save after a change since the Snapshot read is merged, or answers the Divergences again on a Clash, computed in its own Database Transaction

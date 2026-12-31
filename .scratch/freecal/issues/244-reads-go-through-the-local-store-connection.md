@@ -18,6 +18,8 @@ Spec: "Untrusted content". ADR 0015 (reads are methods of `Store`); ADR 0021 (ca
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] The Local Store Connection owns the SQLite connection; `Store` and the Database Transaction hold it privately
 - [ ] No read outside it gets a rusqlite `Row`; its reads take a closure over Stored Columns
 - [ ] Stored values are read only after the Stored Row is identified, without an `at` argument

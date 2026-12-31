@@ -15,6 +15,8 @@
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] The preview reads each file's Calendar name: `X-WR-CALNAME`, otherwise the file name without `.ics` (untrusted text)
 - [ ] The preview lists each `.ics` with its counts and a Target Calendar select over the writable Calendars: by default the one with the same name, otherwise "Don't import", which leaves the file out; the counts follow the select
 - [ ] Two files can share a Target Calendar

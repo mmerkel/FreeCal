@@ -16,6 +16,8 @@ Spec: US-146, US-150; "Calendar History". ADRs 0020, 0024. Layout: "By phase", 3
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] An Undo over a later change to another Field Group combines and is made at once; over the same Field Group it writes nothing and answers the Divergences (tests through the core interface)
 - [ ] Over several UIDs, one clashing: nothing written until the second call; then one Snapshot, and the next Ctrl+Z moves on
 - [ ] Redo likewise, its Base the state after the Undo
@@ -26,3 +28,5 @@ Spec: US-146, US-150; "Calendar History". ADRs 0020, 0024. Layout: "By phase", 3
 ## Comments
 
 - 2026-12-31 (with the user): 0.1 blocks an Undo whole where a part of the step can't be written, so a move whose other Calendar was removed puts every older step out of reach for good. The user wants this case discussed before the Undo is built in full. Starting point: ADR 0020 passes over such a move, as nothing of it can be written, so older steps stay within reach; its con is that Ctrl+Z then takes back an older change while the move stays. Also to settle: a Local Store in which 0.1 was already blocked by such a move.
+- 2026-12-31 (session 3 of the 0.1 plan): takes over from 312, as 0.1's Undo is never empty: an Undo or redo that changes nothing still writes its Snapshot, so its target is marked, with the answer "already as before" (ADR 0020, "An Undo or redo that changes nothing is still made, empty"); the Snapshot Writer and the Store Check get the exception for `undo` and `redo`. A box for it: Ctrl+Z moves on past the target of an empty Undo.
+- 2026-12-31: 0.1 deletes the comparison inside Undo and the Undo limited to one Event (329), so what "Go" names is gone and the merge is built anew on 329's `UndoReply`. The deleted code: tag `design/before-0.1`.

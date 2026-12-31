@@ -17,6 +17,8 @@ Spec: "Untrusted content". ADR 0017.
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] Texts from at least five servers or clients, scrubbed
 - [ ] A test runs every text through the round-trip check
 - [ ] Every failure found is fixed in the reader or listed as a deliberate drop

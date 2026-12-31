@@ -18,6 +18,8 @@ Spec: US-6, US-12, US-16, US-152; "Choosing server Calendars"; "Adding server Ca
 
 **Effort:** M
 
+**Version:** 0.2
+
 - [ ] The user chooses which Available Calendars to add; each is stored at once and its First Sync is a Full Fetch, with progress on its line
 - [ ] Incoming Syncs through the Google Calendar REST API (ADR 0002) with sync tokens, through the shared Incoming Sync Plan; each is one Incoming Sync Snapshot or none
 - [ ] A 410 "token expired" fetches everything and records only what differs

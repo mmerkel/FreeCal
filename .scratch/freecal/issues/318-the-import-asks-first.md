@@ -18,6 +18,8 @@ Spec: US-97, US-96, US-99, US-157; "Import and export"; "Core application interf
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] "Replace" puts the file's versions in place of the Calendar's; "Copy" adds them with new UIDs; `Skip` gone (tests through the core interface)
 - [ ] "Compare" writes nothing and answers one Divergence per UID that differs, each row preset to the Calendar's, with a Repeat Rule Clash row where the rule differs; unchanged UIDs give none
 - [ ] The second call writes the new Events and the chosen rows in one Snapshot of origin import, which Ctrl+Z takes back whole; all on the Calendar's side and nothing new writes nothing

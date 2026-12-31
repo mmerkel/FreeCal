@@ -20,6 +20,8 @@ Spec: US-73; "Sync engine"; "Calendar History"; "Untrusted content". ADRs 0017 (
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] An Incoming Sync combines each UID the merge finds no Clash in, in its Incoming Sync Snapshot, with the server's version taken in without a Version Span, no Conflict and no row of `conflict`; a UID with a Clash anywhere is replaced whole while the other UIDs of the same Incoming Sync merge
 - [ ] Where the base is untrusted (195), no Server Event Merge is made, even when only different Field Groups differ
 - [ ] The combination is sent at the next Outgoing Sync; a Restore Version of the version before restores the user's version and sends it; a Revert Change of the Incoming Sync Snapshot takes the merge back with the rest
@@ -32,3 +34,4 @@ Spec: US-73; "Sync engine"; "Calendar History"; "Untrusted content". ADRs 0017 (
 
 - 2026-12-16 (with the user): an Exception deleted and made again is no case of its own: the comparison is per Occurrence, as for Exceptions created on both sides (217). Reverses the part of ADR 0019 of 2026-12-15 by which it was never combined. An Undo of an old change to the first while the second is current still asks (277).
 - 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/undo-and-conflicts-decisions.md`): the merge is ADR 0024's (307 to 309) in place of `compare_event`, so the times combine with the other Field Groups and a Recurring Event combines per Occurrence; a Clash anywhere in a UID merges nothing of it; Restore Version and Revert Change take a merge back in place of the Undo limited to one Event. Blocked by 308 and 309.
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`). Tests the Mass-Change Guard's case left out of 201: a Server Event Merge's combination counts.

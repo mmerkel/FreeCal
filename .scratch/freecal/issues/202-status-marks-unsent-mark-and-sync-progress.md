@@ -19,6 +19,8 @@ Spec: US-68, US-69, US-72; "Signals"; the status indicator, "Event chips stay sp
 
 **Effort:** M
 
+**Version:** 0.3
+
 **Rewritten:** `src/lib/CalendarGrid.test.ts`'s "an Occurrence with Unsent Changes"; `src/lib/unsent.test.ts`; the unsent count in `src/App.sync.test.ts`; `src/App.quit.test.ts` only if the quit warning's reading of the interface changes.
 
 - [ ] "Sync status changed" carries has-unsent-changes, the Conflict count and the progress; the unsent count is gone from the core interface; the TypeScript types are regenerated
@@ -30,3 +32,7 @@ Spec: US-68, US-69, US-72; "Signals"; the status indicator, "Event chips stay sp
 - [ ] A chip shows the Unsent Mark after a few seconds, or at once when Offline; small chips keep it
 - [ ] Each mark has an accessible name
 - [ ] Component tests on the fake core; the tests above rewritten; one look in the real window in light and dark (`run-freecal`)
+
+## Comments
+
+- 2026-12-31 (session 3 of the 0.1 plan): planned for 0.3, as 205 needs it. 194 keeps the sidebar's texts "Loading for the first time…" and "Not loaded yet", so here they move into the marks' tooltips. 203's "Send" is built on today's Sync Error text (0.1) and moves to the mark's click with 339.

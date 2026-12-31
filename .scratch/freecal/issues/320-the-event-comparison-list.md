@@ -20,6 +20,8 @@ Spec: US-157, US-150, US-73; "Core application interface" (Divergences); "Untrus
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] The list shows several Divergences from the fake core, a line each with title, date, Calendar, the Field Groups that differ and the Clash mark; Save hands back every row's side, Cancel nothing (component tests)
 - [ ] "Select" opens 316 for one Event; OK gives "mixed" where the sides differ, Cancel drops only that Event's choices
 - [ ] A move's two UIDs: one Clash presets both to Theirs; differing sides give the "stays in both" line

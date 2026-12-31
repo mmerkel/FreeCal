@@ -18,6 +18,8 @@ Spec: US-93; "Sync engine"; "Writability"; "Untrusted content". ADRs 0017, 0018 
 
 **Effort:** M
 
+**Version:** 0.2
+
 - [ ] Conditional create, update and delete with ETags; what FreeCal doesn't show is written back from the Unimplemented Fields; writer and reader round-trip (unit tests)
 - [ ] Google's answer to a write that differs from what was sent arrives as an Incoming Sync Snapshot through 193's path; one that differs only in what 210's reader drops makes none
 - [ ] A Google Calendar is marked read-only only when Google refuses changes; removing the mark asks Google

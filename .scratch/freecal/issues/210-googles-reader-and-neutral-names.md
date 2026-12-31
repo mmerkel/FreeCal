@@ -20,6 +20,8 @@ Spec: "Local Store"; "Untrusted content"; "Provider interface". ADR 0017 ("The f
 
 **Effort:** M
 
+**Version:** 0.2
+
 - [ ] Google's reader gives managed fields and Unimplemented Fields from one reading of an event resource
 - [ ] Everything FreeCal doesn't manage is in the tree under `google:` names or neutral ones
 - [ ] The neutral names are decided, listed in ADR 0017, and read and written by the CalDAV reader and writer

@@ -10,6 +10,8 @@ Spec: as ticket 247 leaves it. ADR 0007.
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] The Local Store holds the setting per Calendar; a zone FreeCal doesn't know is refused
 - [ ] Turning it on shows the Calendar's Floating Events at the instants of that zone, the ones it already holds included; turning it off shows them at their wall times again
 - [ ] Changing it sends nothing to the server, and works for a read-only Calendar

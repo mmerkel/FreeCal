@@ -13,6 +13,8 @@ Spec: as ticket 247 leaves it. ADR 0007.
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] The Local Store holds a Floating Event and refuses one with a single zone; the Store Check covers its derived instants
 - [ ] A Floating Event shows at the same wall time before and after the Display Time Zone changes, and is found at the edges of a range in zones east and west of UTC
 - [ ] A floating Recurring Event's Occurrences have the same wall time on both sides of a clock change

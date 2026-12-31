@@ -17,6 +17,8 @@ Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content"
 
 **Effort:** M
 
+**Version:** 0.1
+
 **Deleted tests:** `core/src/sync/caldav/resource/tests.rs` (176 took over the cases worth keeping); `store/schema.rs`'s `an_href_is_never_both_mirrored_and_ignored`, or rewritten for the kept and Ignored Resources. Rewritten: `caldav_send.rs`'s "send results" (the patching writer's assertions; unknown fields kept, now read back from Radicale); `caldav_sync.rs`'s harness where it asserts the Mirror's text.
 
 - [ ] The Sender writes every resource through `ical/write/mod.rs`; no code reads a stored server text

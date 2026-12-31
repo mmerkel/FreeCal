@@ -21,6 +21,8 @@ Spec: US-44; "Untrusted content"; "Visual style"; "Event chips stay sparse".
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] Grilling session with the user; decisions recorded here, in the spec and in ADRs
 - [ ] Split into implementation tickets with Effort and Blocked by lines
 

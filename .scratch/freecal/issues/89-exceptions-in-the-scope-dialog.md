@@ -8,6 +8,8 @@
 
 **Effort:** S
 
+**Version:** unassigned
+
 - [x] The scope dialog has radio buttons "This event", "This and following events", "All events", in that order, and a solid confirm button labelled for the change ("Change" or "Move"); "This event" is preselected and focused so Enter confirms. For a change of the repeat rule "This event" is shown disabled and "This and following events" is preselected
 - [x] A checkbox "Also change the N events changed on their own" (plural forms through `t()`) applies to Exceptions in the chosen scope whose title, location, description or time differs from what the Recurring Event had. Its count follows the selected scope; it is greyed out for "This event" and when the count is 0, and hidden when both counts are 0. Unchecked by default, which is today's behaviour; it keeps its value while greyed out and is then ignored
 - [x] The core gives both counts in one call before the dialog opens

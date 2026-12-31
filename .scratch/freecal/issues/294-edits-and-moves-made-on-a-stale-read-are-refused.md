@@ -12,12 +12,12 @@ Spec: "Creating and editing Events", "Sync". ADR 0020, ADR 0021, ADR 0023. Layou
 
 **Blocked by:** 293
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
 - [x] `Occurrence` and `OccurrenceDetails` carry an `OccurrenceReference` with its `OccurrenceVersion` and Event Kind; `Occurrence.kind` is gone
-- [ ] Each of the four operations is refused with `ChangedSinceRead`, writing nothing, after a change since the read: to the Event Entry it names, to the Recurring Event of an Occurrence, an Exception created or removed at the Occurrence, and a change to Unimplemented Fields only (a core test per operation and case)
+- [x] Each of the four operations is refused with `ChangedSinceRead`, writing nothing, after a change since the read: to the Event Entry it names, to the Recurring Event of an Occurrence, an Exception created or removed at the Occurrence (a core test per operation and case); the case of a change to Unimplemented Fields only is 186's
 - [x] A reference read after an Undo that brought back the version read before is current again (a core test)
 - [x] An identity naming nothing current is still `EventNotFound`, not `ChangedSinceRead`
 - [x] The window hands back the reference it read; its mocks and `src/test/ids.ts` make references
@@ -62,3 +62,5 @@ Review of the decisions (with the user, 2026-12-22): all eight approved; the cor
   - Conformance Breaches: none.
 
 2026-12-26 (review of 321): Event Kind is now Occurrence Kind (`OccurrenceKind`, `OfTheRule` for an Occurrence of the rule), and the core no longer ignores it on input: the one check of a reference (`Opened::find_as_read`, `core/src/event/mod.rs`) judges the kind at the reference's Snapshot, and a kind the read didn't give, or one the call doesn't take, is a bug that stops FreeCal (ticket 321). `the_event_kind_handed_back_is_ignored` is now `a_kind_other_than_the_read_gave_is_a_bug` (`core/tests/stale_reads.rs`).
+
+- 2026-12-31 (session 3 of the 0.1 plan): done. The one open case, a change to Unimplemented Fields only, is a box of 186, whose work it waits for and which switches its test on.

@@ -19,6 +19,8 @@ Spec: US-73 to US-77, US-153, US-157; "Core application interface"; "Sync engine
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] A choice in the Conflict's Field Group Comparison is written through 311's second call as one Snapshot of the user's, sent at the next sync, and ends the Conflict; "All yours" gives the User's Version whole, a Recurring Event's whole UID included; "All server" writes no Snapshot and ends it
 - [ ] Several Conflicts of a Calendar saved together in one Snapshot, each ended
 - [ ] A Save after an Incoming Sync changed the Event is merged as a Stale Edit, or answers the Divergences again on a Clash; a Save naming an ended Conflict fails without changing anything
@@ -36,3 +38,4 @@ Spec: US-73 to US-77, US-153, US-157; "Core application interface"; "Sync engine
 
 - 2026-12-22, the grilling of 298 (with the user): the rule that any change of the user's own resolves the Conflict stays (Q11 was decided otherwise and reverted with the Stale-Edit Conflict); the editor tells the user in an Editor Notice that saving ends it (205). The Event's History offers "Restore my version" too, with this ticket's call (Q34); nothing else changes here.
 - 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/undo-and-conflicts-decisions.md`): resolving is the Field Group Comparison through 311, "All yours" Restore Version's result (314); "Keep", "Keep all" and the Undo limited to the UID go. Any change of the user's ends the Conflict as before, now answering what of the User's Version wasn't kept; an Incoming Sync that leaves no rows ends it. The Store Check's query moved to 190 as "an open Conflict's Event has no Unsent Change". Changed the same day with the user: a Read-only Calendar has no open Conflict, as setting the mark ends them (200), so the rule inferred here for resolving in one (only "All server") is gone.
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`). Takes over from 11: a restore that changes an Event in Conflict ends its Conflict, as any change of the user's does, with 206's toast where the user's version wasn't kept; one that leaves the Event as it is keeps it open. Also the Mass-Change Guard's case left out of 201: a choice saved in a Conflict's comparison counts.

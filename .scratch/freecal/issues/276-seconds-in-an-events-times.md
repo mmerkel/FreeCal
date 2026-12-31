@@ -16,6 +16,8 @@ Spec: "Untrusted content" (times as a server gave them). Layout: "By phase", P2,
 
 **Effort:** M
 
+**Version:** unassigned
+
 - [ ] The details pane, An Event's History and the dialogs show seconds for both times of a pair when either has some; chips and the grid don't
 - [ ] The editor keeps the seconds of a time the user doesn't change, and sets them to zero on one they change, the end moved along included
 - [ ] A drag or resize sets the seconds of the times it changes to zero, and keeps the others

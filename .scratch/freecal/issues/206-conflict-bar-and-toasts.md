@@ -18,6 +18,8 @@ Spec: US-71, US-73, US-153; the Conflict bar under the frontend; "Toasts"; "Sign
 
 **Effort:** S
 
+**Version:** 0.3
+
 - [ ] The bar shows while any Calendar has an open Conflict, with the texts for one and several Calendars, goes with the last, and can't be dismissed
 - [ ] "Review" opens the Conflict list
 - [ ] A toast with "Review" when a count rises while the window is shown; none at start
@@ -32,3 +34,4 @@ Spec: US-71, US-73, US-153; the Conflict bar under the frontend; "Toasts"; "Sign
 
 - 2026-12-13 (with the user): no reminder before a Conflict expires for now, only the bar's date and the toast after it. Proposed and set aside until users show they need it: one desktop notification per Calendar 7 days before its oldest open Conflict expires, recorded once on the Conflict so it is neither repeated nor missed.
 - 2026-12-25, rewritten for the Undo and Divergence decisions (batch D7 of `.scratch/freecal/undo-and-conflicts-decisions.md`): the merge toast's "Undo" (an Undo limited to the Event) gives way to Restore Version of the version before; the toasts of a Conflict ended by a change of the user's and by an Incoming Sync are added, replacing the chip's badge as the only notice. Inferred in D7, for review: the merge toast names the Field Groups combined; the ended-Conflict toast's button reads "History".
+- 2026-12-31 (session 3 of the 0.1 plan): the bar component this reuses is built by 339, no longer by 203. Whichever of the two is built first makes it.

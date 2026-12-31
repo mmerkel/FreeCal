@@ -17,6 +17,8 @@ Spec: US-156, US-157; "Creating and editing Events". ADRs 0019 ("Stale Edit"), 0
 
 **Effort:** M
 
+**Version:** 0.3
+
 - [ ] A stale change in each scope touching other Field Groups than a later change is saved combined and names what combined (tests through the core interface)
 - [ ] One clashing writes nothing and answers the Divergences; the second call writes the choices
 - [ ] A stale split: one Divergence per UID, reported as one action
@@ -26,3 +28,5 @@ Spec: US-156, US-157; "Creating and editing Events". ADRs 0019 ("Stale Edit"), 0
 ## Comments
 
 2026-12-25: rewritten from the Undo and Divergence decisions: compared through 311 in place of 302's three outcomes and "save mine"; deletes compared too, not refused; blocked by 311 in place of 305 (`wontfix`).
+
+- 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`): every Stale Edit is refused (330), and the code that combined one is deleted (tag `design/before-0.1`). This ticket's "today" is that code; check its premises against 330 before starting. Whether it is built is decided after some weeks of daily use (ADR 0027).
