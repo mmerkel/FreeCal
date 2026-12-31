@@ -487,6 +487,14 @@ pub fn dentist(calendar_id: CalendarId) -> EventDraft {
     )
 }
 
+/// (new term) A single Event, Dentist on 7 October 2026 at 10:00, as the grid reads it.
+pub fn read_dentist(core: &Core, calendar_id: CalendarId) -> Occurrence {
+    let times = timed("2026-10-07T10:00:00", "2026-10-07T11:00:00");
+    core.create_event(draft(calendar_id, "Dentist", times))
+        .unwrap();
+    on(core, "2026-10-07")
+}
+
 pub fn weekly(end: RepeatEnd) -> Repeat {
     Repeat {
         frequency: Frequency::Weekly,
@@ -537,10 +545,6 @@ pub fn titles(core: &Core, calendar_id: CalendarId) -> Vec<String> {
         .collect()
 }
 
-// Files to import, written as text.
-
-/// An `.ics` file with `body` between `BEGIN:VCALENDAR` and `END:VCALENDAR`,
-/// one property per line.
 /// The start an Occurrence is shown at, as text: a date for an all-day one.
 pub fn start_text(shown_times: &ShownTimes) -> String {
     match shown_times {
@@ -559,6 +563,8 @@ pub fn october_starts(core: &Core, title: &str) -> Vec<String> {
         .collect()
 }
 
+// Files to import, written as text.
+
 /// A floating daily `VEVENT` of the UID `daily`, starting 5 October 2026 at
 /// 09:00 for half an hour, repeating as `rule`, with `extra` lines (ADR
 /// 0007's pinning).
@@ -574,6 +580,8 @@ pub fn floating_daily(title: &str, rule: &str, extra: &str) -> String {
 pub const FLOATING_DAILY_MOVED: &str = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Moved\nRECURRENCE-ID:20261006T090000\n\
      DTSTART:20261006T110000\nDTEND:20261006T113000\nEND:VEVENT\n";
 
+/// An `.ics` file with `body` between `BEGIN:VCALENDAR` and `END:VCALENDAR`,
+/// one property per line.
 pub fn ics(body: &str) -> Vec<u8> {
     format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n{body}END:VCALENDAR\r\n")
         .replace("\r\n", "\n")

@@ -262,15 +262,21 @@ pub(crate) fn run(
                 None => continue,
             },
         };
+        // The Events of the UID they are written under, if read to decide.
+        let mut read = None;
         let (exists, into) = match decided.get(event.uid.as_str()) {
             Some(decision) => decision.clone(),
             None => {
-                let exists = Loaded::of_uid(snapshot_writer, calendar_id, &event.uid)?.exists();
+                let loaded = Loaded::of_uid(snapshot_writer, calendar_id, &event.uid)?;
+                let exists = loaded.exists();
                 let into = match (exists, existing) {
                     (true, ExistingEvents::Skip) => None,
                     // A copy is added under a UID of its own.
                     (true, ExistingEvents::Copy) => Some(new_uid()),
-                    _ => Some(event.uid.clone()),
+                    _ => {
+                        read = Some(loaded);
+                        Some(event.uid.clone())
+                    }
                 };
                 decided.insert(&event.uid, (exists, into.clone()));
                 (exists, into)
@@ -280,7 +286,10 @@ pub(crate) fn run(
             outcome.skipped += events.len();
             continue;
         };
-        let loaded = Loaded::of_uid(snapshot_writer, calendar_id, &uid)?;
+        let loaded = match read {
+            Some(loaded) => loaded,
+            None => Loaded::of_uid(snapshot_writer, calendar_id, &uid)?,
+        };
         let mut lost = ExceptionsLost::default();
         // How many of `events` are written.
         let mut written = events.len();

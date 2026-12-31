@@ -95,10 +95,10 @@ interface OpenDetails {
 /**
  * What the window shows, kept current (spec: "Signals"): the Accounts and
  * Calendars, the Sync Statuses, the Occurrences in view, the details of
- * the Occurrence or Event open, today and the view, the sidebar and the settings. It
- * only reads; changes go through the core and come back as Signals, except
- * the window's own view, sidebar and settings, which it shows at once and
- * writes in the background. Read its fields as `model.x`; destructuring
+ * the Occurrence open, today and the view, the sidebar and the settings.
+ * It only reads; changes go through the core and come back as Signals,
+ * except the window's own view, sidebar and settings, which it shows at once
+ * and writes in the background. Read its fields as `model.x`; destructuring
  * them loses their reactivity.
  */
 export class WindowModel {
@@ -479,8 +479,8 @@ export class WindowModel {
   /**
    * Reads the open details again: says they are gone once the core no
    * longer finds their Occurrence, else shows a failed read as the grid's
-   * are, so it never rejects. An answer for a Selection Key that has changed since
-   * is dropped.
+   * are, so it never rejects. An answer for a Selection Key that has changed
+   * since is dropped.
    */
   async #readOpenedDetails() {
     const details = this.#details;

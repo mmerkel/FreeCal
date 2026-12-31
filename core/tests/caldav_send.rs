@@ -14,7 +14,8 @@ use freecal_core::{
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, add_account, date, dentist, details, draft, ics, on, put_events, timed, yoga,
+    Harness, OnServer, add_account, date, dentist, details, draft, ics, newest_snapshot, on,
+    put_events, timed, yoga,
 };
 
 impl OnServer {
@@ -65,15 +66,14 @@ impl OnServer {
     /// Syncs the Account, and returns the Snapshots its Calendars' syncs
     /// made.
     fn sync(&self) -> Vec<SnapshotId> {
-        let before = self
-            .harness
-            .read_local_store::<i64>("SELECT coalesce(max(id), 0) FROM snapshot")[0];
+        let before = newest_snapshot(&self.harness);
         self.core
             .sync_account(self.account, StartedBy::FreeCal)
             .unwrap();
         self.harness
             .read_local_store::<i64>(&format!(
-                "SELECT id FROM snapshot WHERE id > {before} ORDER BY id"
+                "SELECT id FROM snapshot WHERE id > {} ORDER BY id",
+                before.0
             ))
             .into_iter()
             .map(SnapshotId)

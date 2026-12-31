@@ -34,13 +34,6 @@ unset SESSION_MANAGER
 export XDG_RUNTIME_DIR="$RUN_DIR/runtime"
 mkdir -p "$RUN_DIR/shots" "$RUN_DIR/data"
 mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-# A config directory of the run's own, as "Start at login" writes its
-# autostart entry there; the user's fonts and GTK settings are linked in.
-RUN_CONFIG="$RUN_DIR/config"
-mkdir -p "$RUN_CONFIG"
-for theirs in gtk-3.0 fontconfig; do
-  ln -sfn "${XDG_CONFIG_HOME:-$HOME/.config}/$theirs" "$RUN_CONFIG/$theirs"
-done
 
 usage() {
   cat <<EOF
@@ -115,9 +108,16 @@ stop_bus() {
 
 launch() {
   [ -x "$APP" ] || { echo "no $APP: run '$0 build' first" >&2; exit 1; }
+  # A config directory of the run's own, as "Start at login" writes its
+  # autostart entry there; the user's fonts and GTK settings are linked in.
+  local run_config="$RUN_DIR/config" theirs
+  mkdir -p "$run_config"
+  for theirs in gtk-3.0 fontconfig; do
+    ln -sfn "${XDG_CONFIG_HOME:-$HOME/.config}/$theirs" "$run_config/$theirs"
+  done
   # --subpixel replaces the CPU renderer rather than adding to it: the bug it
   # exists for only shows with GPU rendering (llvmpipe here).
-  local rendering=("XDG_CONFIG_HOME=$RUN_CONFIG" WEBKIT_DISABLE_DMABUF_RENDERER=1)
+  local rendering=("XDG_CONFIG_HOME=$run_config" WEBKIT_DISABLE_DMABUF_RENDERER=1)
   if [ "$subpixel" = 1 ]; then
     local config="$RUN_DIR/subpixel-config"
     mkdir -p "$config/gtk-3.0"
@@ -143,7 +143,7 @@ stop_app() {
   # The PID may have passed to another program since.
   if [ -z "$pid" ] || [ "$(cat "/proc/$pid/comm" 2>/dev/null)" != freecal ]; then return; fi
   kill "$pid" 2>/dev/null || true
-  timeout 10 bash -c 'while [ "$(cat "/proc/$1/comm" 2>/dev/null)" = freecal ]; do sleep 0.2; done' _ "$pid"
+  timeout 10 tail --pid="$pid" -s 0.2 -f /dev/null
 }
 
 command="${1:-}"

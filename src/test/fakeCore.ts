@@ -52,6 +52,9 @@ export const branded = <T>(sample: Unbranded<NoInfer<T>>): T => copyAsSent(sampl
 /** The first sample of a type. */
 export const first = <T>(samplesOfType: readonly Unbranded<NoInfer<T>>[]): T =>
   branded<T>(samplesOfType[0]);
+/** (new term) The sample Signal of `kind`. */
+export const signal = (kind: Signal['kind']) =>
+  branded<Signal>(samples.Signal.find((found) => found.kind === kind)!);
 /** Every sample of a type. */
 const every = <T>(samplesOfType: readonly Unbranded<NoInfer<T>>[]): T[] =>
   samplesOfType.map((sample) => branded<T>(sample));

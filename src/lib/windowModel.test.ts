@@ -3,14 +3,11 @@ import { samples } from '../core/samples.generated';
 import type { Account, OccurrenceDetails, Occurrence, Signal, SyncStatuses } from '../core/types';
 import { calendar, dateChanged } from '../test/answers';
 import { eventEntryId } from '../test/ids';
-import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
+import { branded, failure, FakeCore, first, settled, signal } from '../test/fakeCore';
 import { DEFAULT_SETTINGS } from './settings';
 import { canEdit, marks, whyReadOnly, WindowModel } from './windowModel.svelte';
 
 const date = (iso: string) => Temporal.PlainDate.from(iso);
-/** The sample Signal of `kind`. */
-const signal = (kind: Signal['kind']) =>
-  branded<Signal>(samples.Signal.find((found) => found.kind === kind)!);
 const range = { from: date('2026-10-05'), to: date('2026-10-12') };
 const sampleEvent = first<OccurrenceDetails>(samples.OccurrenceDetails);
 const sampleOccurrence = first<Occurrence>(samples.Occurrence);
@@ -282,10 +279,7 @@ describe('the read an open editor watches', () => {
   const { reference } = first<OccurrenceDetails>(samples.OccurrenceDetails);
 
   test('that fails to be checked shows the failure and stays watched', async () => {
-    const core = new FakeCore();
-    const model = new WindowModel(core);
-    model.start();
-    await settled();
+    const { core, model } = await started();
     const onstale = vi.fn();
     core.answer('isReadCurrent', failure({ code: 'localStoreFailed' }));
 

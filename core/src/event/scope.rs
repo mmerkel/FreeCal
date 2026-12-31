@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::{EndDate, RepeatRule};
 use super::{
-    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Handed, Loaded, Opened,
-    RecurrenceId, Source, TakenKinds, new_uid, rule,
+    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Handed, Loaded, OccurrenceKind,
+    Opened, RecurrenceId, Source, TakenKinds, new_uid, rule,
 };
 use crate::history::{SnapshotId, SnapshotWriter};
 use crate::history::{SnapshotOrigin, UserAction};
@@ -430,7 +430,7 @@ pub(crate) fn edit_event(
     }
     // A single Event, as read and as it is now. It is changed as its start's
     // Occurrence alone would be.
-    debug_assert!(opened.changes_alone(), "a single Event");
+    debug_assert_eq!(opened.kind(), OccurrenceKind::Single);
     let changing = Changing::stored(opened.event_entry(), opened.fields().clone(), None);
     alone(
         snapshot_writer,

@@ -32,7 +32,7 @@
   import { canEdit, marks, whyReadOnly } from './windowModel.svelte';
   import {
     gridId,
-    identityOf,
+    occurrenceOf,
     rescheduleOfDrop,
     rescheduleOfResize,
     type Reschedule,
@@ -73,10 +73,10 @@
     ) => Promise<void>;
     /**
      * The user tried to drag an Occurrence, or its edge, that the grid
-     * doesn't offer to move: its Occurrence Identity. It is reported once
-     * per press, and the press doesn't open it.
+     * doesn't offer to move. It is reported once per press, and the press
+     * doesn't open it.
      */
-    onrefusedrag?: (identity: OccurrenceIdentity) => void;
+    onrefusedrag?: (occurrence: Occurrence) => void;
     /**
      * The user started (`true`) or ended (`false`) pressing on the grid, as
      * for a drag, a resize or a drag-to-create. Meanwhile the grid holds back
@@ -180,7 +180,7 @@
     const occurrence = occurrences.find((occurrence) => gridId(occurrence) === pressedId);
     fixedPress = undefined;
     refused = true;
-    if (occurrence) onrefusedrag?.(occurrence.reference.identity);
+    if (occurrence) onrefusedrag?.(occurrence);
   }
 
   function release() {
@@ -245,7 +245,7 @@
       eventClick: (clicked) => {
         clicked.jsEvent.preventDefault();
         if (refused) return;
-        onopenevent?.(identityOf(clicked.event));
+        onopenevent?.(occurrenceOf(clicked.event).reference.identity);
       },
       // For a refused drag, which FullCalendar doesn't report.
       eventDidMount: (mounted) => (mounted.el.dataset.occurrence = mounted.event.id),
@@ -337,11 +337,7 @@
         end: span?.end ?? occurrence.shownTimes.end,
         allDay: span !== undefined || occurrence.shownTimes.kind === 'allDay',
         editable,
-        extendedProps: {
-          reference: occurrence.reference,
-          title: occurrence.title,
-          shownTimes: occurrence.shownTimes,
-        },
+        extendedProps: { occurrence },
         color: colour,
         contrastColor: colour && textColourOn(colour),
         className: [marked && 'selected-event', fixed && 'fixed-event', unsent && 'unsent-event']

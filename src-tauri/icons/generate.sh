@@ -14,7 +14,7 @@
 set -eu
 cd "$(dirname "$0")"
 
-APP_SIZES="32 48 64 128 256 512"
+APP_SIZES="32,48,64,128,256,512"
 TRAY_SIZE=64
 # The Status Mark's side and the gap around it, as fractions of the tray icon.
 MARK_FRACTION=0.40
@@ -30,11 +30,10 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mkdir "$out/app" "$out/tray" "$out/app-dev" "$out/tray-dev"
 
-render() { # svg size dest
-  dir=$(mktemp -d -p "$out")
-  npx --no-install tauri icon "$1" -o "$dir" --png "$2" >/dev/null 2>&1 ||
+# Writes <size>x<size>.png into the folder for each of the comma-separated sizes.
+render() { # svg sizes folder
+  npx --no-install tauri icon "$1" -o "$3" --png "$2" >/dev/null 2>&1 ||
     { echo "Can't render $1" >&2; exit 1; }
-  mv "$dir/${2}x${2}.png" "$3"
 }
 
 # Writes a drawing in FreeCal Dev's colours, given the two it has.
@@ -46,13 +45,6 @@ recolour() { # svg sheet star
   sed -E "s/(fill|stroke):$2/\1:$DEV_SHEET/g; s/(fill|stroke):$3/\1:$DEV_STAR/g" "$1"
 }
 
-recolour src/app.svg "#003399" "#ffcc00" >"$out/app-dev.svg"
-recolour src/tray-base.svg "#b3b3b3" "#666666" >"$out/tray-base-dev.svg"
-
-for size in $APP_SIZES; do
-  render src/app.svg "$size" "$out/app/${size}x${size}.png"
-  render "$out/app-dev.svg" "$size" "$out/app-dev/${size}x${size}.png"
-done
 # The first number in an SVG root's attribute, e.g. width="512" -> 512.
 attr() { # svg name
   tr '\n' ' ' <"$1" | sed -n "s/^.*<svg[^>]*[[:space:]]$2=\"\([0-9.]*\).*$/\1/p"
@@ -82,19 +74,27 @@ compose() { # base mark
   }
 }
 
-for mark in src/mark-*.svg; do
-  [ -e "$mark" ] || continue
-  status=$(basename "$mark" .svg)
-  status=${status#mark-}
-  compose src/tray-base.svg "$mark" >"$out/tray-$status.svg"
-  render "$out/tray-$status.svg" "$TRAY_SIZE" "$out/tray/$status.png"
-  compose "$out/tray-base-dev.svg" "$mark" >"$out/tray-dev-$status.svg"
-  render "$out/tray-dev-$status.svg" "$TRAY_SIZE" "$out/tray-dev/$status.png"
-done
+# Renders one app's icons into app<suffix>/ and tray<suffix>/.
+render_app() { # suffix app-svg tray-base-svg
+  render "$2" "$APP_SIZES" "$out/app$1"
+  for mark in src/mark-*.svg; do
+    [ -e "$mark" ] || continue
+    status=$(basename "$mark" .svg)
+    status=${status#mark-}
+    compose "$3" "$mark" >"$out/tray$1-$status.svg"
+    render "$out/tray$1-$status.svg" "$TRAY_SIZE" "$out/tray$1"
+    mv "$out/tray$1/${TRAY_SIZE}x${TRAY_SIZE}.png" "$out/tray$1/$status.png"
+  done
+}
+
+recolour src/app.svg "#003399" "#ffcc00" >"$out/app-dev.svg"
+recolour src/tray-base.svg "#b3b3b3" "#666666" >"$out/tray-base-dev.svg"
+render_app "" src/app.svg src/tray-base.svg
+render_app -dev "$out/app-dev.svg" "$out/tray-base-dev.svg"
 
 if $check; then
   for dir in app tray app-dev tray-dev; do
-    if ! diff -r -x .gitkeep "$out/$dir" "$dir" >/dev/null; then
+    if ! diff -r "$out/$dir" "$dir" >/dev/null; then
       echo "src-tauri/icons/$dir/ doesn't match src/; run src-tauri/icons/generate.sh" >&2
       exit 1
     fi

@@ -496,9 +496,10 @@ test('offers a resize on both edges for Events of writable Calendars without gue
 
 test('reports a drag of an Occurrence with guests in a writable Calendar', async () => {
   const onrefusedrag = vi.fn();
+  const meeting = occurrence({ ...recurring[0], title: 'Meeting', hasGuests: true });
   render(CalendarGrid, {
     ...thatWeek,
-    occurrences: [occurrence({ ...recurring[0], title: 'Meeting', hasGuests: true })],
+    occurrences: [meeting],
     calendars: [home],
     onreschedule: vi.fn(async () => {}),
     onrefusedrag,
@@ -509,19 +510,17 @@ test('reports a drag of an Occurrence with guests in a writable Calendar', async
   fireEvent.mouseMove(window, { clientX: 100, clientY: 140 });
   fireEvent.mouseUp(window);
 
-  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].reference.identity]]);
+  expect(onrefusedrag.mock.calls).toEqual([[meeting]]);
 });
 
 test('reports a drag of an Occurrence it doesn’t offer to move, once, without opening it', async () => {
   const shared: Calendar = { ...home, id: calendarId(2), name: 'Shared', readOnly: true };
   const onrefusedrag = vi.fn();
   const onopenevent = vi.fn();
+  const theirs = occurrence({ ...recurring[0], title: 'Theirs', calendarId: shared.id });
   render(CalendarGrid, {
     ...thatWeek,
-    occurrences: [
-      occurrence({ id: 1, title: 'Mine' }),
-      occurrence({ ...recurring[0], title: 'Theirs', calendarId: shared.id }),
-    ],
+    occurrences: [occurrence({ id: 1, title: 'Mine' }), theirs],
     calendars: [home, shared],
     onreschedule: vi.fn(async () => {}),
     onrefusedrag,
@@ -541,7 +540,7 @@ test('reports a drag of an Occurrence it doesn’t offer to move, once, without 
   fireEvent.mouseUp(chip('Theirs'));
   fireEvent.click(chip('Theirs'));
 
-  expect(onrefusedrag.mock.calls).toEqual([[recurring[0].reference.identity]]);
+  expect(onrefusedrag.mock.calls).toEqual([[theirs]]);
   expect(onopenevent).not.toHaveBeenCalled();
 
   // The next click opens it again.

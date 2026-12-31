@@ -7,6 +7,7 @@ import {
   type ExceptionCounts,
   type ScopeChoice,
   type ExistingEvents,
+  type Occurrence,
   type OccurrenceIdentity,
   type OccurrenceReference,
   type ShownTimes,
@@ -14,7 +15,6 @@ import {
 } from '../core/types';
 import { errorText, t, tCount, titleText } from '../i18n';
 import { logFailure } from './logFailure';
-import { sameIdentity } from './occurrenceIdentity';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
 import { blockedText, undoneText } from './undoTexts';
@@ -77,11 +77,6 @@ function isStale(error: unknown) {
   return isErrorCode(error, 'changedSinceRead') || isErrorCode(error, 'eventNotFound');
 }
 
-/** Whether `open` is open on the Window Model's Selection Key: the details or the editor. */
-function isOnSelection(open: Open | undefined) {
-  return open?.kind === 'details' || open?.kind === 'editing';
-}
-
 /**
  * The open question which Occurrences of a Recurring Event a change
  * changes, over the editor or, for a drop, the grid (Scope Prompt, new
@@ -106,12 +101,12 @@ interface Toast {
 
 /**
  * What is open over the calendar grid, one at a time, and the steps between
- * them: an Event's details and editor, the Scope Prompt,
- * import from asking for the file to its outcome, notices, settings and About,
- * with the message at the bottom of the window and the modal "Working…".
- * It writes through the core and tells the Window Model which Event's
- * details are open and which read the editor started from; the Window Model never knows about it. Read its fields
- * as `dialogs.x`; destructuring them loses their reactivity.
+ * them: an Event's details and editor, the Scope Prompt, import from asking
+ * for the file to its outcome, notices, settings and About, with the message
+ * at the bottom of the window and the modal "Working…". It writes through
+ * the core and tells the Window Model which Event's details are open and
+ * which read the editor started from; the Window Model never knows about it.
+ * Read its fields as `dialogs.x`; destructuring them loses their reactivity.
  */
 export class WindowDialogs {
   readonly #core: CoreApi;
@@ -219,10 +214,6 @@ export class WindowDialogs {
   get writableCalendars() {
     return this.#writableCalendars;
   }
-  /** What the details or the editor are open on, the Window Model's Selection Key. */
-  get #selectionKey() {
-    return isOnSelection(this.#open) ? this.#model.selectionKey : undefined;
-  }
   /** Why the open editor can't be saved any more, once its Event changed or was deleted. */
   get changedMeanwhile() {
     const open = this.#open;
@@ -240,7 +231,7 @@ export class WindowDialogs {
   get selected() {
     const open = this.#open;
     if (open?.kind === 'editing') return open.reference.identity;
-    return this.#details?.reference.identity ?? this.#selectionKey;
+    return this.#details?.reference.identity ?? this.#model.selectionKey;
   }
   /**
    * The details open, as last read, none while they aren't open or not
@@ -248,20 +239,6 @@ export class WindowDialogs {
    */
   get #details() {
     return this.#open?.kind === 'details' ? this.#model.opened : undefined;
-  }
-  /**
-   * Whether the open details are of an Occurrence whose change asks the
-   * Scope Prompt, so that Delete offers it alone.
-   */
-  get occurrenceOpen() {
-    const details = this.#details;
-    return details !== undefined && asksScope(details.reference);
-  }
-  /** The Occurrence in view with the Occurrence Identity `identity`. */
-  #occurrence(identity: OccurrenceIdentity) {
-    return this.#model.occurrences.find((occurrence) =>
-      sameIdentity(occurrence.reference.identity, identity),
-    );
   }
   /**
    * Whether the grid holds back a new today for a dropped Occurrence while
@@ -401,8 +378,7 @@ export class WindowDialogs {
 
   /** The toast says why a Save failed whose editor the user closed meanwhile. */
   #showSaveFailure(error: unknown) {
-    const message = t('event.saveFailed', { error: errorText(error) });
-    this.#toast = { message, stays: true };
+    this.#showProblem(t('event.saveFailed', { error: errorText(error) }));
   }
 
   /** Watches the read `editor` started from, to say at once when its Event changes. */
@@ -422,7 +398,7 @@ export class WindowDialogs {
 
   /** Leaves the editor: back to the details of an existing Event, else closed. */
   cancelEditing() {
-    const selectionKey = this.#selectionKey;
+    const { selectionKey } = this.#model;
     if (this.#open?.kind === 'editing' && selectionKey) this.openDetails(selectionKey);
     else this.close();
   }
@@ -476,49 +452,37 @@ export class WindowDialogs {
 
   /** The toast says that the Event titled `title` changed before the user's change to it. */
   #askToTryAgain(title: string) {
-    this.#toast = {
-      message: t('event.changedMeanwhileTryAgain', { title: titleText(title) }),
-      stays: true,
-    };
+    this.#showProblem(t('event.changedMeanwhileTryAgain', { title: titleText(title) }));
   }
 
   /**
-   * A drag the grid refused, because the Occurrence's Calendar is read-only
-   * or its Event has guests, as `whyReadOnly` says: of the Occurrence with
-   * the Occurrence Identity `identity`.
+   * A drag the grid refused, because the Calendar of the Occurrence `dragged`
+   * is read-only or its Event has guests, as `whyReadOnly` says.
    */
-  refuseDrag(identity: OccurrenceIdentity) {
-    const dragged = this.#occurrence(identity);
+  refuseDrag(dragged: Occurrence) {
     const calendar = this.#model.directory?.calendars.find(
-      (found) => found.id === dragged?.calendarId,
+      (found) => found.id === dragged.calendarId,
     );
-    if (!dragged || !calendar) return;
+    if (!calendar) return;
     const title = titleText(dragged.title);
     const why = whyReadOnly(calendar, dragged.hasGuests);
     if (why === 'calendarReadOnly') {
-      this.#toast = {
-        message: t('event.readOnlyDrag', { title, calendar: calendar.name }),
-        stays: true,
-      };
+      this.#showProblem(t('event.readOnlyDrag', { title, calendar: calendar.name }));
     } else if (why === 'eventHasGuests') {
-      this.#toast = { message: t('event.hasGuestsDrag', { title }), stays: true };
+      this.#showProblem(t('event.hasGuestsDrag', { title }));
     }
   }
 
   /** Deletes the Event whose details are open, all its Occurrences. */
   async remove() {
-    const details = this.#details;
-    if (!details) return;
-    const { reference, title } = details;
-    await this.#deleting(title, () => this.#core.deleteEvent(reference));
+    await this.#deleting((reference) => this.#core.deleteEvent(reference));
   }
 
   /** Deletes the Occurrence whose details are open, where its change asks the Scope Prompt. */
   async removeOccurrence() {
     const details = this.#details;
     if (!details || !asksScope(details.reference)) return;
-    const { reference, title } = details;
-    await this.#deleting(title, () => this.#core.deleteOccurrence(reference));
+    await this.#deleting((reference) => this.#core.deleteOccurrence(reference));
   }
 
   /** Opens a link of the open details or About in the system browser. */
@@ -598,8 +562,7 @@ export class WindowDialogs {
    * Imports the open import dialog's file into `calendarId`, saying
    * "Working…" meanwhile; once done, the toast says what changed, how many
    * events changed on their own it removed and how many it left out, where
-   * there are any. A
-   * failure stays in the dialog.
+   * there are any. A failure stays in the dialog.
    */
   async runImport(calendarId: CalendarId, existing: ExistingEvents) {
     if (this.#open?.kind !== 'importing') return;
@@ -629,9 +592,9 @@ export class WindowDialogs {
 
   /**
    * Ctrl+Z (ADR 0027): takes back the newest of the user's own changes and
-   * redos not taken back yet, after the Undo or redo running, if any. The toast says what it undid
-   * and offers "Redo", or stays and says what blocks it. While a dialog is
-   * open, a Ctrl+Z waiting does nothing.
+   * redos not taken back yet, after the Undo or redo running, if any. The
+   * toast says what it undid and offers "Redo", or stays and says what blocks
+   * it. While a dialog is open, a Ctrl+Z waiting does nothing.
    */
   undo() {
     return this.#take(() => this.#core.ctrlZ(), false);
@@ -720,9 +683,14 @@ export class WindowDialogs {
       .catch(logFailure(this.#core, 'Letting go of the file picked to import failed'));
   }
 
-  /** After the user's change, the toast says `message`. */
-  #confirm(message: string) {
-    this.#toast = { message, stays: false };
+  /** After the user's change, the toast says `message`, with `action` if given. */
+  #confirm(message: string, action?: Toast['action']) {
+    this.#toast = { message, action, stays: false };
+  }
+
+  /** (new term) The toast says the problem `message`, and stays until dismissed. */
+  #showProblem(message: string) {
+    this.#toast = { message, stays: true };
   }
 
   /**
@@ -740,10 +708,9 @@ export class WindowDialogs {
       try {
         reply = await run();
       } catch (error) {
-        const message = t(redo ? 'undo.redoFailed' : 'undo.undoFailed', {
-          error: errorText(error),
-        });
-        this.#toast = { message, stays: true };
+        this.#showProblem(
+          t(redo ? 'undo.redoFailed' : 'undo.undoFailed', { error: errorText(error) }),
+        );
         return;
       }
       this.#showReply(reply, redo);
@@ -758,20 +725,19 @@ export class WindowDialogs {
         this.#confirm(t(redo ? 'undo.nothingToRedo' : 'undo.nothingToUndo'));
         return;
       case 'blocked':
-        this.#toast = { message: blockedText(reply.reason, redo), stays: true };
+        this.#showProblem(blockedText(reply.reason, redo));
         return;
       case 'undone': {
         // Before the Directory is first read no Calendar is shown, so none
         // can be undone; the texts name an unknown Calendar as such.
         const directory = this.#model.directory ?? { accounts: [], calendars: [] };
-        const message = undoneText(reply, redo, directory, new Date());
-        this.#toast = { message, stays: false };
         // The next change's or Undo's toast replaces this one, so the newest
         // Undo is the one it names; but where its Calendar is marked
         // read-only meanwhile, `redo` passes over it to an older one, and
         // its toast says which. `redo` shows every failure as a toast, and
         // its promise never rejects.
-        if (!redo) this.#toast.action = { label: t('undo.redo'), run: () => void this.redo() };
+        const again = { label: t('undo.redo'), run: () => void this.redo() };
+        this.#confirm(undoneText(reply, redo, directory, new Date()), redo ? undefined : again);
       }
     }
   }
@@ -788,44 +754,48 @@ export class WindowDialogs {
 
   /** Opens `next` over the grid in place of what was open, or nothing. */
   #show(next: Open | undefined) {
-    // The Window Model reads the open details only while they
-    // are open, and keeps the Selection Key while the details or the editor are.
+    // The Window Model reads the open details only while they are open, and
+    // keeps the Selection Key while the details or the editor are.
     if (this.#open?.kind === 'details') this.#model.closeDetails();
     if (this.#open?.kind === 'editing') this.#model.unwatchRead();
-    if (!isOnSelection(next)) this.#model.select(undefined);
+    if (next?.kind !== 'details' && next?.kind !== 'editing') this.#model.select(undefined);
     this.#open = next;
   }
 
   /**
-   * Deletes as `write` does the Event titled `title`, whose details are open,
-   * then closes them. A Stale Edit closes them too, as the toast that says so
-   * can't be reached beneath them. What the user opened meanwhile stays open.
+   * Deletes with `write` what the open details show, by its Occurrence
+   * Reference, then closes them. A Stale Edit closes them too, as the toast
+   * that says so can't be reached beneath them. What the user opened
+   * meanwhile stays open.
    */
-  async #deleting(title: string, write: () => Promise<void>) {
-    const details = this.#open;
+  async #deleting(write: (reference: OccurrenceReference) => Promise<void>) {
+    const open = this.#open;
+    const details = this.#details;
     // A second delete would be refused as a Stale Edit, for the user's own first.
-    if (details?.kind !== 'details' || details.deleting) return;
-    details.deleting = true;
+    if (!details || open?.kind !== 'details' || open.deleting) return;
+    // Taken before the write, during which a Signal may read the details again.
+    const { reference, title } = details;
+    open.deleting = true;
     try {
-      await write();
-      this.#closeIfOpen(details);
+      await write(reference);
+      this.#closeIfOpen(open);
       this.#confirm(t('undo.done.deleted'));
     } catch (error) {
-      details.deleting = false;
+      open.deleting = false;
       if (isStale(error)) {
-        this.#closeIfOpen(details);
+        this.#closeIfOpen(open);
         this.#askToTryAgain(title);
         return;
       }
       const message = t('event.deleteFailed', { error: errorText(error) });
-      if (this.#open === details) this.#failure = message;
-      else this.#toast = { message, stays: true };
+      if (this.#open === open) this.#failure = message;
+      else this.#showProblem(message);
     }
   }
 
   /**
    * Asks which Occurrences of a Recurring Event a change to one of them
-   * changes, what becomes of the Exceptions with values of their own, as
+   * changes, and what becomes of the Exceptions with values of their own, as
    * `counted` counts them for the change. Without counts the change can only
    * be to the Occurrence alone, and nothing is asked. Resolves to `null`
    * when the user cancels. A drop's prompt holds back a "Date changed" while

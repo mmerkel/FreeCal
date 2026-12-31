@@ -274,11 +274,11 @@ pub(in crate::store) fn computed<T: FromSql>(row: &Row, index: usize) -> rusqlit
     read_column(row, index)
 }
 
-/// The newest Snapshot ever made, kept or dropped, 0 before the first:
-/// SQLite's record of the last ID `AUTOINCREMENT` gave out, which no
-/// delete lowers.
-const NEWEST_SNAPSHOT_MADE: &str =
-    "coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)";
+/// (new term) The condition for the Version Spans open just after the
+/// Snapshot `?3`: begun with or before it, an empty `begin` before every
+/// Snapshot kept, and not ended by it.
+const OPEN_AT: &str =
+    "(\"begin\" IS NULL OR \"begin\" <= ?3) AND (\"end\" IS NULL OR \"end\" > ?3)";
 
 /// The instant in Unix seconds in column `index` of the Stored Row `at`,
 /// none for NULL; one outside the times FreeCal holds doesn't read either
@@ -692,24 +692,33 @@ impl Store {
         uid: &str,
         snapshot: SnapshotId,
     ) -> Result<(Vec<UidEvent>, Vec<UidEvent>)> {
-        let current = |condition: &str| -> Result<Vec<UidEvent>> {
-            let mut stmt = self.conn.prepare_cached(&format!(
-                "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM {VERSION_SPANS} \
-                 WHERE calendar_id = ?1 AND uid = ?2 AND {condition} ORDER BY id"
-            ))?;
-            let versions = stmt
-                .query_map(rusqlite::params![calendar_id.0, uid, snapshot.0], uid_event)?
-                .collect::<rusqlite::Result<_>>()?;
-            Ok(versions)
-        };
+        const OPEN_BEFORE: &str =
+            "(\"begin\" IS NULL OR \"begin\" < ?3) AND (\"end\" IS NULL OR \"end\" >= ?3)";
         Ok((
-            current(
-                "(\"begin\" IS NULL OR \"begin\" < ?3) AND (\"end\" IS NULL OR \"end\" >= ?3)",
-            )?,
-            current(
-                "(\"begin\" IS NULL OR \"begin\" <= ?3) AND (\"end\" IS NULL OR \"end\" > ?3)",
-            )?,
+            self.uid_versions_where(calendar_id, uid, snapshot, OPEN_BEFORE)?,
+            self.uid_versions_where(calendar_id, uid, snapshot, OPEN_AT)?,
         ))
+    }
+
+    /// (new term) The Entry Versions of the UID `uid` in the Calendar
+    /// `calendar_id`, in the order they were written, whose Version Spans
+    /// meet `condition`, SQL that names the Snapshot `snapshot` as `?3`.
+    fn uid_versions_where(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+        snapshot: SnapshotId,
+        condition: &str,
+    ) -> Result<Vec<UidEvent>> {
+        // Prepared once, as every change handed a read runs it.
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM {VERSION_SPANS} \
+             WHERE calendar_id = ?1 AND uid = ?2 AND {condition} ORDER BY id"
+        ))?;
+        let versions = stmt
+            .query_map(params![calendar_id.0, uid, snapshot.0], uid_event)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(versions)
     }
 
     pub fn list_accounts(&self) -> Result<Vec<Account>> {
@@ -1134,11 +1143,14 @@ impl Store {
     /// newest ever made, which in a Database Transaction stays so while it
     /// lasts, kept or dropped since, as the newest kept may have gone with
     /// the drop or with a removed Calendar; 0 before the first
-    /// ([`SnapshotId`]).
+    /// ([`SnapshotId`]). SQLite's record of the last ID `AUTOINCREMENT` gave
+    /// out tells it, which no delete lowers.
     pub(crate) fn read_snapshot(&self) -> Result<SnapshotId> {
         Ok(self
             .conn
-            .prepare_cached(&format!("SELECT {NEWEST_SNAPSHOT_MADE}"))?
+            .prepare_cached(
+                "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'snapshot'), 0)",
+            )?
             .query_row([], |row| computed(row, 0).map(SnapshotId))?)
     }
 
@@ -1174,18 +1186,8 @@ impl Store {
         if snapshot > self.read_snapshot()? || snapshot < self.history_horizon()? {
             return Ok(None);
         }
-        // Prepared once, as every change handed a read runs it.
-        let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {UID_EVENT}, {EVENT_FIELDS} FROM {VERSION_SPANS} \
-             WHERE calendar_id = ?1 AND uid = ?2 \
-               AND (\"begin\" IS NULL OR \"begin\" <= ?3) \
-               AND (\"end\" IS NULL OR \"end\" > ?3) \
-             ORDER BY id"
-        ))?;
-        let events = stmt
-            .query_map(params![calendar_id.0, uid, snapshot.0], uid_event)?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(Some(events))
+        self.uid_versions_where(calendar_id, uid, snapshot, OPEN_AT)
+            .map(Some)
     }
 
     /// The Calendar and UID of the Event Entry `id`, with a current Entry
@@ -1425,6 +1427,16 @@ mod tests {
         );
     }
 
+    /// (new term) The steps SQLite plans for the query `sql` with `params`.
+    fn query_plan(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Vec<String> {
+        conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(params, |row| row.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
     /// Tickets 178 and 272: reading a window's Occurrences reads the open
     /// Version Spans through their partial index and each one's Entry
     /// Version by its row ID, so that the Entry Versions and Version Spans
@@ -1435,14 +1447,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
 
-        let mut stmt = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {}", shown_events_sql()))
-            .unwrap();
-        let plan = stmt
-            .query_map([0, 0, 0, 0], |row| row.get::<_, String>(3))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
+        let plan = query_plan(&conn, &shown_events_sql(), [0, 0, 0, 0]);
 
         for expected in [
             "open USING INDEX entry_version_span_open",
@@ -1464,14 +1469,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
 
-        let mut stmt = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {}", current_version_of_sql()))
-            .unwrap();
-        let plan = stmt
-            .query_map([0], |row| row.get::<_, String>(3))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
+        let plan = query_plan(&conn, &current_version_of_sql(), [0]);
 
         assert!(
             plan.iter().any(|step| step
@@ -1494,18 +1492,11 @@ mod tests {
         migrate(&conn).unwrap();
 
         for condition in ["", " AND \"end\" IS NULL"] {
-            let mut stmt = conn
-                .prepare(&format!(
-                    "EXPLAIN QUERY PLAN SELECT rowid FROM {} \
-                     WHERE event_entry = ?1{condition}",
-                    super::VERSION_SPANS
-                ))
-                .unwrap();
-            let plan = stmt
-                .query_map([0], |row| row.get::<_, String>(3))
-                .unwrap()
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .unwrap();
+            let sql = format!(
+                "SELECT rowid FROM {} WHERE event_entry = ?1{condition}",
+                super::VERSION_SPANS
+            );
+            let plan = query_plan(&conn, &sql, [0]);
 
             assert!(
                 !plan.iter().any(|step| step.starts_with("SCAN")),

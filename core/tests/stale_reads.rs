@@ -18,7 +18,7 @@ use freecal_core::{
 use freecal_core::{Meanwhile, SnapshotId};
 use support::{
     Harness, assert_no_read_gave, calendar, choice, ctrl_z, details, draft, drop_snapshot, ics,
-    identity_at, import, named_as_read, newest_snapshot, on, timed, yoga,
+    identity_at, import, named_as_read, newest_snapshot, on, read_dentist, timed, yoga,
 };
 
 /// The changes and counts that hand back an Occurrence Reference.
@@ -156,17 +156,9 @@ type Read = fn(&Core, CalendarId) -> Occurrence;
 /// Each change with the read it is made on: one of Dentist for a change to
 /// an Event, one of the second Yoga for a change to an Occurrence.
 fn each_change_with_its_read() -> impl Iterator<Item = (Change, Read)> {
-    let of_an_event = OF_AN_EVENT.map(|change| (change, dentist as Read));
+    let of_an_event = OF_AN_EVENT.map(|change| (change, read_dentist as Read));
     let of_an_occurrence = OF_AN_OCCURRENCE.map(|change| (change, second_yoga as Read));
     of_an_event.into_iter().chain(of_an_occurrence)
-}
-
-/// A single Event, Dentist on 7 October 2026, as the grid reads it.
-fn dentist(core: &Core, calendar_id: CalendarId) -> Occurrence {
-    let times = timed("2026-10-07T10:00:00", "2026-10-07T11:00:00");
-    core.create_event(draft(calendar_id, "Dentist", times))
-        .unwrap();
-    on(core, "2026-10-07")
 }
 
 /// Weekly Yoga, three times from Monday 5 October 2026, as the grid reads
@@ -176,14 +168,9 @@ fn second_yoga(core: &Core, calendar_id: CalendarId) -> Occurrence {
     on(core, "2026-10-12")
 }
 
-/// The Occurrence read on `date` again, now.
-fn again(core: &Core, date: &str) -> Occurrence {
-    on(core, date)
-}
-
 /// A change of the title of the Occurrence `read` alone, read again first.
 fn rename_alone(core: &Core, date: &str, title: &str) {
-    let now = again(core, date);
+    let now = on(core, date);
     let renamed = renamed(
         core,
         now.calendar_id,
@@ -195,14 +182,24 @@ fn rename_alone(core: &Core, date: &str, title: &str) {
         .unwrap();
 }
 
+/// (new term) A change of the title of every Occurrence of the series of the
+/// one on `date`, read again first.
+fn rename_series(core: &Core, date: &str, title: &str) {
+    let now = on(core, date);
+    let identity = &now.reference.identity;
+    let renamed = renamed(core, now.calendar_id, identity, title, &now.shown_times);
+    let all = choice(core, identity, Scope::All, false);
+    core.edit_occurrence(&now.reference, all, renamed).unwrap();
+}
+
 #[test]
 fn a_change_to_the_event_it_names_refuses_each_change() {
     for change in OF_AN_EVENT {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
-        let read = dentist(&core, home);
-        let now = again(&core, "2026-10-07");
+        let read = read_dentist(&core, home);
+        let now = on(&core, "2026-10-07");
         let renamed = draft(home, "Dentist, Dr. Weiss", now.shown_times);
         core.edit_event(&now.reference, renamed).unwrap();
 
@@ -214,7 +211,7 @@ fn a_change_to_the_event_it_names_refuses_each_change() {
         let home = calendar(&core, "Home").id;
         second_yoga(&core, home);
         rename_alone(&core, "2026-10-12", "Yoga, room 3");
-        let read = again(&core, "2026-10-12");
+        let read = on(&core, "2026-10-12");
         rename_alone(&core, "2026-10-12", "Yoga, room 4");
 
         assert_refused(&harness, &core, change, &read);
@@ -228,20 +225,7 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
         let core = harness.open();
         let home = calendar(&core, "Home").id;
         let read = second_yoga(&core, home);
-        let first = again(&core, "2026-10-05");
-        let renamed = renamed(
-            &core,
-            home,
-            &first.reference.identity,
-            "Pilates",
-            &first.shown_times,
-        );
-        core.edit_occurrence(
-            &first.reference,
-            choice(&core, &first.reference.identity, Scope::All, false),
-            renamed,
-        )
-        .unwrap();
+        rename_series(&core, "2026-10-05", "Pilates");
 
         assert_refused(&harness, &core, change, &read);
     }
@@ -255,13 +239,8 @@ fn a_change_to_the_recurring_event_of_an_occurrence_refuses_each_change() {
         let home = calendar(&core, "Home").id;
         second_yoga(&core, home);
         rename_alone(&core, "2026-10-12", "Yoga, room 3");
-        let read = again(&core, "2026-10-12");
-        let first = again(&core, "2026-10-05");
-        let identity = &first.reference.identity;
-        let renamed = renamed(&core, home, identity, "Pilates", &first.shown_times);
-        let all = choice(&core, identity, Scope::All, false);
-        core.edit_occurrence(&first.reference, all, renamed)
-            .unwrap();
+        let read = on(&core, "2026-10-12");
+        rename_series(&core, "2026-10-05", "Pilates");
 
         assert_refused(&harness, &core, change, &read);
     }
@@ -294,7 +273,7 @@ fn an_exception_removed_since_is_refused_as_deleted() {
         let home = calendar(&core, "Home").id;
         second_yoga(&core, home);
         rename_alone(&core, "2026-10-12", "Yoga, room 3");
-        let read = again(&core, "2026-10-12");
+        let read = on(&core, "2026-10-12");
         ctrl_z(&core);
 
         let made = change.make(&core, home, &read.reference, &read.shown_times);
@@ -344,20 +323,7 @@ fn a_reference_is_current_again_after_an_undo_brings_back_what_it_read() {
         let core = harness.open();
         let home = calendar(&core, "Home").id;
         let read = second_yoga(&core, home);
-        let first = again(&core, "2026-10-05");
-        let renamed = renamed(
-            &core,
-            home,
-            &first.reference.identity,
-            "Pilates",
-            &first.shown_times,
-        );
-        core.edit_occurrence(
-            &first.reference,
-            choice(&core, &first.reference.identity, Scope::All, false),
-            renamed,
-        )
-        .unwrap();
+        rename_series(&core, "2026-10-05", "Pilates");
         ctrl_z(&core);
 
         change
@@ -372,7 +338,7 @@ fn an_event_deleted_since_is_refused_as_deleted() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
-        let read = dentist(&core, home);
+        let read = read_dentist(&core, home);
         core.delete_event(&read.reference).unwrap();
 
         let made = change.make(&core, home, &read.reference, &read.shown_times);
@@ -388,14 +354,14 @@ fn the_details_hand_back_the_reference_the_grid_reads() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
-    let single = dentist(&core, home);
+    let single = read_dentist(&core, home);
     let opened = core.occurrence_details(&single.reference.identity).unwrap();
     assert_eq!(opened.reference, single.reference);
     let read = second_yoga(&core, home);
     let opened = core.occurrence_details(&read.reference.identity).unwrap();
     assert_eq!(opened.reference, read.reference);
     rename_alone(&core, "2026-10-12", "Yoga, room 3");
-    let exception = again(&core, "2026-10-12");
+    let exception = on(&core, "2026-10-12");
     let opened = core
         .occurrence_details(&exception.reference.identity)
         .unwrap();
@@ -440,7 +406,7 @@ fn a_single_event_handed_to_a_change_in_a_series_is_a_bug() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
-        let read = dentist(&core, home);
+        let read = read_dentist(&core, home);
         assert_eq!(read.reference.kind, OccurrenceKind::Single);
         let before = shown(&core);
 
@@ -474,7 +440,7 @@ fn deleting_a_whole_recurring_event_takes_an_exception_made_after_the_read_along
     let core = harness.open();
     let home = calendar(&core, "Home").id;
     second_yoga(&core, home);
-    let read = again(&core, "2026-10-05");
+    let read = on(&core, "2026-10-05");
     rename_alone(&core, "2026-10-12", "Yoga, room 3");
     let before = shown(&core);
 
@@ -493,10 +459,10 @@ fn deleting_the_whole_event_by_an_identity_that_names_no_occurrence_is_a_bug() {
     let harness = Harness::new();
     let mut core = harness.open();
     let home = calendar(&core, "Home").id;
-    let single = dentist(&core, home).reference.identity.event;
+    let single = read_dentist(&core, home).reference.identity.event;
     let series = second_yoga(&core, home).reference.identity.event;
     rename_alone(&core, "2026-10-12", "Yoga, room 3");
-    let exception = again(&core, "2026-10-12").reference.identity.event;
+    let exception = on(&core, "2026-10-12").reference.identity.event;
     let before = (newest_snapshot(&harness), shown(&core));
 
     for identity in [
@@ -580,7 +546,7 @@ fn the_counts_carry_the_snapshot_of_their_read() {
         let read = second_yoga(&core, home);
         // A write to another Event since the read moves the Snapshot a read
         // is made at, and leaves the Occurrence as read.
-        dentist(&core, home);
+        read_dentist(&core, home);
 
         let counted = counted_snapshot(&core, &read, moving);
 
@@ -629,12 +595,7 @@ fn a_wider_scope_change_is_refused_when_the_recurring_event_changed_since_the_co
             let home = calendar(&core, "Home").id;
             let read = second_yoga(&core, home);
             let counted = counted_snapshot(&core, &read, moving);
-            let first = again(&core, "2026-10-05");
-            let identity = &first.reference.identity;
-            let renamed = renamed(&core, home, identity, "Yoga, room 3", &first.shown_times);
-            let all = choice(&core, identity, Scope::All, false);
-            core.edit_occurrence(&first.reference, all, renamed)
-                .unwrap();
+            rename_series(&core, "2026-10-05", "Yoga, room 3");
             let before = (newest_snapshot(&harness), shown(&core));
 
             let made = change_in_scope(&core, &read, moving, wider(scope, counted));
@@ -704,7 +665,7 @@ fn a_wider_scope_change_goes_ahead_after_a_change_to_another_event() {
         let home = calendar(&core, "Home").id;
         let read = second_yoga(&core, home);
         let counted = counted_snapshot(&core, &read, false);
-        dentist(&core, home);
+        read_dentist(&core, home);
 
         let made = change_in_scope(&core, &read, false, wider(scope, counted));
 
@@ -812,13 +773,7 @@ fn a_recurring_event_by_its_id_alone_is_a_bug_as_read_now_changed_or_deleted() {
             };
             match meanwhile {
                 "nothing" => {}
-                "the series renamed" => {
-                    let now = again(&core, "2026-10-12");
-                    let identity = &now.reference.identity;
-                    let all = choice(&core, identity, Scope::All, false);
-                    let renamed = renamed(&core, home, identity, "Pilates", &now.shown_times);
-                    core.edit_occurrence(&now.reference, all, renamed).unwrap();
-                }
+                "the series renamed" => rename_series(&core, "2026-10-12", "Pilates"),
                 "deleted" => core.delete_event(&read.reference).unwrap(),
                 _ => unreachable!("{meanwhile} is one of the cases"),
             }
@@ -843,7 +798,7 @@ fn an_exception_in_a_series_handed_to_a_change_alone_is_a_bug() {
         let home = calendar(&core, "Home").id;
         second_yoga(&core, home);
         rename_alone(&core, "2026-10-12", "Yoga, room 3");
-        let opened = details(&core, again(&core, "2026-10-12").reference.identity.event);
+        let opened = details(&core, on(&core, "2026-10-12").reference.identity.event);
         assert_eq!(opened.reference.kind, OccurrenceKind::Exception);
 
         assert_no_read_gave(&harness, core, whole_call(moving), |core| {
@@ -858,7 +813,7 @@ fn a_single_event_that_repeats_since_its_read_is_refused_as_changed() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
-        let read = dentist(&core, home);
+        let read = read_dentist(&core, home);
         let opened = details(&core, read.reference.identity.event);
         let repeating = EventDraft {
             repeat: Some(support::weekly(RepeatEnd::Never)),
@@ -887,7 +842,7 @@ fn an_occurrence_of_a_rule_handed_as_an_event_is_a_bug() {
         let core = harness.open();
         let home = calendar(&core, "Home").id;
         second_yoga(&core, home);
-        let occurrence = again(&core, "2026-10-12");
+        let occurrence = on(&core, "2026-10-12");
         let reference = &occurrence.reference;
         assert!(reference.identity.recurrence_id.is_some());
         let before = shown(&core);
@@ -917,7 +872,7 @@ fn an_exception_changed_alone_goes_ahead_when_another_exception_changed() {
         let home = calendar(&core, "Home").id;
         second_yoga(&core, home);
         rename_alone(&core, "2026-10-12", "Yoga, room 3");
-        let opened = details(&core, again(&core, "2026-10-12").reference.identity.event);
+        let opened = details(&core, on(&core, "2026-10-12").reference.identity.event);
         rename_alone(&core, "2026-10-19", "Yoga, room 4");
 
         let made = if moving {
@@ -940,7 +895,7 @@ fn every_reference_a_read_answers_carries_its_snapshot() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
-    let first = dentist(&core, home);
+    let first = read_dentist(&core, home);
     let first_details = details(&core, first.reference.identity.event);
     assert_eq!(
         first.reference.snapshot,
@@ -954,7 +909,7 @@ fn every_reference_a_read_answers_carries_its_snapshot() {
     );
 
     second_yoga(&core, home);
-    let second = again(&core, "2026-10-07");
+    let second = on(&core, "2026-10-07");
 
     assert_eq!(second.reference.snapshot, newest_snapshot(&harness));
     assert_ne!(second.reference.snapshot, first.reference.snapshot);
@@ -1081,7 +1036,7 @@ fn a_read_made_before_every_snapshot_was_dropped_goes_through() {
     for change in OF_AN_EVENT {
         let harness = Harness::new();
         let core = harness.open();
-        let read = dentist(&core, calendar(&core, "Home").id);
+        let read = read_dentist(&core, calendar(&core, "Home").id);
         drop(core);
         drop_every_snapshot(&harness);
         let core = harness.open();
@@ -1096,7 +1051,7 @@ fn a_read_made_after_every_snapshot_was_dropped_names_the_newest_made() {
     for change in OF_AN_EVENT {
         let harness = Harness::new();
         let core = harness.open();
-        let first = dentist(&core, calendar(&core, "Home").id);
+        let first = read_dentist(&core, calendar(&core, "Home").id);
         drop(core);
         drop_every_snapshot(&harness);
         let core = harness.open();
@@ -1117,7 +1072,7 @@ fn a_read_at_a_snapshot_gone_with_a_removed_calendar_goes_through() {
     for change in OF_AN_EVENT {
         let harness = Harness::new();
         let core = harness.open();
-        dentist(&core, calendar(&core, "Home").id);
+        read_dentist(&core, calendar(&core, "Home").id);
         let work = calendar(&core, "Work").id;
         let times = timed("2026-10-20T10:00:00", "2026-10-20T11:00:00");
         core.create_event(draft(work, "Meeting", times)).unwrap();

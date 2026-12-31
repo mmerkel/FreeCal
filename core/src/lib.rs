@@ -1030,11 +1030,11 @@ impl Core {
         reference: &OccurrenceReference,
         draft: EventDraft,
     ) -> Result<Option<ExceptionCounts>> {
-        let zone = self.clock.time_zone();
-        let edit = Edit::Draft(draft);
-        let handed = Handed::of(reference, "exception_counts");
-        let read = reference.snapshot;
-        self.in_one_read(|counted| event::exception_counts(counted, zone, handed, read, &edit))
+        self.counts_in_scope(
+            Handed::of(reference, "exception_counts"),
+            reference.snapshot,
+            &Edit::Draft(draft),
+        )
     }
 
     /// The [`Core::exception_counts`] of a move of one Occurrence, as
@@ -1044,11 +1044,23 @@ impl Core {
         reference: &OccurrenceReference,
         shown_times: ShownTimes,
     ) -> Result<Option<ExceptionCounts>> {
+        self.counts_in_scope(
+            Handed::of(reference, "reschedule_exception_counts"),
+            reference.snapshot,
+            &Edit::Reschedule(shown_times),
+        )
+    }
+
+    /// (new term) The counts [`Core::exception_counts`] gives for `edit`, of
+    /// the Occurrence `handed` as read at the Snapshot `read`.
+    fn counts_in_scope(
+        &self,
+        handed: Handed,
+        read: SnapshotId,
+        edit: &Edit,
+    ) -> Result<Option<ExceptionCounts>> {
         let zone = self.clock.time_zone();
-        let edit = Edit::Reschedule(shown_times);
-        let handed = Handed::of(reference, "reschedule_exception_counts");
-        let read = reference.snapshot;
-        self.in_one_read(|counted| event::exception_counts(counted, zone, handed, read, &edit))
+        self.in_one_read(|counted| event::exception_counts(counted, zone, handed, read, edit))
     }
 
     /// Changes one Occurrence in a scope, handed it as read at the
@@ -1184,10 +1196,7 @@ impl Core {
     /// Account's, and their Accounts; a sync sends its own as it ends.
     fn signal<T>(&self, written: history::Written<T>, origin: SnapshotOrigin) -> T {
         if !written.calendars.is_empty() {
-            if !matches!(
-                origin,
-                SnapshotOrigin::FirstSync | SnapshotOrigin::IncomingSync
-            ) {
+            if !origin.is_incoming_sync() {
                 self.after_local_change(&written.calendars);
             }
             self.signals.send(Signal::OccurrencesChanged {

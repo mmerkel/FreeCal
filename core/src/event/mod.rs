@@ -786,10 +786,8 @@ impl Loaded {
     fn cancel(&self, snapshot_writer: &mut SnapshotWriter, original: NaiveDateTime) -> Result<()> {
         let fields = self.recurring_event();
         let cancelled = RecurrenceId::of_start(original, fields.times());
-        for exception in &self.exceptions {
-            if exception.recurrence_id == cancelled {
-                snapshot_writer.delete(exception.event_entry)?;
-            }
+        if let Some(exception) = self.exception_at(&cancelled) {
+            snapshot_writer.delete(exception.event_entry)?;
         }
         snapshot_writer
             .replace(
@@ -1052,20 +1050,16 @@ impl Opened {
         };
         let events_then = (source.events_with_uid_at(calendar_id, &uid, read)?)
             .ok_or(CoreError::ChangedSinceRead(Meanwhile::Unknown))?;
-        let then = Loaded::sorted(calendar_id, uid, events_then.clone());
+        let then = Loaded::sorted(calendar_id, uid.clone(), events_then.clone());
         let kind_then =
             (Self::among(then, identity.event)).and_then(|then| then.kind_named(identity));
         if kind_then.is_none_or(|kind| kind != handed.kind || !taken.takes(kind)) {
             let call = handed.call;
             panic!("a bug: {call} was handed an Occurrence Reference no read gave");
         }
-        let opened = match Self::load(source, identity.event) {
-            Ok(opened) => opened,
-            Err(CoreError::EventNotFound) => {
-                return Err(CoreError::ChangedSinceRead(Meanwhile::Deleted));
-            }
-            Err(error) => return Err(error),
-        };
+        let loaded = Loaded::of_uid(source, calendar_id, &uid)?;
+        let opened = Self::among(loaded, identity.event)
+            .ok_or(CoreError::ChangedSinceRead(Meanwhile::Deleted))?;
         let parts = OccurrenceParts::of(events_then, identity);
         if opened.is_as_read(identity.recurrence_id.as_ref(), &parts) {
             return Ok(opened);
@@ -1224,13 +1218,6 @@ impl Opened {
             Some(own) => Ok(Some(own)),
             None => Ok(self.loaded.exception_at(named)),
         }
-    }
-
-    /// Whether a change to its Event Entry changes it alone: a single Event
-    /// or an Exception, not a Recurring Event, which is changed in a scope
-    /// (ADR 0020, "No Recurring Event is opened whole").
-    pub(crate) fn changes_alone(&self) -> bool {
-        self.exception().is_some() || self.loaded.recurring().is_none()
     }
 
     fn is_exception(&self) -> bool {

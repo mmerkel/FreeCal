@@ -95,16 +95,15 @@ impl OnServer {
     /// Syncs the Account, which has only this Calendar, and returns the
     /// Snapshot the Calendar's sync made, if any.
     fn sync(&self) -> Option<SnapshotId> {
-        const NEWEST: &str = "SELECT coalesce(max(id), 0) FROM snapshot";
-        let before = self.harness.read_local_store::<i64>(NEWEST)[0];
+        let before = newest_snapshot(&self.harness);
         let synced = self
             .core
             .sync_account(self.account, StartedBy::FreeCal)
             .unwrap();
         assert_eq!(synced, [self.work]);
-        let after = self.harness.read_local_store::<i64>(NEWEST)[0];
-        assert!(after - before <= 1, "one Snapshot at most");
-        (after != before).then_some(SnapshotId(after))
+        let after = newest_snapshot(&self.harness);
+        assert!(after.0 - before.0 <= 1, "one Snapshot at most");
+        (after != before).then_some(after)
     }
 
     /// The ETag the server serves the object `name` with.

@@ -51,12 +51,12 @@ fn the_one(core: &Core, title: &str) -> OccurrenceDetails {
 const MONDAY: (&str, &str) = ("DTSTART:20261005T070000Z", "DTEND:20261005T080000Z");
 const TUESDAY: (&str, &str) = ("DTSTART:20261006T070000Z", "DTEND:20261006T080000Z");
 
-/// A Calendar holding the imported Event `kept`, with no Signals recorded.
 /// How many Snapshots the Local Store holds.
 fn snapshots(harness: &Harness) -> i64 {
     harness.read_local_store::<i64>("SELECT count(*) FROM snapshot")[0]
 }
 
+/// A Calendar holding the imported Event `kept`, with no Signals recorded.
 fn calendar_with_kept(harness: &Harness, core: &Core) -> Calendar {
     let home = calendar(core, "Home");
     import(

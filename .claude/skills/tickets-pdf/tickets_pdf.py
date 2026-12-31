@@ -35,8 +35,10 @@ for f in sorted(glob.glob(os.path.join(ISSUES, "*.md")), key=lambda f: int(re.ma
         errors.append(f"{f}: **Status:** must be one of {', '.join(sorted(STATUSES))}")
     v = re.search(r"^\*\*Version:\*\*[ \t]*(.*?)[ \t]*$", t, re.M)
     split = re.findall(r"\d{2,}", sp.group(1)) if sp else []
+    status = s.group(1) if s else "?"
     tickets[num] = dict(
-        num=num, title=title, blocked=blocked, status=s.group(1) if s else "?",
+        num=num, title=title, blocked=blocked, status=status,
+        open=status not in ("done", "wontfix") and not split,
         split=split, effort=e.group(1) if e else "-", file=f,
         version=v.group(1) if v else None,
     )
@@ -62,7 +64,6 @@ def order(version):
 if releases:
     for t in tickets.values():
         t["valid"] = bool(re.fullmatch(r"\d+\.\d+(\.\d+)?|unassigned", t["version"] or ""))
-        t["open"] = t["status"] not in ("done", "wontfix") and not t["split"]
         if t["version"] is None and t["open"]:
             errors.append(f"{t['file']}: no **Version:** line")
         elif t["version"] is not None and not t["valid"]:
@@ -119,7 +120,7 @@ for n, t in active.items():
     for d in t["deps"]:
         blocks[d].append(n)
 
-open_ = {n: t for n, t in active.items() if t["status"] not in ("done", "wontfix")}
+open_ = {n: t for n, t in tickets.items() if t["open"]}
 
 def ready(t):
     return all(active[d]["status"] == "done" for d in t["deps"])

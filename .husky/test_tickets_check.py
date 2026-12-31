@@ -34,9 +34,9 @@ class TicketsCheck(unittest.TestCase):
             lines.append(f"**Split into:** {split}")
         self.write(f"issues/{num}-a-ticket.md", "\n\n".join(lines) + "\n")
 
-    def release(self, *rows, version="0.1"):
+    def release(self, *rows):
         table = "".join(f"| {row} | What it builds |\n" for row in rows)
-        self.write(f"release-{version}.md", f"| Ticket | What 0.1 builds |\n|---|---|\n{table}")
+        self.write("release-0.1.md", f"| Ticket | What 0.1 builds |\n|---|---|\n{table}")
 
     def check(self):
         run = subprocess.run([sys.executable, SCRIPT, "--check", self.dir.name], capture_output=True, text=True)

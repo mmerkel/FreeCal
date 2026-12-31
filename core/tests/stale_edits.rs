@@ -8,18 +8,12 @@ mod support;
 use support::{details, edit_all};
 
 use freecal_core::{
-    CalendarId, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Meanwhile, Occurrence,
+    Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Meanwhile, Occurrence,
     OccurrenceDetails, OccurrenceKind, RepeatEnd,
 };
-use support::{Harness, calendar, ctrl_z, draft, ics, import, newest_snapshot, on, timed, yoga};
-
-/// A single Event, Dentist on 7 October 2026 at 10:00, as the grid reads it.
-fn dentist(core: &Core, calendar_id: CalendarId) -> Occurrence {
-    let times = timed("2026-10-07T10:00:00", "2026-10-07T11:00:00");
-    core.create_event(draft(calendar_id, "Dentist", times))
-        .unwrap();
-    on(core, "2026-10-07")
-}
+use support::{
+    Harness, calendar, ctrl_z, ics, import, newest_snapshot, on, read_dentist, timed, yoga,
+};
 
 /// The details of the Occurrence `read` was of, read now.
 fn now(core: &Core, read: &Occurrence) -> OccurrenceDetails {
@@ -55,7 +49,7 @@ fn stale_edit(
     read: &Occurrence,
     change: impl FnOnce(&mut EventDraft),
 ) -> Result<EventEntryId, CoreError> {
-    let draft = EventDraft {
+    let mut draft = EventDraft {
         calendar_id: read.calendar_id,
         title: read.title.clone(),
         shown_times: read.shown_times,
@@ -64,7 +58,6 @@ fn stale_edit(
         description: String::new(),
         repeat: None,
     };
-    let mut draft = draft;
     change(&mut draft);
     core.edit_event(&read.reference, draft)
 }
@@ -103,7 +96,7 @@ fn a_stale_edit_or_move_is_refused_whatever_field_group_changed_meanwhile() {
         let harness = Harness::new();
         let core = harness.open();
         let home = calendar(&core, "Home").id;
-        let read = dentist(&core, home);
+        let read = read_dentist(&core, home);
         assert!(core.is_read_current(&read.reference).unwrap());
         change_meanwhile(&core, &read, change);
         let before = newest_snapshot(&harness);
@@ -125,7 +118,7 @@ fn a_stale_edit_or_move_of_an_event_deleted_meanwhile_is_refused_as_deleted() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
-    let read = dentist(&core, home);
+    let read = read_dentist(&core, home);
     core.delete_event(&read.reference).unwrap();
     let before = newest_snapshot(&harness);
 
@@ -142,7 +135,7 @@ fn a_stale_delete_is_refused_and_one_of_a_deleted_event_as_deleted() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
-    let read = dentist(&core, home);
+    let read = read_dentist(&core, home);
     change_meanwhile(&core, &read, located("Main Street 1"));
     let before = newest_snapshot(&harness);
     let made = core.delete_event(&read.reference);
@@ -209,7 +202,7 @@ fn an_undo_that_brings_back_what_was_read_makes_the_read_current_again() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
-    let read = dentist(&core, home);
+    let read = read_dentist(&core, home);
     change_meanwhile(&core, &read, located("Main Street 1"));
     assert!(!core.is_read_current(&read.reference).unwrap());
     ctrl_z(&core);
@@ -224,7 +217,7 @@ fn a_read_stays_current_through_a_change_to_another_event() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
-    let read = dentist(&core, home);
+    let read = read_dentist(&core, home);
     yoga(&core, home, RepeatEnd::Count { count: 3 });
 
     assert!(core.is_read_current(&read.reference).unwrap());
@@ -235,7 +228,7 @@ fn a_read_of_an_event_whose_calendar_was_deleted_is_not_current() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home").id;
-    let read = dentist(&core, home);
+    let read = read_dentist(&core, home);
     core.delete_calendar(home).unwrap();
 
     assert!(!core.is_read_current(&read.reference).unwrap());

@@ -7,6 +7,7 @@ import type {
   OccurrenceDetails,
   EventDraft,
   Occurrence,
+  OccurrenceKind,
   Repeat,
   Signal,
   Undone,
@@ -24,7 +25,7 @@ import {
   scriptWindow,
 } from '../test/answers';
 import { calendarId, eventEntryId, occurrenceReference, snapshotId } from '../test/ids';
-import { branded, failure, FakeCore, first, settled } from '../test/fakeCore';
+import { branded, failure, FakeCore, first, settled, signal } from '../test/fakeCore';
 import { WindowDialogs } from './windowDialogs.svelte';
 import { WindowModel } from './windowModel.svelte';
 
@@ -42,6 +43,12 @@ const recurringDetails = branded<OccurrenceDetails>(
 const single = eventEntryId(3);
 const singleIdentity = { event: single };
 const singleReference = occurrenceReference(singleIdentity, 'single');
+/** (new term) The sample details of an Occurrence of `kind`. */
+const detailsOfKind = (kind: OccurrenceKind) =>
+  branded<OccurrenceDetails>(
+    samples.OccurrenceDetails.find((details) => details.reference.kind === kind)!,
+  );
+const changedSinceRead = failure({ code: 'changedSinceRead', meanwhile: 'changed' });
 const weekly = first<Repeat>(samples.Repeat);
 const shownTimes = branded<OccurrenceDetails['shownTimes']>(samples.ShownTimes[1]);
 const file = '/home/user/a.ics';
@@ -61,15 +68,20 @@ async function started(core = new FakeCore()) {
   return { core, model, dialogs };
 }
 
+/** (new term) Window Dialogs with `details` open, by `identity`. */
+async function detailsOpen(details: OccurrenceDetails, identity = details.reference.identity) {
+  const opened = await started();
+  opened.core.answer('occurrenceDetails', details);
+  opened.dialogs.openDetails(identity);
+  await settled();
+  return opened;
+}
+
 /** Opens the editor for the Occurrence `identity` of a Recurring Event repeating `repeat`. */
 async function editingOccurrence(repeat: Repeat | null = weekly) {
-  const opened = started();
-  const { core, dialogs } = await opened;
-  core.answer('occurrenceDetails', { ...recurringDetails, repeat });
-  dialogs.openDetails(identity);
-  await settled();
-  dialogs.startEditing();
-  core.calls.splice(0);
+  const opened = await detailsOpen({ ...recurringDetails, repeat }, identity);
+  opened.dialogs.startEditing();
+  opened.core.calls.splice(0);
   return opened;
 }
 
@@ -181,9 +193,7 @@ describe('the Scope Prompt of an edit', () => {
 
   test('an edit of an Occurrence of the rule asks the Scope Prompt', async () => {
     // No Recurring Event is changed whole (ADR 0020): the Occurrence Kind alone decides.
-    const { core, dialogs } = await started();
-    dialogs.openDetails(sampleEvent.reference.identity);
-    await settled();
+    const { core, dialogs } = await detailsOpen(sampleEvent);
     dialogs.startEditing();
     const draft = draftOf(dialogs);
     core.answer('exceptionCounts', fourAndFive);
@@ -197,13 +207,10 @@ describe('the Scope Prompt of an edit', () => {
   });
 
   test('an edit of an Exception opened by its ID alone asks the Scope Prompt', async () => {
-    const { core, dialogs } = await started();
-    const exception = branded<OccurrenceDetails>(
-      samples.OccurrenceDetails.find((details) => details.reference.kind === 'exception')!,
-    );
-    core.answer('occurrenceDetails', exception);
-    dialogs.openDetails({ event: exception.reference.identity.event });
-    await settled();
+    const exception = detailsOfKind('exception');
+    const { core, dialogs } = await detailsOpen(exception, {
+      event: exception.reference.identity.event,
+    });
     dialogs.startEditing();
     const draft = draftOf(dialogs);
     core.answer('exceptionCounts', fourAndFive);
@@ -222,13 +229,7 @@ describe('the Scope Prompt of an edit', () => {
   });
 
   test('saving an edit of a single Event closes the editor, opens no details and says so', async () => {
-    const { core, dialogs } = await started();
-    const single = branded<OccurrenceDetails>(
-      samples.OccurrenceDetails.find((details) => details.reference.kind === 'single')!,
-    );
-    core.answer('occurrenceDetails', single);
-    dialogs.openDetails(single.reference.identity);
-    await settled();
+    const { core, dialogs } = await detailsOpen(detailsOfKind('single'));
     dialogs.startEditing();
     core.calls.splice(0);
 
@@ -393,10 +394,7 @@ describe('the Scope Prompt of a drop', () => {
 
   test('counts refused as a Stale Edit ask to try again and reject, and ask nothing', async () => {
     const { core, dialogs } = await started();
-    core.answer(
-      'rescheduleExceptionCounts',
-      failure({ code: 'changedSinceRead', meanwhile: 'changed' }),
-    );
+    core.answer('rescheduleExceptionCounts', changedSinceRead);
 
     await expect(
       dialogs.reschedule(recurring.reference, recurring.title, shownTimes),
@@ -413,7 +411,6 @@ describe('the Scope Prompt of a drop', () => {
 });
 
 describe('a Stale Edit', () => {
-  const changedSinceRead = failure({ code: 'changedSinceRead', meanwhile: 'changed' });
   const stale = [
     ['changed', changedSinceRead],
     ['deleted', failure({ code: 'changedSinceRead', meanwhile: 'deleted' })],
@@ -424,11 +421,8 @@ describe('a Stale Edit', () => {
 
   /** Opens the editor for a single Event. */
   async function editingSingle() {
-    const opened = await started();
     const details = { ...sampleEvent, reference: singleReference };
-    opened.core.answer('occurrenceDetails', details);
-    opened.dialogs.openDetails(singleIdentity);
-    await settled();
+    const opened = await detailsOpen(details);
     opened.dialogs.startEditing();
     await settled();
     opened.core.calls.splice(0);
@@ -489,10 +483,7 @@ describe('a Stale Edit', () => {
   });
 
   test('a change between the details’ read and the editor’s opening shows at once', async () => {
-    const { core, dialogs } = await started();
-    core.answer('occurrenceDetails', recurringDetails);
-    dialogs.openDetails(identity);
-    await settled();
+    const { core, dialogs } = await detailsOpen(recurringDetails);
     core.answer('isReadCurrent', false);
 
     dialogs.startEditing();
@@ -635,11 +626,8 @@ describe('a Stale Edit', () => {
 
   /** Opens the details of a single Event. */
   async function detailsOfSingle() {
-    const opened = await started();
     const details = { ...sampleEvent, reference: singleReference };
-    opened.core.answer('occurrenceDetails', details);
-    opened.dialogs.openDetails(singleIdentity);
-    await settled();
+    const opened = await detailsOpen(details);
     return { ...opened, tryAgain: t('event.changedMeanwhileTryAgain', { title: details.title }) };
   }
 
@@ -701,10 +689,7 @@ describe('a Stale Edit', () => {
   });
 
   test('a delete of one Occurrence closes the details and asks to try again', async () => {
-    const { core, dialogs } = await started();
-    core.answer('occurrenceDetails', recurringDetails);
-    dialogs.openDetails(identity);
-    await settled();
+    const { core, dialogs } = await detailsOpen(recurringDetails);
     core.answer('deleteOccurrence', changedSinceRead);
 
     await dialogs.removeOccurrence();
@@ -718,11 +703,7 @@ describe('a Stale Edit', () => {
 });
 
 describe('what the grid marks', () => {
-  const exception = branded<OccurrenceDetails>(
-    samples.OccurrenceDetails.find((details) => details.reference.kind === 'exception')!,
-  );
-  const occurrencesChanged = () =>
-    samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal;
+  const exception = detailsOfKind('exception');
 
   test('is the Exception the details followed, and the Occurrence again once it is gone', async () => {
     const { core, model, dialogs } = await started();
@@ -732,13 +713,13 @@ describe('what the grid marks', () => {
     expect(dialogs.selected).toEqual(identity);
 
     core.answer('occurrenceDetails', exception);
-    core.emit(occurrencesChanged());
+    core.emit(signal('occurrencesChanged'));
     await settled();
     expect(dialogs.selected).toEqual(exception.reference.identity);
     expect(model.selectionKey).toEqual(identity);
 
     core.answer('occurrenceDetails', recurringDetails);
-    core.emit(occurrencesChanged());
+    core.emit(signal('occurrencesChanged'));
     await settled();
     expect(dialogs.selected).toEqual(identity);
   });
@@ -915,7 +896,7 @@ describe('one dialog at a time', () => {
       await settled();
 
       core.answer('occurrenceDetails', failure({ code }));
-      core.emit(samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal);
+      core.emit(signal('occurrencesChanged'));
       await settled();
 
       expect(dialogs.open).toBeUndefined();
@@ -934,7 +915,7 @@ describe('one dialog at a time', () => {
     expect(dialogs.open).toBeDefined();
 
     core.answer('occurrenceDetails', failure({ code: 'occurrenceNotFound' }));
-    core.emit(samples.Signal.find((found) => found.kind === 'occurrencesChanged') as Signal);
+    core.emit(signal('occurrencesChanged'));
     await settled();
 
     expect(dialogs.open).toBeUndefined();
@@ -986,7 +967,7 @@ describe('writes', () => {
     core.answer('listCalendars', [{ ...calendar, readOnly: true }]);
     const { dialogs } = await started(core);
 
-    dialogs.refuseDrag(identity);
+    dialogs.refuseDrag({ ...recurring, calendarId: calendar.id });
 
     expect(dialogs.toast?.message).toContain(`its calendar “⁨${calendar.name}⁩” is read-only`);
     expect(dialogs.toast?.stays).toBe(true);
@@ -1001,7 +982,7 @@ describe('writes', () => {
     );
     expect(exception.hasGuests).toBe(true);
 
-    dialogs.refuseDrag(exception.reference.identity);
+    dialogs.refuseDrag(exception);
 
     expect(dialogs.toast?.message).toContain('has guests');
   });

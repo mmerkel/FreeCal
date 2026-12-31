@@ -2,12 +2,7 @@
  * What FullCalendar reports when the user drops or resizes an Occurrence, as
  * the Occurrence and the `ShownTimes` to reschedule it to.
  */
-import type {
-  Occurrence,
-  OccurrenceIdentity,
-  OccurrenceReference,
-  ShownTimes,
-} from '../core/types';
+import type { Occurrence, OccurrenceReference, ShownTimes } from '../core/types';
 import { identityText } from './occurrenceIdentity';
 import { shownTimesAfterDrag, type Shift } from './shownTimes';
 
@@ -17,7 +12,7 @@ export interface GridEvent {
   allDay: boolean;
   start: Date | null;
   end: Date | null;
-  /** The grid gives each Occurrence its `reference`, `title` and `shownTimes` here. */
+  /** The grid gives the Occurrence here, as it read it (`occurrenceOf`). */
   extendedProps: Record<string, unknown>;
 }
 
@@ -41,14 +36,9 @@ export function gridId(occurrence: Occurrence): string {
   return identityText(occurrence.reference.identity);
 }
 
-/** The Occurrence Reference of an Occurrence; the grid gives it in `extendedProps`. */
-export function referenceOf(event: Pick<GridEvent, 'extendedProps'>): OccurrenceReference {
-  return event.extendedProps.reference as OccurrenceReference;
-}
-
-/** The Occurrence Identity of an Occurrence, from its Occurrence Reference. */
-export function identityOf(event: Pick<GridEvent, 'extendedProps'>): OccurrenceIdentity {
-  return referenceOf(event).identity;
+/** (new term) The Occurrence that FullCalendar shows as `event`, from its `extendedProps`. */
+export function occurrenceOf(event: Pick<GridEvent, 'extendedProps'>): Occurrence {
+  return event.extendedProps.occurrence as Occurrence;
 }
 
 export function rescheduleOfDrop(dropped: {
@@ -72,20 +62,13 @@ function reschedule(event: GridEvent, oldEvent: GridEvent, startBy: Shift, endBy
   const start = event.start!;
   // The grid sets `forceEventDuration`, which gives every Occurrence an end.
   const end = event.end ?? start;
-  const shownTimes = shownTimesAfterDrag(
-    oldEvent.extendedProps.shownTimes as ShownTimes,
-    oldEvent.allDay,
-    {
-      allDay: event.allDay,
-      start,
-      end,
-      startBy,
-      endBy,
-    },
-  );
-  return {
-    reference: referenceOf(event),
-    title: event.extendedProps.title as string,
-    shownTimes,
-  };
+  const shownTimes = shownTimesAfterDrag(occurrenceOf(oldEvent).shownTimes, oldEvent.allDay, {
+    allDay: event.allDay,
+    start,
+    end,
+    startBy,
+    endBy,
+  });
+  const { reference, title } = occurrenceOf(event);
+  return { reference, title, shownTimes };
 }

@@ -176,7 +176,6 @@ test.each([
       ...staying(0, 0),
       taken: { ...title, location: true },
       ownValues: ownLocation,
-      snapshot: counted,
     });
     const line = 'The series takes this event’s location';
 

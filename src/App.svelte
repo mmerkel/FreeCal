@@ -223,7 +223,7 @@
         onopenday={(date) => model.navigate(openDay(date))}
         onreschedule={(reference, title, shownTimes) =>
           dialogs.reschedule(reference, title, shownTimes)}
-        onrefusedrag={(identity) => dialogs.refuseDrag(identity)}
+        onrefusedrag={(occurrence) => dialogs.refuseDrag(occurrence)}
         {oninteract}
         held={dialogs.dropHeld}
         offlineAccounts={offline}
@@ -240,7 +240,7 @@
       failure={dialogs.failure}
       onedit={() => dialogs.startEditing()}
       ondelete={() => dialogs.remove()}
-      ondeleteoccurrence={!dialogs.occurrenceOpen ? undefined : () => dialogs.removeOccurrence()}
+      ondeleteoccurrence={() => dialogs.removeOccurrence()}
       onclose={() => dialogs.close()}
       onopenlink={(url) => dialogs.openLink(url)}
       onhistory={() => core.eventHistory(event.reference.identity.event)}

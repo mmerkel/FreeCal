@@ -55,8 +55,8 @@
     onedit: () => void;
     /** Deletes the Event; for a Recurring Event, all its Occurrences. */
     ondelete: () => void;
-    /** Deletes only the Occurrence that was opened, when one was rather than the whole Event; offered where Delete asks. */
-    ondeleteoccurrence?: () => void;
+    /** Deletes only the Occurrence that was opened; offered where Delete asks. */
+    ondeleteoccurrence: () => void;
     onclose: () => void;
     onopenlink: (url: string) => void;
     /** Reads the Event's History. */
@@ -307,9 +307,9 @@
         <button type="button" class="button danger" onclick={() => answer(ondelete)}>
           {t('event.deleteAll')}
         </button>
-        {#if ondeleteoccurrence}
-          {@const deleteOccurrence = ondeleteoccurrence}
-          <button type="button" class="button danger" onclick={() => answer(deleteOccurrence)}>
+        <!-- A sync may leave the Event single while this asks. -->
+        {#if recurring}
+          <button type="button" class="button danger" onclick={() => answer(ondeleteoccurrence)}>
             {t('event.deleteThis')}
           </button>
         {/if}

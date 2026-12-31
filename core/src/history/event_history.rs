@@ -13,7 +13,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde::Serialize;
 
-use super::{SnapshotId, SnapshotOrigin, row_content};
+use super::{SnapshotId, SnapshotOrigin};
 use crate::comparison::{EntryVersionContent, FieldGroup};
 use crate::event::{EventFields, Repeat, ShownTimes, rule};
 use crate::store::{EventEntryId, Store, StoredSnapshot, StoredVersionSpan};
@@ -254,9 +254,12 @@ fn only_re_formed(before: &EventFields, after: &EventFields) -> bool {
 
 /// The content of `fields` with the recurrence ID in the form `other` has
 /// it, a version of the same Occurrence, so that the form counts as no
-/// change ([`row_content`]).
+/// change.
 fn content_in_form_of(fields: &EventFields, other: &EventFields) -> EntryVersionContent {
-    row_content(fields, other.recurrence_id.clone())
+    EntryVersionContent::of_row(EventFields {
+        recurrence_id: other.recurrence_id.clone(),
+        ..fields.clone()
+    })
 }
 
 /// The Field Groups in which `after` differs from `before`, the form of the

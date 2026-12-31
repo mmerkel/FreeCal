@@ -24,28 +24,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::comparison::EntryVersionContent;
-use crate::event::{EventFields, RecurrenceId, Source, rule};
+use crate::event::{EventFields, Source, rule};
 use crate::logged::logged;
 use crate::store::{
     DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent, UidEvent,
 };
-use crate::unimplemented::UnimplementedFields;
 use crate::{AccountId, CalendarId, CoreError, Result};
-
-/// The content an Entry Version's row holds of `fields`, with the
-/// recurrence ID `recurrence_id`: the form the readers of the past compare
-/// it in. Without Unimplemented Fields, as the rows hold none until ticket
-/// 186.
-fn row_content(fields: &EventFields, recurrence_id: Option<RecurrenceId>) -> EntryVersionContent {
-    EntryVersionContent {
-        fields: EventFields {
-            recurrence_id,
-            ..fields.clone()
-        },
-        unimplemented: UnimplementedFields::default(),
-    }
-}
 
 /// The Calendar History's Write Permission (ADR 0015), which the Local
 /// Store asks for before it hands out the SQL of a Database Transaction.
@@ -361,7 +345,7 @@ impl<'a> SnapshotWriter<'a> {
         self.event_writable(event.calendar_id, uid)?;
         let event_entry = self.event_entry_to_add_to(event.calendar_id, uid, &event.fields)?;
         self.open_new_version(event_entry, &event.fields)?;
-        self.changed(None, Some((event_entry, event.calendar_id)))?;
+        self.changed(event_entry, event.calendar_id)?;
         Ok(event_entry)
     }
 
@@ -380,12 +364,14 @@ impl<'a> SnapshotWriter<'a> {
     pub(crate) fn write_contents(&mut self, contents: &ContentsAfterwards) -> Result<()> {
         let mut opened = Vec::new();
         for (&id, fields) in contents {
-            let (calendar_id, uid) = self
-                .database_transaction
-                .calendar_and_uid_of(id)?
-                .ok_or(CoreError::EventNotFound)?;
-            self.event_writable(calendar_id, &uid)?;
             let current = self.database_transaction.current_version_of(id)?;
+            let (calendar_id, uid) = match &current {
+                Some(version) => (version.calendar_id, version.uid.clone()),
+                // A deleted Event's.
+                None => (self.database_transaction.calendar_and_uid_of(id)?)
+                    .ok_or(CoreError::EventNotFound)?,
+            };
+            self.event_writable(calendar_id, &uid)?;
             let held = current.as_ref().map(|version| &version.fields);
             if held.map(versions::EntryVersionColumns::of)
                 == (fields.as_ref())
@@ -396,7 +382,7 @@ impl<'a> SnapshotWriter<'a> {
             if current.is_some() {
                 let snapshot = self.snapshot()?;
                 versions::end(self.sql(), id, snapshot)?;
-                self.changed(Some((id, calendar_id)), None)?;
+                self.changed(id, calendar_id)?;
             }
             opened.extend(fields.as_ref().map(|fields| (id, calendar_id, fields)));
         }
@@ -408,7 +394,7 @@ impl<'a> SnapshotWriter<'a> {
                 } => self.bring_back(id, *version, fields)?,
                 ContentAfterwards::New(fields) => self.open_new_version(id, fields)?,
             }
-            self.changed(None, Some((id, calendar_id)))?;
+            self.changed(id, calendar_id)?;
         }
         Ok(())
     }
@@ -540,29 +526,22 @@ impl<'a> SnapshotWriter<'a> {
             .ok_or(CoreError::EventNotFound)
     }
 
-    /// Notes that an Event went from `previous` to `new`, each its Event
-    /// Entry and Calendar, none for an Event created or deleted: their Calendars
-    /// changed, and, for every origin but an Incoming Sync, whose changes
-    /// are what the server holds, both Event Entries are Unsent Changes in a
-    /// server Calendar (ADR 0015), one where both are the same: a write into
-    /// a Read-only one was refused already. The Unsent Changes go with ticket
-    /// 192.
-    fn changed(
-        &mut self,
-        previous: Option<(EventEntryId, CalendarId)>,
-        new: Option<(EventEntryId, CalendarId)>,
-    ) -> Result<()> {
-        for (event_entry, calendar_id) in previous.into_iter().chain(new) {
-            if !self.calendars.contains(&calendar_id) {
-                self.calendars.push(calendar_id);
-            }
-            if !self.origin.is_incoming_sync() {
-                self.database_transaction.add_unsent_change(
-                    WRITE_PERMISSION,
-                    event_entry,
-                    self.made_at,
-                )?;
-            }
+    /// Notes that a Version Span of `event_entry`, of the Calendar
+    /// `calendar_id`, began or ended: the Calendar changed, and, for every
+    /// origin but an Incoming Sync, whose changes are what the server holds,
+    /// the Event Entry is an Unsent Change in a server Calendar (ADR 0015):
+    /// a write into a Read-only one was refused already. The Unsent Changes
+    /// go with ticket 192.
+    fn changed(&mut self, event_entry: EventEntryId, calendar_id: CalendarId) -> Result<()> {
+        if !self.calendars.contains(&calendar_id) {
+            self.calendars.push(calendar_id);
+        }
+        if !self.origin.is_incoming_sync() {
+            self.database_transaction.add_unsent_change(
+                WRITE_PERMISSION,
+                event_entry,
+                self.made_at,
+            )?;
         }
         Ok(())
     }

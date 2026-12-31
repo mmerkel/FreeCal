@@ -6,7 +6,6 @@
     "beforeBundleCommand": null
   },
   "bundle": {
-    "active": true,
     "icon": [
       "icons/app/32x32.png",
       "icons/app/48x48.png",

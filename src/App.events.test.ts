@@ -1011,7 +1011,7 @@ test('trying to drag an Event of a Read-only Calendar says why it can’t move',
   const core = firstLaunch({ calendars: [locked], events: [fixed] });
   await showApp(core);
 
-  stubGrid.props!.onrefusedrag!({ event: fixed.reference.identity.event });
+  stubGrid.props!.onrefusedrag!(occurrence(fixed));
 
   expect(await screen.findByRole('status')).toHaveTextContent(
     '“⁨Fixed⁩” can’t be changed: its calendar “⁨Holidays⁩” is read-only.',
@@ -1029,7 +1029,7 @@ test('trying to drag an Event with guests says why it can’t move', async () =>
   const core = firstLaunch({ calendars: [home], events: [meeting] });
   await showApp(core);
 
-  stubGrid.props!.onrefusedrag!({ event: meeting.reference.identity.event });
+  stubGrid.props!.onrefusedrag!(occurrence(meeting));
 
   expect(await screen.findByRole('status')).toHaveTextContent(
     '“⁨Meeting⁩” has guests, so it can’t be changed in FreeCal. Edit it in Google or on its server for now.',
@@ -1046,7 +1046,7 @@ test('a refused drag of an Event with guests names a hostile Event as text', asy
   });
   await showApp(firstLaunch({ calendars: [home], events: [fixed] }));
 
-  stubGrid.props!.onrefusedrag!({ event: fixed.reference.identity.event });
+  stubGrid.props!.onrefusedrag!(occurrence(fixed));
 
   const toast = await screen.findByRole('status');
   expect(toast.querySelector('p')!.textContent).toBe(hostile.expected.hasGuestsDrag);
@@ -1058,7 +1058,7 @@ test('a refused drag names a hostile Event and Calendar as text', async () => {
   const fixed = event({ calendarId: hostileCalendar.id, title: hostile.title, shownTimes: monday });
   await showApp(firstLaunch({ calendars: [hostileCalendar], events: [fixed] }));
 
-  stubGrid.props!.onrefusedrag!({ event: fixed.reference.identity.event });
+  stubGrid.props!.onrefusedrag!(occurrence(fixed));
 
   const toast = await screen.findByRole('status');
   expect(toast.querySelector('p')!.textContent).toBe(hostile.expected.readOnlyDrag);

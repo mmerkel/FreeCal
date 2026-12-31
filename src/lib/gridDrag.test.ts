@@ -33,9 +33,9 @@ function gridEvent(
     start,
     end,
     extendedProps: {
-      reference: occurrenceReference(identity, 'single'),
-      title: 'Dentist',
-      shownTimes,
+      occurrence: occurrence(
+        event({ calendarId: calendarId(1), title: 'Dentist', shownTimes, identity }),
+      ),
     },
   };
 }
@@ -93,21 +93,20 @@ test('a drop moves the Event’s start and end by the drag’s shift', () => {
 
 test('a drop of an Occurrence of a Recurring Event says which one it was, and its Occurrence Kind', () => {
   const series = seriesIdentity(id, '2026-10-05T09:00:00');
-  const occurrence = (start: Date, end: Date): GridEvent => ({
+  const yoga = occurrence(
+    event({ calendarId: calendarId(1), title: 'Yoga', shownTimes: monday, identity: series }),
+  );
+  const shown = (start: Date, end: Date): GridEvent => ({
     id: 'grid-7',
     allDay: false,
     start,
     end,
-    extendedProps: {
-      reference: occurrenceReference(series, 'ofTheRule'),
-      title: 'Yoga',
-      shownTimes: monday,
-    },
+    extendedProps: { occurrence: yoga },
   });
-  const oldEvent = occurrence(new Date(2026, 9, 5, 9), new Date(2026, 9, 5, 10));
-  const event = occurrence(new Date(2026, 9, 6, 9), new Date(2026, 9, 6, 10));
+  const oldEvent = shown(new Date(2026, 9, 5, 9), new Date(2026, 9, 5, 10));
+  const dropped = shown(new Date(2026, 9, 6, 9), new Date(2026, 9, 6, 10));
 
-  expect(rescheduleOfDrop({ event, oldEvent, delta: { ...still, days: 1 } })).toEqual({
+  expect(rescheduleOfDrop({ event: dropped, oldEvent, delta: { ...still, days: 1 } })).toEqual({
     reference: occurrenceReference(series, 'ofTheRule'),
     title: 'Yoga',
     shownTimes: { kind: 'timed', start: '2026-10-06T09:00:00', end: '2026-10-06T10:00:00' },

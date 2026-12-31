@@ -3,7 +3,7 @@
  * Event whose History it reads and whose writes it names: a string to tell
  * Occurrences apart by, and comparing two whole by it. Otherwise the window
  * only hands an identity back to the core.
- * None of them looks at which Occurrence an identity identifies, and review
+ * Neither looks at which Occurrence an identity identifies, and review
  * holds that no other module of the window looks at its recurrence ID.
  */
 import type { OccurrenceIdentity } from '../core/types';

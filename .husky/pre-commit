@@ -1,14 +1,14 @@
 npx lint-staged
+staged=$(git diff --cached --name-only)
 # Tickets' Status, Effort, Blocked by and Version lines, and the release
 # documents that list them, for every feature with one of them staged.
-for feature in $(git diff --cached --name-only | sed -nE 's#^(\.scratch/[^/]*)/(issues/[^/]*|release-[^/]*)\.md$#\1#p' | sort -u); do
+for feature in $(echo "$staged" | sed -nE 's#^(\.scratch/[^/]*)/(issues/[^/]*|release-[^/]*)\.md$#\1#p' | sort -u); do
   python3 .claude/skills/tickets-pdf/tickets_pdf.py --check "$feature" || exit 1
 done
 # The checks below run for the side a commit changes: the Rust side (core,
 # shell) or the frontend, whose tests fake the core. A Rust interface change
 # regenerates src/core/*.generated.ts, so it counts as both. Shared fixtures,
 # and any other code file, count as both too; docs and tickets as neither.
-staged=$(git diff --cached --name-only)
 rust_re='^(core|src-tauri)/|^Cargo\.(toml|lock)$|^deny\.toml$'
 front_re='^src/|^(index\.html|package(-lock)?\.json|svelte\.config\.js|tsconfig\.json|vite\.config\.ts)$'
 both_re='^fixtures/|^src/core/[^/]*\.generated\.ts$'
