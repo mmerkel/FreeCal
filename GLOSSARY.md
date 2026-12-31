@@ -200,7 +200,7 @@ What a server holds about one Event beyond the fields FreeCal manages, such as a
 _Avoid_: Entry (that is an Event Entry), unknown fields, unmanaged fields, not-yet-implemented fields, server data (on its own)
 
 **Conformance Breach**:
-A way a change lets the Local Store hold a value its readers can't read, or lets a writer produce text that breaks RFC 5545 or RFC 4791 (`CODING_STANDARDS.md`, "Conformance"). The content of properties and components FreeCal doesn't manage, kept as received, is the one exception. The open ones are listed in `.scratch/freecal-v1/conformance.md`.
+A way a change lets the Local Store hold a value its readers can't read, or lets a writer produce text that breaks RFC 5545 or RFC 4791 (`CODING_STANDARDS.md`, "Conformance"). The content of properties and components FreeCal doesn't manage, kept as received, is the one exception. The open ones are listed in `.scratch/freecal/conformance.md`.
 _Avoid_: Violation (an RFC Violation is one the reader notices in a text it reads), RFC breach
 
 **Local Store Malfunction**:

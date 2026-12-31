@@ -46,12 +46,12 @@ The existing ADRs stay the target. Those 0.1 departs from get a short "Not in 0.
 
 ## Preparation: one session each, no code changes except paths
 
-### 1. `main` and the folder
+### 1. `main` and the folder (done 2026-12-31)
 
 - Fast-forward `main` to the current branch and check it out (0 behind on 2026-12-31). Push only when asked.
 - `git mv` `.scratch/freecal-v1/` to `.scratch/freecal/`. **Ticket numbers don't change.** The five tickets of `.scratch/freecal-v2/` become 324–328, and its `spec.md` becomes `later/ideas.md`.
 - Update every reference to the old path (about 220 in 108 files, among them `CLAUDE.md`, the ADRs, `.husky/switched_off_tests.py` with its test, and the `tickets-pdf` skill). **Exception:** `git show design/snapshot-line:.scratch/freecal-v1/...` keeps the old path, as that tag has it.
-- Done when the only remaining mentions of `freecal-v1` are those exceptions and this plan, the pre-commit hook passes, and the ticket overview builds.
+- Done when the only remaining mentions of `freecal-v1` are those exceptions, this plan and two notes on where tickets 324–328 came from, the pre-commit hook passes, and the ticket overview builds.
 
 ### 2. Release documents and ADRs
 

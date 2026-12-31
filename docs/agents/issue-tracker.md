@@ -13,7 +13,7 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - No ticket is above M. Work that sizes as L or XL is split when it is written, each part a ticket of its own that leaves the checks passing, with `Blocked by` giving the order. L and XL remain for sizing before the split and for tickets written before this rule (2026-11-16)
 - A finished ticket gets `**Status:** done`
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
-- After changing any ticket's Status, Blocked by or Effort, or adding, splitting or removing a ticket, rebuild the overview with the `tickets-pdf` skill (pass the feature's directory if it isn't `.scratch/freecal-v1`). Once per batch of changes, not per edit. A comment or a ticked box alone doesn't need it
+- After changing any ticket's Status, Blocked by or Effort, or adding, splitting or removing a ticket, rebuild the overview with the `tickets-pdf` skill (pass the feature's directory if it isn't `.scratch/freecal`). Once per batch of changes, not per edit. A comment or a ticked box alone doesn't need it
 
 ## When a skill says "publish to the issue tracker"
 

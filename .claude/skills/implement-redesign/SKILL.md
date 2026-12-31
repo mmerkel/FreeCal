@@ -4,7 +4,7 @@ description: "Implement one redesign ticket (173 and later) in one session, from
 disable-model-invocation: true
 ---
 
-Implement the one ticket the user names, from `.scratch/freecal-v1/issues/`. Four files carry the redesign: the ticket; `.scratch/freecal-v1/redesign-layout.md`, the **layout plan** (modules, types, tables, seams, by ticket number); `.scratch/freecal-v1/redesign-plan.md`, whose "Decisions" and "Switched-off tests" bind every ticket; and `docs/agents/redesign-tickets.md`, the rules for building and finishing.
+Implement the one ticket the user names, from `.scratch/freecal/issues/`. Four files carry the redesign: the ticket; `.scratch/freecal/redesign-layout.md`, the **layout plan** (modules, types, tables, seams, by ticket number); `.scratch/freecal/redesign-plan.md`, whose "Decisions" and "Switched-off tests" bind every ticket; and `docs/agents/redesign-tickets.md`, the rules for building and finishing.
 
 ## Steps
 

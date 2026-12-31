@@ -42,8 +42,8 @@ npm test
 
 A Rust core holds all domain logic and the Local Store (one SQLite database). A thin Tauri shell exposes it to a Svelte 5 frontend, which draws the calendar with FullCalendar.
 
-- [`.scratch/freecal-v1/spec.md`](.scratch/freecal-v1/spec.md): what v1 does, and the decisions behind it
-- [`.scratch/freecal-v1/issues/`](.scratch/freecal-v1/issues/): the tickets
+- [`.scratch/freecal/spec.md`](.scratch/freecal/spec.md): what v1 does, and the decisions behind it
+- [`.scratch/freecal/issues/`](.scratch/freecal/issues/): the tickets
 - [`docs/adr/`](docs/adr/): architecture decisions
 - [`GLOSSARY.md`](GLOSSARY.md): the project's terms (Account, Calendar, Event, Occurrence, ...)
 

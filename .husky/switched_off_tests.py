@@ -1,6 +1,6 @@
 """Every switched-off test names the open ticket that switches it back on.
 
-Decision 1 of .scratch/freecal-v1/redesign-plan.md; ticket 173.
+Decision 1 of .scratch/freecal/redesign-plan.md; ticket 173.
 
 Searches core/, src-tauri/ and src/ (build output excepted) and accepts:
 
@@ -16,7 +16,7 @@ The frontend note is a comment on the line right before the skip, so
 switching the test back on deletes two lines and leaves its name as it was.
 A frontend note with no skip on the next line is refused too: it is left
 over from a test switched back on.
-Ticket NN has a file .scratch/freecal-v1/issues/NN-*.md whose first Status
+Ticket NN has a file .scratch/freecal/issues/NN-*.md whose first Status
 line is neither done nor wontfix.
 
 Usage: switched_off_tests.py [repo-root]. Prints file:line for each refusal.
@@ -30,7 +30,7 @@ import sys
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
 SEARCHED = ["core", "src-tauri", "src"]
 SKIPPED_DIRS = {"target", "node_modules"}
-ISSUES = os.path.join(ROOT, ".scratch", "freecal-v1", "issues")
+ISSUES = os.path.join(ROOT, ".scratch", "freecal", "issues")
 
 RUST_SWITCH = re.compile(r"#\[ignore\b")
 RUST_NOTE = re.compile(r'#\[ignore = "until ticket (\d+): \S[^"]*"\]')
@@ -48,7 +48,7 @@ FORM = {
 def ticket_problem(num):
     files = glob.glob(os.path.join(ISSUES, f"{num}-*.md"))
     if not files:
-        return f"no ticket {num} in .scratch/freecal-v1/issues/"
+        return f"no ticket {num} in .scratch/freecal/issues/"
     with open(files[0]) as f:
         status = re.search(r"\*\*Status:\*\*\s*(\S+)", f.read())
     if status and status.group(1) in ("done", "wontfix"):

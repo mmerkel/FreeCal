@@ -26,7 +26,7 @@ The rules a review checks a diff against. They are judgement calls; mechanical r
 
 ## Untrusted content
 
-Every stored field is untrusted, whatever its origin (spec: "Untrusted content" in `.scratch/freecal-v1/spec.md`):
+Every stored field is untrusted, whatever its origin (spec: "Untrusted content" in `.scratch/freecal/spec.md`):
 
 - `.ics`, XML and SQL are produced only through a library's writer or bound parameters; `.ics` also through FreeCal's iCalendar writer (`core/src/ical/write/`), which checks every name and value it writes. Nothing else builds them as strings.
 - Code that reads or writes untrusted content accounts for everything it doesn't carry over: the reader lists it in `DROPPED` (`core/src/ical/read/mod.rs`) or reports an RFC violation, and a writer returns it (`LeftOut`). Every skip (`continue`, a `filter`, an early return) is one of these (see "Failures").
@@ -50,7 +50,7 @@ No failure is silent (ADR 0021). A failure is a value or an action the input, th
 - A stored text reads only in the form FreeCal writes it: its reader writes the value back and compares it with the text, as `RecurrenceId::read` does, so a second spelling of the same value is a Local Store Malfunction (ADR 0021; until ticket 266 for the other readers).
 - What FreeCal writes conforms to RFC 5545, and a CalDAV resource to RFC 4791 too. The writer leaves out what would break them and returns it (`LeftOut`).
 - The one exception is the content of properties and components FreeCal doesn't manage, which the Unimplemented Fields keep as received and the writer writes back unchanged. What the Unimplemented Fields keep of a managed property (its unknown parameters, a second copy, a value form FreeCal doesn't model) is no exception.
-- A change that lets the Local Store or a writer break these, on purpose or as the price of a trade-off, is a Conformance Breach: the ticket comment names it, and `.scratch/freecal-v1/conformance.md` lists it until a ticket ends it.
+- A change that lets the Local Store or a writer break these, on purpose or as the price of a trade-off, is a Conformance Breach: the ticket comment names it, and `.scratch/freecal/conformance.md` lists it until a ticket ends it.
 
 ## Local Store
 

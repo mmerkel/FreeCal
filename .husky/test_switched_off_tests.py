@@ -20,7 +20,7 @@ class SwitchedOffTests(unittest.TestCase):
         self.dir.cleanup()
 
     def ticket(self, num, status):
-        self.write(f".scratch/freecal-v1/issues/{num}-a-ticket.md", f"# {num}: A ticket\n\n**Status:** {status}\n")
+        self.write(f".scratch/freecal/issues/{num}-a-ticket.md", f"# {num}: A ticket\n\n**Status:** {status}\n")
 
     def write(self, path, text):
         full = os.path.join(self.root, path)

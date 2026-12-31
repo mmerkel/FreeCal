@@ -5,7 +5,7 @@ from datetime import date
 # --check only checks the tickets' header lines and writes nothing.
 CHECK = "--check" in sys.argv[1:]
 ARGS = [a for a in sys.argv[1:] if a != "--check"]
-FEATURE = ARGS[0] if len(ARGS) > 0 else ".scratch/freecal-v1"
+FEATURE = ARGS[0] if len(ARGS) > 0 else ".scratch/freecal"
 OUT = os.path.abspath(ARGS[1] if len(ARGS) > 1 else "tickets.pdf")
 ISSUES = os.path.join(FEATURE, "issues")
 FEATURE_NAME = os.path.basename(os.path.normpath(FEATURE))
