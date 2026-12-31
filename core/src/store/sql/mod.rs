@@ -553,7 +553,7 @@ fn uid_event(row: &Row) -> rusqlite::Result<UidEvent> {
 }
 
 /// A Snapshot as an Undo and the choice of Ctrl+Z and redo read it (ADR
-/// 0020): its place in the line, when it was made, its origin and, for an
+/// 0027): its place in the line, when it was made, its origin and, for an
 /// Undo, the Snapshot it takes back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StoredSnapshot {

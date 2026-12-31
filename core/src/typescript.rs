@@ -248,7 +248,6 @@ fn samples_file() -> (String, Vec<String>) {
     };
     let made_at = date(5).and_hms_opt(14, 2, 0).unwrap().and_utc();
     let undone = Undone {
-        undo: SnapshotId(8),
         taken_back: SnapshotId(7),
         named_change: NamedChange {
             origin: SnapshotOrigin::Import,

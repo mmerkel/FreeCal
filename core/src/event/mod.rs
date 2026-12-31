@@ -455,7 +455,7 @@ impl Loaded {
     /// later change touched ([`Loaded::touched_over_uid`]); a Snapshot the Local
     /// Store can't tell them at is refused as [`Meanwhile::Unknown`], `read`
     /// being untrusted. An Undo that brings back the Entry Versions read
-    /// makes them as read again (ADR 0020).
+    /// makes them as read again (ADR 0027).
     fn check_as_read(&self, source: &impl Source, read: SnapshotId) -> Result<()> {
         let then = (source.events_with_uid_at(self.calendar_id, &self.uid, read)?)
             .ok_or(CoreError::ChangedSinceRead(Meanwhile::Unknown))?;
@@ -1099,7 +1099,7 @@ impl Opened {
     /// Occurrence's parts ([`OccurrenceParts`]) as they were at `read`, or
     /// changed since, with its parts then; or its Event Entry deleted since,
     /// with the Entry Version read of it. An Undo that brings back the Entry
-    /// Versions read makes them current again (ADR 0020). An identity that
+    /// Versions read makes them current again (ADR 0027). An identity that
     /// names no Event Entry is [`CoreError::EventNotFound`]; a Snapshot the
     /// Local Store can't tell the Event at, newer than the newest made or
     /// older than the History Horizon, is refused as [`Meanwhile::Unknown`],

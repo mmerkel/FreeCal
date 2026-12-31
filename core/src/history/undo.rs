@@ -17,8 +17,10 @@
 //! order, and an Undo brings back the very Entry Versions. A step taken
 //! back past another shares no Event with it: Ctrl+Z and redo pass over a
 //! step only while all its Events are in Read-only Calendars, and take back
-//! only one with none there. [`changed_by_a_sync`] holds this, and stops
-//! FreeCal where it doesn't.
+//! only one with none there. The walks in `core/tests/undo.rs` test this.
+//! [`assert_changed_by_a_sync`] stops FreeCal where an Event blocks a step
+//! though no sync changed it since; it doesn't tell apart an Event that both
+//! a sync and a change of the user's own not taken back stand in the way of.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -30,15 +32,14 @@ use super::{ContentAfterwards, ContentsAfterwards, SnapshotId, SnapshotOrigin, U
 use crate::store::{DatabaseTransaction, EntryVersionId, StoredSnapshot, UidEvent};
 use crate::{CalendarId, Result};
 
-/// What an Undo took back, for its toast: the Undo's own Snapshot, the
-/// Snapshot it took back, the change its toast names ([`NamedChange`]),
-/// the title of its Events where they share one ([`shared_title`]), and
-/// how many Events the Undo changed in each Calendar, by Calendar.
+/// What an Undo took back, for its toast: the Snapshot it took back, the
+/// change its toast names ([`NamedChange`]), the title of its Events where
+/// they share one ([`shared_title`]), and how many Events the Undo changed
+/// in each Calendar, by Calendar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Undone {
-    pub undo: SnapshotId,
     pub taken_back: SnapshotId,
     pub named_change: NamedChange,
     pub title: Option<String>,
@@ -171,7 +172,7 @@ fn take_back(
         let current = store.events_with_uid(*calendar, uid)?;
         let title = title_of([&current, &after, &before]);
         if ids(&current) != ids(&after) {
-            changed_by_a_sync(store, undos, step.id, event)?;
+            assert_changed_by_a_sync(store, undos, step.id, event)?;
             diverged.push(title.clone());
         }
         titles.push(title);
@@ -184,11 +185,11 @@ fn take_back(
     }
     snapshot_writer.undoes(step.id);
     snapshot_writer.write_contents(&contents)?;
-    let undo = snapshot_writer
-        .made()
-        .expect("a step left each Event it changed another than before");
+    assert!(
+        snapshot_writer.made().is_some(),
+        "a step left each Event it changed another than before"
+    );
     Ok(UndoReply::Undone(Undone {
-        undo,
         taken_back: step.id,
         named_change: undos.named_change(step),
         title: shared_title(titles.iter().map(String::as_str)),
@@ -229,7 +230,7 @@ fn as_before(before: &[UidEvent], after: &[UidEvent]) -> ContentsAfterwards {
 /// user's own Snapshots since are all taken back (see the module), so one
 /// of them blocking a step is a bug (ADR 0021), not something to tell the
 /// user as the server's change.
-fn changed_by_a_sync(
+fn assert_changed_by_a_sync(
     store: &DatabaseTransaction,
     undos: &Undos,
     step: SnapshotId,

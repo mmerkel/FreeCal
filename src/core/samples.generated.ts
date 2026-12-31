@@ -890,7 +890,6 @@ export const samples = {
   UndoReply: [
     {
       "kind": "undone",
-      "undo": 8,
       "takenBack": 7,
       "namedChange": {
         "origin": {
@@ -932,7 +931,6 @@ export const samples = {
   ],
   Undone: [
     {
-      "undo": 8,
       "takenBack": 7,
       "namedChange": {
         "origin": {

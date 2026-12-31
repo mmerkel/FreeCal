@@ -228,9 +228,8 @@ fn an_import_makes_one_snapshot_with_an_entry_version_per_event() {
     assert_eq!(newest_snapshot_wrote(&harness), (2, 0));
 }
 
-/// ADR 0020, "An Undo": where nothing changed since, an Undo and its redo
-/// bring back the Entry Versions themselves, each with a new Version Span,
-/// and write none.
+/// ADR 0027: an Undo and its redo bring back the Entry Versions themselves,
+/// each with a new Version Span, and write none.
 #[test]
 fn an_undo_and_its_redo_bring_back_the_same_entry_versions() {
     let harness = Harness::new();
@@ -293,7 +292,7 @@ fn undo_and_redo_bring_back_rows(harness: &Harness, core: &freecal_core::Core, w
     assert_eq!(current_rows(harness), after, "the redo");
 }
 
-/// ADR 0020, "An Undo": the same for a delete, whose Undo brings the
+/// ADR 0027: the same for a delete, whose Undo brings the
 /// deleted Entry Version back, and for a create, whose redo does.
 #[test]
 fn a_delete_and_a_create_are_undone_and_redone_with_the_same_entry_versions() {
@@ -311,7 +310,7 @@ fn a_delete_and_a_create_are_undone_and_redone_with_the_same_entry_versions() {
     });
 }
 
-/// ADR 0020, "An Undo": the same for a move to another Calendar, and for
+/// ADR 0027: the same for a move to another Calendar, and for
 /// an edit of a Recurring Event and its Exception.
 #[test]
 fn a_move_and_an_edit_of_an_exception_are_undone_and_redone_with_the_same_entry_versions() {

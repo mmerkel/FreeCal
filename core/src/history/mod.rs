@@ -86,8 +86,8 @@ pub enum UserAction {
     Edited,
     /// A drag or a resize in the grid.
     Rescheduled,
-    /// An edit that moves the Event to another Calendar (ADR 0020, "A move
-    /// with one side that can't be written").
+    /// An edit that moves the Event to another Calendar. Its Undo is
+    /// blocked where one of the two can't be written (ADR 0027).
     MovedBetweenCalendars,
     Deleted,
 }
@@ -259,9 +259,8 @@ pub(crate) enum SnapshotRead {
     /// for the read. True of a creation, which depends on no read, and of an
     /// Incoming Sync, which compares inside its own write. Untrue, until
     /// the tickets named, of an import (318 hands it the preview's
-    /// Snapshot) and of an Undo and a redo (313 hands the Snapshot
-    /// the window read). The core makes it for these
-    /// alone; tests make it too.
+    /// Snapshot) and of an Undo and a redo (313 hands the Snapshot the
+    /// window read). The core makes it for these alone; tests make it too.
     NothingReadBefore,
 }
 

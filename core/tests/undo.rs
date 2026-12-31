@@ -10,12 +10,13 @@ use support::reference;
 use freecal_core::StaleChoice;
 use freecal_core::{
     BlockedReason, CalendarId, ChangedIn, Core, CoreError, EventDraft, EventEntryId,
-    ExistingEvents, ImportFile, NamedChange, RepeatEnd, ScopeChoice, Signal, SnapshotId,
-    SnapshotOrigin, StartedBy, UndoReply, UserAction,
+    ExistingEvents, ImportFile, NamedChange, OccurrenceKind, RepeatEnd, Scope, ScopeChoice, Signal,
+    SnapshotId, SnapshotOrigin, StartedBy, UndoReply, UserAction,
 };
 use support::{
-    Harness, OnServer, blocked, calendar, ctrl_z, date, dentist, details, draft, drop_snapshot,
-    event, ics, newest_snapshot as newest, on, redo, start_text, timed, titles, yoga, yoga_draft,
+    Harness, OnServer, blocked, calendar, choice, ctrl_z, date, dentist, details, draft,
+    drop_snapshot, event, ics, newest_snapshot as newest, on, redo, start_text, timed, titles,
+    yoga, yoga_draft,
 };
 
 /// Home and Work, the Dentist moved from Home to Work; the move's
@@ -986,6 +987,31 @@ mod passing_over {
         assert_eq!(ctrl_z(&core).taken_back, in_work);
     }
 
+    /// The same where the server refuses changes, not the user's mark.
+    #[test]
+    fn ctrl_z_and_redo_pass_over_a_calendar_the_server_refuses_changes_to() {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let work = calendar(&core, "Work");
+        let server_refuses = |refuses: u8| {
+            harness.arrange_local_store(&format!(
+                "UPDATE calendar SET server_read_only = {refuses} WHERE name = 'Work'"
+            ));
+        };
+        core.create_event(dentist(work.id)).unwrap();
+        let in_work = newest(&harness);
+
+        server_refuses(1);
+        assert_eq!(core.ctrl_z().unwrap(), UndoReply::NothingToTakeBack);
+        server_refuses(0);
+        assert_eq!(ctrl_z(&core).taken_back, in_work);
+        server_refuses(1);
+        assert_eq!(core.redo().unwrap(), UndoReply::NothingToTakeBack);
+        server_refuses(0);
+        redo(&core);
+        assert_eq!(titles(&core, work.id), ["Dentist"]);
+    }
+
     /// Steps passed over and taken back later, among steps in another
     /// Calendar taken back meanwhile: none is blocked, by Ctrl+Z nor redo.
     #[test]
@@ -1063,6 +1089,18 @@ mod without_a_sync_no_event_blocks {
         assert_eq!(titles(&core, home.id), ["Doctor"]);
     }
 
+    /// A linear congruential generator, each call's number below the one it is
+    /// handed: the same walk of a `seed` each run.
+    fn choices(seed: u64) -> impl FnMut(u64) -> u64 {
+        let mut state = seed;
+        move |among| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % among
+        }
+    }
+
     /// Walks of creations, renames, moves, deletions, read-only marks and
     /// clock changes, with Ctrl+Z and redo between them: a step is only ever
     /// blocked by a mark.
@@ -1074,14 +1112,7 @@ mod without_a_sync_no_event_blocks {
             let core = harness.open_without_starting_calendars();
             let calendars = [calendar(&core, "Home").id, calendar(&core, "Work").id];
             let mut marked = [false; 2];
-            // A linear congruential generator: the same walks each run.
-            let mut state = seed;
-            let mut choose = |among: u64| {
-                state = state
-                    .wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1_442_695_040_888_963_407);
-                (state >> 33) % among
-            };
+            let mut choose = choices(seed);
             for step in 0..80 {
                 let day = ["2026-10-05", "2026-10-06"][usize::try_from(choose(2)).unwrap()];
                 let here = usize::try_from(choose(2)).unwrap();
@@ -1144,6 +1175,125 @@ mod without_a_sync_no_event_blocks {
         }
         assert!(taken_back > 100, "{taken_back}");
         assert!(blocked_by_a_mark > 5, "{blocked_by_a_mark}");
+    }
+
+    /// The import's file of `step`: a single Event and a Recurring Event with
+    /// an Exception, the same UIDs each time.
+    fn file(step: u64) -> ImportFile {
+        let series = "BEGIN:VEVENT\nUID:series\nDTEND:20261006T080000Z\n";
+        ImportFile::new(
+            "events.ics",
+            ics(&format!(
+                "BEGIN:VEVENT\nUID:single\nSUMMARY:Import {step}\n\
+                 DTSTART:20261007T070000Z\nDTEND:20261007T080000Z\nEND:VEVENT\n\
+                 {series}SUMMARY:Import {step}\nDTSTART:20261006T070000Z\n\
+                 RRULE:FREQ=WEEKLY;COUNT=4\nEND:VEVENT\n\
+                 BEGIN:VEVENT\nUID:series\nSUMMARY:Changed {step}\n\
+                 RECURRENCE-ID:20261013T070000Z\nDTSTART:20261013T090000Z\n\
+                 DTEND:20261013T100000Z\nEND:VEVENT\n"
+            )),
+        )
+    }
+
+    /// Walks over Recurring Events too: creations, imports, edits and
+    /// reschedules in every scope, moves, deletions of one Occurrence and of
+    /// an Event, read-only marks, and a Calendar deleted on the way. A step is
+    /// only ever blocked by a mark, or a move by the deleted Calendar.
+    #[test]
+    fn whatever_the_user_does_with_recurring_events_imports_and_a_deleted_calendar() {
+        let (mut taken_back, mut changes) = (0, 0);
+        for seed in 1..=4_u64 {
+            let harness = Harness::new();
+            let core = harness.open_without_starting_calendars();
+            let mut calendars = [calendar(&core, "Home").id, calendar(&core, "Work").id];
+            let mut marked = [false; 2];
+            let mut choose = choices(seed);
+            for step in 0..90 {
+                if step == 60 {
+                    core.delete_calendar(calendars[1]).unwrap();
+                    calendars[1] = calendar(&core, "Work").id;
+                    marked[1] = false;
+                }
+                let here = usize::try_from(choose(2)).unwrap();
+                let there = calendars[here];
+                let mut shown = core
+                    .occurrences(date("2026-10-01"), date("2026-12-01"))
+                    .unwrap();
+                shown.retain(|found| !marked[usize::from(found.calendar_id == calendars[1])]);
+                let found = match shown.len() {
+                    0 => None,
+                    among => {
+                        let nth = choose(u64::try_from(among).unwrap());
+                        Some(shown.swap_remove(usize::try_from(nth).unwrap()))
+                    }
+                };
+                let scope = [Scope::This, Scope::ThisAndFollowing, Scope::All]
+                    [usize::try_from(choose(3)).unwrap()];
+                let title = format!("Step {step}");
+                let before = newest(&harness);
+                let reply = match (choose(14), found) {
+                    (0..=3, _) => Some(core.ctrl_z().unwrap()),
+                    (4..=5, _) => Some(core.redo().unwrap()),
+                    (6, _) => {
+                        marked[here] = !marked[here];
+                        core.set_calendar_read_only(there, marked[here]).unwrap();
+                        None
+                    }
+                    (7, _) if !marked[here] => {
+                        yoga(&core, there, RepeatEnd::Count { count: 4 });
+                        None
+                    }
+                    (8, _) if !marked[here] => {
+                        let preview = core.preview_import(&file(step), there).unwrap();
+                        core.run_import(&preview, ExistingEvents::Update).unwrap();
+                        None
+                    }
+                    (9, Some(found)) => {
+                        if found.reference.kind == OccurrenceKind::Single || scope == Scope::All {
+                            core.delete_event(&found.reference).unwrap();
+                        } else {
+                            core.delete_occurrence(&found.reference).unwrap();
+                        }
+                        None
+                    }
+                    (10.., Some(found)) => {
+                        let read = core.occurrence_details(&found.reference.identity).unwrap();
+                        let to = if marked[here] {
+                            read.calendar_id
+                        } else {
+                            there
+                        };
+                        let changed = EventDraft {
+                            repeat: read.repeat,
+                            ..draft(to, &title, read.shown_times)
+                        };
+                        if found.reference.kind == OccurrenceKind::Single {
+                            core.edit_event(&read.reference, StaleChoice::Refuse, changed)
+                                .unwrap();
+                        } else {
+                            let chosen =
+                                choice(&core, &read.reference.identity, scope, choose(2) == 0);
+                            core.edit_occurrence(&read.reference, chosen, changed)
+                                .unwrap();
+                        }
+                        None
+                    }
+                    _ => None,
+                };
+                match reply {
+                    Some(UndoReply::Undone(_)) => taken_back += 1,
+                    Some(UndoReply::Blocked { reason }) => assert!(
+                        matches!(reason, BlockedReason::CalendarReadOnly { .. })
+                            || (step >= 60 && reason == BlockedReason::CalendarRemoved),
+                        "walk {seed}, step {step}: {reason:?}"
+                    ),
+                    Some(UndoReply::NothingToTakeBack) => {}
+                    None => changes += usize::from(newest(&harness) != before),
+                }
+            }
+        }
+        assert!(taken_back > 40, "{taken_back}");
+        assert!(changes > 60, "{changes}");
     }
 }
 

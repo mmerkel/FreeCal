@@ -14,7 +14,7 @@ use support::{
 
 impl OnServer {
     /// Like [`OnServer::with`], with the Calendar marked writable, so that
-    /// its changes can be undone.
+    /// the user can change it.
     fn writable_with(events: &[(&str, Vec<u8>)]) -> Self {
         Self::with(events).writable()
     }

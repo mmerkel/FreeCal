@@ -670,12 +670,12 @@ export type TakenFields = { title: boolean, location: boolean, description: bool
 export type UndoReply = { "kind": "undone" } & Undone | { "kind": "blocked", reason: BlockedReason, } | { "kind": "nothingToTakeBack" };
 
 /**
- * What an Undo took back, for its toast: the Undo's own Snapshot, the
- * Snapshot it took back, the change its toast names ([`NamedChange`]),
- * the title of its Events where they share one ([`shared_title`]), and
- * how many Events the Undo changed in each Calendar, by Calendar.
+ * What an Undo took back, for its toast: the Snapshot it took back, the
+ * change its toast names ([`NamedChange`]), the title of its Events where
+ * they share one ([`shared_title`]), and how many Events the Undo changed
+ * in each Calendar, by Calendar.
  */
-export type Undone = { undo: SnapshotId, takenBack: SnapshotId, namedChange: NamedChange, title: string | null, changed: Array<ChangedIn>, };
+export type Undone = { takenBack: SnapshotId, namedChange: NamedChange, title: string | null, changed: Array<ChangedIn>, };
 
 /**
  * The Unsent Change of an Event as the window gets it: since when it

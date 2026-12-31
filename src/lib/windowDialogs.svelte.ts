@@ -657,9 +657,11 @@ export class WindowDialogs {
         const directory = this.#model.directory ?? { accounts: [], calendars: [] };
         const message = undoneText(reply, redo, directory, new Date());
         this.#toast = { message, stays: false };
-        // While this toast shows, the newest Undo is this one: the next
-        // change's or Undo's toast replaces it. `redo` shows every failure
-        // as a toast, and its promise never rejects.
+        // The next change's or Undo's toast replaces this one, so the newest
+        // Undo is the one it names; but where its Calendar is marked
+        // read-only meanwhile, `redo` passes over it to an older one, and
+        // its toast says which. `redo` shows every failure as a toast, and
+        // its promise never rejects.
         if (!redo) this.#toast.action = { label: t('undo.redo'), run: () => void this.redo() };
       }
     }

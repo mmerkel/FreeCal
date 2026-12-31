@@ -778,7 +778,6 @@ describe('Ctrl+Z and redo', () => {
   const madeAt = new Date(2026, 9, 3, 14, 2).toISOString();
   const undone = (fields: Partial<Undone> = {}): UndoReply => ({
     kind: 'undone',
-    undo: snapshotId(12),
     takenBack: snapshotId(11),
     namedChange: { origin: { kind: 'userAction', action: 'deleted' }, madeAt },
     title: 'Standup',
@@ -819,7 +818,6 @@ describe('Ctrl+Z and redo', () => {
     core.answer(
       'redo',
       undone({
-        undo: snapshotId(14),
         takenBack: snapshotId(12),
         namedChange: deleted,
       }),
@@ -870,7 +868,7 @@ describe('Ctrl+Z and redo', () => {
     const { core, dialogs } = await withWork();
     core.answer('ctrlZ', undone());
     await dialogs.undo();
-    core.answer('ctrlZ', undone({ undo: snapshotId(15), title: 'Review' }));
+    core.answer('ctrlZ', undone({ title: 'Review' }));
 
     await dialogs.undo();
 

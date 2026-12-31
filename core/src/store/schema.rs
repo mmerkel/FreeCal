@@ -199,7 +199,7 @@ const MIGRATIONS: &[&str] = &[
         -- an older one (the Store Check's `undo_takes_back_an_older_snapshot`),
         -- and only an Undo names one.
         undoes INTEGER REFERENCES snapshot (id) DEFERRABLE INITIALLY DEFERRED,
-        -- Always 0, as an Undo is never made over a later change (ADR
+        -- Nothing writes it, as no Undo is made over a later change (ADR
         -- 0027); it goes with ticket 312.
         undo_over_later_change INTEGER NOT NULL DEFAULT 0
             CHECK (undo_over_later_change IN (0, 1)),

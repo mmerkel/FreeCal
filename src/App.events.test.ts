@@ -591,7 +591,6 @@ test('deleting an Event deletes it at once and says so in the toast', async () =
 
 /** What the Undo of deleting an Event titled `title` from `home` reports. */
 const undoneDelete = (title: string): Undone => ({
-  undo: snapshotId(2),
   takenBack: snapshotId(1),
   namedChange: {
     origin: { kind: 'userAction', action: 'deleted' },
@@ -609,7 +608,6 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo, but not while a dialog is open', as
   core.answer('redo', {
     kind: 'undone',
     ...undoneDelete('Doomed'),
-    undo: snapshotId(3),
     takenBack: snapshotId(2),
     namedChange: {
       origin: { kind: 'userAction', action: 'deleted' },
@@ -642,7 +640,6 @@ test('the toast’s Redo redoes the Undo it reports', async () => {
   core.answer('redo', {
     kind: 'undone',
     ...undoneDelete('Doomed'),
-    undo: snapshotId(3),
     takenBack: snapshotId(2),
     namedChange: {
       origin: { kind: 'userAction', action: 'deleted' },
@@ -677,6 +674,7 @@ test('a blocked Undo says why in a toast that stays, with a hostile title as tex
   expect(toast.querySelector('b, i, img, script, a')).toBeNull();
   expect(within(toast).queryByRole('button', { name: 'Redo' })).toBeNull();
 });
+
 test('“Occurrences changed” re-fetches the visible range and keeps the open Event', async () => {
   const user = userEvent.setup();
   const standup = event({ calendarId: home.id, title: 'Standup', shownTimes: monday });
