@@ -17,14 +17,12 @@ import type {
   OccurrenceDetails,
   OccurrenceIdentity,
   OccurrenceReference,
-  SavedEdit,
   ScopeChoice,
   Settings,
   SettingsUpdate,
   SidebarState,
   Signal,
   SnapshotId,
-  StaleChoice,
   SyncStatuses,
   UndoReply,
   View,
@@ -136,6 +134,12 @@ export interface CoreApi {
    */
   occurrenceDetails(identity: OccurrenceIdentity): Promise<OccurrenceDetails>;
   /**
+   * Whether the Occurrence `reference` names is still as it was read:
+   * `false` where it changed or was deleted since, so that a change by
+   * `reference` is refused. The open editor asks it.
+   */
+  isReadCurrent(reference: OccurrenceReference): Promise<boolean>;
+  /**
    * An Event's History: one line per Version Span, newest first, each with
    * when and how its Snapshot was made and the Field Groups that differ
    * from the line before; for an Exception, its Recurring Event's from before it
@@ -150,32 +154,18 @@ export interface CoreApi {
    * another writable Calendar. A repeat rule left as the Event's `repeat`
    * keeps its stored rule. A Recurring Event is changed in a scope from one
    * of its Occurrences; one handed here, or an Occurrence of its rule, is
-   * a bug that stops FreeCal. Answers the
-   * Event's ID afterwards (a new one after a move to another Calendar, or
-   * after one deleted meanwhile is made again), with the Field Groups of a
-   * later change it was combined with. A single Event or an Exception that
-   * changed since the read is a Stale Edit: it is saved combined with the
-   * later change where they touch different groups, and rejected with
-   * `changedSinceRead` naming the clashing groups where they don't, or
-   * `deleted` where it was deleted meanwhile. `choice` `saveMine` saves it
-   * anyway: its groups win, and one deleted meanwhile is made again.
+   * a bug that stops FreeCal. Answers the Event's ID afterwards, a new one
+   * after a move to another Calendar. Rejects with `changedSinceRead`,
+   * writing nothing, where it changed or was deleted since the read (a Stale
+   * Edit, ADR 0027).
    */
-  editEvent(
-    reference: OccurrenceReference,
-    choice: StaleChoice,
-    draft: EventDraft,
-  ): Promise<SavedEdit>;
+  editEvent(reference: OccurrenceReference, draft: EventDraft): Promise<EventEntryId>;
   /**
    * Moves an Event to another time, as a drag or a resize in the grid does,
-   * and leaves everything else as it is, given and answered as for
-   * `editEvent`. A change of the times clashes with a later change of any
-   * shown group.
+   * and leaves everything else as it is, given, answered and
+   * refused as for `editEvent`.
    */
-  rescheduleEvent(
-    reference: OccurrenceReference,
-    choice: StaleChoice,
-    shownTimes: ShownTimes,
-  ): Promise<SavedEdit>;
+  rescheduleEvent(reference: OccurrenceReference, shownTimes: ShownTimes): Promise<EventEntryId>;
   /**
    * Changes one Occurrence of a Recurring Event, given by the Occurrence
    * Reference its details or its `Occurrence` has, in the scope `choice`

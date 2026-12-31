@@ -17,7 +17,6 @@ use std::io::Write;
 use std::time::{Duration, Instant};
 
 use chrono::{Days, NaiveDate};
-use freecal_core::StaleChoice;
 use freecal_core::{CalendarId, Core, ExistingEvents, Occurrence, OccurrenceKind};
 use support::{Harness, calendar, ctrl_z, date, draft, ics, import, redo};
 
@@ -143,7 +142,6 @@ fn single_events(occurrences: &[Occurrence]) -> Vec<&Occurrence> {
 fn edit(core: &Core, occurrence: &Occurrence, calendar_id: CalendarId, n: usize) {
     core.edit_event(
         &reference(core, occurrence.reference.identity.event),
-        StaleChoice::Refuse,
         draft(calendar_id, &format!("Edited {n}"), occurrence.shown_times),
     )
     .expect("edit an Event");

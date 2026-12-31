@@ -2,7 +2,6 @@ mod support;
 
 use support::reference;
 
-use freecal_core::StaleChoice;
 use freecal_core::{
     Calendar, CalendarId, Core, CoreError, EventEntryId, ExistingEvents, ImportFile, ImportOutcome,
     ImportPreview, OccurrenceDetails, Signal, link_allowed,
@@ -318,13 +317,11 @@ mod pinned_zones {
 
         core.edit_event(
             &reference(&core, renamed),
-            StaleChoice::Refuse,
             support::draft(home.id, "Renamed", shown_times),
         )
         .unwrap();
         core.reschedule_event(
             &reference(&core, rescheduled),
-            StaleChoice::Refuse,
             timed("2026-10-05T11:00:00", "2026-10-05T12:00:00"),
         )
         .unwrap();

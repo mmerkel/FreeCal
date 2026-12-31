@@ -538,47 +538,10 @@ export const samples = {
       "removeDropped": false
     }
   ],
-  StaleChoice: [
-    "refuse",
-    "saveMine"
-  ],
-  SavedEdit: [
-    {
-      "event": 7,
-      "combinedWith": [
-        "location"
-      ]
-    },
-    {
-      "event": 7,
-      "combinedWith": []
-    }
-  ],
   Meanwhile: [
-    {
-      "kind": "changed",
-      "groups": [
-        "times",
-        "title"
-      ]
-    },
-    {
-      "kind": "changed",
-      "groups": []
-    },
-    {
-      "kind": "deleted"
-    },
-    {
-      "kind": "unknown"
-    }
-  ],
-  FieldGroup: [
-    "times",
-    "title",
-    "location",
-    "description",
-    "unimplemented"
+    "changed",
+    "deleted",
+    "unknown"
   ],
   StructuredText: [
     {
@@ -1214,25 +1177,15 @@ export const samples = {
     },
     {
       "code": "changedSinceRead",
-      "meanwhile": {
-        "kind": "changed",
-        "groups": [
-          "times",
-          "title"
-        ]
-      }
+      "meanwhile": "changed"
     },
     {
       "code": "changedSinceRead",
-      "meanwhile": {
-        "kind": "deleted"
-      }
+      "meanwhile": "deleted"
     },
     {
       "code": "changedSinceRead",
-      "meanwhile": {
-        "kind": "unknown"
-      }
+      "meanwhile": "unknown"
     },
     {
       "code": "endBeforeStart"
@@ -1377,10 +1330,7 @@ type Samples = {
   TakenFields: Unbranded<T.TakenFields>[];
   ScopeChoice: Unbranded<T.ScopeChoice>[];
   WiderChoice: Unbranded<T.WiderChoice>[];
-  StaleChoice: Unbranded<T.StaleChoice>[];
-  SavedEdit: Unbranded<T.SavedEdit>[];
   Meanwhile: Unbranded<T.Meanwhile>[];
-  FieldGroup: Unbranded<T.FieldGroup>[];
   StructuredText: Unbranded<T.StructuredText>[];
   Piece: Unbranded<T.Piece>[];
   Signal: Unbranded<T.Signal>[];

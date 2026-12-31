@@ -32,7 +32,11 @@ function gridEvent(
     allDay,
     start,
     end,
-    extendedProps: { reference: occurrenceReference(identity, 'single'), shownTimes },
+    extendedProps: {
+      reference: occurrenceReference(identity, 'single'),
+      title: 'Dentist',
+      shownTimes,
+    },
   };
 }
 
@@ -82,6 +86,7 @@ test('a drop moves the Event’s start and end by the drag’s shift', () => {
 
   expect(rescheduleOfDrop({ event, oldEvent, delta: by })).toEqual({
     reference: occurrenceReference(identity, 'single'),
+    title: 'Dentist',
     shownTimes: { kind: 'timed', start: '2026-10-07T10:00:00', end: '2026-10-07T11:00:00' },
   });
 });
@@ -95,6 +100,7 @@ test('a drop of an Occurrence of a Recurring Event says which one it was, and it
     end,
     extendedProps: {
       reference: occurrenceReference(series, 'ofTheRule'),
+      title: 'Yoga',
       shownTimes: monday,
     },
   });
@@ -103,6 +109,7 @@ test('a drop of an Occurrence of a Recurring Event says which one it was, and it
 
   expect(rescheduleOfDrop({ event, oldEvent, delta: { ...still, days: 1 } })).toEqual({
     reference: occurrenceReference(series, 'ofTheRule'),
+    title: 'Yoga',
     shownTimes: { kind: 'timed', start: '2026-10-06T09:00:00', end: '2026-10-06T10:00:00' },
   });
 });
@@ -120,6 +127,7 @@ test('a resize moves each edge by its own shift', () => {
     }),
   ).toEqual({
     reference: occurrenceReference(identity, 'single'),
+    title: 'Dentist',
     shownTimes: { kind: 'timed', start: '2026-10-05T09:00:00', end: '2026-10-05T11:30:00' },
   });
 });
@@ -137,6 +145,7 @@ test('a resize from the start keeps the end', () => {
     }),
   ).toEqual({
     reference: occurrenceReference(identity, 'single'),
+    title: 'Dentist',
     shownTimes: { kind: 'timed', start: '2026-10-05T08:30:00', end: '2026-10-05T10:00:00' },
   });
 });

@@ -221,7 +221,8 @@
         onselectslot={(shownTimes) => dialogs.startCreating(shownTimes)}
         onopenevent={(identity) => dialogs.openDetails(identity)}
         onopenday={(date) => model.navigate(openDay(date))}
-        onreschedule={(reference, shownTimes) => dialogs.reschedule(reference, shownTimes)}
+        onreschedule={(reference, title, shownTimes) =>
+          dialogs.reschedule(reference, title, shownTimes)}
         onrefusedrag={(identity) => dialogs.refuseDrag(identity)}
         {oninteract}
         held={dialogs.dropHeld}
@@ -253,6 +254,7 @@
         calendars={dialogs.writableCalendars}
         customRepeat={editing.kind === 'editing' && editing.customRepeat}
         repeatable={editing.kind === 'creating' || editing.repeatable}
+        notice={dialogs.changedMeanwhile}
         onsave={(draft) => dialogs.save(draft)}
         oncancel={() => dialogs.cancelEditing()}
       />

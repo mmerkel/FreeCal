@@ -17,7 +17,7 @@ export interface GridEvent {
   allDay: boolean;
   start: Date | null;
   end: Date | null;
-  /** The grid gives each Occurrence its `reference` and `shownTimes` here. */
+  /** The grid gives each Occurrence its `reference`, `title` and `shownTimes` here. */
   extendedProps: Record<string, unknown>;
 }
 
@@ -28,6 +28,8 @@ export interface Reschedule {
    * asks the Scope Prompt.
    */
   reference: OccurrenceReference;
+  /** Its title, as the grid read it. */
+  title: string;
   shownTimes: ShownTimes;
 }
 
@@ -83,6 +85,7 @@ function reschedule(event: GridEvent, oldEvent: GridEvent, startBy: Shift, endBy
   );
   return {
     reference: referenceOf(event),
+    title: event.extendedProps.title as string,
     shownTimes,
   };
 }

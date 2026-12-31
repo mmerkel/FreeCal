@@ -29,8 +29,15 @@ export function tCount(key: CountKey, count: number, params: Record<string, stri
   return t(`${key}.${form}`, { ...params, count: String(count) });
 }
 
-/** The words for each code a failure crosses the core interface as. */
-const errorMessages: Record<ErrorCode['code'], MessageKey> = {
+/** The codes with words of their own for `errorText`. */
+type WordedCode = Exclude<ErrorCode['code'], 'changedSinceRead'>;
+
+/**
+ * The words for each code a failure crosses the core interface as, but for a
+ * Stale Edit refused: Window Dialogs says that with the Event's title, never
+ * through `errorText` (`isStale`, `src/lib/windowDialogs.svelte.ts`).
+ */
+const errorMessages: Record<WordedCode, MessageKey> = {
   localStoreFailed: 'error.localStoreFailed',
   dataDirectoryFailed: 'error.dataDirectoryFailed',
   localStoreInUse: 'error.localStoreInUse',
@@ -39,7 +46,6 @@ const errorMessages: Record<ErrorCode['code'], MessageKey> = {
   calendarReadOnly: 'error.calendarReadOnly',
   eventHasGuests: 'error.eventHasGuests',
   eventNotFound: 'error.eventNotFound',
-  changedSinceRead: 'error.changedSinceRead',
   endBeforeStart: 'error.endBeforeStart',
   invalidRepeat: 'error.invalidRepeat',
   occurrenceNotFound: 'error.occurrenceNotFound',
@@ -112,22 +118,7 @@ export function errorText(error: unknown): string {
     if (error.code === 'serverRefused' && !params.message) {
       return t('error.serverRefusedWithoutText', params);
     }
-    if (error.code === 'changedSinceRead' && deletedMeanwhile(error)) {
-      return t('error.eventNotFound', params);
-    }
-    return t(errorMessages[error.code as ErrorCode['code']], params);
+    return t(errorMessages[error.code as WordedCode], params);
   }
   return String(error);
-}
-
-/** Whether a `changedSinceRead` refusal says the Event was deleted meanwhile. */
-function deletedMeanwhile(error: object): boolean {
-  if (!('meanwhile' in error)) return false;
-  const { meanwhile } = error;
-  return (
-    typeof meanwhile === 'object' &&
-    meanwhile !== null &&
-    'kind' in meanwhile &&
-    meanwhile.kind === 'deleted'
-  );
 }

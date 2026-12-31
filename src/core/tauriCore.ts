@@ -44,11 +44,11 @@ export const tauriCore: CoreApi = {
   listOccurrences: (from, to) =>
     invoke('list_occurrences', { from: from.toString(), to: to.toString() }),
   occurrenceDetails: (identity) => invoke('occurrence_details', { identity }),
+  isReadCurrent: (reference) => invoke('is_read_current', { reference }),
   eventHistory: (id) => invoke('event_history', { id }),
   createEvent: (draft) => invoke('create_event', { draft }),
-  editEvent: (reference, choice, draft) => invoke('edit_event', { reference, choice, draft }),
-  rescheduleEvent: (reference, choice, shownTimes) =>
-    invoke('reschedule_event', { reference, choice, shownTimes }),
+  editEvent: (reference, draft) => invoke('edit_event', { reference, draft }),
+  rescheduleEvent: (reference, shownTimes) => invoke('reschedule_event', { reference, shownTimes }),
   editOccurrence: (reference, choice, draft) =>
     invoke('edit_occurrence', { reference, choice, draft }),
   rescheduleOccurrence: (reference, choice, shownTimes) =>

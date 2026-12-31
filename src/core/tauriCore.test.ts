@@ -122,10 +122,11 @@ test('the Event commands pass their arguments under the names the shell expects'
     Temporal.PlainDate.from('2026-11-09'),
   );
   await tauriCore.occurrenceDetails(identity);
+  await tauriCore.isReadCurrent(reference);
   await tauriCore.eventHistory(id);
   await tauriCore.createEvent(draft);
-  await tauriCore.editEvent(whole, 'refuse', draft);
-  await tauriCore.rescheduleEvent(whole, 'saveMine', draft.shownTimes);
+  await tauriCore.editEvent(whole, draft);
+  await tauriCore.rescheduleEvent(whole, draft.shownTimes);
   await tauriCore.editOccurrence(
     reference,
     { scope: 'all', snapshot, exceptionsToo: true, removeDropped: false },
@@ -141,10 +142,11 @@ test('the Event commands pass their arguments under the names the shell expects'
   expect(invoked).toEqual([
     ['list_occurrences', { from: '2026-09-28', to: '2026-11-09' }],
     ['occurrence_details', { identity }],
+    ['is_read_current', { reference }],
     ['event_history', { id }],
     ['create_event', { draft }],
-    ['edit_event', { reference: whole, choice: 'refuse', draft }],
-    ['reschedule_event', { reference: whole, choice: 'saveMine', shownTimes: draft.shownTimes }],
+    ['edit_event', { reference: whole, draft }],
+    ['reschedule_event', { reference: whole, shownTimes: draft.shownTimes }],
     [
       'edit_occurrence',
       {
@@ -184,9 +186,7 @@ test('the Event commands pass their arguments under the names the shell expects'
 test('the edits hand back what the shell answers', async () => {
   // As after a move to another Calendar, or "this event only": another Event.
   const answered = eventEntryId(9);
-  // A Stale Edit combined with a later change to the title.
-  const saved = { event: answered, combinedWith: ['title'] } as const;
-  mockIPC((command) => (command.endsWith('_event') ? saved : answered));
+  mockIPC(() => answered);
   const id = eventEntryId(7);
   const identity = seriesIdentity(id, '2026-10-12T09:00:00');
   const whole = occurrenceReference({ event: id }, 'single');
@@ -206,8 +206,8 @@ test('the edits hand back what the shell answers', async () => {
     repeat: null,
   } as const;
 
-  expect(await tauriCore.editEvent(whole, 'refuse', draft)).toEqual(saved);
-  expect(await tauriCore.rescheduleEvent(whole, 'refuse', shownTimes)).toEqual(saved);
+  expect(await tauriCore.editEvent(whole, draft)).toBe(answered);
+  expect(await tauriCore.rescheduleEvent(whole, shownTimes)).toBe(answered);
   expect(await tauriCore.editOccurrence(reference, choice, draft)).toBe(answered);
   expect(await tauriCore.rescheduleOccurrence(reference, choice, shownTimes)).toBe(answered);
 });

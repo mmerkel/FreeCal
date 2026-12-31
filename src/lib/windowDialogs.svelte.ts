@@ -1,15 +1,16 @@
 import type { CoreApi } from '../core/CoreApi';
-import type {
-  Calendar,
-  CalendarId,
-  EventDraft,
-  ExceptionCounts,
-  ScopeChoice,
-  ExistingEvents,
-  OccurrenceIdentity,
-  OccurrenceReference,
-  ShownTimes,
-  UndoReply,
+import {
+  isErrorCode,
+  type Calendar,
+  type CalendarId,
+  type EventDraft,
+  type ExceptionCounts,
+  type ScopeChoice,
+  type ExistingEvents,
+  type OccurrenceIdentity,
+  type OccurrenceReference,
+  type ShownTimes,
+  type UndoReply,
 } from '../core/types';
 import { errorText, t, tCount, titleText } from '../i18n';
 import { logFailure } from './logFailure';
@@ -38,6 +39,11 @@ type Open =
        * it asks the Scope Prompt.
        */
       reference: OccurrenceReference;
+      /**
+       * Whether the Event changed or was deleted since that read, so that the
+       * draft can't be saved any more (ADR 0027). Once so, it stays.
+       */
+      changedMeanwhile: boolean;
     }
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
@@ -53,6 +59,18 @@ type Open =
  */
 function asksScope({ kind }: OccurrenceReference) {
   return kind === 'exception' || kind === 'ofTheRule';
+}
+
+/** The editor open on an existing Event. */
+type Editing = Extract<Open, { kind: 'editing' }>;
+
+/**
+ * Whether the core refused a change with `error` as a Stale Edit: its Event
+ * changed or was deleted since the read, or went with its Calendar, which
+ * the core answers with `eventNotFound`.
+ */
+function isStale(error: unknown) {
+  return isErrorCode(error, 'changedSinceRead') || isErrorCode(error, 'eventNotFound');
 }
 
 /** Whether `open` is open on the Window Model's Selection Key: the details or the editor. */
@@ -97,7 +115,7 @@ export class WindowDialogs {
 
   #open = $state<Open>();
   #scopePrompt = $state<ScopePrompt>();
-  /** Answers the Scope Prompt once its counts are there. */
+  /** Answers the Scope Prompt while it is open. */
   #chooseScope: ((choice: ScopeChoice | null) => void) | undefined;
   /** Why an action in the open details or About dialog failed. */
   #failure = $state<string>();
@@ -192,6 +210,13 @@ export class WindowDialogs {
   /** What the details or the editor are open on, the Window Model's Selection Key. */
   get #selectionKey() {
     return isOnSelection(this.#open) ? this.#model.selectionKey : undefined;
+  }
+  /** Why the open editor can't be saved any more, once its Event changed or was deleted. */
+  get changedMeanwhile() {
+    const open = this.#open;
+    if (open?.kind !== 'editing' || !open.changedMeanwhile) return undefined;
+    // The title the editor was opened with: the draft it started from.
+    return t('event.changedMeanwhile', { title: titleText(open.draft.title) });
   }
   /**
    * What the grid marks, none when neither the details nor the editor are
@@ -296,7 +321,9 @@ export class WindowDialogs {
       customRepeat: event.customRepeat,
       repeatable: event.repeatEditable,
       reference: event.reference,
+      changedMeanwhile: false,
     });
+    if (this.#open?.kind === 'editing') this.#watch(this.#open);
   }
 
   /**
@@ -304,7 +331,9 @@ export class WindowDialogs {
    * the details again: the grid shows the change. Where the change asks the
    * Scope Prompt (`asksScope`) it asks which Occurrences the change is for
    * first, and cancelling that leaves the editor open; one of the kind
-   * single is changed alone. Rejects when the core does, for the editor to say why.
+   * single is changed alone. A Stale Edit leaves the editor open and says so
+   * (`changedMeanwhile`); for any other failure it rejects, for the editor
+   * to say why.
    */
   async save(draft: EventDraft) {
     const editor = this.#open;
@@ -316,23 +345,49 @@ export class WindowDialogs {
     }
     if (editor?.kind !== 'editing') return;
     const { reference } = editor;
-    // The answer is dropped: the editor closes, and nothing stays open to
-    // follow the Event. The Field Groups a Stale Edit was combined with go
-    // to the toast of ticket 291.
-    if (!asksScope(reference)) {
-      // A Stale Edit is combined where it can be; asking about one the core
-      // refuses is ticket 291's: until then the refusal is shown.
-      await this.#core.editEvent(reference, 'refuse', draft);
-    } else {
-      const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
-      const choice = await this.#askScope(change, () =>
-        this.#core.exceptionCounts(reference, draft),
-      );
-      if (choice === null) return;
-      await this.#core.editOccurrence(reference, choice, draft);
+    try {
+      // The answers are dropped: the editor closes, and nothing stays open to
+      // follow the Event. The watch ends before each write, as the change
+      // saved would make the editor's own read stale.
+      if (!asksScope(reference)) {
+        this.#model.unwatchRead();
+        await this.#core.editEvent(reference, draft);
+      } else {
+        const change = sameRepeat(draft.repeat, editor.draft.repeat) ? 'edit' : 'editRepeat';
+        const choice = await this.#askScope(change, () =>
+          this.#core.exceptionCounts(reference, draft),
+        );
+        if (choice === null) return;
+        this.#model.unwatchRead();
+        await this.#core.editOccurrence(reference, choice, draft);
+      }
+    } catch (error) {
+      // An editor closed meanwhile has nothing left to say it in.
+      if (this.#open !== editor) throw error;
+      if (isStale(error)) {
+        this.#becameStale(editor);
+        return;
+      }
+      this.#watch(editor);
+      throw error;
     }
     this.close();
     this.#confirm(t('undo.done.edited'));
+  }
+
+  /** Watches the read `editor` started from, to say at once when its Event changes. */
+  #watch(editor: Editing) {
+    this.#model.watchRead(editor.reference, () => this.#becameStale(editor));
+  }
+
+  /**
+   * The Event of the open `editor` changed or was deleted since its read:
+   * the editor says so from now on, and a Scope Prompt open over it closes.
+   */
+  #becameStale(editor: Editing) {
+    this.#model.unwatchRead();
+    editor.changedMeanwhile = true;
+    this.chooseScope(null);
   }
 
   /** Leaves the editor: back to the details of an existing Event, else closed. */
@@ -349,24 +404,25 @@ export class WindowDialogs {
 
   /**
    * A drag or resize in the grid of the Occurrence with the Occurrence
-   * Reference `reference`, as the grid read it; where the change asks
-   * the Scope Prompt (`asksScope`), it asks which Occurrences move first. Rejects when a dialog is open, as
-   * when a shortcut opened one during the drag, when the user cancels or
-   * when the core fails, and the grid puts the Occurrence back.
+   * Reference `reference` and the title `title`, as the grid read it; where
+   * the change asks the Scope Prompt (`asksScope`), it asks which
+   * Occurrences move first. Rejects when a dialog is open, as when a
+   * shortcut opened one during the drag, when the user cancels or when the
+   * core fails, and the grid puts the Occurrence back.
    */
-  async reschedule(reference: OccurrenceReference, shownTimes: ShownTimes) {
+  async reschedule(reference: OccurrenceReference, title: string, shownTimes: ShownTimes) {
     // Every dialog is modal, so only a drag under way when one opened drops here.
     if (this.isOpen) throw new Error('A dialog opened during the move.');
     let write: () => Promise<unknown>;
     if (!asksScope(reference)) {
       // What moves here is a single Event, which changes alone.
-      write = () => this.#core.rescheduleEvent(reference, 'refuse', shownTimes);
+      write = () => this.#core.rescheduleEvent(reference, shownTimes);
     } else {
       // The counts fail as the move does, as when the Occurrence changed
       // since the grid read it.
       const choice = await this.#askScope('move', () =>
         this.#core.rescheduleExceptionCounts(reference, shownTimes),
-      ).catch((error: unknown) => this.#moveFailed(error));
+      ).catch((error: unknown) => this.#moveFailed(error, title));
       if (choice === null) throw new Error('The move was cancelled.');
       write = () => this.#core.rescheduleOccurrence(reference, choice, shownTimes);
     }
@@ -375,14 +431,23 @@ export class WindowDialogs {
       this.#rescheduleFailure = undefined;
       this.#confirm(t('undo.done.rescheduled'));
     } catch (error) {
-      this.#moveFailed(error);
+      this.#moveFailed(error, title);
     }
   }
 
-  /** Says why a move failed, and rejects with `error`. */
-  #moveFailed(error: unknown): never {
-    this.#rescheduleFailure = t('event.rescheduleFailed', { error: errorText(error) });
+  /** Says why a move of the Event titled `title` failed, and rejects with `error`. */
+  #moveFailed(error: unknown, title: string): never {
+    if (isStale(error)) this.#askToTryAgain(title);
+    else this.#rescheduleFailure = t('event.rescheduleFailed', { error: errorText(error) });
     throw error;
+  }
+
+  /** The toast says that the Event titled `title` changed before the user's change to it. */
+  #askToTryAgain(title: string) {
+    this.#toast = {
+      message: t('event.changedMeanwhileTryAgain', { title: titleText(title) }),
+      stays: true,
+    };
   }
 
   /**
@@ -412,16 +477,16 @@ export class WindowDialogs {
   async remove() {
     const details = this.#details;
     if (!details) return;
-    const { reference } = details;
-    await this.#deleting(() => this.#core.deleteEvent(reference));
+    const { reference, title } = details;
+    await this.#deleting(title, () => this.#core.deleteEvent(reference));
   }
 
   /** Deletes the Occurrence whose details are open, where its change asks the Scope Prompt. */
   async removeOccurrence() {
     const details = this.#details;
     if (!details || !asksScope(details.reference)) return;
-    const { reference } = details;
-    await this.#deleting(() => this.#core.deleteOccurrence(reference));
+    const { reference, title } = details;
+    await this.#deleting(title, () => this.#core.deleteOccurrence(reference));
   }
 
   /** Opens a link of the open details or About in the system browser. */
@@ -682,17 +747,27 @@ export class WindowDialogs {
     // The Window Model reads the open details only while they
     // are open, and keeps the Selection Key while the details or the editor are.
     if (this.#open?.kind === 'details') this.#model.closeDetails();
+    if (this.#open?.kind === 'editing') this.#model.unwatchRead();
     if (!isOnSelection(next)) this.#model.select(undefined);
     this.#open = next;
   }
 
-  /** Deletes as `write` does the Event whose details are open, then closes them. */
-  async #deleting(write: () => Promise<void>) {
+  /**
+   * Deletes as `write` does the Event titled `title`, whose details are open,
+   * then closes them. A Stale Edit closes them too, as the toast that says so
+   * can't be reached beneath them.
+   */
+  async #deleting(title: string, write: () => Promise<void>) {
     try {
       await write();
       this.close();
       this.#confirm(t('undo.done.deleted'));
     } catch (error) {
+      if (isStale(error)) {
+        this.close();
+        this.#askToTryAgain(title);
+        return;
+      }
       this.#failure = t('event.deleteFailed', { error: errorText(error) });
     }
   }
@@ -711,14 +786,14 @@ export class WindowDialogs {
   ): Promise<ScopeChoice | null> {
     // Open while the counts load too, so that a drop is held from the start.
     this.#scopePrompt = { change };
+    // Answered already while the counts load, it closes once they are there.
+    const answer = new Promise<ScopeChoice | null>((choose) => (this.#chooseScope = choose));
     const release = change === 'move' ? this.#model.hold() : undefined;
     try {
       const counts = await counted();
       if (counts === null) return { scope: 'this' };
-      return await new Promise((choose) => {
-        this.#chooseScope = choose;
-        this.#scopePrompt = { change, counts };
-      });
+      this.#scopePrompt = { change, counts };
+      return await answer;
     } finally {
       this.#chooseScope = undefined;
       this.#scopePrompt = undefined;

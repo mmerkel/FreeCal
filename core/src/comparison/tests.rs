@@ -92,14 +92,8 @@ fn single(
     base: Option<EntryVersionContent>,
     ours: Option<EntryVersionContent>,
     theirs: Option<EntryVersionContent>,
-    on_conflict: OnConflict,
 ) -> UidOutcome {
-    compare_event(
-        &versions(base),
-        &versions(ours),
-        &versions(theirs),
-        on_conflict,
-    )
+    compare_event(&versions(base), &versions(ours), &versions(theirs))
 }
 
 /// The outcome of the single Event; panics on a Conflict.
@@ -122,45 +116,33 @@ fn is_conflict(outcome: &UidOutcome) -> bool {
     matches!(outcome, UidOutcome::Conflict)
 }
 
-const REPORT: OnConflict = OnConflict::Report;
-
 #[test]
 fn an_event_neither_side_changed_is_unchanged() {
-    let outcome = single(Some(event()), Some(event()), Some(event()), REPORT);
+    let outcome = single(Some(event()), Some(event()), Some(event()));
     assert!(matches!(decided(outcome), OccurrenceOutcome::Unchanged));
 }
 
 #[test]
 fn an_edit_on_one_side_only_takes_that_side() {
-    let ours = single(
-        Some(event()),
-        Some(titled("Pilates")),
-        Some(event()),
-        REPORT,
-    );
+    let ours = single(Some(event()), Some(titled("Pilates")), Some(event()));
     assert!(matches!(decided(ours), OccurrenceOutcome::Ours));
-    let theirs = single(
-        Some(event()),
-        Some(event()),
-        Some(titled("Pilates")),
-        REPORT,
-    );
+    let theirs = single(Some(event()), Some(event()), Some(titled("Pilates")));
     assert!(matches!(decided(theirs), OccurrenceOutcome::Theirs));
 }
 
 #[test]
 fn a_creation_on_one_side_only_takes_that_side() {
-    let ours = single(None, Some(event()), None, REPORT);
+    let ours = single(None, Some(event()), None);
     assert!(matches!(decided(ours), OccurrenceOutcome::Ours));
-    let theirs = single(None, None, Some(event()), REPORT);
+    let theirs = single(None, None, Some(event()));
     assert!(matches!(decided(theirs), OccurrenceOutcome::Theirs));
 }
 
 #[test]
 fn a_deletion_on_one_side_only_takes_that_side() {
-    let ours = single(Some(event()), None, Some(event()), REPORT);
+    let ours = single(Some(event()), None, Some(event()));
     assert!(matches!(decided(ours), OccurrenceOutcome::Ours));
-    let theirs = single(Some(event()), Some(event()), None, REPORT);
+    let theirs = single(Some(event()), Some(event()), None);
     assert!(matches!(decided(theirs), OccurrenceOutcome::Theirs));
 }
 
@@ -170,12 +152,11 @@ fn both_sides_to_the_same_result_agree() {
         Some(event()),
         Some(titled("Pilates")),
         Some(titled("Pilates")),
-        REPORT,
     );
     assert!(matches!(decided(edited), OccurrenceOutcome::Agreed));
-    let deleted = single(Some(event()), None, None, REPORT);
+    let deleted = single(Some(event()), None, None);
     assert!(matches!(decided(deleted), OccurrenceOutcome::Agreed));
-    let created = single(None, Some(event()), Some(event()), REPORT);
+    let created = single(None, Some(event()), Some(event()));
     assert!(matches!(decided(created), OccurrenceOutcome::Agreed));
 }
 
@@ -185,20 +166,14 @@ fn a_deletion_against_any_change_is_a_conflict() {
     assert!(is_conflict(&single(
         Some(event()),
         None,
-        Some(alarm_added.clone()),
-        REPORT
+        Some(alarm_added.clone())
     )));
-    assert!(is_conflict(&single(
-        Some(event()),
-        Some(alarm_added),
-        None,
-        REPORT
-    )));
+    assert!(is_conflict(&single(Some(event()), Some(alarm_added), None)));
 }
 
 #[test]
 fn two_different_creations_are_a_conflict() {
-    let outcome = single(None, Some(titled("Pilates")), Some(located("Hall")), REPORT);
+    let outcome = single(None, Some(titled("Pilates")), Some(located("Hall")));
     assert!(is_conflict(&outcome));
 }
 
@@ -208,7 +183,6 @@ fn unimplemented_fields_changed_on_one_side_take_that_side() {
         Some(event()),
         Some(event()),
         Some(with(event(), alarm("-PT5M"))),
-        REPORT,
     );
     assert!(matches!(decided(outcome), OccurrenceOutcome::Theirs));
 }
@@ -219,7 +193,6 @@ fn unimplemented_fields_changed_differently_on_both_sides_are_a_conflict() {
         Some(event()),
         Some(with(event(), alarm("-PT5M"))),
         Some(with(event(), alarm("-PT1H"))),
-        REPORT,
     );
     assert!(is_conflict(&outcome));
 }
@@ -230,7 +203,6 @@ fn the_title_against_the_location_is_combined() {
         Some(event()),
         Some(titled("Pilates")),
         Some(located("Hall")),
-        REPORT,
     ));
     assert_eq!(combined.fields.title, "Pilates");
     assert_eq!(combined.fields.location, "Hall");
@@ -243,7 +215,6 @@ fn the_times_against_the_unimplemented_fields_are_combined() {
         Some(event()),
         Some(starting("2026-10-12T08:00:00")),
         Some(with(event(), alarm("-PT5M"))),
-        REPORT,
     ));
     let expected = with(starting("2026-10-12T08:00:00"), alarm("-PT5M"));
     assert_eq!(combined.canonical(), expected.canonical());
@@ -258,8 +229,7 @@ fn the_times_against_the_title_are_a_conflict() {
         assert!(is_conflict(&single(
             Some(event()),
             Some(ours),
-            Some(theirs),
-            REPORT
+            Some(theirs)
         )));
     }
 }
@@ -270,115 +240,9 @@ fn the_same_group_changed_differently_on_both_sides_is_a_conflict() {
         Some(event()),
         Some(titled("Pilates")),
         Some(titled("Tai chi")),
-        REPORT,
     );
     assert!(is_conflict(&outcome));
 }
-
-#[test]
-fn a_winning_side_takes_a_group_both_changed() {
-    let title_on_both = |win| {
-        single(
-            Some(event()),
-            Some(titled("Pilates")),
-            Some(titled("Tai chi")),
-            OnConflict::Win(win),
-        )
-    };
-    assert!(matches!(
-        decided(title_on_both(Side::Ours)),
-        OccurrenceOutcome::Ours
-    ));
-    assert!(matches!(
-        decided(title_on_both(Side::Theirs)),
-        OccurrenceOutcome::Theirs
-    ));
-}
-
-#[test]
-fn a_winning_side_keeps_the_other_sides_change_to_another_group() {
-    let retitled_and_moved = content(EventFields {
-        location: "Hall".to_owned(),
-        ..titled("Tai chi").fields
-    });
-    let combined = combination(single(
-        Some(event()),
-        Some(titled("Pilates")),
-        Some(with(retitled_and_moved, alarm("-PT5M"))),
-        OnConflict::Win(Side::Ours),
-    ));
-    let expected = with(
-        content(EventFields {
-            location: "Hall".to_owned(),
-            ..titled("Pilates").fields
-        }),
-        alarm("-PT5M"),
-    );
-    assert_eq!(combined.canonical(), expected.canonical());
-}
-
-#[test]
-fn a_winning_sides_times_stand_with_the_other_sides_location() {
-    for (ours, theirs, win) in [
-        (starting("2026-10-12T08:00:00"), located("Hall"), Side::Ours),
-        (
-            located("Hall"),
-            starting("2026-10-12T08:00:00"),
-            Side::Theirs,
-        ),
-        (located("Hall"), starting("2026-10-12T08:00:00"), Side::Ours),
-    ] {
-        let combined = combination(single(
-            Some(event()),
-            Some(ours),
-            Some(theirs),
-            OnConflict::Win(win),
-        ));
-        let expected = content(EventFields {
-            location: "Hall".to_owned(),
-            ..starting("2026-10-12T08:00:00").fields
-        });
-        assert_eq!(combined.canonical(), expected.canonical());
-    }
-}
-
-#[test]
-fn a_winning_side_stands_whole_where_a_side_has_no_version() {
-    let deleted_against =
-        |ours, theirs, win| decided(single(Some(event()), ours, theirs, OnConflict::Win(win)));
-    assert!(matches!(
-        deleted_against(None, Some(titled("Tai chi")), Side::Theirs),
-        OccurrenceOutcome::Theirs
-    ));
-    assert!(matches!(
-        deleted_against(None, Some(titled("Tai chi")), Side::Ours),
-        OccurrenceOutcome::Ours
-    ));
-    assert!(matches!(
-        deleted_against(Some(titled("Tai chi")), None, Side::Ours),
-        OccurrenceOutcome::Ours
-    ));
-    let created = single(
-        None,
-        Some(titled("Pilates")),
-        Some(located("Hall")),
-        OnConflict::Win(Side::Theirs),
-    );
-    assert!(matches!(decided(created), OccurrenceOutcome::Theirs));
-}
-
-#[test]
-fn a_winning_side_leaves_a_combination_combined() {
-    let combined = combination(single(
-        Some(event()),
-        Some(titled("Pilates")),
-        Some(located("Hall")),
-        OnConflict::Win(Side::Theirs),
-    ));
-    assert_eq!(combined.fields.title, "Pilates");
-}
-
-// Recurring Events.
 
 fn recurring() -> EntryVersionContent {
     content(fields().with_rule("FREQ=DAILY"))
@@ -425,7 +289,7 @@ fn changes_to_different_exceptions_are_both_kept() {
     let base = series(&[(TUESDAY, "Yoga"), (WEDNESDAY, "Yoga")]);
     let ours = series(&[(TUESDAY, "Pilates"), (WEDNESDAY, "Yoga")]);
     let theirs = series(&[(TUESDAY, "Yoga"), (WEDNESDAY, "Tai chi")]);
-    let decided = decided_all(compare_event(&base, &ours, &theirs, REPORT));
+    let decided = decided_all(compare_event(&base, &ours, &theirs));
     assert!(matches!(decided[&None], OccurrenceOutcome::Unchanged));
     assert!(matches!(decided[&key(TUESDAY)], OccurrenceOutcome::Ours));
     assert!(matches!(
@@ -442,7 +306,7 @@ fn a_recurring_event_changed_on_one_side_alone_is_followed_for_every_occurrence(
         title: "Tai chi".to_owned(),
         ..recurring().fields
     })]);
-    let decided = decided_all(compare_event(&base, &ours, &base, REPORT));
+    let decided = decided_all(compare_event(&base, &ours, &base));
     assert!(matches!(decided[&None], OccurrenceOutcome::Ours));
     assert!(matches!(decided[&key(TUESDAY)], OccurrenceOutcome::Ours));
 }
@@ -458,8 +322,8 @@ fn the_recurring_event_against_one_occurrence_is_a_conflict_of_the_uid() {
         exception(TUESDAY, "Yoga"),
     ]);
     let one = series(&[(TUESDAY, "Pilates")]);
-    assert!(is_conflict(&compare_event(&base, &whole, &one, REPORT)));
-    assert!(is_conflict(&compare_event(&base, &one, &whole, REPORT)));
+    assert!(is_conflict(&compare_event(&base, &whole, &one)));
+    assert!(is_conflict(&compare_event(&base, &one, &whole)));
 }
 
 #[test]
@@ -467,93 +331,7 @@ fn the_recurring_event_against_a_new_exception_is_a_conflict_of_the_uid() {
     let base = versions([recurring()]);
     let whole = versions([titled("Tai chi")]);
     let one = series(&[(TUESDAY, "Pilates")]);
-    assert!(is_conflict(&compare_event(&base, &whole, &one, REPORT)));
-}
-
-#[test]
-fn a_winner_decides_the_recurring_event_against_one_occurrence_per_occurrence() {
-    let base = series(&[(TUESDAY, "Yoga")]);
-    let whole = versions([excluding(WEDNESDAY), exception(TUESDAY, "Yoga")]);
-    let one = series(&[(TUESDAY, "Pilates")]);
-    for win in [Side::Ours, Side::Theirs] {
-        let decided = decided_all(compare_event(&base, &whole, &one, OnConflict::Win(win)));
-        assert_eq!(decided.len(), 2);
-        assert!(matches!(decided[&None], OccurrenceOutcome::Ours));
-        assert!(matches!(decided[&key(TUESDAY)], OccurrenceOutcome::Theirs));
-    }
-}
-
-#[test]
-fn a_winning_recurring_event_combines_an_occurrence_both_changed_by_group() {
-    // A change to the whole series that wrote over its Exception's title,
-    // against a later change of that Exception's title and location.
-    let base = series(&[(TUESDAY, "Yoga")]);
-    let whole = versions([excluding(WEDNESDAY), exception(TUESDAY, "Tai chi")]);
-    let one = versions([
-        recurring(),
-        content(EventFields {
-            location: "Hall".to_owned(),
-            ..exception(TUESDAY, "Pilates").fields
-        }),
-    ]);
-    let mut decided = decided_all(compare_event(
-        &base,
-        &whole,
-        &one,
-        OnConflict::Win(Side::Ours),
-    ));
-    assert!(matches!(
-        decided.remove(&None),
-        Some(OccurrenceOutcome::Ours)
-    ));
-    let Some(OccurrenceOutcome::Combined(tuesday)) = decided.remove(&key(TUESDAY)) else {
-        panic!("Tuesday not combined");
-    };
-    assert_eq!(
-        (
-            tuesday.fields.title.as_str(),
-            tuesday.fields.location.as_str()
-        ),
-        ("Tai chi", "Hall")
-    );
-}
-
-#[test]
-fn a_winner_decides_one_exception_and_leaves_another_combined() {
-    let base = series(&[(TUESDAY, "Yoga"), (WEDNESDAY, "Yoga")]);
-    let ours = versions([
-        recurring(),
-        exception(TUESDAY, "Pilates"),
-        content(EventFields {
-            location: "Hall".to_owned(),
-            ..exception(WEDNESDAY, "Yoga").fields
-        }),
-    ]);
-    let theirs = series(&[(TUESDAY, "Tai chi"), (WEDNESDAY, "Run")]);
-    let mut decided = decided_all(compare_event(
-        &base,
-        &ours,
-        &theirs,
-        OnConflict::Win(Side::Ours),
-    ));
-    assert!(matches!(
-        decided.remove(&key(TUESDAY)),
-        Some(OccurrenceOutcome::Ours)
-    ));
-    let Some(OccurrenceOutcome::Combined(wednesday)) = decided.remove(&key(WEDNESDAY)) else {
-        panic!("Wednesday not combined");
-    };
-    assert_eq!(
-        (
-            wednesday.fields.title.as_str(),
-            wednesday.fields.location.as_str()
-        ),
-        ("Run", "Hall")
-    );
-    assert!(matches!(
-        decided.remove(&None),
-        Some(OccurrenceOutcome::Unchanged)
-    ));
+    assert!(is_conflict(&compare_event(&base, &whole, &one)));
 }
 
 #[test]
@@ -567,7 +345,7 @@ fn the_same_change_to_the_recurring_event_on_both_sides_leaves_exceptions_free()
     };
     let ours = versions([renamed(), exception(TUESDAY, "Pilates")]);
     let theirs = versions([renamed(), exception(TUESDAY, "Yoga")]);
-    let decided = decided_all(compare_event(&base, &ours, &theirs, REPORT));
+    let decided = decided_all(compare_event(&base, &ours, &theirs));
     assert!(matches!(decided[&None], OccurrenceOutcome::Agreed));
     assert!(matches!(decided[&key(TUESDAY)], OccurrenceOutcome::Ours));
 }
@@ -577,9 +355,7 @@ fn an_exception_removed_on_one_side_and_edited_on_the_other_is_a_conflict() {
     let base = series(&[(TUESDAY, "Yoga")]);
     let removed = series(&[]);
     let edited = series(&[(TUESDAY, "Pilates")]);
-    assert!(is_conflict(&compare_event(
-        &base, &removed, &edited, REPORT
-    )));
+    assert!(is_conflict(&compare_event(&base, &removed, &edited)));
 }
 
 #[test]
@@ -587,9 +363,7 @@ fn an_excluded_date_against_an_exception_is_a_conflict() {
     let base = series(&[(TUESDAY, "Yoga")]);
     let excluded = versions([excluding(WEDNESDAY), exception(TUESDAY, "Yoga")]);
     let edited = series(&[(TUESDAY, "Pilates")]);
-    assert!(is_conflict(&compare_event(
-        &base, &excluded, &edited, REPORT
-    )));
+    assert!(is_conflict(&compare_event(&base, &excluded, &edited)));
 }
 
 #[test]
@@ -600,7 +374,7 @@ fn an_exceptions_title_against_an_alarm_on_it_is_combined() {
         recurring(),
         with(exception(TUESDAY, "Yoga"), alarm("-PT5M")),
     ]);
-    let mut decided = decided_all(compare_event(&base, &ours, &theirs, REPORT));
+    let mut decided = decided_all(compare_event(&base, &ours, &theirs));
     let OccurrenceOutcome::Combined(combined) = decided.remove(&key(TUESDAY)).unwrap() else {
         panic!("not combined");
     };
@@ -618,7 +392,6 @@ fn a_parameter_of_the_title_stays_with_its_title() {
         Some(base.clone()),
         Some(ours),
         Some(with(located("Hall"), title_parameter("calm"))),
-        REPORT,
     ));
     let expected = with(
         content(EventFields {
@@ -634,7 +407,6 @@ fn a_parameter_of_the_title_stays_with_its_title() {
         Some(base.clone()),
         Some(with(event(), title_parameter("loud"))),
         Some(titled("Tai chi")),
-        REPORT,
     );
     assert!(is_conflict(&parameter_alone));
 }
@@ -656,7 +428,6 @@ fn a_rule_freecal_cant_expand_against_the_times_is_a_conflict() {
             starting("2026-10-12T08:00:00"),
             rule("FREQ=DAILY;BYEASTER=1"),
         )),
-        REPORT,
     );
     assert!(is_conflict(&outcome));
 }
@@ -722,7 +493,7 @@ fn the_html_description_goes_with_the_description() {
         ..fields()
     });
     let theirs = with(base.clone(), alarm("-PT5M"));
-    let combined = combination(single(Some(base), Some(ours), Some(theirs), REPORT));
+    let combined = combination(single(Some(base), Some(ours), Some(theirs)));
     assert_eq!(combined.fields.description, "Bring a towel");
     assert_eq!(combined.unimplemented.fields(), &[alarm("-PT5M")]);
 }

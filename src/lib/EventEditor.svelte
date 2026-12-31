@@ -23,6 +23,8 @@
     customRepeat?: boolean;
     /** Whether the Event's repeat rule can change: not for an Exception that is single (`Event.repeatEditable`). */
     repeatable?: boolean;
+    /** Why the draft can't be saved any more, if so; it can still be edited and copied. */
+    notice?: string;
     /** Saves the draft. A rejection is shown in the editor, which stays open. */
     onsave: (draft: EventDraft) => Promise<void>;
     oncancel: () => void;
@@ -34,6 +36,7 @@
     calendars,
     customRepeat = false,
     repeatable = true,
+    notice,
     onsave,
     oncancel,
   }: Props = $props();
@@ -84,7 +87,8 @@
   let discarding = $state(false);
 
   function close() {
-    if (snapshot() === started) oncancel();
+    // A draft that can't be saved is only there to copy from.
+    if (notice !== undefined || snapshot() === started) oncancel();
     else discarding = true;
   }
 
@@ -125,7 +129,7 @@
 
   async function save(submitted: SubmitEvent) {
     submitted.preventDefault();
-    if (!shownTimes || repeat === undefined || problem || saving) return;
+    if (!shownTimes || repeat === undefined || problem || saving || notice !== undefined) return;
     saving = true;
     failure = undefined;
     try {
@@ -264,12 +268,14 @@
     {#if problem}
       <p class="problem" role="status">{problem}</p>
     {/if}
-    {#if failure}
+    {#if notice !== undefined}
+      <p class="problem" role="alert">{notice}</p>
+    {:else if failure}
       <p class="problem" role="alert">{failure}</p>
     {/if}
   </form>
 
-  {#if discarding}
+  {#if discarding && notice === undefined}
     <Dialog role="alertdialog" title={t('event.discardTitle')} onclose={() => (discarding = false)}>
       <p>{t('event.discardBody')}</p>
       {#snippet actions()}
@@ -294,7 +300,7 @@
       type="submit"
       class="button solid"
       form="{id}-form"
-      disabled={problem !== undefined || saving}
+      disabled={problem !== undefined || saving || notice !== undefined}
     >
       {t('event.save')}
     </button>

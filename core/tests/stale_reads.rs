@@ -12,11 +12,10 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, Core, CoreError, EventDraft, ExistingEvents, FieldGroup, Occurrence,
-    OccurrenceIdentity, OccurrenceKind, OccurrenceReference, RepeatEnd, Scope, ScopeChoice,
-    ShownTimes, WiderChoice,
+    CalendarId, Core, CoreError, EventDraft, ExistingEvents, Occurrence, OccurrenceIdentity,
+    OccurrenceKind, OccurrenceReference, RepeatEnd, Scope, ScopeChoice, ShownTimes, WiderChoice,
 };
-use freecal_core::{Meanwhile, SnapshotId, StaleChoice};
+use freecal_core::{Meanwhile, SnapshotId};
 use support::{
     Harness, assert_no_read_gave, calendar, choice, ctrl_z, details, draft, drop_snapshot, ics,
     identity_at, import, named_as_read, newest_snapshot, on, timed, yoga,
@@ -77,12 +76,8 @@ impl Change {
         let moved = moved_to_seven(times);
         let this = ScopeChoice::This;
         match self {
-            Change::EditEvent => core
-                .edit_event(reference, StaleChoice::Refuse, renamed)
-                .map(drop),
-            Change::RescheduleEvent => core
-                .reschedule_event(reference, StaleChoice::Refuse, moved)
-                .map(drop),
+            Change::EditEvent => core.edit_event(reference, renamed).map(drop),
+            Change::RescheduleEvent => core.reschedule_event(reference, moved).map(drop),
             Change::DeleteEvent => core.delete_event(reference),
             Change::EditOccurrence => core.edit_occurrence(reference, this, renamed).map(drop),
             Change::RescheduleOccurrence => core
@@ -143,6 +138,10 @@ fn assert_refused(harness: &Harness, core: &Core, change: Change, read: &Occurre
     assert!(
         matches!(made, Err(CoreError::ChangedSinceRead(_))),
         "{change:?} refused, got {made:?}"
+    );
+    assert!(
+        !core.is_read_current(&read.reference).unwrap(),
+        "{change:?}: the read is told as no longer current too"
     );
     assert_eq!(
         (newest_snapshot(harness), shown(core)),
@@ -205,8 +204,7 @@ fn a_change_to_the_event_it_names_refuses_each_change() {
         let read = dentist(&core, home);
         let now = again(&core, "2026-10-07");
         let renamed = draft(home, "Dentist, Dr. Weiss", now.shown_times);
-        core.edit_event(&now.reference, StaleChoice::Refuse, renamed)
-            .unwrap();
+        core.edit_event(&now.reference, renamed).unwrap();
 
         assert_refused(&harness, &core, change, &read);
     }
@@ -595,9 +593,8 @@ fn the_counts_carry_the_snapshot_of_their_read() {
 fn a_wider_scope_change_is_refused_when_an_exception_changed_since_the_counts() {
     for scope in [Scope::ThisAndFollowing, Scope::All] {
         for moving in [false, true] {
-            // An Exception made since the counts, which counts as a change
-            // of the times, and one renamed since.
-            for (made_before, touched) in [(false, FieldGroup::Times), (true, FieldGroup::Title)] {
+            // An Exception made since the counts, and one renamed since.
+            for made_before in [false, true] {
                 let harness = Harness::new();
                 let core = harness.open();
                 let home = calendar(&core, "Home").id;
@@ -612,12 +609,10 @@ fn a_wider_scope_change_is_refused_when_an_exception_changed_since_the_counts() 
                 let made = change_in_scope(&core, &read, moving, wider(scope, counted));
 
                 let case = (scope, moving, made_before);
-                match made {
-                    Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups })) => {
-                        assert_eq!(groups, vec![touched], "{case:?}");
-                    }
-                    made => panic!("{case:?} refused, got {made:?}"),
-                }
+                assert!(
+                    matches!(made, Err(CoreError::ChangedSinceRead(Meanwhile::Changed))),
+                    "{case:?} refused, got {made:?}"
+                );
                 let after = (newest_snapshot(&harness), shown(&core));
                 assert_eq!(after, before, "{case:?} wrote nothing");
             }
@@ -645,12 +640,10 @@ fn a_wider_scope_change_is_refused_when_the_recurring_event_changed_since_the_co
             let made = change_in_scope(&core, &read, moving, wider(scope, counted));
 
             let case = (scope, moving);
-            match made {
-                Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups })) => {
-                    assert_eq!(groups, vec![FieldGroup::Title], "{case:?}");
-                }
-                made => panic!("{case:?} refused, got {made:?}"),
-            }
+            assert!(
+                matches!(made, Err(CoreError::ChangedSinceRead(Meanwhile::Changed))),
+                "{case:?} refused, got {made:?}"
+            );
             let after = (newest_snapshot(&harness), shown(&core));
             assert_eq!(after, before, "{case:?} wrote nothing");
         }
@@ -670,12 +663,10 @@ fn a_wider_scope_change_is_refused_when_an_exception_was_deleted_since_the_count
 
         let made = change_in_scope(&core, &read, false, wider(scope, counted));
 
-        match made {
-            Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups })) => {
-                assert_eq!(groups, vec![FieldGroup::Times], "{scope:?}");
-            }
-            made => panic!("{scope:?} refused, got {made:?}"),
-        }
+        assert!(
+            matches!(made, Err(CoreError::ChangedSinceRead(Meanwhile::Changed))),
+            "{scope:?} refused, got {made:?}"
+        );
     }
 }
 
@@ -780,17 +771,16 @@ fn whole_call(moving: bool) -> &'static str {
 }
 
 /// A change of the title, or a move to 7:00, of the Event `opened` as a
-/// whole, `choice` answering a Stale Edit.
+/// whole.
 fn change_whole(
     core: &Core,
     opened: &freecal_core::OccurrenceDetails,
     moving: bool,
-    choice: StaleChoice,
 ) -> Result<(), CoreError> {
     let reference = &opened.reference;
     if moving {
         let moved = moved_to_seven(&opened.shown_times);
-        core.reschedule_event(reference, choice, moved).map(drop)
+        core.reschedule_event(reference, moved).map(drop)
     } else {
         let identity = &reference.identity;
         let renamed = renamed(
@@ -800,7 +790,7 @@ fn change_whole(
             "Pilates",
             &opened.shown_times,
         );
-        core.edit_event(reference, choice, renamed).map(drop)
+        core.edit_event(reference, renamed).map(drop)
     }
 }
 
@@ -835,7 +825,7 @@ fn a_recurring_event_by_its_id_alone_is_a_bug_as_read_now_changed_or_deleted() {
             let before = shown(&core);
 
             let core = assert_no_read_gave(&harness, core, whole_call(moving), |core| {
-                change_whole(core, &opened, moving, StaleChoice::SaveMine)
+                change_whole(core, &opened, moving)
             });
 
             assert_eq!(shown(&core), before, "{:?}", (moving, meanwhile));
@@ -857,15 +847,13 @@ fn an_exception_in_a_series_handed_to_a_change_alone_is_a_bug() {
         assert_eq!(opened.reference.kind, OccurrenceKind::Exception);
 
         assert_no_read_gave(&harness, core, whole_call(moving), |core| {
-            change_whole(core, &opened, moving, StaleChoice::SaveMine)
+            change_whole(core, &opened, moving)
         });
     }
 }
 
 #[test]
 fn a_single_event_that_repeats_since_its_read_is_refused_as_changed() {
-    // It doesn't change alone now, so it is no Stale Edit to save over,
-    // even with "Save mine anyway".
     for moving in [false, true] {
         let harness = Harness::new();
         let core = harness.open();
@@ -876,17 +864,13 @@ fn a_single_event_that_repeats_since_its_read_is_refused_as_changed() {
             repeat: Some(support::weekly(RepeatEnd::Never)),
             ..draft(home, "Dentist", read.shown_times)
         };
-        core.edit_event(&opened.reference, StaleChoice::Refuse, repeating)
-            .unwrap();
+        core.edit_event(&opened.reference, repeating).unwrap();
         let before = (newest_snapshot(&harness), shown(&core));
 
-        let made = change_whole(&core, &opened, moving, StaleChoice::SaveMine);
+        let made = change_whole(&core, &opened, moving);
 
         assert!(
-            matches!(
-                made,
-                Err(CoreError::ChangedSinceRead(Meanwhile::Changed { .. }))
-            ),
+            matches!(made, Err(CoreError::ChangedSinceRead(Meanwhile::Changed))),
             "moving {moving}: refused as changed, got {made:?}"
         );
         let after = (newest_snapshot(&harness), shown(&core));
@@ -911,13 +895,11 @@ fn an_occurrence_of_a_rule_handed_as_an_event_is_a_bug() {
         let core = assert_no_read_gave(&harness, core, whole_call(moving), |core| {
             if moving {
                 let later = timed("2026-10-12T19:00:00", "2026-10-12T20:00:00");
-                core.reschedule_event(reference, StaleChoice::SaveMine, later)
-                    .map(drop)
+                core.reschedule_event(reference, later).map(drop)
             } else {
                 let identity = &reference.identity;
                 let draft = renamed(core, home, identity, "Pilates", &occurrence.shown_times);
-                core.edit_event(reference, StaleChoice::SaveMine, draft)
-                    .map(drop)
+                core.edit_event(reference, draft).map(drop)
             }
         });
 

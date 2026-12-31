@@ -1,26 +1,20 @@
 use serde::{Deserialize, Serialize};
 
-use crate::comparison::FieldGroup;
 use crate::{AccountId, CalendarId, KeyringError};
 
 /// What changed since a read, for a change refused as a Stale Edit
 /// ([`CoreError::ChangedSinceRead`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub enum Meanwhile {
-    /// The Event changed. Where the change was compared with the later
-    /// one, `groups` are the Field Groups that clash: those both changed,
-    /// and the times with the shown groups where one changed the times and
-    /// the other a shown group (ADR 0020, "Where both changed"). Where it
-    /// was refused without a comparison, they are those the later change
-    /// touched, in the order of [`FieldGroup`]: on the Occurrence read, or
-    /// for a change in a wider scope over the Event's whole UID, an
-    /// Exception made or deleted since counting as the times.
-    Changed { groups: Vec<FieldGroup> },
+    /// The Event changed: the Occurrence read, or for a change in a wider
+    /// scope any of the Event's Event Entries, an Exception made or deleted
+    /// since included.
+    Changed,
     /// The Event Entry changed was deleted: a single Event, an Exception,
     /// or a Recurring Event. An Occurrence its rule no longer gives is
-    /// `Changed`, in the times.
+    /// `Changed`.
     Deleted,
     /// The Snapshot the read was made at is one the Local Store can't tell
     /// the Event at: older than the History Horizon (ADR 0023, "Keeping and
@@ -47,10 +41,9 @@ pub enum CoreError {
     EventHasGuests,
     #[error("there is no such Event")]
     EventNotFound,
-    /// A Stale Edit refused (ADR 0019, "A Stale Edit is no Conflict"): a
-    /// change handed an Occurrence Reference whose Occurrence changed since
-    /// the Snapshot it was read at, where the change can't be combined with
-    /// the later one, or was deleted since, or read at a Snapshot the Local
+    /// A Stale Edit, always refused (ADR 0027): a change handed an
+    /// Occurrence Reference whose Occurrence changed since the Snapshot it
+    /// was read at, or was deleted since, or read at a Snapshot the Local
     /// Store can't tell it at; or, for a change in a wider scope, which
     /// writes Exceptions the reference doesn't cover, where any of the
     /// Event's Event Entries changed since the Scope Prompt's Snapshot, or
@@ -161,7 +154,7 @@ impl CoreError {
             CoreError::EventHasGuests => ErrorCode::EventHasGuests,
             CoreError::EventNotFound => ErrorCode::EventNotFound,
             CoreError::ChangedSinceRead(meanwhile) => ErrorCode::ChangedSinceRead {
-                meanwhile: meanwhile.clone(),
+                meanwhile: *meanwhile,
             },
             CoreError::EndBeforeStart => ErrorCode::EndBeforeStart,
             CoreError::InvalidRepeat => ErrorCode::InvalidRepeat,
@@ -352,9 +345,7 @@ impl ErrorCode {
             ErrorCode::EventHasGuests,
             ErrorCode::EventNotFound,
             ErrorCode::ChangedSinceRead {
-                meanwhile: Meanwhile::Changed {
-                    groups: vec![FieldGroup::Times, FieldGroup::Title],
-                },
+                meanwhile: Meanwhile::Changed,
             },
             ErrorCode::ChangedSinceRead {
                 meanwhile: Meanwhile::Deleted,

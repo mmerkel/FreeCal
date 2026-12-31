@@ -51,13 +51,12 @@ use std::time::Duration;
 pub use account::{Account, AccountId, AddedAccount, CalDavLogin, Provider, ServerLogin};
 pub use calendar::{AvailableCalendar, Calendar, CalendarId, Colour};
 pub use clock::{Clock, SystemClock};
-pub use comparison::FieldGroup;
 pub use error::{CoreError, ErrorCode, Meanwhile};
 pub use event::{
     Apart, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, OccurrenceDetails,
     OccurrenceIdentity, OccurrenceKind, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd,
-    SavedEdit, Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, StaleChoice,
-    TakenFields, UnsentChange, WiderChoice,
+    Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, TakenFields, UnsentChange,
+    WiderChoice,
 };
 pub use history::{
     BlockedReason, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, NamedChange,
@@ -890,65 +889,63 @@ impl Core {
     /// here, as any reference no read gave, is a bug that stops FreeCal
     /// ([`Opened::find_as_read`]; ADR 0020, "No Recurring Event is opened
     /// whole"; ADR 0021, "A call the window never makes"). The
-    /// Event is a Stale Edit where it changed since: compared by Field Group
-    /// with what was read and saved combined where the later change touched
-    /// other groups; otherwise refused with [`CoreError::ChangedSinceRead`]
-    /// and the clashing groups, writing nothing, unless `choice` saves the
-    /// user's change ("Save mine anyway", which wins by the Field Groups).
-    /// One deleted since is refused as deleted, or created again from the
-    /// change with "Save mine anyway". Gives back the ID of the Event
-    /// afterwards, a new one after a move to another Calendar, which an Undo
-    /// of the move takes back to the old one, with the groups the later
-    /// change touched that it was combined with.
+    /// Event is a Stale Edit where it changed or was deleted since, always
+    /// refused with [`CoreError::ChangedSinceRead`], writing nothing (ADR
+    /// 0027). Gives back the ID of the Event afterwards, a new one after a
+    /// move to another Calendar, which an Undo of the move takes back to the
+    /// old one.
     pub fn edit_event(
         &self,
         reference: &OccurrenceReference,
-        choice: StaleChoice,
         draft: EventDraft,
-    ) -> Result<SavedEdit> {
+    ) -> Result<EventEntryId> {
         self.edit_whole(
             Handed::of(reference, "edit_event"),
             reference.snapshot,
-            choice,
             Edit::Draft(draft),
         )
     }
 
     /// Moves an Event to another time, as a drag or a resize in the grid
-    /// does, and leaves everything else as stored. `shown_times` is in the Display
-    /// Time Zone; a timed Event keeps its Event Time Zones. A single Event
-    /// or an Exception moves alone, compared or refused as
-    /// [`Core::edit_event`] compares or refuses a change, an Occurrence of a
-    /// Recurring Event a bug as there. Gives back the ID of the Event
-    /// afterwards, which a move in time keeps, as [`Core::edit_event`] does.
+    /// does, and leaves everything else as stored. `shown_times` is in the
+    /// Display Time Zone; a timed Event keeps its Event Time Zones. A single
+    /// Event or an Exception moves alone, refused as [`Core::edit_event`]
+    /// refuses a change, an Occurrence of a Recurring Event a bug as there.
+    /// Gives back the ID of the Event afterwards, which a move in time keeps,
+    /// as [`Core::edit_event`] does.
     pub fn reschedule_event(
         &self,
         reference: &OccurrenceReference,
-        choice: StaleChoice,
         shown_times: ShownTimes,
-    ) -> Result<SavedEdit> {
+    ) -> Result<EventEntryId> {
         self.edit_whole(
             Handed::of(reference, "reschedule_event"),
             reference.snapshot,
-            choice,
             Edit::Reschedule(shown_times),
         )
     }
 
     /// Changes an Event of the kind single alone, handed it as read at
-    /// the Snapshot `read`, and gives back what was saved
+    /// the Snapshot `read`, and gives back its ID afterwards
     /// ([`event::edit_event`]).
-    fn edit_whole(
-        &self,
-        handed: Handed,
-        read: SnapshotId,
-        choice: StaleChoice,
-        edit: Edit,
-    ) -> Result<SavedEdit> {
+    fn edit_whole(&self, handed: Handed, read: SnapshotId, edit: Edit) -> Result<EventEntryId> {
         let zone = self.clock.time_zone();
         let origin = edit.user_action(self.calendar_of(handed.identity.event)?);
         self.write_snapshot(origin, SnapshotRead::Handed(read), |snapshot_writer| {
-            event::edit_event(snapshot_writer, zone, handed, choice, edit)
+            event::edit_event(snapshot_writer, zone, handed, edit)
+        })
+    }
+
+    /// Whether the Occurrence `reference` names is still as it was read, so
+    /// that a change to it alone isn't refused as a Stale Edit
+    /// ([`Opened::is_read_current`]): no where it changed or was deleted
+    /// since. The window asks it for the open editor. A change in a wider
+    /// scope can be refused all the same, for an Exception changed since. A
+    /// reference no read gave is a bug that stops FreeCal, as in a change.
+    pub fn is_read_current(&self, reference: &OccurrenceReference) -> Result<bool> {
+        let handed = Handed::of(reference, "is_read_current");
+        self.in_one_read(|transaction| {
+            Opened::is_read_current(&**transaction, handed, reference.snapshot)
         })
     }
 

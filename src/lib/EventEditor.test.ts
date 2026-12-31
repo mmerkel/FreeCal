@@ -330,3 +330,37 @@ test('an Exception has no repeat', () => {
 
   expect(screen.queryByRole('combobox', { name: 'Repeat' })).toBeNull();
 });
+
+test('a draft that can’t be saved any more can be edited, and Cancel closes it at once', async () => {
+  const user = userEvent.setup();
+  const { onsave, oncancel } = show({ mode: 'edit', notice: 'Changed meanwhile.' });
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Changed meanwhile.');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  const title = screen.getByRole('textbox', { name: 'Title' });
+  expect(title).toBeEnabled();
+  expect(title).not.toHaveAttribute('readonly');
+  await user.type(title, 'Mine{Enter}');
+  // As a disabled Save stops Enter in the browser, submitting is tried too.
+  await fireEvent.submit(title.closest('form')!);
+  expect(title).toHaveValue('Mine');
+  expect(onsave).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(oncancel).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('the question whether to discard goes once the draft can’t be saved any more', async () => {
+  const user = userEvent.setup();
+  const props = { mode: 'edit' as const, initial, calendars, onsave: vi.fn(), oncancel: vi.fn() };
+  const { rerender } = render(EventEditor, props);
+  await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Mine');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+  await rerender({ ...props, notice: 'Changed meanwhile.' });
+
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Mine');
+});

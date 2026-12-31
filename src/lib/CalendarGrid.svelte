@@ -63,10 +63,14 @@
     onopenday?: (date: Temporal.PlainDate) => void;
     /**
      * The user dragged an Occurrence to another time or dragged its edge:
-     * its Occurrence Reference, as the grid read it, and its new time. If
-     * the promise rejects, the Occurrence goes back to where it was.
+     * its Occurrence Reference and title, as the grid read it, and its new
+     * time. If the promise rejects, the Occurrence goes back to where it was.
      */
-    onreschedule?: (reference: OccurrenceReference, shownTimes: ShownTimes) => Promise<void>;
+    onreschedule?: (
+      reference: OccurrenceReference,
+      title: string,
+      shownTimes: ShownTimes,
+    ) => Promise<void>;
     /**
      * The user tried to drag an Occurrence, or its edge, that the grid
      * doesn't offer to move: its Occurrence Identity. It is reported once
@@ -187,11 +191,11 @@
   /** Counts drags the owner refused, so that the Occurrences are drawn again. */
   let redraws = $state(0);
 
-  function reschedule({ reference, shownTimes }: Reschedule) {
+  function reschedule({ reference, title, shownTimes }: Reschedule) {
     // The grid may be a new one by the time the core answers, so the
     // Occurrences are drawn again rather than the drag reverted. The owner
     // shows why it refused, unless a dialog it opened is why.
-    onreschedule?.(reference, shownTimes).catch(() => redraws++);
+    onreschedule?.(reference, title, shownTimes).catch(() => redraws++);
   }
 
   // FullCalendar reads `now` only when it is created, so a new today, once a
@@ -335,6 +339,7 @@
         editable,
         extendedProps: {
           reference: occurrence.reference,
+          title: occurrence.title,
           shownTimes: occurrence.shownTimes,
         },
         color: colour,

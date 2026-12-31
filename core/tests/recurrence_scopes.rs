@@ -12,12 +12,12 @@ use support::{
     panic_message,
 };
 
+use freecal_core::Meanwhile;
 use freecal_core::{
     Apart, CalendarId, Core, CoreError, EventDraft, EventEntryId, ExceptionCounts, ExistingEvents,
     Frequency, Occurrence, OccurrenceIdentity, OccurrenceKind, RecurrenceId, Repeat, RepeatEnd,
     Scope, ScopeChoice, ScopeExceptions, ShownTimes, SnapshotId, TakenFields,
 };
-use freecal_core::{Meanwhile, StaleChoice};
 use support::{
     Harness, all_day, calendar, choice, ctrl_z, date, draft, ics, identity_at, newest_snapshot, on,
     recurrence_id, rid, timed, titles, weekly, yoga,
@@ -1680,7 +1680,6 @@ fn an_edit_of_an_event_whose_stored_rule_doesnt_read_stops_freecal_and_changes_n
     let stopped = panic_message(|| {
         core.edit_event(
             &reference(&core, id),
-            StaleChoice::Refuse,
             EventDraft {
                 calendar_id: event.calendar_id,
                 title: "Pilates".into(),
@@ -2558,11 +2557,10 @@ fn the_details_of_an_occurrence_read_the_rule_again_once_its_exception_is_gone()
 }
 
 /// A drop the window asks by an Occurrence Kind that changed since the grid's
-/// read: an Event read as single that is an Exception now moves alone, as
-/// "this event" would move it (decision of ticket 271's review), by the
-/// grid's read: its Recurring Event's move is a Stale Edit, here saved over.
+/// read: an Event read as single that is an Exception now, by its Recurring
+/// Event's move, is refused as a Stale Edit (ADR 0027).
 #[test]
-fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
+fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_is_refused() {
     let harness = Harness::new();
     let core = harness.open();
     let home = calendar(&core, "Home");
@@ -2585,32 +2583,13 @@ fn a_drop_on_an_event_read_as_single_that_is_an_exception_now_moves_it_alone() {
     );
 
     let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
-    let refused = core.reschedule_event(&apart.reference, StaleChoice::Refuse, later);
+    let refused = core.reschedule_event(&apart.reference, later);
     assert!(
         matches!(
             refused,
-            Err(CoreError::ChangedSinceRead(Meanwhile::Changed { .. }))
+            Err(CoreError::ChangedSinceRead(Meanwhile::Changed))
         ),
         "{refused:?}"
-    );
-    core.reschedule_event(&apart.reference, StaleChoice::SaveMine, later)
-        .unwrap();
-
-    let shown: Vec<_> = occurrences(&core, "2026-10-01", "2026-11-01")
-        .into_iter()
-        .map(|occurrence| (occurrence.reference.kind, occurrence.shown_times))
-        .collect();
-    use OccurrenceKind::{Exception, OfTheRule};
-    assert_eq!(
-        shown,
-        [
-            (OfTheRule, tuesdays),
-            (Exception, later),
-            (
-                OfTheRule,
-                timed("2026-10-20T18:00:00", "2026-10-20T19:00:00")
-            ),
-        ]
     );
 }
 
@@ -2644,12 +2623,7 @@ fn a_drop_on_an_exception_that_stands_apart_now_moves_it_alone() {
     );
 
     let later = timed("2026-10-13T20:00:00", "2026-10-13T21:00:00");
-    (core.reschedule_event(
-        &reference(&core, &exception.reference.identity),
-        StaleChoice::Refuse,
-        later,
-    ))
-    .unwrap();
+    (core.reschedule_event(&reference(&core, &exception.reference.identity), later)).unwrap();
     assert_eq!(
         titles(&core, home.id),
         ["Yoga", "Yoga", "Yoga on Tuesday", "Yoga"]
@@ -2875,8 +2849,7 @@ fn an_exception_naming_no_occurrence_is_deleted_and_changed_alone() {
         title: "Pilates".into(),
         ..draft_of(&core, &tuesday)
     };
-    core.edit_event(&tuesday.reference, StaleChoice::Refuse, renamed)
-        .unwrap();
+    core.edit_event(&tuesday.reference, renamed).unwrap();
     assert_eq!(
         harness.stored_recurrence_id(on(&core, "2026-10-13").reference.identity.event),
         harness.stored_recurrence_id(tuesday.reference.identity.event)
@@ -3478,7 +3451,6 @@ fn an_event_moved_into_a_calendar_with_its_uid_gets_a_new_one() {
 
     core.edit_event(
         &reference(core, at_home.reference.identity.event),
-        StaleChoice::Refuse,
         both.moved_to_work(&at_home),
     )
     .unwrap();
@@ -3547,7 +3519,6 @@ fn a_lone_exception_moved_into_a_calendar_with_its_uid_stays_an_event_of_its_own
     both.core
         .edit_event(
             &reference(&both.core, lone.reference.identity.event),
-            StaleChoice::Refuse,
             both.moved_to_work(&lone),
         )
         .unwrap();

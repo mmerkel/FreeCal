@@ -6,7 +6,6 @@ use support::reference;
 
 use support::{assert_malfunction, details, panic_message};
 
-use freecal_core::StaleChoice;
 use freecal_core::{
     CalendarId, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Frequency, ImportFile,
     ImportOutcome, Occurrence, OccurrenceIdentity, OccurrenceKind, Repeat, RepeatEnd, ScopeChoice,
@@ -1203,7 +1202,6 @@ mod exceptions_alone {
         assert_eq!(invited.repeat, None);
         core.edit_event(
             &reference(&core, id),
-            StaleChoice::Refuse,
             draft(home.id, "Team (renamed)", shown_times),
         )
         .unwrap();

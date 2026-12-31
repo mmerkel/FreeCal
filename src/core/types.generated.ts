@@ -200,12 +200,6 @@ snapshot: SnapshotId, };
 export type ExistingEvents = "update" | "skip" | "copy";
 
 /**
- * The Field Groups (`GLOSSARY.md`), as the window is told which changed
- * meanwhile ([`crate::Meanwhile`], [`crate::SavedEdit`]).
- */
-export type FieldGroup = "times" | "title" | "location" | "description" | "unimplemented";
-
-/**
  * A Field Group (`GLOSSARY.md`) in which a version differs from the one
  * before, with the old and the new value as the details show them. Titles,
  * Locations and descriptions are stored fields, for the window to show as
@@ -255,7 +249,7 @@ export type ImportSummary = { calendarId: CalendarId, newEvents: number, existin
  * What changed since a read, for a change refused as a Stale Edit
  * ([`CoreError::ChangedSinceRead`]).
  */
-export type Meanwhile = { "kind": "changed", groups: Array<FieldGroup>, } | { "kind": "deleted" } | { "kind": "unknown" };
+export type Meanwhile = "changed" | "deleted" | "unknown";
 
 /**
  * The change an Undo's toast names, by its origin and when it
@@ -393,12 +387,12 @@ export type OccurrenceKind = "single" | "ofTheRule" | "exception";
  * at, copied from the read's Database Transaction, and its Occurrence Kind,
  * which the window decides on the Scope Prompt by. A change to an
  * Occurrence whose parts changed since that Snapshot is a Stale Edit,
- * compared with the later change or refused
- * ([`CoreError::ChangedSinceRead`]); one no read gave, whose identity names
- * no Occurrence of that kind at its Snapshot, or of a kind the change
- * doesn't take, is a bug ([`Opened::find_as_read`], the one check). Only
- * the core interface (`Core`) takes the identity and the Snapshot out of
- * it: inside the core a change or a count takes them apart ([`Handed`]).
+ * refused ([`CoreError::ChangedSinceRead`], ADR 0027); one no read gave,
+ * whose identity names no Occurrence of that kind at its Snapshot, or of a
+ * kind the change doesn't take, is a bug ([`Opened::find_as_read`], the one
+ * check). Only the core interface (`Core`) takes the identity and the
+ * Snapshot out of it: inside the core a change or a count takes them apart
+ * ([`Handed`]).
  */
 export type OccurrenceReference = { identity: OccurrenceIdentity, snapshot: SnapshotId, kind: OccurrenceKind, };
 
@@ -464,14 +458,6 @@ interval: number, end: RepeatEnd, };
  * When a Recurring Event stops.
  */
 export type RepeatEnd = { "kind": "never" } | { "kind": "until", date: string, } | { "kind": "count", count: number, };
-
-/**
- * What [`edit_event`] saved: the Event Entry of the Event afterwards, and
- * the Field Groups the later change touched that the change was combined
- * with, in the order of [`FieldGroup`]; none where nothing changed since
- * the read, or where the Event was created again.
- */
-export type SavedEdit = { event: EventEntryId, combinedWith: Array<FieldGroup>, };
 
 /**
  * An Event Schedule as an Event's History shows it.
@@ -603,13 +589,6 @@ export type SnapshotId = number & { readonly __brand: "SnapshotId" };
  * ticket 11, "Stop waiting and mark read-only" with ticket 200.
  */
 export type SnapshotOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
-
-/**
- * What a change to stale Events does (ADR 0019, "A Stale Edit is no
- * Conflict"): refuse where the change clashes with the later one, or save
- * the user's change over it ("Save mine anyway").
- */
-export type StaleChoice = "refuse" | "saveMine";
 
 /**
  * An Event's description or location, ready to show and to edit.

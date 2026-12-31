@@ -19,18 +19,14 @@ use serde::{Deserialize, Serialize};
 
 use super::rule::{EndDate, RepeatRule};
 use super::{
-    AsRead, EventDraft, EventFields, EventSchedule, EventTimes, Exception, Handed, Loaded,
-    OccurrenceParts, Opened, RecurrenceId, Source, TakenKinds, new_uid, rule, uid_versions,
-};
-use crate::comparison::{
-    FieldGroup, OccurrenceOutcome, OnConflict, Side, UidOutcome, UidVersions, clashing_groups,
-    compare_event,
+    EventDraft, EventFields, EventSchedule, EventTimes, Exception, Handed, Loaded, Opened,
+    RecurrenceId, Source, TakenKinds, new_uid, rule,
 };
 use crate::history::{SnapshotId, SnapshotWriter};
 use crate::history::{SnapshotOrigin, UserAction};
 use crate::ical::read::looks_like_html;
-use crate::store::{CurrentVersions, DatabaseTransaction, EventEntryId, StoredEvent, UidEvent};
-use crate::{CalendarId, CoreError, Meanwhile, Repeat, Result, ShownTimes};
+use crate::store::{CurrentVersions, DatabaseTransaction, EventEntryId, StoredEvent};
+use crate::{CalendarId, CoreError, Repeat, Result, ShownTimes};
 
 /// Which Occurrences of a Recurring Event a change to one of them changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,13 +322,11 @@ pub(crate) fn edit_occurrence(
         &recurrence_id,
         choice,
         change,
-        None,
     )
 }
 
 /// Changes the Occurrence `named` of the Event `opened` as
-/// [`edit_occurrence`] does; alone as a Stale Edit compared with `stale`
-/// where it is one.
+/// [`edit_occurrence`] does.
 fn edit_opened(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
@@ -340,35 +334,18 @@ fn edit_opened(
     named: &RecurrenceId,
     choice: Chosen,
     change: Edit,
-    stale: Option<&Stale>,
 ) -> Result<EventEntryId> {
     let loaded = &opened.loaded;
     let (original, changing) = match Target::of(opened, named)? {
         Target::Alone { changing, original } => {
             let recurring = loaded.recurring().zip(original);
-            return alone(
-                snapshot_writer,
-                zone,
-                loaded,
-                &changing,
-                recurring,
-                change,
-                stale,
-            );
+            return alone(snapshot_writer, zone, loaded, &changing, recurring, change);
         }
         Target::InSeries { original, changing } => (original, changing),
     };
     if choice.scope == Scope::This {
         let recurring = Some((loaded.recurring_event(), original));
-        return alone(
-            snapshot_writer,
-            zone,
-            loaded,
-            &changing,
-            recurring,
-            change,
-            stale,
-        );
+        return alone(snapshot_writer, zone, loaded, &changing, recurring, change);
     }
     let reshape = loaded.reshape(&changing, original, change, zone, choice)?;
     in_scope(snapshot_writer, loaded, &changing, &reshape)
@@ -423,75 +400,24 @@ impl Target {
     }
 }
 
-/// What a change to stale Events does (ADR 0019, "A Stale Edit is no
-/// Conflict"): refuse where the change clashes with the later one, or save
-/// the user's change over it ("Save mine anyway").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum StaleChoice {
-    Refuse,
-    SaveMine,
-}
-
-/// What [`edit_event`] saved: the Event Entry of the Event afterwards, and
-/// the Field Groups the later change touched that the change was combined
-/// with, in the order of [`FieldGroup`]; none where nothing changed since
-/// the read, or where the Event was created again.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct SavedEdit {
-    pub event: EventEntryId,
-    pub combined_with: Vec<FieldGroup>,
-}
-
 /// Changes the Event `handed` alone, of the Occurrence Kind single as read
 /// ([`Opened::find_as_read`], [`TakenKinds::Single`]): a single Event or a
-/// single-kind Exception, compared as a Stale Edit where it changed since
-/// the Snapshot `snapshot_writer` was handed as read ([`Stale`]): refused
-/// with the clashing Field Groups unless `choice` saves the user's change,
-/// and where it was deleted since, refused, or created again as an Event
-/// of its own in the Calendar the change names. Any other kind is changed
-/// in a scope, as the window's Scope Prompt asks for it by the kind
-/// (`asksScope`, `src/lib/windowDialogs.svelte.ts`), and handed here is a
-/// bug. One read as a single Event that
-/// repeats now is a Stale Edit refused, as what decides is the read, never
-/// a change since. Gives back the Event Entry of the Event afterwards.
+/// single-kind Exception, refused as a Stale Edit where it changed or was
+/// deleted since the Snapshot `snapshot_writer` was handed as read
+/// (ADR 0027). Any other kind is changed in a scope, as the window's Scope
+/// Prompt asks for it by the kind (`asksScope`,
+/// `src/lib/windowDialogs.svelte.ts`), and handed here is a bug. One read as
+/// a single Event that repeats now is refused as changed, as what decides is
+/// the read, never a change since. Gives back the Event Entry of the Event
+/// afterwards.
 pub(crate) fn edit_event(
     snapshot_writer: &mut SnapshotWriter,
     zone: Tz,
     handed: Handed,
-    choice: StaleChoice,
     change: Edit,
-) -> Result<SavedEdit> {
+) -> Result<EventEntryId> {
     let read = snapshot_writer.read();
-    let as_read = Opened::find_as_read(snapshot_writer, handed, read, TakenKinds::Single)?;
-    let (opened, stale) = match as_read {
-        AsRead::Current(opened) => (opened, None),
-        AsRead::Changed { opened, read } => {
-            let touched = opened.touched_since(&read, None);
-            let own = opened.event_entry();
-            let stale = (opened.changes_alone())
-                .then(|| Stale::of(&opened, *read, own, choice, touched.clone()))
-                .flatten();
-            match stale {
-                Some(stale) => (opened, Some(stale)),
-                None => {
-                    let groups = touched;
-                    return Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups }));
-                }
-            }
-        }
-        AsRead::Deleted { read } => {
-            return created_again(snapshot_writer, zone, read, choice, change);
-        }
-    };
-    let combined_with = (stale.as_ref()).map_or_else(Vec::new, |stale| stale.touched.clone());
-    let saved = |event| SavedEdit {
-        event,
-        combined_with,
-    };
+    let opened = Opened::find_as_read(snapshot_writer, handed, read, TakenKinds::Single)?;
     if let Some(own) = opened.exception() {
         return edit_opened(
             snapshot_writer,
@@ -500,12 +426,9 @@ pub(crate) fn edit_event(
             &own.recurrence_id,
             Chosen::ALONE,
             change,
-            stale.as_ref(),
-        )
-        .map(saved);
+        );
     }
-    // A single Event, as read: one that repeats since its read is refused
-    // as changed, as it doesn't change alone. It is changed as its start's
+    // A single Event, as read and as it is now. It is changed as its start's
     // Occurrence alone would be.
     debug_assert!(opened.changes_alone(), "a single Event");
     let changing = Changing::stored(opened.event_entry(), opened.fields().clone(), None);
@@ -516,133 +439,7 @@ pub(crate) fn edit_event(
         &changing,
         None,
         change,
-        stale.as_ref(),
     )
-    .map(saved)
-}
-
-/// A Stale Edit of an Event changed alone, as it is compared (ADR 0019, "A
-/// Stale Edit is no Conflict"): the versions read as the base, the change
-/// as ours, the current versions as theirs, each that of the Event without
-/// recurrence ID and of the Exception changed.
-struct Stale {
-    base: UidVersions,
-    theirs: UidVersions,
-    /// The Event that isn't an Exception as read, where the Event changed
-    /// is an Exception: ours keeps it as read.
-    recurring_read: Option<EventFields>,
-    /// The Event changed, as read.
-    read: EventFields,
-    /// The Event changed, as it is now.
-    current: EventFields,
-    on_conflict: OnConflict,
-    /// The Field Groups the later change touched.
-    touched: Vec<FieldGroup>,
-}
-
-impl Stale {
-    /// The Stale Edit of the Event Entry `own` of `opened`, read at `read`,
-    /// where the later change touched the Field Groups `touched`; none
-    /// where `read` holds no version of `own`.
-    fn of(
-        opened: &Opened,
-        read: OccurrenceParts,
-        own: EventEntryId,
-        choice: StaleChoice,
-        touched: Vec<FieldGroup>,
-    ) -> Option<Self> {
-        let own_read = read.exception.as_ref().or(read.event.as_ref())?;
-        if own_read.event_entry != own {
-            return None;
-        }
-        let recurring_read = (read.exception.as_ref())
-            .and(read.event.as_ref())
-            .map(|event| event.fields.clone());
-        Some(Self {
-            base: read.versions(),
-            theirs: opened.versions_at(None),
-            read: own_read.fields.clone(),
-            recurring_read,
-            current: opened.fields().clone(),
-            on_conflict: match choice {
-                StaleChoice::Refuse => OnConflict::Report,
-                StaleChoice::SaveMine => OnConflict::Win(Side::Ours),
-            },
-            touched,
-        })
-    }
-
-    /// The Event changed to `ours`, compared: `ours`, the current version
-    /// where only the later change changed it, or the two combined by Field
-    /// Group; refused with the clashing Field Groups where they can't be
-    /// and the change doesn't win.
-    fn compared(&self, ours: EventFields) -> Result<EventFields> {
-        let key = ours.recurrence_id.clone();
-        let ours_versions = uid_versions(self.recurring_read.iter().chain([&ours]));
-        let outcome = compare_event(&self.base, &ours_versions, &self.theirs, self.on_conflict);
-        let UidOutcome::Decided(mut decided) = outcome else {
-            let groups = clashing_groups(&self.base, &ours_versions, &self.theirs);
-            return Err(CoreError::ChangedSinceRead(Meanwhile::Changed { groups }));
-        };
-        Ok(
-            match decided.remove(&key).expect("ours has a version there") {
-                OccurrenceOutcome::Ours => ours,
-                OccurrenceOutcome::Combined(combined) => combined.fields,
-                OccurrenceOutcome::Theirs
-                | OccurrenceOutcome::Agreed
-                | OccurrenceOutcome::Unchanged => self.current.clone(),
-            },
-        )
-    }
-}
-
-/// A change to an Event deleted since it was read, `read` as it was then:
-/// refused "deleted meanwhile", or with "Save mine anyway" created again
-/// from the change, as an Event of its own with a new UID in the Calendar
-/// the change names. One whose read is no longer at hand stays refused.
-fn created_again(
-    snapshot_writer: &mut SnapshotWriter,
-    zone: Tz,
-    read: Option<UidEvent>,
-    choice: StaleChoice,
-    mut change: Edit,
-) -> Result<SavedEdit> {
-    let refused = || Err(CoreError::ChangedSinceRead(Meanwhile::Deleted));
-    let Some(read) = read.filter(|_| choice == StaleChoice::SaveMine) else {
-        return refused();
-    };
-    if let (Some(_), Edit::Draft(draft)) = (&read.fields.recurrence_id, &mut change) {
-        // An Exception's editor shows its Recurring Event's rule, which it
-        // can't change (`InvalidRepeat`), and the Event it is created again
-        // as doesn't repeat.
-        draft.repeat = None;
-    }
-    let changing = Changing::stored(read.event_entry, read.fields.clone(), None);
-    let changes = Changes::of(
-        change,
-        &changing,
-        &read.fields,
-        read.calendar_id,
-        None,
-        zone,
-    )?;
-    let mut fields = changes.applied(&read.fields)?;
-    match changes.repeat {
-        None => {}
-        Some(Some(repeat)) => fields.schedule = rule::schedule_for(repeat, None, fields.times())?,
-        Some(None) => return Err(CoreError::InvalidRepeat),
-    }
-    let event = StoredEvent {
-        calendar_id: changes.calendar_id.unwrap_or(read.calendar_id),
-        fields: EventFields {
-            recurrence_id: None,
-            ..fields
-        },
-    };
-    Ok(SavedEdit {
-        event: snapshot_writer.create(&new_uid(), &event)?,
-        combined_with: Vec::new(),
-    })
 }
 
 /// What is being changed: a stored Event, one that doesn't repeat or an
@@ -1311,39 +1108,28 @@ fn alone(
     changing: &Changing,
     recurring: Option<(&EventFields, NaiveDateTime)>,
     change: Edit,
-    stale: Option<&Stale>,
 ) -> Result<EventEntryId> {
     let calendar_id = loaded.calendar_id;
     // One naming no Occurrence shows no repeat rule, as an Event of its own
     // does (`Opened::to_details`).
     let repeat = (recurring.filter(|_| changing.slot.is_some()))
         .and_then(|(fields, _)| rule::repeat_of(fields).0);
-    // A Stale Edit changes what was read, then is compared with it.
-    let as_read = stale.map(|stale| Changing {
-        stored: changing.stored,
-        fields: stale.read.clone(),
-        slot: changing.slot,
-    });
-    let applied_to = as_read.as_ref().unwrap_or(changing);
     let changes = Changes::of(
         change,
-        applied_to,
-        &applied_to.fields,
+        changing,
+        &changing.fields,
         calendar_id,
         repeat,
         zone,
     )?;
-    let mut fields = changes.applied(&applied_to.fields)?;
+    let mut fields = changes.applied(&changing.fields)?;
     match changes.repeat {
         None => {}
-        Some(Some(repeat)) if recurring.is_none() && applied_to.fields.recurrence_id.is_none() => {
+        Some(Some(repeat)) if recurring.is_none() && changing.fields.recurrence_id.is_none() => {
             fields.schedule = rule::schedule_for(repeat, None, fields.times())?;
         }
         // An Exception can't repeat.
         Some(_) => return Err(CoreError::InvalidRepeat),
-    }
-    if let Some(stale) = stale {
-        fields = stale.compared(fields)?;
     }
     match (recurring, changes.calendar_id) {
         (Some((_, original)), Some(target)) => {

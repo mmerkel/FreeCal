@@ -8,6 +8,7 @@ import type {
   Occurrence,
   OccurrenceDetails,
   OccurrenceIdentity,
+  OccurrenceReference,
   Settings,
   SettingsUpdate,
   SidebarState,
@@ -74,6 +75,13 @@ export function marks(selected: OccurrenceIdentity | undefined, occurrence: Occu
   return selected !== undefined && sameIdentity(selected, occurrence.reference.identity);
 }
 
+/** The read an open editor started from, while the model watches it (`watchRead`). */
+interface WatchedRead {
+  reference: OccurrenceReference;
+  /** Runs once when that read is no longer current. */
+  onstale: () => void;
+}
+
 /** The details of the Selection Key are open, as the window told the model (Open Details). */
 interface OpenDetails {
   /**
@@ -114,6 +122,8 @@ export class WindowModel {
   #occurrences = $state<Occurrence[]>([]);
   #selectionKey = $state<OccurrenceIdentity>();
   #details = $state<OpenDetails>();
+  /** The read the open editor started from, while `watchRead` watches it. */
+  #watched: WatchedRead | undefined;
   #opened = $state<OccurrenceDetails>();
 
   readonly #directoryRead = new NewestRead();
@@ -322,6 +332,21 @@ export class WindowModel {
     this.#opened = undefined;
   }
 
+  /**
+   * Watches the read that gave `reference`, for the editor open on it: asks
+   * the core now and again on each change whether it is still current, and
+   * runs `onstale` once when it isn't, which ends the watch.
+   */
+  watchRead(reference: OccurrenceReference, onstale: () => void) {
+    this.#watched = { reference, onstale };
+    this.#checkWatchedRead();
+  }
+
+  /** Ends the watch; an answer still to come is dropped. */
+  unwatchRead() {
+    this.#watched = undefined;
+  }
+
   /** What the details or the editor are open on now, none when neither is. */
   select(selectionKey: OccurrenceIdentity | undefined) {
     this.#selectionKey = selectionKey;
@@ -370,13 +395,15 @@ export class WindowModel {
         this.#readOccurrences().catch(this.#reportRead);
         // No failure: it reports its own (`#readOpenedDetails`).
         void this.#readOpenedDetails();
+        this.#checkWatchedRead();
         break;
       case 'occurrencesChanged':
         // The open details and the grid show the new state; an open editor
-        // keeps its draft.
+        // keeps its draft and says so if its Event changed.
         this.#readOccurrences().catch(this.#reportRead);
         // No failure: it reports its own (`#readOpenedDetails`).
         void this.#readOpenedDetails();
+        this.#checkWatchedRead();
         break;
       case 'dateChanged':
         this.#today = Temporal.PlainDate.from(signal.date);
@@ -417,6 +444,26 @@ export class WindowModel {
     return this.#syncStatusesRead.run(
       () => this.#core.syncStatuses(),
       (statuses) => (this.#syncStatuses = statuses),
+    );
+  }
+
+  /**
+   * Asks whether the read watched is still current. A failure is shown as a
+   * failed read of the details is; the core still checks the read on Save.
+   */
+  #checkWatchedRead() {
+    const watched = this.#watched;
+    if (!watched) return;
+    this.#core.isReadCurrent(watched.reference).then(
+      (current) => {
+        if (current || this.#watched !== watched) return;
+        this.#watched = undefined;
+        watched.onstale();
+      },
+      (error: unknown) => {
+        // An editor closed since needs no answer.
+        if (this.#watched === watched) this.#reportRead(error);
+      },
     );
   }
 

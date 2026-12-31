@@ -15,22 +15,40 @@ Release: `release-0.1.md`, "Texts"; replaces US-156 for 0.1. ADRs 0027, 0020 (th
 
 **Blocked by:** 329
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
 **Version:** 0.1
 
-- [ ] `edit_event` and `reschedule_event` refuse a change to an Event changed or deleted since the read, also where the two changed different Field Groups, writing nothing; an Undo that brings back what was read makes the read current again (`core/tests/stale_edits.rs` rewritten, `stale_reads.rs`)
-- [ ] The code under "What goes in the core" and `OnConflict` are gone; the types and samples are regenerated
-- [ ] The notice appears and Save is disabled as soon as a sync changes or deletes the open Event, without a Save; not for a change to another Event, nor in an editor for a new Event (a core test of the call, component tests on the fake core)
-- [ ] The editor's notice: the draft can be edited and copied, Save is disabled, Cancel closes at once (component tests), from Save and from the scope question
-- [ ] A stale drag, resize and delete show the toast and leave the grid as stored (component tests)
-- [ ] The old texts for `changedSinceRead` and for one deleted meanwhile are gone from `src/i18n/en.ts`; titles are shown as untrusted text
-- [ ] One look in the real window (`run-freecal`)
+- [x] `edit_event` and `reschedule_event` refuse a change to an Event changed or deleted since the read, also where the two changed different Field Groups, writing nothing; an Undo that brings back what was read makes the read current again (`core/tests/stale_edits.rs` rewritten, `stale_reads.rs`)
+- [x] The code under "What goes in the core" and `OnConflict` are gone; the types and samples are regenerated
+- [x] The notice appears and Save is disabled as soon as a sync changes or deletes the open Event, without a Save; not for a change to another Event, nor in an editor for a new Event (a core test of the call, component tests on the fake core)
+- [x] The editor's notice: the draft can be edited and copied, Save is disabled, Cancel closes at once (component tests), from Save and from the scope question
+- [x] A stale drag, resize and delete show the toast and leave the grid as stored (component tests)
+- [x] The old texts for `changedSinceRead` and for one deleted meanwhile are gone from `src/i18n/en.ts`; titles are shown as untrusted text
+- [x] One look in the real window (`run-freecal`)
 
 ## Comments
 
 - 2026-12-31: written in session 3 of `.scratch/release-0.1-work-plan.md`.
 - 2026-12-31: the user wants the notice as soon as the change arrives, not only at Save; written in above.
 - 2026-12-31: the user approved the name `Core::is_read_current` (code only). The call may go again with 322 (its comment of today).
+- 2026-12-31: Started from commit 962c04ee7ec034c2f49ac47f669adf90da41bff1.
+  - Builds on: none.
+  - Built: the core refuses every Stale Edit, writing nothing, and `Core::edit_event` and `Core::reschedule_event` answer the Event Entry's ID alone. `Core::is_read_current` judges by `Opened::find_as_read`, the check at Save. The window asks it for the open editor on both Signals; the editor then shows the notice with Save disabled. A stale drag, resize or delete shows the toast that stays. Everything under "What goes in the core" and `OnConflict` is deleted.
+  - The rule "a Stale Edit is refused" and the places that hold it: writers: `event::edit_event` (an edit, a move, a drag, a resize of an Event of the kind single), the changes and deletes in a scope and the delete of an Event, all through `Opened::find_as_read`, and `Loaded::check_as_read` for the wider scopes; readers: the counts of the Scope Prompt and `Core::is_read_current`, the same check; Undo: writes no Stale Edit, and one that brings back what was read makes the read current again (tested); Store Check: nothing, as no stored state shows it; window: `src/lib/windowDialogs.svelte.ts`. `compare_event` has no caller outside its tests until 189.
+  - 1, decision, for review: the editor asks once when it opens too, not only on the Signals, so that a change between the read of the details and the opening isn't missed. Alternative: leave it to Save. Con: one more read at each opening.
+  - 2, decision, for review: a change arriving while the Scope Prompt or "Discard changes?" is open over the editor closes that question and shows the notice. Alternative: leave it open and refuse at its answer. Con: a dialog vanishes under the user's pointer.
+  - 3, decision, for review: a refused delete closes the open details, as the toast can't be reached beneath a dialog. Alternative: keep them open, read again. Con: "Please try again" costs a click more.
+  - 4, decision, for review: Cancel returns to the details, as Cancel does today, now with the later change; where the Event is gone the details are closed. Alternative: back to the grid. Con: "closes" may be read as closing both.
+  - 5, decision, for review: an Event the core no longer finds (`eventNotFound`, for instance as its Calendar was removed) counts as changed meanwhile, in `Core::is_read_current` and in the window. Con: "changed" is said of an Event that is gone, as the ticket has it for a deleted one.
+  - 6, decision, for review: the window stops asking before it writes its own Save, as the Signal of that very change would otherwise bring the notice; a Save that fails for another reason starts it again. Alternative: compare Snapshots. Con: a change from a sync during the write is told only by the core's refusal.
+  - 7, decision, for review: `changedSinceRead` has no words among the error texts, as only the notice and the toast tell it; the type excludes it there. Con: were it passed there past the type, the user would see no proper text.
+  - 8, decision, for review: the grid hands the title along with a drag or a resize, for the toast. Con: one parameter more that only a failure needs.
+  - 9, decision, for review: the Field Groups are no longer part of the core interface, as nothing outside the comparison names them. Con: 189 may have to publish them again.
+  - `GLOSSARY.md`, "Stale Edit", still describes combining: it is the target for 1.0, and `release-0.1.md` takes precedence for 0.1. Not changed.
+  - Looked at in the real window: with a CalDAV server, an Event open in the editor with a typed title got a location on the server; at the next regular sync the notice appeared without a Save, wholly visible, the draft kept, Save disabled, and Cancel went to the details with the new location at once. The Calendar's mark as Read-only was taken off in the Local Store by hand, not through its menu. The toast and the Scope Prompt were not looked at there; component tests cover them.
+  - No test is switched off. Tests of combining and of saving over a deletion are deleted or rewritten as refusals.
+  - New terms (code only), in the window: **WatchedRead**, **watchRead**, **unwatchRead** (new terms), the open editor's read the window asks the core about (`src/lib/windowModel.svelte.ts`); **Editing**, **isStale**, **changedMeanwhile** (new terms), what the editor was opened on, whether an error is the refusal of a Stale Edit, and the notice (`src/lib/windowDialogs.svelte.ts`); **WordedCode** (new term), the error codes that have a text (`src/i18n/index.ts`).
+  - Conformance Breaches: none.

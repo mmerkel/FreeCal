@@ -321,7 +321,7 @@ describe('the Scope Prompt of a drop', () => {
   test('asks which Occurrences move, and moves those chosen', async () => {
     const { core, dialogs } = await started();
 
-    const moved = dialogs.reschedule(recurring.reference, shownTimes);
+    const moved = dialogs.reschedule(recurring.reference, recurring.title, shownTimes);
     await settled();
 
     expect(dialogs.scopePrompt?.change).toBe('move');
@@ -340,7 +340,7 @@ describe('the Scope Prompt of a drop', () => {
   test('Cancel rejects, so that the grid puts the Occurrence back, and moves nothing', async () => {
     const { core, dialogs } = await started();
 
-    const moved = dialogs.reschedule(recurring.reference, shownTimes);
+    const moved = dialogs.reschedule(recurring.reference, recurring.title, shownTimes);
     await settled();
     dialogs.chooseScope(null);
 
@@ -354,7 +354,7 @@ describe('the Scope Prompt of a drop', () => {
     const { core, model, dialogs } = await started();
     const counts = core.pending('rescheduleExceptionCounts');
 
-    const moved = dialogs.reschedule(recurring.reference, shownTimes);
+    const moved = dialogs.reschedule(recurring.reference, recurring.title, shownTimes);
     dateChanged(core, '2026-10-06');
     counts.resolve();
     await settled();
@@ -370,38 +370,213 @@ describe('the Scope Prompt of a drop', () => {
   test('a single Event moves without asking', async () => {
     const { core, dialogs } = await started();
 
-    await dialogs.reschedule(singleReference, shownTimes);
+    await dialogs.reschedule(singleReference, 'Dentist', shownTimes);
 
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
-    expect(core.callsOf('rescheduleEvent')).toEqual([[singleReference, 'refuse', shownTimes]]);
+    expect(core.callsOf('rescheduleEvent')).toEqual([[singleReference, shownTimes]]);
   });
 
   test('a failed move says why and rejects, until a move succeeds', async () => {
     const { core, dialogs } = await started();
     core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
 
-    await expect(dialogs.reschedule(singleReference, shownTimes)).rejects.toBeDefined();
+    await expect(dialogs.reschedule(singleReference, 'Dentist', shownTimes)).rejects.toBeDefined();
 
     expect(dialogs.rescheduleFailure).toBeTruthy();
 
-    core.answer('rescheduleEvent', { event: single, combinedWith: [] });
-    await dialogs.reschedule(singleReference, shownTimes);
+    core.answer('rescheduleEvent', single);
+    await dialogs.reschedule(singleReference, 'Dentist', shownTimes);
 
     expect(dialogs.rescheduleFailure).toBeUndefined();
   });
 
-  test('counts refused as changed since the read say why and reject, and ask nothing', async () => {
+  test('counts refused as a Stale Edit ask to try again and reject, and ask nothing', async () => {
     const { core, dialogs } = await started();
     core.answer(
       'rescheduleExceptionCounts',
-      failure({ code: 'changedSinceRead', meanwhile: { kind: 'changed', groups: [] } }),
+      failure({ code: 'changedSinceRead', meanwhile: 'changed' }),
     );
 
-    await expect(dialogs.reschedule(recurring.reference, shownTimes)).rejects.toBeDefined();
+    await expect(
+      dialogs.reschedule(recurring.reference, recurring.title, shownTimes),
+    ).rejects.toBeDefined();
 
-    expect(dialogs.rescheduleFailure).toBeTruthy();
+    expect(dialogs.toast).toMatchObject({
+      message: t('event.changedMeanwhileTryAgain', { title: recurring.title }),
+      stays: true,
+    });
+    expect(dialogs.rescheduleFailure).toBeUndefined();
     expect(dialogs.scopePrompt).toBeUndefined();
     expect(core.callsOf('rescheduleOccurrence')).toEqual([]);
+  });
+});
+
+describe('a Stale Edit', () => {
+  const changedSinceRead = failure({ code: 'changedSinceRead', meanwhile: 'changed' });
+  const stale = [
+    ['changed', changedSinceRead],
+    ['deleted', failure({ code: 'changedSinceRead', meanwhile: 'deleted' })],
+    ['gone with its Calendar', failure({ code: 'eventNotFound' })],
+  ] as const;
+  const calendarsChanged: Signal = { kind: 'calendarsChanged' };
+  const editorNotice = t('event.changedMeanwhile', { title: recurringDetails.title });
+
+  /** Opens the editor for a single Event. */
+  async function editingSingle() {
+    const opened = await started();
+    const details = { ...sampleEvent, reference: singleReference };
+    opened.core.answer('occurrenceDetails', details);
+    opened.dialogs.openDetails(singleIdentity);
+    await settled();
+    opened.dialogs.startEditing();
+    await settled();
+    opened.core.calls.splice(0);
+    return { ...opened, notice: t('event.changedMeanwhile', { title: details.title }) };
+  }
+
+  test.each(stale)(
+    'a Save of an Event %s leaves the editor open, saying so',
+    async (_, refusal) => {
+      const { core, dialogs, notice } = await editingSingle();
+      core.answer('editEvent', refusal);
+
+      await dialogs.save(draftOf(dialogs));
+
+      expect(dialogs.open?.kind).toBe('editing');
+      expect(dialogs.changedMeanwhile).toBe(notice);
+      expect(dialogs.toast).toBeUndefined();
+    },
+  );
+
+  test.each(stale)('so does the count for the Scope Prompt of one %s', async (_, refusal) => {
+    const { core, dialogs } = await editingOccurrence();
+    core.answer('exceptionCounts', refusal);
+
+    await dialogs.save(draftOf(dialogs));
+
+    expect(dialogs.scopePrompt).toBeUndefined();
+    expect(dialogs.changedMeanwhile).toBe(editorNotice);
+  });
+
+  test('a scope chosen and then refused closes the Scope Prompt and says so in the editor', async () => {
+    const { core, dialogs } = await editingOccurrence();
+    core.answer('editOccurrence', changedSinceRead);
+
+    const saved = dialogs.save(draftOf(dialogs));
+    await settled();
+    dialogs.chooseScope({ scope: 'this' });
+    await saved;
+
+    expect(dialogs.scopePrompt).toBeUndefined();
+    expect(dialogs.changedMeanwhile).toBe(editorNotice);
+  });
+
+  test('a change while the Exceptions are counted asks nothing any more', async () => {
+    const { core, dialogs } = await editingOccurrence();
+    const counts = core.pending('exceptionCounts');
+    const saved = dialogs.save(draftOf(dialogs));
+
+    core.answer('isReadCurrent', false);
+    core.emit(calendarsChanged);
+    await settled();
+    counts.resolve();
+    await saved;
+
+    expect(dialogs.scopePrompt).toBeUndefined();
+    expect(dialogs.changedMeanwhile).toBe(editorNotice);
+    expect(core.callsOf('editOccurrence')).toEqual([]);
+  });
+
+  test('a change between the details’ read and the editor’s opening shows at once', async () => {
+    const { core, dialogs } = await started();
+    core.answer('occurrenceDetails', recurringDetails);
+    dialogs.openDetails(identity);
+    await settled();
+    core.answer('isReadCurrent', false);
+
+    dialogs.startEditing();
+    await settled();
+
+    expect(dialogs.changedMeanwhile).toBe(editorNotice);
+  });
+
+  test('the change being saved is none, and after a failed Save the editor is told again', async () => {
+    const { core, dialogs, notice } = await editingSingle();
+    const write = core.pending('editEvent');
+    const saved = dialogs.save(draftOf(dialogs));
+
+    core.answer('isReadCurrent', false);
+    core.emit(calendarsChanged);
+    await settled();
+    expect(core.callsOf('isReadCurrent')).toEqual([]);
+    expect(dialogs.changedMeanwhile).toBeUndefined();
+
+    write.fail({ code: 'localStoreFailed' });
+    await expect(saved).rejects.toBeDefined();
+    await settled();
+    expect(dialogs.changedMeanwhile).toBe(notice);
+  });
+
+  test('the notice stays when a later change brings back what was read', async () => {
+    const { core, dialogs, notice } = await editingSingle();
+    core.answer('isReadCurrent', false);
+    core.emit(calendarsChanged);
+    await settled();
+    core.answer('isReadCurrent', true);
+    core.emit(calendarsChanged);
+    await settled();
+
+    expect(dialogs.changedMeanwhile).toBe(notice);
+  });
+
+  test('the editor for a new Event asks nothing', async () => {
+    const { core, dialogs } = await started();
+    dialogs.startCreating(shownTimes);
+    core.emit(calendarsChanged);
+    await settled();
+
+    expect(core.callsOf('isReadCurrent')).toEqual([]);
+  });
+
+  test('a cancelled editor is asked about no more', async () => {
+    const { core, dialogs } = await editingSingle();
+    dialogs.cancelEditing();
+    core.emit(calendarsChanged);
+    await settled();
+
+    expect(core.callsOf('isReadCurrent')).toEqual([]);
+  });
+
+  test('a drop refused after the scope was chosen asks to try again and rejects', async () => {
+    const { core, dialogs } = await started();
+    core.answer('rescheduleOccurrence', changedSinceRead);
+
+    const moved = dialogs.reschedule(recurring.reference, '', shownTimes);
+    await settled();
+    dialogs.chooseScope({ scope: 'this' });
+
+    await expect(moved).rejects.toBeDefined();
+    expect(dialogs.scopePrompt).toBeUndefined();
+    expect(dialogs.toast).toMatchObject({
+      message: '“\u2068(No title)\u2069” was changed meanwhile. Please try again.',
+      stays: true,
+    });
+  });
+
+  test('a delete of one Occurrence closes the details and asks to try again', async () => {
+    const { core, dialogs } = await started();
+    core.answer('occurrenceDetails', recurringDetails);
+    dialogs.openDetails(identity);
+    await settled();
+    core.answer('deleteOccurrence', changedSinceRead);
+
+    await dialogs.removeOccurrence();
+
+    expect(dialogs.open).toBeUndefined();
+    expect(dialogs.toast).toMatchObject({
+      message: t('event.changedMeanwhileTryAgain', { title: recurringDetails.title }),
+      stays: true,
+    });
   });
 });
 
@@ -517,7 +692,7 @@ describe('one dialog at a time', () => {
 
     const importing = dialogs.startImport();
     await settled();
-    void dialogs.reschedule(recurring.reference, shownTimes).catch(() => {});
+    void dialogs.reschedule(recurring.reference, recurring.title, shownTimes).catch(() => {});
     await settled();
     picked.resolve(file);
     await importing;
@@ -533,8 +708,10 @@ describe('one dialog at a time', () => {
     dialogs.openDetails(identity);
     await settled();
 
-    await expect(dialogs.reschedule(recurring.reference, shownTimes)).rejects.toThrow();
-    await expect(dialogs.reschedule(singleReference, shownTimes)).rejects.toThrow();
+    await expect(
+      dialogs.reschedule(recurring.reference, recurring.title, shownTimes),
+    ).rejects.toThrow();
+    await expect(dialogs.reschedule(singleReference, 'Dentist', shownTimes)).rejects.toThrow();
 
     expect(dialogs.scopePrompt).toBeUndefined();
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
@@ -545,10 +722,10 @@ describe('one dialog at a time', () => {
 
   test('a drop while another drop’s Scope Prompt is open is refused', async () => {
     const { core, dialogs } = await started();
-    const earlier = dialogs.reschedule(recurring.reference, shownTimes);
+    const earlier = dialogs.reschedule(recurring.reference, recurring.title, shownTimes);
     await settled();
 
-    await expect(dialogs.reschedule(singleReference, shownTimes)).rejects.toThrow();
+    await expect(dialogs.reschedule(singleReference, 'Dentist', shownTimes)).rejects.toThrow();
 
     expect(core.callsOf('rescheduleEvent')).toEqual([]);
     expect(dialogs.scopePrompt?.change).toBe('move');
@@ -574,7 +751,7 @@ describe('one dialog at a time', () => {
     await settled();
     expect(dialogs.working).toBeDefined();
 
-    await expect(dialogs.reschedule(singleReference, shownTimes)).rejects.toThrow();
+    await expect(dialogs.reschedule(singleReference, 'Dentist', shownTimes)).rejects.toThrow();
 
     expect(core.callsOf('rescheduleEvent')).toEqual([]);
   });

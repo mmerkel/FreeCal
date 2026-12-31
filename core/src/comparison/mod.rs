@@ -1,10 +1,11 @@
 //! The Event Comparison (ADR 0019, "Whether the server changed"; ADR 0020,
 //! "Where both changed"): two sides of one UID compared with what both are
 //! compared with, per Occurrence and by Field Group, with the outcome for
-//! the whole UID. A Stale Edit calls [`compare_event`]; it writes nothing.
+//! the whole UID. An Incoming Sync will call [`compare_event`] (ticket 189);
+//! it writes nothing.
 //!
-//! The sides are `base` (the versions a Stale Edit read), `ours` (the Stale
-//! Edit's change) and `theirs` (the current versions it is compared with).
+//! The sides are `base` (the versions both sides last agreed on), `ours`
+//! (the user's current versions) and `theirs` (the server's).
 //!
 //! **Changed** means a different canonical form ([`EntryVersionContent`]),
 //! a deletion and a creation included. Per Occurrence: changed on one side
@@ -19,15 +20,7 @@
 //! So a change to the Recurring Event against a change to an Exception on
 //! the other side is a Conflict of the whole UID, never combined: groups
 //! combine within one Entry Version only. A Conflict on any Occurrence is a
-//! Conflict of the whole UID. All this holds where the comparison reports
-//! a Conflict; a side that wins decides otherwise (below).
-//!
-//! **A side that wins** ([`OnConflict::Win`]) decides each Occurrence that
-//! would be a Conflict by the Field Groups: each group it changed is its,
-//! the other side's changes to other groups stay, the times against any
-//! group included; a Recurring Event against one Occurrence is decided
-//! Occurrence by Occurrence; where a side has no version, the winner's
-//! stands whole.
+//! Conflict of the whole UID.
 //!
 //! **Unimplemented Fields go with their Managed Field.** What they keep of a
 //! managed property belongs to that field's group
@@ -37,7 +30,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::event::{EventFields, EventSchedule, EventTimesText, RecurrenceId, RepeatRule};
@@ -181,28 +173,6 @@ impl UidVersions {
     }
 }
 
-/// One side of the comparison that can win.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Side {
-    Ours,
-    Theirs,
-}
-
-/// What to do where the comparison finds a Conflict: both sides changed
-/// an Occurrence and can't be combined, or one changed the Recurring Event
-/// and the other an Exception.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OnConflict {
-    /// Report a Conflict of the UID.
-    Report,
-    /// Decide each Occurrence that would be a Conflict for that side: each
-    /// Field Group it changed from it, the others from the other side where
-    /// that changed them; its version whole where a side has none. A
-    /// Recurring Event against one Occurrence is decided Occurrence by
-    /// Occurrence. For a Stale Edit saved over the later change.
-    Win(Side),
-}
-
 /// The outcome of [`compare_event`] for one UID.
 #[derive(Debug, Clone)]
 pub(crate) enum UidOutcome {
@@ -219,16 +189,14 @@ pub(crate) enum UidOutcome {
 pub(crate) enum OccurrenceOutcome {
     /// Neither side changed it.
     Unchanged,
-    /// Only `ours` changed it, or `ours` won where `theirs` changed no group
-    /// `ours` didn't, or where a side has no version.
+    /// Only `ours` changed it.
     Ours,
     /// As `Ours`, the other way round.
     Theirs,
     /// Both changed it to the same result: the caller keeps one of the two.
     Agreed,
     /// Both changed it in different Field Groups: each group from the side
-    /// that changed it; or a side won, and the other changed a group the
-    /// winner didn't.
+    /// that changed it.
     Combined(Box<EntryVersionContent>),
 }
 
@@ -238,7 +206,6 @@ pub(crate) fn compare_event(
     base: &UidVersions,
     ours: &UidVersions,
     theirs: &UidVersions,
-    on_conflict: OnConflict,
 ) -> UidOutcome {
     let keys: BTreeSet<&Option<RecurrenceId>> = base
         .0
@@ -255,136 +222,20 @@ pub(crate) fn compare_event(
         keys.iter()
             .any(|key| key.is_some() && changed_alone(side, other, key))
     };
-    if on_conflict == OnConflict::Report
-        && ((recurring_changed(ours, theirs) && an_exception_changed(theirs, ours))
-            || (recurring_changed(theirs, ours) && an_exception_changed(ours, theirs)))
+    if (recurring_changed(ours, theirs) && an_exception_changed(theirs, ours))
+        || (recurring_changed(theirs, ours) && an_exception_changed(ours, theirs))
     {
         return UidOutcome::Conflict;
     }
     let mut decided = BTreeMap::new();
     for key in keys.iter().copied() {
         let (base, ours, theirs) = (base.get(key), ours.get(key), theirs.get(key));
-        let outcome = match (occurrence_outcome(base, ours, theirs), on_conflict) {
-            (Some(outcome), _) => outcome,
-            (None, OnConflict::Report) => return UidOutcome::Conflict,
-            (None, OnConflict::Win(side)) => won(side, base, ours, theirs),
+        let Some(outcome) = occurrence_outcome(base, ours, theirs) else {
+            return UidOutcome::Conflict;
         };
         decided.insert(key.clone(), outcome);
     }
     UidOutcome::Decided(decided)
-}
-
-/// The Field Groups in which `after` differs from `before`, two sides of
-/// one UID, over every Occurrence either has a version of, in the order of
-/// [`FieldGroup`]. An Occurrence only one has a version of counts as a
-/// change of the times, which hold its recurrence ID and the rule that
-/// gives it.
-pub(crate) fn touched_groups(before: &UidVersions, after: &UidVersions) -> Vec<FieldGroup> {
-    let mut touched = BTreeSet::new();
-    for key in keys_of(&[before, after]) {
-        touched.extend(changed_at(before, after, key).groups());
-    }
-    touched.into_iter().collect()
-}
-
-/// The Field Groups that make `ours` and `theirs` a Conflict against
-/// `base`, in the order of [`FieldGroup`]: per Occurrence, those both
-/// changed, and the times with the shown groups where one changed the
-/// times and the other a shown group (ADR 0020, "Where both changed");
-/// where no Occurrence has such groups, as for a change of the Recurring
-/// Event against one of an Exception, every group either changed, as
-/// [`touched_groups`] counts them.
-pub(crate) fn clashing_groups(
-    base: &UidVersions,
-    ours: &UidVersions,
-    theirs: &UidVersions,
-) -> Vec<FieldGroup> {
-    let (mut clashing, mut either) = (BTreeSet::new(), BTreeSet::new());
-    for key in keys_of(&[base, ours, theirs]) {
-        if same(ours.get(key), theirs.get(key)) {
-            continue;
-        }
-        let (by_ours, by_theirs) = (changed_at(base, ours, key), changed_at(base, theirs, key));
-        let both = ByGroup::from_fn(|group| *by_ours.get(group) && *by_theirs.get(group));
-        clashing.extend(both.groups());
-        for (times, other) in [(&by_ours, &by_theirs), (&by_theirs, &by_ours)] {
-            let shown: Vec<FieldGroup> = (other.groups().into_iter())
-                .filter(|group| SHOWN.contains(group))
-                .collect();
-            if times.times && !shown.is_empty() {
-                clashing.insert(FieldGroup::Times);
-                clashing.extend(shown);
-            }
-        }
-        either.extend(by_ours.groups().into_iter().chain(by_theirs.groups()));
-    }
-    match clashing.is_empty() {
-        true => either.into_iter().collect(),
-        false => clashing.into_iter().collect(),
-    }
-}
-
-/// The Field Groups the window shows, which a change of the times can't
-/// combine with (ADR 0020, "Where both changed").
-const SHOWN: [FieldGroup; 3] = [
-    FieldGroup::Title,
-    FieldGroup::Location,
-    FieldGroup::Description,
-];
-
-/// Every Occurrence any of `sides` has a version of.
-fn keys_of<'a>(sides: &[&'a UidVersions]) -> BTreeSet<&'a Option<RecurrenceId>> {
-    sides.iter().flat_map(|side| side.0.keys()).collect()
-}
-
-/// Which groups `after` changed at the Occurrence `key` against `before`:
-/// only the times where only one has a version, as [`touched_groups`] says.
-fn changed_at(
-    before: &UidVersions,
-    after: &UidVersions,
-    key: &Option<RecurrenceId>,
-) -> ByGroup<bool> {
-    match (before.get(key), after.get(key)) {
-        (Some(before), Some(after)) => before.forms.changed(&after.forms),
-        (None, None) => ByGroup::from_fn(|_| false),
-        _ => ByGroup::from_fn(|group| group == FieldGroup::Times),
-    }
-}
-
-impl Side {
-    fn outcome(self) -> OccurrenceOutcome {
-        match self {
-            Side::Ours => OccurrenceOutcome::Ours,
-            Side::Theirs => OccurrenceOutcome::Theirs,
-        }
-    }
-}
-
-/// The outcome for one Occurrence that `side` wins: each Field Group it
-/// changed from it, the others from the other side where that changed
-/// them; its version whole where a side has none, as there are no groups
-/// to combine.
-fn won(
-    side: Side,
-    base: Option<&ContentWithGroupForms>,
-    ours: Option<&ContentWithGroupForms>,
-    theirs: Option<&ContentWithGroupForms>,
-) -> OccurrenceOutcome {
-    let (Some(base), Some(ours), Some(theirs)) = (base, ours, theirs) else {
-        return side.outcome();
-    };
-    let (winner, other) = match side {
-        Side::Ours => (ours, theirs),
-        Side::Theirs => (theirs, ours),
-    };
-    let winner_changed = base.forms.changed(&winner.forms);
-    let other_changed = base.forms.changed(&other.forms);
-    if !other_changed.any_with(&winner_changed, |by_other, by_winner| {
-        *by_other && !*by_winner
-    }) {
-        return side.outcome();
-    }
-    OccurrenceOutcome::Combined(Box::new(by_group(base, winner, other)))
 }
 
 /// The outcome for one Occurrence; none for a Conflict.
@@ -459,12 +310,9 @@ fn by_group(
     from.combination()
 }
 
-/// The Field Groups (`GLOSSARY.md`), as the window is told which changed
-/// meanwhile ([`crate::Meanwhile`], [`crate::SavedEdit`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum FieldGroup {
+/// The Field Groups (`GLOSSARY.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum FieldGroup {
     /// The start and end with their time zones, the repeat rule, the
     /// excluded dates and the recurrence ID.
     Times,

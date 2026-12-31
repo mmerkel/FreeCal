@@ -6,7 +6,6 @@ mod support;
 use support::reference;
 
 use chrono::DateTime;
-use freecal_core::StaleChoice;
 use freecal_core::{CalendarId, Core, ShownTimes};
 use support::{Harness, all_day, date, details, draft, timed};
 
@@ -150,7 +149,6 @@ fn a_time_the_clocks_repeat_is_the_first_one_and_round_trips() {
         .unwrap();
     core.edit_event(
         &reference(&core, repeated),
-        StaleChoice::Refuse,
         draft(home, "Twice, renamed", shown_times),
     )
     .unwrap();
@@ -236,12 +234,8 @@ fn start_and_end_in_different_time_zones_are_shown_in_the_display_time_zone() {
         .identity
         .event;
     let later = timed("2026-10-05T23:00:00", "2026-10-06T02:30:00");
-    core.edit_event(
-        &reference(&core, id),
-        StaleChoice::Refuse,
-        draft(home, "Flight", later),
-    )
-    .unwrap();
+    core.edit_event(&reference(&core, id), draft(home, "Flight", later))
+        .unwrap();
     harness.clock.set_time_zone("Europe/London");
 
     assert_eq!(

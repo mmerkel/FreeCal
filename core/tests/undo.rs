@@ -7,7 +7,6 @@ mod support;
 
 use support::reference;
 
-use freecal_core::StaleChoice;
 use freecal_core::{
     BlockedReason, CalendarId, ChangedIn, Core, CoreError, EventDraft, EventEntryId,
     ExistingEvents, ImportFile, NamedChange, OccurrenceKind, RepeatEnd, Scope, ScopeChoice, Signal,
@@ -28,7 +27,6 @@ fn moved(harness: &Harness, core: &Core) -> (CalendarId, CalendarId, SnapshotId)
     let created = details(core, created);
     core.edit_event(
         &reference(core, created.reference.identity.event),
-        StaleChoice::Refuse,
         draft(work.id, "Dentist", created.shown_times),
     )
     .unwrap();
@@ -68,7 +66,6 @@ mod each_kind_of_change {
         let created = details(&core, created);
         core.edit_event(
             &reference(&core, created.reference.identity.event),
-            StaleChoice::Refuse,
             draft(home.id, "Doctor", created.shown_times),
         )
         .unwrap();
@@ -93,7 +90,6 @@ mod each_kind_of_change {
         let created = core.create_event(dentist(home.id)).unwrap();
         core.reschedule_event(
             &reference(&core, created),
-            StaleChoice::Refuse,
             timed("2026-10-06T09:00:00", "2026-10-06T10:00:00"),
         )
         .unwrap();
@@ -320,7 +316,6 @@ fn an_undo_brings_back_a_version_whose_snapshot_was_dropped() {
     let creation = newest(&harness);
     core.edit_event(
         &reference(&core, created.reference.identity.event),
-        StaleChoice::Refuse,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -464,7 +459,6 @@ mod brings_back_the_same_event_entry {
         let in_home = created.reference.identity.event;
         core.edit_event(
             &reference(&core, in_home),
-            StaleChoice::Refuse,
             draft(work.id, "Dentist", created.shown_times),
         )
         .unwrap();
@@ -843,7 +837,6 @@ fn ctrl_z_passes_over_undos() {
     let created = details(&core, created);
     core.edit_event(
         &reference(&core, created.reference.identity.event),
-        StaleChoice::Refuse,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();
@@ -1053,7 +1046,6 @@ fn rename(core: &Core, date: &str, title: &str) {
     let event = details(core, on(core, date).reference.identity.event);
     core.edit_event(
         &event.reference,
-        StaleChoice::Refuse,
         draft(event.calendar_id, title, event.shown_times),
     )
     .unwrap();
@@ -1152,7 +1144,6 @@ mod without_a_sync_no_event_blocks {
                     (_, Some(event)) if writable(event.calendar_id) && !marked[here] => {
                         core.edit_event(
                             &event.reference,
-                            StaleChoice::Refuse,
                             draft(calendars[here], &format!("Step {step}"), event.shown_times),
                         )
                         .unwrap();
@@ -1268,8 +1259,7 @@ mod without_a_sync_no_event_blocks {
                             ..draft(to, &title, read.shown_times)
                         };
                         if found.reference.kind == OccurrenceKind::Single {
-                            core.edit_event(&read.reference, StaleChoice::Refuse, changed)
-                                .unwrap();
+                            core.edit_event(&read.reference, changed).unwrap();
                         } else {
                             let chosen =
                                 choice(&core, &read.reference.identity, scope, choose(2) == 0);
@@ -1496,7 +1486,6 @@ mod blocked_by_the_server {
         let created = details(core, on(core, "2026-10-05").reference.identity.event);
         core.edit_event(
             &created.reference,
-            StaleChoice::Refuse,
             draft(on_server.work, "Dentist", created.shown_times),
         )
         .unwrap();

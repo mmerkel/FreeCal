@@ -278,6 +278,43 @@ describe('Signals', () => {
   });
 });
 
+describe('the read an open editor watches', () => {
+  const { reference } = first<OccurrenceDetails>(samples.OccurrenceDetails);
+
+  test('that fails to be checked shows the failure and stays watched', async () => {
+    const core = new FakeCore();
+    const model = new WindowModel(core);
+    model.start();
+    await settled();
+    const onstale = vi.fn();
+    core.answer('isReadCurrent', failure({ code: 'localStoreFailed' }));
+
+    model.watchRead(reference, onstale);
+    await settled();
+    expect(model.readFailure).toBeTruthy();
+    expect(onstale).not.toHaveBeenCalled();
+
+    core.answer('isReadCurrent', false);
+    core.emit({ kind: 'occurrencesChanged', calendarIds: [] });
+    await settled();
+    expect(onstale).toHaveBeenCalledOnce();
+  });
+
+  test('drops an answer that comes once it is watched no more', async () => {
+    const core = new FakeCore();
+    const model = new WindowModel(core);
+    const onstale = vi.fn();
+    const asked = core.pending('isReadCurrent');
+    model.watchRead(reference, onstale);
+    model.unwatchRead();
+
+    asked.resolve(false);
+    await settled();
+
+    expect(onstale).not.toHaveBeenCalled();
+  });
+});
+
 describe('a "Date changed"', () => {
   test('moves a view that tracks today at once', async () => {
     const { core, model } = await started();

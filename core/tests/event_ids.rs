@@ -8,10 +8,10 @@ use support::reschedule_all;
 
 use support::reference;
 
+use freecal_core::Meanwhile;
 use freecal_core::{
     Calendar, Core, CoreError, EventDraft, OccurrenceIdentity, RepeatEnd, Scope, ScopeChoice,
 };
-use freecal_core::{Meanwhile, StaleChoice};
 use support::{Harness, calendar, choice, details, draft, on, timed, yoga, yoga_draft};
 
 /// Yoga three times, as [`yoga`] creates it, retitled from 12 October 2026:
@@ -46,19 +46,11 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
     let times = timed("2026-10-05T09:00:00", "2026-10-05T10:00:00");
     let old = core.create_event(draft(home.id, "Dentist", times)).unwrap();
 
-    let edited = core.edit_event(
-        &reference(&core, old),
-        StaleChoice::Refuse,
-        draft(home.id, "Doctor", times),
-    );
-    assert_eq!(edited.unwrap().event, old);
-    let moved = core.edit_event(
-        &reference(&core, old),
-        StaleChoice::Refuse,
-        draft(work.id, "Doctor", times),
-    );
+    let edited = core.edit_event(&reference(&core, old), draft(home.id, "Doctor", times));
+    assert_eq!(edited.unwrap(), old);
+    let moved = core.edit_event(&reference(&core, old), draft(work.id, "Doctor", times));
 
-    let moved = moved.unwrap().event;
+    let moved = moved.unwrap();
     assert_ne!(moved, old);
     assert_eq!(on(&core, "2026-10-05").reference.identity.event, moved);
     assert!(matches!(
@@ -211,13 +203,10 @@ fn the_id_of_a_deleted_event_reads_as_not_found_and_changes_as_deleted() {
         matches!(result, Err(CoreError::ChangedSinceRead(Meanwhile::Deleted)))
     };
     assert!(deleted(
-        core.edit_event(&read, StaleChoice::Refuse, draft(home.id, "Dentist", times))
+        core.edit_event(&read, draft(home.id, "Dentist", times))
             .map(drop)
     ));
-    assert!(deleted(
-        core.reschedule_event(&read, StaleChoice::Refuse, times)
-            .map(drop)
-    ));
+    assert!(deleted(core.reschedule_event(&read, times).map(drop)));
     assert!(deleted(core.delete_event(&read)));
     assert!(!core.event_history(gone).unwrap().is_empty());
     assert_eq!(on(&core, "2026-10-05").title, "Doctor");

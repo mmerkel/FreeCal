@@ -185,6 +185,10 @@ export const en = {
   'event.delete': 'Delete',
   'event.incomplete': 'Fill in the dates and times.',
   'event.endBeforeStart': 'The event can’t end before it starts.',
+  'event.changedMeanwhile':
+    '“\u2068{title}\u2069” was changed meanwhile, so it can’t be saved. Copy what you need, then cancel.',
+  'event.changedMeanwhileTryAgain':
+    '“\u2068{title}\u2069” was changed meanwhile. Please try again.',
   'event.saveFailed': 'The event couldn’t be saved: {error}',
   'event.deleteFailed': 'The event couldn’t be deleted: {error}',
   'event.rescheduleFailed': 'The event couldn’t be moved: {error}',
@@ -415,8 +419,6 @@ export const en = {
   'error.calendarReadOnly': 'the calendar is read-only',
   'error.eventHasGuests': 'the event has guests',
   'error.eventNotFound': 'the event no longer exists',
-  'error.changedSinceRead':
-    'the event changed in the meantime; look at it again and repeat your change',
   'error.endBeforeStart': 'an event can’t end before it starts',
   'error.invalidRepeat':
     'a repeat needs an interval and a number of times of at least 1, and can’t end before the event starts',

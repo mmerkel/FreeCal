@@ -4,7 +4,6 @@ use support::reference;
 
 use std::sync::{Arc, Mutex, Weak};
 
-use freecal_core::StaleChoice;
 use freecal_core::{
     CalendarId, Colour, Core, EventEntryId, FIRST_SYNC_PAGE, Piece, Signal, SyncStatus,
     link_allowed,
@@ -187,7 +186,6 @@ mod original_server_data {
 
         core.edit_event(
             &reference(&core, id),
-            StaleChoice::Refuse,
             draft(
                 work,
                 "Standup, longer",
@@ -208,7 +206,6 @@ mod original_server_data {
 
         core.edit_event(
             &reference(&core, id),
-            StaleChoice::Refuse,
             draft(
                 home,
                 "standup",

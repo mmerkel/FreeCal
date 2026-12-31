@@ -9,7 +9,6 @@ use support::edit_all;
 
 use support::reference;
 
-use freecal_core::StaleChoice;
 use freecal_core::{
     CoreError, EventDraft, EventHistoryChange, EventHistoryLine, ExistingEvents, FieldGroupChange,
     RepeatEnd, ScopeChoice, ShownTimes, SnapshotOrigin, StartedBy, UserAction,
@@ -79,7 +78,6 @@ fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
     harness.clock.set("2026-10-03T13:00:00+02:00");
     core.edit_event(
         &reference(&core, key),
-        StaleChoice::Refuse,
         EventDraft {
             location: "Main Street 1".into(),
             description: "Bring the card".into(),
@@ -89,7 +87,7 @@ fn of_a_single_event_lists_its_versions_newest_first_with_time_and_origin() {
     .unwrap();
     harness.clock.set("2026-10-03T14:00:00+02:00");
     let later = timed("2026-10-05T11:00:00", "2026-10-05T12:00:00");
-    core.reschedule_event(&reference(&core, key), StaleChoice::Refuse, later)
+    core.reschedule_event(&reference(&core, key), later)
         .unwrap();
 
     let history = core.event_history(key).unwrap();
@@ -141,7 +139,6 @@ fn of_an_occurrence_is_its_recurring_events() {
     .unwrap();
     core.edit_event(
         &reference(&core, key),
-        StaleChoice::Refuse,
         yoga_draft(home.id, RepeatEnd::Count { count: 2 }),
     )
     .unwrap();
@@ -469,18 +466,10 @@ fn an_edit_back_by_hand_and_an_undo_each_show_a_line() {
     let created = details(&core, created);
     let key = created.reference.identity.event;
     let titled = |title: &str| draft(home.id, title, created.shown_times);
-    core.edit_event(
-        &reference(&core, key),
-        StaleChoice::Refuse,
-        titled("Doctor"),
-    )
-    .unwrap();
-    core.edit_event(
-        &reference(&core, key),
-        StaleChoice::Refuse,
-        titled("Dentist"),
-    )
-    .unwrap();
+    core.edit_event(&reference(&core, key), titled("Doctor"))
+        .unwrap();
+    core.edit_event(&reference(&core, key), titled("Dentist"))
+        .unwrap();
     ctrl_z(&core);
 
     assert_eq!(
@@ -509,7 +498,6 @@ fn a_version_from_an_incoming_sync_is_from_the_server() {
     let standup = on_server.event("standup");
     core.edit_event(
         &reference(core, standup.reference.identity.event),
-        StaleChoice::Refuse,
         draft(on_server.work, "Retro", standup.shown_times),
     )
     .unwrap();
@@ -622,7 +610,6 @@ fn a_move_between_calendars_ends_the_sources_history_and_starts_the_targets() {
     let created = details(&core, created);
     core.edit_event(
         &reference(&core, created.reference.identity.event),
-        StaleChoice::Refuse,
         draft(work.id, "Dentist", created.shown_times),
     )
     .unwrap();
@@ -676,7 +663,6 @@ fn an_event_names_the_snapshot_that_made_it_as_it_is() {
 
     core.edit_event(
         &reference(&core, key),
-        StaleChoice::Refuse,
         draft(home.id, "Doctor", created.shown_times),
     )
     .unwrap();

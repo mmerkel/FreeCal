@@ -7,7 +7,6 @@ mod support;
 
 use support::reference;
 
-use freecal_core::StaleChoice;
 use freecal_core::{Colour, CoreError, ExistingEvents, ImportFile, ScopeChoice, StartedBy};
 use support::radicale::{NewCalendar, Radicale, User};
 use support::{OnServer, date, details, draft, ics, on, put_events, timed};
@@ -100,14 +99,9 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
     let shown_times = timed("2026-10-13T09:00:00", "2026-10-13T10:00:00");
     refused_for_guests(core.edit_event(
         &reference(core, id),
-        StaleChoice::Refuse,
         draft(server.work, "renamed", shown_times),
     ));
-    refused_for_guests(core.reschedule_event(
-        &reference(core, id),
-        StaleChoice::Refuse,
-        shown_times,
-    ));
+    refused_for_guests(core.reschedule_event(&reference(core, id), shown_times));
     refused_for_guests(core.delete_event(&reference(core, id)));
     // Moving it to another Calendar is an edit too.
     let local = core.list_accounts().unwrap()[0].id;
@@ -115,11 +109,7 @@ fn the_core_refuses_edits_moves_and_deletes_of_an_event_with_guests() {
         .create_calendar(local, "Home", Colour::parse("#ad1457").unwrap())
         .unwrap()
         .id;
-    refused_for_guests(core.edit_event(
-        &reference(core, id),
-        StaleChoice::Refuse,
-        draft(home, "meeting", shown_times),
-    ));
+    refused_for_guests(core.edit_event(&reference(core, id), draft(home, "meeting", shown_times)));
     assert_eq!(on(core, "2026-10-12").title, "meeting");
     assert!(details(core, id).has_guests);
 }
@@ -166,7 +156,6 @@ fn mine_is_writable(server: &OnServer) {
         .core
         .edit_event(
             &reference(&server.core, id),
-            StaleChoice::Refuse,
             draft(server.work, "renamed", shown_times),
         )
         .unwrap();
