@@ -29,6 +29,7 @@ Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content"
 - [ ] `CoreError::UnreadableServerObject` and its i18n key go with `sync/caldav/resource/`, their only user (from the grilling on the first P2 `/simplify`, 2026-11-30)
 - [ ] The tests above deleted or rewritten; the other send and sync tests pass, changed only where they asserted the Mirror's text or a skipped request
 - [ ] `GLOSSARY.md` follows: Mirror goes; CalDAV Server Object (no text), Known Server Resources, Ignored Resource ("kept in the CalDAV table"), Database Transaction (the Mirror's writes), Sync Engine ("the only code that writes the Mirror"), Server Object and Sender where they speak of the text received
+- [ ] An Undo takes back the import of an Event with guests once it was sent, which the user can't delete (`core/tests/guests.rs`; ADR 0020, "Events with guests")
 
 ## Comments
 
@@ -36,3 +37,4 @@ Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content"
 - 2026-11-29: From the review of 225: what the writer leaves out (`Written::left_out`) is a Local Store Malfunction (ADR 0021, case 1, amended in 225), as the comment above says, so the sender logs it at `error`, not `warn`. `LeftOut::UnreadableRule` replaces `rule_to_send`'s two `error` lines (`sync/caldav/resource/write.rs`).
 
 - 2026-11-29, ticket 229: `LeftOut::UnreadableRule` and `rule_to_send` are gone. A stored rule FreeCal can't expand stops FreeCal as the Local Store reads it (ADR 0021, case 1, amended); one that reaches a writer some other way fails the write with `CoreError::InvalidRepeat`. The note above about logging `LeftOut` at `error` because it is a malfunction no longer holds: a malfunction never reaches the writer, so `LeftOut` is what the writer can't write of content it was given, reported by ADR 0021's case 2.
+- 2026-12-31 (review of 329): the last box added. 329 deleted the only test of this through the core interface, as it took back a sync; the import drops guests until 186 stores them and this ticket sends them.
