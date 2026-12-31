@@ -58,3 +58,4 @@ Spec: US-146; "Calendar History". ADRs 0020, 0023. Layout: "Tables (end state)" 
   - Stop test: no decision stops the run and none is a near miss. Of part A, 331 and 243 build on none of 1 to 6; 1 matters to 185 (0.3) alone, and 2 to 6 are each confined to one place.
   - New terms, beside those above: **forward step** and **back step** (new terms, glossary, Internals): a step of the Undo History that Ctrl+Z may take back (an action, an import, a redo), and an Undo, which redo may take back. ADR 0020 and this ticket use them; `GLOSSARY.md` has neither. `down_by_undoes` (new term, code only): a step, then the Snapshot it takes back, and so on down.
   - Conformance Breaches: none.
+- 2026-12-31, the user, on decision 5: keep as built, an action only in a Read-only Calendar still ends redo. ADR 0020, "Ctrl+Z and redo scan the line", says so now. No code changes.
