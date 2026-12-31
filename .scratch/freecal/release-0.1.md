@@ -25,11 +25,14 @@ Everything built so far stays, except what "Differences from the spec" and phase
 |---|---|
 | Sync, one change replaced | Your change to "Standup" was replaced by the server's version. |
 | Sync, several in one sync, in one toast | 3 of your changes were replaced by the server's version. |
-| Undo or redo blocked | Can't undo: "Standup" was changed on the server since. |
+| Undo blocked | Can't undo: "Standup" was changed on the server since. |
+| Redo blocked | Can't redo: "Standup" was changed on the server since. |
+| Undo of a step partly in a Read-only Calendar | Can't undo: the calendar "Home" is read-only. |
+| Undo of a move whose other Calendar was removed | Can't undo: one of its calendars was removed from FreeCal. |
 | Editor, Stale Edit | "Standup" was changed meanwhile, so it can't be saved. Copy what you need, then cancel. |
 | Stale drag or delete | "Standup" was changed meanwhile. Please try again. |
 
-The Undo ticket checks that a sync is the only possible cause of a blocked Undo. Any other cause gets a text of its own, such as a step partly in a read-only or removed Calendar. A redo has its own wording too.
+The Undo ticket checks that a sync is the only possible cause of a blocked Undo. Any other cause gets a text of its own. For a redo, the last two Undo texts begin with "Can't redo".
 
 ## Differences from the spec
 
