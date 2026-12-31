@@ -16,10 +16,7 @@ mod schema;
 mod sql;
 
 pub use check::{StoreCheckViolation, check_local_store};
-pub(crate) use sql::{
-    CalendarToSync, ServerCalendarState, StoredSnapshot, StoredVersionSpan,
-    second_version_of_an_occurrence,
-};
+pub(crate) use sql::{CalendarToSync, ServerCalendarState, StoredSnapshot, StoredVersionSpan};
 
 use std::cell::Cell;
 use std::ops::Deref;

@@ -65,7 +65,7 @@ fn a_move_answers_the_new_events_id_and_its_undo_the_old_ones() {
         core.occurrence_details(&OccurrenceIdentity::of_event(old)),
         Err(CoreError::EventNotFound)
     ));
-    core.ctrl_z().unwrap().expect("the move taken back");
+    support::ctrl_z(&core);
     assert_eq!(on(&core, "2026-10-05").reference.identity.event, old);
     assert_eq!(details(&core, old).title, "Doctor");
 }

@@ -639,7 +639,7 @@ test('the toast’s Redo redoes the Undo it reports', async () => {
   const core = firstLaunch({ calendars: [home] });
   await showApp(core);
   core.answer('ctrlZ', { kind: 'undone', ...undoneDelete('Doomed') });
-  core.answer('undoSnapshot', {
+  core.answer('redo', {
     kind: 'undone',
     ...undoneDelete('Doomed'),
     undo: snapshotId(3),
@@ -656,53 +656,27 @@ test('the toast’s Redo redoes the Undo it reports', async () => {
   await waitFor(() =>
     expect(screen.getByRole('status')).toHaveTextContent('Redone: deleting “⁨Doomed⁩”.'),
   );
-  expect(core.callsOf('undoSnapshot')).toEqual([[snapshotId(2), null, null]]);
+  expect(core.callsOf('redo')).toEqual([[]]);
 });
 
-test('an Undo leaving an Event out asks first, and "Undo the others" takes back the rest', async () => {
+test('a blocked Undo says why in a toast that stays, with a hostile title as text', async () => {
   const user = userEvent.setup();
-  const readOnly = calendar({ name: 'Shared', readOnly: true });
-  const core = firstLaunch({ calendars: [home, readOnly] });
+  const core = firstLaunch({ calendars: [home] });
   await showApp(core);
   core.answer('ctrlZ', {
-    kind: 'asksFirst',
-    takenBack: snapshotId(1),
-    namedChange: { origin: { kind: 'import' }, madeAt: '2026-10-03T08:00:00Z' },
-    title: null,
-    uid: null,
-    leftOut: [
-      {
-        event: eventEntryId(21),
-        calendar: readOnly.id,
-        uid: 'standup@example.org',
-        title: 'Standup',
-        reason: { kind: 'readOnly' },
-      },
-    ],
-    others: 4,
-  });
-  core.answer('undoSnapshot', {
-    kind: 'undone',
-    ...undoneDelete('Doomed'),
-    namedChange: { origin: { kind: 'import' }, madeAt: '2026-10-03T08:00:00Z' },
-    title: null,
-    changed: [{ calendar: home.id, events: 4 }],
+    kind: 'blocked',
+    reason: { kind: 'changedOnServer', title: hostile.title },
   });
 
   await user.keyboard('{Control>}z{/Control}');
-  const dialog = await screen.findByRole('alertdialog', { name: /^Undo the import from / });
-  expect(within(dialog).getByRole('listitem')).toHaveTextContent(
-    '“⁨Standup⁩”: “⁨Shared⁩” is read-only.',
-  );
-  await user.click(within(dialog).getByRole('button', { name: 'Undo the others (4)' }));
 
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-  expect(core.callsOf('undoSnapshot')).toEqual([[snapshotId(1), null, 'theOthers']]);
-  expect(screen.getByRole('status')).toHaveTextContent(
-    /^Undone: the import from .*, 4 events\. Redo$/,
+  const toast = await screen.findByRole('status');
+  expect(toast.textContent).toContain(
+    `Can’t undo: “\u2068${hostile.title}\u2069” was changed on the server since.`,
   );
+  expect(toast.querySelector('b, i, img, script, a')).toBeNull();
+  expect(within(toast).queryByRole('button', { name: 'Redo' })).toBeNull();
 });
-
 test('“Occurrences changed” re-fetches the visible range and keeps the open Event', async () => {
   const user = userEvent.setup();
   const standup = event({ calendarId: home.id, title: 'Standup', shownTimes: monday });

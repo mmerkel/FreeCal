@@ -3,7 +3,6 @@
   import type { AccountId, View } from './core/types';
   import { t } from './i18n';
   import AboutDialog from './lib/AboutDialog.svelte';
-  import AsksFirstDialog from './lib/AsksFirstDialog.svelte';
   import CalendarGrid from './lib/CalendarGrid.svelte';
   import { followAppearance } from './lib/colourScheme';
   import Dialog from './lib/Dialog.svelte';
@@ -283,16 +282,6 @@
       failure={dialogs.importFailure}
       onimport={(calendarId, existing) => dialogs.runImport(calendarId, existing)}
       oncancel={() => dialogs.cancelImport()}
-    />
-  {:else if dialogs.open?.kind === 'asksFirst'}
-    <AsksFirstDialog
-      asking={dialogs.open.asking}
-      redo={dialogs.open.redo}
-      names={directory}
-      now={new Date()}
-      onanswer={(answer) => dialogs.answerAsksFirst(answer)}
-      onrestore={(leftOut, replacement) => dialogs.restoreMyVersion(leftOut, replacement)}
-      oncancel={() => dialogs.close()}
     />
   {:else if dialogs.open?.kind === 'notice'}
     <Dialog title={dialogs.open.title} onclose={() => dialogs.close()}>

@@ -907,76 +907,13 @@ export const samples = {
       ]
     },
     {
-      "kind": "asksFirst",
-      "takenBack": 7,
-      "namedChange": {
-        "origin": {
-          "kind": "userAction",
-          "action": "deleted"
-        },
-        "madeAt": "2026-10-05T14:02:00Z"
-      },
-      "title": null,
-      "uid": "dentist@example.org",
-      "leftOut": [
-        {
-          "event": 7,
-          "calendar": 3,
-          "uid": "dentist@example.org",
-          "title": "Dentist",
-          "reason": {
-            "kind": "conflict",
-            "later_changes": [
-              {
-                "event": 8,
-                "snapshot": 9,
-                "origin": {
-                  "kind": "userAction",
-                  "action": "rescheduled"
-                },
-                "replaced": false
-              }
-            ]
-          }
-        },
-        {
-          "event": 7,
-          "calendar": 3,
-          "uid": "dentist@example.org",
-          "title": "Dentist",
-          "reason": {
-            "kind": "readOnly"
-          }
-        },
-        {
-          "event": 7,
-          "calendar": 3,
-          "uid": "dentist@example.org",
-          "title": "Dentist",
-          "reason": {
-            "kind": "moveSide",
-            "other_side": {
-              "kind": "readOnly",
-              "calendar": 3
-            },
-            "then": "restoredInOrigin"
-          }
-        },
-        {
-          "event": 7,
-          "calendar": 3,
-          "uid": "dentist@example.org",
-          "title": "Dentist",
-          "reason": {
-            "kind": "moveSide",
-            "other_side": {
-              "kind": "removed"
-            },
-            "then": "deletedFromTarget"
-          }
-        }
-      ],
-      "others": 2
+      "kind": "blocked",
+      "reason": {
+        "kind": "calendarRemoved"
+      }
+    },
+    {
+      "kind": "nothingToTakeBack"
     }
   ],
   ChangedIn: [
@@ -989,13 +926,6 @@ export const samples = {
     {
       "origin": {
         "kind": "import"
-      },
-      "madeAt": "2026-10-05T14:02:00Z"
-    },
-    {
-      "origin": {
-        "kind": "userAction",
-        "action": "deleted"
       },
       "madeAt": "2026-10-05T14:02:00Z"
     }
@@ -1019,198 +949,18 @@ export const samples = {
       ]
     }
   ],
-  AsksFirst: [
+  BlockedReason: [
     {
-      "takenBack": 7,
-      "namedChange": {
-        "origin": {
-          "kind": "userAction",
-          "action": "deleted"
-        },
-        "madeAt": "2026-10-05T14:02:00Z"
-      },
-      "title": null,
-      "uid": "dentist@example.org",
-      "leftOut": [
-        {
-          "event": 7,
-          "calendar": 3,
-          "uid": "dentist@example.org",
-          "title": "Dentist",
-          "reason": {
-            "kind": "conflict",
-            "later_changes": [
-              {
-                "event": 8,
-                "snapshot": 9,
-                "origin": {
-                  "kind": "userAction",
-                  "action": "rescheduled"
-                },
-                "replaced": false
-              }
-            ]
-          }
-        },
-        {
-          "event": 7,
-          "calendar": 3,
-          "uid": "dentist@example.org",
-          "title": "Dentist",
-          "reason": {
-            "kind": "readOnly"
-          }
-        },
-        {
-          "event": 7,
-          "calendar": 3,
-          "uid": "dentist@example.org",
-          "title": "Dentist",
-          "reason": {
-            "kind": "moveSide",
-            "other_side": {
-              "kind": "readOnly",
-              "calendar": 3
-            },
-            "then": "restoredInOrigin"
-          }
-        },
-        {
-          "event": 7,
-          "calendar": 3,
-          "uid": "dentist@example.org",
-          "title": "Dentist",
-          "reason": {
-            "kind": "moveSide",
-            "other_side": {
-              "kind": "removed"
-            },
-            "then": "deletedFromTarget"
-          }
-        }
-      ],
-      "others": 2
+      "kind": "calendarRemoved"
+    },
+    {
+      "kind": "calendarReadOnly",
+      "name": "Home"
+    },
+    {
+      "kind": "changedOnServer",
+      "title": "Dentist"
     }
-  ],
-  LeftOut: [
-    {
-      "event": 7,
-      "calendar": 3,
-      "uid": "dentist@example.org",
-      "title": "Dentist",
-      "reason": {
-        "kind": "conflict",
-        "later_changes": [
-          {
-            "event": 8,
-            "snapshot": 9,
-            "origin": {
-              "kind": "userAction",
-              "action": "rescheduled"
-            },
-            "replaced": false
-          }
-        ]
-      }
-    },
-    {
-      "event": 7,
-      "calendar": 3,
-      "uid": "dentist@example.org",
-      "title": "Dentist",
-      "reason": {
-        "kind": "readOnly"
-      }
-    },
-    {
-      "event": 7,
-      "calendar": 3,
-      "uid": "dentist@example.org",
-      "title": "Dentist",
-      "reason": {
-        "kind": "moveSide",
-        "other_side": {
-          "kind": "readOnly",
-          "calendar": 3
-        },
-        "then": "restoredInOrigin"
-      }
-    },
-    {
-      "event": 7,
-      "calendar": 3,
-      "uid": "dentist@example.org",
-      "title": "Dentist",
-      "reason": {
-        "kind": "moveSide",
-        "other_side": {
-          "kind": "removed"
-        },
-        "then": "deletedFromTarget"
-      }
-    }
-  ],
-  LeftOutReason: [
-    {
-      "kind": "conflict",
-      "later_changes": [
-        {
-          "event": 8,
-          "snapshot": 9,
-          "origin": {
-            "kind": "userAction",
-            "action": "rescheduled"
-          },
-          "replaced": false
-        }
-      ]
-    },
-    {
-      "kind": "readOnly"
-    },
-    {
-      "kind": "moveSide",
-      "other_side": {
-        "kind": "readOnly",
-        "calendar": 3
-      },
-      "then": "restoredInOrigin"
-    },
-    {
-      "kind": "moveSide",
-      "other_side": {
-        "kind": "removed"
-      },
-      "then": "deletedFromTarget"
-    }
-  ],
-  LaterChange: [
-    {
-      "event": 8,
-      "snapshot": 9,
-      "origin": {
-        "kind": "userAction",
-        "action": "rescheduled"
-      },
-      "replaced": false
-    }
-  ],
-  Unwritable: [
-    {
-      "kind": "readOnly",
-      "calendar": 3
-    },
-    {
-      "kind": "removed"
-    }
-  ],
-  MoveSideTakenBack: [
-    "restoredInOrigin",
-    "deletedFromTarget"
-  ],
-  UndoAnswer: [
-    "theOthers",
-    "allOverTheLaterChanges"
   ],
   EventHistoryLine: [
     {
@@ -1659,13 +1409,7 @@ type Samples = {
   ChangedIn: Unbranded<T.ChangedIn>[];
   NamedChange: Unbranded<T.NamedChange>[];
   Undone: Unbranded<T.Undone>[];
-  AsksFirst: Unbranded<T.AsksFirst>[];
-  LeftOut: Unbranded<T.LeftOut>[];
-  LeftOutReason: Unbranded<T.LeftOutReason>[];
-  LaterChange: Unbranded<T.LaterChange>[];
-  Unwritable: Unbranded<T.Unwritable>[];
-  MoveSideTakenBack: Unbranded<T.MoveSideTakenBack>[];
-  UndoAnswer: Unbranded<T.UndoAnswer>[];
+  BlockedReason: Unbranded<T.BlockedReason>[];
   EventHistoryLine: Unbranded<T.EventHistoryLine>[];
   EventHistoryChange: Unbranded<T.EventHistoryChange>[];
   FieldGroupChange: Unbranded<T.FieldGroupChange>[];

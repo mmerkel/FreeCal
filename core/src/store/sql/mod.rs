@@ -477,15 +477,6 @@ pub(crate) fn malfunction(at: StoredRow, field: &str) -> ! {
     panic!("{}", malfunction_line(at, field))
 }
 
-/// The Entry Version `id` in the Calendar `calendar_id` is a second one for
-/// its Occurrence among those of its UID current at one time, their
-/// recurrence IDs in one start's form: a Local Store Malfunction at its
-/// recurrence ID.
-pub(crate) fn second_version_of_an_occurrence(id: EntryVersionId, calendar_id: CalendarId) -> ! {
-    let at = StoredRow::in_calendar("entry_version", id.0, calendar_id.0);
-    malfunction(at, "recurrence_id")
-}
-
 /// The panic's message for [`malfunction`]: the IDs and the field, no Event
 /// content. The panic hook passes it through `logged()` (`panic_line`).
 fn malfunction_line(at: StoredRow, field: &str) -> String {
@@ -1557,7 +1548,7 @@ mod tests {
 
     /// The Undos' Calendars and UIDs are read through the indexes on the
     /// Version Spans' `begin` and `end`, not a scan of every Version Span,
-    /// as they are on every Ctrl+Z, redo and Undo.
+    /// as they are on every Ctrl+Z and redo.
     #[test]
     fn the_undos_uids_are_read_through_the_indexes() {
         let conn = Connection::open_in_memory().unwrap();

@@ -14,14 +14,13 @@ use support::{
 
 use freecal_core::{
     Apart, CalendarId, Core, CoreError, EventDraft, EventEntryId, ExceptionCounts, ExistingEvents,
-    Frequency, LeftOutReason, Occurrence, OccurrenceIdentity, OccurrenceKind, RecurrenceId, Repeat,
-    RepeatEnd, Scope, ScopeChoice, ScopeExceptions, ShownTimes, SnapshotId, TakenFields,
-    UndoAnswer,
+    Frequency, Occurrence, OccurrenceIdentity, OccurrenceKind, RecurrenceId, Repeat, RepeatEnd,
+    Scope, ScopeChoice, ScopeExceptions, ShownTimes, SnapshotId, TakenFields,
 };
 use freecal_core::{Meanwhile, StaleChoice};
 use support::{
-    Harness, all_day, asks, calendar, choice, ctrl_z, date, draft, ics, identity_at,
-    newest_snapshot, on, recurrence_id, rid, timed, titles, undone, weekly, yoga,
+    Harness, all_day, calendar, choice, ctrl_z, date, draft, ics, identity_at, newest_snapshot, on,
+    recurrence_id, rid, timed, titles, weekly, yoga,
 };
 
 fn occurrences(core: &Core, from: &str, to: &str) -> Vec<Occurrence> {
@@ -79,7 +78,7 @@ fn moving_this_event_changes_only_that_occurrence() {
         (Some(rid(&second).clone()), OccurrenceKind::Exception)
     );
 
-    core.ctrl_z().unwrap().unwrap();
+    ctrl_z(&core);
     assert_eq!(at_snapshot_of(on(&core, "2026-10-12"), &second), second);
 }
 
@@ -434,7 +433,7 @@ fn moving_all_events_to_another_time_ends_every_exception_and_brings_cancelled_o
     });
     assert_eq!(shown(&core), tuesdays);
 
-    core.ctrl_z().unwrap().unwrap();
+    ctrl_z(&core);
     assert_eq!(described(&harness, &core), before);
 }
 
@@ -1050,7 +1049,7 @@ fn moving_this_and_following_events_splits_the_recurring_event() {
         Some(RepeatEnd::Count { count: 3 })
     );
 
-    core.ctrl_z().unwrap().unwrap();
+    ctrl_z(&core);
     assert_eq!(at_snapshot_of(on(&core, "2026-10-12"), &second), second);
     assert_eq!(shown(&core).len(), 3);
 }
@@ -2952,7 +2951,7 @@ fn exceptions_too_for_all_events_take_the_title_and_keep_their_own_times() {
         ]
     );
 
-    core.ctrl_z().unwrap().unwrap();
+    ctrl_z(&core);
     let titles: Vec<_> = shown(&core).into_iter().map(|(title, _)| title).collect();
     assert_eq!(titles, ["Yoga", "Yoga outside", "Yoga"]);
     assert_eq!(
@@ -3298,64 +3297,6 @@ fn an_exception_made_all_day_for_the_series_gives_it_its_values_and_ends_the_oth
     }
 }
 
-/// An Exception renamed, then the series made all-day by an edit, which
-/// ends it: taking back the rename alone finds that as a later change, so
-/// the Undo asks first; taken back over it, Occurrence by Occurrence (ADR
-/// 0020, "Asking first"), the renamed Exception is back as it was, and the
-/// series stays all-day, as the later change made it.
-#[test]
-fn an_undo_of_a_change_to_an_exception_asks_where_a_change_to_all_day_ended_it() {
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home");
-    weekly_with_two_exceptions_and_two_cancelled(&core, home.id, false);
-    let before = described(&harness, &core);
-    let exception = on(&core, "2026-10-12");
-    core.edit_occurrence(
-        &reference(&core, &exception.reference.identity),
-        ScopeChoice::This,
-        EventDraft {
-            title: "Course renamed".into(),
-            ..draft_of(&core, &exception)
-        },
-    )
-    .unwrap();
-    let renamed = newest_snapshot(&harness);
-    let first = on(&core, "2026-10-05");
-    core.reschedule_occurrence(
-        &reference(&core, &first.reference.identity),
-        choice(&core, &first.reference.identity, Scope::All, false),
-        times_on(5, true),
-    )
-    .unwrap();
-    let made_all_day = newest_snapshot(&harness);
-    let all_day_now = described(&harness, &core);
-
-    let asked = asks(core.undo_snapshot(renamed, None, None).unwrap());
-    let [left_out] = asked.left_out.as_slice() else {
-        panic!("one left out: {asked:?}");
-    };
-    let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
-        panic!("a Conflict: {asked:?}");
-    };
-    assert!(
-        (later_changes.iter()).any(|later| later.snapshot == made_all_day),
-        "{asked:?}"
-    );
-    assert_eq!(described(&harness, &core), all_day_now);
-
-    undone(
-        core.undo_snapshot(renamed, None, Some(UndoAnswer::AllOverTheLaterChanges))
-            .unwrap(),
-    );
-    // 5, 12, 19 and 26 October, 2 November; before, 5, 12 and 26 October.
-    assert_eq!((all_day_now.len(), before.len()), (5, 3));
-    let mut expected = all_day_now.clone();
-    let (title, times, _, description) = before[1].clone();
-    expected[1] = (title, times, all_day_now[1].2.clone(), description);
-    assert_eq!(described(&harness, &core), expected);
-}
-
 /// Made all-day from 8 October on: the Exception and the cancelled
 /// Occurrence before stay with the first series, those after end.
 #[test]
@@ -3545,7 +3486,7 @@ fn an_event_moved_into_a_calendar_with_its_uid_gets_a_new_one() {
     assert_eq!(titles(core, home), Vec::<String>::new());
     assert_eq!(titles(core, work), ["Dentist at work", "Dentist"]);
 
-    core.ctrl_z().unwrap().unwrap();
+    ctrl_z(core);
     assert_eq!(titles(core, home), ["Dentist"]);
     assert_eq!(titles(core, work), ["Dentist at work"]);
 }
@@ -3895,69 +3836,6 @@ fn two_exceptions_on_one_day_made_all_day_both_end() {
         ctrl_z(&core);
         assert_eq!(described(&harness, &core), before, "{remove_dropped}");
     }
-}
-
-/// The Exception at 20:00 deleted, then the series made all-day by an
-/// import, with the one at 18:00 on the date 12 October: taking back the
-/// deletion alone would bring the other back onto that date, so the Undo
-/// asks first, naming the import (ticket 267); taken back over it, the
-/// Occurrences decided one by one don't fit together, so the state before
-/// stands whole.
-#[test]
-fn an_undo_that_would_put_two_exceptions_on_one_day_is_a_conflict() {
-    let harness = Harness::new();
-    let core = harness.open();
-    let home = calendar(&core, "Home");
-    yoga_twice_on_one_day(&core, home.id);
-    let before = described(&harness, &core);
-    let late = (occurrences(&core, "2026-10-12", "2026-10-13").into_iter())
-        .find(|occurrence| occurrence.title == "Yoga late")
-        .unwrap();
-    assert_eq!(late.reference.kind, OccurrenceKind::Single);
-    core.delete_event(&late.reference).unwrap();
-    let deleted = newest_snapshot(&harness);
-    import(
-        &core,
-        home.id,
-        "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\n\
-         DTSTART;VALUE=DATE:20261005\nDTEND;VALUE=DATE:20261006\n\
-         RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n\
-         BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga outside\n\
-         RECURRENCE-ID;VALUE=DATE:20261012\n\
-         DTSTART;VALUE=DATE:20261012\nDTEND;VALUE=DATE:20261013\nEND:VEVENT\n",
-    );
-    assert_eq!(
-        harness.stored_recurrence_id(on(&core, "2026-10-12").reference.identity.event),
-        Some(recurrence_id("2026-10-12"))
-    );
-    let made_all_day = newest_snapshot(&harness);
-    let all_day_now = described(&harness, &core);
-
-    let asked = asks(core.undo_snapshot(deleted, None, None).unwrap());
-    let [left_out] = asked.left_out.as_slice() else {
-        panic!("the series left out: {asked:?}");
-    };
-    let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
-        panic!("a Conflict: {asked:?}");
-    };
-    assert!(
-        (later_changes.iter()).any(|later| later.snapshot == made_all_day),
-        "{asked:?}"
-    );
-    assert_eq!(described(&harness, &core), all_day_now);
-
-    assert!(matches!(
-        core.undo_snapshot(deleted, None, Some(UndoAnswer::TheOthers)),
-        Err(CoreError::UndoChangesNothing(id)) if id == deleted
-    ));
-    assert_eq!(described(&harness, &core), all_day_now);
-
-    // The Store Check runs as the harness drops.
-    undone(
-        core.undo_snapshot(deleted, None, Some(UndoAnswer::AllOverTheLaterChanges))
-            .unwrap(),
-    );
-    assert_eq!(described(&harness, &core), before);
 }
 
 /// No edit changes a Recurring Event's time zone (an `EventDraft` carries

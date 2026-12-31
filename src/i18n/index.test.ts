@@ -18,11 +18,6 @@ test('an error without a file is translated from its code alone', () => {
   expect(errorText({ code: 'calendarReadOnly' })).toBe('the calendar is read-only');
 });
 
-test('a refused undo says why', () => {
-  expect(errorText({ code: 'snapshotTakenBack' })).toBe('it was undone already');
-  expect(errorText({ code: 'snapshotNotFound' })).toBe('the change is no longer kept');
-});
-
 test('a server’s own text is quoted as text, never read for placeholders', () => {
   expect(errorText({ code: 'serverRefused', status: 403, message: '<b>No</b> {status}' })).toBe(
     'the server refused (status 403): “\u2068<b>No</b> {status}\u2069”',

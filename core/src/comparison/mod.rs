@@ -1,13 +1,10 @@
 //! The Event Comparison (ADR 0019, "Whether the server changed"; ADR 0020,
 //! "Where both changed"): two sides of one UID compared with what both are
 //! compared with, per Occurrence and by Field Group, with the outcome for
-//! the whole UID. Incoming Sync, Undo and a Stale Edit call
-//! [`compare_event`]; it writes nothing.
+//! the whole UID. A Stale Edit calls [`compare_event`]; it writes nothing.
 //!
-//! The sides are `base` (what both last agreed on, or the versions a Stale
-//! Edit read), `ours` (the user's current versions, or the Stale Edit's
-//! change) and `theirs` (the fetched versions, those a taken-back Snapshot
-//! ended, or the current ones a Stale Edit is compared with).
+//! The sides are `base` (the versions a Stale Edit read), `ours` (the Stale
+//! Edit's change) and `theirs` (the current versions it is compared with).
 //!
 //! **Changed** means a different canonical form ([`EntryVersionContent`]),
 //! a deletion and a creation included. Per Occurrence: changed on one side
@@ -30,7 +27,7 @@
 //! the other side's changes to other groups stay, the times against any
 //! group included; a Recurring Event against one Occurrence is decided
 //! Occurrence by Occurrence; where a side has no version, the winner's
-//! stands whole (ADR 0020, "Asking first").
+//! stands whole.
 //!
 //! **Unimplemented Fields go with their Managed Field.** What they keep of a
 //! managed property belongs to that field's group
@@ -202,8 +199,7 @@ pub(crate) enum OnConflict {
     /// Field Group it changed from it, the others from the other side where
     /// that changed them; its version whole where a side has none. A
     /// Recurring Event against one Occurrence is decided Occurrence by
-    /// Occurrence. For "… all over the later changes" (ADR 0020, "Asking
-    /// first").
+    /// Occurrence. For a Stale Edit saved over the later change.
     Win(Side),
 }
 
@@ -367,7 +363,7 @@ impl Side {
 /// The outcome for one Occurrence that `side` wins: each Field Group it
 /// changed from it, the others from the other side where that changed
 /// them; its version whole where a side has none, as there are no groups
-/// to combine (ADR 0020, "Asking first").
+/// to combine.
 fn won(
     side: Side,
     base: Option<&ContentWithGroupForms>,

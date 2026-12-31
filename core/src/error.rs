@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::comparison::FieldGroup;
-use crate::history::SnapshotId;
 use crate::{AccountId, CalendarId, KeyringError};
 
 /// What changed since a read, for a change refused as a Stale Edit
@@ -97,14 +96,6 @@ pub enum CoreError {
     ImportZipWithoutCalendars { file: String },
     #[error("{file:?} is larger than an import may be")]
     ImportTooLarge { file: String },
-    #[error("there is no Snapshot {0:?}")]
-    SnapshotNotFound(SnapshotId),
-    #[error("Snapshot {0:?} is taken back already")]
-    SnapshotTakenBack(SnapshotId),
-    #[error("an Undo of Snapshot {0:?} would change nothing")]
-    UndoChangesNothing(SnapshotId),
-    #[error("Snapshot {0:?} didn't change the UID its Undo is limited to")]
-    UndoUidNotChanged(SnapshotId),
     #[error("Account {0:?} gets its Calendars from its server")]
     NotLocalAccount(AccountId),
     #[error("Calendar {0:?} comes from a server and is removed, not deleted")]
@@ -192,10 +183,6 @@ impl CoreError {
                 ErrorCode::ImportZipWithoutCalendars { file: file.clone() }
             }
             CoreError::ImportTooLarge { file } => ErrorCode::ImportTooLarge { file: file.clone() },
-            CoreError::SnapshotNotFound(_) => ErrorCode::SnapshotNotFound,
-            CoreError::SnapshotTakenBack(_) => ErrorCode::SnapshotTakenBack,
-            CoreError::UndoChangesNothing(_) => ErrorCode::UndoChangesNothing,
-            CoreError::UndoUidNotChanged(_) => ErrorCode::UndoUidNotChanged,
             CoreError::NotLocalAccount(_) => ErrorCode::NotLocalAccount,
             CoreError::NotLocalCalendar(_) => ErrorCode::NotLocalCalendar,
             CoreError::NotServerCalendar(_) => ErrorCode::NotServerCalendar,
@@ -271,16 +258,6 @@ pub enum ErrorCode {
     ImportTooLarge {
         file: String,
     },
-    /// A change to undo is no longer in the Calendar History, as when its
-    /// Calendar was removed.
-    SnapshotNotFound,
-    /// A change to undo is taken back already.
-    SnapshotTakenBack,
-    /// An Undo would change nothing (ADR 0020, "The Undo").
-    UndoChangesNothing,
-    /// An Undo limited to one UID takes back a Snapshot that didn't change
-    /// it (ADR 0020, "Limited to one Event").
-    UndoUidNotChanged,
     /// Calendars can be created only in the Local Account; a server
     /// Account's come from its server.
     NotLocalAccount,

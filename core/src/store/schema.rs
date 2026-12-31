@@ -199,9 +199,8 @@ const MIGRATIONS: &[&str] = &[
         -- an older one (the Store Check's `undo_takes_back_an_older_snapshot`),
         -- and only an Undo names one.
         undoes INTEGER REFERENCES snapshot (id) DEFERRABLE INITIALLY DEFERRED,
-        -- ADR 0020, \"Asking first\": an Undo made \"… all over the later
-        -- changes\", with the state before the Snapshot it takes back
-        -- winning where a later change made a Conflict.
+        -- Always 0, as an Undo is never made over a later change (ADR
+        -- 0027); it goes with ticket 312.
         undo_over_later_change INTEGER NOT NULL DEFAULT 0
             CHECK (undo_over_later_change IN (0, 1)),
         CHECK ((origin = 'user') = (user_action IS NOT NULL)),

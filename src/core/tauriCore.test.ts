@@ -232,7 +232,7 @@ test('the import commands pass their arguments under the names the shell expects
   ]);
 });
 
-test('the undo commands pass their arguments under the names the shell expects', async () => {
+test('undo and redo call the shell’s commands', async () => {
   const invoked: [string, unknown][] = [];
   mockIPC((command, args) => {
     invoked.push([command, args]);
@@ -241,12 +241,10 @@ test('the undo commands pass their arguments under the names the shell expects',
 
   await tauriCore.ctrlZ();
   await tauriCore.redo();
-  await tauriCore.undoSnapshot(snapshotId(7), 'standup', 'theOthers');
 
   expect(invoked).toEqual([
     ['ctrl_z', {}],
     ['redo', {}],
-    ['undo_snapshot', { snapshot: 7, uid: 'standup', answer: 'theOthers' }],
   ]);
 });
 

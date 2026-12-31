@@ -16,21 +16,35 @@ Release: `release-0.1.md`, "Texts"; US-146. ADRs 0027, 0020, 0021.
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
 **Version:** 0.1
 
-- [ ] A step whose Events are as it left them is taken back whole: a creation, an edit, a reschedule, a deletion, a move, an import; Ctrl+Z, redo, Ctrl+Z again (tests through the core interface; the existing tests of what is as before stay)
-- [ ] A change from the server to one Event of a step blocks it: also to another Field Group, to one Exception, a deletion, and one Event of an import; nothing is written, and the next Ctrl+Z is blocked by the same step
-- [ ] A step partly in a Read-only Calendar is blocked until the mark goes; one wholly there is passed over
-- [ ] A move whose other Calendar was removed is blocked, in both directions; the rest of an import into several Calendars is taken back (written by hand through the Local Store while no import makes one)
-- [ ] A blocked redo likewise, with its own texts
-- [ ] The check that only a sync can block is recorded in a comment here, with its test, or the other cause has an agreed text
-- [ ] The toasts, with titles and Calendar names as untrusted text; component tests on the fake core
-- [ ] Everything under "What goes" is gone from the core, the window, `src/i18n/en.ts` and the tests; the types and samples are regenerated; comments point to ADR 0027
+- [x] A step whose Events are as it left them is taken back whole: a creation, an edit, a reschedule, a deletion, a move, an import; Ctrl+Z, redo, Ctrl+Z again (tests through the core interface; the existing tests of what is as before stay)
+- [x] A change from the server to one Event of a step blocks it: also to another Field Group, to one Exception, a deletion, and one Event of an import; nothing is written, and the next Ctrl+Z is blocked by the same step
+- [x] A step partly in a Read-only Calendar is blocked until the mark goes; one wholly there is passed over
+- [x] A move whose other Calendar was removed is blocked, in both directions; the rest of an import into several Calendars is taken back (written by hand through the Local Store while no import makes one)
+- [x] A blocked redo likewise, with its own texts
+- [x] The check that only a sync can block is recorded in a comment here, with its test, or the other cause has an agreed text
+- [x] The toasts, with titles and Calendar names as untrusted text; component tests on the fake core
+- [x] Everything under "What goes" is gone from the core, the window, `src/i18n/en.ts` and the tests; the types and samples are regenerated; comments point to ADR 0027
 
 ## Comments
 
 - 2026-12-31: written in session 3 of `.scratch/release-0.1-work-plan.md`.
+- 2026-12-31: Started from commit 8d6dc6f.
+  - Builds on: none.
+  - Built: a step is taken back whole or blocked (`take_back_next`, `core/src/history/undo.rs`); `Core::ctrl_z` and `Core::redo` answer with an `UndoReply` alone, no longer with none; the window shows a blocked step as a toast that stays, and the toast's "Redo" calls the redo itself. Everything under "What goes" is deleted.
+  - **Is a sync the only cause? Yes, in the order of the Snapshots, not in that of `made_at`.** By `made_at`, a clock set back between two changes put the older one first, which the user's own later change then blocked. In the line's order it holds: an Undo brings back the very Entry Versions, so after taking back everything newer an Event is as the step left it. A step is passed over only if all its Events are in Read-only Calendars and taken back only if none is, so one taken back past another shares no Event with it, also once the mark goes; a blocked step stops everything older. A removed Calendar takes its Events out of every step alike. Redo takes the Undos newest first and ends with the user's next change. So a block with no sync since the step stops FreeCal (`changed_by_a_sync`). Tests (`core/tests/undo.rs`): `without_a_sync_no_event_blocks`, with walks of random changes, Undos, redos and read-only marks and one with the clock set back; `steps_passed_over_are_taken_back_later_and_redone`.
+  - 1, decision, for review: Ctrl+Z and redo find their step by Snapshot ID here, not first in 312, as the check above needs it. Alternative: leave it to 312 and stop FreeCal, or show a wrong text, after a clock set back. Con: part of 312's work is done outside it; its box for the order stays, with a test here already.
+  - 2, decision, for review: a move with one Calendar removed and the other Read-only is blocked by the removed one, not passed over, as ADR 0027 says such a move stays blocked for good. Alternative: pass over it while the mark is there. Con: the user can't get past it to older steps by the mark.
+  - 3, decision, for review: of the Calendars' reasons the removed one comes first, as nothing ends it; of several Read-only Calendars the first by name is named. Con: after removing that mark the next Ctrl+Z may name another.
+  - 4, decision, for review: four error codes only the deleted Undo gave are deleted with their texts (`snapshotNotFound`, `snapshotTakenBack`, `undoChangesNothing`, `undoUidNotChanged`), and the Local Store's search for a second version of an Occurrence. Con: 314 may need some of them again.
+  - 5, decision, for review: the toast's texts for a change on the server taken back ("Undone in …", "also on the server") stay, though no Undo takes back a sync in 0.1, as "What goes" doesn't name them. Alternative: delete them. Con: code nothing reaches until a later ticket takes back a sync's change.
+  - 6, decision, for review: the column `undo_over_later_change` stays at 0 until 312 drops it. Con: one column without a meaning in between.
+  - Tests of what is gone for good are deleted: asking first, taking back a sync, an Undo limited to one Event. None is switched off.
+  - New term (code only): **BlockedReason** (new term), why a step can't be taken back (`core/src/history/undo.rs`). `UndoReply` was there before.
+  - Not run in the real window; the toasts are tested by component tests on the fake core.
+  - Conformance Breaches: none.

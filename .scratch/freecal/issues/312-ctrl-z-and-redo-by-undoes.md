@@ -30,3 +30,4 @@ Spec: US-146; "Calendar History". ADRs 0020, 0023. Layout: "Tables (end state)" 
 ## Comments
 
 - 2026-12-31 (session 3 of the 0.1 plan): reduced, and blocked by 329 in place of 306. The empty Undo moved to 313. Strongest con of keeping `ON DELETE SET NULL`, which 0.1 needs only when a Calendar is removed: a rule in the schema for a drop that comes in 0.3; without it 185 would need a migration.
+- 2026-12-31 (329): the order by Snapshot ID is done already, for Ctrl+Z and redo (329, decision 1), with tests for a clock set back; `first_to_take_back` and `passes_over` are gone. Left here: "in effect" and the walk, `Store::undo_uids`, `undo_over_later_change` (always 0 since 329), and the origin `redo`.

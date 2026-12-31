@@ -1,19 +1,11 @@
 /**
- * How the window names an Undo and a redo (ADR 0020): the toast after
- * each, and the dialog asking first with a line for each Event left out.
+ * How the window names an Undo and a redo (ADR 0027): the toast after
+ * each, and the toast saying what blocks one.
  * Titles and Calendar names are stored fields: they go into the texts of
  * `t`, which the window shows as text, as the hostile fixture's tests
  * check (`fixtures/hostile-event.json`).
  */
-import type {
-  AsksFirst,
-  CalendarId,
-  LaterChange,
-  LeftOut,
-  NamedChange,
-  SnapshotOrigin,
-  Undone,
-} from '../core/types';
+import type { BlockedReason, CalendarId, NamedChange, SnapshotOrigin, Undone } from '../core/types';
 import { t, tCount, titleText } from '../i18n';
 import { hourCycle } from './clock.svelte';
 import { fromServer, type Directory } from './windowModel.svelte';
@@ -89,55 +81,15 @@ export function undoneText(undone: Undone, redo: boolean, names: Directory, now:
   return t(redo ? 'undo.redoneIn' : 'undo.undoneIn', { calendars, what: parts.join(', ') });
 }
 
-/** The title of the dialog asking first: the Undo or redo of the Snapshot it names. */
-export function askingTitle(asking: AsksFirst, redo: boolean, now: Date): string {
-  const change = changeText(asking.namedChange, asking.title, now);
-  return t(redo ? 'undo.ask.redoTitle' : 'undo.ask.undoTitle', { what: change });
-}
-
-/** The later change a line of the dialog names: a replacement first, then the server's, then the first. */
-function namedLaterChange(laterChanges: LaterChange[]): LaterChange | undefined {
-  return (
-    laterChanges.find((later) => later.replaced) ??
-    laterChanges.find((later) => onServer(later.origin)) ??
-    laterChanges[0]
-  );
-}
-
-/** The Server Event Replacement whose Undo, limited to `leftOut`'s UID, restores the user's version. */
-export function replacement(leftOut: LeftOut): LaterChange | undefined {
-  if (leftOut.reason.kind !== 'conflict') return undefined;
-  return leftOut.reason.later_changes.find((later) => later.replaced);
-}
-
-/** The dialog's line for `leftOut`: why it is left out, or for a move's one side what taking it back does. */
-export function leftOutText(leftOut: LeftOut, names: Directory): string {
-  const { reason } = leftOut;
-  const title = titleText(leftOut.title);
-  const calendar = calendarName(names, leftOut.calendar);
+/** The toast after an Undo, or after a redo where `redo`, that `reason` blocks. */
+export function blockedText(reason: BlockedReason, redo: boolean): string {
+  const texts = redo ? 'undo.redoBlocked' : 'undo.blocked';
   switch (reason.kind) {
-    case 'readOnly':
-      return t('undo.leftOut.readOnly', { title, calendar });
-    case 'moveSide': {
-      const restores = reason.then === 'restoredInOrigin';
-      if (reason.other_side.kind === 'removed') {
-        const key = restores ? 'undo.leftOut.removedRestore' : 'undo.leftOut.removedDelete';
-        return t(key, { title, calendar });
-      }
-      const other = calendarName(names, reason.other_side.calendar);
-      const key = restores ? 'undo.leftOut.readOnlyRestore' : 'undo.leftOut.readOnlyDelete';
-      return t(key, { title, calendar, other });
-    }
-    case 'conflict': {
-      const later = namedLaterChange(reason.later_changes);
-      if (later === undefined) return t('undo.leftOut.changed', { title });
-      if (later.replaced) return t('undo.leftOut.replaced', { title });
-      if (onServer(later.origin)) return t('undo.leftOut.server', { title });
-      const action =
-        later.origin.kind === 'userAction'
-          ? t(`undo.by.${later.origin.action}`)
-          : t(`undo.by.${later.origin.kind}`);
-      return t('undo.leftOut.own', { title, action });
-    }
+    case 'changedOnServer':
+      return t(`${texts}.changedOnServer`, { title: titleText(reason.title) });
+    case 'calendarReadOnly':
+      return t(`${texts}.calendarReadOnly`, { calendar: reason.name });
+    case 'calendarRemoved':
+      return t(`${texts}.calendarRemoved`);
   }
 }

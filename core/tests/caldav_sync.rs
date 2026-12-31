@@ -8,8 +8,8 @@ use freecal_core::{
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, date, details, event, ics, newest_snapshot, put_events, recurrence_id, undo,
-    undone, write_files,
+    Harness, OnServer, date, details, event, ics, newest_snapshot, put_events, recurrence_id,
+    write_files,
 };
 
 impl OnServer {
@@ -786,50 +786,30 @@ mod privileges {
 mod undo {
     use super::*;
 
-    use freecal_core::LeftOutReason;
-    use support::asks;
-
-    /// ADR 0015: the next write is conditional on what the server has now.
+    /// ADR 0027: such a sync leaves the Event's Entry Versions alone.
     #[test]
-    fn restores_the_previous_entry_version_and_leaves_the_object_as_the_server_has_it() {
+    fn is_not_blocked_by_a_sync_that_changed_only_the_object() {
         let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
-        synced.put("standup", standup("Standup moved"));
-        synced.sync().unwrap();
-        let sync = newest_snapshot(&synced.harness);
-        let served = synced
-            .radicale
-            .get_event(&synced.user, &synced.url, "standup");
-
-        undo(&synced.core, sync);
-
-        assert_eq!(synced.titles(), ["Standup"]);
-        let held = synced.held("Standup").unwrap();
-        assert_eq!((held.etag, held.data), (Some(served.0), served.1));
-    }
-
-    #[test]
-    fn of_a_sync_is_not_asked_about_by_a_later_sync_that_changed_only_the_object() {
-        let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
-        synced.put("standup", standup("Standup moved"));
-        synced.sync().unwrap();
-        let sync = newest_snapshot(&synced.harness);
+        synced
+            .core
+            .delete_event(&synced.event("Standup").reference)
+            .unwrap();
+        support::ctrl_z(&synced.core);
+        synced.sync();
         // A property FreeCal doesn't read: a new ETag and data, the same Event.
         synced.put(
             "standup",
             ics(
-                "BEGIN:VEVENT\nUID:standup\nSUMMARY:Standup moved\nDTSTART:20261005T070000Z\n\
+                "BEGIN:VEVENT\nUID:standup\nSUMMARY:Standup\nDTSTART:20261005T070000Z\n\
                  DTEND:20261005T073000Z\nX-UNKNOWN:new\nEND:VEVENT\n",
             ),
         );
 
         assert_eq!(synced.sync(), None);
-        assert_eq!(
-            synced.held_etag("Standup moved"),
-            Some(synced.etag("standup"))
-        );
-        undo(&synced.core, sync);
+        assert_eq!(synced.held_etag("Standup"), Some(synced.etag("standup")));
+        support::redo(&synced.core);
 
-        assert_eq!(synced.titles(), ["Standup"]);
+        assert_eq!(synced.titles(), Vec::<String>::new());
     }
 
     /// As a delete already sent would be: the Event counts as not yet on
@@ -841,136 +821,13 @@ mod undo {
             .core
             .delete_event(&synced.event("Standup").reference)
             .unwrap();
-        let deleted = newest_snapshot(&synced.harness);
         synced.delete("standup");
         synced.sync();
 
-        undo(&synced.core, deleted);
+        support::ctrl_z(&synced.core);
 
         let id = synced.event("Standup").reference.identity.event;
         assert_eq!(synced.core.original_server_data(id).unwrap(), None);
-    }
-
-    #[test]
-    fn brings_back_what_the_server_deleted_and_removes_what_it_added() {
-        let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
-        synced.delete("standup");
-        synced.put(
-            "review",
-            ics(&event(
-                "review",
-                "DTSTART:20261006T070000Z",
-                "DTEND:20261006T080000Z",
-            )),
-        );
-        synced.sync().unwrap();
-        let sync = newest_snapshot(&synced.harness);
-        assert_eq!(synced.titles(), ["review"]);
-
-        undo(&synced.core, sync);
-
-        assert_eq!(synced.titles(), ["Standup"]);
-    }
-
-    /// A daily Event in Berlin with an Exception titled `title` for 6
-    /// October, its recurrence ID in Berlin; or, without `daily`, the
-    /// Exception alone, its recurrence ID naming the same instant in UTC.
-    fn daily_and_moved(daily: bool, title: &str) -> Vec<u8> {
-        let (daily, recurrence_id) = if daily {
-            (
-                "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\n\
-                 DTSTART;TZID=Europe/Berlin:20261005T090000\n\
-                 DTEND;TZID=Europe/Berlin:20261005T100000\n\
-                 RRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT\n",
-                ";TZID=Europe/Berlin:20261006T090000",
-            )
-        } else {
-            ("", ":20261006T070000Z")
-        };
-        ics(&format!(
-            "{daily}BEGIN:VEVENT\nUID:daily\nSUMMARY:{title}\n\
-             RECURRENCE-ID{recurrence_id}\nDTSTART:20261006T100000Z\n\
-             DTEND:20261006T110000Z\nEND:VEVENT\n"
-        ))
-    }
-
-    /// ADR 0022: once its Recurring Event went, the Exception's recurrence
-    /// ID is in UTC; the Undo of an earlier change to it names its
-    /// Occurrence alike on every side and finds that as a later change.
-    #[test]
-    fn of_a_change_to_an_exception_finds_its_recurring_event_going_later() {
-        let synced = OnServer::writable_with(&[("daily", daily_and_moved(true, "Moved"))]);
-        synced.put("daily", daily_and_moved(true, "Renamed"));
-        let renamed = synced.sync().unwrap();
-        synced.put("daily", daily_and_moved(false, "Renamed"));
-        let went = synced.sync().unwrap();
-        assert_eq!(synced.titles(), ["Renamed"]);
-
-        let asked = asks(synced.core.undo_snapshot(renamed, None, None).unwrap());
-
-        let [left_out] = asked.left_out.as_slice() else {
-            panic!("one Occurrence left out: {asked:?}");
-        };
-        let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
-            panic!("a Conflict: {asked:?}");
-        };
-        let snapshots: Vec<_> = later_changes.iter().map(|later| later.snapshot).collect();
-        assert_eq!(snapshots, [went]);
-    }
-
-    /// A later change to the Exception after its Recurring Event went
-    /// names it as it is stored, in UTC, so that the window can open it.
-    #[test]
-    fn of_a_change_to_an_exception_names_its_later_change_as_stored() {
-        let synced = OnServer::writable_with(&[("daily", daily_and_moved(true, "Moved"))]);
-        synced.put("daily", daily_and_moved(true, "Renamed"));
-        let renamed = synced.sync().unwrap();
-        synced.put("daily", daily_and_moved(false, "Renamed"));
-        synced.sync().unwrap();
-        synced.put("daily", daily_and_moved(false, "Again"));
-        let again = synced.sync().unwrap();
-
-        let asked = asks(synced.core.undo_snapshot(renamed, None, None).unwrap());
-
-        let later: Vec<_> = (asked.left_out.iter())
-            .filter_map(|left_out| match &left_out.reason {
-                LeftOutReason::Conflict { later_changes } => Some(later_changes),
-                _ => None,
-            })
-            .flatten()
-            .filter(|later| later.snapshot == again)
-            .collect();
-        let [later] = later.as_slice() else {
-            panic!("one later change by the last sync: {asked:?}");
-        };
-        assert_eq!(details(&synced.core, later.event).title, "Again");
-    }
-
-    #[test]
-    fn of_one_event_of_a_sync_leaves_the_others() {
-        let synced = OnServer::writable_with(&[("standup", standup("Standup"))]);
-        synced.delete("standup");
-        synced.put(
-            "review",
-            ics(&event(
-                "review",
-                "DTSTART:20261006T070000Z",
-                "DTEND:20261006T080000Z",
-            )),
-        );
-        synced.sync().unwrap();
-        let sync = newest_snapshot(&synced.harness);
-
-        undone(
-            synced
-                .core
-                .undo_snapshot(sync, Some("review"), None)
-                .unwrap(),
-        );
-
-        assert_eq!(synced.titles(), Vec::<String>::new());
-        undo(&synced.core, sync);
-        assert_eq!(synced.titles(), ["Standup"]);
     }
 }
 
@@ -1383,13 +1240,11 @@ mod server_objects {
             }
             synced.delete("weekly");
 
-            let sync = synced.sync().unwrap();
+            synced.sync().unwrap();
 
             assert_eq!(synced.titles(), ["Moved"], "tokens: {tokens}");
             assert!(synced.href("Moved").ends_with("/weekly-moved.ics"));
             assert_eq!(synced.sync(), None, "tokens: {tokens}");
-            undo(&synced.core, sync);
-            assert_eq!(synced.titles(), ["Weekly", "Weekly", "Weekly"]);
         }
     }
 
@@ -1862,28 +1717,6 @@ mod server_objects {
                     Some(recurrence_id("2026-10-12T08:00:00[UTC]"))
                 );
             }
-        }
-
-        /// Undoing the Incoming Sync that brought its Recurring Event leaves
-        /// it an Event of its own again.
-        #[test]
-        fn undoing_the_sync_that_brought_its_recurring_event_leaves_it_alone() {
-            let synced = OnServer::writable_with(&[("weekly", ics(&moved_in_new_york("Moved")))]);
-            let id = synced.event("Moved").reference.identity.event;
-            synced.write(
-                "weekly",
-                ics(&format!(
-                    "{}{}",
-                    recurring("Weekly"),
-                    moved_in_new_york("Moved")
-                )),
-            );
-            synced.sync().unwrap();
-
-            support::undo(&synced.core, support::newest_snapshot(&synced.harness));
-
-            assert_eq!(shown(&synced), alone("Moved"));
-            assert_eq!(synced.event("Moved").reference.identity.event, id);
         }
 
         /// Imports the `.ics` file holding `body` into the Calendar,

@@ -10,7 +10,7 @@ use support::reference;
 use freecal_core::StaleChoice;
 use freecal_core::{Colour, CoreError, ExistingEvents, ImportFile, ScopeChoice, StartedBy};
 use support::radicale::{NewCalendar, Radicale, User};
-use support::{OnServer, date, details, draft, ics, newest_snapshot, on, put_events, timed, undo};
+use support::{OnServer, date, details, draft, ics, on, put_events, timed};
 
 /// An attendee who isn't the user.
 const GUEST: &str = "ATTENDEE;CN=Bob;PARTSTAT=ACCEPTED:mailto:bob@example.com\n";
@@ -196,31 +196,6 @@ fn an_attendee_with_an_address_the_server_gives_for_the_user_is_no_guest() {
         user,
         &[("mine", meeting("mine", &user_attendees))],
     ));
-}
-
-/// ADR 0020: an Undo takes back an Event with guests like any other.
-#[test]
-fn undoing_a_sync_takes_back_an_event_with_guests() {
-    let server = OnServer::writable_with(&[("meeting", meeting("meeting", ""))]);
-    let renamed = String::from_utf8(meeting("meeting", GUEST))
-        .unwrap()
-        .replace("SUMMARY:meeting", "SUMMARY:renamed")
-        .into_bytes();
-    server
-        .radicale
-        .put_event(&server.user, &server.url, "meeting", renamed);
-    server
-        .radicale
-        .put_event(&server.user, &server.url, "other", meeting("other", ""));
-    server
-        .core
-        .sync_account(server.account, StartedBy::FreeCal)
-        .unwrap();
-    assert!(server.has_guests("renamed"));
-
-    undo(&server.core, newest_snapshot(&server.harness));
-
-    assert_eq!(server.titles(), ["meeting"]);
 }
 
 #[test]

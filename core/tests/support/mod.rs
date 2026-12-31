@@ -19,7 +19,7 @@ use freecal_core::{
     OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ServerObject,
     ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus, WiderChoice,
 };
-use freecal_core::{AsksFirst, UndoReply, Undone};
+use freecal_core::{BlockedReason, UndoReply, Undone};
 use tempfile::TempDir;
 
 use radicale::{NewCalendar, Radicale, RewritingProxy, User};
@@ -914,31 +914,26 @@ pub fn drop_snapshot(harness: &Harness, snapshot: SnapshotId) {
 pub fn undone(reply: UndoReply) -> Undone {
     match reply {
         UndoReply::Undone(undone) => undone,
-        UndoReply::AsksFirst(asks) => panic!("asks first: {asks:?}"),
+        other => panic!("nothing taken back: {other:?}"),
     }
 }
 
-/// What the Undo `reply` says it would leave out, asking first.
-pub fn asks(reply: UndoReply) -> AsksFirst {
+/// Why the Undo `reply` says the next step is blocked.
+pub fn blocked(reply: UndoReply) -> BlockedReason {
     match reply {
-        UndoReply::AsksFirst(asks) => asks,
-        UndoReply::Undone(undone) => panic!("made at once: {undone:?}"),
+        UndoReply::Blocked { reason } => reason,
+        other => panic!("not blocked: {other:?}"),
     }
 }
 
-/// The Undo Ctrl+Z made at once.
+/// The Undo Ctrl+Z made.
 pub fn ctrl_z(core: &Core) -> Undone {
-    undone(core.ctrl_z().unwrap().expect("a Snapshot to take back"))
+    undone(core.ctrl_z().unwrap())
 }
 
-/// The Undo redo made at once.
+/// The Undo redo made.
 pub fn redo(core: &Core) -> Undone {
-    undone(core.redo().unwrap().expect("an Undo to take back"))
-}
-
-/// Takes back the Snapshot `snapshot`, which it does at once.
-pub fn undo(core: &Core, snapshot: SnapshotId) -> Undone {
-    undone(core.undo_snapshot(snapshot, None, None).unwrap())
+    undone(core.redo().unwrap())
 }
 
 /// The choice in the Scope Prompt of `scope` for a change to the

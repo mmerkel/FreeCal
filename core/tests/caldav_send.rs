@@ -208,16 +208,6 @@ impl OnServer {
             )
             .unwrap();
     }
-
-    /// Takes back the Snapshot `snapshot`, and returns the Undo's.
-    fn undo(&self, snapshot: SnapshotId) -> SnapshotId {
-        support::undo(&self.core, snapshot).undo
-    }
-
-    /// The newest Snapshot.
-    fn newest(&self) -> SnapshotId {
-        support::newest_snapshot(&self.harness)
-    }
 }
 
 /// A server Event with properties FreeCal doesn't show.
@@ -437,14 +427,13 @@ fn a_sent_change_is_in_the_calendar_history_and_sending_makes_no_snapshot() {
         .core
         .create_event(dentist(on_server.work))
         .unwrap();
-    let creation = on_server.newest();
 
     assert_eq!(on_server.sync(), []);
 
     let href = on_server.held("Dentist").expect("sent").href;
     // The creation's Snapshot holds no earlier Entry Version, so its Undo
     // deletes the Event, and that is sent too.
-    on_server.undo(creation);
+    support::ctrl_z(&on_server.core);
     assert_eq!(on_server.sync(), []);
     let status = on_server.radicale.status_of(
         &on_server.user,
@@ -478,7 +467,6 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
             },
         )
         .unwrap();
-    let edited = on_server.newest();
     assert_eq!(on_server.sync(), []);
     assert!(
         on_server
@@ -486,7 +474,7 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
             .contains("SUMMARY:Standup moved")
     );
 
-    on_server.undo(edited);
+    support::ctrl_z(&on_server.core);
     assert_eq!(on_server.sync(), []);
     assert!(
         on_server
@@ -498,9 +486,8 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
         .core
         .delete_event(&on_server.event("Standup").reference)
         .unwrap();
-    let deleted = on_server.newest();
     assert_eq!(on_server.sync(), []);
-    on_server.undo(deleted);
+    support::ctrl_z(&on_server.core);
     assert_eq!(on_server.sync(), []);
 
     let held = on_server.held("Standup").expect("created again");
@@ -983,7 +970,6 @@ mod recurrence {
             Scope::All,
             timed("2026-10-05T18:00:00", "2026-10-05T20:00:00"),
         );
-        let moved = on_server.newest();
         on_server.sync();
 
         let kept = [
@@ -1003,7 +989,7 @@ mod recurrence {
         on_server.assert_read_back(on_server.work, &on_server.url);
 
         // Undone, the Occurrences are an hour long again.
-        on_server.undo(moved);
+        support::ctrl_z(&on_server.core);
         on_server.sync();
         let text = on_server.on_server("yoga");
         for kept in kept {
@@ -1030,8 +1016,7 @@ mod recurrence {
 }
 
 /// Ticket 125: an undo or redo in a server Calendar is sent like any
-/// other change, under the original identity, and an undone sync stays
-/// undone.
+/// other change, under the original identity.
 mod undo {
     use super::*;
 
@@ -1064,16 +1049,15 @@ mod undo {
         let (on_server, _) = OnServer::with_yoga(3);
         let second = on_server.on("2026-10-12");
         on_server.core.delete_occurrence(&second.reference).unwrap();
-        let cancelled = on_server.newest();
         on_server.sync();
         assert_eq!(on_server.another_client_shows(&on_server.url).len(), 2);
 
-        let undo = on_server.undo(cancelled);
+        support::ctrl_z(&on_server.core);
         on_server.sync();
         assert_eq!(on_server.shows(on_server.work).len(), 3);
         on_server.assert_read_back(on_server.work, &on_server.url);
 
-        on_server.undo(undo);
+        support::redo(&on_server.core);
         on_server.sync();
         assert_eq!(on_server.shows(on_server.work).len(), 2);
         on_server.assert_read_back(on_server.work, &on_server.url);
@@ -1091,11 +1075,10 @@ mod undo {
             .core
             .delete_event(&on_server.event("Standup").reference)
             .unwrap();
-        let deleted = on_server.newest();
         on_server.sync();
         assert_eq!(on_server.names(&on_server.url), Vec::<String>::new());
 
-        on_server.undo(deleted);
+        support::ctrl_z(&on_server.core);
         on_server.sync();
 
         assert_eq!(on_server.names(&on_server.url), ["standup"]);
@@ -1103,66 +1086,6 @@ mod undo {
         assert!(text.contains("UID:standup"), "{text}");
         assert!(text.contains("SUMMARY:Standup\r\n"), "{text}");
         on_server.assert_read_back(on_server.work, &on_server.url);
-    }
-
-    /// The undo leaves the Calendar's sync token alone, so only sending it
-    /// keeps the server's version from coming back.
-    #[test]
-    fn an_undone_sync_is_sent_and_stays_undone() {
-        let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
-        on_server.radicale.put_event(
-            &on_server.user,
-            &on_server.url,
-            "standup",
-            standup("Standup on the server"),
-        );
-        on_server.sync();
-        let synced = on_server.newest();
-        assert_eq!(on_server.titles(), ["Standup on the server"]);
-
-        on_server.undo(synced);
-        on_server.sync();
-
-        assert_eq!(on_server.titles(), ["Standup"]);
-        let text = on_server.on_server("standup");
-        assert!(text.contains("SUMMARY:Standup\r\n"), "{text}");
-        assert!(text.contains("X-CUSTOM;X-PARAM=1:kept as it is"), "{text}");
-        on_server.assert_read_back(on_server.work, &on_server.url);
-        on_server.sync();
-        assert_eq!(on_server.titles(), ["Standup"]);
-    }
-
-    /// ADR 0015's takeover: another client deletes the resource keeping
-    /// the UID, so an Ignored Resource holding it takes over. Undoing that
-    /// sync brings back Events the resource that took over doesn't hold;
-    /// sending the undo writes them into it, so that no later sync drops
-    /// them.
-    #[test]
-    fn an_undone_sync_with_a_takeover_writes_the_events_back_into_the_resource_that_took_over() {
-        let on_server = OnServer::writable_with_files(&[
-            ("a-standup", standup("Standup A")),
-            ("b-standup", standup("Standup B")),
-        ]);
-        on_server
-            .radicale
-            .delete_event(&on_server.user, &on_server.url, "a-standup");
-        on_server.sync();
-        let synced = on_server.newest();
-        assert_eq!(on_server.titles(), ["Standup B"]);
-
-        on_server.undo(synced);
-        on_server.sync();
-
-        assert_eq!(on_server.titles(), ["Standup A"]);
-        assert_eq!(on_server.names(&on_server.url), ["b-standup"]);
-        assert!(
-            on_server
-                .on_server("b-standup")
-                .contains("SUMMARY:Standup A")
-        );
-        on_server.assert_read_back(on_server.work, &on_server.url);
-        on_server.sync();
-        assert_eq!(on_server.titles(), ["Standup A"]);
     }
 }
 

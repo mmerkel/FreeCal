@@ -27,10 +27,7 @@ use crate::{
     AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
     SyncStatus, SyncStatusReport, SyncStatuses,
 };
-use crate::{
-    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange,
-    UndoAnswer, UndoReply, Unwritable,
-};
+use crate::{BlockedReason, ChangedIn, NamedChange, UndoReply};
 use crate::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown, ShownGroup};
 use crate::{FieldGroup, Meanwhile, SavedEdit, StaleChoice};
 use crate::{SnapshotId, SnapshotOrigin, Undone, UserAction};
@@ -98,7 +95,6 @@ fn types() -> (String, Vec<String>) {
     types.visit::<ExistingEvents>();
     types.visit::<ImportOutcome>();
     types.visit::<UndoReply>();
-    types.visit::<UndoAnswer>();
     types.visit::<EventHistoryLine>();
     types.visit::<ErrorCode>();
     types.visit::<SyncStatuses>();
@@ -264,52 +260,15 @@ fn samples_file() -> (String, Vec<String>) {
             events: 2,
         }],
     };
-    let later_change = LaterChange {
-        event: exception_id,
-        snapshot: SnapshotId(9),
-        origin: SnapshotOrigin::UserAction {
-            action: UserAction::Rescheduled,
+    let blocked_reasons = [
+        BlockedReason::CalendarRemoved,
+        BlockedReason::CalendarReadOnly {
+            name: "Home".to_owned(),
         },
-        replaced: false,
-    };
-    let left_out_reasons = [
-        LeftOutReason::Conflict {
-            later_changes: vec![later_change.clone()],
-        },
-        LeftOutReason::ReadOnly,
-        LeftOutReason::MoveSide {
-            other_side: Unwritable::ReadOnly {
-                calendar: CalendarId(3),
-            },
-            then: MoveSideTakenBack::RestoredInOrigin,
-        },
-        LeftOutReason::MoveSide {
-            other_side: Unwritable::Removed,
-            then: MoveSideTakenBack::DeletedFromTarget,
+        BlockedReason::ChangedOnServer {
+            title: "Dentist".to_owned(),
         },
     ];
-    let asks_first = AsksFirst {
-        taken_back: SnapshotId(7),
-        named_change: NamedChange {
-            origin: SnapshotOrigin::UserAction {
-                action: UserAction::Deleted,
-            },
-            made_at,
-        },
-        title: None,
-        uid: Some("dentist@example.org".into()),
-        left_out: left_out_reasons
-            .iter()
-            .map(|reason| LeftOut {
-                event: event_id,
-                calendar: CalendarId(3),
-                uid: "dentist@example.org".to_owned(),
-                title: "Dentist".to_owned(),
-                reason: reason.clone(),
-            })
-            .collect(),
-        others: 2,
-    };
     let schedule = ScheduleShown {
         shown_times: timed,
         repeat: Some(repeat),
@@ -681,26 +640,15 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[SnapshotId(7)]),
         samples(&[
             UndoReply::Undone(undone.clone()),
-            UndoReply::AsksFirst(asks_first.clone()),
+            UndoReply::Blocked {
+                reason: BlockedReason::CalendarRemoved,
+            },
+            UndoReply::NothingToTakeBack,
         ]),
         samples(std::slice::from_ref(&undone.changed[0])),
-        samples(&[undone.named_change, asks_first.named_change]),
+        samples(&[undone.named_change]),
         samples(&[undone]),
-        samples(std::slice::from_ref(&asks_first)),
-        samples(&asks_first.left_out),
-        samples(&left_out_reasons),
-        samples(&[later_change]),
-        samples(&[
-            Unwritable::ReadOnly {
-                calendar: CalendarId(3),
-            },
-            Unwritable::Removed,
-        ]),
-        samples(&[
-            MoveSideTakenBack::RestoredInOrigin,
-            MoveSideTakenBack::DeletedFromTarget,
-        ]),
-        samples(&[UndoAnswer::TheOthers, UndoAnswer::AllOverTheLaterChanges]),
+        samples(&blocked_reasons),
         samples(&[history_line]),
         samples(&history_changes),
         samples(&field_group_changes),

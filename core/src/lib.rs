@@ -60,9 +60,8 @@ pub use event::{
     TakenFields, UnsentChange, WiderChoice,
 };
 pub use history::{
-    AsksFirst, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, LaterChange,
-    LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange, ScheduleShown, ShownGroup, SnapshotId,
-    SnapshotOrigin, UndoAnswer, UndoReply, Undone, Unwritable, UserAction,
+    BlockedReason, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, NamedChange,
+    ScheduleShown, ShownGroup, SnapshotId, SnapshotOrigin, UndoReply, Undone, UserAction,
 };
 pub use import::{
     ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary, ImportedEvent,
@@ -1140,35 +1139,11 @@ impl Core {
         })
     }
 
-    /// Takes back the Snapshot `snapshot` with an Undo, a Snapshot of its
-    /// own (ADR 0020, "An Undo"), limited to the Events of the UID `uid`
-    /// where given, a move with both its sides ("Limited to one Event"):
-    /// each Event it changed goes back to the version before, combined by
-    /// Field Group with a later change. Any Snapshot in effect can be taken
-    /// back, an Incoming Sync Snapshot too. Where it would leave out an Event
-    /// (a Conflict, a Calendar marked read-only or removed), it writes nothing
-    /// and asks first, unless `answer` answers. Refused, writing nothing, where
-    /// it would change nothing, where it is taken back already and where it
-    /// didn't change `uid`. The window calls it from ticket 183.
-    pub fn undo_snapshot(
-        &self,
-        snapshot: SnapshotId,
-        uid: Option<&str>,
-        answer: Option<UndoAnswer>,
-    ) -> Result<UndoReply> {
-        // Until tickets 311 and 313 hand it the Snapshot the dialog read.
-        let read = SnapshotRead::NothingReadBefore;
-        self.write_snapshot(SnapshotOrigin::Undo, read, |snapshot_writer| {
-            history::undo_snapshot(snapshot_writer, snapshot, uid, answer)
-        })
-    }
-
-    /// Ctrl+Z (ADR 0020, "Ctrl+Z"): takes back the newest of the user's
-    /// own Snapshots in effect, across all Calendars, as
-    /// [`Core::undo_snapshot`] does, passing over those of which nothing
-    /// can be written or whose Undo would change nothing; none when there
-    /// is none.
-    pub fn ctrl_z(&self) -> Result<Option<UndoReply>> {
+    /// Ctrl+Z (ADR 0027): takes back the newest of the user's own
+    /// Snapshots in effect, across all Calendars, whole, with an Undo, a
+    /// Snapshot of its own; or says why it is blocked, writing nothing. One
+    /// whose every Event is in a Read-only Calendar is passed over.
+    pub fn ctrl_z(&self) -> Result<UndoReply> {
         // Until ticket 313 hands it the Snapshot the window read.
         self.write_snapshot(
             SnapshotOrigin::Undo,
@@ -1177,10 +1152,10 @@ impl Core {
         )
     }
 
-    /// Redo (ADR 0020, "Redo"): takes back the newest Undo in effect that
-    /// isn't a redo, as [`Core::undo_snapshot`] does; none when there is
-    /// none, as after a change of the user's own since.
-    pub fn redo(&self) -> Result<Option<UndoReply>> {
+    /// Redo (ADR 0027): takes back the newest Undo in effect that isn't a
+    /// redo, as [`Core::ctrl_z`] does a change; after a change of the user's
+    /// own since, there is nothing to take back.
+    pub fn redo(&self) -> Result<UndoReply> {
         // Until ticket 313 hands it the Snapshot the window read.
         self.write_snapshot(
             SnapshotOrigin::Undo,

@@ -17,11 +17,8 @@ pub use event_history::{
     EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown, ShownGroup,
 };
 
-pub use undo::{
-    AsksFirst, ChangedIn, LaterChange, LeftOut, LeftOutReason, MoveSideTakenBack, NamedChange,
-    UndoAnswer, UndoReply, Undone, Unwritable,
-};
-pub(crate) use undo::{UndoOf, ctrl_z, redo, undo_snapshot};
+pub use undo::{BlockedReason, ChangedIn, NamedChange, UndoReply, Undone};
+pub(crate) use undo::{ctrl_z, redo};
 
 use std::collections::BTreeMap;
 
@@ -156,7 +153,7 @@ impl SnapshotOrigin {
     }
 
     /// Whether it is one of the user's own changes, which Ctrl+Z takes
-    /// back (ADR 0020, "Ctrl+Z"): a user action or an import.
+    /// back (ADR 0027): a user action or an import.
     pub(crate) fn is_users_own(self) -> bool {
         match self {
             SnapshotOrigin::UserAction { .. } | SnapshotOrigin::Import => true,
@@ -196,8 +193,8 @@ pub(crate) type ContentsAfterwards = BTreeMap<EventEntryId, Option<ContentAfterw
 /// [`SnapshotWriter::write_contents`].
 pub(crate) enum ContentAfterwards {
     /// An Entry Version of the Event Entry, brought back with a new Version
-    /// Span: what an Undo does where nothing changed since (ADR 0020). `fields`
-    /// are the Entry Version's own.
+    /// Span: what an Undo does (ADR 0027). `fields` are the Entry Version's
+    /// own.
     BroughtBack {
         id: EntryVersionId,
         fields: EventFields,
@@ -230,8 +227,8 @@ pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: SnapshotOrigin,
     made_at: i64,
-    /// For an Undo, what it takes back.
-    undo: Option<UndoOf>,
+    /// For an Undo, the Snapshot it takes back.
+    undoes: Option<SnapshotId>,
     /// The Snapshot its caller read at ([`SnapshotRead`]).
     read: SnapshotId,
     snapshot: Option<SnapshotId>,
@@ -262,8 +259,8 @@ pub(crate) enum SnapshotRead {
     /// for the read. True of a creation, which depends on no read, and of an
     /// Incoming Sync, which compares inside its own write. Untrue, until
     /// the tickets named, of an import (318 hands it the preview's
-    /// Snapshot) and of an Undo and a redo (311 and 313 hand the Snapshot
-    /// their dialog or the window read). The core makes it for these
+    /// Snapshot) and of an Undo and a redo (313 hands the Snapshot
+    /// the window read). The core makes it for these
     /// alone; tests make it too.
     NothingReadBefore,
 }
@@ -288,7 +285,7 @@ pub(crate) fn write_snapshot<T>(
         database_transaction,
         origin,
         made_at,
-        undo: None,
+        undoes: None,
         read,
         snapshot: None,
         calendars: Vec::new(),
@@ -304,11 +301,11 @@ pub(crate) fn write_snapshot<T>(
 }
 
 impl<'a> SnapshotWriter<'a> {
-    /// Makes the Snapshot the Undo `undo`, before its first change; the
+    /// Makes the Snapshot the Undo of `undone`, before its first change; the
     /// Local Store refuses it for any origin but an Undo.
-    pub(crate) fn undoes(&mut self, undo: UndoOf) {
+    pub(crate) fn undoes(&mut self, undone: SnapshotId) {
         debug_assert!(self.snapshot.is_none(), "an Undo names its target first");
-        self.undo = Some(undo);
+        self.undoes = Some(undone);
     }
 
     /// The Snapshot its caller read at, which a change it is handed
@@ -354,7 +351,7 @@ impl<'a> SnapshotWriter<'a> {
     }
 
     /// (new term) Writes `contents`: how an Undo leaves the Event Entries
-    /// it knows (ADR 0020), deleted ones brought back, and the one write
+    /// it knows (ADR 0027), deleted ones brought back, and the one write
     /// that ends and opens Version Spans, which [`Self::replace`] and
     /// [`Self::delete`] go through too. Content equal to the
     /// current Entry Version's writes nothing. An Entry Version brought back
@@ -464,7 +461,7 @@ impl<'a> SnapshotWriter<'a> {
         fields: &EventFields,
     ) -> Result<()> {
         assert!(
-            self.undo.is_some(),
+            self.undoes.is_some(),
             "only an Undo brings back an Entry Version (ADR 0023)"
         );
         let snapshot = self.snapshot()?;
@@ -561,7 +558,7 @@ impl<'a> SnapshotWriter<'a> {
             return Ok(snapshot);
         }
         let snapshot =
-            versions::insert_snapshot(self.sql(), self.origin, self.made_at, self.undo.as_ref())?;
+            versions::insert_snapshot(self.sql(), self.origin, self.made_at, self.undoes)?;
         Ok(*self.snapshot.insert(snapshot))
     }
 

@@ -64,7 +64,6 @@ export const tauriCore: CoreApi = {
   discardImport: () => invoke('discard_import'),
   ctrlZ: () => invoke('ctrl_z'),
   redo: () => invoke('redo'),
-  undoSnapshot: (snapshot, uid, answer) => invoke('undo_snapshot', { snapshot, uid, answer }),
   openLink: (url) => invoke('open_link', { url }),
   version: () => invoke('version'),
   showWindow: () => invoke('show_window'),

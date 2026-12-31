@@ -1,18 +1,14 @@
 import type { CoreApi } from '../core/CoreApi';
 import type {
-  AsksFirst,
   Calendar,
   CalendarId,
   EventDraft,
   ExceptionCounts,
-  LaterChange,
-  LeftOut,
   ScopeChoice,
   ExistingEvents,
   OccurrenceIdentity,
   OccurrenceReference,
   ShownTimes,
-  UndoAnswer,
   UndoReply,
 } from '../core/types';
 import { errorText, t, tCount, titleText } from '../i18n';
@@ -20,7 +16,7 @@ import { logFailure } from './logFailure';
 import { sameIdentity } from './occurrenceIdentity';
 import { sameRepeat } from './repeat';
 import type { ScopeChange } from './ScopeDialog.svelte';
-import { undoneText } from './undoTexts';
+import { blockedText, undoneText } from './undoTexts';
 import { unsentAtQuit, unsentCount, type UnsentAtQuit } from './unsent';
 import { canEdit, whyReadOnly, type WindowModel } from './windowModel.svelte';
 
@@ -46,8 +42,6 @@ type Open =
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
   | { kind: 'notice'; title: string; body: string }
-  /** The dialog asking first about the Events an Undo, or a redo where `redo`, leaves out. */
-  | { kind: 'asksFirst'; asking: AsksFirst; redo: boolean }
   | { kind: 'settings' }
   | { kind: 'about' };
 
@@ -530,39 +524,18 @@ export class WindowDialogs {
   }
 
   /**
-   * Ctrl+Z (ADR 0020): takes back the user's newest own change in effect,
-   * after the Undo or redo running, if any; the toast says what it undid
-   * and offers "Redo", or the dialog asks first. While that dialog is open,
-   * a Ctrl+Z waiting does nothing.
+   * Ctrl+Z (ADR 0027): takes back the user's newest own change in effect,
+   * after the Undo or redo running, if any. The toast says what it undid
+   * and offers "Redo", or stays and says what blocks it. While a dialog is
+   * open, a Ctrl+Z waiting does nothing.
    */
   undo() {
-    return this.#take(() => this.#core.ctrlZ(), { redo: false, unlessOpen: true });
+    return this.#take(() => this.#core.ctrlZ(), false);
   }
 
   /** Ctrl+Shift+Z: takes back the newest Undo in effect, as `undo` does, without "Redo". */
   redo() {
-    return this.#take(() => this.#core.redo(), { redo: true, unlessOpen: true });
-  }
-
-  /** Answers the open dialog asking first, taking back as `answer` says. */
-  answerAsksFirst(answer: UndoAnswer) {
-    if (this.#open?.kind !== 'asksFirst') return Promise.resolve();
-    const { asking, redo } = this.#open;
-    this.close();
-    return this.#take(() => this.#core.undoSnapshot(asking.takenBack, asking.uid, answer), {
-      redo,
-    });
-  }
-
-  /**
-   * "Restore my version" of `leftOut`, from the dialog asking first: the
-   * Undo of the Incoming Sync Snapshot of `replacement`, limited to its UID.
-   */
-  restoreMyVersion(leftOut: LeftOut, replacement: LaterChange) {
-    this.close();
-    return this.#take(() => this.#core.undoSnapshot(replacement.snapshot, leftOut.uid, null), {
-      redo: false,
-    });
+    return this.#take(() => this.#core.redo(), true);
   }
 
   /**
@@ -645,19 +618,16 @@ export class WindowDialogs {
 
   /**
    * Runs the Undo, or redo where `redo`, that `run` asks the core for once
-   * the one before has settled, and shows its reply; where `unlessOpen`,
-   * nothing if a dialog is open by then.
+   * the one before has settled, and shows its reply; nothing if a dialog is
+   * open by then.
    */
-  #take(
-    run: () => Promise<UndoReply | null>,
-    { redo, unlessOpen = false }: { redo: boolean; unlessOpen?: boolean },
-  ): Promise<void> {
+  #take(run: () => Promise<UndoReply>, redo: boolean): Promise<void> {
     // The chain never rejects: a failure of the core is shown as a toast
     // that stays, and showing the reply runs after, outside the `try`, so
     // that an Undo done is never called failed.
     this.#taking = this.#taking.then(async () => {
-      if (unlessOpen && this.isOpen) return;
-      let reply: UndoReply | null;
+      if (this.isOpen) return;
+      let reply: UndoReply;
       try {
         reply = await run();
       } catch (error) {
@@ -672,28 +642,25 @@ export class WindowDialogs {
     return this.#taking;
   }
 
-  /** Shows `reply`, to an Undo or a redo where `redo`: the toast, or the dialog asking first. */
-  #showReply(reply: UndoReply | null, redo: boolean) {
-    if (reply === null) {
-      this.#confirm(t(redo ? 'undo.nothingToRedo' : 'undo.nothingToUndo'));
-    } else if (reply.kind === 'asksFirst') {
-      this.#show({ kind: 'asksFirst', asking: reply, redo });
-    } else {
-      // Before the Directory is first read no Calendar is shown, so none
-      // can be undone; the texts name an unknown Calendar as such.
-      const directory = this.#model.directory ?? { accounts: [], calendars: [] };
-      const message = undoneText(reply, redo, directory, new Date());
-      this.#toast = { message, stays: false };
-      // Its redo is the Undo of this Undo: exactly it, while this toast
-      // shows, which the next change's or Undo's toast replaces.
-      if (!redo) {
-        // `#take` shows every failure as a toast, and its promise never rejects.
-        const run = () =>
-          void this.#take(() => this.#core.undoSnapshot(reply.undo, null, null), {
-            redo: true,
-            unlessOpen: true,
-          });
-        this.#toast.action = { label: t('undo.redo'), run };
+  /** Shows `reply`, to an Undo or a redo where `redo`, as a toast. */
+  #showReply(reply: UndoReply, redo: boolean) {
+    switch (reply.kind) {
+      case 'nothingToTakeBack':
+        this.#confirm(t(redo ? 'undo.nothingToRedo' : 'undo.nothingToUndo'));
+        return;
+      case 'blocked':
+        this.#toast = { message: blockedText(reply.reason, redo), stays: true };
+        return;
+      case 'undone': {
+        // Before the Directory is first read no Calendar is shown, so none
+        // can be undone; the texts name an unknown Calendar as such.
+        const directory = this.#model.directory ?? { accounts: [], calendars: [] };
+        const message = undoneText(reply, redo, directory, new Date());
+        this.#toast = { message, stays: false };
+        // While this toast shows, the newest Undo is this one: the next
+        // change's or Undo's toast replaces it. `redo` shows every failure
+        // as a toast, and its promise never rejects.
+        if (!redo) this.#toast.action = { label: t('undo.redo'), run: () => void this.redo() };
       }
     }
   }

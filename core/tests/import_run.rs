@@ -421,8 +421,7 @@ mod pinned_zones {
 mod a_recurring_event_replaces_its_uid {
     use super::*;
 
-    use freecal_core::LeftOutReason;
-    use support::{asks, draft, newest_snapshot, october_starts as starts};
+    use support::october_starts as starts;
 
     /// Daily at 07:00 UTC, 09:00 in Berlin, from 5 to 7 October.
     const DAILY: &str = "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\nDTSTART:20261005T070000Z\n\
@@ -602,7 +601,7 @@ mod a_recurring_event_replaces_its_uid {
         let home = with_moved_alone(&core);
         update(&core, &home, DAILY);
 
-        core.ctrl_z().unwrap();
+        support::ctrl_z(&core);
 
         assert_eq!(starts(&core, "Moved"), ["2026-10-06 12:00:00"]);
         assert!(starts(&core, "Daily").is_empty());
@@ -614,44 +613,6 @@ mod a_recurring_event_replaces_its_uid {
             "DTSTART:20261005T070000Z\nDTEND:20261005T080000Z",
             "DTSTART;TZID=Europe/Berlin:20261005T090000\nDTEND;TZID=Europe/Berlin:20261005T100000",
         )
-    }
-
-    /// The Undo of a rename of an Exception stored alone, after its
-    /// Recurring Event arrived with its own Exception for that Occurrence,
-    /// in another form: the later import is found as a later change.
-    #[test]
-    fn an_undo_of_a_change_to_the_exception_stored_alone_asks_after_its_recurring_event_arrived() {
-        let harness = Harness::new();
-        let core = harness.open();
-        let home = with_moved_alone(&core);
-        let alone = core
-            .occurrences(date("2026-10-06"), date("2026-10-07"))
-            .unwrap()
-            .remove(0);
-        core.edit_event(
-            &reference(&core, alone.reference.identity.event),
-            StaleChoice::Refuse,
-            draft(home.id, "Moved, renamed", alone.shown_times),
-        )
-        .unwrap();
-        let renamed = newest_snapshot(&harness);
-        let file = format!("{}{}", daily_in_berlin(), moved("Moved again", SIXTH));
-        update(&core, &home, &file);
-        let arrived = newest_snapshot(&harness);
-
-        let asked = asks(core.undo_snapshot(renamed, None, None).unwrap());
-
-        let [left_out] = asked.left_out.as_slice() else {
-            panic!("one Occurrence left out: {asked:?}");
-        };
-        let LeftOutReason::Conflict { later_changes } = &left_out.reason else {
-            panic!("a Conflict: {asked:?}");
-        };
-        let snapshots: Vec<_> = later_changes.iter().map(|later| later.snapshot).collect();
-        // The Recurring Event and the Occurrence: the one stored alone and
-        // the Recurring Event's own Exception name it alike (ADR 0022).
-        assert_eq!(snapshots, [arrived; 2]);
-        assert_eq!(titles_on_the_sixth(&core), ["Moved again"]);
     }
 
     /// The Exception stored alone holds its recurrence ID in UTC, the
@@ -666,7 +627,7 @@ mod a_recurring_event_replaces_its_uid {
         assert_eq!(update(&core, &home, &file), outcome(1, 0, 0));
         assert_eq!(titles_on_the_sixth(&core), ["Moved again"]);
 
-        core.ctrl_z().unwrap();
+        support::ctrl_z(&core);
 
         assert_eq!(titles_on_the_sixth(&core), ["Moved"]);
         assert!(starts(&core, "Daily").is_empty());
