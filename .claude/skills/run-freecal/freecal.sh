@@ -10,6 +10,7 @@ APP=./target/debug/freecal
 STORE="$RUN_DIR/data/io.github.mmerkel.FreeCal.Dev/freecal.sqlite3"
 VENV="$RUN_DIR/venv"
 BUS="$RUN_DIR/bus"
+APP_PID="$RUN_DIR/app.pid"
 
 export DISPLAY="$DISPLAY_NUMBER"
 # GTK prefers Wayland when the session has it, which would put the window on
@@ -20,13 +21,35 @@ export GDK_BACKEND=x11
 # GTK would make that bus start a second at-spi-bus-launcher, which can take
 # and later delete the socket of the user's desktop accessibility bus.
 export NO_AT_BRIDGE=1 GTK_A11Y=none
+# Nothing started here may reach the user's runtime directory, which holds the
+# sockets of their desktop: the run has one of its own, and every variable that
+# points into theirs goes. SESSION_MANAGER names their session in /tmp.
+for theirs in "${XDG_RUNTIME_DIR:-}" "/run/user/$(id -u)"; do
+  [ "$theirs" != "$RUN_DIR/runtime" ] || continue
+  for name in $(compgen -e); do
+    if [ -n "$theirs" ] && [[ "${!name-}" == *"$theirs"* ]]; then unset "$name"; fi
+  done
+done
+unset SESSION_MANAGER
+export XDG_RUNTIME_DIR="$RUN_DIR/runtime"
 mkdir -p "$RUN_DIR/shots" "$RUN_DIR/data"
+mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+# A config directory of the run's own, as "Start at login" writes its
+# autostart entry there; the user's fonts and GTK settings are linked in.
+RUN_CONFIG="$RUN_DIR/config"
+mkdir -p "$RUN_CONFIG"
+for theirs in gtk-3.0 fontconfig; do
+  ln -sfn "${XDG_CONFIG_HOME:-$HOME/.config}/$theirs" "$RUN_CONFIG/$theirs"
+done
 
 usage() {
   cat <<EOF
 usage: $0 COMMAND
   build              debug build of the frontend and the shell (no bundles)
   bus                start the run's private D-Bus session if needed and print its address
+  run PROGRAM [ARG]...
+                     run a program, such as a keyring, on that session, with the
+                     run's own runtime directory and a data directory of its own
   start [--fresh] [--subpixel]
                      start Xvfb and FreeCal; --fresh empties the Local Store first;
                      --subpixel renders text as on the user's machine (SKILL.md)
@@ -94,7 +117,7 @@ launch() {
   [ -x "$APP" ] || { echo "no $APP: run '$0 build' first" >&2; exit 1; }
   # --subpixel replaces the CPU renderer rather than adding to it: the bug it
   # exists for only shows with GPU rendering (llvmpipe here).
-  local rendering=(WEBKIT_DISABLE_DMABUF_RENDERER=1)
+  local rendering=("XDG_CONFIG_HOME=$RUN_CONFIG" WEBKIT_DISABLE_DMABUF_RENDERER=1)
   if [ "$subpixel" = 1 ]; then
     local config="$RUN_DIR/subpixel-config"
     mkdir -p "$config/gtk-3.0"
@@ -104,17 +127,23 @@ launch() {
   fi
   env DBUS_SESSION_BUS_ADDRESS="$(start_bus)" XDG_DATA_HOME="$RUN_DIR/data" "${rendering[@]}" \
     nohup "$APP" >"$RUN_DIR/app.log" 2>&1 &
+  echo $! >"$APP_PID"
   # The window exists before the page has rendered; wait for both.
   timeout 30 bash -c 'until xwininfo -root -tree | grep -q "\"FreeCal Dev\""; do sleep 0.2; done'
   sleep 3
   echo "FreeCal running on $DISPLAY_NUMBER; Local Store in $RUN_DIR/data"
 }
 
+# Stops the FreeCal Dev this run started, by its PID: the user's FreeCal and
+# FreeCal Dev have the same process name.
 stop_app() {
-  # -x matches the process name only; `pkill -f target/debug/freecal`
-  # would also match (and kill) the shell running this script.
-  pkill -x freecal 2>/dev/null || true
-  timeout 10 bash -c 'while pgrep -x freecal >/dev/null; do sleep 0.2; done'
+  local pid
+  pid="$(cat "$APP_PID" 2>/dev/null || true)"
+  rm -f "$APP_PID"
+  # The PID may have passed to another program since.
+  if [ -z "$pid" ] || [ "$(cat "/proc/$pid/comm" 2>/dev/null)" != freecal ]; then return; fi
+  kill "$pid" 2>/dev/null || true
+  timeout 10 bash -c 'while [ "$(cat "/proc/$1/comm" 2>/dev/null)" = freecal ]; do sleep 0.2; done' _ "$pid"
 }
 
 command="${1:-}"
@@ -133,6 +162,11 @@ fi
 case "$command" in
   build) npx tauri build --debug --no-bundle ;;
   bus) start_bus ;;
+  run)
+    [ $# -ge 1 ] || usage
+    mkdir -p "$RUN_DIR/services"
+    DBUS_SESSION_BUS_ADDRESS="$(start_bus)" XDG_DATA_HOME="$RUN_DIR/services" exec "$@"
+    ;;
   start)
     stop_app
     if [ "$fresh" = 1 ]; then rm -rf "$RUN_DIR/data"; mkdir -p "$RUN_DIR/data"; fi

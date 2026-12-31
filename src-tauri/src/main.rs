@@ -1009,7 +1009,7 @@ fn main() {
             hand_off_or_serve(app);
             // FreeCal or FreeCal Dev, as the rest of the desktop shows it.
             let app_name = app.package_info().name.clone();
-            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+            if let Some(window) = main_window(app.handle()) {
                 window.set_title(&app_name)?;
             }
             let keyring = keyring::system(&AppId::of(app.config()), &app_name);

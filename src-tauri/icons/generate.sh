@@ -1,6 +1,6 @@
 #!/bin/sh
 # Renders FreeCal's icons from the SVGs in src/ (see ICONS.md):
-#   src/app.svg           -> app/<size>x<size>.png, listed in bundle.icon
+#   src/app.svg           -> app/<size>x<size>.png, listed in the packaged bundle.icon
 #   src/tray-base.svg + src/mark-<status>.svg
 #                         -> tray/<status>.png, built into the binary: the
 #                            Status Mark on the base's lower right, with a
@@ -103,6 +103,6 @@ else
   for dir in app tray app-dev tray-dev; do
     mkdir -p "$dir"
     find "$dir" -name '*.png' -delete
-    cp "$out/$dir"/*.png "$dir"/ 2>/dev/null || true
+    cp "$out/$dir"/*.png "$dir"/
   done
 fi

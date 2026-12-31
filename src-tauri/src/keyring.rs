@@ -9,7 +9,8 @@ use freecal_core::KeyringError;
 use crate::app_id::AppId;
 
 /// The keyring of this system, for the app `app_id`, which the user sees as
-/// `app_name`. FreeCal and FreeCal Dev never find each other's secrets.
+/// `app_name`. The schema made from the app ID, by which every request
+/// searches, keeps FreeCal and FreeCal Dev from each other's secrets.
 pub fn system(app_id: &AppId, app_name: &str) -> Arc<dyn Keyring> {
     #[cfg(target_os = "linux")]
     return Arc::new(secret_service::SecretService::new(app_id, app_name));

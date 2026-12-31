@@ -6,7 +6,7 @@ use tauri::Config;
 
 /// The app ID of this build: the installed FreeCal's, or FreeCal Dev's in a
 /// build from the repository.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct AppId(String);
 
 impl AppId {
@@ -90,10 +90,21 @@ mod tests {
         assert_eq!(development.bundle.icon.len(), packaged.bundle.icon.len());
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_the_packaged_configuration_may_be_bundled() {
-        // The command that runs before bundling and refuses it.
-        assert!(read(development()).build.before_bundle_command.is_some());
+        // Tauri runs this command before bundling and stops when it fails.
+        let command = &development()["build"]["beforeBundleCommand"];
+        let refusal = std::process::Command::new("sh")
+            .args(["-c", command.as_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(!refusal.status.success());
+        let message = String::from_utf8(refusal.stderr).unwrap();
+        assert!(
+            message.contains("src-tauri/tauri.packaged.conf.json"),
+            "{message}"
+        );
         let packaged = read(packaged());
         assert!(packaged.build.before_bundle_command.is_none());
         assert!(packaged.bundle.active);
@@ -110,14 +121,15 @@ mod tests {
             let path = entry.unwrap().path();
             assert!(path.is_file(), "read the folder {} too", path.display());
             files += 1;
-            // FreeCal Dev's ID begins with the installed app's, and the
-            // tests above name it.
-            let text = std::fs::read_to_string(&path)
-                .unwrap()
-                .replace(&format!("{installed}.Dev"), "");
+            let mut text = std::fs::read_to_string(&path).unwrap();
+            if path.ends_with("app_id.rs") {
+                // The tests above name FreeCal Dev's ID, which begins with
+                // the installed app's.
+                text = text.replace(&format!("{installed}.Dev"), "");
+            }
             assert!(
                 !text.contains(&installed) && !text.contains(&as_path),
-                "{} names the installed app's ID",
+                "{} names an app ID",
                 path.display()
             );
             if !path.ends_with("app_id.rs") {

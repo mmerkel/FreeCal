@@ -4,6 +4,9 @@
 //! working directory and activation token, and exits. The token is what lets
 //! the running FreeCal come to the front on Wayland, where the compositor
 //! raises a window only for the launch the user just made.
+//!
+//! "FreeCal" stands here for this app, FreeCal or FreeCal Dev: each has an
+//! app ID, so a launch never reaches the other one.
 
 use std::path::PathBuf;
 use tauri_plugin_log::log;

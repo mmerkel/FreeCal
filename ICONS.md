@@ -12,12 +12,12 @@ src-tauri/icons/
     app.svg               the app icon: window, taskbar, bundles
     tray-base.svg         the tray icon's calendar, under every Status Mark
     mark-<status>.svg     a Status Mark per overall status (ticket 67)
-  app/                    generated: <size>x<size>.png, listed in bundle.icon
+  app/                    generated: <size>x<size>.png, listed in the packaged bundle.icon
   tray/                   generated: <status>.png, built into the binary
   app-dev/, tray-dev/     generated: the same in FreeCal Dev's colours
 ```
 
-The Status Marks are named after the overall status they show: `mark-synced.svg` (Online and synced), `mark-syncing.svg`, `mark-offline.svg`, `mark-sync-error.svg` and `mark-conflict.svg`. Each is drawn on `tray-base.svg` and becomes `tray/<status>.png`, e.g. `tray/sync-error.png`. The window's status indicator shows the same mark files (`src/lib/Toolbar.svelte`), so the window and the tray can't drift apart.
+The Status Marks are named after the overall status they show: `mark-synced.svg` (Online and synced), `mark-syncing.svg`, `mark-offline.svg`, `mark-sync-error.svg` and `mark-conflict.svg`. Each is drawn on `tray-base.svg` and becomes `tray/<status>.png`, e.g. `tray/sync-error.png`, and `tray-dev/<status>.png`. The window's status indicator shows the same mark files (`src/lib/Toolbar.svelte`), so the window and the tray can't drift apart.
 
 **FreeCal Dev**, a build from the repository (ADR 0005), has the same drawings with a purple sheet and a white star. `generate.sh` replaces the two colours of `app.svg` and `tray-base.svg` itself, so there is no second set of SVGs; it fails if one of them no longer has the colours it replaces. Purple, as every Status Mark stands out on it: on orange-red the red Sync Error was hard to see at tray size.
 
@@ -42,8 +42,8 @@ To change the app icon sizes, change `APP_SIZES` in `generate.sh` and the lists 
 
 ## Using the PNGs
 
-- **App icon:** `bundle.icon` lists the `app/` PNGs in `src-tauri/tauri.packaged.conf.json` and the `app-dev/` ones in `src-tauri/tauri.conf.json`. Tauri uses them for the bundles (`.deb`, `.rpm`, AppImage), which install each under `share/icons/hicolor/<size>x<size>/apps/`, and builds one into the binary as the window icon.
-- **Tray icons:** the tray code builds the `tray/` PNGs into the binary (`include_bytes!`) and shows the one for the current overall status (ticket 23). Until then the tray shows the window icon (`src-tauri/src/tray.rs`).
+- **App icon:** `bundle.icon` lists the `app/` PNGs in `src-tauri/tauri.packaged.conf.json` and the `app-dev/` ones in `src-tauri/tauri.conf.json`. Tauri builds one of the list into the binary as the window icon. The bundles (`.deb`, `.rpm`, AppImage), which only FreeCal has, install each under `share/icons/hicolor/<size>x<size>/apps/`.
+- **Tray icons:** the tray code builds the `tray/` PNGs, or for FreeCal Dev the `tray-dev/` ones, into the binary (`include_bytes!`) and shows the one for the current overall status (ticket 23). Until then the tray shows the window icon (`src-tauri/src/tray.rs`).
 
 ## What Tauri accepts
 
