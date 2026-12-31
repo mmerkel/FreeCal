@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 
+This spec is the target for 1.0. What 0.1 includes, and where it differs from this spec, is in `release-0.1.md`, which takes precedence for every ticket of 0.1.
+
 ## Problem Statement
 
 I keep my calendars in several places: Google, one or more CalDAV servers (Nextcloud, Fastmail, iCloud…), and things that live only on my machine. On Linux there's no desktop calendar app that brings them together with the ergonomics of Google Calendar, works properly offline, and that I can trust not to quietly damage my calendars when sync goes wrong. Today I use a browser tab for Google, other tools for the rest, and I have no safety net if a sync tool deletes or mangles Events on a server.

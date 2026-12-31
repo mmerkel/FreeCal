@@ -22,11 +22,15 @@ _Avoid_: Feed, list, collection
 
 **Available Calendar**:
 A Calendar that a server Account offers but that the user hasn't added to FreeCal. FreeCal stores nothing for it and doesn't sync it. It appears only in "Manage Calendars…". Adding it makes it a Calendar in FreeCal; removing a Calendar from FreeCal makes it available again.
-_Avoid_: Subscribe/unsubscribe (for adding or removing), unsubscribed calendar, hidden calendar (a hidden Calendar is added and syncs, just not shown)
+_Avoid_: Subscribe/unsubscribe (for adding or removing; a Subscribed Calendar is something else), unsubscribed calendar, hidden calendar (a hidden Calendar is added and syncs, just not shown)
 
 **Read-only Calendar**:
 A Calendar marked read-only in FreeCal, by the user or, when it is added, by FreeCal because its server doesn't allow changes. The user can't change its Events in FreeCal. It has no Unsent Change and no open Conflict: setting the mark drops the one and ends the other with the server's version, after a confirmation that counts them. A Calendar whose server refuses changes but that isn't marked is writable, and its changes wait under a Sync Error. Every other Calendar is writable.
-_Avoid_: Locked, view-only, subscribed calendar
+_Avoid_: Locked, view-only, subscribed calendar (a Subscribed Calendar is only one kind)
+
+**Subscribed Calendar**:
+A Calendar that FreeCal reads from an iCal address and can never change: the one Calendar of an ICS-feed Account, always a Read-only Calendar. The sidebar lists it under "Subscriptions". Planned for 0.1.
+_Avoid_: ICS calendar, web calendar, external calendar
 
 **Event**:
 A single entry in a Calendar.

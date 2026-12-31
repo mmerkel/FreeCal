@@ -1,5 +1,7 @@
 # A Divergence is merged at four levels; a Clash is chosen per row in one dialog
 
+**Not in 0.1** (2026-12-31, ADR 0027): nothing of this ADR is built in 0.1, which merges nothing and has none of its dialogs. It stays the target; from 0.3 on it is decided separately for a Sync Divergence, an Undo and a Stale Edit how much of it is built. The import stays as it is in 0.1.
+
 Decided with the user from 2026-12-23 to 2026-12-25 (the decisions in `.scratch/freecal/undo-and-conflicts-decisions.md`); the code follows with later tickets. Until then each case where one Event changed along two lines had rules of its own: an Incoming Sync combined by field groups but kept the times apart and never combined a Recurring Event with its Exceptions (ADR 0019); an Undo over later changes asked in the Undo Prompt, with answers such as "Undo and keep changes since" (ADR 0020); a Stale Edit offered "Save mine anyway", "Take the current version" and "Compare" in its Editor Notice (ADR 0019); an import chose once to update, skip or copy. They are now one comparison, one merge and one dialog. This reverses ADR 0019's and ADR 0020's rule that the times clash with every other Field Group shown, ADR 0019's rule that nothing is combined across a Recurring Event and its Exceptions, and ADR 0020's "Where both changed"; ADRs 0019 and 0020 are rewritten to it.
 
 Amended on 2026-12-25, with the tickets for the core: a call that meets a Divergence answers with it, in place of a call of its own that only computes ("The core").

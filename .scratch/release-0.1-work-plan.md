@@ -53,7 +53,7 @@ The existing ADRs stay the target. Those 0.1 departs from get a short "Not in 0.
 - Update every reference to the old path (about 220 in 108 files, among them `CLAUDE.md`, the ADRs, `.husky/switched_off_tests.py` with its test, and the `tickets-pdf` skill). **Exception:** `git show design/snapshot-line:.scratch/freecal-v1/...` keeps the old path, as that tag has it.
 - Done when the only remaining mentions of `freecal-v1` are those exceptions, this plan and two notes on where tickets 324–328 came from, the pre-commit hook passes, and the ticket overview builds.
 
-### 2. Release documents and ADRs
+### 2. Release documents and ADRs (done 2026-12-31)
 
 - Write `.scratch/freecal/release-0.1.md`: what 0.1 includes, how it departs from `spec.md` (which stays the 1.0 target), and its tickets in working order.
 - Write two ADRs: versions and releases; 0.1's simpler Divergence rules. Add the "Not in 0.1" notes. ADR 0025 gets a note that nothing of it is built in 0.1 and that its design is under discussion.

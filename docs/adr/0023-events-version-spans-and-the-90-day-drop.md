@@ -1,5 +1,7 @@
 # The Calendar History: one line of Snapshots, Events with Entry Versions and Version Spans, and every Snapshot dropped after 90 days
 
+**Not in 0.1** (2026-12-31): dropping Snapshots after 90 days, so 0.1 keeps the whole Calendar History; the tables for Conflicts, Restore Version and Revert Change (ADR 0027). Dropping is planned for 0.3.
+
 Amended on 2026-12-15 with the user, before ticket 277: the recurrence ID is on the Entry Version, not on the Event Entry's row, and Event Entry, Entry Version and Entry Version Span are the names of what this ADR called Event (in the Internals sense), Event Version and Version Span.
 
 Amended on 2026-12-25 after the decisions of 2026-12-23 to 2026-12-25 in `.scratch/freecal/undo-and-conflicts-decisions.md` (ADR 0020 rewritten): a redo is a Snapshot origin of its own, and Restore Version and Revert Change are actions of the user; `undoes` is unique, on an Undo or a redo; an Undo or redo that changes nothing is made, empty, the one exception to "a Snapshot that would change nothing isn't made"; the column recording an Undo made over later changes goes; the restore of a Backup replaces the Calendar's content.

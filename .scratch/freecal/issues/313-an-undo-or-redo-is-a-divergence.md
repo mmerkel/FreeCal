@@ -20,6 +20,9 @@ Spec: US-146, US-150; "Calendar History". ADRs 0020, 0024. Layout: "By phase", 3
 - [ ] Over several UIDs, one clashing: nothing written until the second call; then one Snapshot, and the next Ctrl+Z moves on
 - [ ] Redo likewise, its Base the state after the Undo
 - [ ] An Event in a Read-only or removed Calendar is left out and named; a move whose other side can't be written is left out whole
+- [ ] Before building: the move whose other Calendar was removed is discussed with the user (comment of 2026-12-31), and the outcome is in ADR 0020 and tested
 - [ ] `undo_snapshot`'s `uid` and the one-sided Undo of a move gone; comments point to ADR 0020's new sections
 
 ## Comments
+
+- 2026-12-31 (with the user): 0.1 blocks an Undo whole where a part of the step can't be written, so a move whose other Calendar was removed puts every older step out of reach for good. The user wants this case discussed before the Undo is built in full. Starting point: ADR 0020 passes over such a move, as nothing of it can be written, so older steps stay within reach; its con is that Ctrl+Z then takes back an older change while the move stays. Also to settle: a Local Store in which 0.1 was already blocked by such a move.

@@ -1,5 +1,7 @@
 # An Occurrence is followed to another Snapshot in one place; the window holds only Occurrence References
 
+**Not in 0.1, and under discussion** (2026-12-31): nothing of this ADR is built in 0.1, and its design isn't settled. `.scratch/freecal/occurrence-following-discussion.md` holds a simpler alternative, which has to be decided before tickets 322 and 323 are started (planned for 0.2).
+
 Decided with the user on 2026-12-26, after the review of ticket 321; the code follows with tickets 322 and 323. It amends ADR 0020 ("No Recurring Event is opened whole": open details closed when their Event started or stopped repeating) and ADR 0022 ("Compared as text", which holds within one Snapshot).
 
 **An identity means something only at a Snapshot.** An Occurrence Identity names an Exception by its Event Entry's ID, which holds for its whole life, but what links the Exception to an Occurrence, its recurrence ID, is of one Snapshot: a Reconform puts it into another form, a change of the rule can leave it naming no Occurrence, and a deleted Exception and a new one can share it. An Occurrence of the rule is named by a recurrence ID that is stored nowhere: it exists because the Snapshot's rule gives it. Within one Snapshot the Local Store holds every recurrence ID in its one form, so equal text is the same Occurrence (ADR 0022). Across Snapshots it isn't, and whether an Occurrence at one Snapshot is "the same" as one at another is a rule FreeCal chooses, not a fact it finds.

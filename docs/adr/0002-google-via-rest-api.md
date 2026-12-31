@@ -1,5 +1,7 @@
 # Google via its Calendar REST API, not Google's CalDAV endpoint
 
+**Not in 0.1** (2026-12-31): Google sync is planned for 0.2, and is reconsidered then if the user's own calendars have all moved to CalDAV (`.scratch/freecal/release-0.1.md`).
+
 Google offers a CalDAV endpoint, which would let one CalDAV sync engine serve every Provider. We use the Google Calendar REST API instead and accept a second sync code path behind the common Provider interface. The REST API gives Google-only features that are part of "feels like Google Calendar" (event colours, Meet links), and Google's CalDAV support has known gaps and quirks.
 
 ## Consequences
