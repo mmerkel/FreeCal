@@ -251,6 +251,8 @@ export interface CoreApi {
   redo(): Promise<UndoReply>;
   /** Opens an `http(s)://` or `mailto:` link in the system browser. */
   openLink(url: string): Promise<void>;
+  /** The app's name: `FreeCal`, or `FreeCal Dev` for a build from the repository. */
+  appName(): Promise<string>;
   /** FreeCal's version, such as `0.1.0`. */
   version(): Promise<string>;
   /**

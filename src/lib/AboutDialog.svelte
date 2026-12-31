@@ -1,12 +1,14 @@
 <!--
-  About FreeCal: the name, the version, the licence and the source code. The
-  link opens in the system browser through the shell, never in the window.
+  About FreeCal or FreeCal Dev: the app's name, the version, the licence and
+  the source code. The link opens in the system browser through the shell, never in the window.
 -->
 <script lang="ts">
   import { t } from '../i18n';
   import Dialog from './Dialog.svelte';
 
   interface Props {
+    /** FreeCal or FreeCal Dev; shown once the shell has said it. */
+    name?: string;
     /** Shown once the shell has said it. */
     version?: string;
     /** Why the link couldn't be opened, if it couldn't. */
@@ -15,13 +17,15 @@
     onclose: () => void;
   }
 
-  let { version, failure, onopenlink, onclose }: Props = $props();
+  let { name, version, failure, onopenlink, onclose }: Props = $props();
 
   const SOURCE_CODE = 'https://github.com/mmerkel/FreeCal';
 </script>
 
-<Dialog title={t('about.title')} {onclose}>
-  <p class="name">{t('about.name')}</p>
+<Dialog title={name ? t('about.title', { name }) : t('about.titleUnnamed')} {onclose}>
+  {#if name}
+    <p class="name">{name}</p>
+  {/if}
   {#if version}
     <p>{t('about.version', { version })}</p>
   {/if}

@@ -21,8 +21,16 @@ Then:
 
 ```sh
 npm install
-npx tauri dev      # run with live reload
-npx tauri build    # build a release
+npx tauri dev                 # run with live reload
+npx tauri build --no-bundle   # build the program without a package
+```
+
+Both make **FreeCal Dev**, an app of its own beside an installed FreeCal, with a purple icon and its own data directory (`~/.local/share/io.github.mmerkel.FreeCal.Dev` on Linux), keyring entries and start at login ([ADR 0005](docs/adr/0005-one-running-freecal-per-session.md)). Use it only with Radicale or test accounts, never with the calendars you rely on.
+
+A package of FreeCal itself needs the packaged configuration; bundling without it is refused:
+
+```sh
+npx tauri build --config src-tauri/tauri.packaged.conf.json
 ```
 
 Checks:

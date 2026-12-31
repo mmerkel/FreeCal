@@ -1,6 +1,7 @@
 //! The Tauri shell: exposes the core application interface to the frontend as
 //! commands and forwards the core's Signals as Tauri events.
 
+mod app_id;
 #[cfg(target_os = "linux")]
 mod autostart;
 #[cfg(target_os = "linux")]
@@ -17,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use app_id::AppId;
 use chrono::NaiveDate;
 use freecal_core::{
     Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
@@ -176,14 +178,16 @@ fn show_tray_icon(app: &AppHandle, on: bool) -> bool {
     let _turn = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let app_id = AppId::of(app.config());
+    let id = app_id.as_str();
     if !on {
-        app.remove_tray_by_id(tray::TRAY);
+        app.remove_tray_by_id(id);
         return false;
     }
-    if app.tray_by_id(tray::TRAY).is_some() {
+    if app.tray_by_id(id).is_some() {
         return true;
     }
-    match tray::show(app, on_tray_choice) {
+    match tray::show(app, id, on_tray_choice) {
         Ok(()) => true,
         Err(error) => {
             log::warn!("Couldn't show the tray icon: {error}");
@@ -213,7 +217,7 @@ fn set_start_at_login(app: &AppHandle, on: bool) -> CommandResult<()> {
         .config_dir()
         .map_err(|_| ErrorCode::StartAtLoginFailed)?;
     autostart::StartAtLogin::current(
-        &app.config().identifier,
+        AppId::of(app.config()).as_str(),
         &app.package_info().name,
         &config_dir,
     )
@@ -592,6 +596,12 @@ fn open_link(app: AppHandle, url: String) -> CommandResult<()> {
         .map_err(|_| ErrorCode::LinkNotOpened)
 }
 
+/// The app's name, FreeCal or FreeCal Dev (ADR 0005), for the About dialog.
+#[tauri::command]
+fn app_name(app: AppHandle) -> String {
+    app.package_info().name.clone()
+}
+
 /// FreeCal's version, for the About dialog.
 #[tauri::command]
 fn version(app: AppHandle) -> String {
@@ -697,7 +707,7 @@ fn tray_present(app: &AppHandle) -> bool {
     // Other systems are for later.
     #[cfg(not(target_os = "linux"))]
     let desktop_tray = false;
-    desktop_tray && app.tray_by_id(tray::TRAY).is_some()
+    desktop_tray && app.tray_by_id(AppId::of(app.config()).as_str()).is_some()
 }
 
 /// Whether some Unsent Changes wait. When they can't be counted, none do,
@@ -892,7 +902,7 @@ fn hand_off_or_serve(app: &tauri::App) {
     let handle = app.handle().clone();
     // Files to open among the arguments are ticket 30's.
     let claimed = handoff::claim(
-        &app.config().identifier,
+        AppId::of(app.config()).as_str(),
         &handoff::Launch::current(),
         move |launch| bring_to_front(&handle, launch.activation_token),
     );
@@ -943,8 +953,8 @@ const MAX_LOG_SIZE: u128 = 1_000_000;
 /// Writes the Log, the `log` lines of the core and the shell at every Log Level
 /// (ADR 0021), to a file in
 /// the operating system's log directory, e.g.
-/// ~/.local/share/io.github.mmerkel.FreeCal/logs/FreeCal.log on Linux or
-/// ~/Library/Logs/io.github.mmerkel.FreeCal on macOS. The window gets no
+/// `~/.local/share/<app ID>/logs/<app name>.log` on Linux or
+/// `~/Library/Logs/<app ID>` on macOS. The window gets no
 /// permission to write it.
 fn log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     use tauri_plugin_log::{Builder, RotationStrategy, Target, TargetKind, log::LevelFilter};
@@ -991,14 +1001,20 @@ fn main() {
         .manage(WindowShown::default())
         .setup(|app| {
             // The XDG data directory, e.g.
-            // ~/.local/share/io.github.mmerkel.FreeCal (ADR 0004, 0006).
+            // ~/.local/share/<app ID> (ADR 0004, 0006).
             let data_dir = app.path().app_data_dir()?;
             // Before the core opens, so that a second launch hands off
             // rather than failing with `LocalStoreInUse`.
             #[cfg(target_os = "linux")]
             hand_off_or_serve(app);
+            // FreeCal or FreeCal Dev, as the rest of the desktop shows it.
+            let app_name = app.package_info().name.clone();
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                window.set_title(&app_name)?;
+            }
+            let keyring = keyring::system(&AppId::of(app.config()), &app_name);
             let signals = Arc::new(ForwardToFrontend(app.handle().clone()));
-            match Core::open(&data_dir, Arc::new(SystemClock), signals, keyring::system()) {
+            match Core::open(&data_dir, Arc::new(SystemClock), signals, keyring) {
                 Ok(core) => {
                     app.manage(core);
                     let handle = app.handle().clone();
@@ -1097,6 +1113,7 @@ fn main() {
             ctrl_z,
             redo,
             open_link,
+            app_name,
             version,
             show_window,
             startup_failure,

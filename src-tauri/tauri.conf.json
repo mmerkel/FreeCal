@@ -1,19 +1,19 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FreeCal",
+  "productName": "FreeCal Dev",
   "version": "0.1.0",
-  "identifier": "io.github.mmerkel.FreeCal",
+  "identifier": "io.github.mmerkel.FreeCal.Dev",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "echo 'This is FreeCal Dev, which is never packaged. For a package of FreeCal, add --config src-tauri/tauri.packaged.conf.json' >&2; exit 1"
   },
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "FreeCal",
         "visible": false,
         "width": 1200,
         "height": 800,
@@ -26,13 +26,14 @@
     }
   },
   "bundle": {
+    "active": true,
     "icon": [
-      "icons/app/32x32.png",
-      "icons/app/48x48.png",
-      "icons/app/64x64.png",
-      "icons/app/128x128.png",
-      "icons/app/256x256.png",
-      "icons/app/512x512.png"
+      "icons/app-dev/32x32.png",
+      "icons/app-dev/48x48.png",
+      "icons/app-dev/64x64.png",
+      "icons/app-dev/128x128.png",
+      "icons/app-dev/256x256.png",
+      "icons/app-dev/512x512.png"
     ],
     "license": "GPL-3.0-or-later"
   }

@@ -138,7 +138,8 @@ export class FakeCore {
     ctrlZ: () => ({ kind: 'nothingToTakeBack' }),
     redo: () => ({ kind: 'nothingToTakeBack' }),
     openLink: () => undefined,
-    // A version is no type of the interface, so it has no sample.
+    // A name and a version are no types of the interface, so they have no samples.
+    appName: () => 'FreeCal',
     version: () => '0.0.0',
     showWindow: () => undefined,
     windowFailedToStart: () => undefined,

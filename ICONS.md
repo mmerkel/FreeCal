@@ -6,7 +6,7 @@ FreeCal's icons are drawn as SVGs kept in the repo. Tauri's build and the tray c
 
 ```
 src-tauri/icons/
-  generate.sh             renders app/ and tray/ from src/
+  generate.sh             renders the four folders below from src/
   generate-dev.sh         generate.sh, then installs the dev launcher's icon
   src/                    the hand-drawn SVGs, the only files to edit
     app.svg               the app icon: window, taskbar, bundles
@@ -14,9 +14,12 @@ src-tauri/icons/
     mark-<status>.svg     a Status Mark per overall status (ticket 67)
   app/                    generated: <size>x<size>.png, listed in bundle.icon
   tray/                   generated: <status>.png, built into the binary
+  app-dev/, tray-dev/     generated: the same in FreeCal Dev's colours
 ```
 
 The Status Marks are named after the overall status they show: `mark-synced.svg` (Online and synced), `mark-syncing.svg`, `mark-offline.svg`, `mark-sync-error.svg` and `mark-conflict.svg`. Each is drawn on `tray-base.svg` and becomes `tray/<status>.png`, e.g. `tray/sync-error.png`. The window's status indicator shows the same mark files (`src/lib/Toolbar.svelte`), so the window and the tray can't drift apart.
+
+**FreeCal Dev**, a build from the repository (ADR 0005), has the same drawings with a purple sheet and a white star. `generate.sh` replaces the two colours of `app.svg` and `tray-base.svg` itself, so there is no second set of SVGs; it fails if one of them no longer has the colours it replaces. Purple, as every Status Mark stands out on it: on orange-red the red Sync Error was hard to see at tray size.
 
 ## Generating the PNGs
 
@@ -28,18 +31,18 @@ src-tauri/icons/generate.sh
 
 and commit the SVG together with the PNGs. The script renders:
 
-- `src/app.svg` into `app/` at 32, 48, 64, 128, 256 and 512 pixels.
-- every `src/mark-*.svg` on `src/tray-base.svg` into `tray/` at 64×64. The mark takes the lower-right `MARK_FRACTION` of the icon, and a gap of `GAP_FRACTION` around its shape is cut out of the base, so the mark stands apart from the calendar. The tray takes one image per icon and the panel scales it down, to about 22px or 16px. If an icon doesn't read at those sizes, change the SVG; a smaller export doesn't help.
+- `src/app.svg` into `app/` and `app-dev/` at 32, 48, 64, 128, 256 and 512 pixels.
+- every `src/mark-*.svg` on `src/tray-base.svg` into `tray/` and `tray-dev/` at 64×64. The mark takes the lower-right `MARK_FRACTION` of the icon, and a gap of `GAP_FRACTION` around its shape is cut out of the base, so the mark stands apart from the calendar. The tray takes one image per icon and the panel scales it down, to about 22px or 16px. If an icon doesn't read at those sizes, change the SVG; a smaller export doesn't help.
 
 It renders with `tauri icon` from `@tauri-apps/cli`, whose version `package-lock.json` pins, so the same SVG gives the same bytes on every machine. The pre-commit hook runs `generate.sh --check` when a commit changes `src-tauri/icons/`; it fails if a PNG doesn't match its SVG. The warnings `tauri icon` prints about fonts are hidden and don't matter, as long as the SVGs have no text (see below).
 
-For a dev build, `src-tauri/icons/generate-dev.sh` runs `generate.sh` and then copies `app/512x512.png` to `~/.local/share/icons/hicolor/512x512/apps/freecal-dev.png`, the icon of the dev launcher (ticket 28).
+For a dev build, `src-tauri/icons/generate-dev.sh` runs `generate.sh` and then copies `app-dev/512x512.png` to `~/.local/share/icons/hicolor/512x512/apps/freecal-dev.png`, the icon of the dev launcher (ticket 28).
 
-To change the app icon sizes, change `APP_SIZES` in `generate.sh` and the list in `bundle.icon` in `src-tauri/tauri.conf.json` together.
+To change the app icon sizes, change `APP_SIZES` in `generate.sh` and the lists in `bundle.icon` in `src-tauri/tauri.conf.json` (FreeCal Dev) and `src-tauri/tauri.packaged.conf.json` (FreeCal) together.
 
 ## Using the PNGs
 
-- **App icon:** `bundle.icon` in `src-tauri/tauri.conf.json` lists the `app/` PNGs. Tauri uses them for the bundles (`.deb`, `.rpm`, AppImage), which install each under `share/icons/hicolor/<size>x<size>/apps/`, and builds one into the binary as the window icon.
+- **App icon:** `bundle.icon` lists the `app/` PNGs in `src-tauri/tauri.packaged.conf.json` and the `app-dev/` ones in `src-tauri/tauri.conf.json`. Tauri uses them for the bundles (`.deb`, `.rpm`, AppImage), which install each under `share/icons/hicolor/<size>x<size>/apps/`, and builds one into the binary as the window icon.
 - **Tray icons:** the tray code builds the `tray/` PNGs into the binary (`include_bytes!`) and shows the one for the current overall status (ticket 23). Until then the tray shows the window icon (`src-tauri/src/tray.rs`).
 
 ## What Tauri accepts

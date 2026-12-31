@@ -127,6 +127,8 @@ export class WindowDialogs {
   #toast = $state<Toast>();
   /** Counts editor sessions, so that each one starts from its own draft. */
   #editorSession = $state(0);
+  /** The app's name, FreeCal or FreeCal Dev, read when About first opens. */
+  #appName = $state<string>();
   /** FreeCal's version, read when About first opens. */
   #version = $state<string>();
   /** Why the last import from the open import dialog failed. */
@@ -190,6 +192,9 @@ export class WindowDialogs {
   /** Changes with each editor opened, so that each one starts from its own draft. */
   get editorSession() {
     return this.#editorSession;
+  }
+  get appName() {
+    return this.#appName;
   }
   get version() {
     return this.#version;
@@ -533,7 +538,14 @@ export class WindowDialogs {
   openAbout() {
     this.#failure = undefined;
     this.#show({ kind: 'about' });
-    // Without the version About still says everything else.
+    // Without the name or the version About still says everything else.
+    if (this.#appName === undefined)
+      this.#core
+        .appName()
+        .then(
+          (read) => (this.#appName = read),
+          logFailure(this.#core, 'Reading the app’s name for About failed'),
+        );
     if (this.#version === undefined)
       this.#core
         .version()

@@ -6,12 +6,18 @@ use freecal_core::Keyring;
 #[cfg(not(target_os = "linux"))]
 use freecal_core::KeyringError;
 
-/// The keyring of this system.
-pub fn system() -> Arc<dyn Keyring> {
+use crate::app_id::AppId;
+
+/// The keyring of this system, for the app `app_id`, which the user sees as
+/// `app_name`. FreeCal and FreeCal Dev never find each other's secrets.
+pub fn system(app_id: &AppId, app_name: &str) -> Arc<dyn Keyring> {
     #[cfg(target_os = "linux")]
-    return Arc::new(secret_service::SecretService);
+    return Arc::new(secret_service::SecretService::new(app_id, app_name));
     #[cfg(not(target_os = "linux"))]
-    return Arc::new(NoKeyring);
+    {
+        let _ = (app_id, app_name);
+        return Arc::new(NoKeyring);
+    }
 }
 
 /// Stands in where FreeCal has no keyring yet: every request fails.
@@ -45,19 +51,37 @@ mod secret_service {
 
     use freecal_core::{Keyring, KeyringError};
 
-    /// The attribute that marks an item as FreeCal's.
-    const SCHEMA: (&str, &str) = ("xdg:schema", "io.github.mmerkel.FreeCal.Account");
+    use crate::app_id::AppId;
 
     /// The Secret Service over D-Bus, such as GNOME Keyring or KWallet, or
     /// inside a Flatpak the Secret portal: oo7 chooses.
-    pub struct SecretService;
+    pub struct SecretService {
+        /// Marks an item as this app's.
+        schema: String,
+        /// Begins an item's label, for the user.
+        app_name: String,
+    }
+
+    impl SecretService {
+        pub fn new(app_id: &AppId, app_name: &str) -> Self {
+            Self {
+                schema: app_id.keyring_schema(),
+                app_name: app_name.to_owned(),
+            }
+        }
+
+        fn attributes<'a>(&'a self, key: &'a str) -> HashMap<&'a str, &'a str> {
+            HashMap::from([("xdg:schema", self.schema.as_str()), ("account", key)])
+        }
+    }
 
     impl Keyring for SecretService {
         fn store(&self, key: &str, label: &str, secret: &str) -> Result<(), KeyringError> {
+            let label = format!("{}: {label}", self.app_name);
             run(async {
                 unlocked()
                     .await?
-                    .create_item(label, &attributes(key), secret, true)
+                    .create_item(&label, &self.attributes(key), secret, true)
                     .await
                     .map_err(failed)
             })
@@ -66,7 +90,7 @@ mod secret_service {
         fn secret(&self, key: &str) -> Result<Option<String>, KeyringError> {
             run(async {
                 let keyring = unlocked().await?;
-                let found = keyring.search_items(&attributes(key)).await;
+                let found = keyring.search_items(&self.attributes(key)).await;
                 let Some(item) = found.map_err(failed)?.pop() else {
                     return Ok(None);
                 };
@@ -84,15 +108,11 @@ mod secret_service {
             run(async {
                 unlocked()
                     .await?
-                    .delete(&attributes(key))
+                    .delete(&self.attributes(key))
                     .await
                     .map_err(failed)
             })
         }
-    }
-
-    fn attributes(key: &str) -> HashMap<&str, &str> {
-        HashMap::from([SCHEMA, ("account", key)])
     }
 
     /// The keyring, unlocked; the desktop may ask the user to unlock it.
@@ -128,10 +148,18 @@ mod secret_service {
         #[test]
         #[ignore = "until ticket 28: needs a desktop session's keyring"]
         fn stores_reads_and_deletes_a_secret() {
-            let keyring = SecretService;
+            let of = |identifier: &str| {
+                let config =
+                    serde_json::from_value(serde_json::json!({ "identifier": identifier }));
+                SecretService::new(&AppId::of(&config.unwrap()), "FreeCal test")
+            };
+            let keyring = of("org.example.Calendar");
+            let other_app = of("org.example.Calendar.Dev");
             let key = "freecal-test-key";
 
-            keyring.store(key, "FreeCal test", "s3cret").unwrap();
+            keyring.store(key, "someone on a server", "s3cret").unwrap();
+            assert_eq!(other_app.secret(key).unwrap(), None);
+            other_app.delete(key).unwrap();
             assert_eq!(keyring.secret(key).unwrap().as_deref(), Some("s3cret"));
             keyring.delete(key).unwrap();
             assert_eq!(keyring.secret(key).unwrap(), None);

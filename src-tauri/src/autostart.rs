@@ -232,7 +232,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    const APP_ID: &str = "io.github.mmerkel.FreeCal";
+    const APP_ID: &str = "org.example.Calendar";
 
     /// What FreeCal asked the portal for.
     #[derive(Debug, PartialEq)]

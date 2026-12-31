@@ -8,9 +8,6 @@ use tauri::AppHandle;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 
-/// The tray icon's ID, by which the shell finds it.
-pub const TRAY: &str = "freecal";
-
 /// What the user picked in the tray menu.
 pub enum TrayChoice {
     OpenFreeCal,
@@ -23,9 +20,9 @@ const OPEN_FREECAL: &str = "open-freecal";
 const SYNC_NOW: &str = "sync-now";
 const QUIT: &str = "quit";
 
-/// Puts FreeCal's icon in the tray, with `on_choice` for its menu and its
-/// left click, which picks Open FreeCal.
-pub fn show(app: &AppHandle, on_choice: fn(&AppHandle, TrayChoice)) -> tauri::Result<()> {
+/// Puts this app's icon in the tray under the ID `id`, with `on_choice` for
+/// its menu and its left click, which picks Open FreeCal.
+pub fn show(app: &AppHandle, id: &str, on_choice: fn(&AppHandle, TrayChoice)) -> tauri::Result<()> {
     // The shell has no translations yet; the labels hold no `_`, which the
     // menu would read as a shortcut marker.
     let menu = Menu::with_items(
@@ -36,9 +33,9 @@ pub fn show(app: &AppHandle, on_choice: fn(&AppHandle, TrayChoice)) -> tauri::Re
             &MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?,
         ],
     )?;
-    let tray = TrayIconBuilder::with_id(TRAY)
+    let tray = TrayIconBuilder::with_id(id)
         .menu(&menu)
-        .tooltip("FreeCal")
+        .tooltip(&app.package_info().name)
         .on_menu_event(move |app, event| {
             let choice = match event.id().as_ref() {
                 OPEN_FREECAL => TrayChoice::OpenFreeCal,

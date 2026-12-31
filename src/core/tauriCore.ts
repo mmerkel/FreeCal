@@ -65,6 +65,7 @@ export const tauriCore: CoreApi = {
   ctrlZ: () => invoke('ctrl_z'),
   redo: () => invoke('redo'),
   openLink: (url) => invoke('open_link', { url }),
+  appName: () => invoke('app_name'),
   version: () => invoke('version'),
   showWindow: () => invoke('show_window'),
   windowFailedToStart: () => invoke('window_failed_to_start'),

@@ -5,6 +5,9 @@
 #                         -> tray/<status>.png, built into the binary: the
 #                            Status Mark on the base's lower right, with a
 #                            transparent gap around it
+#   the same drawings in FreeCal Dev's colours
+#                         -> app-dev/ and tray-dev/, for a build from the
+#                            repository (ADR 0005)
 # Renders with `tauri icon` from @tauri-apps/cli, whose version package-lock.json
 # pins, so the same SVG gives the same bytes on every machine.
 # With --check, writes nothing and fails if a PNG differs from its SVG's render.
@@ -16,13 +19,16 @@ TRAY_SIZE=64
 # The Status Mark's side and the gap around it, as fractions of the tray icon.
 MARK_FRACTION=0.40
 GAP_FRACTION=0.045
+# FreeCal Dev's calendar sheet and star.
+DEV_SHEET="#8e24aa"
+DEV_STAR="#ffffff"
 
 check=false
 [ "${1:-}" = "--check" ] && check=true
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-mkdir "$out/app" "$out/tray"
+mkdir "$out/app" "$out/tray" "$out/app-dev" "$out/tray-dev"
 
 render() { # svg size dest
   dir=$(mktemp -d -p "$out")
@@ -31,8 +37,21 @@ render() { # svg size dest
   mv "$dir/${2}x${2}.png" "$3"
 }
 
+# Writes a drawing in FreeCal Dev's colours, given the two it has.
+recolour() { # svg sheet star
+  for colour in "$2" "$3"; do
+    grep -q "\(fill\|stroke\):$colour" "$1" ||
+      { echo "$1 no longer has the colour $colour that FreeCal Dev's replaces" >&2; exit 1; }
+  done
+  sed -E "s/(fill|stroke):$2/\1:$DEV_SHEET/g; s/(fill|stroke):$3/\1:$DEV_STAR/g" "$1"
+}
+
+recolour src/app.svg "#003399" "#ffcc00" >"$out/app-dev.svg"
+recolour src/tray-base.svg "#b3b3b3" "#666666" >"$out/tray-base-dev.svg"
+
 for size in $APP_SIZES; do
   render src/app.svg "$size" "$out/app/${size}x${size}.png"
+  render "$out/app-dev.svg" "$size" "$out/app-dev/${size}x${size}.png"
 done
 # The first number in an SVG root's attribute, e.g. width="512" -> 512.
 attr() { # svg name
@@ -69,17 +88,20 @@ for mark in src/mark-*.svg; do
   status=${status#mark-}
   compose src/tray-base.svg "$mark" >"$out/tray-$status.svg"
   render "$out/tray-$status.svg" "$TRAY_SIZE" "$out/tray/$status.png"
+  compose "$out/tray-base-dev.svg" "$mark" >"$out/tray-dev-$status.svg"
+  render "$out/tray-dev-$status.svg" "$TRAY_SIZE" "$out/tray-dev/$status.png"
 done
 
 if $check; then
-  for dir in app tray; do
+  for dir in app tray app-dev tray-dev; do
     if ! diff -r -x .gitkeep "$out/$dir" "$dir" >/dev/null; then
       echo "src-tauri/icons/$dir/ doesn't match src/; run src-tauri/icons/generate.sh" >&2
       exit 1
     fi
   done
 else
-  for dir in app tray; do
+  for dir in app tray app-dev tray-dev; do
+    mkdir -p "$dir"
     find "$dir" -name '*.png' -delete
     cp "$out/$dir"/*.png "$dir"/ 2>/dev/null || true
   done

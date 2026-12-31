@@ -810,6 +810,20 @@ describe('one dialog at a time', () => {
     ]);
   });
 
+  test('About without the app’s name it failed to read writes a Log line', async () => {
+    const { core, dialogs } = await started();
+    core.answer('appName', failure({ code: 'localStoreFailed' }));
+
+    dialogs.openAbout();
+    await settled();
+
+    expect(dialogs.open).toEqual({ kind: 'about' });
+    expect(dialogs.appName).toBeUndefined();
+    expect(core.callsOf('logWindowFailure')).toEqual([
+      ['Reading the app’s name for About failed: {"code":"localStoreFailed"}'],
+    ]);
+  });
+
   test('About without the version it failed to read writes a Log line', async () => {
     const { core, dialogs } = await started();
     core.answer('version', failure({ code: 'localStoreFailed' }));

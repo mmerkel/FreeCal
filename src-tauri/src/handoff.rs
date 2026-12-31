@@ -10,8 +10,10 @@ use tauri_plugin_log::log;
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 
-const PATH: &str = "/io/github/mmerkel/FreeCal/Launch";
-const INTERFACE: &str = "io.github.mmerkel.FreeCal.Launch";
+/// The object that takes later launches and its D-Bus interface, the same in
+/// FreeCal and FreeCal Dev: the bus name tells the two apart.
+const PATH: &str = "/io/github/mmerkel/Launch";
+const INTERFACE: &str = "io.github.mmerkel.Launch";
 
 /// A launch of FreeCal, as a second launch passes it on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +65,7 @@ pub enum Claim {
     /// This is the running FreeCal; later launches reach it while the
     /// connection is kept.
     Running(Connection),
-    /// Another FreeCal runs on this Local Store and has taken this launch.
+    /// The FreeCal already running in the session has taken this launch.
     HandedOff,
 }
 
@@ -105,7 +107,7 @@ pub fn claim(
 
 struct Receiver(Box<dyn Fn(Launch) + Send + Sync>);
 
-#[zbus::interface(name = "io.github.mmerkel.FreeCal.Launch")]
+#[zbus::interface(name = "io.github.mmerkel.Launch")]
 impl Receiver {
     fn launched(&self, args: Vec<String>, cwd: String, activation_token: String) {
         (self.0)(Launch {
@@ -127,7 +129,7 @@ mod tests {
     /// Needs a D-Bus session bus, as FreeCal does.
     #[test]
     fn a_second_launch_hands_its_arguments_and_token_to_the_running_freecal() {
-        let name = format!("io.github.mmerkel.FreeCal.Test{}", std::process::id());
+        let name = format!("io.github.mmerkel.Test{}", std::process::id());
         let (sender, received) = mpsc::channel();
         let sender = std::sync::Mutex::new(sender);
         let first = Launch {

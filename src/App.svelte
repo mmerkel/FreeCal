@@ -269,6 +269,7 @@
     />
   {:else if dialogs.open?.kind === 'about'}
     <AboutDialog
+      name={dialogs.appName}
       version={dialogs.version}
       failure={dialogs.failure}
       onopenlink={(url) => dialogs.openLink(url)}

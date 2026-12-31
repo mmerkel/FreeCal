@@ -3,7 +3,7 @@ name: run-freecal
 description: Build, run, and drive the FreeCal desktop app (Tauri + Svelte). Use when asked to start or launch FreeCal, check a change in the real window, click through the sidebar or calendar grid, take a screenshot of the app, or inspect its Local Store.
 ---
 
-FreeCal is a Tauri app (Rust core, WebKitGTK webview, Svelte frontend). An agent drives the debug build on a private Xvfb display with `.claude/skills/run-freecal/freecal.sh`. It starts and stops the app, sends clicks and keys through XTEST, takes screenshots with ImageMagick and queries the SQLite Local Store. Nothing appears on the user's own desktop.
+FreeCal is a Tauri app (Rust core, WebKitGTK webview, Svelte frontend). A build from the repository is FreeCal Dev, an app of its own beside the installed FreeCal (ADR 0005), with the app ID `io.github.mmerkel.FreeCal.Dev`. Use it only with Radicale or test accounts. An agent drives the debug build on a private Xvfb display with `.claude/skills/run-freecal/freecal.sh`. It starts and stops the app, sends clicks and keys through XTEST, takes screenshots with ImageMagick and queries the SQLite Local Store. Nothing appears on the user's own desktop.
 
 All paths are relative to the repo root. Run every command from there.
 
@@ -84,7 +84,7 @@ A ticket that moves the layout updates the coordinates here.
 XDG_DATA_HOME=/tmp/freecal-run/data ./target/debug/freecal   # window on your desktop; close it to stop
 ```
 
-Without `XDG_DATA_HOME` it uses the real Local Store in `~/.local/share/io.github.mmerkel.FreeCal`. The agent path never does. Only one FreeCal runs per D-Bus session (ADR 0005): while the user's FreeCal runs, even in the tray, this launch hands off to it and exits; start it under `dbus-run-session` (with `NO_AT_BRIDGE=1 GTK_A11Y=none`, see Gotchas) to run it next to theirs.
+Without `XDG_DATA_HOME` it uses the user's own FreeCal Dev Local Store in `~/.local/share/io.github.mmerkel.FreeCal.Dev`. The agent path never does. The installed FreeCal, in `~/.local/share/io.github.mmerkel.FreeCal`, isn't touched and may run beside it. Only one FreeCal Dev runs per D-Bus session (ADR 0005): while the user's runs, even in the tray, this launch hands off to it and exits; start it with `NO_AT_BRIDGE=1 GTK_A11Y=none DBUS_SESSION_BUS_ADDRESS=$($R bus)` (see Gotchas) to run it next to theirs.
 
 ## Test
 
@@ -100,8 +100,8 @@ cargo test --workspace && cargo clippy --workspace --all-targets && npm run chec
 - **Many Calendars:** insert rows with `sql "insert into calendar (account_id, name, colour) values (1, 'Calendar 3', '#3f51b5')"` and `restart`.
 - **Rename fields open with the name selected**, so typing replaces it; `ctrl+a` is not needed.
 - **The window must not reach the user's desktop:** in a Wayland session GTK would pick Wayland over `DISPLAY`, so `freecal.sh` unsets `WAYLAND_DISPLAY` and sets `GDK_BACKEND=x11`. Launch only through it.
-- **`freecal.sh` runs FreeCal on a private D-Bus session** (`$R bus` prints its address; `stop` ends it), because only one FreeCal runs per session (ADR 0005): on the user's bus it would hand off to their FreeCal and exit, raising their window. The tray and portals aren't there, so FreeCal logs that it can't show its tray icon; check the tray on the user's bus only when they aren't running FreeCal.
-- **Never start FreeCal or any GTK program on a private D-Bus session without `NO_AT_BRIDGE=1` and `GTK_A11Y=none`** (`dbus-daemon --session --fork`, `dbus-run-session`, e.g. to watch the tray). Without them, GTK makes the private bus start its own `at-spi-bus-launcher`. That launcher can take the name of the user's desktop accessibility socket (`$XDG_RUNTIME_DIR/at-spi/bus_0`) and delete the socket when it exits, leaving the desktop without a working accessibility bus until the user logs in again. `freecal.sh` sets both; set them yourself for anything else you start on such a bus.
+- **`freecal.sh` runs FreeCal on a private D-Bus session** (`$R bus` prints its address; `stop` ends it), because only one FreeCal Dev runs per session (ADR 0005): on the user's bus it would hand off to their FreeCal Dev and exit, raising its window. The tray and portals aren't there, so FreeCal logs that it can't show its tray icon; check the tray on the user's bus only when they aren't running FreeCal Dev.
+- **Never start FreeCal or any GTK program on a private D-Bus session without `NO_AT_BRIDGE=1` and `GTK_A11Y=none`** (`dbus-daemon --session --fork`, `dbus-run-session`, e.g. to watch the tray). Without them, GTK makes the private bus start its own `at-spi-bus-launcher`. That launcher can take the name of the user's desktop accessibility socket (`$XDG_RUNTIME_DIR/at-spi/bus_0`) and delete the socket when it exits, leaving the desktop without a working accessibility bus until the user logs in again. The desktop's portals, which FreeCal asks, start that launcher too, whatever these two say, so the bus must start no services either. `freecal.sh` sets both and gives its bus a config without service directories; do the same for any other private bus (not plain `dbus-run-session` or `dbus-daemon --session`).
 - **Never stop the app with `pkill -f target/debug/freecal`**: the pattern also matches the shell running the command, which kills it (exit code 144). The driver uses `pkill -x freecal`.
 - **python-xlib's `Display.sync()` fails on Xvfb** with `AttributeError: 'BadRRModeError' object has no attribute 'sequence_number'`. `xinput.py` uses `flush()` plus a short pause instead.
 - **FullCalendar's labels are English** whatever the locale (ticket 06 is wontfix); that is expected.

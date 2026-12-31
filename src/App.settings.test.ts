@@ -161,8 +161,9 @@ test('the startup error screen quits FreeCal', async () => {
   expect(core.callsOf('quit')).toEqual([[]]);
 });
 
-test('About FreeCal shows the version and the licence, and opens the source through the shell', async () => {
+test('About shows the app’s name, the version and the licence, and opens the source through the shell', async () => {
   const core = firstLaunch();
+  core.answer('appName', 'FreeCal Dev');
   core.answer('version', '0.1.0');
   const { user } = await showApp(core);
 
@@ -170,8 +171,8 @@ test('About FreeCal shows the version and the licence, and opens the source thro
     within(await openMainMenu(user)).getByRole('menuitem', { name: 'About FreeCal' }),
   );
 
-  const about = screen.getByRole('dialog', { name: 'About FreeCal' });
-  expect(about).toHaveTextContent('FreeCal');
+  const about = await screen.findByRole('dialog', { name: 'About FreeCal Dev' });
+  expect(within(about).getByText('FreeCal Dev')).toBeInTheDocument();
   expect(await within(about).findByText('Version 0.1.0')).toBeInTheDocument();
   expect(about).toHaveTextContent('Licensed under the GNU GPL, version 3 or later');
   expect(about).toHaveTextContent('Copyright ©');
@@ -194,7 +195,7 @@ test('Settings and About close only through their ✕, which About focuses', asy
     within(await openMainMenu(user)).getByRole('menuitem', { name: 'About FreeCal' }),
   );
 
-  const about = screen.getByRole('dialog', { name: 'About FreeCal' });
+  const about = await screen.findByRole('dialog', { name: 'About FreeCal' });
   const closeAbout = within(about).getByRole('button', { name: 'Close' });
   expect(closeAbout).toHaveFocus();
   expect(closeAbout.querySelector('svg')).not.toBeNull();

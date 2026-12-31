@@ -252,11 +252,13 @@ test('the app commands pass their arguments under the names the shell expects', 
   const invoked: [string, unknown][] = [];
   mockIPC((command, args) => {
     invoked.push([command, args]);
+    if (command === 'app_name') return 'FreeCal Dev';
     return command === 'version' ? '0.1.0' : { appearance: 'dark' };
   });
 
   await tauriCore.settings();
   await tauriCore.updateSettings({ appearance: 'dark' });
+  expect(await tauriCore.appName()).toBe('FreeCal Dev');
   expect(await tauriCore.version()).toBe('0.1.0');
   await tauriCore.showWindow();
   await tauriCore.windowFailedToStart();
@@ -266,6 +268,7 @@ test('the app commands pass their arguments under the names the shell expects', 
   expect(invoked).toEqual([
     ['settings', {}],
     ['update_settings', { update: { appearance: 'dark' } }],
+    ['app_name', {}],
     ['version', {}],
     ['show_window', {}],
     ['window_failed_to_start', {}],

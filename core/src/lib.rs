@@ -248,7 +248,7 @@ impl Core {
         };
         let key = uuid::Uuid::new_v4().to_string();
         let label = format!(
-            "FreeCal: {} on {}",
+            "{} on {}",
             login.username,
             client.url().host_str().unwrap_or_default()
         );

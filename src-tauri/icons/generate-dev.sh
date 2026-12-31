@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs generate.sh, then installs the app icon for the dev launcher
+# Runs generate.sh, then installs FreeCal Dev's app icon for the dev launcher
 # (~/.local/share/applications/freecal.desktop, `Icon=freecal-dev`; ticket 28).
 set -eu
 cd "$(dirname "$0")"
@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 hicolor="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
 dest="$hicolor/512x512/apps"
 mkdir -p "$dest"
-cp app/512x512.png "$dest/freecal-dev.png"
+cp app-dev/512x512.png "$dest/freecal-dev.png"
 # The icon caches (KDE's ~/.cache/icon-cache.kcache, GTK's icon-theme.cache)
 # go stale only when an icon folder's time changes, which overwriting a file
 # doesn't do.
