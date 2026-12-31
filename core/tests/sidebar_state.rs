@@ -37,7 +37,7 @@ fn the_sidebar_state_is_kept_across_launches() {
 #[test]
 fn an_unreadable_stored_width_stops_freecal() {
     // A stop leaves the core it happened in unusable, as FreeCal ends.
-    for stored in ["'wide'", "-3", "0", "X'00'"] {
+    for stored in ["-3", "0", "9e999"] {
         let harness = Harness::new();
         let core = harness.open();
         harness.arrange_local_store(&format!("UPDATE app_state SET sidebar_width = {stored};"));
@@ -62,15 +62,4 @@ fn a_width_that_isnt_a_positive_number_is_refused() {
         );
     }
     assert_eq!(core.sidebar().unwrap().width, None);
-}
-
-#[test]
-fn an_unreadable_stored_shown_flag_stops_freecal() {
-    // A stop leaves the core it happened in unusable, as FreeCal ends.
-    for stored in ["'no'", "2.5", "X'01'"] {
-        let harness = Harness::new();
-        let core = harness.open();
-        harness.arrange_local_store(&format!("UPDATE app_state SET sidebar_shown = {stored};"));
-        assert_malfunction(&panic_message(|| core.sidebar()), "sidebar_shown");
-    }
 }

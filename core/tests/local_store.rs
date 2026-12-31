@@ -17,17 +17,6 @@ fn a_local_store_from_a_newer_freecal_is_refused() {
 }
 
 #[test]
-fn an_account_with_an_unknown_provider_stops_freecal() {
-    let harness = Harness::new();
-    let core = harness.open();
-    harness.arrange_local_store("INSERT INTO account (provider) VALUES ('exchange');");
-
-    let stopped = panic_message(|| core.list_accounts());
-
-    assert_malfunction(&stopped, "provider");
-}
-
-#[test]
 fn a_caldav_account_without_its_keyring_key_stops_freecal() {
     // Taken for the Local Account, it would sync nothing, unseen.
     let harness = Harness::new();

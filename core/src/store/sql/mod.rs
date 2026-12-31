@@ -1556,10 +1556,12 @@ mod tests {
         crate::logged::panic_text(&*payload).unwrap().to_owned()
     }
 
-    /// Each reader of a loose table stops FreeCal on a value that doesn't
-    /// read, naming it, where it skipped the row or took a default.
+    /// Each reader of a server Calendar's address and of its Server Objects
+    /// stops FreeCal on a value that doesn't read, naming it, where it
+    /// skipped the row or took a default. `STRICT` keeps the address text,
+    /// not UTF-8.
     #[test]
-    fn every_reader_of_a_loose_table_stops_on_a_value_that_doesnt_read() {
+    fn every_reader_of_a_server_calendar_stops_on_a_value_that_doesnt_read() {
         let at = |damaged: &Damaged| StoredRow::calendar(damaged.calendar.0);
         let object = |damaged: &Damaged| {
             let id = damaged
@@ -1570,16 +1572,14 @@ mod tests {
             StoredRow::in_calendar("caldav_server_object", id, damaged.calendar.0)
         };
 
-        let d =
-            damaged("UPDATE calendar SET url = X'00' WHERE id = (SELECT MAX(id) FROM calendar)");
+        let d = damaged(
+            "UPDATE calendar SET url = CAST(X'FF' AS TEXT) \
+             WHERE id = (SELECT MAX(id) FROM calendar)",
+        );
         let stop = stop_of(|| drop(d.store.calendar_urls(AccountId(d.account))));
         assert_eq!(stop, malfunction_line(at(&d), "url"));
-
-        let d = damaged("UPDATE calendar SET synced = 'yes'");
         let stop = stop_of(|| drop(d.store.server_calendars(AccountId(d.account))));
-        assert_eq!(stop, malfunction_line(at(&d), "synced"));
-        let stop = stop_of(|| drop(d.store.server_calendar_states()));
-        assert_eq!(stop, malfunction_line(at(&d), "synced"));
+        assert_eq!(stop, malfunction_line(at(&d), "url"));
 
         let d = damaged("UPDATE caldav_server_object SET etag = X'00'");
         let stop = stop_of(|| drop(d.store.known_server_resources(d.calendar)));

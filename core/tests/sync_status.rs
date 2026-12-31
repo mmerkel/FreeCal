@@ -572,7 +572,7 @@ fn a_stored_last_sync_that_doesnt_read_stops_freecal() {
     let server = Server::new();
     server
         .harness
-        .arrange_local_store("UPDATE account SET last_sync_at = 1e30");
+        .arrange_local_store("UPDATE account SET last_sync_at = 9223372036854775807");
     let server = server.relaunch();
     assert_malfunction(&panic_message(|| server.account_status()), "last_sync_at");
 }

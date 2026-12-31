@@ -91,18 +91,3 @@ fn background_running_and_start_at_login_are_kept_across_launches() {
     assert!(settings.start_at_login);
     assert_eq!(settings.appearance, Appearance::System);
 }
-
-#[test]
-fn unknown_stored_switches_stop_freecal() {
-    // A stop leaves the core it happened in unusable, as FreeCal ends.
-    for (damage, field) in [
-        ("run_in_background = 'no'", "run_in_background"),
-        ("start_at_login = 7", "start_at_login"),
-    ] {
-        let harness = Harness::new();
-        let core = harness.open();
-        harness.arrange_local_store(&format!("UPDATE app_state SET {damage};"));
-
-        assert_malfunction(&panic_message(|| core.settings()), field);
-    }
-}

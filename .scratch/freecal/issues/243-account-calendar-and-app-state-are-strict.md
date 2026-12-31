@@ -12,17 +12,26 @@ Spec: "Untrusted content". ADR 0021 (case 1). `CODING_STANDARDS.md`, "Conformanc
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
 **Version:** 0.1
 
-- [ ] `account`, `calendar` and `app_state` are `STRICT`; their flags and `account.provider` carry `CHECK`s
-- [ ] A test sees a wrong type, a flag of 2 and an unknown provider refused
-- [ ] Each test of a damaged value still damages something SQLite accepts, or is deleted where nothing can be
-- [ ] `conformance.md` item 3 is narrowed; the Store Check passes; every other test passes
+- [x] `account`, `calendar` and `app_state` are `STRICT`; their flags and `account.provider` carry `CHECK`s
+- [x] A test sees a wrong type, a flag of 2 and an unknown provider refused
+- [x] Each test of a damaged value still damages something SQLite accepts, or is deleted where nothing can be
+- [x] `conformance.md` item 3 is narrowed; the Store Check passes; every other test passes
 
 ## Comments
 
 - 2026-12-02 (with the user, discussing 241): written `ready-for-agent`. Strongest con: some tests of FreeCal stopping on a damaged value lose their case, as SQLite now refuses the damage; the readers' handling of those types is then untested, though no write can reach it.
+- 2026-12-31: built. Started from commit 8f6732c.
+  - Builds on: none.
+  - The refusals are tested in `core/src/store/schema.rs` (`accounts_calendars_and_settings_refuse_a_wrong_type_and_a_flag_of_two`), each by SQLite's reason, so that a foreign key's refusal doesn't pass for the type's.
+  - Damages changed to a form SQLite still accepts: a Calendar's address (`calendar.url`) is text that isn't UTF-8, now for both readers of it; the sidebar's width is -3, 0 or infinite; an Account's last sync is a time past any date.
+  - Deleted, as no such damage can be written any more: the stop on an unknown provider (`local_store.rs`), on `sidebar_shown` (`sidebar_state.rs`), on the two switches (`settings.rs`), and on `synced` (`store/sql/mod.rs`).
+  - 1, decision, for review: the comments naming the `CHECK`s' rule are one paragraph in the comment before the baseline migration, for all flags and the provider, as `entry_version`'s flags had it. Alternative: a comment at each `CHECK`. Con: the rule isn't beside the line it explains.
+  - 2, noted for a later Provider: the `CHECK` lists the Providers a second time beside `Provider`, so adding Google (0.2) changes it too; an account of a Provider missing there can't be added, which fails loudly.
+  - Departures from the layout plan: none. New terms: none. Switched-off tests: none off or on.
+  - Conformance Breaches: none added; item 3 is narrowed, the loose tables left are `caldav_server_object` and `caldav_ignored_resource` (187) and `unsent_change` (192).

@@ -45,12 +45,17 @@ const MIGRATIONS: &[&str] = &[
     // an Incoming Sync took in"). An Entry Version keeps wall times with an
     // Event Time Zone each for start and
     // end, the current one's UTC instants derived in `derived_utc_instants`
-    // (ADR 0007); its flags are 0 or 1
-    // (their `CHECK`s, `CODING_STANDARDS.md`, "Conformance"). AUTOINCREMENT
-    // keeps a row ID from being given out again. The Calendar History's
-    // tables are `STRICT`, so a value of the wrong type is refused when written
-    // (`CODING_STANDARDS.md`, "Conformance"); the Store Check holds what
-    // SQL can't check.
+    // (ADR 0007). AUTOINCREMENT keeps a row ID from being given out again.
+    //
+    // Every table is `STRICT`, so a value of the wrong type is refused when
+    // written, but until tickets 187 and 192 replace them
+    // `caldav_server_object`, `caldav_ignored_resource` and `unsent_change`.
+    // The flags of `calendar`, `event_entry`, `entry_version` and `app_state`
+    // are 0 or 1 and an Account's `provider` is one FreeCal has (`Provider`),
+    // by their `CHECK`s (all `CODING_STANDARDS.md`, "Conformance"). A value of the
+    // right type in a form its reader doesn't read, such as a colour or a
+    // Sync Outcome, stops FreeCal when read (ADR 0021, case 1); the Store
+    // Check holds what SQL can't check of the Calendar History.
     //
     // A Calendar has at most one Event Entry per UID that isn't an
     // Exception, so that Exceptions pair with one Recurring Event (ticket
@@ -123,7 +128,7 @@ const MIGRATIONS: &[&str] = &[
     "
     CREATE TABLE account (
         id INTEGER PRIMARY KEY,
-        provider TEXT NOT NULL,
+        provider TEXT NOT NULL CHECK (provider IN ('local', 'caldav')),
         url TEXT,
         username TEXT,
         keyring_key TEXT,
@@ -131,7 +136,7 @@ const MIGRATIONS: &[&str] = &[
         last_sync_outcome TEXT,
         last_synced_at INTEGER,
         own_addresses TEXT
-    );
+    ) STRICT;
     CREATE UNIQUE INDEX one_local_account ON account (provider) WHERE provider = 'local';
     INSERT INTO account (provider) VALUES ('local');
     CREATE TABLE calendar (
@@ -139,16 +144,16 @@ const MIGRATIONS: &[&str] = &[
         account_id INTEGER NOT NULL REFERENCES account (id) ON DELETE CASCADE,
         name TEXT NOT NULL,
         colour TEXT NOT NULL,
-        shown INTEGER NOT NULL DEFAULT 1,
-        read_only INTEGER NOT NULL DEFAULT 0,
+        shown INTEGER NOT NULL DEFAULT 1 CHECK (shown IN (0, 1)),
+        read_only INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)),
         url TEXT,
-        synced INTEGER NOT NULL DEFAULT 0,
+        synced INTEGER NOT NULL DEFAULT 0 CHECK (synced IN (0, 1)),
         sync_token TEXT,
-        server_read_only INTEGER NOT NULL DEFAULT 0,
+        server_read_only INTEGER NOT NULL DEFAULT 0 CHECK (server_read_only IN (0, 1)),
         last_sync_at INTEGER,
         last_sync_outcome TEXT,
         last_synced_at INTEGER
-    );
+    ) STRICT;
     CREATE INDEX calendar_account ON calendar (account_id);
     CREATE UNIQUE INDEX calendar_account_url ON calendar (account_id, url) WHERE url IS NOT NULL;
     CREATE TABLE caldav_server_object (
@@ -446,11 +451,11 @@ const MIGRATIONS: &[&str] = &[
         view TEXT NOT NULL DEFAULT 'month',
         appearance TEXT NOT NULL DEFAULT 'system',
         time_zone_rules TEXT NOT NULL DEFAULT '',
-        sidebar_shown INTEGER NOT NULL DEFAULT 1,
+        sidebar_shown INTEGER NOT NULL DEFAULT 1 CHECK (sidebar_shown IN (0, 1)),
         sidebar_width REAL,
-        run_in_background INTEGER NOT NULL DEFAULT 1,
-        start_at_login INTEGER NOT NULL DEFAULT 0
-    );
+        run_in_background INTEGER NOT NULL DEFAULT 1 CHECK (run_in_background IN (0, 1)),
+        start_at_login INTEGER NOT NULL DEFAULT 0 CHECK (start_at_login IN (0, 1))
+    ) STRICT;
     INSERT INTO app_state (id) VALUES (1);
     ",
 ];
@@ -618,6 +623,48 @@ mod tests {
         ] {
             assert!(conn.execute_batch(&refused).is_err(), "{refused}");
         }
+    }
+
+    /// Ticket 243 (`CODING_STANDARDS.md`, "Conformance"): the tables of
+    /// Accounts, Calendars and settings are `STRICT` too, their flags are 0
+    /// or 1, and an Account's Provider is one FreeCal has.
+    #[test]
+    fn accounts_calendars_and_settings_refuse_a_wrong_type_and_a_flag_of_two() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let refused = |sql: &str, why: &str| {
+            let refusal = conn.execute(sql, []).unwrap_err().to_string();
+            assert!(refusal.contains(why), "{sql}: {refusal}");
+        };
+
+        for (table, column, value) in [
+            ("account", "url", "x'00'"),
+            ("account", "last_sync_at", "1e30"),
+            ("calendar", "account_id", "'one'"),
+            ("calendar", "url", "x'00'"),
+            ("calendar", "synced", "'yes'"),
+            ("app_state", "sidebar_width", "'wide'"),
+            ("app_state", "sidebar_shown", "2.5"),
+        ] {
+            let sql = format!("UPDATE {table} SET {column} = {value}");
+            refused(&sql, "cannot store");
+        }
+        for (table, flag) in [
+            ("calendar", "shown"),
+            ("calendar", "read_only"),
+            ("calendar", "synced"),
+            ("calendar", "server_read_only"),
+            ("app_state", "sidebar_shown"),
+            ("app_state", "run_in_background"),
+            ("app_state", "start_at_login"),
+        ] {
+            let sql = format!("UPDATE {table} SET {flag} = 2");
+            refused(&sql, "CHECK constraint failed");
+        }
+        refused(
+            "INSERT INTO account (provider) VALUES ('exchange')",
+            "CHECK constraint failed",
+        );
     }
 
     /// Ticket 303 (ADR 0023, "Keeping and dropping"): the History Horizon
