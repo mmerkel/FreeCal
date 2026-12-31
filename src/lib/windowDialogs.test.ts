@@ -268,7 +268,7 @@ describe('the Scope Prompt of an edit', () => {
     dialogs.cancelEditing();
     await settled();
 
-    expect(dialogs.open).toEqual({ kind: 'details' });
+    expect(dialogs.open?.kind).toBe('details');
     expect(dialogs.selected).toEqual(identity);
     expect(core.callsOf('occurrenceDetails')).toEqual([[identity]]);
   });
@@ -547,6 +547,142 @@ describe('a Stale Edit', () => {
     expect(core.callsOf('isReadCurrent')).toEqual([]);
   });
 
+  test('a change while nothing turns out to be counted saves nothing', async () => {
+    const { core, dialogs } = await editingOccurrence();
+    const counts = core.pending('exceptionCounts');
+    const saved = dialogs.save(draftOf(dialogs));
+
+    core.answer('isReadCurrent', false);
+    core.emit(calendarsChanged);
+    await settled();
+    counts.resolve(null);
+    await saved;
+
+    expect(dialogs.changedMeanwhile).toBe(editorNotice);
+    expect(core.callsOf('editOccurrence')).toEqual([]);
+  });
+
+  test.each(stale)(
+    'a Save of an Event %s, its editor cancelled meanwhile, asks to try again',
+    async (_, refusal) => {
+      const { core, dialogs } = await editingSingle();
+      const { title } = draftOf(dialogs);
+      core.answer('editEvent', refusal);
+
+      const saved = dialogs.save(draftOf(dialogs));
+      dialogs.cancelEditing();
+      await saved;
+
+      expect(dialogs.open?.kind).toBe('details');
+      expect(dialogs.toast).toMatchObject({
+        message: t('event.changedMeanwhileTryAgain', { title }),
+        stays: true,
+      });
+    },
+  );
+
+  test('a Save that fails otherwise, its editor cancelled meanwhile, says why in the toast', async () => {
+    const { core, dialogs } = await editingSingle();
+    core.answer('editEvent', failure({ code: 'localStoreFailed' }));
+
+    const saved = dialogs.save(draftOf(dialogs));
+    dialogs.cancelEditing();
+    await saved;
+
+    expect(dialogs.toast?.message).toContain('The event couldn’t be saved');
+    expect(dialogs.toast?.stays).toBe(true);
+  });
+
+  test('so does one of a new Event', async () => {
+    const { core, dialogs } = await started();
+    core.answer('createEvent', failure({ code: 'localStoreFailed' }));
+    dialogs.startCreating(shownTimes);
+
+    const saved = dialogs.save(draftOf(dialogs));
+    dialogs.cancelEditing();
+    await saved;
+
+    expect(dialogs.toast?.message).toContain('The event couldn’t be saved');
+    expect(dialogs.toast?.stays).toBe(true);
+  });
+
+  test('a Save done after its editor was closed closes nothing opened since', async () => {
+    const { core, dialogs } = await editingSingle();
+    const write = core.pending('editEvent');
+    const saved = dialogs.save(draftOf(dialogs));
+    dialogs.close();
+    dialogs.startCreating(shownTimes);
+
+    write.resolve();
+    await saved;
+
+    expect(dialogs.open?.kind).toBe('creating');
+    expect(dialogs.toast?.message).toBe(t('undo.done.edited'));
+  });
+
+  test.each(stale)('a drop of an Event %s asks to try again and rejects', async (_, refusal) => {
+    const { core, dialogs } = await started();
+    core.answer('rescheduleEvent', failure({ code: 'localStoreFailed' }));
+    await expect(dialogs.reschedule(singleReference, 'Plan', shownTimes)).rejects.toBeDefined();
+    core.answer('rescheduleEvent', refusal);
+
+    await expect(dialogs.reschedule(singleReference, 'Plan', shownTimes)).rejects.toBeDefined();
+
+    expect(dialogs.toast?.message).toBe(t('event.changedMeanwhileTryAgain', { title: 'Plan' }));
+    expect(dialogs.rescheduleFailure).toBeUndefined();
+  });
+
+  /** Opens the details of a single Event. */
+  async function detailsOfSingle() {
+    const opened = await started();
+    const details = { ...sampleEvent, reference: singleReference };
+    opened.core.answer('occurrenceDetails', details);
+    opened.dialogs.openDetails(singleIdentity);
+    await settled();
+    return { ...opened, tryAgain: t('event.changedMeanwhileTryAgain', { title: details.title }) };
+  }
+
+  test.each(stale)('a delete of an Event %s asks to try again', async (_, refusal) => {
+    const { core, dialogs, tryAgain } = await detailsOfSingle();
+    core.answer('deleteEvent', refusal);
+
+    await dialogs.remove();
+
+    expect(dialogs.open).toBeUndefined();
+    expect(dialogs.toast?.message).toBe(tryAgain);
+  });
+
+  test('a second click on Delete while the first runs deletes once', async () => {
+    const { core, dialogs } = await detailsOfSingle();
+    const write = core.pending('deleteEvent');
+
+    const deleted = dialogs.remove();
+    await dialogs.remove();
+    write.resolve();
+    await deleted;
+
+    expect(core.callsOf('deleteEvent')).toHaveLength(1);
+    expect(dialogs.toast?.message).toBe(t('undo.done.deleted'));
+  });
+
+  test.each([
+    ['refused as stale', { code: 'changedSinceRead', meanwhile: 'changed' }],
+    ['failed otherwise', { code: 'localStoreFailed' }],
+  ] as const)('a delete %s leaves an editor opened meanwhile open', async (_, error) => {
+    const { core, dialogs } = await detailsOfSingle();
+    const write = core.pending('deleteEvent');
+    const deleted = dialogs.remove();
+    dialogs.close();
+    dialogs.startCreating(shownTimes);
+
+    write.fail(error);
+    await deleted;
+
+    expect(dialogs.open?.kind).toBe('creating');
+    expect(dialogs.failure).toBeUndefined();
+    expect(dialogs.toast?.stays).toBe(true);
+  });
+
   test('a drop refused after the scope was chosen asks to try again and rejects', async () => {
     const { core, dialogs } = await started();
     core.answer('rescheduleOccurrence', changedSinceRead);
@@ -717,7 +853,7 @@ describe('one dialog at a time', () => {
     expect(core.callsOf('rescheduleExceptionCounts')).toEqual([]);
     expect(core.callsOf('rescheduleOccurrence')).toEqual([]);
     expect(core.callsOf('rescheduleEvent')).toEqual([]);
-    expect(dialogs.open).toEqual({ kind: 'details' });
+    expect(dialogs.open?.kind).toBe('details');
   });
 
   test('a drop while another drop’s Scope Prompt is open is refused', async () => {

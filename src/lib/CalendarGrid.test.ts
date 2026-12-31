@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { Calendar as FullCalendar } from 'fullcalendar';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import hostile from '../../fixtures/hostile-event.json';
 import type { Calendar, OccurrenceKind, Occurrence, OccurrenceIdentity } from '../core/types';
@@ -570,6 +571,56 @@ test('offers a drag and resize for Occurrences of Recurring Events too', async (
     expect(resizer(chip('Yoga 06'), edge)).toBeDefined();
   }
 });
+
+test.each(['eventDrop', 'eventResize'] as const)(
+  'puts an Occurrence back where it was after a refused drag (%s)',
+  async (reported) => {
+    // The page has no layout to drag in, so FullCalendar is told to move the
+    // Occurrence, and reports it, as at the end of a drag.
+    const rendered = vi.spyOn(FullCalendar.prototype, 'render');
+    let refuse = () => {};
+    const onreschedule = vi.fn(
+      () => new Promise<void>((_, reject) => (refuse = () => reject(new Error('refused')))),
+    );
+    render(CalendarGrid, {
+      ...thisMonth,
+      occurrences: [occurrence({ title: 'Dentist' })],
+      calendars: [home],
+      onreschedule,
+    });
+    await waitFor(() => expect(screen.getByText('Dentist')).toBeInTheDocument());
+    const grid = rendered.mock.contexts.at(-1) as FullCalendar;
+    rendered.mockRestore();
+    const days = () =>
+      grid
+        .getEvents()
+        .flatMap(({ startStr, endStr }) => [startStr, endStr].map((at) => at.slice(0, 10)));
+    expect(days()).toEqual(['2026-10-05', '2026-10-05']);
+
+    const event = grid.getEvents()[0]!;
+    const { allDay, start, end, extendedProps } = event;
+    const day = { years: 0, months: 0, days: 1, milliseconds: 0 };
+    const none = { ...day, days: 0 };
+    const resized = reported === 'eventResize';
+    if (resized) event.moveEnd({ days: 1 });
+    else event.moveDates({ days: 1 });
+    // FullCalendar hands over more than the grid reads.
+    const report = grid.getOption(reported) as unknown as (moved: object) => void;
+    report({
+      event,
+      oldEvent: { allDay, start, end, extendedProps },
+      delta: day,
+      startDelta: none,
+      endDelta: day,
+    });
+    expect(onreschedule).toHaveBeenCalledOnce();
+    expect(days()).toEqual([resized ? '2026-10-05' : '2026-10-06', '2026-10-06']);
+
+    refuse();
+
+    await waitFor(() => expect(days()).toEqual(['2026-10-05', '2026-10-05']));
+  },
+);
 
 /** The day the grid highlights as today. */
 function highlighted(): string | null | undefined {

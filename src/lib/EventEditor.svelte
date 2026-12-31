@@ -3,7 +3,8 @@
   it starts from `initial` and nothing from outside changes it afterwards,
   so a re-fetch while the editor is open never overwrites what the user typed.
   Closing it (✕, Cancel, Escape) asks "Discard changes?" once the draft
-  differs from how it started.
+  differs from how it started, but closes at once when a `notice` says that
+  the draft can't be saved.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -144,6 +145,9 @@
 
 <Dialog title={t(mode === 'create' ? 'event.newTitle' : 'event.editTitle')} onclose={close}>
   <form id="{id}-form" class="form" onsubmit={save}>
+    {#if notice !== undefined}
+      <p class="problem notice" role="alert">{notice}</p>
+    {/if}
     <input
       class="input title"
       aria-label={t('event.title')}
@@ -268,9 +272,7 @@
     {#if problem}
       <p class="problem" role="status">{problem}</p>
     {/if}
-    {#if notice !== undefined}
-      <p class="problem" role="alert">{notice}</p>
-    {:else if failure}
+    {#if failure && notice === undefined}
       <p class="problem" role="alert">{failure}</p>
     {/if}
   </form>
@@ -340,6 +342,15 @@
 
   .note {
     margin: 0;
+  }
+
+  /* It can appear while the user types, so it stays in sight however far the fields are scrolled. */
+  .notice {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    padding-bottom: var(--space-4);
+    background: var(--surface-raised);
   }
 
   /* An all-day Event has no time inputs; its dates take the whole row. */

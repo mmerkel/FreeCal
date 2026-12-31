@@ -369,19 +369,6 @@ impl<T> ByGroup<T> {
     }
 }
 
-impl ByGroup<bool> {
-    /// The groups that hold, in the order of [`FieldGroup`].
-    fn groups(&self) -> Vec<FieldGroup> {
-        let mut groups = Vec::new();
-        ByGroup::from_fn(|group| {
-            if *self.get(group) {
-                groups.push(group);
-            }
-        });
-        groups
-    }
-}
-
 impl ByGroup<Value> {
     /// Which groups `other` changed against these.
     fn changed(&self, other: &Self) -> ByGroup<bool> {

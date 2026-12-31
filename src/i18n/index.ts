@@ -34,8 +34,8 @@ type WordedCode = Exclude<ErrorCode['code'], 'changedSinceRead'>;
 
 /**
  * The words for each code a failure crosses the core interface as, but for a
- * Stale Edit refused: Window Dialogs says that with the Event's title, never
- * through `errorText` (`isStale`, `src/lib/windowDialogs.svelte.ts`).
+ * Stale Edit refused: Window Dialogs says that with the Event's title instead
+ * (`isStale`, `src/lib/windowDialogs.svelte.ts`).
  */
 const errorMessages: Record<WordedCode, MessageKey> = {
   localStoreFailed: 'error.localStoreFailed',

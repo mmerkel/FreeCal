@@ -782,6 +782,10 @@ test('a change while the Scope Prompt is open over the editor closes it and says
   );
   expect(screen.queryByRole('dialog', { name: 'Change a recurring event' })).toBeNull();
   expect(core.callsOf('editOccurrence')).toEqual([]);
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
 });
 
 test('a stale drag or resize asks to try again and leaves the grid as stored', async () => {

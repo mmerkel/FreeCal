@@ -27,7 +27,11 @@ import { canEdit, whyReadOnly, type WindowModel } from './windowModel.svelte';
  * the grid marks `WindowDialogs.selected`.
  */
 type Open =
-  | { kind: 'details' }
+  | {
+      kind: 'details';
+      /** Whether a delete from these details runs, so that another click on Delete does nothing. */
+      deleting: boolean;
+    }
   | {
       kind: 'editing';
       draft: EventDraft;
@@ -106,7 +110,7 @@ interface Toast {
  * import from asking for the file to its outcome, notices, settings and About,
  * with the message at the bottom of the window and the modal "Working…".
  * It writes through the core and tells the Window Model which Event's
- * details are open; the Window Model never knows about it. Read its fields
+ * details are open and which read the editor started from; the Window Model never knows about it. Read its fields
  * as `dialogs.x`; destructuring them loses their reactivity.
  */
 export class WindowDialogs {
@@ -173,7 +177,10 @@ export class WindowDialogs {
   get failure() {
     return this.#failure;
   }
-  /** Why the last drag or resize failed, until one succeeds. */
+  /**
+   * Why the last drag or resize failed, until the next one succeeds or is
+   * refused as a Stale Edit, which the toast says.
+   */
   get rescheduleFailure() {
     return this.#rescheduleFailure;
   }
@@ -295,7 +302,7 @@ export class WindowDialogs {
    */
   openDetails(identity: OccurrenceIdentity) {
     this.#failure = undefined;
-    this.#show({ kind: 'details' });
+    this.#show({ kind: 'details', deleting: false });
     this.#model.openDetails(identity, () => this.close());
   }
 
@@ -333,13 +340,20 @@ export class WindowDialogs {
    * first, and cancelling that leaves the editor open; one of the kind
    * single is changed alone. A Stale Edit leaves the editor open and says so
    * (`changedMeanwhile`); for any other failure it rejects, for the editor
-   * to say why.
+   * to say why. Where the user closed the editor while the change was
+   * written, the toast says why it failed.
    */
   async save(draft: EventDraft) {
     const editor = this.#open;
     if (editor?.kind === 'creating') {
-      await this.#core.createEvent(draft);
-      this.close();
+      try {
+        await this.#core.createEvent(draft);
+      } catch (error) {
+        if (this.#open === editor) throw error;
+        this.#showSaveFailure(error);
+        return;
+      }
+      this.#closeIfOpen(editor);
       this.#confirm(t('undo.done.created'));
       return;
     }
@@ -357,13 +371,18 @@ export class WindowDialogs {
         const choice = await this.#askScope(change, () =>
           this.#core.exceptionCounts(reference, draft),
         );
-        if (choice === null) return;
+        // Changed while the Exceptions were counted, the Scope Prompt may not
+        // have asked at all.
+        if (choice === null || editor.changedMeanwhile) return;
         this.#model.unwatchRead();
         await this.#core.editOccurrence(reference, choice, draft);
       }
     } catch (error) {
-      // An editor closed meanwhile has nothing left to say it in.
-      if (this.#open !== editor) throw error;
+      if (this.#open !== editor) {
+        if (isStale(error)) this.#askToTryAgain(editor.draft.title);
+        else this.#showSaveFailure(error);
+        return;
+      }
       if (isStale(error)) {
         this.#becameStale(editor);
         return;
@@ -371,8 +390,14 @@ export class WindowDialogs {
       this.#watch(editor);
       throw error;
     }
-    this.close();
+    this.#closeIfOpen(editor);
     this.#confirm(t('undo.done.edited'));
+  }
+
+  /** The toast says why a Save failed whose editor the user closed meanwhile. */
+  #showSaveFailure(error: unknown) {
+    const message = t('event.saveFailed', { error: errorText(error) });
+    this.#toast = { message, stays: true };
   }
 
   /** Watches the read `editor` started from, to say at once when its Event changes. */
@@ -437,8 +462,10 @@ export class WindowDialogs {
 
   /** Says why a move of the Event titled `title` failed, and rejects with `error`. */
   #moveFailed(error: unknown, title: string): never {
-    if (isStale(error)) this.#askToTryAgain(title);
-    else this.#rescheduleFailure = t('event.rescheduleFailed', { error: errorText(error) });
+    if (isStale(error)) {
+      this.#rescheduleFailure = undefined;
+      this.#askToTryAgain(title);
+    } else this.#rescheduleFailure = t('event.rescheduleFailed', { error: errorText(error) });
     throw error;
   }
 
@@ -665,6 +692,11 @@ export class WindowDialogs {
     this.#failure = undefined;
   }
 
+  /** Closes `open` once its change is written, unless something else is open by then. */
+  #closeIfOpen(open: Open) {
+    if (this.#open === open) this.close();
+  }
+
   #showNotice(title: string, body: string) {
     this.#show({ kind: 'notice', title, body });
   }
@@ -755,20 +787,27 @@ export class WindowDialogs {
   /**
    * Deletes as `write` does the Event titled `title`, whose details are open,
    * then closes them. A Stale Edit closes them too, as the toast that says so
-   * can't be reached beneath them.
+   * can't be reached beneath them. What the user opened meanwhile stays open.
    */
   async #deleting(title: string, write: () => Promise<void>) {
+    const details = this.#open;
+    // A second delete would be refused as a Stale Edit, for the user's own first.
+    if (details?.kind !== 'details' || details.deleting) return;
+    details.deleting = true;
     try {
       await write();
-      this.close();
+      this.#closeIfOpen(details);
       this.#confirm(t('undo.done.deleted'));
     } catch (error) {
+      details.deleting = false;
       if (isStale(error)) {
-        this.close();
+        this.#closeIfOpen(details);
         this.#askToTryAgain(title);
         return;
       }
-      this.#failure = t('event.deleteFailed', { error: errorText(error) });
+      const message = t('event.deleteFailed', { error: errorText(error) });
+      if (this.#open === details) this.#failure = message;
+      else this.#toast = { message, stays: true };
     }
   }
 
