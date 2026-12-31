@@ -30,3 +30,4 @@ Release: `release-0.1.md`, "What 0.1 includes". ADRs 0005, 0006.
 ## Comments
 
 - 2026-12-31: written in session 3 of `.scratch/release-0.1-work-plan.md`.
+- 2026-12-31, the user, on FreeCal Dev's icon (asked before the run of part A): the same calendar sheet and star as FreeCal's, the blue replaced by a strong orange-red and the star in white, for the app icon and the tray icon; rendered by `src-tauri/icons/generate.sh`. Strongest con: the Status Mark for a Sync Error may stand out less on orange-red; check it at tray size, and take purple instead of orange-red if it does.
