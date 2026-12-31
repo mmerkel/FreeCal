@@ -11,7 +11,7 @@
 - **No incoming Exception and no Event Entry is matched twice.**
 - **Until 189** the Incoming Sync uses it in place of 277's simpler rule wherever it writes an Exception.
 
-ADRs 0019, 0022, 0023. Layout: "By phase", P3, 282.
+ADRs 0019, 0022, 0023. Layout: "By ticket", 282.
 
 **Blocked by:** 188, 277
 

@@ -7,9 +7,9 @@
 - **Interrupted** by the network or by FreeCal closing, a Full Fetch leaves nothing behind; the next Incoming Sync starts it again.
 - **"Not loaded yet" is read, not stored:** the Sync Status reports whether a Calendar has finished a sync; none means its First Sync hasn't. The sidebar's line reads its texts from that: "Loading for the first time…" while it syncs, "Not loaded yet" otherwise, with the state beside it, so that an empty Calendar never looks like one without Events (ADR 0021). 202 later turns them into the marks' tooltips.
 - **Editing a Calendar still loading** is allowed; the Full Fetch finds such an Event on the user's side only, and the next Outgoing Sync sends it. **Cancelling** is removing the Calendar (ticket 112's rule for a Calendar removed meanwhile). **An Undo of the First Sync's Snapshot** is no special case.
-- **What comes out:** `first_sync` (`sync/caldav/incoming.rs`) and the paged rest; the Calendar's First Sync flag columns, `unguarded.rs`'s `finish_*_sync`, and `first_sync_unfinished` in the Sync Status (`sync_status.rs`, `store/sql/mod.rs`); in the window, "· not fully loaded" (`src/lib/Sidebar.svelte`), as nothing is loaded in part any more, and the Unsent Mark's reason for an unfinished First Sync (`src/lib/unsent.ts`).
+- **What comes out:** `first_sync` (`sync/caldav/incoming.rs`) and the paged rest; the Calendar's First Sync flag (`calendar.synced`, set by `set_synced` in `unguarded.rs`; the `finish_*_sync` there stay, as they write the Sync Record that "Not loaded yet" is read from), and `first_sync_unfinished` in the Sync Status (`sync_status.rs`, `store/sql/mod.rs`); in the window, "· not fully loaded" (`src/lib/Sidebar.svelte`), as nothing is loaded in part any more, and the Unsent Mark's reason for an unfinished First Sync (`src/lib/unsent.ts`).
 
-Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 0023 ("Calendars", "Consequences"), 0019 ("Whether the server changed"). Layout: "Tables (end state)" (`calendar`); "By phase", P3, 194.
+Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 0023 ("Calendars", "Consequences"), 0019 ("Whether the server changed"). Layout: "Tables (end state)" (`calendar`); "By ticket", 194.
 
 **Blocked by:** 193
 

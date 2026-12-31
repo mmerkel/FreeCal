@@ -4,7 +4,7 @@ RFC 5545 (3.8.4.4) asks that a recurrence ID be a date beside an all-day start a
 
 Adjusted after the grilling of 2026-12-06 to 2026-12-08 on broken server shapes: a resource with Exceptions beside an Event that doesn't repeat is stored as the server has it, no longer an Ignored Resource, and an Exception that names no Occurrence of its rule belongs to its Recurring Event until the user changes its timing. FreeCal repairs neither on the server without a change by the user (see "Considered Options").
 
-Amended on 2026-12-25 after the decisions of 2026-12-23 to 2026-12-25 in `.scratch/freecal/undo-and-conflicts-decisions.md` (ADR 0024): no merge, Undo, choice in the Field Group Comparison or import makes an Exception that names no Occurrence, the Snapshot Writer writes a Log line where one appears, and a change of a Recurring Event against one of its Exceptions is compared Occurrence by Occurrence, no longer a Conflict of the whole UID.
+Amended on 2026-12-25 after the decisions of 2026-12-23 to 2026-12-25 in `.scratch/freecal/later/undo-and-conflicts-decisions.md` (ADR 0024): no merge, Undo, choice in the Field Group Comparison or import makes an Exception that names no Occurrence, the Snapshot Writer writes a Log line where one appears, and a change of a Recurring Event against one of its Exceptions is compared Occurrence by Occurrence, no longer a Conflict of the whole UID.
 
 **One form.** FreeCal puts a recurrence ID into its one form when it comes in, from a file, a server or the window, and stores only that:
 

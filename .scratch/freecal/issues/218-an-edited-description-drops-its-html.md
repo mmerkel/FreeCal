@@ -5,7 +5,7 @@
 - **Where:** wherever the user's edit of an Event's description makes its new Entry Version (186's path through the `SnapshotWriter`): when the description changes, the new version loses every Unimplemented Field `ical:X-ALT-DESC`. One function, used by every edit that can change the description (a single Event, each scope of a Recurring Event); an Undo restores a whole version and needs nothing.
 - **Not here:** a description that came in as HTML (`description_html`) keeps its own rule; an Incoming Sync never drops anything.
 
-Spec: "Untrusted content"; "Sync engine". ADRs 0017 ("Part of the version"). Layout: "By phase", P2, 186 and 187.
+Spec: "Untrusted content"; "Sync engine". ADRs 0017 ("Part of the version"). Layout: "By ticket", 218.
 
 **Blocked by:** 186, 187
 

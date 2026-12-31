@@ -1,6 +1,6 @@
 # 274: A benchmark of the grid's read
 
-**What to build:** A benchmark that times the window's read of a range (`Core::occurrences`, `core/src/lib.rs:828`) on a large Calendar, run today and again after 275, so that 223 decides with numbers whether the read needs an index, an R\*Tree or rereading only what a change named. Decided with the user on 2026-12-13, from the discussion of 185 (`.scratch/freecal/drop-without-roots.md`): the window keeps full reads, and they are measured.
+**What to build:** A benchmark that times the window's read of a range (`Core::occurrences`, `core/src/lib.rs:828`) on a large Calendar, run today and again after 275, so that 223 decides with numbers whether the read needs an index, an R\*Tree or rereading only what a change named. Decided with the user on 2026-12-13, from the discussion of 185 (`design/before-0.1:.scratch/freecal-v1/drop-without-roots.md`): the window keeps full reads, and they are measured.
 
 - **The data:** a generated iCalendar file of about 20,000 Events over 5 years, about a tenth Recurring Events with some Exceptions, imported through the core as a user would. Importing keeps the benchmark independent of the schema, so the same program runs before and after 270, 272 and 275.
 - **A history behind it** (decided 2026-12-13, review of the design): after the import, edits and Undos through the core give the Events about ten Event Versions each on average, some many more, so that the read meets old versions as a Local Store in use after 90 days does. An empty history would hide what the Version Spans cost.

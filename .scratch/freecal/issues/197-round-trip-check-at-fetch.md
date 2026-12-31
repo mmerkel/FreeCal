@@ -8,7 +8,7 @@
 - **The details:** the core interface's Event carries whether its UID's resource has the mark, as it carries `hasGuests`; regenerate the TypeScript types. The Event's details say: "FreeCal couldn't read everything in this event. Changing it here may remove data that other apps stored in it." No toast, notification or chip mark.
 - **Only CalDAV:** imports and ICS feeds have no check; Google's reader gets its own in 210.
 
-Spec: "Event details"; "Untrusted content". ADR 0017 ("The round-trip check"). Layout: "Tables (end state)" (`caldav_server_object`); "Seams for `/tdd`", 1; "By phase", P3, 197.
+Spec: "Event details"; "Untrusted content". ADR 0017 ("The round-trip check"). Layout: "Tables (end state)" (`caldav_server_object`); "Seams for `/tdd`", 1; "By ticket", 197.
 
 **Blocked by:** 186, 187
 

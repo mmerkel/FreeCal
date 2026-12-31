@@ -2,7 +2,7 @@
 
 The open Conformance Breaches (`GLOSSARY.md`, Internals; the rule is `CODING_STANDARDS.md`, "Conformance"): ways the Local Store can hold a value its readers can't read, or a writer can produce text that breaks RFC 5545 or RFC 4791. The content of properties and components FreeCal doesn't manage, kept in the Unimplemented Fields as received, is the one exception; what they keep of a managed property is not.
 
-Every ticket's comment has a `Conformance Breaches:` line (`docs/agents/redesign-tickets.md`, "Finishing"). A ticket that adds a breach adds a line here; one that ends a breach strikes its line and names itself. Most severe first. Started 2026-11-28 from a review of the redesign plan, tickets 175 and 176.
+Every ticket's comment has a `Conformance Breaches:` line (`docs/agents/building-tickets.md`, "Finishing"). A ticket that adds a breach adds a line here; one that ends a breach strikes its line and names itself. Most severe first. Started 2026-11-28 from a review of the redesign plan, tickets 175 and 176.
 
 ## Open
 

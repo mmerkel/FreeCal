@@ -126,6 +126,38 @@ Then the tag `v0.1.0`.
 - "Save, sync, Ctrl+Z": a blocked Undo is accepted in 0.1 and only noted for 0.2 (338).
 - Importing a Google export into the test calendar. **First** find out, from the code and with an invented Event whose only guest is an address of the user's own, whether importing Events with attendees makes the server send invitations. If it does, settle that before any real export is imported.
 
+## How it is built
+
+Rules for the tickets above, kept from the redesign plan (whole: `git show design/before-0.1:.scratch/freecal-v1/redesign-plan.md`). The steps are in `docs/agents/building-tickets.md`, run by `/implement-ticket NN` and `/review-ticket NN`.
+
+- **One ticket at a time,** on `main`, in the order above; no parallel worktrees. One session builds a ticket, a fresh one reviews it, fixes what it finds and writes follow-up tickets as `needs-triage`.
+- **Ticket size:** one layer, about 20k tokens to orient and 80k to work, a diff of about 300 to 600 lines; Effort S or M.
+- **Ticket text:** the outcome, the boxes, and the tests it switches off or on. ADRs, spec and layout plan are cited, not repeated. A decision in none of them is in the ticket's text, not only in a comment.
+- **The sync tickets' target** (modules, types, tables, seams) is `redesign-layout.md`, deleted once phase B is reviewed.
+- **Between tickets a feature may be missing,** as no real Local Store exists before the tag.
+- **After each part below:** `/simplify` on its commits, told what later tickets still need or delete. A part too large for one review is cut.
+
+| Part | Start commit | Then |
+|---|---|---|
+| A | `42b5fe6` (where the redesign's last `/simplify` ended) | `/simplify` |
+| B, 242 to 189 | | `/simplify` |
+| B, 192 to 18 | | `/simplify`, then `/improve-codebase-architecture` over all of B |
+| C and D | | `/simplify`, then `/improve-codebase-architecture` |
+
+The first ticket of a part writes its start commit here.
+
+## Switched-off tests
+
+A test that can't pass until a later ticket is switched off, naming that ticket, instead of kept green by code nobody wants (form: `docs/agents/building-tickets.md`; `.husky/switched_off_tests.py` checks it). It stays off for at most three or four tickets, and until then the new code is tested at its own seam. The ticket named turns it on, rewrites or deletes it, and has a box for that. All other tests stay green.
+
+| Tests | Off | Until |
+|---|---|---|
+| `core/src/sync/caldav/resource/tests.rs`: six on recurrence IDs kept as received | now | 187, which deletes the file |
+| `core/tests/stale_reads.rs`: `a_change_to_unimplemented_fields_only_refuses_each_change` | now | 186 |
+| `src-tauri/src/keyring.rs`: the one that needs a desktop session's keyring | now | 28 |
+| `core/tests/caldav_send.rs`: `an_edit_is_not_written_over_a_newer_*`, `an_update…`, `a_delete_without_a_stored_etag_waits` | from 189 | 192 |
+| `core/tests/caldav_send.rs`: `a_write_answered_without_an_etag_*` | from 189 | 193 |
+
 ## After the tag, by the user
 
 1. Export the calendars from Google.
@@ -135,7 +167,7 @@ Then the tag `v0.1.0`.
 
 ## Later versions
 
-- **0.2:** Google (27, 208, 210 to 214, with the export, 09, which 214 needs) and reminders (12, 141) (Google is reconsidered if the user's calendars have all moved to CalDAV); the relaxed Undo rule for a server that rewrites an Event after receiving it (338); tickets 322 and 323, after the open question of `occurrence-following-discussion.md` is decided.
+- **0.2:** Google (27, 208, 210 to 214, with the export, 09, which 214 needs) and reminders (12, 141) (Google is reconsidered if the user's calendars have all moved to CalDAV); the relaxed Undo rule for a server that rewrites an Event after receiving it (338); tickets 322 and 323, after the open question of `later/occurrence-following-discussion.md` is decided.
 - **0.3:** the remaining Divergence work of ADR 0024, decided separately for each of the three kinds after some weeks of use; Restore Version and Revert Change (314, 340); dropping old history (185); the Status Marks (202), which the Conflict list needs. To be discussed with the user before the Undo's part (ticket 313) is built: a move whose other Calendar was removed, which blocks Ctrl+Z for good in 0.1.
 - **0.4:** feeds that change their Event IDs at every download (337).
 - **Before 1.0, unassigned:** attendees, time zone settings, Floating Events. Also unassigned, taken out of tickets reduced for 0.1: 339 (the window's part of refused writes), 341 (several Calendars restored at once), 342 (`.rpm` and AppImage).

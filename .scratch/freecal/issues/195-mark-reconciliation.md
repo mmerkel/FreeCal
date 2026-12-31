@@ -27,4 +27,4 @@ Spec: "Sync engine". ADR 0019 ("Whether the server changed", "An untrusted base"
 
 ## Comments
 
-- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/undo-and-conflicts-decisions.md`): the Conflict of an untrusted base is a Two-Way Comparison. Blocked by 199 (which builds on 190) for its rows.
+- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/later/undo-and-conflicts-decisions.md`): the Conflict of an untrusted base is a Two-Way Comparison. Blocked by 199 (which builds on 190) for its rows.

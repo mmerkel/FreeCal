@@ -9,7 +9,7 @@
 - **The three cases** (from old ticket 129), tested against Radicale in `core/tests/caldav_send.rs` with an Event that has an alarm, a custom property and a parameter FreeCal doesn't know: moved to another CalDAV Calendar, the Event has them on the server in the target; after a DELETE was sent and undone, the Event is created again with them under a new href (ADR 0019); the new Recurring Event of "this and following events" has them on the server.
 - **An edit of a managed field** reaches the server without that property's unknown parameters, with every other entry unchanged.
 
-Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content". ADRs 0017, 0019 ("Server Objects"). Layout: "Tables (end state)" (`caldav_server_object`, `caldav_ignored_resource`); "By phase", P2, 187.
+Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content". ADRs 0017, 0019 ("Server Objects"). Layout: "Tables (end state)" (`caldav_server_object`, `caldav_ignored_resource`); "By ticket", 187.
 
 **Blocked by:** 176, 186, 237
 

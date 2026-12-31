@@ -32,4 +32,4 @@ Decided with the user (2026-12-25): the History uses the Field Group Comparison'
 
 Blocked by 311 (the Two-Way Comparison) and 186 (its interim History line); 316 doesn't exist yet, so D7 adds it.
 
-2026-12-25 (batch D7 of `.scratch/freecal/undo-and-conflicts-decisions.md`): blocked by 316; placed in "By phase" after 186, which comes after 316 in P2, so it runs after both.
+2026-12-25 (batch D7 of `.scratch/freecal/later/undo-and-conflicts-decisions.md`): blocked by 316; placed in "By phase" after 186, which comes after 316 in P2, so it runs after both.

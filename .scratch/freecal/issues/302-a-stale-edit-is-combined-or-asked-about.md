@@ -84,7 +84,7 @@ Conformance Breaches: none
 - Superseded by 305 and 306: only a change to an Event alone is compared.
 - The review of 302 checks the comparison, its outcomes and "save mine", and doesn't fix what 303 replaces (the Occurrence Version, `VersionsRead`, `find_as_read`'s reading of the versions, the fingerprint refusals).
 
-**2026-12-25, the open decisions against the Undo and Divergence decisions** (`.scratch/freecal/undo-and-conflicts-decisions.md`, batch D5; tickets 307 to 315 written the same day). Each "Decision, for review" above:
+**2026-12-25, the open decisions against the Undo and Divergence decisions** (`.scratch/freecal/later/undo-and-conflicts-decisions.md`, batch D5; tickets 307 to 315 written the same day). Each "Decision, for review" above:
 - **Only a change to an Event alone is compared:** superseded by decision 31 / ticket 315 (no Recurring Event is opened whole, so 305 is `wontfix`) and decision 17 / ticket 306 (a scoped change is compared through the Divergence call, 311).
 - **The refusal names the Field Groups in one type (`Meanwhile`):** still to review, the type and its `Deleted` case. Its rule for the groups is superseded: the times clashing with every shown group by decision 5 / ticket 307, the groups touched where refused without a comparison by decision 17 / tickets 306 and 311 (every Stale Edit is compared, and the dialog's rows name what differs).
 - **`FieldGroup` becomes the public type:** still to review. Ticket 307 changes its members (the times become the duration group; the start, its time zone and all-day join the Occurrence part).

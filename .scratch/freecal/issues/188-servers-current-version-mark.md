@@ -9,7 +9,7 @@
 - **The Store Check** gains: every stored ETag belongs to a UID with Entry Versions carrying the server's mark, and every Entry Version with the server's mark has a stored ETag where its Provider gives one.
 - No change to what the user sees.
 
-Spec: US-81; "Calendar History"; "Sync engine". ADRs 0023 ("Event Entries, Entry Versions and Version Spans", "Keeping and dropping", "Removing a Calendar"), 0019 ("The invariant", "Server Objects"). Layout: "Tables (end state)" (`event_entry.server_version`, the Current-Version Marks); "By phase", P3, 188.
+Spec: US-81; "Calendar History"; "Sync engine". ADRs 0023 ("Event Entries, Entry Versions and Version Spans", "Keeping and dropping", "Removing a Calendar"), 0019 ("The invariant", "Server Objects"). Layout: "Tables (end state)" (`event_entry.server_version`, the Current-Version Marks); "By ticket", 188.
 
 **Blocked by:** 187, 222
 

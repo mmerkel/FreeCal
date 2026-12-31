@@ -1,6 +1,6 @@
 # 304: The Snapshot replaces the Event Fingerprint
 
-**What to build:** From the grilling after ticket 302 (with the user, 2026-12-22), after 303. The Event Fingerprint (296) goes: a change that writes Event Entries its Occurrence Reference doesn't cover, a change in a wider scope, is checked against the Scope Prompt's Snapshot. Nothing changes in what is combined or refused. Shrunk on 2026-12-25 (the Undo and Divergence decisions, `.scratch/freecal/undo-and-conflicts-decisions.md`): no Recurring Event is opened whole any more (315, next), so `edit_event` and `reschedule_event` will never write Event Entries their reference doesn't cover, and their `fingerprint` parameter, with `OccurrenceDetails`' fingerprint, simply goes here. Until 315 a stale edit of a Recurring Event opened whole isn't caught: the app may lack that between the two tickets (`redesign-plan.md`, decision 1).
+**What to build:** From the grilling after ticket 302 (with the user, 2026-12-22), after 303. The Event Fingerprint (296) goes: a change that writes Event Entries its Occurrence Reference doesn't cover, a change in a wider scope, is checked against the Scope Prompt's Snapshot. Nothing changes in what is combined or refused. Shrunk on 2026-12-25 (the Undo and Divergence decisions, `.scratch/freecal/later/undo-and-conflicts-decisions.md`): no Recurring Event is opened whole any more (315, next), so `edit_event` and `reschedule_event` will never write Event Entries their reference doesn't cover, and their `fingerprint` parameter, with `OccurrenceDetails`' fingerprint, simply goes here. Until 315 a stale edit of a Recurring Event opened whole isn't caught: the app may lack that between the two tickets (`redesign-plan.md`, decision 1).
 
 - **No fingerprint for an Event alone:** `edit_event`, `reschedule_event` and `OccurrenceDetails` lose it, with nothing in its place (303's reference covers what they write). The tests of a Recurring Event opened whole and its fingerprint (`core/tests/stale_reads.rs`, `a_recurring_event_opened_whole_*`, `only_the_details_of_an_event_opened_whole_carry_a_fingerprint`, and the like in `stale_edits.rs`) are switched off `until ticket 315`, which deletes them with the feature.
 - **The wider scopes:** `ExceptionCounts` carries the Scope Prompt's Snapshot in place of its fingerprint, and `WiderChoice` hands it back; stale where the whole UID differs between it and now.
@@ -23,7 +23,7 @@ Spec: US-156; "Core application interface". ADRs 0019 (as amended by 303), 0020 
 
 ## Comments
 
-2026-12-25: shrunk to the Scope Prompt's Snapshot (the Undo and Divergence decisions, `.scratch/freecal/undo-and-conflicts-decisions.md`): a Recurring Event opened whole goes with 315, the next ticket, its tests switched off here until then; Effort M to S.
+2026-12-25: shrunk to the Scope Prompt's Snapshot (the Undo and Divergence decisions, `.scratch/freecal/later/undo-and-conflicts-decisions.md`): a Recurring Event opened whole goes with 315, the next ticket, its tests switched off here until then; Effort M to S.
 
 2026-12-26 (implementation): Started from commit f2c311a.
 

@@ -11,7 +11,7 @@
 - **Why a send failed** (ticket 124, shown in the Event's details), kept today on the Unsent Change, moves to a table of its own by Calendar and UID, named after its existing type, written in the closing Database Transaction and removed when the UID no longer differs. Chosen here, not in an ADR: the reason is the one thing about an unsent change that can't be derived.
 - **What comes out:** `unsent_change` and its indexes; the `SnapshotWriter`'s recording of Unsent Changes and the Sender's hooks (182), the move of the marks per sent UID (188), the setting after an Incoming Sync (189); the Sent Event Rows.
 
-Spec: US-62, US-63, US-72, US-131; "Sync engine"; "Local Store". ADR 0019 ("What to send", "An Outgoing Sync"). Layout: "Tables (end state)" (the Current-Version Marks); "By phase", P3, 192.
+Spec: US-62, US-63, US-72, US-131; "Sync engine"; "Local Store". ADR 0019 ("What to send", "An Outgoing Sync"). Layout: "Tables (end state)" (the Current-Version Marks); "By ticket", 192.
 
 **Blocked by:** 189
 

@@ -25,4 +25,4 @@ Spec: US-33, US-71; "Event chips stay sparse"; "Signals". ADR 0019 ("Conflicts e
 
 - 2026-12-22, the grilling of 298 (with the user): the marker on the chip decided there (Q22) is this ticket's badge; 205 reads the same flag for the editor's Notice of an Event in Conflict.
 
-- 2026-12-25, rewritten for the Undo and Divergence decisions (batch D7 of `.scratch/freecal/undo-and-conflicts-decisions.md`): the badge is no longer the only notice of an ended Conflict whose user's version wasn't kept (206's toast); a drag ends a Conflict even where it touches no clashing row.
+- 2026-12-25, rewritten for the Undo and Divergence decisions (batch D7 of `.scratch/freecal/later/undo-and-conflicts-decisions.md`): the badge is no longer the only notice of an ended Conflict whose user's version wasn't kept (206's toast); a drag ends a Conflict even where it touches no clashing row.

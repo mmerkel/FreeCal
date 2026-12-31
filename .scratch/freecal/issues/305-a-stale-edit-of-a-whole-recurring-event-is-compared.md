@@ -20,4 +20,4 @@ Spec: US-156; "Creating and editing Events". ADRs 0019 ("A Stale Edit is no Conf
 
 ## Comments
 
-2026-12-25: `wontfix`, from the Undo and Divergence decisions (`.scratch/freecal/undo-and-conflicts-decisions.md`; ADR 0020, "No Recurring Event is opened whole"). No Recurring Event is opened whole any more, so no Stale Edit of one is left to compare: ticket 315 takes over. The series is edited through "All events", a scoped change, compared by 306.
+2026-12-25: `wontfix`, from the Undo and Divergence decisions (`.scratch/freecal/later/undo-and-conflicts-decisions.md`; ADR 0020, "No Recurring Event is opened whole"). No Recurring Event is opened whole any more, so no Stale Edit of one is left to compare: ticket 315 takes over. The series is edited through "All events", a scoped change, compared by 306.

@@ -1,6 +1,6 @@
 # 320: The Event Comparison List
 
-**What to build:** From the Undo and Divergence decisions (2026-12-24 and 2026-12-25, `.scratch/freecal/undo-and-conflicts-decisions.md`), split from 316 in batch D7. The dialog for a Divergence over several Events (ADR 0024, "One dialog for every Divergence", "Presets", "Many Events, nested"), window only, on the Divergences 311 answers, one per Calendar and UID.
+**What to build:** From the Undo and Divergence decisions (2026-12-24 and 2026-12-25, `.scratch/freecal/later/undo-and-conflicts-decisions.md`), split from 316 in batch D7. The dialog for a Divergence over several Events (ADR 0024, "One dialog for every Divergence", "Presets", "Many Events, nested"), window only, on the Divergences 311 answers, one per Calendar and UID.
 
 - **The component** (`src/lib/EventComparisonList.svelte`, new, through the Window Dialogs): titled "Compare 3 Events", takes the Divergences of one action and the labels of its case (316's), and gives back a side per row of every Event, or nothing on Cancel. A caller with one Divergence opens 316 alone; with several, this list. Only its Save writes (the caller's second call, 311): one action, one Snapshot.
 - **A line per Event that diverges:** its title, date and Calendar, the Field Groups that differ (316's words), and whether there is a Clash (marked); each set to Theirs, Ours or "select". The UIDs that merged without a Clash are not listed (the merge toast names them).

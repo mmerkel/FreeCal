@@ -1,6 +1,6 @@
 """Every switched-off test names the open ticket that switches it back on.
 
-Decision 1 of .scratch/freecal/redesign-plan.md; ticket 173.
+"Switched-off tests" in .scratch/freecal/release-0.1.md; ticket 173.
 
 Searches core/, src-tauri/ and src/ (build output excepted) and accepts:
 

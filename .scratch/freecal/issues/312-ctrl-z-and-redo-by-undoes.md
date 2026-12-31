@@ -1,6 +1,6 @@
 # 312: Ctrl+Z and redo by `undoes`
 
-**What to build:** From the Undo and Divergence decisions (2026-12-23 and 2026-12-24, `.scratch/freecal/undo-and-conflicts-decisions.md`), after 329. **Reduced for 0.1** (`release-0.1.md`, ADR 0027): each Undo or redo records the one step it took back; whether it may be taken back is 329's rule. What is taken back is recorded on the Undo or redo, and Ctrl+Z and redo find their step by scanning the line (ADR 0020, "An Undo", "A redo", "What is taken back is recorded by `undoes`", "Ctrl+Z and redo scan the line", "Snapshots only in Read-only Calendars aren't in the list").
+**What to build:** From the Undo and Divergence decisions (2026-12-23 and 2026-12-24, `.scratch/freecal/later/undo-and-conflicts-decisions.md`), after 329. **Reduced for 0.1** (`release-0.1.md`, ADR 0027): each Undo or redo records the one step it took back; whether it may be taken back is 329's rule. What is taken back is recorded on the Undo or redo, and Ctrl+Z and redo find their step by scanning the line (ADR 0020, "An Undo", "A redo", "What is taken back is recorded by `undoes`", "Ctrl+Z and redo scan the line", "Snapshots only in Read-only Calendars aren't in the list").
 
 - **The line:** every Snapshot that isn't an Incoming Sync Snapshot, newest ID first, by `snapshot.id`, not `made_at`. Undos are back steps, actions and redos forward steps.
 - **Origin `redo`**, recorded, not recognised by its shape. Ctrl+Z takes back the newest forward step that no Snapshot names in `undoes`; redo the newest Undo that none names, if no action is newer. Ctrl+Z right after a redo is its exact inverse.
@@ -10,7 +10,7 @@
 - **Go,** as far as 329 left them: `passes_over` (`core/src/history/undo.rs`) for Events changed since and the loop in `first_to_take_back`, the walk's jump, "in effect" on the Ctrl+Z path (`taken_back`, `in_effect`, `in_effect_somewhere`, `Store::undo_uids`), and `snapshot.undo_over_later_change` with its `CHECK` (`core/src/store/schema.rs`).
 - **Comments** in `undo.rs`, `lib.rs` (`Core::undo`, `Core::redo`) and `schema.rs` citing "in effect", "Redo" or "Limited to one Event" point to ADR 0020's new sections.
 
-Spec: US-146; "Calendar History". ADRs 0020, 0023. Layout: "Tables (end state)".
+Spec: US-146; "Calendar History". ADRs 0020, 0023. Layout: "Tables (end state)" (`snapshot`); "By ticket", 312.
 
 **Blocked by:** 329
 

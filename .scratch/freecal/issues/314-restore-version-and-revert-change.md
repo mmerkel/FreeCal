@@ -1,6 +1,6 @@
 # 314: Restore Version and Revert Change
 
-**What to build:** From the Undo and Divergence decisions (2026-12-23, `.scratch/freecal/undo-and-conflicts-decisions.md`), after 313. The History windows make actions of the user, not Undos, so Ctrl+Z takes them back like an edit (ADR 0020, "Only Ctrl+Z makes Undos; the History windows make actions of the user").
+**What to build:** From the Undo and Divergence decisions (2026-12-23, `.scratch/freecal/later/undo-and-conflicts-decisions.md`), after 313. The History windows make actions of the user, not Undos, so Ctrl+Z takes them back like an edit (ADR 0020, "Only Ctrl+Z makes Undos; the History windows make actions of the user").
 
 - **Restore Version** (`user_action` `restored_version`, origin `user`): an Event's whole state at one point of its History comes back, every Event Entry (series and Exceptions) in its current Calendar. No comparison, no question: Exceptions created since end, an Event deleted since comes back, one moved since is restored where it is now. Not offered in a Read-only Calendar. It serves the Conflict's "All yours" (191), "Restore my version" after a Server Event Replacement (205) and the merge toast's button (206).
 - **The warning for a Recurring Event:** the core answers the counts the confirmation names (the Exceptions created or changed since that are lost); the window words it.

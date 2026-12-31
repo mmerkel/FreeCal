@@ -51,6 +51,6 @@ Spec: US-68, US-69, US-79, US-109; "Signals"; "Sync engine". ADR 0019 ("Conflict
 - 2026-11-09: Ticket 20 was split; ticket 133 now feeds Conflicts into the overall status and ticks the box.
 - 2026-11-16: Reworded from the triage against ADRs 0017 to 0020. The open box reads Tracking; the Signal's new fields are ticket 161's and the first-sync marker goes with ticket 155. Blocked by 153 as agreed in the triage. Added while rewording: blocked by 133 as well, since 133 ticks the only open box and nothing else is left here.
 - 2026-11-22: Reworded from the grilling on critique 2 (ADRs 0018 to 0020 rewritten): Tracking is gone; Conflict means an open Conflict.
-- 2026-11-22: Reworded from the grilling on point 4 of `.scratch/freecal/critiques.md` (ADR 0018): no "First Sync progress" Signal; "not loaded yet" is read from the last finished sync.
-- 2026-11-26: Reworded from the discussion of point 7 of `.scratch/freecal/critiques-2.md` (ADRs 0018 to 0020): a Conflict is a row of `conflict`.
+- 2026-11-22: Reworded from the grilling on point 4 of `design/before-0.1:.scratch/freecal-v1/critiques.md` (ADR 0018): no "First Sync progress" Signal; "not loaded yet" is read from the last finished sync.
+- 2026-11-26: Reworded from the discussion of point 7 of `design/before-0.1:.scratch/freecal-v1/critiques-2.md` (ADRs 0018 to 0020): a Conflict is a row of `conflict`.
 - 2026-11-28: References in the body renumbered for the redesign (new tickets 173 to 214). Comments above this one cite the old numbers; `redesign-plan.md`, "Old tickets in scope", maps them.

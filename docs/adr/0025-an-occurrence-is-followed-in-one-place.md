@@ -1,6 +1,6 @@
 # An Occurrence is followed to another Snapshot in one place; the window holds only Occurrence References
 
-**Not in 0.1, and under discussion** (2026-12-31): nothing of this ADR is built in 0.1, and its design isn't settled. `.scratch/freecal/occurrence-following-discussion.md` holds a simpler alternative, which has to be decided before tickets 322 and 323 are started (planned for 0.2).
+**Not in 0.1, and under discussion** (2026-12-31): nothing of this ADR is built in 0.1, and its design isn't settled. `.scratch/freecal/later/occurrence-following-discussion.md` holds a simpler alternative, which has to be decided before tickets 322 and 323 are started (planned for 0.2).
 
 Decided with the user on 2026-12-26, after the review of ticket 321; the code follows with tickets 322 and 323. It amends ADR 0020 ("No Recurring Event is opened whole": open details closed when their Event started or stopped repeating) and ADR 0022 ("Compared as text", which holds within one Snapshot).
 

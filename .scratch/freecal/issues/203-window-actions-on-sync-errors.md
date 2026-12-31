@@ -5,7 +5,7 @@
 - **Paused (201):** where the sidebar shows a Calendar's Sync Error today (`src/lib/Sidebar.svelte`, `src/lib/syncDisplay.svelte.ts`), it says "Paused: 120 Events would be deleted on the server" with the numbers to change and delete, and offers "Send", which calls 201's call for that Calendar. An Event's details give the reason "paused" in plain words. A refused "Send" (the Calendar is no longer paused) reads the Sync Status again and shows nothing more.
 - **Through the Window Dialogs** (`src/lib/windowDialogs.svelte.ts`); all text in `src/i18n/en.ts`; Calendar names are untrusted text, shown as text only. The fallback text of 201 goes.
 
-Spec: US-98; the status indicator under the frontend; "Untrusted content". ADR 0019 ("The Mass-Change Guard"). Layout: "By phase", "P5 and P6".
+Spec: US-98; the status indicator under the frontend; "Untrusted content". ADR 0019 ("The Mass-Change Guard"). Layout: "By ticket", 201.
 
 **Blocked by:** 201
 

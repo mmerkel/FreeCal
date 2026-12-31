@@ -10,7 +10,7 @@
 - **"Send":** a call on the core interface for one Calendar that runs one Outgoing Sync without the check, sending what differs at that moment. Nothing stores the approval; the next Outgoing Sync is checked again. Refused when the Calendar isn't paused.
 - **Types:** the Sync Error kind, the unsent reason and the call are interface types; regenerate the TypeScript types. The window's part stays what the type change forces; 203 adds "Send" and the words.
 
-Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "Core application interface". ADRs 0023 (a Snapshot's origin, "Restoring a Backup replaces the Calendar's content"), 0019 ("The Mass-Change Guard", "Consequences"). Layout: "By phase", P4, 201.
+Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "Core application interface". ADRs 0023 (a Snapshot's origin, "Restoring a Backup replaces the Calendar's content"), 0019 ("The Mass-Change Guard", "Consequences"). Layout: "By ticket", 201.
 
 **Blocked by:** 192
 
@@ -29,5 +29,5 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 
 ## Comments
 
-- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/undo-and-conflicts-decisions.md`): the Undo of an Incoming Sync Snapshot limited to one Event is gone, and Restore Version and Revert Change count in its place; a Backup restore replaces, so its deletions of the Events made since the Backup aren't counted, like its changes (inferred from ADR 0023's warning naming them; approved by the user, 2026-12-25).
+- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/later/undo-and-conflicts-decisions.md`): the Undo of an Incoming Sync Snapshot limited to one Event is gone, and Restore Version and Revert Change count in its place; a Backup restore replaces, so its deletions of the Events made since the Backup aren't counted, like its changes (inferred from ADR 0023's warning naming them; approved by the user, 2026-12-25).
 - 2026-12-31 (session 3 of the 0.1 plan): the cases of tickets not in 0.1 (314, 191, 198) are left to them; the restore's case is tested by 11, which is built after this.

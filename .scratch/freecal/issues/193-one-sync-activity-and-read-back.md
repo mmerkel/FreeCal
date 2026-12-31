@@ -11,7 +11,7 @@
 - **Consequences to test (ADR 0019, "An Outgoing Sync"; ADR 0027, "Consequences"):** a server that only adds what it manages (`DTSTAMP`, `SCHEDULE-STATUS`) makes no Snapshot, and an Undo of the user's change works as without it; where the server's form differs, an Undo of the user's change is blocked (329), which 0.1 accepts (338). **An edit made while the previous one is being sent** needs no rule of its own: the server's answer is compared with what was sent. If the server stored it unchanged, only the user has changed the Event, and the newer edit is sent next. If it rewrote it, both sides changed it and the server's version wins, a Server Event Replacement (189), shown by 332. Google's answer to a write takes the same path (213).
 - **Tests** use `RewritingProxy` (`core/tests/support/radicale.rs`): it strips the ETag from the answer to a write, and in a second scenario also changes the stored resource.
 
-Spec: "Sync engine". ADRs 0023 ("Who may write"), 0019 ("An Outgoing Sync"). Layout: "Seams for `/tdd`", 3; "By phase", P3, 193.
+Spec: "Sync engine". ADRs 0023 ("Who may write"), 0019 ("An Outgoing Sync"). Layout: "Seams for `/tdd`", 3; "By ticket", 193.
 
 **Blocked by:** 192
 
@@ -37,5 +37,5 @@ Spec: "Sync engine". ADRs 0023 ("Who may write"), 0019 ("An Outgoing Sync"). Lay
 ## Comments
 
 - 2026-12-08 (with the user, from the grilling on repairing broken server shapes, 2026-12-06 to 2026-12-08): the server's form of FreeCal's own write is no longer put in the sent Event Version's place but taken in as an Incoming Sync Snapshot, in the closing Database Transaction. The Calendar History is append-only: the replacing function of `history/` and its allowances in 179's and 188's triggers aren't built, and ADR 0018's one exception is gone. Accepted cons, those for which ADR 0019 had rejected this option: two entries in the Calendar History for one write where the server changes its form, and an Undo that asks first where that change is in the field group the user changed. A change made during the Outgoing Sync is compared with the server's form, no longer sent as made. The readers' dropping what the server manages keeps it rare (here for CalDAV, 210 for Google), as does one text form per `RRULE` (comment on 74). No extra requests: the read-back was already planned. ADRs 0017, 0018 and 0019 updated.
-- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/undo-and-conflicts-decisions.md`): the read-back is a Sync Divergence whose Base is what was sent; an Undo over the server's form merges or answers its Divergences (313) in place of asking first. Blocked by 313 for that test.
+- 2026-12-25: rewritten for the Undo and Divergence decisions (batch D6 of `.scratch/freecal/later/undo-and-conflicts-decisions.md`): the read-back is a Sync Divergence whose Base is what was sent; an Undo over the server's form merges or answers its Divergences (313) in place of asking first. Blocked by 313 for that test.
 - 2026-12-31 (session 3 of the 0.1 plan): adapted to ADR 0027 and no longer blocked by 313; the edit made while the previous one is being sent written in as decided with the user.

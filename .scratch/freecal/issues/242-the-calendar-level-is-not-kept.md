@@ -8,7 +8,7 @@
 - **The writer** (`write_resource`, `core/src/ical/write/mod.rs`) writes the calendar level from `VERSION`, `PRODID` and the `VTIMEZONE`s alone. `calendar_level` goes. An `ical:VCALENDAR` entry in a tree is `LeftOut::Misplaced`, as the reader never puts one there.
 - **Tests:** the reader's tests of where the calendar level sits (`core/src/ical/read/tests.rs`, from `calendar_level` on) become tests that it is left out and reported. The writer's test of a calendar level on another Event becomes one of a misplaced `ical:VCALENDAR` entry. The comparison's test that names `ical:VCALENDAR` (`core/src/comparison/tests.rs`) loses that row. The round-trip check of the servers' texts (`server_texts.rs`) still finds nothing lost.
 
-Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the exception ADR 0017 names). Layout: "By phase", P2, 242.
+Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the exception ADR 0017 names). Layout: "By ticket", 242.
 
 **Blocked by:** none
 

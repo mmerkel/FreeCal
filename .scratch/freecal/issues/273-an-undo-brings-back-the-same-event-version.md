@@ -1,6 +1,6 @@
 # 273: An Undo brings back the same Entry Version
 
-**What to build:** ADR 0020 ("An Undo") as amended on 2026-12-13: an Undo or a redo brings back the Entry Version itself, a new Version Span on the same row, where nothing changed since; no copy. Equality stays "one row, else by canonical form" (ADR 0023). Nothing changes for the user but the Local Store's size. Split from 270 on 2026-12-13 (`.scratch/freecal/drop-without-roots.md`).
+**What to build:** ADR 0020 ("An Undo") as amended on 2026-12-13: an Undo or a redo brings back the Entry Version itself, a new Version Span on the same row, where nothing changed since; no copy. Equality stays "one row, else by canonical form" (ADR 0023). Nothing changes for the user but the Local Store's size. Split from 270 on 2026-12-13 (`design/before-0.1:.scratch/freecal-v1/drop-without-roots.md`).
 
 - **The Undo's writes** (`history/undo.rs`): for each Entry Version whose Version Span ended with the taken-back Snapshot, open a new Version Span on it in the Undo's Snapshot, instead of writing a new Entry Version with its content.
 - **An Event's History** shows the brought-back version as a line of its own, as it does a copy today.

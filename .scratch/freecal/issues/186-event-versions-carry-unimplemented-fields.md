@@ -12,7 +12,7 @@
 - **An Event's History** (184): a version that differs from the one before in the Unimplemented Fields alone reads "changed in fields FreeCal doesn't show"; their content isn't shown. Until 319, which shows them as the Field Group Comparison's rows do (decided with the user, 2026-12-25, in the review of 302).
 - **Untrusted content:** the tree comes from files and servers; it is stored and compared, never interpreted beyond 175's reader.
 
-Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Import/export". ADR 0017 ("What is in the tree", "Part of the version"). Layout: "Tables (end state)" (`entry_version.unimplemented`); "By phase", P2, 186.
+Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Import/export". ADR 0017 ("What is in the tree", "Part of the version"). Layout: "Tables (end state)" (`entry_version.unimplemented`); "By ticket", 186.
 
 **Blocked by:** 175, 184, 216, 238, 242
 
