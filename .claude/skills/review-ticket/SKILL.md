@@ -1,14 +1,13 @@
 ---
 name: review-ticket
-description: "Review one implemented ticket of .scratch/freecal/issues/ with /code-review, fix the findings and commit."
-disable-model-invocation: true
+description: "Review one implemented ticket of .scratch/freecal/issues/ with /code-review, fix the findings and commit. Use only when the user asks for this skill by name or a /run-part run hands you a ticket to review."
 ---
 
-Review the one ticket the user names, from `.scratch/freecal/issues/`, after `/implement-ticket` built it, and act on every finding without asking. `docs/agents/building-tickets.md` holds the rules that bind every fix, and names the **release document** and the **layout plan**; read it first.
+Review the one ticket you were named, from `.scratch/freecal/issues/`, after `/implement-ticket` built it, and act on every finding without asking. `docs/agents/building-tickets.md` holds the rules that bind every fix, and names the **release document** and the **layout plan**; read it first. Handed the ticket by `/run-part`, follow its section "In a run" too.
 
 ## Steps
 
-1. **Pin the start.** The fixed point is the commit in the ticket's first `Started from commit <sha>` comment. Without one, ask the user.
+1. **Pin the start.** The fixed point is the commit in the ticket's last `Started from commit <sha>` comment. Without one, ask the user.
 2. **Review.** Run the `code-review` skill from that commit, with the ticket as the spec. Give the Spec sub-agent the release document, which takes precedence over the spec, the layout plan's sections the ticket cites, if any, and the ticket's comments, so a recorded departure or decision reads as intended; give the Standards sub-agent `CODING_STANDARDS.md`, `docs/agents/building-tickets.md` and `.scratch/freecal/conformance.md`, and ask it for every Conformance Breach the diff adds or ends that the ticket's `Conformance Breaches:` line doesn't name. Ask it too to search by **concept** for comments the diff made untrue: for each behaviour the diff changed, grep the words a comment would describe it with ("holds the recurrence ID", "stops FreeCal"), in files outside the diff as well, and report each comment found that the new code contradicts. For each ADR sentence the diff amends, ask it for every code path the old sentence still governs. New terms stay marked "(new term)" until the user approves them ("Talking to the user" in `CLAUDE.md`).
 3. **Settle every finding** as exactly one of:
    - **fixed**: hard violations, missing or partial boxes, and code that looks wrong are always fixed;

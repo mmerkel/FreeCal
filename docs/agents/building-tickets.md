@@ -1,6 +1,6 @@
 # Building and finishing a ticket
 
-Rules shared by `/implement-ticket` and `/review-ticket`, for every change made under a ticket. Two files bind a ticket beside its own text:
+Rules shared by `/implement-ticket`, `/review-ticket` and `/run-part`, for every change made under a ticket. Two files bind a ticket beside its own text:
 
 - the **release document** of its `**Version:**`, `.scratch/freecal/release-X.Y.md`: what the version includes, the working order, "How it is built" and "Switched-off tests";
 - the **layout plan**, `.scratch/freecal/redesign-layout.md`, only for a ticket whose `Layout:` line cites it: target modules, types, tables and test seams. It holds the sync tickets of 0.1. A ticket of a later version cites the former one, of the merging design: `git show design/before-0.1:.scratch/freecal-v1/redesign-layout.md`, to be checked against the code and the ADRs, and never amended.
@@ -25,6 +25,24 @@ Done when each line holds:
 6. **Commit** to the current branch once the pre-commit hook passes; a failing hook means the work isn't done. The title says which step it is:
    - `Ticket NN written: <title>` for a ticket file committed on its own;
    - `Ticket NN: <outcome>` for the implementation;
-   - `Ticket NN review: <outcome>` for the review's fixes, follow-up tickets included.
+   - `Ticket NN review: <outcome>` for the review's fixes, follow-up tickets included;
+   - `Ticket NN decided: <outcome>` for the user's answers recorded in a ticket on their own;
+   - `Simplify part <part>: <outcome>` for the `/simplify` after a part.
 
    The body says what changed in `GLOSSARY.md` terms, and repeats the `Conformance Breaches:` line.
+
+## In a run
+
+`/run-part` has the tickets of one part built and reviewed by sub-agents, one after the other, on the current branch. For the sub-agent handed a ticket, these hold on top of the skill's steps:
+
+- **The caller is the run, not the user.** Nobody answers a question: decide it yourself and record it, numbered, as "decision, for review" with its alternatives and strongest con. Where the skill says to tell or ask the user and stop, stop and return that to the run.
+- **The ticket is the record.** A later session continues from the tickets and commits alone, so everything the report needs is in the ticket's comments and committed. Uncommitted changes the run names as this ticket's are an interrupted step's: read them, then finish or redo them.
+- **Open decisions of earlier tickets.** Read the decisions still for review in the part's earlier tickets. Follow them, and write a line `Builds on:` into the ticket comment naming each one this ticket's code depends on (`329, decision 2`), or `none`.
+- **A blocked tool call** (permission or auto mode) that the ticket can't be finished without: return it to the run as what is blocked and why.
+- **The stop test,** by the reviewer, after the fixes, on each decision of the ticket still for review. The run stops for a decision only if all three hold:
+  1. it is open: the user might well choose an alternative, and no ADR, spec section, release document or ticket settles it;
+  2. later tickets of the part build on it: several, or one whose code mostly depends on it;
+  3. changing it after them means rewriting a lot of code: another table structure, another core interface, another way of working. Names, texts, layout and what is confined to a few places never count.
+
+  In doubt the run goes on: the user accepts some rework. Write one line per decision into the review comment: `Stop: decision N, <the tickets that build on it, and what would be rewritten>`; or, where 1 and 2 hold and 3 doesn't, `Near miss: decision N, <the tickets, and why the run goes on>`.
+- **Return** at most 15 lines: done or not, the commits, what is left or blocked, and any `Stop:` line. The rest of the skill's report is in the ticket comment already; the next command is the run's to choose.

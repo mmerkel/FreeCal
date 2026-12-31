@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues and specs live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`. Building or reviewing a ticket follows `docs/agents/building-tickets.md`; `/implement-ticket NN` and `/review-ticket NN` run it.
+Issues and specs live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`. Building or reviewing a ticket follows `docs/agents/building-tickets.md`; `/implement-ticket NN` and `/review-ticket NN` run it, `/run-part <part>` for a whole part of a release.
 
 ### Triage labels
 

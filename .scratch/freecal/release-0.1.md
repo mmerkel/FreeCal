@@ -128,7 +128,7 @@ Then the tag `v0.1.0`.
 
 ## How it is built
 
-Rules for the tickets above, kept from the redesign plan (whole: `git show design/before-0.1:.scratch/freecal-v1/redesign-plan.md`). The steps are in `docs/agents/building-tickets.md`, run by `/implement-ticket NN` and `/review-ticket NN`.
+Rules for the tickets above, kept from the redesign plan (whole: `git show design/before-0.1:.scratch/freecal-v1/redesign-plan.md`). The steps are in `docs/agents/building-tickets.md`, run by `/implement-ticket NN` and `/review-ticket NN`, or for a whole part of the table below by `/run-part <part>`.
 
 - **One ticket at a time,** on `main`, in the order above; no parallel worktrees. One session builds a ticket, a fresh one reviews it, fixes what it finds and writes follow-up tickets as `needs-triage`.
 - **Ticket size:** one layer, about 20k tokens to orient and 80k to work, a diff of about 300 to 600 lines; Effort S or M.
@@ -137,14 +137,14 @@ Rules for the tickets above, kept from the redesign plan (whole: `git show desig
 - **Between tickets a feature may be missing,** as no real Local Store exists before the tag.
 - **After each part below:** `/simplify` on its commits, told what later tickets still need or delete. A part too large for one review is cut.
 
-| Part | Start commit | Then |
-|---|---|---|
-| A | `42b5fe6` (where the redesign's last `/simplify` ended) | `/simplify` |
-| B, 242 to 189 | | `/simplify` |
-| B, 192 to 18 | | `/simplify`, then `/improve-codebase-architecture` over all of B |
-| C and D | | `/simplify`, then `/improve-codebase-architecture` |
+| Part | Start commit | Then | `/simplify` done up to |
+|---|---|---|---|
+| A | `42b5fe6` (where the redesign's last `/simplify` ended) | `/simplify` | |
+| B, 242 to 189 | | `/simplify` | |
+| B, 192 to 18 | | `/simplify`, then `/improve-codebase-architecture` over all of B | |
+| C and D | | `/simplify`, then `/improve-codebase-architecture` | |
 
-The first ticket of a part writes its start commit here.
+The first ticket of a part writes its start commit here, and its `/simplify` the last commit it covered.
 
 ## Switched-off tests
 
