@@ -25,9 +25,11 @@ Spec: US-146, US-150; "Calendar History"; "Toasts"; "Untrusted content". ADRs 00
 - [ ] Events left out are named in the toast with why
 - [ ] The empty Undo's two toasts, each with "Redo"
 - [ ] `AsksFirstDialog` and its texts gone; nothing in the window calls an Undo limited to one Event
+- [ ] Before building: which Undo the toast's "Redo" takes back is discussed with the user (comment of 2026-12-31 on it), and the outcome is built and tested
 - [ ] One run in the real window (`run-freecal`): a rename undone over a later move combines, over a later rename asks
 
 ## Comments
 
 - 2026-12-25 (batch D7): inferred in D7, for review: a redo's dialog labels its columns "Now" / "Redone" (wording open); the toast of an Undo that combined names what it combined with.
 - 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`). The Undo Prompt and its answers, which "The Undo Prompt goes" names, are already deleted by 329; what replaces 329's blocked Undo starts from its toasts.
+- 2026-12-31, the user, on a finding declined in 329's review: the toast's "Redo" calls the redo itself (`Core::redo`), so where the Calendar of the Undo the toast names is marked read-only while the toast shows, it redoes an older Undo. The user's idea, to be discussed with them in this ticket: the button sends the ID of the Undo's Snapshot. Starting point: where the next Undo to redo isn't that one, nothing is written and the toast says why (for this case the text exists: "Can't redo: the calendar "Home" is read-only."); Ctrl+Shift+Z names no Undo and stays as it is. It needs a change in the core, so this ticket is no longer the window only: the redo takes the ID, and the Undo's answer carries it again (`Undone.undo`, removed in 329's review as unused). Alternative: the toast loses "Redo" once the Calendar is marked. Strongest con of refusing: a button that is offered but doesn't work.
