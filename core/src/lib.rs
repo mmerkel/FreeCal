@@ -364,7 +364,8 @@ impl Core {
             at_launch: false,
             approved: None,
         };
-        self.sync_account_calendars(id, None, start)
+        let synced = self.sync_account_calendars(id, None, start)?;
+        Ok(synced.into_iter().map(|(id, _)| id).collect())
     }
 
     /// "Send" on the Calendar `id`, which the Mass-Change Guard pauses, in the
@@ -373,11 +374,12 @@ impl Core {
     /// differs at that moment, unless that is past the thresholds and would
     /// change or delete more on the server than `shown` says: then it sends
     /// nothing and the Calendar stays Paused, with its new numbers returned.
-    /// None is returned where nothing is held back any more. The next Outgoing
-    /// Sync is checked again, as nothing stores the user's choice. A failure of
-    /// the sync is its Sync Status too, as [`Core::sync_account`] says. Refused
-    /// with [`CoreError::CalendarNotPaused`] on a Calendar that isn't paused, or
-    /// no longer once the syncs running before it ended, and then sends nothing.
+    /// None is returned otherwise, whatever a later sync holds back by then. The
+    /// next Outgoing Sync is checked again, as nothing stores the user's choice.
+    /// A failure of the sync is its Sync Status too, as [`Core::sync_account`]
+    /// says. Refused with [`CoreError::CalendarNotPaused`] on a Calendar that
+    /// isn't paused, or no longer once the syncs running before it ended, and
+    /// then sends nothing.
     pub fn send_paused(
         &self,
         id: CalendarId,
@@ -389,21 +391,23 @@ impl Core {
             at_launch: false,
             approved: Some(shown),
         };
-        self.sync_account_calendars(account_id, Some(&BTreeSet::from([id])), start)?;
-        self.sync_status().held_back_in(id)
+        let synced = self.sync_account_calendars(account_id, Some(&BTreeSet::from([id])), start)?;
+        // At most the one Calendar: none where it was removed meanwhile.
+        Ok(synced.into_iter().find_map(|(_, held_back)| held_back))
     }
 
     /// [`Core::sync_account`] for only the Calendars `only` of the Account, or
     /// all of them when none is given, started as `start` says. A sync the user
     /// starts and the launch sync look for permissions granted again (ticket
     /// 130). The Account's Sync Status says Syncing while they sync, and ends
-    /// as for a sync of all of them.
+    /// as for a sync of all of them. Returns each Calendar synced, with what
+    /// the Mass-Change Guard held back of it in this sync.
     fn sync_account_calendars(
         &self,
         id: AccountId,
         only: Option<&BTreeSet<CalendarId>>,
         start: SyncStart,
-    ) -> Result<Vec<CalendarId>> {
+    ) -> Result<Vec<(CalendarId, Option<ChangesToServer>)>> {
         let account = self.store().find_account(id)?;
         if account.ok_or(CoreError::AccountNotFound(id))?.provider == Provider::Local {
             return Ok(Vec::new());
@@ -446,7 +450,7 @@ impl Core {
         start: SyncStart,
         remote: &dyn Remote,
         calendars: Vec<CalendarId>,
-    ) -> Result<Vec<CalendarId>> {
+    ) -> Result<Vec<(CalendarId, Option<ChangesToServer>)>> {
         let mut synced = Vec::new();
         let mut failed = None;
         let mut about_account = None;
@@ -457,8 +461,10 @@ impl Core {
             // Held until the Sync Record is kept.
             let activity = self.sync_activities.begin(calendar_id);
             let synced_now = self.sync_calendar(id, remote, calendar_id, &activity, start);
+            // A failure is the answer of `end`.
+            let held_back = synced_now.as_ref().map_or(None, |held_back| *held_back);
             match calendar_sync.end(synced_now) {
-                Ok(true) => synced.push(calendar_id),
+                Ok(true) => synced.push((calendar_id, held_back)),
                 Ok(false) => {}
                 Err(error) if sync_status::about_account(&error) => {
                     about_account = Some(error);

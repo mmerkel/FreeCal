@@ -488,15 +488,6 @@ impl<'a> SyncStatusKeeper<'a> {
             .ok_or(CoreError::CalendarNotPaused)
     }
 
-    /// (new term, code only) What the Mass-Change Guard holds back of the
-    /// Calendar `id`, as its last sync found; none where it isn't paused.
-    pub fn held_back_in(&self, id: CalendarId) -> Result<Option<ChangesToServer>> {
-        let states = self.store.lock().unwrap().server_calendar_states()?;
-        Ok((states.iter())
-            .find(|calendar| calendar.calendar_id == id)
-            .and_then(|calendar| calendar.record.held_back()))
-    }
-
     /// The Sync Status of every server Account and Calendar, with the
     /// overall status.
     pub fn sync_statuses(&self) -> Result<SyncStatuses> {

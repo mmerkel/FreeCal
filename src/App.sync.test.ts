@@ -523,6 +523,25 @@ test('what the user opened while “Send” ran stays open where the Calendar ho
   expect(pauseMark()).toHaveAccessibleName(/31 events would be changed/);
 });
 
+test('the dialog doesn’t open again over a Quit chosen while “Send” ran', async () => {
+  const user = userEvent.setup();
+  const { core, team: id, reportCalendar } = await withPausedCalendar();
+  const grown = { toChange: 31, toDelete: 120 };
+  await user.click(pauseMark()!);
+  const sending = core.pending('sendPaused');
+  core.pending('sendBeforeQuit');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await user.click(screen.getByRole('button', { name: 'Main menu' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Quit' }));
+
+  reportCalendar(id, report({ kind: 'paused', changes: grown }, 151));
+  sending.resolve(grown);
+  await settled();
+
+  expect(screen.getByRole('dialog', { name: 'Working…' })).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
 test.each([
   { code: 'calendarNotPaused', says: undefined },
   { code: 'localStoreFailed', says: /^The changes couldn’t be sent: / },

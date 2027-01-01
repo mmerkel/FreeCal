@@ -89,3 +89,20 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
   - **Layout plan, changed:** 201's line.
   - **Conformance Breaches:** none
   - Switched-off tests: none. Follow-up tickets: none; comments on 11 and 203.
+- 2027-01-01: Review of 908aeed..99208da (the three boxes decided 2027-01-01), in the run of part B, 192 to 18. Standards and spec were read by the reviewer itself, without sub-agents, as the diff is small.
+  - **Fixed:**
+    - Where the user chose Quit while "Send" ran, and the numbers had grown, the dialog opened again over "Working…" or the quit dialog. It now opens only where nothing at all is open (`isOpen` of the Window Dialogs). Test added.
+    - The answer of "Send" was read from the Sync Status after its sync had ended, so what a sync right after it held back could be returned as what "Send" held back, though "Send" had sent. It is now what its own sync held back, and `held_back_in` is gone. Test added. The layout plan's 201 line says it.
+    - Two comments in the window's code ran far past the line width, and one of them was made exact ("`null` otherwise").
+  - **Checked, nothing found:** nothing can be sent beyond the numbers approved because of a change made meanwhile. The guard's count and the reading of what to send, contents included, happen in one hold of the Local Store (`send`, `core/src/sync/caldav/sender.rs`), after the Incoming Sync that may go before it; the requests send only what was read then. What an import changed is sent uncounted and beside the numbers, as decided.
+  - **In the real window** (FreeCal Dev on Xvfb, Radicale paused for a moment so that a change came in between): "Send" at 12 closed the dialog, nothing was sent, and the dialog opened again with 13; "Send" there sent all. The second dialog has the same place, title and text as the first; only the number differs.
+  - **Decisions, for review:**
+    1. Dialog opens again without a reason: the behaviour stays, a sentence is proposed. The window does show that the changes still wait, but not that "Send" sent nothing, which "No failure is silent" (ADR 0021) asks for. Proposed, as a first line of the dialog only where it opens again: "Nothing was sent, as there are more changes now than you were shown." Alternative: no sentence, as built. Strongest con of the sentence: one more text for a rare case. Strongest con of leaving it: it looks as if the click on "Send" had been missed.
+    2. Under the thresholds "Send" sends though a number has grown: stays as built. It departs from the words of this ticket ("then nothing is sent"), and the spec and ADR 0019 already say it ("unless it is past the thresholds and …") under "decided 2027-01-01", which the user hasn't decided in that point. Holding it back would only delay it: the Calendar would no longer be paused, and the next Outgoing Sync, which the same sync asks for, would send it unasked (box 4). Alternative: hold back and stay Paused under the thresholds, against box 4. Strongest con of leaving it: a deletion that no number showed is sent by a click on "Send".
+    3. The numbers approved are those shown at the click: stays as built, as the ticket says "the numbers the user was shown". Alternative: those the dialog opened with. Strongest con: numbers that change right before the click are approved unread.
+    4. The new numbers are the answer, no error: stays as built, now exact by the fix above. Alternative: an error beside `CalendarNotPaused`. Strongest con: a caller has to look at the answer to see that nothing was sent.
+  - **Declined:** a type for a Calendar synced with what was held back of it, a pair now in two private functions. Strongest con: a pair says less than named fields.
+  - **New terms, code only:** `changes_to_server` and `within` of the build; `held_back_in` is gone. None new.
+  - Stop: none. Near misses: none; no later ticket of the part builds on these decisions.
+  - **Conformance Breaches:** none
+  - Switched-off tests: none. Follow-up tickets: none.

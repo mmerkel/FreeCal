@@ -94,8 +94,9 @@ export interface CoreApi {
    * `shown`: syncs it, as started by the user, and resolves once that ended.
    * Where it would now change or delete more on the server than `shown` says,
    * it sends nothing, the Calendar stays Paused, and this resolves to its new
-   * numbers; to `null` where nothing is held back any more. Rejects with `calendarNotPaused` where it isn't paused any more, and with the
-   * failure of the sync, which "Sync status changed" tells too.
+   * numbers; to `null` otherwise. Rejects with `calendarNotPaused` where it
+   * isn't paused any more, and with the failure of the sync, which "Sync
+   * status changed" tells too.
    */
   sendPaused(id: CalendarId, shown: ChangesToServer): Promise<ChangesToServer | null>;
   /**

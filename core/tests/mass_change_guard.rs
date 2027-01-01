@@ -5,7 +5,7 @@
 
 mod support;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use freecal_core::{
@@ -362,6 +362,33 @@ fn send_sends_what_is_under_the_thresholds_whatever_was_shown() {
 
     assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
     assert_eq!(on_server.served(" here"), 9);
+}
+
+/// What a later sync holds back isn't taken for what "Send" held back.
+#[test]
+fn a_send_that_sent_says_so_though_a_sync_right_after_it_is_held_back() {
+    let on_server = Arc::new(OnServer::holding(11));
+    on_server.rename_all(0..11);
+    assert_eq!(on_server.synced(), paused(11, 0));
+    let sender = Arc::downgrade(&on_server);
+    let account_signals = AtomicUsize::new(0);
+    on_server.harness.signals.on_receive(move |signal| {
+        // The Account's second is the end of "Send".
+        if matches!(signal, Signal::AccountSyncStatusChanged(_))
+            && account_signals.fetch_add(1, Ordering::SeqCst) == 1
+        {
+            let on_server = sender.upgrade().unwrap();
+            for number in 0..11 {
+                on_server.delete(&format!("{} here", title(number)));
+            }
+            assert_eq!(on_server.synced(), paused(0, 11));
+        }
+    });
+
+    assert_eq!(on_server.send(11, 0).unwrap(), None);
+
+    assert_eq!(on_server.status(on_server.work), paused(0, 11));
+    assert_eq!(on_server.served(" here"), 11);
 }
 
 #[test]
