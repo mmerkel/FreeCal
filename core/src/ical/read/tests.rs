@@ -643,6 +643,60 @@ fn a_vtimezone_freecal_doesnt_know_is_kept_where_used_and_reported_otherwise() {
     }
 }
 
+/// Only the first of a `TZID` can be kept; an equal one loses nothing.
+#[test]
+fn a_second_unlike_vtimezone_of_one_tzid_is_reported() {
+    let with_second = |lines: &str| {
+        let zone =
+            |lines: &str| format!("BEGIN:VTIMEZONE\r\nTZID:Custom\r\n{lines}END:VTIMEZONE\r\n");
+        let zones = format!("{}{}BEGIN:VEVENT", zone("X-A:1\r\n"), zone(lines));
+        let text = vevent("X-AT;TZID=Custom:20261006T090000\r\n");
+        read(&text.replace("BEGIN:VEVENT", &zones)).left_out_of_calendar_level
+    };
+
+    assert_eq!(
+        with_second("X-A:2\r\n"),
+        BTreeSet::from(["VTIMEZONE".to_owned()])
+    );
+    assert!(with_second("X-A:1\r\n").is_empty());
+}
+
+/// The times hold the zone of an `X-WR-TIMEZONE` that FreeCal knows, so
+/// nothing of it is lost.
+#[test]
+fn an_x_wr_timezone_is_reported_only_if_it_gives_the_times_no_zone() {
+    for (zones, left_out) in [
+        (&["Europe/Berlin"][..], vec![]),
+        (&["Nowhere"], vec!["X-WR-TIMEZONE".to_owned()]),
+        (
+            &["Europe/Berlin", "Asia/Tokyo"],
+            vec!["X-WR-TIMEZONE".to_owned()],
+        ),
+    ] {
+        let lines: String = (zones.iter())
+            .map(|zone| format!("X-WR-TIMEZONE:{zone}\r\n"))
+            .collect();
+        let text = vevent("").replace("PRODID", &format!("{lines}PRODID"));
+        assert_eq!(
+            left_out_of_calendar_level(&text),
+            (left_out, vec![]),
+            "{zones:?}"
+        );
+    }
+}
+
+/// RFC 5545 allows one `CALSCALE` in each `VCALENDAR`.
+#[test]
+fn a_calscale_in_each_of_several_vcalendars_is_no_violation() {
+    let text = vevent("").replace("PRODID", "CALSCALE:GREGORIAN\r\nPRODID");
+    let root = || icalendar::parser::read_components(&text).unwrap().remove(0);
+
+    let read = read_roots(&[root(), root()], &PinningZones::to(Tz::UTC)).unwrap();
+
+    assert_eq!(read.events.len(), 2);
+    assert_eq!(read.violations, []);
+}
+
 /// So that no tree holds an `ical:VCALENDAR`, or an `ical:VTIMEZONE` from
 /// elsewhere than the calendar level.
 #[test]

@@ -435,10 +435,10 @@ fn vevent(
     let unimplemented = tree.fields().iter();
     let unimplemented =
         unimplemented.filter_map(|field| Some((field.name.strip_prefix(ICAL)?, &field.value)));
-    let (outside, unimplemented): (Vec<_>, Vec<_>) =
+    let (never_in_event, unimplemented): (Vec<_>, Vec<_>) =
         unimplemented.partition(|(name, _)| PropertyRule::never_in_event(name).is_some());
     // A `VTIMEZONE` is written, or reported, by `kept_vtimezones`.
-    if outside
+    if never_in_event
         .iter()
         .any(|(name, _)| !name.eq_ignore_ascii_case("VTIMEZONE"))
     {

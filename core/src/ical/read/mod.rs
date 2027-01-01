@@ -30,6 +30,7 @@
 //! violations the reader notices come back with what it read, for the
 //! caller's Log.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::LazyLock;
@@ -58,11 +59,11 @@ use crate::{CoreError, Result};
 /// What the reader's precise rules leave out on purpose, each with the
 /// rule: the dropped rows of [`PROPERTIES`], by path; those RFC 5545
 /// allows once, but where it drops every value, whose second copy it
-/// leaves out ([`ONCE_RULE`]); and the managed properties it never keeps whole, one
-/// of which that doesn't read it leaves out ([`UNREADABLE_RULE`]). Each
-/// breaks an RFC FreeCal writes to; what the writer sets fresh is
-/// replaced, not dropped. The round-trip check (ticket 197) accepts these
-/// as missing.
+/// leaves out ([`ONCE_RULE`]); and the managed properties it never keeps
+/// whole, one of which that doesn't read it leaves out
+/// ([`UNREADABLE_RULE`]). Each breaks an RFC FreeCal writes to or is from
+/// the calendar level; what the writer sets fresh is replaced, not
+/// dropped. The round-trip check (ticket 197) accepts these as missing.
 #[allow(dead_code, reason = "until ticket 197's round-trip check reads it")]
 pub(crate) static DROPPED: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
     PROPERTIES
@@ -89,9 +90,10 @@ pub(crate) struct ReadFile {
     /// The RFC violations noticed while reading, for the caller's Log.
     pub(crate) violations: Vec<RfcViolation>,
     /// The names, without values, of the properties and components left out
-    /// at the calendar level, for the caller's Log. What has a Property
-    /// Rule of its own there isn't in it: what the writer sets fresh,
-    /// `METHOD` and a `CALSCALE:GREGORIAN`. Untrusted content.
+    /// at the calendar level, for the caller's Log. Not in it: what the
+    /// writer sets fresh, `METHOD`, a `CALSCALE:GREGORIAN`, an
+    /// `X-WR-TIMEZONE` whose zone the times were read in, and a `VTIMEZONE`
+    /// without a `TZID`, an RFC violation. Untrusted content.
     pub(crate) left_out_of_calendar_level: BTreeSet<String>,
 }
 
@@ -119,7 +121,7 @@ pub(crate) enum RfcViolation {
     /// A `CALSCALE` other than `GREGORIAN`, the only one the RFC defines;
     /// left out, and the times read as Gregorian.
     CalscaleNotGregorian,
-    /// A component of the calendar level in a `VEVENT`, by its name, or a
+    /// A `VCALENDAR` or `VTIMEZONE` in a `VEVENT`, by its name, or a
     /// property of that name; left out.
     NotInEvent(&'static str),
     /// A control character other than a tab, which the reader leaves out.
@@ -157,7 +159,11 @@ impl fmt::Display for RfcViolation {
             ),
             RfcViolation::ZoneWithoutTzid => write!(f, "a VTIMEZONE has no TZID, left out"),
             RfcViolation::CalscaleNotGregorian => {
-                write!(f, "a VCALENDAR has a CALSCALE other than GREGORIAN")
+                write!(
+                    f,
+                    "a VCALENDAR has a CALSCALE other than GREGORIAN, left out; \
+                     its times are read as Gregorian"
+                )
             }
             RfcViolation::NotInEvent(name) => write!(f, "a VEVENT holds a {name}, left out"),
             RfcViolation::EndBeforeStart => write!(f, "a VEVENT ends before it starts"),
@@ -359,10 +365,9 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
     if vtimezones.any(|zone| first_named(zone, "TZID").is_none()) {
         read.violations.push(RfcViolation::ZoneWithoutTzid);
     }
-    // The writer writes one `VCALENDAR` for all of them.
-    let mut seen = HashSet::new();
     for root in roots {
         let zones = Zones::of(root);
+        let mut seen = HashSet::new();
         for property in root.properties.iter().filter(named).map(tree_property) {
             let rule = PropertyRule::of_calendar_property(&property.name);
             if let Some(rule) = rule.filter(|rule| rule.once)
@@ -370,7 +375,7 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
             {
                 read.violations.push(RfcViolation::Repeated(rule.path));
             }
-            if rule.is_some_and(|rule| rule.drops(&property.value)) {
+            if rule.is_some_and(|rule| rule.drops(&property.value)) || zones.hold(&property) {
                 continue;
             }
             if property.name == "CALSCALE" {
@@ -409,20 +414,13 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
             kept_zones.insert(tzid);
             event.unimplemented.push(UnimplementedField {
                 name: format!("{ICAL}VTIMEZONE"),
-                value: UnimplementedValue::Component(zone.clone()),
+                value: UnimplementedValue::Component(zone.first.clone()),
             });
         }
     }
-    // One whose `X-LIC-LOCATION` names a zone FreeCal knows is read as that
-    // zone, which the writer writes fresh.
-    let known = |tzid: &str| {
-        roots
-            .iter()
-            .any(|root| Zones::of(root).zone(tzid).is_some())
-    };
     if unknown_zones
-        .keys()
-        .any(|tzid| !kept_zones.contains(tzid.as_str()) && !known(tzid))
+        .iter()
+        .any(|(tzid, zone)| !zone.located && (zone.another || !kept_zones.contains(tzid.as_str())))
     {
         read.left_out_of_calendar_level
             .insert("VTIMEZONE".to_owned());
@@ -430,10 +428,21 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
     Some(read)
 }
 
+/// The `VTIMEZONE`s of one `TZID` that FreeCal doesn't know.
+struct UnknownZone {
+    /// The first of them, the one a tree can keep.
+    first: Component,
+    /// Whether another differs from the first.
+    another: bool,
+    /// Whether the `X-LIC-LOCATION` of one names a zone FreeCal knows: the
+    /// times are read in that zone, which the writer writes fresh.
+    located: bool,
+}
+
 /// The `VTIMEZONE`s of `roots` whose `TZID` FreeCal doesn't know, by
-/// `TZID`; the first of each.
-fn unknown_zones(roots: &[Parsed<'_>]) -> BTreeMap<String, Component> {
-    let mut zones = BTreeMap::new();
+/// `TZID`.
+fn unknown_zones(roots: &[Parsed<'_>]) -> BTreeMap<String, UnknownZone> {
+    let mut zones: BTreeMap<String, UnknownZone> = BTreeMap::new();
     for root in roots {
         let vtimezones = root.components.iter();
         for zone in vtimezones.filter(|component| is(&component.name, "VTIMEZONE")) {
@@ -442,8 +451,25 @@ fn unknown_zones(roots: &[Parsed<'_>]) -> BTreeMap<String, Component> {
                 continue;
             };
             let tzid = unquoted(&unescaped(tzid.val.as_ref())).to_owned();
-            if iana_zone(&tzid).is_none() {
-                zones.entry(tzid).or_insert_with(|| tree_component(zone));
+            if iana_zone(&tzid).is_some() {
+                continue;
+            }
+            let located = first_named(zone, "X-LIC-LOCATION")
+                .is_some_and(|name| iana_zone(&unescaped(name.val.as_ref())).is_some());
+            let component = tree_component(zone);
+            match zones.entry(tzid) {
+                Entry::Vacant(entry) => {
+                    entry.insert(UnknownZone {
+                        first: component,
+                        another: false,
+                        located,
+                    });
+                }
+                Entry::Occupied(mut entry) => {
+                    let zone = entry.get_mut();
+                    zone.another |= zone.first != component;
+                    zone.located |= located;
+                }
             }
         }
     }
@@ -649,9 +675,10 @@ struct Properties {
 
 impl Properties {
     /// The properties of `vevent`, without every copy after the first of
-    /// one RFC 5545 allows once, and without those named like a component
-    /// of the calendar level. Each is an RFC violation, as is such a
-    /// component in `vevent`, which [`Properties::into_tree`] leaves out.
+    /// one RFC 5545 allows once, and without those named `VCALENDAR` or
+    /// `VTIMEZONE`, which would read in the tree as that component. Each is
+    /// an RFC violation, as is such a component in `vevent`, which
+    /// [`Properties::into_tree`] leaves out.
     fn of(vevent: &Parsed<'_>) -> Self {
         let mut left = Vec::new();
         let mut violations = Vec::new();
@@ -774,8 +801,8 @@ impl Properties {
     }
 
     /// The tree: the Unimplemented Fields so far, then every property not
-    /// read, and every component of `vevent`, whole, but for those of the
-    /// calendar level and those whose name isn't one.
+    /// read, and every component of `vevent`, whole, but for a `VCALENDAR`,
+    /// a `VTIMEZONE` and those whose name isn't one.
     fn into_tree(self, vevent: &Parsed<'_>) -> UnimplementedFields {
         let mut fields = self.tree;
         fields.extend(
@@ -981,6 +1008,14 @@ impl Zones {
             calendar: calendar.and_then(|zone| iana_zone(&unescaped(zone.val.as_ref()))),
             locations,
         }
+    }
+
+    /// Whether these hold what `property`, one of the calendar level, says:
+    /// it is an `X-WR-TIMEZONE` of the zone the UTC times are read in.
+    fn hold(&self, property: &Property) -> bool {
+        property.name == "X-WR-TIMEZONE"
+            && self.calendar.is_some()
+            && iana_zone(&unescaped(&property.value)) == self.calendar
     }
 
     /// The IANA time zone `tzid` stands for, if FreeCal can tell.

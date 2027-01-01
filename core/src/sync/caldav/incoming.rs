@@ -17,7 +17,7 @@ use super::{
 use crate::event::{self, ServerObject};
 use crate::history::SnapshotOrigin;
 use crate::history::SnapshotWriter;
-use crate::ical::read::PinningZones;
+use crate::ical::read::{PinningZones, read_events};
 use crate::remote::{Changes, KnownVersions, Remote};
 use crate::store::{CalendarToSync, Store};
 use crate::sync::Recorder;
@@ -272,7 +272,8 @@ fn keep(
             {
                 Some(index)
             } else if snapshot_writer.origin() == SnapshotOrigin::FirstSync
-                && let Holds::OneUid { events, .. } = read_caldav_resource(&held, pinning)
+                && let Ok(read) = read_events(&held.href, held.data.as_bytes(), pinning)
+                && let Holds::OneUid { events, .. } = Holds::of(read)
                 && let Some(index) = first.filter(|&index| {
                     candidates[index].fixed_order() < fixed_order(&held.href, &events)
                 })

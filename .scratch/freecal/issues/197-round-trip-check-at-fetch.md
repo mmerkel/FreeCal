@@ -25,3 +25,7 @@ Spec: "Event details"; "Untrusted content". ADR 0017 ("The round-trip check"). L
 - [ ] A later fetch of a version that passes clears the mark
 - [ ] The details show the note for an Event whose resource has the mark; the Event can still be edited and deleted
 - [ ] The Log line holds names only, no values
+
+## Comments
+
+- 2027-01-01 (from the review of 242): the list of deliberate drops (`DROPPED`, `core/src/ical/read/mod.rs`) has one row, `VCALENDAR`, for everything outside the Events that has no row of its own there. The check must take it as the rule of each such property and component, or it reports each as lost. An unknown `VTIMEZONE` that an Event uses is still kept, and its loss is one to report.

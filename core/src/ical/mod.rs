@@ -41,13 +41,15 @@ pub(crate) enum Field {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Dropped {
     pub(crate) why: &'static str,
-    /// The only value left out, in any case; every value if none.
+    /// The only value left out on purpose, in any case; every value if
+    /// none.
     pub(crate) value: Option<&'static str>,
 }
 
 /// What FreeCal does with a property, parameter or component of one name
-/// where it is (a Property Rule). What has no rule goes to the
-/// Unimplemented Fields whole, and the writer writes it back.
+/// where it is (a Property Rule). What of a `VEVENT` has no rule goes to
+/// the Unimplemented Fields whole, and the writer writes it back; what of
+/// the calendar level has none is left out (`VCALENDAR`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PropertyRule {
     /// Where: `COMPONENT.PROPERTY` or `COMPONENT.PROPERTY;PARAMETER`, a
@@ -103,8 +105,9 @@ impl PropertyRule {
         Self::of(&format!("VCALENDAR.{name}")).filter(|rule| rule.component)
     }
 
-    /// The rule of `name`, in any case, if it names a component of the
-    /// calendar level, which the reader leaves out of a `VEVENT`.
+    /// The rule of `name`, in any case, if it names a component that the
+    /// reader leaves out of a `VEVENT`. It leaves out a property of that
+    /// name too, as in the tree it would read as the component.
     pub(crate) fn never_in_event(name: &str) -> Option<&'static PropertyRule> {
         Self::of_event(&name.to_ascii_uppercase()).filter(|rule| rule.component)
     }
@@ -148,8 +151,8 @@ impl PropertyRule {
 }
 
 /// What each column of a rule is unless the row says otherwise: a property
-/// with no Managed Field, which the reader keeps and the writer doesn't
-/// set.
+/// with no Managed Field, which the reader keeps, if it is one of a
+/// `VEVENT`, and the writer doesn't set.
 const ROW: PropertyRule = PropertyRule {
     path: "",
     component: false,
@@ -219,12 +222,13 @@ const fn time_parameter(path: &'static str) -> PropertyRule {
 const TIME_RULE: &str = "the managed time holds its zone and whether it is a date; a TZID \
      FreeCal doesn't know reads as floating and is pinned (ADR 0007)";
 
-/// A component of the calendar level, which has no place in a `VEVENT`.
+/// A `VCALENDAR` or `VTIMEZONE` in a `VEVENT`, where it has no place: in the
+/// tree, its name stands for the one outside the `VEVENT`s.
 const fn calendar_level_only(path: &'static str) -> PropertyRule {
     PropertyRule {
         path,
         component: true,
-        dropped: dropped("a component RFC 5545 allows only outside a VEVENT"),
+        dropped: dropped("RFC 5545 allows the component only outside a VEVENT"),
         ..ROW
     }
 }
@@ -243,7 +247,7 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         component: true,
         dropped: dropped(
             "the calendar level describes the calendar the text came from, not its Events; \
-             what has no rule of its own there is reported by name",
+             the reader returns the names of what it left out there",
         ),
         ..ROW
     },
@@ -270,7 +274,8 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
     PropertyRule {
         path: "VCALENDAR.CALSCALE",
         dropped: Some(Dropped {
-            why: "only GREGORIAN, the default, which a text without CALSCALE has too",
+            why: "GREGORIAN is the default, which a text without CALSCALE has too; \
+                  any other is an RFC violation",
             value: Some("GREGORIAN"),
         }),
         once: true,

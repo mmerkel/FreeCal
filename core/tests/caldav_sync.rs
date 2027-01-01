@@ -1133,6 +1133,25 @@ mod server_objects {
         assert!(line.ends_with(expected), "{line}");
     }
 
+    /// A Server Object of an earlier page is read again when a resource of a
+    /// later page holds its UID, but its Log line was written on its own.
+    #[test]
+    fn a_held_resource_read_again_in_a_first_sync_writes_no_second_log_line() {
+        let held = String::from_utf8(standup("Standup B")).unwrap();
+        let held = held.replace("BEGIN:VCALENDAR\r\n", "BEGIN:VCALENDAR\r\nCOLOR:red\r\n");
+        assert!(held.contains("COLOR"));
+        let synced = OnServer::with_files(&[("b-standup", held.into_bytes())]);
+        synced.first_sync_unfinished();
+        synced.write("a-standup", standup("Standup A"));
+        captured_log::start();
+
+        synced.sync();
+
+        assert_eq!(synced.titles(), ["Standup A"]);
+        let mut lines = captured_log::lines().into_iter();
+        assert_eq!(lines.find(|(_, line)| line.contains("COLOR")), None);
+    }
+
     /// A `RECURRENCE-ID` FreeCal can't read, a UTC time with a zone, which
     /// Radicale takes, makes the resource one FreeCal can't read, as an
     /// unreadable start does, not a second Event of the UID (ticket 215).

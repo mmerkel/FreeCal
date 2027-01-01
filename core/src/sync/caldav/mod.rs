@@ -20,7 +20,7 @@ use super::WRITE_PERMISSION;
 use crate::event::{Loaded, ServerObject};
 use crate::history::SnapshotWriter;
 use crate::ical::read::{
-    PinningZones, log_left_out_of_calendar_level, log_violations, read_events,
+    PinningZones, ReadFile, log_left_out_of_calendar_level, log_violations, read_events,
 };
 use crate::logged::{logged, logged_list};
 use crate::store::DatabaseTransaction;
@@ -110,6 +110,25 @@ enum Holds {
 }
 
 impl Holds {
+    /// What a CalDAV resource holds whose text reads as `read`.
+    fn of(read: ReadFile) -> Self {
+        let single = read.events.iter().any(|event| event.rule().is_none());
+        let has_exceptions = !read.exceptions.is_empty();
+        let events: Vec<ImportedEvent> = read.events.into_iter().chain(read.exceptions).collect();
+        let mut uids: Vec<String> = Vec::new();
+        for event in &events {
+            if !uids.contains(&event.uid) {
+                uids.push(event.uid.clone());
+            }
+        }
+        match <[String; 1]>::try_from(uids) {
+            Ok([uid]) if single && has_exceptions => Holds::ExceptionsOfASingleEvent(uid),
+            Ok([uid]) => Holds::OneUid { uid, events },
+            Err(uids) if uids.is_empty() => Holds::NoEvents,
+            Err(uids) => Holds::SeveralUids(uids),
+        }
+    }
+
     /// Whether a Server Object keeping `uid`, an Ambiguous UID or not, still
     /// keeps it, holding this (ADR 0015): one FreeCal can't read keeps its
     /// UID, and one holding no Events, several UIDs or another stops keeping
@@ -125,28 +144,16 @@ impl Holds {
 
 /// What the CalDAV resource `object` holds, its Events read as the file
 /// import reads files ([`read_events`]), those that aren't Exceptions
-/// first, with floating times pinned by `pinning`.
+/// first, with floating times pinned by `pinning`. Writes to the Log what
+/// the reader reports, so it is called once per fetched resource; one read
+/// again is read with [`Holds::of`].
 fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds {
     let Ok(read) = read_events(&object.href, object.data.as_bytes(), pinning) else {
         return Holds::Unreadable;
     };
     log_violations(&object.href, &read.violations);
     log_left_out_of_calendar_level(&object.href, &read.left_out_of_calendar_level);
-    let single = read.events.iter().any(|event| event.rule().is_none());
-    let has_exceptions = !read.exceptions.is_empty();
-    let events: Vec<ImportedEvent> = read.events.into_iter().chain(read.exceptions).collect();
-    let mut uids: Vec<String> = Vec::new();
-    for event in &events {
-        if !uids.contains(&event.uid) {
-            uids.push(event.uid.clone());
-        }
-    }
-    match <[String; 1]>::try_from(uids) {
-        Ok([uid]) if single && has_exceptions => Holds::ExceptionsOfASingleEvent(uid),
-        Ok([uid]) => Holds::OneUid { uid, events },
-        Err(uids) if uids.is_empty() => Holds::NoEvents,
-        Err(uids) => Holds::SeveralUids(uids),
-    }
+    Holds::of(read)
 }
 
 /// Deletes the Events of `uid` in the Calendar `calendar_id` if no
