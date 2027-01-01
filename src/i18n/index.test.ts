@@ -30,6 +30,15 @@ test('the hostile server text stays text in a refusal', () => {
   );
 });
 
+test('a refused server address is told by the rule it breaks', () => {
+  expect(errorText({ code: 'invalidServerUrl' })).toBe(
+    'the server address must start with https://, so that your password is encrypted',
+  );
+  expect(errorText({ code: 'serverUrlWithLogin' })).toBe(
+    'the server address must not contain a username or password',
+  );
+});
+
 test('the hostile redirect address stays text', () => {
   expect(errorText({ code: 'redirectedElsewhere', url: hostile.redirectUrl })).toBe(
     hostile.expected.redirectedElsewhere,

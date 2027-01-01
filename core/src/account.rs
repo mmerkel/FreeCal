@@ -62,27 +62,38 @@ pub struct AddedAccount {
 
 /// A server Account's server and the username it logs in with. Its
 /// password lives in the keyring.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ServerLogin {
     pub url: String,
     pub username: String,
 }
 
+/// Leaves the address out, as [`CalDavLogin`]'s does: one in the Local Store
+/// is untrusted, and may hold a password.
+impl fmt::Debug for ServerLogin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServerLogin")
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What the user enters to add a CalDAV Account.
 #[derive(Clone, Deserialize)]
 pub struct CalDavLogin {
-    /// The server's address, `http://` or `https://`.
+    /// The server's address: `https://`, or `http://` to this computer
+    /// itself.
     pub url: String,
     pub username: String,
     pub password: String,
 }
 
-/// Leaves the password out, so that it never reaches a log.
+/// Leaves the password out, so that it never reaches a log, and the address,
+/// which the user may have typed with a password inside it.
 impl fmt::Debug for CalDavLogin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CalDavLogin")
-            .field("url", &self.url)
             .field("username", &self.username)
             .finish_non_exhaustive()
     }

@@ -1,8 +1,48 @@
 mod support;
 
-use freecal_core::{CoreError, ErrorCode, Provider, ServerLogin, Signal};
-use support::radicale::{Radicale, closed_port_url, http_stub};
-use support::{Harness, login};
+use freecal_core::{CoreError, ErrorCode, Provider, ServerLogin, Signal, StartedBy, SyncStatus};
+use support::radicale::{Radicale, RoutingStub, closed_port_url, http_stub, multistatus, redirect};
+use support::{Harness, account_sync_status, add_account_with_calendar, login};
+
+/// Every Log line this thread wrote, at any Log Level.
+mod captured_log {
+    use std::cell::RefCell;
+    use std::sync::Once;
+
+    thread_local! {
+        static LINES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    struct Capture;
+
+    impl log::Log for Capture {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record) {
+            let line = record.args().to_string();
+            LINES.with(|lines| lines.borrow_mut().push(line));
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// Starts capturing this thread's Log lines, forgetting earlier ones.
+    pub(crate) fn start() {
+        static INSTALL: Once = Once::new();
+        INSTALL.call_once(|| {
+            log::set_logger(&Capture).unwrap();
+            log::set_max_level(log::LevelFilter::Trace);
+        });
+        LINES.with(|lines| lines.borrow_mut().clear());
+    }
+
+    /// The Log lines this thread wrote since [`start`].
+    pub(crate) fn lines() -> Vec<String> {
+        LINES.with(|lines| lines.borrow().clone())
+    }
+}
 
 #[test]
 fn adding_an_account_checks_its_credentials_and_keeps_its_password_in_the_keyring() {
@@ -156,7 +196,7 @@ fn a_server_that_isnt_a_caldav_server_stores_nothing() {
 }
 
 #[test]
-fn only_http_and_https_urls_are_servers() {
+fn only_https_urls_are_servers() {
     let harness = Harness::new();
     let core = harness.open();
 
@@ -165,6 +205,9 @@ fn only_http_and_https_urls_are_servers() {
         "example.org",
         "",
         "file:///etc/passwd",
+        "http://localhost.example.org/",
+        "http://127.0.0.1.example.org/",
+        "http://192.168.1.5:5232/",
     ] {
         let result = core.add_caldav_account(&login(url, "alice", "secret"));
 
@@ -173,6 +216,171 @@ fn only_http_and_https_urls_are_servers() {
             "{url:?} gave {result:?}"
         );
     }
+    assert_nothing_stored(&harness, &core);
+}
+
+#[test]
+fn an_address_without_encryption_is_refused_before_any_request() {
+    let server = RoutingStub::at("127.0.0.2", &[]);
+    let harness = Harness::new();
+    let core = harness.open();
+
+    let error = core
+        .add_caldav_account(&login(&server.url, "alice", "secret"))
+        .unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::InvalidServerUrl);
+    assert!(server.requests().is_empty(), "no request is sent");
+    assert_nothing_stored(&harness, &core);
+}
+
+#[test]
+fn this_computer_itself_needs_no_encryption() {
+    let four = RoutingStub::new(&[]);
+    let six = RoutingStub::at("::1", &[]);
+    for (server, url) in [
+        (&four, four.url.clone()),
+        (&four, four.url.replace("127.0.0.1", "localhost")),
+        (&six, six.url.clone()),
+    ] {
+        let harness = Harness::new();
+        let asked_before = server.requests().len();
+
+        let result = harness
+            .open()
+            .add_caldav_account(&login(&url, "alice", "secret"));
+
+        // The stub's answer: it was asked.
+        assert!(
+            matches!(result, Err(CoreError::ServerRefused { status: 404, .. })),
+            "{url} gave {result:?}"
+        );
+        assert!(server.requests().len() > asked_before, "{url}");
+    }
+}
+
+#[test]
+fn a_stored_address_freecal_refuses_is_not_connected_to() {
+    let server = RoutingStub::at("127.0.0.2", &[]);
+    let with_login = server.url.replace("http://", "https://bob:hunter2@");
+    for (url, code) in [
+        (&server.url, ErrorCode::InvalidServerUrl),
+        (&with_login, ErrorCode::ServerUrlWithLogin),
+    ] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let (account, _) = add_account_with_calendar(&core, Radicale::shared());
+        harness.arrange_local_store(&format!(
+            "UPDATE account SET url = '{url}' WHERE id = {}",
+            account.0
+        ));
+        captured_log::start();
+
+        let error = core.sync_account(account, StartedBy::User).unwrap_err();
+
+        assert_eq!(error.code(), code);
+        assert_eq!(
+            account_sync_status(&core, account).report.status,
+            SyncStatus::SyncError { error: code }
+        );
+        assert!(server.requests().is_empty(), "no request is sent");
+        let told = format!(
+            "{error} {error:?} {:?} {:?}",
+            core.list_accounts().unwrap(),
+            captured_log::lines()
+        );
+        assert!(!told.contains("hunter2"), "{told}");
+    }
+}
+
+#[test]
+fn an_address_with_a_login_inside_is_refused_and_kept_nowhere() {
+    let server = RoutingStub::new(&[]);
+    for (inside, kept_out) in [
+        ("bob:hunter2@", "hunter2"),
+        (":hunter2@", "hunter2"),
+        ("bobby-tables@", "bobby-tables"),
+    ] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let login = login(
+            &server.url.replace("http://", &format!("http://{inside}")),
+            "alice",
+            "secret",
+        );
+        captured_log::start();
+
+        let error = core.add_caldav_account(&login).unwrap_err();
+
+        assert_eq!(error.code(), ErrorCode::ServerUrlWithLogin);
+        assert!(server.requests().is_empty(), "no request is sent");
+        assert_nothing_stored(&harness, &core);
+        assert!(!harness.data_dir_contains(kept_out.as_bytes()));
+        let told = format!(
+            "{error} {error:?} {:?} {login:?} {:?}",
+            error.code(),
+            captured_log::lines()
+        );
+        assert!(!told.contains(kept_out), "{told}");
+    }
+}
+
+#[test]
+fn a_redirect_to_an_address_without_encryption_is_not_followed() {
+    let elsewhere = RoutingStub::at("127.0.0.2", &[]);
+    let server = RoutingStub::new(&[("/", redirect(&elsewhere.url))]);
+    let harness = Harness::new();
+    let core = harness.open();
+
+    let error = core
+        .add_caldav_account(&login(&server.url, "alice", "secret"))
+        .unwrap_err();
+
+    assert!(matches!(error, CoreError::RedirectedElsewhere(_)));
+    assert!(elsewhere.requests().is_empty(), "the password stays home");
+    assert_nothing_stored(&harness, &core);
+}
+
+#[test]
+fn a_redirect_to_an_address_with_a_login_is_not_followed_and_told_without_it() {
+    let server = RoutingStub::new(&[("/", redirect("http://bob:hunter2@127.0.0.1/dav/"))]);
+    let harness = Harness::new();
+    let core = harness.open();
+
+    let error = core
+        .add_caldav_account(&login(&server.url, "alice", "secret"))
+        .unwrap_err();
+
+    assert_eq!(
+        error.code(),
+        ErrorCode::RedirectedElsewhere {
+            url: "http://127.0.0.1/dav/".to_owned()
+        }
+    );
+}
+
+#[test]
+fn a_path_to_an_address_without_encryption_is_not_followed() {
+    let elsewhere = RoutingStub::at("127.0.0.2", &[]);
+    let server = RoutingStub::new(&[(
+        "/",
+        multistatus(&format!(
+            r#"<multistatus xmlns="DAV:"><response><href>/</href><propstat>
+               <prop><current-user-principal><href>{}</href></current-user-principal></prop>
+               <status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"#,
+            elsewhere.url
+        )),
+    )]);
+    let harness = Harness::new();
+    let core = harness.open();
+
+    let result = core.add_caldav_account(&login(&server.url, "alice", "secret"));
+
+    assert!(
+        matches!(result, Err(CoreError::NotCalDavServer)),
+        "{result:?}"
+    );
+    assert!(elsewhere.requests().is_empty(), "the password stays home");
     assert_nothing_stored(&harness, &core);
 }
 

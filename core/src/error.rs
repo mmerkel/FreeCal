@@ -98,8 +98,12 @@ pub enum CoreError {
     /// The URL is the frontend's, untrusted.
     #[error("the Account's server doesn't offer the Calendar {0:?}, or it was added already")]
     CalendarNotAvailable(String),
-    #[error("a server's address must start with http:// or https://")]
+    /// An address that isn't `https://`, nor `http://` to this computer
+    /// itself. Both errors leave the address out, which may hold a password.
+    #[error("a server's address must start with https://, so that the password is encrypted")]
     InvalidServerUrl,
+    #[error("a server's address must not contain a username or password")]
+    ServerUrlWithLogin,
     #[error("the server didn't accept the username and password")]
     WrongCredentials,
     #[error("the server couldn't be reached: {0}")]
@@ -181,6 +185,7 @@ impl CoreError {
             CoreError::NotServerCalendar(_) => ErrorCode::NotServerCalendar,
             CoreError::CalendarNotAvailable(_) => ErrorCode::CalendarNotAvailable,
             CoreError::InvalidServerUrl => ErrorCode::InvalidServerUrl,
+            CoreError::ServerUrlWithLogin => ErrorCode::ServerUrlWithLogin,
             CoreError::WrongCredentials => ErrorCode::WrongCredentials,
             CoreError::ServerUnreachable(_) => ErrorCode::ServerUnreachable,
             CoreError::SecureConnectionFailed(_) => ErrorCode::SecureConnectionFailed,
@@ -263,8 +268,11 @@ pub enum ErrorCode {
     /// A Calendar to add isn't among the Account's Available Calendars: its
     /// server no longer offers it, or it was added already.
     CalendarNotAvailable,
-    /// A server's address isn't an `http://` or `https://` URL.
+    /// A server's address isn't an `https://` URL, nor an `http://` one of
+    /// this computer itself.
     InvalidServerUrl,
+    /// A server's address has a username or a password inside it.
+    ServerUrlWithLogin,
     /// The server didn't accept the username and password.
     WrongCredentials,
     /// The server couldn't be reached at the network level: no such host,
@@ -372,6 +380,7 @@ impl ErrorCode {
             ErrorCode::NotServerCalendar,
             ErrorCode::CalendarNotAvailable,
             ErrorCode::InvalidServerUrl,
+            ErrorCode::ServerUrlWithLogin,
             ErrorCode::WrongCredentials,
             ErrorCode::ServerUnreachable,
             ErrorCode::SecureConnectionFailed,

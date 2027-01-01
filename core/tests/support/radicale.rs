@@ -446,7 +446,15 @@ pub struct RoutingStub {
 
 impl RoutingStub {
     pub fn new(routes: &[(&str, String)]) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        Self::at("127.0.0.1", routes)
+    }
+
+    /// A stand-in server at `address`, an IP address of this computer.
+    /// `127.0.0.2` stands for another computer: FreeCal takes it for one,
+    /// and a request sent there by mistake is recorded.
+    pub fn at(address: &str, routes: &[(&str, String)]) -> Self {
+        let address: std::net::IpAddr = address.parse().unwrap();
+        let listener = TcpListener::bind((address, 0)).unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         let routes: Vec<(String, String)> = routes
             .iter()

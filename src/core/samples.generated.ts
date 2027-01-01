@@ -1252,6 +1252,9 @@ export const samples = {
       "code": "invalidServerUrl"
     },
     {
+      "code": "serverUrlWithLogin"
+    },
+    {
       "code": "wrongCredentials"
     },
     {

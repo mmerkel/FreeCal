@@ -140,9 +140,7 @@ pub(crate) struct Client {
 impl Client {
     pub fn new(login: &CalDavLogin) -> Result<Self> {
         let url = Url::parse(login.url.trim()).map_err(|_| CoreError::InvalidServerUrl)?;
-        if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-            return Err(CoreError::InvalidServerUrl);
-        }
+        check_address(&url)?;
         // Basic authentication splits at the first colon, so a username
         // with one would log in as someone else, or no one.
         if login.username.contains(':') {
@@ -419,10 +417,9 @@ impl Client {
         };
         let request = ureq::http::Request::builder()
             .method(ureq::http::Method::PUT)
-            .uri(url.as_str())
             .header("Content-Type", "text/calendar; charset=utf-8")
             .header(name, value);
-        let written = self.write(request, data.as_bytes().to_vec())?;
+        let written = self.write(&url, request, data.as_bytes().to_vec())?;
         Ok(written.map(|response| Put {
             href: url.path().to_owned(),
             etag: response
@@ -440,9 +437,8 @@ impl Client {
         let url = self.object_url(calendar, href)?;
         let request = ureq::http::Request::builder()
             .method(ureq::http::Method::DELETE)
-            .uri(url.as_str())
             .header("If-Match", etag);
-        Ok(self.write(request, Vec::new())?.map(drop))
+        Ok(self.write(&url, request, Vec::new())?.map(drop))
     }
 
     /// The URL of the object at `href` in the Calendar at `calendar`, as
@@ -458,20 +454,44 @@ impl Client {
         member_url(&calendar, href)
     }
 
-    /// Sends a conditional write, `request` with `body`, following no
-    /// redirect: a failed precondition, or an object gone, is
+    /// Sends `request` with `body` to `url`, with the username and password:
+    /// the one place that adds them, so that no address [`check_address`]
+    /// refuses gets them, whichever way it came here. Follows no redirect.
+    fn run(
+        &self,
+        url: &Url,
+        request: ureq::http::request::Builder,
+        body: Vec<u8>,
+    ) -> Result<ureq::http::Response<ureq::Body>> {
+        check_address(url)?;
+        let request = request
+            .uri(url.as_str())
+            .header("Authorization", &self.authorization)
+            .body(body)
+            .map_err(|_| CoreError::InvalidServerUrl)?;
+        let sent = if url.scheme() == "http" {
+            // To this computer itself, so not through the proxy that the
+            // environment may name: it could be another computer, and would
+            // read the password.
+            let direct = self.agent.configure_request(request).proxy(None).build();
+            self.agent.run(direct)
+        } else {
+            self.agent.run(request)
+        };
+        sent.map_err(transport_error)
+    }
+
+    /// Sends a conditional write, `request` with `body`, to `url`, following
+    /// no redirect: a failed precondition, or an object gone, is
     /// [`WriteOutcome::ServerChanged`], and a refusal for want of
     /// privileges [`CoreError::WritesRefused`] ([`write_refusal`]).
     fn write(
         &self,
+        url: &Url,
         request: ureq::http::request::Builder,
         body: Vec<u8>,
     ) -> Result<WriteOutcome<ureq::http::Response<ureq::Body>>> {
-        let request = request
-            .header("Authorization", &self.authorization)
-            .body(body)
-            .map_err(|_| CoreError::InvalidServerUrl)?;
-        let response = self.agent.run(request).map_err(transport_error)?;
+        let response = self.run(url, request, body)?;
         match response.status().as_u16() {
             200..=299 => Ok(WriteOutcome::Done(response)),
             404 | 412 => Ok(WriteOutcome::ServerChanged),
@@ -617,13 +637,9 @@ impl Client {
         loop {
             let request = ureq::http::Request::builder()
                 .method(method.clone())
-                .uri(url.as_str())
-                .header("Authorization", &self.authorization)
                 .header("Depth", depth.header())
-                .header("Content-Type", "application/xml; charset=utf-8")
-                .body(body.clone())
-                .map_err(|_| CoreError::InvalidServerUrl)?;
-            let response = self.agent.run(request).map_err(transport_error)?;
+                .header("Content-Type", "application/xml; charset=utf-8");
+            let response = self.run(&url, request, body.clone())?;
             let status = response.status().as_u16();
             let location = response
                 .headers()
@@ -633,7 +649,7 @@ impl Client {
             match location {
                 Some(to) if matches!(status, 301 | 302 | 303 | 307 | 308) => {
                     if !same_server(&url, &to) {
-                        return Err(CoreError::RedirectedElsewhere(to));
+                        return Err(CoreError::RedirectedElsewhere(without_login(to)));
                     }
                     if redirects < MAX_REDIRECTS {
                         redirects += 1;
@@ -783,11 +799,55 @@ fn strong_etag(value: &str) -> Option<String> {
     (!value.is_empty() && !value.starts_with("W/")).then(|| value.to_owned())
 }
 
+/// Refuses an address FreeCal never sends the username and password to:
+/// one with a login inside it, or one that isn't `https://`, where anyone on
+/// the way could read them. The one exception is `http://` to this computer
+/// itself. The errors don't hold the address, as it may hold a password.
+fn check_address(url: &Url) -> Result<()> {
+    if has_login(url) {
+        return Err(CoreError::ServerUrlWithLogin);
+    }
+    match url.scheme() {
+        "https" if url.has_host() => Ok(()),
+        "http" if on_this_computer(url) => Ok(()),
+        _ => Err(CoreError::InvalidServerUrl),
+    }
+}
+
+/// Whether `url` has a username or a password inside it.
+fn has_login(url: &Url) -> bool {
+    !url.username().is_empty() || url.password().is_some()
+}
+
+/// `url` without the username and password inside it.
+fn without_login(mut url: Url) -> Url {
+    if has_login(&url) {
+        // Only a URL that can't have a login refuses it.
+        url.set_username("").expect("a URL with a login has a host");
+        url.set_password(None)
+            .expect("a URL with a login has a host");
+    }
+    url
+}
+
+/// Whether the host of `url`, as parsed, is this computer itself:
+/// `localhost`, `127.0.0.1` or `::1`.
+fn on_this_computer(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(domain)) => domain == "localhost",
+        Some(url::Host::Ipv4(address)) => address == std::net::Ipv4Addr::LOCALHOST,
+        Some(url::Host::Ipv6(address)) => address == std::net::Ipv6Addr::LOCALHOST,
+        None => false,
+    }
+}
+
 /// Whether a redirect from `from` to `to` stays with the server the user
-/// named, so that the password may go along: the same host and port, or the
-/// same host moving from `http` to `https` on their usual ports.
+/// named, so that the password may go along: an address [`check_address`]
+/// takes, on the same host and port, or on the same host moving from `http`
+/// to `https` on their usual ports.
 fn same_server(from: &Url, to: &Url) -> bool {
-    from.host_str() == to.host_str()
+    check_address(to).is_ok()
+        && from.host_str() == to.host_str()
         && ((from.scheme() == to.scheme() && from.port() == to.port())
             || (from.scheme() == "http"
                 && to.scheme() == "https"
@@ -796,16 +856,13 @@ fn same_server(from: &Url, to: &Url) -> bool {
 }
 
 /// The URL that `href`, from an answer from `base`, names: one FreeCal may
-/// send the password to. That rules out other schemes, URLs carrying a login,
-/// and moving from `https` to `http`. Unlike a redirect, it may name another
-/// host, as iCloud's calendar homes do: the server it comes from has the
-/// password already.
+/// send the password to. That rules out what [`check_address`] refuses, and
+/// moving from `https` to `http`, also on this computer. Unlike a redirect,
+/// it may name another host, as iCloud's calendar homes do: the server it
+/// comes from has the password already.
 fn follow_href(base: &Url, href: &str) -> Option<Url> {
     base.join(href.trim()).ok().filter(|url| {
-        matches!(url.scheme(), "http" | "https")
-            && !(base.scheme() == "https" && url.scheme() == "http")
-            && url.username().is_empty()
-            && url.password().is_none()
+        check_address(url).is_ok() && !(base.scheme() == "https" && url.scheme() == "http")
     })
 }
 
@@ -1316,16 +1373,121 @@ mod tests {
     #[test]
     fn a_redirect_stays_on_the_same_host_and_port_or_moves_to_https() {
         let url = |text| Url::parse(text).unwrap();
-        let from = url("http://dav.example.org/");
+        let from = url("http://localhost/");
 
-        assert!(same_server(&from, &url("http://dav.example.org/dav/")));
+        assert!(same_server(&from, &url("http://localhost/dav/")));
+        assert!(same_server(&from, &url("https://localhost/dav/")));
+        assert!(!same_server(&from, &url("http://127.0.0.1/dav/")));
+        assert!(!same_server(&from, &url("http://localhost:8080/")));
+        assert!(!same_server(&url("https://localhost/"), &from));
+        let from = url("https://dav.example.org/");
         assert!(same_server(&from, &url("https://dav.example.org/dav/")));
-        assert!(!same_server(&from, &url("http://evil.example.org/dav/")));
-        assert!(!same_server(&from, &url("http://dav.example.org:8080/")));
+        assert!(!same_server(&from, &url("https://evil.example.org/dav/")));
+        assert!(!same_server(&from, &url("http://dav.example.org/")));
         assert!(!same_server(
-            &url("https://dav.example.org/"),
-            &url("http://dav.example.org/")
+            &from,
+            &url("https://alice:pw@dav.example.org/dav/")
         ));
+        // Never there, even between two addresses without encryption.
+        let unencrypted = url("http://dav.example.org/");
+        assert!(!same_server(&unencrypted, &unencrypted));
+    }
+
+    #[test]
+    fn a_server_address_is_https_or_on_this_computer() {
+        let check = |text| check_address(&Url::parse(text).unwrap());
+        for taken in [
+            "https://dav.example.org/",
+            "https://192.168.1.5:5232/",
+            "http://localhost/",
+            "http://LOCALHOST:5232/dav/",
+            "http://127.0.0.1:5232/",
+            "http://[::1]:5232/",
+        ] {
+            assert!(check(taken).is_ok(), "{taken}");
+        }
+        for refused in [
+            "http://dav.example.org/",
+            "http://localhost.example.org/",
+            "http://127.0.0.1.example.org/",
+            "http://192.168.1.5:5232/",
+            "http://0.0.0.0/",
+            "http://[fe80::1]/",
+            "ftp://localhost/",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                matches!(check(refused), Err(CoreError::InvalidServerUrl)),
+                "{refused}"
+            );
+        }
+        for with_login in [
+            "https://alice@dav.example.org/",
+            "https://:pw@dav.example.org/",
+            "https://alice:pw@dav.example.org/",
+            "http://alice:pw@localhost/",
+            "http://localhost:pw@dav.example.org/",
+        ] {
+            assert!(
+                matches!(check(with_login), Err(CoreError::ServerUrlWithLogin)),
+                "{with_login}"
+            );
+        }
+    }
+
+    /// Each request is checked once more as it is sent, whichever way its
+    /// address came there.
+    #[test]
+    fn no_request_goes_to_an_address_freecal_refuses() {
+        let listener = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+
+        let result = client("https://dav.example.org/").propfind(&url, Depth::Zero, &[GETETAG]);
+
+        assert!(matches!(result, Err(CoreError::InvalidServerUrl)));
+        assert_nobody_connected(&listener);
+    }
+
+    #[test]
+    fn a_request_to_this_computer_goes_through_no_proxy() {
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        proxy.set_nonblocking(true).unwrap();
+        let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
+        // Nothing listens on the server's port.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", closed.local_addr().unwrap())).unwrap();
+        drop(closed);
+        let mut client = client(url.as_str());
+        client.agent = ureq::Agent::config_builder()
+            .allow_non_standard_methods(true)
+            .timeout_global(Some(Duration::from_secs(5)))
+            .proxy(Some(ureq::Proxy::new(&proxy_url).unwrap()))
+            .build()
+            .new_agent();
+
+        let result = client.propfind(&url, Depth::Zero, &[GETETAG]);
+
+        assert!(matches!(result, Err(CoreError::ServerUnreachable(_))));
+        assert_nobody_connected(&proxy);
+    }
+
+    fn client(url: &str) -> Client {
+        Client::new(&crate::CalDavLogin {
+            url: url.to_owned(),
+            username: "alice".to_owned(),
+            password: "secret".to_owned(),
+        })
+        .unwrap()
+    }
+
+    /// That no connection waits at `listener`, which doesn't block.
+    fn assert_nobody_connected(listener: &std::net::TcpListener) {
+        let waiting = listener.accept().map_err(|error| error.kind());
+        assert!(
+            matches!(waiting, Err(std::io::ErrorKind::WouldBlock)),
+            "{waiting:?}"
+        );
     }
 
     #[test]
@@ -1341,6 +1503,13 @@ mod tests {
         assert!(follow_href(&base, "file:///etc/passwd").is_none());
         assert!(follow_href(&base, "javascript:alert(1)").is_none());
         assert!(follow_href(&base, "https://alice:pw@dav.example.org/").is_none());
+        assert!(follow_href(&base, "http://localhost/").is_none());
+
+        let base = Url::parse("http://localhost:5232/").unwrap();
+        assert!(follow_href(&base, "/alice/").is_some());
+        assert!(follow_href(&base, "https://dav.example.org/").is_some());
+        assert!(follow_href(&base, "http://dav.example.org/").is_none());
+        assert!(follow_href(&base, "http://192.168.1.5/").is_none());
     }
 
     #[test]
@@ -1594,12 +1763,7 @@ mod tests {
     /// was sent the write, with the password.
     #[test]
     fn a_stored_href_of_another_server_is_written_to_by_no_request() {
-        let client = Client::new(&crate::CalDavLogin {
-            url: "https://dav.example.org/".to_owned(),
-            username: "alice".to_owned(),
-            password: "secret".to_owned(),
-        })
-        .unwrap();
+        let client = client("https://dav.example.org/");
         assert_eq!(
             client.object_url("/alice/work", "a.ics").unwrap().as_str(),
             "https://dav.example.org/alice/work/a.ics"

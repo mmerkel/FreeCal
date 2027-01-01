@@ -65,6 +65,7 @@ const errorMessages: Record<WordedCode, MessageKey> = {
   notServerCalendar: 'error.notServerCalendar',
   calendarNotAvailable: 'error.calendarNotAvailable',
   invalidServerUrl: 'error.invalidServerUrl',
+  serverUrlWithLogin: 'error.serverUrlWithLogin',
   wrongCredentials: 'error.wrongCredentials',
   serverUnreachable: 'error.serverUnreachable',
   secureConnectionFailed: 'error.secureConnectionFailed',

@@ -441,7 +441,9 @@ export const en = {
   'error.notServerCalendar': 'this calendar lives only on this computer; delete it instead',
   'error.calendarNotAvailable':
     'the server no longer offers this calendar, or it was added already',
-  'error.invalidServerUrl': 'the server address must start with http:// or https://',
+  'error.invalidServerUrl':
+    'the server address must start with https://, so that your password is encrypted',
+  'error.serverUrlWithLogin': 'the server address must not contain a username or password',
   'error.wrongCredentials': 'the server didn’t accept the username and password',
   'error.serverUnreachable': 'the server couldn’t be reached',
   'error.secureConnectionFailed': 'no secure connection to the server could be made',

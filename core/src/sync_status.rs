@@ -204,8 +204,9 @@ pub struct SyncStatuses {
 }
 
 /// Whether a failure is about the whole Account, rather than the Calendar
-/// whose sync it stopped: being offline, a TLS failure, or a login the
-/// server or the keyring doesn't give (spec: Account-level states). Every
+/// whose sync it stopped: being offline, a TLS failure, a server
+/// address FreeCal doesn't connect to, or a login the server or the keyring
+/// doesn't give (spec: Account-level states). Every
 /// other failure is the Calendar's.
 pub(crate) fn about_account(error: &CoreError) -> bool {
     matches!(
@@ -216,6 +217,7 @@ pub(crate) fn about_account(error: &CoreError) -> bool {
             | CoreError::KeyringUnavailable(_)
             | CoreError::PasswordNotInKeyring
             | CoreError::InvalidServerUrl
+            | CoreError::ServerUrlWithLogin
     )
 }
 
