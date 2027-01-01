@@ -91,7 +91,6 @@ The order of the rows is the order of work. Each ticket has the line `**Version:
 | 203 | Reduced: only "Send" on a paused Calendar, built together with 201 |
 | 197 | The round-trip check at fetch |
 | 218 | An edited description drops its HTML |
-| 345 | A rule FreeCal can't expand follows a change to or from all-day |
 | 18 | Reduced: quitting with unsent changes, without Conflicts as a reason |
 
 **Then a first try against Posteo and Infomaniak**, each with a test calendar, so that surprises show early. No file with real guests is imported there before the check of the user's Google exports (ticket 336, its first two boxes); **ask the user for those `.ics` files when part B is done**.
@@ -145,7 +144,7 @@ Rules for the tickets above, kept from the redesign plan (whole: `git show desig
 |---|---|---|---|
 | A | `42b5fe6` (where the redesign's last `/simplify` ended) | `/simplify` | `d1ecfa3` |
 | B, 343 to 189 | `5e8f358` | `/simplify` | `dd6b753` |
-| B, 192 to 18 | | `/simplify`, then `/improve-codebase-architecture` over all of B | |
+| B, 192 to 18 | `ce5f248` (so that `/simplify` covers 242's second build) | `/simplify`, then `/improve-codebase-architecture` over all of B | |
 | C and D | | `/simplify`, then `/improve-codebase-architecture` | |
 
 The first ticket of a part writes its start commit here, and its `/simplify` the last commit it covered.
@@ -169,7 +168,7 @@ A test that can't pass until a later ticket is switched off, naming that ticket,
 
 - **0.2:** Google (27, 208, 210 to 214, with the export, 09, which 214 needs) and reminders (12, 141) (Google is reconsidered if the user's calendars have all moved to CalDAV); the relaxed Undo rule for a server that rewrites an Event after receiving it (338); tickets 322 and 323, after the open question of `later/occurrence-following-discussion.md` is decided.
 - **0.3:** the remaining Divergence work of ADR 0024, decided separately for each of the three kinds after some weeks of use; Restore Version and Revert Change (314, 340); dropping old history (185); the Status Marks (202), which the Conflict list needs. To be discussed with the user before the Undo's part (ticket 313) is built: a move whose other Calendar was removed, which blocks Ctrl+Z for good in 0.1.
-- **0.4:** feeds that change their Event IDs at every download (337); perhaps the time zone a pinned Event came with (346), a fixed order for two Exceptions of one Occurrence (348), and the hint on an Event whose rule FreeCal can't expand (350), all to be triaged.
+- **0.4:** feeds that change their Event IDs at every download (337); perhaps the time zone a pinned Event came with (346), a fixed order for two Exceptions of one Occurrence (348), the hint on an Event whose rule FreeCal can't expand (350), and that rule following a change to or from all-day (345), all to be triaged.
 - **Before 1.0, unassigned:** attendees, time zone settings, Floating Events. Also unassigned, taken out of tickets reduced for 0.1: 339 (the window's part of refused writes), 341 (several Calendars restored at once), 342 (`.rpm` and AppImage).
 
 The `**Version:**` line of each ticket decides; this list only sums up.

@@ -85,3 +85,4 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
   - No `Stop:` and no `Near miss:`: no later ticket builds on decision 5.
   - Follow-up tickets: none. New terms: none. Switched-off tests: none off or on. Layout plan: no change.
   - Conformance Breaches: none.
+- 2027-01-01, the user, on decision 5: agreed, no Log line.
