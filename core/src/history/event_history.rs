@@ -81,6 +81,10 @@ pub enum FieldGroupChange {
     Unshown {
         of: ShownGroup,
     },
+    /// A change of the Unimplemented Fields that go with no Managed Field,
+    /// without their content, which never crosses the core interface (ADR
+    /// 0017).
+    Unimplemented,
 }
 
 /// A Field Group whose changes an Event's History shows.
@@ -130,7 +134,7 @@ impl ScheduleShown {
 /// Display Time Zone `zone`: for an Exception its own lines, then its
 /// Recurring Event's from before its oldest Version Span began. An
 /// Exception's first version is compared with its Occurrence as the
-/// Recurring Event gave it then ([`rule::occurrence_fields`]), and reads
+/// Recurring Event gave it then ([`rule::occurrence_content`]), and reads
 /// "appeared" only where there was none. An Occurrence that isn't an
 /// Exception is its Recurring Event's, and so has its History.
 /// `EventNotFound` for an Event Entry with no Version Spans.
@@ -147,14 +151,15 @@ pub(crate) fn event_history(
     let Some(oldest) = own.first() else {
         return Err(CoreError::EventNotFound);
     };
-    let (mut lines, occurrence) = match (&oldest.version.fields.recurrence_id, oldest.begin) {
+    let (mut lines, occurrence) = match (&oldest.version.content.fields.recurrence_id, oldest.begin)
+    {
         // The recurrence ID of the oldest Version Span's Entry Version is
         // in the form of the Recurring Event it began beside.
         (Some(recurrence_id), Some(began)) => {
             let (calendar_id, uid) = (oldest.version.calendar_id, &oldest.version.uid);
             let series = spans_of(store.event_entry_not_exception(calendar_id, uid)?)?;
             let occurrence = current_at(&series, began.id)
-                .and_then(|fields| rule::occurrence_fields(fields, recurrence_id));
+                .and_then(|content| rule::occurrence_content(content, recurrence_id));
             let lines = lines_of(&series, zone, true, Some(began.id), None);
             (lines, occurrence)
         }
@@ -168,17 +173,17 @@ pub(crate) fn event_history(
     Ok(lines)
 }
 
-/// The fields of the Entry Version whose Version Span of `spans` was open
+/// The content of the Entry Version whose Version Span of `spans` was open
 /// just before the Snapshot `snapshot`: begun before it, or by a Snapshot
 /// since dropped, and not ended before it.
-fn current_at(spans: &[StoredVersionSpan], snapshot: SnapshotId) -> Option<&EventFields> {
+fn current_at(spans: &[StoredVersionSpan], snapshot: SnapshotId) -> Option<&EntryVersionContent> {
     spans
         .iter()
         .find(|span| {
             span.begin.is_none_or(|begin| begin.id < snapshot)
                 && span.end.is_none_or(|end| end.id >= snapshot)
         })
-        .map(|span| &span.version.fields)
+        .map(|span| &span.version.content)
 }
 
 /// The lines of the Version Spans `spans` of one Event Entry, oldest first,
@@ -192,11 +197,11 @@ fn lines_of(
     zone: Tz,
     of_recurring_event: bool,
     before: Option<SnapshotId>,
-    earlier: Option<&EventFields>,
+    earlier: Option<&EntryVersionContent>,
 ) -> Vec<EventHistoryLine> {
     // Each Snapshot that ended or began a Version Span, with the Entry
     // Version of the one it began.
-    let mut snapshots: BTreeMap<SnapshotId, (StoredSnapshot, Option<&EventFields>)> =
+    let mut snapshots: BTreeMap<SnapshotId, (StoredSnapshot, Option<&EntryVersionContent>)> =
         BTreeMap::new();
     for span in spans {
         if let Some(end) = span.end {
@@ -205,13 +210,13 @@ fn lines_of(
     }
     for span in spans {
         if let Some(begin) = span.begin {
-            snapshots.insert(begin.id, (begin, Some(&span.version.fields)));
+            snapshots.insert(begin.id, (begin, Some(&span.version.content)));
         }
     }
     let mut current = spans
         .iter()
         .find(|span| span.begin.is_none())
-        .map(|span| &span.version.fields)
+        .map(|span| &span.version.content)
         .or(earlier);
     let mut lines = Vec::new();
     for (id, (snapshot, begun)) in snapshots {
@@ -220,13 +225,13 @@ fn lines_of(
         }
         let previous = std::mem::replace(&mut current, begun);
         let change = match (previous, begun) {
-            (Some(previous), Some(fields)) if only_re_formed(previous, fields) => continue,
+            (Some(previous), Some(content)) if only_re_formed(previous, content) => continue,
             (_, None) => EventHistoryChange::Deleted,
-            (None, Some(fields)) => EventHistoryChange::Appeared {
-                title: fields.title.clone(),
+            (None, Some(content)) => EventHistoryChange::Appeared {
+                title: content.fields.title.clone(),
             },
-            (Some(previous), Some(fields)) => EventHistoryChange::Changed {
-                changes: field_group_changes(previous, fields, zone),
+            (Some(previous), Some(content)) => EventHistoryChange::Changed {
+                changes: field_group_changes(previous, content, zone),
             },
         };
         lines.push(EventHistoryLine {
@@ -246,61 +251,66 @@ fn lines_of(
 /// hold it, as whether two forms name one Occurrence depends on the
 /// Recurring Event's rule and the time zone rules at the time, which no
 /// later check has.
-fn only_re_formed(before: &EventFields, after: &EventFields) -> bool {
-    before.recurrence_id != after.recurrence_id
+fn only_re_formed(before: &EntryVersionContent, after: &EntryVersionContent) -> bool {
+    before.fields.recurrence_id != after.fields.recurrence_id
         && content_in_form_of(before, after).canonical()
             == content_in_form_of(after, after).canonical()
 }
 
-/// The content of `fields` with the recurrence ID in the form `other` has
-/// it, a version of the same Occurrence, so that the form counts as no
-/// change.
-fn content_in_form_of(fields: &EventFields, other: &EventFields) -> EntryVersionContent {
-    EntryVersionContent::of_row(EventFields {
-        recurrence_id: other.recurrence_id.clone(),
-        ..fields.clone()
-    })
+/// `content` with the recurrence ID in the form `other` has it, a version of
+/// the same Occurrence, so that the form counts as no change.
+fn content_in_form_of(
+    content: &EntryVersionContent,
+    other: &EntryVersionContent,
+) -> EntryVersionContent {
+    EntryVersionContent {
+        fields: EventFields {
+            recurrence_id: other.fields.recurrence_id.clone(),
+            ..content.fields.clone()
+        },
+        unimplemented: content.unimplemented.clone(),
+    }
 }
 
 /// The Field Groups in which `after` differs from `before`, the form of the
 /// recurrence ID aside, with both values, or [`FieldGroupChange::Unshown`]
 /// where they are equal.
 fn field_group_changes(
-    before: &EventFields,
-    after: &EventFields,
+    before: &EntryVersionContent,
+    after: &EntryVersionContent,
     zone: Tz,
 ) -> Vec<FieldGroupChange> {
-    content_in_form_of(before, after)
-        .changed_groups(&content_in_form_of(after, after))
+    let groups =
+        content_in_form_of(before, after).changed_groups(&content_in_form_of(after, after));
+    let (before, after) = (&before.fields, &after.fields);
+    groups
         .into_iter()
-        .filter_map(|group| match group {
-            FieldGroup::Times => Some(shown_change(
+        .map(|group| match group {
+            FieldGroup::Times => shown_change(
                 ShownGroup::Times,
                 ScheduleShown::of(before, zone),
                 ScheduleShown::of(after, zone),
                 |before, after| FieldGroupChange::Times { before, after },
-            )),
-            FieldGroup::Title => Some(shown_change(
+            ),
+            FieldGroup::Title => shown_change(
                 ShownGroup::Title,
                 before.title.clone(),
                 after.title.clone(),
                 |before, after| FieldGroupChange::Title { before, after },
-            )),
-            FieldGroup::Location => Some(shown_change(
+            ),
+            FieldGroup::Location => shown_change(
                 ShownGroup::Location,
                 before.location().text,
                 after.location().text,
                 |before, after| FieldGroupChange::Location { before, after },
-            )),
-            FieldGroup::Description => Some(shown_change(
+            ),
+            FieldGroup::Description => shown_change(
                 ShownGroup::Description,
                 before.description().text,
                 after.description().text,
                 |before, after| FieldGroupChange::Description { before, after },
-            )),
-            // No failure: both contents hold no Unimplemented Fields, as
-            // the rows don't until ticket 186, which shows their changes.
-            FieldGroup::Unimplemented => None,
+            ),
+            FieldGroup::Unimplemented => FieldGroupChange::Unimplemented,
         })
         .collect()
 }

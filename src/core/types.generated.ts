@@ -205,7 +205,7 @@ export type ExistingEvents = "update" | "skip" | "copy";
  * Locations and descriptions are stored fields, for the window to show as
  * text only.
  */
-export type FieldGroupChange = { "group": "times", before: ScheduleShown, after: ScheduleShown, } | { "group": "title", before: string, after: string, } | { "group": "location", before: string, after: string, } | { "group": "description", before: string, after: string, } | { "group": "unshown", of: ShownGroup, };
+export type FieldGroupChange = { "group": "times", before: ScheduleShown, after: ScheduleShown, } | { "group": "title", before: string, after: string, } | { "group": "location", before: string, after: string, } | { "group": "description", before: string, after: string, } | { "group": "unshown", of: ShownGroup, } | { "group": "unimplemented" };
 
 /**
  * The last sync of an Account or Calendar that finished.

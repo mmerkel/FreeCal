@@ -46,9 +46,9 @@ pub(crate) struct EntryVersionContent {
 }
 
 impl EntryVersionContent {
-    /// The content of an Entry Version's row holding `fields`: without
-    /// Unimplemented Fields, as the rows hold none until ticket 186.
-    pub(crate) fn of_row(fields: EventFields) -> Self {
+    /// The content of an Event made in FreeCal: `fields`, without
+    /// Unimplemented Fields.
+    pub(crate) fn of_fields(fields: EventFields) -> Self {
         Self {
             fields,
             unimplemented: UnimplementedFields::default(),

@@ -42,9 +42,11 @@ use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::read::{
-    PinningZones, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule, unquoted,
+    PinningZones, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule,
 };
-use super::{Field, ManagedField, PropertyRule, is_name, managed_text, tree_tzids};
+use super::{
+    Field, ManagedField, PropertyRule, is_name, managed_text, tree_tzids, tzid_of_kept_zone,
+};
 use crate::EventTimes;
 use crate::Result;
 use crate::event::{EventFields, EventSchedule, RecurrenceId};
@@ -343,13 +345,8 @@ fn kept_vtimezones(
                 out.leave_out(LeftOut::Misplaced);
                 continue;
             };
-            let tzid = zone
-                .properties
-                .iter()
-                .find(|property| property.name.eq_ignore_ascii_case("TZID"))
-                .map(|property| unquoted(&property.value).to_owned());
             // RFC 5545 requires the `TZID`; the reader keeps none without.
-            let Some(tzid) = tzid else {
+            let Some(tzid) = tzid_of_kept_zone(field) else {
                 out.leave_out(LeftOut::Misplaced);
                 continue;
             };

@@ -756,12 +756,12 @@ mod undo {
             .unwrap();
         support::ctrl_z(&synced.core);
         synced.sync();
-        // A property FreeCal doesn't read: a new ETag and data, the same Event.
+        // A property outside the Event: a new ETag and data, the same Event.
         synced.put(
             "standup",
             ics(
-                "BEGIN:VEVENT\nUID:standup\nSUMMARY:Standup\nDTSTART:20261005T070000Z\n\
-                 DTEND:20261005T073000Z\nX-UNKNOWN:new\nEND:VEVENT\n",
+                "X-UNKNOWN:new\nBEGIN:VEVENT\nUID:standup\nSUMMARY:Standup\n\
+                 DTSTART:20261005T070000Z\nDTEND:20261005T073000Z\nEND:VEVENT\n",
             ),
         );
 

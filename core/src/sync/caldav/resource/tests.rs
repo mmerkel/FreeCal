@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
 use super::*;
+use crate::comparison::EntryVersionContent;
 use crate::event::{EventSchedule, EventTimes, RecurrenceId, Source};
 use crate::history;
 use crate::history::SnapshotOrigin;
@@ -85,7 +86,7 @@ fn send(rows: Vec<UidEvent>, server: Option<&str>) -> String {
 /// The Event that isn't an Exception.
 fn event(rows: &mut [UidEvent]) -> &mut UidEvent {
     rows.iter_mut()
-        .find(|row| row.fields.recurrence_id.is_none())
+        .find(|row| row.content.fields.recurrence_id.is_none())
         .unwrap()
 }
 
@@ -217,7 +218,7 @@ fn an_edited_title_changes_only_its_line_and_the_revision() {
     ];
     for (server, line) in edits {
         let mut rows = rows_of(server);
-        event(&mut rows).fields.title = "Retro; with Bob, at 10".to_owned();
+        event(&mut rows).content.fields.title = "Retro; with Bob, at 10".to_owned();
 
         let sent = send(rows, Some(server));
 
@@ -230,7 +231,7 @@ fn an_edited_title_changes_only_its_line_and_the_revision() {
 #[test]
 fn edited_times_replace_dtstart_dtend_and_add_the_vtimezone_they_need() {
     let mut rows = rows_of(EXCHANGE);
-    let fields = &mut event(&mut rows).fields;
+    let fields = &mut event(&mut rows).content.fields;
     let times = fields
         .times()
         .moved_to("2026-10-15T16:00:00", "2026-10-15T17:00:00");
@@ -260,7 +261,7 @@ fn edited_times_replace_dtstart_dtend_and_add_the_vtimezone_they_need() {
 #[test]
 fn a_utc_time_is_written_in_utc_without_a_vtimezone() {
     let mut rows = rows_of(GOOGLE);
-    let fields = &mut event(&mut rows).fields;
+    let fields = &mut event(&mut rows).content.fields;
     let times = fields
         .times()
         .moved_to("2026-10-13T15:00:00", "2026-10-13T16:00:00");
@@ -284,11 +285,11 @@ fn a_duration_gives_way_to_an_end_and_new_groups_come_before_alarms() {
         )
         .replace("SUMMARY:Lunch\r\n", "");
     let mut rows = rows_of(&server);
-    let fields = &mut event(&mut rows).fields;
+    let fields = &mut event(&mut rows).content.fields;
     let times = fields.times();
     let times = times.with_walls(times.first_start(), "2026-10-14T12:30:00".parse().unwrap());
     fields.set_times(times).unwrap();
-    event(&mut rows).fields.title = "Lunch".to_owned();
+    event(&mut rows).content.fields.title = "Lunch".to_owned();
 
     let sent = send(rows.clone(), Some(&server));
 
@@ -314,11 +315,12 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
     let mut rows = rows_of(NEXTCLOUD);
     let exception = rows
         .iter_mut()
-        .find(|row| row.fields.recurrence_id.is_some())
+        .find(|row| row.content.fields.recurrence_id.is_some())
         .unwrap();
     // The same Occurrence, in another form than the server's (ADR 0022).
-    exception.fields.recurrence_id = Some(RecurrenceId::read("2026-10-19T09:00:00").unwrap());
-    exception.fields.title = "Standup (later)".to_owned();
+    exception.content.fields.recurrence_id =
+        Some(RecurrenceId::read("2026-10-19T09:00:00").unwrap());
+    exception.content.fields.title = "Standup (later)".to_owned();
 
     let sent = send(rows.clone(), Some(NEXTCLOUD));
 
@@ -339,13 +341,16 @@ fn an_edited_exception_changes_only_its_vevent_matched_by_occurrence() {
 fn an_exception_the_events_add_gets_a_vevent_after_the_last() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows).clone();
-    let mut fields = recurring.fields.clone();
+    let mut fields = recurring.content.fields.clone();
     fields.recurrence_id = Some(RecurrenceId::read("2026-10-21T09:00:00").unwrap());
     let times = (fields.times()).moved_to("2026-10-21T11:00:00", "2026-10-21T11:30:00");
     fields.schedule = EventSchedule::once(times);
     fields.title = "Standup, Wednesday".to_owned();
     rows.push(UidEvent {
-        fields,
+        content: EntryVersionContent {
+            fields,
+            unimplemented: recurring.content.unimplemented.clone(),
+        },
         ..recurring
     });
 
@@ -370,7 +375,7 @@ fn an_exception_the_events_add_gets_a_vevent_after_the_last() {
 #[test]
 fn an_exception_the_events_no_longer_hold_loses_its_vevent() {
     let mut rows = rows_of(NEXTCLOUD);
-    rows.retain(|row| row.fields.recurrence_id.is_none());
+    rows.retain(|row| row.content.fields.recurrence_id.is_none());
 
     let sent = send(rows.clone(), Some(NEXTCLOUD));
 
@@ -388,7 +393,7 @@ fn an_edited_description_goes_without_its_html() {
         "SUMMARY:Birthday\r\nDESCRIPTION:Cake\r\nX-ALT-DESC;FMTTYPE=text/html:<b>Cake</b>\r\n",
     );
     let mut rows = rows_of(&server);
-    event(&mut rows).fields.description = "Pie".to_owned();
+    event(&mut rows).content.fields.description = "Pie".to_owned();
 
     let sent = send(rows.clone(), Some(&server));
 
@@ -405,8 +410,8 @@ fn an_edited_description_goes_without_its_html() {
 fn a_cancelled_occurrence_rewrites_the_excluded_dates() {
     let mut rows = rows_of(NEXTCLOUD);
     let recurring = event(&mut rows);
-    recurring.fields =
-        (recurring.fields.clone()).with_excluded("2026-10-14T09:00:00,2026-10-26T09:00:00");
+    recurring.content.fields =
+        (recurring.content.fields.clone()).with_excluded("2026-10-14T09:00:00,2026-10-26T09:00:00");
 
     let sent = send(rows.clone(), Some(NEXTCLOUD));
 
@@ -461,7 +466,7 @@ fn a_flight_gets_the_vtimezone_of_each_end() {
         end: "2026-10-15T13:00:00".parse().unwrap(),
         end_zone: chrono_tz::Tz::America__New_York,
     };
-    event(&mut rows).fields.set_times(flight).unwrap();
+    event(&mut rows).content.fields.set_times(flight).unwrap();
 
     let sent = send(rows.clone(), None);
 
@@ -475,8 +480,8 @@ fn a_flight_gets_the_vtimezone_of_each_end() {
 #[test]
 fn long_lines_are_folded_between_characters() {
     let mut rows = rows_of(EVOLUTION);
-    event(&mut rows).fields.description = "Grüße aus Köln, ".repeat(20);
-    event(&mut rows).fields.title = format!("{}🎂", "x".repeat(73));
+    event(&mut rows).content.fields.description = "Grüße aus Köln, ".repeat(20);
+    event(&mut rows).content.fields.title = format!("{}🎂", "x".repeat(73));
 
     let sent = send(rows.clone(), Some(EVOLUTION));
 
@@ -518,11 +523,12 @@ fn a_server_object_freecal_can_t_read_is_an_error() {
 fn a_rule_is_sent_as_the_text_stored() {
     let mut rows = rows_of(EVOLUTION);
     let recurring = event(&mut rows);
-    recurring.fields = recurring
+    recurring.content.fields = recurring
+        .content
         .fields
         .clone()
         .with_rule("byday=MO,WE;FREQ=WEEKLY");
-    recurring.fields.title = "Renamed".to_owned();
+    recurring.content.fields.title = "Renamed".to_owned();
     let sent = resource_to_send(&loaded(rows), Some(EVOLUTION), now())
         .unwrap()
         .unwrap();
@@ -545,17 +551,17 @@ fn hostile_events_send_valid_icalendar() {
         let uid = format!("{}\r\nATTENDEE:mailto:uid@example.com", text("title"));
         for row in &mut rows {
             row.uid = uid.clone();
-            row.fields.title = text("title");
-            row.fields.location = text("location");
-            row.fields.description = text("description");
+            row.content.fields.title = text("title");
+            row.content.fields.location = text("location");
+            row.content.fields.description = text("description");
         }
         // An excluded date of its start's kind (ticket 257).
         let recurring = event(&mut rows);
-        let excluded = match recurring.fields.times().is_all_day() {
+        let excluded = match recurring.content.fields.times().is_all_day() {
             true => "2026-10-14",
             false => "2026-10-14T10:00:00",
         };
-        recurring.fields = recurring.fields.clone().with_excluded(excluded);
+        recurring.content.fields = recurring.content.fields.clone().with_excluded(excluded);
 
         let sent = send(rows.clone(), server);
 

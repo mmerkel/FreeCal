@@ -332,6 +332,7 @@ test('History lists the Event’s versions newest first, old values as text, wit
           { group: 'title', before: '<b>standup</b>', after: 'Retro' },
           { group: 'location', before: '', after: 'Room 4' },
           { group: 'unshown', of: 'description' },
+          { group: 'unimplemented' },
         ],
       },
     },
@@ -408,6 +409,7 @@ test('History lists the Event’s versions newest first, old values as text, wit
     ['Title', '<b>standup</b> → Retro'],
     ['Location', 'none → Room 4'],
     ['Description', 'changed in details FreeCal doesn’t show'],
+    ['Other', 'changed in fields FreeCal doesn’t show'],
   ]);
   // Of a long description only the lines that changed, old above new.
   const description = within(lines[1]).getByRole('definition');

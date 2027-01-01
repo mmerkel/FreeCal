@@ -20,11 +20,12 @@ use std::path::Path;
 use chrono::DateTime;
 use rusqlite::{Connection, OpenFlags};
 
+use crate::comparison::EntryVersionContent;
 use crate::event::EventFields;
 use crate::event::rule::span;
-use crate::ical::managed_text;
 use crate::ical::write::read_back_differences;
-use crate::unimplemented::UnimplementedFields;
+use crate::ical::{PropertyRule, managed_text};
+use crate::unimplemented::{ICAL, UnimplementedFields, UnimplementedValue};
 use crate::{RecurrenceId, Result};
 
 /// An invariant: its name, the rule it states with its ADR, and the query
@@ -209,8 +210,21 @@ const INSTANTS_ARE_SPANS: (&str, &str) = (
      finds its Occurrences (ADR 0007; CODING_STANDARDS.md, \"Conformance\").",
 );
 
+const MANAGED_WHOLE_ONLY_WHERE_KEPT: (&str, &str) = (
+    "managed_whole_only_where_kept",
+    "An Entry Version's Unimplemented Fields hold a managed property whole only where the \
+     reader keeps it whole, in a form FreeCal doesn't model, such as a repeat rule it can't \
+     expand (ADR 0017, \"What is in the tree\").",
+);
+
+const NO_CALENDAR_LEVEL: (&str, &str) = (
+    "no_calendar_level",
+    "An Entry Version's Unimplemented Fields hold nothing of the calendar its text came \
+     from, an `ical:VCALENDAR` (ADR 0017, \"What is in the tree\").",
+);
+
 /// Runs every invariant's query on `sql`, then the checks of every Entry
-/// Version's fields, and gives each violation found.
+/// Version's content, and gives each violation found.
 pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
     let mut violations = Vec::new();
     for invariant in INVARIANTS {
@@ -220,15 +234,21 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
             violations.push(violation((invariant.name, invariant.rule), found?));
         }
     }
-    for (id, fields) in super::sql::entry_versions(sql)? {
+    for (id, content) in super::sql::entry_versions(sql)? {
         let found = |field: &str| format!("entry_version {id}: {field}");
-        match fields {
+        match content {
             Err(field) => violations.push(violation(ENTRY_VERSION_READS, found(&field))),
-            Ok(fields) => violations.extend(
-                with_controls(&fields)
-                    .into_iter()
-                    .map(|field| violation(MANAGED_TEXT_WITHOUT_CONTROLS, found(field))),
-            ),
+            Ok(content) => {
+                let controls = with_controls(&content.fields);
+                violations.extend(
+                    (controls.into_iter())
+                        .map(|field| violation(MANAGED_TEXT_WITHOUT_CONTROLS, found(field))),
+                );
+                violations.extend(
+                    (misplaced(&content.unimplemented).into_iter())
+                        .map(|(rule, name)| violation(rule, found(name))),
+                );
+            }
         }
     }
     for current in super::sql::current_instants(sql)? {
@@ -259,14 +279,14 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         // No failure: `recurrence_id_of_an_exception` or `one_current_exception`
         // reports two of one Occurrence, which the writer doesn't take.
         let occurrences: BTreeSet<_> = (versions.iter())
-            .map(|(_, fields)| &fields.recurrence_id)
+            .map(|(_, content)| &content.fields.recurrence_id)
             .collect();
         if occurrences.len() < versions.len() {
             continue;
         }
-        // Until ticket 186 stores the tree, every Entry Version's is empty.
-        let tree = UnimplementedFields::default();
-        let events: Vec<_> = versions.iter().map(|(_, fields)| (fields, &tree)).collect();
+        let events: Vec<_> = (versions.iter())
+            .map(|(_, content)| (&content.fields, &content.unimplemented))
+            .collect();
         // Any instant does: the stamps it gives aren't read back.
         if let Some(difference) = read_back_differences(&uid, &events, DateTime::UNIX_EPOCH) {
             let ids: Vec<String> = versions.iter().map(|(id, _)| id.to_string()).collect();
@@ -282,11 +302,14 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
 /// The violations of [`RECURRENCE_ID_FORM`] and
 /// [`EXCEPTIONS_ONLY_OF_A_RECURRING_EVENT`] among `versions`, the current
 /// Entry Versions of one UID, each with its row ID.
-fn recurrence_id_violations(versions: &[(i64, EventFields)]) -> Vec<StoreCheckViolation> {
+fn recurrence_id_violations(versions: &[(i64, EntryVersionContent)]) -> Vec<StoreCheckViolation> {
+    let versions: Vec<_> = (versions.iter())
+        .map(|(id, content)| (id, &content.fields))
+        .collect();
     let not_exception = versions
         .iter()
         .find(|(_, fields)| fields.recurrence_id.is_none())
-        .map(|(_, fields)| fields);
+        .map(|(_, fields)| *fields);
     let start = not_exception.map(|fields| &fields.schedule);
     let repeats = not_exception.is_none_or(|fields| fields.rule().is_some());
     let ids: Vec<&RecurrenceId> = (versions.iter())
@@ -335,6 +358,24 @@ fn with_controls(fields: &EventFields) -> Vec<&'static str> {
     .collect()
 }
 
+/// The Unimplemented Fields of `tree` that [`MANAGED_WHOLE_ONLY_WHERE_KEPT`]
+/// and [`NO_CALENDAR_LEVEL`] don't allow, each with the one it breaks, by the
+/// names iCalendar gives them, which are no Event content.
+fn misplaced(tree: &UnimplementedFields) -> Vec<((&'static str, &'static str), &'static str)> {
+    (tree.fields().iter())
+        .filter_map(|field| {
+            // No failure: another format's names are for its own reader.
+            let name = field.name.strip_prefix(ICAL)?;
+            if name == "VCALENDAR" {
+                return Some((NO_CALENDAR_LEVEL, "ical:VCALENDAR"));
+            }
+            let rule = PropertyRule::of_unimplemented_field(name)?;
+            let whole = !matches!(field.value, UnimplementedValue::Parameters(_));
+            (whole && rule.never_whole()).then(|| (MANAGED_WHOLE_ONLY_WHERE_KEPT, rule.name()))
+        })
+        .collect()
+}
+
 /// Runs the Store Check on the Local Store in `data_dir`, as the tests do
 /// after every scenario, without changing it.
 pub fn check_local_store(data_dir: &Path) -> Result<Vec<StoreCheckViolation>> {
@@ -348,6 +389,8 @@ pub fn check_local_store(data_dir: &Path) -> Result<Vec<StoreCheckViolation>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unimplemented::tests::{parameter, unimplemented_field};
+    use crate::unimplemented::{Component, UnimplementedField};
 
     /// A Local Store with Snapshot 1, a user's edit, opening a Version Span
     /// of one Entry Version, and Snapshot 2, an Incoming Sync, ending it and
@@ -387,8 +430,8 @@ mod tests {
         let event_entry = event_entry(sql, uid, false);
         sql.execute(
             "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
-             location, description) \
-             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', '', '')",
+             location, description, unimplemented) \
+             VALUES (?1, 'Dentist', 1, '2026-10-05', '2026-10-06', '', '', '[]')",
             [event_entry],
         )
         .unwrap();
@@ -472,6 +515,7 @@ mod tests {
             ("end_zone", "'Europe/Berlin'".to_owned()),
             ("location", "''".to_owned()),
             ("description", "''".to_owned()),
+            ("unimplemented", "'[]'".to_owned()),
         ];
         for &&(column, value) in &set {
             match columns.iter_mut().find(|(name, _)| *name == column) {
@@ -601,9 +645,15 @@ mod tests {
             ("rrule", "'FREQ=FORTNIGHTLY'"),
             ("exdates", "'yesterday'"),
             ("recurrence_id", "'not a time'"),
+            ("unimplemented", "'{'"),
+            // Not in canonical form: the name in lower case.
+            (
+                "unimplemented",
+                "'[{\"name\":\"ical:x-a\",\"value\":{\"parameters\":[]}}]'",
+            ),
         ];
-        for (column, value) in kinds {
-            insert_with(&sql, column, column, value);
+        for (at, (column, value)) in kinds.into_iter().enumerate() {
+            insert_with(&sql, &at.to_string(), column, value);
         }
 
         let found: Vec<(&str, String)> = kinds
@@ -731,6 +781,48 @@ mod tests {
                     "entry_version 7: description".to_owned()
                 ),
             ]
+        );
+    }
+
+    /// Ticket 186, ADR 0017: an Entry Version's Unimplemented Fields hold a
+    /// managed property whole only where the reader keeps it whole, and
+    /// nothing of the calendar its text came from. The allowed ones of each
+    /// kind beside them.
+    #[test]
+    fn unimplemented_fields_that_dont_belong_there_are_reported() {
+        let sql = keeping_every_invariant();
+        let property = |name: &str, value: &str| {
+            let value = UnimplementedValue::Property {
+                parameters: Vec::new(),
+                value: value.to_owned(),
+            };
+            unimplemented_field(name, value)
+        };
+        let parameters = UnimplementedValue::Parameters(vec![parameter("X-A", &["1"])]);
+        let calendar = UnimplementedValue::Component(Component {
+            name: "VCALENDAR".to_owned(),
+            properties: Vec::new(),
+            components: Vec::new(),
+        });
+        let insert = |uid: &str, field: UnimplementedField| {
+            let tree = UnimplementedFields::new(vec![field]).canonical();
+            insert_with(&sql, uid, "unimplemented", &format!("'{tree}'"));
+        };
+        insert("other", property("ical:X-A", "1"));
+        insert("rule", property("ical:RRULE", "FREQ=FORTNIGHTLY"));
+        insert("known", unimplemented_field("ical:SUMMARY", parameters));
+        assert_eq!(broken(&sql), []);
+
+        insert("title", property("ical:SUMMARY", "Dentist"));
+        insert("calendar", unimplemented_field("ical:VCALENDAR", calendar));
+
+        assert_eq!(
+            found_of(&sql, "managed_whole_only_where_kept"),
+            ["entry_version 6: SUMMARY"]
+        );
+        assert_eq!(
+            found_of(&sql, "no_calendar_level"),
+            ["entry_version 7: ical:VCALENDAR"]
         );
     }
 

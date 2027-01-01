@@ -5,8 +5,8 @@
 //! understands it: `ical:` for everything read from iCalendar text
 //! ([`ICAL`]); `caldav:` ([`CALDAV`]) is reserved and holds nothing yet.
 //! Neutral names come with Google's reader (ticket 210). Each Provider holds
-//! the prefixes [`prefixes`] names; a move or an import into a Calendar
-//! keeps only those of its Provider.
+//! the prefixes [`prefixes`] names; an Event added to a Calendar keeps only
+//! those of its Provider ([`UnimplementedFields::held_by`]).
 //!
 //! An Unimplemented Field holds an iCalendar property whole, the parameters
 //! FreeCal doesn't know of a managed property without its value, or a
@@ -45,8 +45,7 @@ pub(crate) const ICAL: &str = "ical:";
 pub(crate) const CALDAV: &str = "caldav:";
 
 /// The prefixes of the Unimplemented Fields Calendars of `provider` hold.
-#[allow(dead_code, reason = "until ticket 186: a move keeps these")]
-pub(crate) fn prefixes(provider: Provider) -> &'static [&'static str] {
+fn prefixes(provider: Provider) -> &'static [&'static str] {
     match provider {
         Provider::Local => &[ICAL],
         Provider::CalDav => &[ICAL, CALDAV],
@@ -131,6 +130,19 @@ impl UnimplementedFields {
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.fields.is_empty()
+    }
+
+    /// What of this a Calendar of `provider` holds, as an Event is added to
+    /// one (ADR 0017, "Moves across Accounts"): the Unimplemented Fields
+    /// with a prefix of its own ([`prefixes`]) and the neutral ones, which
+    /// have none.
+    pub(crate) fn held_by(&self, provider: Provider) -> Self {
+        let held = |field: &&UnimplementedField| {
+            let prefixes = prefixes(provider);
+            !field.name.contains(':')
+                || prefixes.iter().any(|prefix| field.name.starts_with(prefix))
+        };
+        Self::new(self.fields.iter().filter(held).cloned().collect())
     }
 
     /// Adds `field`, after any of the same name.
@@ -367,6 +379,29 @@ pub(crate) mod tests {
 
         assert_eq!(one, other);
         assert_eq!(one.canonical(), other.canonical());
+    }
+
+    /// ADR 0017, "Moves across Accounts": a move keeps what the target's
+    /// Provider has under its prefixes, and what every format names alike.
+    #[test]
+    fn a_calendar_holds_the_prefixes_of_its_provider_and_the_neutral_names() {
+        let names = ["SUMMARY", "caldav:X", "google:COLORID", "ical:X-A"];
+        let tree = UnimplementedFields::new(
+            names
+                .map(|name| x_property(name, "1"))
+                .into_iter()
+                .collect(),
+        );
+
+        let held = |provider| {
+            let held = tree.held_by(provider);
+            let names: Vec<String> = (held.fields().iter())
+                .map(|field| field.name.clone())
+                .collect();
+            names
+        };
+        assert_eq!(held(Provider::Local), ["SUMMARY", "ical:X-A"]);
+        assert_eq!(held(Provider::CalDav), ["SUMMARY", "caldav:X", "ical:X-A"]);
     }
 
     #[test]

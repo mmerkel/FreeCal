@@ -17,24 +17,24 @@ Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Impo
 
 **Blocked by:** 175, 184, 216, 238, 242
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
 **Version:** 0.1
 
-- [ ] The tree's column on `entry_version`; equality of Entry Versions includes it
-- [ ] An Incoming Sync and a First Sync fill it; a change on the server to an alarm alone makes an Incoming Sync Snapshot, and an Undo of that Snapshot takes it back
-- [ ] An import fills it
-- [ ] An edit carries the tree and drops the entries under the names of the fields it changed (unknown parameters, what the reader couldn't represent exactly), and only those
-- [ ] An edit of a pinned Event's time writes the floating `RDATE`, `UNTIL` and `EXDATE` of its tree in the Pinned Zone, and no other edit does; the text written from it conforms to RFC 5545
-- [ ] A new Exception and the new Recurring Event of "this and following events" have the original's tree
-- [ ] A move between CalDAV Calendars, into a Local Calendar and out of one carries the tree
-- [ ] An Event's History reads "changed in fields FreeCal doesn't show" for a change to the tree alone
-- [ ] A change made on a read that is no longer current is refused also where only Unimplemented Fields changed since (from 294): `a_change_to_unimplemented_fields_only_refuses_each_change` (`core/tests/stale_reads.rs`) is switched on
-- [ ] The tree isn't in any type of the core interface; the Store Check passes after every scenario
-- [ ] 216's Store Check also reads each Entry Version's tree: it deserialises, is already in canonical form, holds a whole entry of a managed property only where 238's Property Rules column allows it, and holds no `ical:VCALENDAR` entry (242); a test breaks each by hand and sees it reported
-- [ ] `GLOSSARY.md` follows (Entry Version: Unimplemented Fields stored)
+- [x] The tree's column on `entry_version`; equality of Entry Versions includes it
+- [x] An Incoming Sync and a First Sync fill it; a change on the server to an alarm alone makes an Incoming Sync Snapshot; an Undo of a change to the tree alone takes it back (reworded in the build, decision 1)
+- [x] An import fills it
+- [x] An edit carries the tree and drops the entries under the names of the fields it changed (unknown parameters, what the reader couldn't represent exactly), and only those
+- [x] An edit of a pinned Event's time writes the floating `RDATE`, `UNTIL` and `EXDATE` of its tree in the Pinned Zone, and no other edit does; the text written from it conforms to RFC 5545
+- [x] A new Exception and the new Recurring Event of "this and following events" have the original's tree
+- [x] A move between CalDAV Calendars, into a Local Calendar and out of one carries the tree
+- [x] An Event's History reads "changed in fields FreeCal doesn't show" for a change to the tree alone
+- [x] A change made on a read that is no longer current is refused also where only Unimplemented Fields changed since (from 294): `a_change_to_unimplemented_fields_only_refuses_each_change` (`core/tests/stale_reads.rs`) is switched on
+- [x] The tree isn't in any type of the core interface; the Store Check passes after every scenario
+- [x] 216's Store Check also reads each Entry Version's tree: it deserialises, is already in canonical form, holds a whole entry of a managed property only where 238's Property Rules column allows it, and holds no `ical:VCALENDAR` entry (242); a test breaks each by hand and sees it reported
+- [x] `GLOSSARY.md` follows (Entry Version: Unimplemented Fields stored)
 
 ## Comments
 
@@ -42,3 +42,25 @@ Spec: US-148; "Local Store"; "Untrusted content"; "Moves across Accounts"; "Impo
 - 2026-12-02 (with the user): the calendar level is no longer kept (242, ADR 0017 amended), so a new Exception and "this and following events" take the tree whole, and the Store Check of the tree also finds an `ical:VCALENDAR` entry.
 - 2026-12-31 (session 3 of the 0.1 plan): took over the one open case of 294.
 - 2027-01-01, the user, on the question of 2026-11-30: such entries are rewritten in the Pinned Zone. Alternatives: keeping them (invalid text, a Conformance Breach), dropping them (lost on the server). Strongest con, accepted: code for a rare case, and the first place where FreeCal changes Unimplemented Fields rather than carries or drops them; 73 and 249 replace it.
+- 2027-01-01 (build): Started from commit fd33171.
+- 2027-01-01 (built by `/implement-ticket` in a `/run-part` run, the user not in the loop):
+  - Built: each Entry Version stores its Unimplemented Fields (`entry_version.unimplemented`, in the canonical form), and every read, comparison and write of a whole version includes them. What an edit does to them is one module, `core/src/event/carry/`, used by single edits and scope edits alike. Tests: `core/tests/unimplemented_fields.rs` (sync, import, edits, scopes, moves), `carry/tests.rs` (the rules, and the text written read back), the Store Check's in `core/src/store/check.rs`, the History's in `core/tests/event_history.rs` and `src/App.events.test.ts`.
+  - Builds on: none.
+  - 1, decision, for review: the box on the sync asked for "an Undo of that Snapshot". Nothing in 0.1 undoes an Incoming Sync Snapshot: Ctrl+Z passes over it, and the Store Check refuses such an Undo (ADR 0020; found by trying it). The box is reworded, and the test takes back an import's update of the tree alone, with the same code. The sync's own is Revert Change, ticket 314 (0.3), which has a note. Alternative: keep the box open until 314. Con: a box changed by its builder.
+  - 2, decision, for review: the excluded dates count as changed when the Repeat Rule comes or goes. So a new Exception has the Recurring Event's tree without its `RRULE` and `EXDATE` entries, though the ticket says "whole"; an `RDATE` stays. Alternative: whole. Con of the choice: a departure from the text; of the alternative: an Exception written with an `EXDATE` or parameters of a rule it doesn't have.
+  - 3, decision, for review: a recurrence ID that only takes another form, as its series changes its times, drops nothing; an Exception that becomes a single Event drops its `RECURRENCE-ID` entries. Con: unknown parameters of the old form stay on the new one.
+  - 4, decision, for review: a kept `VTIMEZONE` goes once no remaining entry uses its `TZID`. Alternative: keep it. Con: a drop the ticket doesn't name.
+  - 5, decision, for review: a pinned Event changed to all-day has its floating times rewritten too, as its time was changed. Alternative: leave them. Con: an `RDATE` with a time beside an all-day start, as before the change.
+  - 6, decision, for review: an `RDATE` or `EXDATE` that mixes UTC and floating values becomes two properties, as a `TZID` may not stand on a UTC value. Con: more entries than were received.
+  - 7, decision, for review: the rule which prefixes a Calendar holds is asked for every Event new to a Calendar, by a move, an import or a sync. Alternative: moves alone. Con: a reader's mistake in the prefix would be dropped there without a word.
+  - 8, decision, for review: a rule kept whole because FreeCal couldn't expand it, which it can at the edited times, or whose Exception becomes a single Event, is dropped with its `EXDATE`s, so that no Event has two rules. Alternative: take it over as the Event's rule. Con: the rule is lost by an edit of the time.
+  - 9, decision, for review: an Event's History shows the line "Other: changed in fields FreeCal doesn't show"; a change to an unknown parameter of a title alone reads under the title, "changed in details FreeCal doesn't show". Con: two similar texts until 319.
+  - 10, decision, for review: an Exception that differs from its Occurrence in the tree alone counts as having no values of its own, and goes where such Exceptions go. Alternative: it stays. Con: an alarm changed by another client for one Occurrence is lost with it, and the user isn't told.
+  - 11, decision, for review: for "this and following events", only what the user changed drops entries, not what the split itself changes, as the count of the rule. Con: a parameter of the rule stays on both halves.
+  - 12, decision, for review: the tree is kept beside the fields, not in them (`EntryVersionContent`), so that the calendar's view reads no tree. Con: two readers of a version, one with the tree, one without.
+  - 13, decision, for review: an Exception pinned to a zone that follows its series to another time is no longer pinned (ADR 0007, rule 4), and its floating times are rewritten as well. It kept the mark before. Con: a change beyond the tree.
+  - 14, open: an edited description keeps its `X-ALT-DESC`; the drop is 218's.
+  - `caldav_sync.rs`, `is_not_blocked_by_a_sync_that_changed_only_the_object`, now changes a calendar-level property: an unknown property inside the Event is a change of the Event since this ticket, and so blocks an Undo.
+  - Switched-off tests: `a_change_to_unimplemented_fields_only_refuses_each_change` is on; none off. Layout plan: amended in "By ticket", 186 (`event/carry/`).
+  - New terms, all code only: `carry` (new term), the module of what an edit does to the Unimplemented Fields; `EntryVersionContent::edited` (new term), a version's content after an edit, its tree carried; `UnimplementedFields::fitting` (new term), the tree without what no longer fits the fields; `given_zone` (new term), the tree with its floating times in the Pinned Zone; `held_by` (new term), the tree with only the prefixes a Provider holds; `Reshape.was` (new term), what the user's change started from; `FieldGroupChange::Unimplemented` (new term), the History's line of decision 9; `managed_whole_only_where_kept` and `no_calendar_level` (new terms), two invariants of the Store Check.
+  - Conformance Breaches: none.

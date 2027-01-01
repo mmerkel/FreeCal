@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, Source, rule};
 use crate::logged::logged;
 use crate::store::{
@@ -189,20 +190,20 @@ pub(crate) type ContentsAfterwards = BTreeMap<EventEntryId, Option<ContentAfterw
 /// [`SnapshotWriter::write_contents`].
 pub(crate) enum ContentAfterwards {
     /// An Entry Version of the Event Entry, brought back with a new Version
-    /// Span: what an Undo and a redo do (ADR 0020). `fields` are the Entry Version's
-    /// own.
+    /// Span: what an Undo and a redo do (ADR 0020). `content` is the Entry
+    /// Version's own.
     BroughtBack {
         id: EntryVersionId,
-        fields: EventFields,
+        content: EntryVersionContent,
     },
     /// Content written as a new Entry Version.
-    New(EventFields),
+    New(EntryVersionContent),
 }
 
 impl ContentAfterwards {
-    fn fields(&self) -> &EventFields {
+    fn content(&self) -> &EntryVersionContent {
         match self {
-            Self::BroughtBack { fields, .. } | Self::New(fields) => fields,
+            Self::BroughtBack { content, .. } | Self::New(content) => content,
         }
     }
 }
@@ -340,11 +341,23 @@ impl<'a> SnapshotWriter<'a> {
     /// version of the Event Entry of its Calendar and UID where there is one,
     /// as of an Event deleted before. An Exception is always a new Event
     /// Entry, also where one of its Occurrence was deleted (ADR 0023).
+    /// The Calendar holds the Unimplemented Fields with the prefixes its
+    /// Provider does, whether the Event is new to it by a move, an import or
+    /// an Incoming Sync (`UnimplementedFields::held_by`, ADR 0017).
     /// Gives back the Event Entry it wrote.
     pub(crate) fn create(&mut self, uid: &str, event: &StoredEvent) -> Result<EventEntryId> {
-        self.event_writable(event.calendar_id, uid)?;
-        let event_entry = self.event_entry_to_add_to(event.calendar_id, uid, &event.fields)?;
-        self.open_new_version(event_entry, &event.fields)?;
+        let StoredEvent {
+            calendar_id,
+            content,
+        } = event;
+        self.event_writable(*calendar_id, uid)?;
+        let provider = self.database_transaction.provider_of(*calendar_id)?;
+        let content = EntryVersionContent {
+            fields: content.fields.clone(),
+            unimplemented: content.unimplemented.held_by(provider),
+        };
+        let event_entry = self.event_entry_to_add_to(*calendar_id, uid, &content.fields)?;
+        self.open_new_version(event_entry, &content)?;
         self.changed(event_entry, event.calendar_id)?;
         Ok(event_entry)
     }
@@ -363,7 +376,7 @@ impl<'a> SnapshotWriter<'a> {
     /// with a recurrence ID for one that isn't an Exception, and the reverse.
     pub(crate) fn write_contents(&mut self, contents: &ContentsAfterwards) -> Result<()> {
         let mut opened = Vec::new();
-        for (&id, fields) in contents {
+        for (&id, afterwards) in contents {
             let current = self.database_transaction.current_version_of(id)?;
             let (calendar_id, uid) = match &current {
                 Some(version) => (version.calendar_id, version.uid.clone()),
@@ -372,10 +385,10 @@ impl<'a> SnapshotWriter<'a> {
                     .ok_or(CoreError::EventNotFound)?,
             };
             self.event_writable(calendar_id, &uid)?;
-            let held = current.as_ref().map(|version| &version.fields);
+            let held = current.as_ref().map(|version| &version.content);
             if held.map(versions::EntryVersionColumns::of)
-                == (fields.as_ref())
-                    .map(|content| versions::EntryVersionColumns::of(content.fields()))
+                == (afterwards.as_ref())
+                    .map(|afterwards| versions::EntryVersionColumns::of(afterwards.content()))
             {
                 continue;
             }
@@ -384,15 +397,15 @@ impl<'a> SnapshotWriter<'a> {
                 versions::end(self.sql(), id, snapshot)?;
                 self.changed(id, calendar_id)?;
             }
-            opened.extend(fields.as_ref().map(|fields| (id, calendar_id, fields)));
+            opened.extend((afterwards.as_ref()).map(|afterwards| (id, calendar_id, afterwards)));
         }
-        for (id, calendar_id, content) in opened {
-            match content {
+        for (id, calendar_id, afterwards) in opened {
+            match afterwards {
                 ContentAfterwards::BroughtBack {
                     id: version,
-                    fields,
-                } => self.bring_back(id, *version, fields)?,
-                ContentAfterwards::New(fields) => self.open_new_version(id, fields)?,
+                    content,
+                } => self.bring_back(id, *version, &content.fields)?,
+                ContentAfterwards::New(content) => self.open_new_version(id, content)?,
             }
             self.changed(id, calendar_id)?;
         }
@@ -418,12 +431,13 @@ impl<'a> SnapshotWriter<'a> {
     ) -> Result<EventEntryId> {
         let previous = self.current(id)?;
         let stays = event.calendar_id == previous.calendar_id
-            && event.fields.recurrence_id.is_some() == previous.fields.recurrence_id.is_some();
+            && event.content.fields.recurrence_id.is_some()
+                == previous.content.fields.recurrence_id.is_some();
         if !stays {
             self.delete(id)?;
             return self.create(&previous.uid, event);
         }
-        let content = ContentAfterwards::New(event.fields.clone());
+        let content = ContentAfterwards::New(event.content.clone());
         self.write_contents(&BTreeMap::from([(id, Some(content))]))?;
         Ok(id)
     }
@@ -437,14 +451,18 @@ impl<'a> SnapshotWriter<'a> {
         self.write_contents(&BTreeMap::from([(id, None)]))
     }
 
-    /// Writes `fields` as a new Entry Version of the Event Entry `event_entry`
+    /// Writes `content` as a new Entry Version of the Event Entry `event_entry`
     /// and opens its Version Span with this Snapshot, after the old one
     /// ended; an Incoming Sync Snapshot also records that it took it in
     /// (ADR 0023, "What an Incoming Sync took in").
-    fn open_new_version(&mut self, event_entry: EventEntryId, fields: &EventFields) -> Result<()> {
+    fn open_new_version(
+        &mut self,
+        event_entry: EventEntryId,
+        content: &EntryVersionContent,
+    ) -> Result<()> {
         let snapshot = self.snapshot()?;
-        let id = versions::insert(self.sql(), event_entry, fields)?;
-        versions::open(self.sql(), id, event_entry, fields, snapshot)?;
+        let id = versions::insert(self.sql(), event_entry, content)?;
+        versions::open(self.sql(), id, event_entry, &content.fields, snapshot)?;
         if self.origin.is_incoming_sync() {
             versions::take_in(self.sql(), snapshot, id)?;
         }
@@ -657,6 +675,7 @@ mod tests {
 
     use super::{ContentAfterwards, SnapshotId, SnapshotRead, Written, write_snapshot};
     use super::{SnapshotOrigin, TIME_ZONE_RULES, WRITE_PERMISSION, instants_recomputed};
+    use crate::comparison::EntryVersionContent;
     use crate::event::{EventFields, EventSchedule, EventTimes, RecurrenceId};
     use crate::store::{EntryVersionId, EventEntryId, Store, StoredEvent, UidEvent};
     use crate::{CalendarId, CoreError, Result};
@@ -664,7 +683,7 @@ mod tests {
     fn dentist(calendar_id: CalendarId, title: &str) -> StoredEvent {
         StoredEvent {
             calendar_id,
-            fields: EventFields {
+            content: EntryVersionContent::of_fields(EventFields {
                 title: title.to_owned(),
                 schedule: EventSchedule::once(EventTimes::timed_in(
                     "2026-10-05T09:00:00",
@@ -676,7 +695,7 @@ mod tests {
                 description_html: false,
                 zone_pinned: false,
                 recurrence_id: None,
-            },
+            }),
         }
     }
 
@@ -921,7 +940,10 @@ mod tests {
         contents: impl IntoIterator<Item = (EventEntryId, Option<EventFields>)>,
     ) -> Result<Option<SnapshotId>> {
         let contents = (contents.into_iter())
-            .map(|(id, fields)| (id, fields.map(ContentAfterwards::New)))
+            .map(|(id, fields)| {
+                let content = fields.map(EntryVersionContent::of_fields);
+                (id, content.map(ContentAfterwards::New))
+            })
             .collect();
         write_snapshot(
             store,
@@ -943,7 +965,7 @@ mod tests {
     fn content_is_written_to_a_given_event_entry() {
         let (_directory, store, calendar_id, id) = with_dentist();
         let write = |title: Option<&str>| {
-            let fields = title.map(|title| dentist(calendar_id, title).fields);
+            let fields = title.map(|title| dentist(calendar_id, title).content.fields);
             write_contents(&store, [(id, fields)]).unwrap()
         };
 
@@ -967,7 +989,7 @@ mod tests {
         let (_directory, store, calendar_id, id) = with_dentist();
         let brought_back = ContentAfterwards::BroughtBack {
             id: EntryVersionId(1),
-            fields: dentist(calendar_id, "Dentist").fields,
+            content: dentist(calendar_id, "Dentist").content,
         };
         write_snapshot(
             &store,
@@ -992,7 +1014,7 @@ mod tests {
             })
             .unwrap();
 
-        let fields = dentist(calendar_id, "Doctor").fields;
+        let fields = dentist(calendar_id, "Doctor").content.fields;
         let refused = write_contents(&store, [(id, Some(fields))]);
 
         assert!(matches!(refused, Err(CoreError::CalendarReadOnly(_))));
@@ -1002,9 +1024,9 @@ mod tests {
     /// "Yoga" on 12 October 2026 at the UTC hour `hour`, an Exception.
     fn yoga_exception(calendar_id: CalendarId, hour: u32) -> StoredEvent {
         let mut exception = dentist(calendar_id, "Yoga");
-        exception.fields.recurrence_id =
+        exception.content.fields.recurrence_id =
             RecurrenceId::read(&format!("2026-10-12T{hour:02}:00:00[UTC]"));
-        assert!(exception.fields.recurrence_id.is_some());
+        assert!(exception.content.fields.recurrence_id.is_some());
         exception
     }
 
@@ -1033,16 +1055,19 @@ mod tests {
         write_contents(
             &store,
             [
-                (first, Some(at_16.fields.clone())),
-                (second, Some(at_6.fields.clone())),
+                (first, Some(at_16.content.fields.clone())),
+                (second, Some(at_6.content.fields.clone())),
             ],
         )
         .unwrap();
 
-        let recurrence_id = |id| current(&store, id).unwrap().fields.recurrence_id;
+        let recurrence_id = |id| current(&store, id).unwrap().content.fields.recurrence_id;
         assert_eq!(
             [recurrence_id(first), recurrence_id(second)],
-            [at_16.fields.recurrence_id, at_6.fields.recurrence_id]
+            [
+                at_16.content.fields.recurrence_id,
+                at_6.content.fields.recurrence_id
+            ]
         );
     }
 
@@ -1071,7 +1096,7 @@ mod tests {
         let exception = created(&store, "yoga", &yoga_exception(calendar_id, 16));
         let before = event_entries(&store);
 
-        let fields = dentist(calendar_id, "Yoga outside").fields;
+        let fields = dentist(calendar_id, "Yoga outside").content.fields;
         let refused = write_contents(&store, [(exception, Some(fields))]).unwrap_err();
 
         assert!(
@@ -1149,15 +1174,17 @@ mod tests {
         let other = store.writable_server_calendar();
         let yoga = |calendar_id| {
             let mut yoga = dentist(calendar_id, "Yoga");
-            yoga.fields.schedule =
-                EventSchedule::repeating(*yoga.fields.schedule.times(), "FREQ=DAILY".to_owned())
-                    .unwrap();
+            yoga.content.fields.schedule = EventSchedule::repeating(
+                *yoga.content.fields.schedule.times(),
+                "FREQ=DAILY".to_owned(),
+            )
+            .unwrap();
             yoga
         };
         let recurring = created(&store, "yoga", &yoga(calendar_id));
         let exception = |calendar_id, day| {
             let mut exception = dentist(calendar_id, "Yoga, in room 3");
-            exception.fields.recurrence_id =
+            exception.content.fields.recurrence_id =
                 RecurrenceId::read(&format!("2026-10-{day}T09:00:00[Europe/Berlin]"));
             exception
         };

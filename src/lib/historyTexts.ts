@@ -65,7 +65,8 @@ function scheduleText(schedule: ScheduleShown): string {
 /**
  * A Field Group's change as its name and either its old and new value, or
  * that it changed in details FreeCal doesn't show (an Event Time Zone, a
- * custom repeat rule, a description's formatting).
+ * custom repeat rule, a description's formatting), or in fields it doesn't
+ * show at all.
  */
 export type FieldGroupChangeTexts =
   ({ group: string } & ChangedLines) | { group: string; unshown: string };
@@ -89,6 +90,9 @@ type ChangedLines = {
 export function fieldGroupChangeTexts(change: FieldGroupChange): FieldGroupChangeTexts {
   if (change.group === 'unshown') {
     return { group: t(`history.field.${change.of}`), unshown: t('history.unshownChange') };
+  }
+  if (change.group === 'unimplemented') {
+    return { group: t('history.field.unimplemented'), unshown: t('history.unimplementedChange') };
   }
   const texts = valueTexts(change);
   return { group: texts.group, ...changedLines(texts.before, texts.after) };
@@ -121,7 +125,7 @@ function changedLines(before: string, after: string): ChangedLines {
 }
 
 /** A Field Group's name, its old value and its new one. */
-function valueTexts(change: Exclude<FieldGroupChange, { group: 'unshown' }>): {
+function valueTexts(change: Exclude<FieldGroupChange, { group: 'unshown' | 'unimplemented' }>): {
   group: string;
   before: string;
   after: string;

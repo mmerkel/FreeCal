@@ -6,6 +6,7 @@
 use rusqlite::{Transaction, params};
 
 use super::{SnapshotId, SnapshotOrigin};
+use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, EventTimesText, RecurrenceId, RepeatRule, rule};
 use crate::store::{EntryVersionId, EventEntryId};
 use crate::{CalendarId, CoreError, Result};
@@ -46,10 +47,15 @@ pub(super) struct EntryVersionColumns<'a> {
     rrule: Option<&'a str>,
     exdates: String,
     recurrence_id: Option<String>,
+    unimplemented: String,
 }
 
 impl<'a> EntryVersionColumns<'a> {
-    pub(super) fn of(fields: &'a EventFields) -> Self {
+    pub(super) fn of(content: &'a EntryVersionContent) -> Self {
+        let EntryVersionContent {
+            fields,
+            unimplemented,
+        } = content;
         Self {
             title: &fields.title,
             times: fields.times().columns(),
@@ -60,6 +66,7 @@ impl<'a> EntryVersionColumns<'a> {
             rrule: fields.rule().map(RepeatRule::text),
             exdates: fields.schedule.excluded_text(),
             recurrence_id: fields.recurrence_id.as_ref().map(RecurrenceId::to_text),
+            unimplemented: unimplemented.canonical(),
         }
     }
 }
@@ -80,14 +87,14 @@ pub(super) fn insert_event_entry(
     Ok(EventEntryId(sql.last_insert_rowid()))
 }
 
-/// Inserts `fields` as an Entry Version of the Event Entry `event_entry`,
+/// Inserts `content` as an Entry Version of the Event Entry `event_entry`,
 /// with no Version Span yet. The Local Store
 /// refuses a recurrence ID for one that isn't an Exception, and none for one
 /// that is.
 pub(super) fn insert(
     sql: &Transaction,
     event_entry: EventEntryId,
-    fields: &EventFields,
+    content: &EntryVersionContent,
 ) -> Result<EntryVersionId> {
     let EntryVersionColumns {
         title,
@@ -99,12 +106,14 @@ pub(super) fn insert(
         rrule,
         exdates,
         recurrence_id,
-    } = EntryVersionColumns::of(fields);
+        unimplemented,
+    } = EntryVersionColumns::of(content);
     sql.prepare_cached(
         "INSERT INTO entry_version (event_entry, title, all_day, \
          start_at, end_at, start_zone, end_zone, location, description, \
-         description_html, zone_pinned, rrule, exdates, recurrence_id) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+         description_html, zone_pinned, rrule, exdates, recurrence_id, \
+         unimplemented) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
     )?
     .execute(params![
         event_entry.0,
@@ -121,6 +130,7 @@ pub(super) fn insert(
         rrule,
         exdates,
         recurrence_id,
+        unimplemented,
     ])?;
     Ok(EntryVersionId(sql.last_insert_rowid()))
 }

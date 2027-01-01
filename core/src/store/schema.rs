@@ -309,6 +309,9 @@ const MIGRATIONS: &[&str] = &[
         rrule TEXT,
         exdates TEXT NOT NULL DEFAULT '',
         recurrence_id TEXT,
+        -- ADR 0017, \"Part of the version\": the Unimplemented Fields in
+        -- their canonical form, `[]` for none.
+        unimplemented TEXT NOT NULL,
         CHECK (CASE WHEN all_day
             THEN start_zone IS NULL AND end_zone IS NULL
             ELSE start_zone IS NOT NULL AND end_zone IS NOT NULL END)
@@ -442,7 +445,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE VIEW current_entry_version AS
         SELECT entry_version.id, open.event_entry, calendar_id, uid, title,
             all_day, start_at, end_at, start_zone, end_zone, location, description,
-            description_html, zone_pinned, rrule, exdates, recurrence_id
+            description_html, zone_pinned, rrule, exdates, recurrence_id, unimplemented
         FROM entry_version_span AS open
         JOIN entry_version ON entry_version.id = open.entry_version
         JOIN event_entry ON event_entry.id = open.event_entry
@@ -554,6 +557,7 @@ mod tests {
             ("description", "''"),
             ("description_html", "0"),
             ("zone_pinned", "0"),
+            ("unimplemented", "'[]'"),
         ];
         let (mut begin, mut end) = ("1", "NULL");
         for &(column, value) in set {
@@ -810,8 +814,8 @@ mod tests {
         conn.execute_batch(&format!(
             "INSERT INTO event_entry (id, calendar_id, uid, is_exception) VALUES (90, 2, 'u', 1);
              INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
-               location, description, recurrence_id) \
-             VALUES (90, 90, '', 1, '2026-10-05', '2026-10-06', '', '', {berlin});
+               location, description, unimplemented, recurrence_id) \
+             VALUES (90, 90, '', 1, '2026-10-05', '2026-10-06', '', '', '[]', {berlin});
              INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
              VALUES (90, 90, 1)"
         ))
@@ -831,8 +835,8 @@ mod tests {
         let insert = |event_entry: i64, recurrence_id: &str| {
             conn.execute_batch(&format!(
                 "INSERT INTO entry_version (event_entry, title, all_day, start_at, end_at, \
-                   location, description, recurrence_id) \
-                 VALUES ({event_entry}, '', 1, '2026-10-05', '2026-10-06', '', '', \
+                   location, description, unimplemented, recurrence_id) \
+                 VALUES ({event_entry}, '', 1, '2026-10-05', '2026-10-06', '', '', '[]', \
                    {recurrence_id})"
             ))
         };

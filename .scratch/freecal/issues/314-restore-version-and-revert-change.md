@@ -26,3 +26,4 @@ Spec: US-148, US-155; "Calendar History". ADRs 0019 ("How a Conflict ends"), 002
 ## Comments
 
 - 2026-12-31 (session 3 of the 0.1 plan): Not in 0.1 (`release-0.1.md`). Tests the Mass-Change Guard's cases left out of 201: a Revert Change of an Incoming Sync Snapshot past the thresholds is paused, and so are Restore Versions past them made one by one. The Undo's computation it reuses is 313's, as 0.1's Undo compares nothing (329). The window's part is 340.
+- 2027-01-01 (from 186): test here that a Revert Change of an Incoming Sync Snapshot that changed an alarm alone brings the Unimplemented Fields back; 0.1 has no way to take back such a Snapshot.

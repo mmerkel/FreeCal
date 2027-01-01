@@ -26,6 +26,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, RecurrenceId};
 use crate::history::HistoryWritePermission;
 use crate::sync::SendFailure;
@@ -38,7 +39,7 @@ pub struct Store {
 #[derive(Debug, Clone)]
 pub struct StoredEvent {
     pub calendar_id: CalendarId,
-    pub fields: EventFields,
+    pub(crate) content: EntryVersionContent,
 }
 
 /// An Entry Version's row ID. Every write but an Undo's or a redo's makes a
@@ -119,7 +120,7 @@ pub struct UidEvent {
     pub event_entry: EventEntryId,
     pub calendar_id: CalendarId,
     pub uid: String,
-    pub fields: EventFields,
+    pub(crate) content: EntryVersionContent,
 }
 
 impl CurrentVersions {

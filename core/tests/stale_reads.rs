@@ -292,7 +292,6 @@ fn standup(body: &str) -> Vec<u8> {
 }
 
 #[test]
-#[ignore = "until ticket 186: Entry Versions hold no Unimplemented Fields before it, so an import changes none"]
 fn a_change_to_unimplemented_fields_only_refuses_each_change() {
     let single = "DTSTART:20261007T080000Z\nDTEND:20261007T083000Z\nSUMMARY:Standup\n";
     let recurring = "DTSTART:20261005T080000Z\nDTEND:20261005T083000Z\n\

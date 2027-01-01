@@ -22,6 +22,7 @@ use super::{
     EventDraft, EventFields, EventSchedule, EventTimes, Exception, Handed, Loaded, OccurrenceKind,
     Opened, RecurrenceId, Source, TakenKinds, new_uid, rule,
 };
+use crate::comparison::EntryVersionContent;
 use crate::history::{SnapshotId, SnapshotWriter};
 use crate::history::{SnapshotOrigin, UserAction};
 use crate::ical::read::looks_like_html;
@@ -216,7 +217,8 @@ pub(crate) fn exception_counts(
     // holds no scope.
     let recurring = loaded.recurring_event();
     let taken = (loaded.changes(change.clone(), &changing, recurring, zone)?).taken();
-    let edited = (loaded.changes(change.clone(), &changing, &changing.fields, zone)?).taken();
+    let edited =
+        (loaded.changes(change.clone(), &changing, &changing.content.fields, zone)?).taken();
     let own_values = taken.without(edited);
     // Asked once for both scopes, as the slots don't change with the scope
     // (ticket 268).
@@ -239,7 +241,7 @@ pub(crate) fn exception_counts(
                 Fate::Stays { .. }
                     if reshape
                         .changes
-                        .differ_when_ticked(&exception.fields, recurring) =>
+                        .differ_when_ticked(&exception.content.fields, recurring) =>
                 {
                     counted.stay += 1;
                 }
@@ -374,26 +376,28 @@ impl Target {
     fn of(opened: &Opened, named: &RecurrenceId) -> Result<Self> {
         let exception = opened
             .exception_named(named)?
-            .map(|exception| (exception.event_entry, exception.fields.clone()));
+            .map(|exception| (exception.event_entry, exception.content.clone()));
         let loaded = &opened.loaded;
         let Some(recurring) = loaded.recurring() else {
-            let (event_entry, fields) = exception.ok_or(CoreError::OccurrenceNotFound)?;
+            let (event_entry, content) = exception.ok_or(CoreError::OccurrenceNotFound)?;
             return Ok(Self::Alone {
-                changing: Changing::stored(event_entry, fields, None),
+                changing: Changing::stored(event_entry, content, None),
                 original: None,
             });
         };
         let original = named.original_start_named(recurring.times())?;
         let slot = rule::occurrence_at(recurring, original);
         let changing = match (exception, slot) {
-            (Some((event_entry, fields)), None) => {
+            (Some((event_entry, content)), None) => {
                 return Ok(Self::Alone {
-                    changing: Changing::stored(event_entry, fields, None),
+                    changing: Changing::stored(event_entry, content, None),
                     original: Some(original),
                 });
             }
-            (Some((event_entry, fields)), Some(_)) => Changing::stored(event_entry, fields, slot),
-            (None, Some(times)) => Changing::occurrence(recurring, original, times, slot),
+            (Some((event_entry, content)), Some(_)) => Changing::stored(event_entry, content, slot),
+            (None, Some(times)) => {
+                Changing::occurrence(loaded.recurring_content(), original, times, slot)
+            }
             (None, None) => return Err(CoreError::OccurrenceNotFound),
         };
         Ok(Self::InSeries { original, changing })
@@ -431,7 +435,7 @@ pub(crate) fn edit_event(
     // A single Event, as read and as it is now. It is changed as its start's
     // Occurrence alone would be.
     debug_assert_eq!(opened.kind(), OccurrenceKind::Single);
-    let changing = Changing::stored(opened.event_entry(), opened.fields().clone(), None);
+    let changing = Changing::stored(opened.event_entry(), opened.content().clone(), None);
     alone(
         snapshot_writer,
         zone,
@@ -443,34 +447,38 @@ pub(crate) fn edit_event(
 }
 
 /// What is being changed: a stored Event, one that doesn't repeat or an
-/// Exception, or an Occurrence the rule gives, as the fields an Exception
+/// Exception, or an Occurrence the rule gives, as the content an Exception
 /// for it would start with.
 struct Changing {
     /// The Event Entry of the stored Event, none for an Occurrence the
     /// rule gives.
     stored: Option<EventEntryId>,
-    fields: EventFields,
+    content: EntryVersionContent,
     /// Its time as the rule gives it, where an Exception was before it was
     /// changed; none when the rule doesn't give it.
     slot: Option<EventTimes>,
 }
 
 impl Changing {
-    /// The stored Event of the Event Entry `event_entry` with `fields`, at
+    /// The stored Event of the Event Entry `event_entry` with `content`, at
     /// `slot`.
-    fn stored(event_entry: EventEntryId, fields: EventFields, slot: Option<EventTimes>) -> Self {
+    fn stored(
+        event_entry: EventEntryId,
+        content: EntryVersionContent,
+        slot: Option<EventTimes>,
+    ) -> Self {
         Self {
             stored: Some(event_entry),
-            fields,
+            content,
             slot,
         }
     }
 
     /// The Occurrence with the original start `original` of the Recurring
-    /// Event `recurring`, at `times`, as the fields an Exception for it would
+    /// Event `recurring`, at `times`, as the content an Exception for it would
     /// start with.
     fn occurrence(
-        recurring: &EventFields,
+        recurring: &EntryVersionContent,
         original: NaiveDateTime,
         times: EventTimes,
         slot: Option<EventTimes>,
@@ -479,8 +487,10 @@ impl Changing {
             stored: None,
             // A recurrence ID FreeCal makes is in its one form beside its
             // Recurring Event, zoned when timed (ADR 0022).
-            fields: recurring
-                .occurrence(RecurrenceId::of_start(original, recurring.times()), times),
+            content: recurring.occurrence(
+                RecurrenceId::of_start(original, recurring.fields.times()),
+                times,
+            ),
             slot,
         }
     }
@@ -497,7 +507,7 @@ fn became(event: &StoredEvent, (uid, event_entry): (String, EventEntryId)) -> Lo
     Loaded {
         calendar_id: event.calendar_id,
         uid,
-        event: Some((event_entry, event.fields.clone())),
+        event: Some((event_entry, event.content.clone())),
         exceptions: Vec::new(),
         versions: CurrentVersions::default(),
     }
@@ -577,9 +587,10 @@ impl Loaded {
                 recurring.rule().map(|rule| rule.text().to_owned()),
             ),
         };
-        let fields = self.changed(&changes, &first, rule)?;
+        let fields = self.changed(&changes, &first, rule.clone())?;
         let mut reshape = Reshape {
             changes,
+            was: recurring.clone(),
             fields,
             choice,
             split: split.map(|(ended, _)| (original, ended)),
@@ -591,6 +602,10 @@ impl Loaded {
             (recurring.schedule.excluded()).partition(|start| reshape.carries(*start));
         if let Some((_, ended)) = &mut reshape.split {
             *ended = ended.excluding(before);
+            reshape.was.schedule = match rule {
+                Some(rule) => EventSchedule::repeating(first, rule)?.excluding(carried.clone()),
+                None => EventSchedule::once(first),
+            };
         }
         if reshape.fields.rule().is_some() {
             let timing = reshape.changes.changes_timing();
@@ -729,7 +744,9 @@ impl Loaded {
                     // One that names no Occurrence, or whose title,
                     // location, description or time differs from what the
                     // Recurring Event gives it, has values of its own.
-                    _ if was_at.is_none_or(|slot| differs(&exception.fields, was, &slot)) => {
+                    _ if was_at
+                        .is_none_or(|slot| differs(&exception.content.fields, was, &slot)) =>
+                    {
                         Fate::Dropped
                     }
                     _ => Fate::Goes,
@@ -763,7 +780,7 @@ impl Loaded {
         let slots = self.slots_of(&self.exceptions);
         let mut changed = None;
         for (stored, fate) in self.fates(reshape, &slots) {
-            let fields = &stored.fields;
+            let fields = &stored.content.fields;
             let is_changing = changing == Some(stored.event_entry);
             let (recurrence_id, slot) = match fate {
                 Fate::Stays {
@@ -776,10 +793,13 @@ impl Loaded {
                     // it was among the events the user changed.
                     let single = StoredEvent {
                         calendar_id: changes.calendar_id.unwrap_or(self.calendar_id),
-                        fields: EventFields {
-                            recurrence_id: None,
-                            ..fields.clone()
-                        },
+                        content: stored.content.edited(
+                            &self.uid,
+                            EventFields {
+                                recurrence_id: None,
+                                ..fields.clone()
+                            },
+                        ),
                     };
                     snapshot_writer.create(&new_uid(), &single)?;
                     continue;
@@ -804,10 +824,14 @@ impl Loaded {
                     && at == fields.times()
                 {
                     exception.set_times(slot)?;
+                    // A time the user changed is theirs, as the Recurring
+                    // Event's is (ADR 0007, rule 4).
+                    exception.zone_pinned &= *at == slot;
                 }
                 exception
             };
             exception.recurrence_id = Some(recurrence_id);
+            let exception = stored.content.edited(&self.uid, exception);
             let written = self.write_exception(snapshot_writer, stored, new, exception)?;
             if is_changing {
                 changed = Some(written);
@@ -821,6 +845,11 @@ impl Loaded {
 /// the changes, and the Recurring Event they make.
 struct Reshape {
     changes: Changes,
+    /// The Recurring Event of these Occurrences before the change: itself,
+    /// or for "this and following events" as it is from the changed
+    /// Occurrence on, so that what the split alone derives counts as no
+    /// change ([`EntryVersionContent::edited`]).
+    was: EventFields,
     /// The Recurring Event the Occurrences become.
     fields: EventFields,
     /// The scope, and what becomes of the Exceptions in it.
@@ -900,11 +929,15 @@ fn in_scope(
     changing: &Changing,
     reshape: &Reshape,
 ) -> Result<EventEntryId> {
-    let recurring = loaded.recurring_event();
+    let recurring = loaded.recurring_content();
     let calendar_id = reshape.changes.calendar_id.unwrap_or(loaded.calendar_id);
+    let was = EntryVersionContent {
+        fields: reshape.was.clone(),
+        unimplemented: recurring.unimplemented.clone(),
+    };
     let became_event = StoredEvent {
         calendar_id,
-        fields: reshape.fields.clone(),
+        content: was.edited(&loaded.uid, reshape.fields.clone()),
     };
     let written = match &reshape.split {
         None => loaded.write_over(
@@ -915,10 +948,13 @@ fn in_scope(
         Some((_, ended)) => {
             let ended = StoredEvent {
                 calendar_id: loaded.calendar_id,
-                fields: EventFields {
-                    schedule: ended.clone(),
-                    ..recurring.clone()
-                },
+                content: recurring.edited(
+                    &loaded.uid,
+                    EventFields {
+                        schedule: ended.clone(),
+                        ..recurring.fields.clone()
+                    },
+                ),
             };
             snapshot_writer.replace(loaded.recurring_event_entry(), &ended)?;
             let uid = new_uid();
@@ -969,7 +1005,7 @@ impl Changes {
         repeat: Option<Repeat>,
         zone: Tz,
     ) -> Result<Self> {
-        let was = &changing.fields;
+        let was = &changing.content.fields;
         let description = was.description().text;
         let (draft, end_date) = match change {
             Edit::Draft(draft) => (draft.into_managed_text(), EndDate::Stays),
@@ -1114,18 +1150,12 @@ fn alone(
     // does (`Opened::to_details`).
     let repeat = (recurring.filter(|_| changing.slot.is_some()))
         .and_then(|(fields, _)| rule::repeat_of(fields).0);
-    let changes = Changes::of(
-        change,
-        changing,
-        &changing.fields,
-        calendar_id,
-        repeat,
-        zone,
-    )?;
-    let mut fields = changes.applied(&changing.fields)?;
+    let was = &changing.content.fields;
+    let changes = Changes::of(change, changing, was, calendar_id, repeat, zone)?;
+    let mut fields = changes.applied(was)?;
     match changes.repeat {
         None => {}
-        Some(Some(repeat)) if recurring.is_none() && changing.fields.recurrence_id.is_none() => {
+        Some(Some(repeat)) if recurring.is_none() && was.recurrence_id.is_none() => {
             fields.schedule = rule::schedule_for(repeat, None, fields.times())?;
         }
         // An Exception can't repeat.
@@ -1140,10 +1170,13 @@ fn alone(
             }
             let event = StoredEvent {
                 calendar_id: target,
-                fields: EventFields {
-                    recurrence_id: None,
-                    ..fields
-                },
+                content: changing.content.edited(
+                    &loaded.uid,
+                    EventFields {
+                        recurrence_id: None,
+                        ..fields
+                    },
+                ),
             };
             snapshot_writer.create(&new_uid(), &event)
         }
@@ -1154,7 +1187,7 @@ fn alone(
         (_, target) => {
             let event = StoredEvent {
                 calendar_id: target.unwrap_or(calendar_id),
-                fields,
+                content: changing.content.edited(&loaded.uid, fields),
             };
             // Only a Recurring Event gives an Occurrence that isn't stored.
             match changing.stored {

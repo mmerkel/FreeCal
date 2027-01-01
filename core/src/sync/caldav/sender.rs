@@ -322,6 +322,7 @@ mod tests {
     use chrono_tz::Tz;
 
     use super::*;
+    use crate::comparison::EntryVersionContent;
     use crate::event::{EventFields, EventSchedule, EventTimes};
     use crate::history::{SnapshotOrigin, SnapshotRead, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
@@ -378,7 +379,7 @@ mod tests {
     fn dentist(calendar_id: CalendarId, title: &str) -> StoredEvent {
         StoredEvent {
             calendar_id,
-            fields: EventFields {
+            content: EntryVersionContent::of_fields(EventFields {
                 title: title.to_owned(),
                 schedule: EventSchedule::once(EventTimes::timed_in(
                     "2026-10-05T09:00:00",
@@ -390,7 +391,7 @@ mod tests {
                 description_html: false,
                 zone_pinned: false,
                 recurrence_id: None,
-            },
+            }),
         }
     }
 

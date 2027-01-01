@@ -377,6 +377,21 @@ pub(crate) fn is_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+/// The `TZID` of the time zone the Unimplemented Field `field` holds, where
+/// it is a `VTIMEZONE` with one, unquoted.
+pub(crate) fn tzid_of_kept_zone(field: &UnimplementedField) -> Option<String> {
+    let UnimplementedValue::Component(zone) = &field.value else {
+        return None;
+    };
+    (zone.name.eq_ignore_ascii_case("VTIMEZONE"))
+        .then(|| {
+            (zone.properties.iter())
+                .find(|property| property.name.eq_ignore_ascii_case("TZID"))
+                .map(|property| read::unquoted(&property.value).to_owned())
+        })
+        .flatten()
+}
+
 /// Each `TZID` a property of `fields` gives, nested ones too, unquoted,
 /// with the wall times of that property's value FreeCal can read.
 pub(crate) fn tree_tzids<'a>(

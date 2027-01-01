@@ -35,6 +35,7 @@ use super::times::{
     EventFields, EventTimes, StoredRange, date_seconds, instant, offset_before_gap,
 };
 use super::{EventSchedule, RecurrenceId};
+use crate::comparison::EntryVersionContent;
 use crate::{CoreError, Result};
 
 /// A repeat rule as the editor sets it.
@@ -269,14 +270,16 @@ pub(super) fn occurrence_at(fields: &EventFields, wanted: NaiveDateTime) -> Opti
 }
 
 /// The Occurrence `recurrence_id` of the Recurring Event `recurring` as
-/// its rule gives it, as the fields of an Event that doesn't repeat, with
-/// that recurrence ID: what an Exception for it changed. None when the rule
-/// gives no such Occurrence or it is cancelled.
-pub(crate) fn occurrence_fields(
-    recurring: &EventFields,
+/// its rule gives it, as the content of an Event that doesn't repeat, with
+/// that recurrence ID ([`EntryVersionContent::occurrence`]): what an
+/// Exception for it changed. None when the rule gives no such Occurrence or
+/// it is cancelled.
+pub(crate) fn occurrence_content(
+    recurring: &EntryVersionContent,
     recurrence_id: &RecurrenceId,
-) -> Option<EventFields> {
-    let times = occurrence_at(recurring, recurrence_id.original_start(recurring.times()))?;
+) -> Option<EntryVersionContent> {
+    let fields = &recurring.fields;
+    let times = occurrence_at(fields, recurrence_id.original_start(fields.times()))?;
     Some(recurring.occurrence(recurrence_id.clone(), times))
 }
 

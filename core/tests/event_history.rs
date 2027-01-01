@@ -50,6 +50,7 @@ fn described(line: &EventHistoryLine) -> String {
                         format!("description {before}→{after}")
                     }
                     FieldGroupChange::Unshown { of } => format!("unshown {of:?}"),
+                    FieldGroupChange::Unimplemented => "unimplemented".to_owned(),
                 })
                 .collect();
             format!("changed {}", changes.join(", "))

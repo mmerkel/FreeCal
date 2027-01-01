@@ -153,7 +153,6 @@ pub struct ImportedEvent {
     /// write puts it into the form of the start its UID has in the Local
     /// Store after it (`Loaded::pair`). None for every other Event.
     pub(crate) recurrence_id: Option<RecurrenceId>,
-    #[allow(dead_code, reason = "until ticket 186 stores it")]
     pub(crate) unimplemented: UnimplementedFields,
 }
 
@@ -174,6 +173,7 @@ impl ImportedEvent {
     pub(crate) fn single_beside(mut self) -> Self {
         if let Some(rid) = self.recurrence_id.take() {
             self.uid = split_uid(&self.uid, &rid.conforming_to(None));
+            self.unimplemented = self.unimplemented.fitting(&self.schedule, false);
         }
         self
     }

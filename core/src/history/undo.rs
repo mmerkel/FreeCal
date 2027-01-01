@@ -227,7 +227,7 @@ fn as_before(before: &[UidEvent], after: &[UidEvent]) -> ContentsAfterwards {
     contents.extend(ended.map(|before| {
         let brought_back = ContentAfterwards::BroughtBack {
             id: before.id,
-            fields: before.fields.clone(),
+            content: before.content.clone(),
         };
         (before.event_entry, Some(brought_back))
     }));
@@ -357,10 +357,11 @@ fn title_of(sides: [&[UidEvent]; 3]) -> String {
         .find_map(|versions| {
             versions
                 .iter()
-                .find(|version| version.fields.recurrence_id.is_none())
+                .find(|version| version.content.fields.recurrence_id.is_none())
                 .or(versions.first())
         })
         .expect("a step changes an Event it finds or leaves an Entry Version of")
+        .content
         .fields
         .title
         .clone()
