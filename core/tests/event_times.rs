@@ -7,7 +7,7 @@ use support::reference;
 
 use chrono::DateTime;
 use freecal_core::{CalendarId, Core, ShownTimes};
-use support::{Harness, all_day, date, details, draft, timed};
+use support::{Harness, all_day, captured_log, date, details, draft, timed};
 
 /// The title and time of each Occurrence on the dates `from` up to `to`
 /// (exclusive).
@@ -26,49 +26,6 @@ fn home(core: &Core) -> CalendarId {
 /// Unix seconds of an RFC 3339 time.
 fn seconds(rfc3339: &str) -> i64 {
     DateTime::parse_from_rfc3339(rfc3339).unwrap().timestamp()
-}
-
-/// The Log lines about recomputed instants this thread wrote.
-mod captured_log {
-    use std::cell::RefCell;
-    use std::sync::Once;
-
-    thread_local! {
-        static LINES: RefCell<Vec<(log::Level, String)>> = const { RefCell::new(Vec::new()) };
-    }
-
-    struct Capture;
-
-    impl log::Log for Capture {
-        fn enabled(&self, _: &log::Metadata) -> bool {
-            true
-        }
-
-        fn log(&self, record: &log::Record) {
-            let line = record.args().to_string();
-            if line.starts_with("Recomputed the instants") {
-                LINES.with(|lines| lines.borrow_mut().push((record.level(), line)));
-            }
-        }
-
-        fn flush(&self) {}
-    }
-
-    /// Starts capturing this thread's Log lines, forgetting earlier ones.
-    pub(crate) fn start() {
-        static INSTALL: Once = Once::new();
-        INSTALL.call_once(|| {
-            log::set_logger(&Capture).unwrap();
-            log::set_max_level(log::LevelFilter::Info);
-        });
-        LINES.with(|lines| lines.borrow_mut().clear());
-    }
-
-    /// The Log lines about recomputed instants this thread wrote since
-    /// [`start`], with their Log Levels.
-    pub(crate) fn lines() -> Vec<(log::Level, String)> {
-        LINES.with(|lines| lines.borrow().clone())
-    }
 }
 
 /// The open recomputes the instants of the current Entry Versions and says
@@ -102,7 +59,7 @@ fn utc_instants_from_other_time_zone_rules_are_recomputed_on_opening() {
     );
     assert!(shown(&core, "1970-01-01", "1970-01-02").is_empty());
     assert_eq!(
-        captured_log::lines(),
+        captured_log::lines_starting(&["Recomputed the instants"]),
         [(
             log::Level::Info,
             format!(

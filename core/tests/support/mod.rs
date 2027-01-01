@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+pub mod captured_log;
 pub mod radicale;
 
 use std::collections::BTreeMap;

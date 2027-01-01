@@ -45,3 +45,18 @@ Release: `release-0.1.md`, "B. Sync". ADR 0021; "Untrusted content" in the spec.
   - New terms: `ServerUrlWithLogin` (new term), the error for a server address with a username or password inside it; code only.
   - Switched-off tests: none off or on. Layout plan: not cited.
   - Conformance Breaches: none.
+- 2027-01-01: Review of 5e8f358..b54084c.
+  - Fixed: a redirect to an address without its scheme (`bob:secret@example.org/`) was told, and stored in the Sync Status, with the password in it. What has no host is now told as "not a CalDAV server" (`told_redirect`, `core/src/caldav.rs`). This completes decision 4 above.
+  - Fixed: a redirect address read back from the Local Store is shown without a login inside it too (`ErrorCode::checked`).
+  - Fixed: a stored Calendar address with a login inside was refused with the text on https; each address is now refused for the rule it breaks, and one that doesn't parse as "not a CalDAV server".
+  - Fixed: an ETag from the server that no request can carry, as with a line break, was told as a wrong server address and stopped the whole Account's sync. It is now the server's fault, and that Calendar's alone.
+  - Fixed, replacing "Why a check and not a type" above: the username and password are in a type of their own with private fields (`AuthorizedAgent`), whose only way to send checks the address, so the compiler holds that no request with them skips the check ("Invariants" in `CODING_STANDARDS.md`). Con: another type around ureq's agent.
+  - Fixed: names and comments that were no longer true (`same_server` is now `may_redirect`, the redirect comments in `caldav.rs` and `error.rs`, the test `only_https_urls_are_servers`).
+  - Fixed: the tests' three copies of the Log capture are one, in `core/tests/support/captured_log.rs`.
+  - Declined: one helper for "never from https to http", shared by redirects and paths. Redirects compare host and port as well, so it would save one comparison. Con: the rule is in two places; tests cover both.
+  - Declined: a type for a checked address in place of `Url`. `AuthorizedAgent` holds the invariant. Con: an address is checked more than once.
+  - Declined: a redirect to `https:/bob:secret@host`, which an `https` server's address reads as a path on the same server, is followed there. Nothing is sent elsewhere. Con: that text may be in the address asked for, though in no error text.
+  - Decisions for review: none new; 1 to 5 above stay open. No `Stop:` and no `Near miss:`: no later ticket of the part builds on them, and each is confined to one place.
+  - New terms, all code only: `ServerUrlWithLogin` (new term), as above; `AuthorizedAgent` (new term), what sends requests with an Account's username and password, only to addresses that may get them; `check_address` (new term), the rule for which addresses those are; "a login inside an address" (new term, `has_login`), the username or password in a URL itself, not the Account's; "this computer itself" (new term, `on_this_computer`), the hosts `localhost`, `127.0.0.1` and `::1`; `told_redirect` (new term), a refused redirect's address as the user is told it.
+  - Follow-up tickets: none. Switched-off tests: none off or on.
+  - Conformance Breaches: none.

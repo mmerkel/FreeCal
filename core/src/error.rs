@@ -125,8 +125,10 @@ pub enum CoreError {
     KeyringUnavailable(KeyringError),
     #[error("the system keyring has no password for the Account")]
     PasswordNotInKeyring,
-    /// Only redirects within the server the user named are followed.
-    #[error("the server redirected to another server: {0}")]
+    /// A redirect is followed only within the server the user named, and
+    /// never to an address the password may not be sent to. This one is told
+    /// without the login inside it (`caldav::told_redirect`).
+    #[error("the server redirected to an address FreeCal doesn't follow: {0}")]
     RedirectedElsewhere(url::Url),
 }
 
@@ -301,9 +303,10 @@ pub enum ErrorCode {
     /// The system keyring has no password for a server Account, as when
     /// the user deleted it there.
     PasswordNotInKeyring,
-    /// The server sent FreeCal on to `url` on another server, where it
-    /// doesn't take the password. `url` comes from the server, untrusted,
-    /// and is ASCII, as a parsed URL is written.
+    /// The server sent FreeCal on to an address where it doesn't take the
+    /// password, on another server, unencrypted or with a login inside.
+    /// `url` is that address without the login. It comes from the server,
+    /// untrusted, and is ASCII, as a parsed URL is written.
     RedirectedElsewhere {
         url: String,
     },
@@ -324,8 +327,9 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// A code read back from the Local Store, untrusted: the server's text
-    /// made plain again as [`ErrorCode::ServerRefused`] promises, and none
-    /// for a [`ErrorCode::RedirectedElsewhere`] whose `url` isn't one.
+    /// made plain again as [`ErrorCode::ServerRefused`] promises, the
+    /// `url` of a [`ErrorCode::RedirectedElsewhere`] without a login, and
+    /// none where that isn't a server's address.
     pub(crate) fn checked(self) -> Option<Self> {
         Some(match self {
             ErrorCode::ServerRefused { status, message } => ErrorCode::ServerRefused {
@@ -333,7 +337,7 @@ impl ErrorCode {
                 message: crate::caldav::plain_message(&message),
             },
             ErrorCode::RedirectedElsewhere { url } => ErrorCode::RedirectedElsewhere {
-                url: url::Url::parse(&url).ok()?.to_string(),
+                url: crate::caldav::told_redirect(url::Url::parse(&url).ok()?)?.to_string(),
             },
             code => code,
         })

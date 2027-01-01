@@ -8,8 +8,8 @@ use freecal_core::{
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, date, details, event, ics, newest_snapshot, put_events, recurrence_id,
-    write_files,
+    Harness, OnServer, captured_log, date, details, event, ics, newest_snapshot, put_events,
+    recurrence_id, write_files,
 };
 
 impl OnServer {
@@ -122,55 +122,16 @@ impl OnServer {
     }
 }
 
-/// The Log lines this thread wrote about Ignored Resources and
-/// resources FreeCal can't read.
-mod captured_log {
-    use std::cell::RefCell;
-    use std::sync::Once;
-
-    thread_local! {
-        static LINES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    }
-
-    struct Capture;
-
-    impl log::Log for Capture {
-        fn enabled(&self, _: &log::Metadata) -> bool {
-            true
-        }
-
-        fn log(&self, record: &log::Record) {
-            let line = record.args().to_string();
-            if line.starts_with("Ignored the CalDAV resource")
-                || line.starts_with("Couldn't read the CalDAV resource")
-            {
-                LINES.with(|lines| lines.borrow_mut().push(line));
-            }
-        }
-
-        fn flush(&self) {}
-    }
-
-    /// Starts capturing this thread's Log lines, forgetting earlier ones.
-    pub(crate) fn start() {
-        static INSTALL: Once = Once::new();
-        INSTALL.call_once(|| {
-            log::set_logger(&Capture).unwrap();
-            log::set_max_level(log::LevelFilter::Warn);
-        });
-        LINES.with(|lines| lines.borrow_mut().clear());
-    }
-
-    /// The Log lines about Ignored Resources and resources FreeCal can't
-    /// read this thread wrote since [`start`].
-    pub(crate) fn lines() -> Vec<String> {
-        LINES.with(|lines| lines.borrow().clone())
-    }
-
-    /// How many of [`lines`] there are.
-    pub(crate) fn count() -> usize {
-        lines().len()
-    }
+/// The Log lines about Ignored Resources and resources FreeCal can't read
+/// this thread wrote since [`captured_log::start`].
+fn resource_log_lines() -> Vec<String> {
+    captured_log::lines_starting(&[
+        "Ignored the CalDAV resource",
+        "Couldn't read the CalDAV resource",
+    ])
+    .into_iter()
+    .map(|(_, line)| line)
+    .collect()
 }
 
 /// The object of an Event on `day` (`YYYYMMDD`) from 07:00 to 08:00 UTC.
@@ -1164,7 +1125,7 @@ mod server_objects {
         )]);
 
         assert_eq!(synced.titles(), Vec::<String>::new());
-        assert_eq!(captured_log::count(), 1);
+        assert_eq!(resource_log_lines().len(), 1);
     }
 
     /// ADR 0015: of two resources alike holding one UID, the First Sync
@@ -1325,10 +1286,7 @@ mod server_objects {
 
             assert_eq!(synced.titles(), titles, "{kept} kept");
             assert!(synced.href(titles[0]).ends_with(&format!("/{kept}.ics")));
-            assert_eq!(
-                captured_log::lines(),
-                [synced.kept_line(ignored, uid, kept)]
-            );
+            assert_eq!(resource_log_lines(), [synced.kept_line(ignored, uid, kept)]);
             assert_eq!(synced.sync(), None);
         }
     }
@@ -1893,7 +1851,7 @@ mod ignored_resources {
 
     /// Syncs, without a sync token unless `tokens`, and returns how many
     /// times it fetched the resource `name` and how many Log lines
-    /// [`captured_log`] counts it wrote.
+    /// [`resource_log_lines`] counts it wrote.
     fn sync_and_count(
         synced: &OnServer,
         proxy: &RewritingProxy,
@@ -1909,7 +1867,7 @@ mod ignored_resources {
         synced.sync();
         (
             proxy.requests_holding(&path) - fetched,
-            captured_log::count(),
+            resource_log_lines().len(),
         )
     }
 
@@ -2022,7 +1980,7 @@ mod ignored_resources {
 
             assert_eq!(synced.titles(), ["A alone"]);
             assert!(synced.href("A alone").ends_with("/a-alone.ics"));
-            assert_eq!(captured_log::count(), 1);
+            assert_eq!(resource_log_lines().len(), 1);
         }
     }
 

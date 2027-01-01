@@ -2,47 +2,7 @@ mod support;
 
 use freecal_core::{CoreError, ErrorCode, Provider, ServerLogin, Signal, StartedBy, SyncStatus};
 use support::radicale::{Radicale, RoutingStub, closed_port_url, http_stub, multistatus, redirect};
-use support::{Harness, account_sync_status, add_account_with_calendar, login};
-
-/// Every Log line this thread wrote, at any Log Level.
-mod captured_log {
-    use std::cell::RefCell;
-    use std::sync::Once;
-
-    thread_local! {
-        static LINES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    }
-
-    struct Capture;
-
-    impl log::Log for Capture {
-        fn enabled(&self, _: &log::Metadata) -> bool {
-            true
-        }
-
-        fn log(&self, record: &log::Record) {
-            let line = record.args().to_string();
-            LINES.with(|lines| lines.borrow_mut().push(line));
-        }
-
-        fn flush(&self) {}
-    }
-
-    /// Starts capturing this thread's Log lines, forgetting earlier ones.
-    pub(crate) fn start() {
-        static INSTALL: Once = Once::new();
-        INSTALL.call_once(|| {
-            log::set_logger(&Capture).unwrap();
-            log::set_max_level(log::LevelFilter::Trace);
-        });
-        LINES.with(|lines| lines.borrow_mut().clear());
-    }
-
-    /// The Log lines this thread wrote since [`start`].
-    pub(crate) fn lines() -> Vec<String> {
-        LINES.with(|lines| lines.borrow().clone())
-    }
-}
+use support::{Harness, account_sync_status, add_account_with_calendar, captured_log, login};
 
 #[test]
 fn adding_an_account_checks_its_credentials_and_keeps_its_password_in_the_keyring() {
@@ -196,7 +156,7 @@ fn a_server_that_isnt_a_caldav_server_stores_nothing() {
 }
 
 #[test]
-fn only_https_urls_are_servers() {
+fn an_address_that_is_neither_https_nor_this_computer_is_refused() {
     let harness = Harness::new();
     let core = harness.open();
 
@@ -357,6 +317,27 @@ fn a_redirect_to_an_address_with_a_login_is_not_followed_and_told_without_it() {
             url: "http://127.0.0.1/dav/".to_owned()
         }
     );
+}
+
+/// Without its scheme, such an address reads as one of the scheme `bob`,
+/// whose login no one can tell from the rest: nothing of it is told.
+#[test]
+fn a_redirect_to_what_is_no_servers_address_is_told_without_it() {
+    for location in ["bob:hunter2@dav.example.org/", "mailto:hunter2@example.org"] {
+        let server = RoutingStub::new(&[("/", redirect(location))]);
+        let harness = Harness::new();
+        let core = harness.open();
+
+        let error = core
+            .add_caldav_account(&login(&server.url, "alice", "secret"))
+            .unwrap_err();
+
+        assert!(
+            matches!(error, CoreError::NotCalDavServer),
+            "{location} gave {error:?}"
+        );
+        assert_nothing_stored(&harness, &core);
+    }
 }
 
 #[test]

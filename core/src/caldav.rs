@@ -4,9 +4,7 @@
 //! strings. Everything a server sends is untrusted.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
 
-use base64::Engine;
 use chrono_tz::Tz;
 use percent_encoding::percent_decode_str;
 use quick_xml::events::{BytesStart, BytesText, Event as XmlEvent};
@@ -18,6 +16,7 @@ use crate::remote::{
     Changes, FIRST_SYNC_PAGE, FetchToo, KnownVersions, Precondition, Put, SyncPoint, WriteOutcome,
 };
 use crate::{AvailableCalendar, CalDavLogin, Colour, CoreError, Result, ServerObject};
+use authorized_agent::{AuthorizedAgent, check_address, has_login};
 
 const DAV: &str = "DAV:";
 const CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
@@ -130,11 +129,134 @@ pub(crate) struct Discovered {
     pub user_addresses: Vec<String>,
 }
 
+/// Keeps the username and password where only [`AuthorizedAgent::run`] can
+/// read them, so that the compiler holds that no request with them is sent
+/// past [`check_address`].
+mod authorized_agent {
+    use std::time::Duration;
+
+    use base64::Engine;
+    use url::Url;
+
+    use crate::{CalDavLogin, CoreError, Result};
+
+    /// Sends requests with one Account's username and password, to
+    /// addresses [`check_address`] takes.
+    pub(super) struct AuthorizedAgent {
+        agent: ureq::Agent,
+        authorization: String,
+    }
+
+    impl AuthorizedAgent {
+        pub(super) fn new(login: &CalDavLogin) -> Self {
+            let credentials = format!("{}:{}", login.username, login.password);
+            let agent = ureq::Agent::config_builder()
+                // Answers with an error status are read, not failed.
+                .http_status_as_error(false)
+                // WebDAV's methods, such as PROPFIND, aren't HTTP's own.
+                .allow_non_standard_methods(true)
+                // `Client::send` follows a redirect itself, once it has checked
+                // where it leads.
+                .max_redirects(0)
+                // A new connection for each request: ureq would reuse one that
+                // an HTTP/1.0 server, such as Radicale on its own, closes after
+                // answering.
+                .max_idle_connections(0)
+                .timeout_connect(Some(Duration::from_secs(15)))
+                .timeout_global(Some(Duration::from_secs(60)))
+                .tls_config(
+                    ureq::tls::TlsConfig::builder()
+                        .provider(ureq::tls::TlsProvider::NativeTls)
+                        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                        .build(),
+                )
+                .build()
+                .new_agent();
+            Self {
+                agent,
+                authorization: format!(
+                    "Basic {}",
+                    base64::engine::general_purpose::STANDARD.encode(credentials)
+                ),
+            }
+        }
+
+        /// Sends `request` with `body` to `url`, with the username and
+        /// password. Follows no redirect. A request that can't be written,
+        /// as with a line break in the ETag the server gave, is the server
+        /// answering not as a CalDAV server.
+        pub(super) fn run(
+            &self,
+            url: &Url,
+            request: ureq::http::request::Builder,
+            body: Vec<u8>,
+        ) -> Result<ureq::http::Response<ureq::Body>> {
+            check_address(url)?;
+            let request = request
+                .uri(url.as_str())
+                .header("Authorization", &self.authorization)
+                .body(body)
+                .map_err(|_| CoreError::NotCalDavServer)?;
+            let sent = if url.scheme() == "http" {
+                // To this computer itself, so not through the proxy that the
+                // environment may name: it could be another computer, and
+                // would read the password.
+                let direct = self.agent.configure_request(request).proxy(None).build();
+                self.agent.run(direct)
+            } else {
+                self.agent.run(request)
+            };
+            sent.map_err(super::transport_error)
+        }
+
+        /// As if the environment named the proxy at `proxy`.
+        #[cfg(test)]
+        pub(super) fn use_proxy(&mut self, proxy: &str) {
+            self.agent = ureq::Agent::config_builder()
+                .allow_non_standard_methods(true)
+                .timeout_global(Some(Duration::from_secs(5)))
+                .proxy(Some(ureq::Proxy::new(proxy).unwrap()))
+                .build()
+                .new_agent();
+        }
+    }
+
+    /// Refuses an address FreeCal never sends the username and password to:
+    /// one with a login inside it, or one that isn't `https://`, where anyone on
+    /// the way could read them. The one exception is `http://` to this computer
+    /// itself. The errors don't hold the address, as it may hold a password.
+    pub(super) fn check_address(url: &Url) -> Result<()> {
+        if has_login(url) {
+            return Err(CoreError::ServerUrlWithLogin);
+        }
+        match url.scheme() {
+            "https" if url.has_host() => Ok(()),
+            "http" if on_this_computer(url) => Ok(()),
+            _ => Err(CoreError::InvalidServerUrl),
+        }
+    }
+
+    /// Whether `url` has a username or a password inside it.
+    pub(super) fn has_login(url: &Url) -> bool {
+        !url.username().is_empty() || url.password().is_some()
+    }
+
+    /// Whether the host of `url`, as parsed, is this computer itself:
+    /// `localhost`, `127.0.0.1` or `::1`.
+    fn on_this_computer(url: &Url) -> bool {
+        match url.host() {
+            Some(url::Host::Domain(domain)) => domain == "localhost",
+            Some(url::Host::Ipv4(address)) => address == std::net::Ipv4Addr::LOCALHOST,
+            Some(url::Host::Ipv6(address)) => address == std::net::Ipv6Addr::LOCALHOST,
+            None => false,
+        }
+    }
+}
+
 /// A connection to one CalDAV server, logged in as one user.
 pub(crate) struct Client {
-    agent: ureq::Agent,
+    agent: AuthorizedAgent,
     url: Url,
-    authorization: String,
 }
 
 impl Client {
@@ -146,36 +268,9 @@ impl Client {
         if login.username.contains(':') {
             return Err(CoreError::WrongCredentials);
         }
-        let credentials = format!("{}:{}", login.username, login.password);
-        let agent = ureq::Agent::config_builder()
-            // Answers with an error status are read, not failed.
-            .http_status_as_error(false)
-            // WebDAV's methods, such as PROPFIND, aren't HTTP's own.
-            .allow_non_standard_methods(true)
-            // Redirects aren't followed, so that the password only ever goes
-            // to the server the user named.
-            .max_redirects(0)
-            // A new connection for each request: ureq would reuse one that
-            // an HTTP/1.0 server, such as Radicale on its own, closes after
-            // answering.
-            .max_idle_connections(0)
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .timeout_global(Some(Duration::from_secs(60)))
-            .tls_config(
-                ureq::tls::TlsConfig::builder()
-                    .provider(ureq::tls::TlsProvider::NativeTls)
-                    .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                    .build(),
-            )
-            .build()
-            .new_agent();
         Ok(Self {
-            agent,
+            agent: AuthorizedAgent::new(login),
             url,
-            authorization: format!(
-                "Basic {}",
-                base64::engine::general_purpose::STANDARD.encode(credentials)
-            ),
         })
     }
 
@@ -454,33 +549,6 @@ impl Client {
         member_url(&calendar, href)
     }
 
-    /// Sends `request` with `body` to `url`, with the username and password:
-    /// the one place that adds them, so that no address [`check_address`]
-    /// refuses gets them, whichever way it came here. Follows no redirect.
-    fn run(
-        &self,
-        url: &Url,
-        request: ureq::http::request::Builder,
-        body: Vec<u8>,
-    ) -> Result<ureq::http::Response<ureq::Body>> {
-        check_address(url)?;
-        let request = request
-            .uri(url.as_str())
-            .header("Authorization", &self.authorization)
-            .body(body)
-            .map_err(|_| CoreError::InvalidServerUrl)?;
-        let sent = if url.scheme() == "http" {
-            // To this computer itself, so not through the proxy that the
-            // environment may name: it could be another computer, and would
-            // read the password.
-            let direct = self.agent.configure_request(request).proxy(None).build();
-            self.agent.run(direct)
-        } else {
-            self.agent.run(request)
-        };
-        sent.map_err(transport_error)
-    }
-
     /// Sends a conditional write, `request` with `body`, to `url`, following
     /// no redirect: a failed precondition, or an object gone, is
     /// [`WriteOutcome::ServerChanged`], and a refusal for want of
@@ -491,7 +559,7 @@ impl Client {
         request: ureq::http::request::Builder,
         body: Vec<u8>,
     ) -> Result<WriteOutcome<ureq::http::Response<ureq::Body>>> {
-        let response = self.run(url, request, body)?;
+        let response = self.agent.run(url, request, body)?;
         match response.status().as_u16() {
             200..=299 => Ok(WriteOutcome::Done(response)),
             404 | 412 => Ok(WriteOutcome::ServerChanged),
@@ -615,15 +683,14 @@ impl Client {
     }
 
     /// Asks for `properties` of the resource at `url` and, at
-    /// [`Depth::One`], of its members. Follows redirects within the server. Returns the
-    /// `multistatus` answer and the URL that gave it.
+    /// [`Depth::One`], of its members. Returns what [`Client::send`] does.
     fn propfind(&self, url: &Url, depth: Depth, properties: &[Property]) -> Result<(Element, Url)> {
         self.send(b"PROPFIND", url, depth, propfind_body(properties))
     }
 
     /// Sends a WebDAV request whose answer is a `multistatus`, such as a
     /// `PROPFIND` or a `REPORT`, with the XML `body`. Follows redirects
-    /// within the server. Returns the answer and the URL that gave it.
+    /// [`may_redirect`] allows. Returns the answer and the URL that gave it.
     fn send(
         &self,
         method: &[u8],
@@ -639,7 +706,7 @@ impl Client {
                 .method(method.clone())
                 .header("Depth", depth.header())
                 .header("Content-Type", "application/xml; charset=utf-8");
-            let response = self.run(&url, request, body.clone())?;
+            let response = self.agent.run(&url, request, body.clone())?;
             let status = response.status().as_u16();
             let location = response
                 .headers()
@@ -648,8 +715,9 @@ impl Client {
                 .and_then(|location| url.join(location.trim()).ok());
             match location {
                 Some(to) if matches!(status, 301 | 302 | 303 | 307 | 308) => {
-                    if !same_server(&url, &to) {
-                        return Err(CoreError::RedirectedElsewhere(without_login(to)));
+                    if !may_redirect(&url, &to) {
+                        return Err(told_redirect(to)
+                            .map_or(CoreError::NotCalDavServer, CoreError::RedirectedElsewhere));
                     }
                     if redirects < MAX_REDIRECTS {
                         redirects += 1;
@@ -675,8 +743,11 @@ struct Listing {
     zone: Option<Tz>,
 }
 
-/// A Calendar's address as FreeCal stores it, which is untrusted too.
+/// A Calendar's address as FreeCal stores it, which is untrusted too: one
+/// FreeCal won't follow is refused for the rule it breaks.
 fn stored_url(server: &Url, calendar: &str) -> Result<Url> {
+    let url = join_href(server, calendar).ok_or(CoreError::NotCalDavServer)?;
+    check_address(&url)?;
     follow_href(server, calendar).ok_or(CoreError::InvalidServerUrl)
 }
 
@@ -799,53 +870,26 @@ fn strong_etag(value: &str) -> Option<String> {
     (!value.is_empty() && !value.starts_with("W/")).then(|| value.to_owned())
 }
 
-/// Refuses an address FreeCal never sends the username and password to:
-/// one with a login inside it, or one that isn't `https://`, where anyone on
-/// the way could read them. The one exception is `http://` to this computer
-/// itself. The errors don't hold the address, as it may hold a password.
-fn check_address(url: &Url) -> Result<()> {
-    if has_login(url) {
-        return Err(CoreError::ServerUrlWithLogin);
+/// The address `to` of a redirect FreeCal doesn't follow, as it is told to
+/// the user: without the username and password inside it. None without a
+/// host, as `bob:secret@example.org` reads: that is no server's address, and
+/// a login in it couldn't be told from the rest.
+pub(crate) fn told_redirect(mut to: Url) -> Option<Url> {
+    if !to.has_host() {
+        return None;
     }
-    match url.scheme() {
-        "https" if url.has_host() => Ok(()),
-        "http" if on_this_computer(url) => Ok(()),
-        _ => Err(CoreError::InvalidServerUrl),
+    if has_login(&to) {
+        to.set_username("").ok()?;
+        to.set_password(None).ok()?;
     }
-}
-
-/// Whether `url` has a username or a password inside it.
-fn has_login(url: &Url) -> bool {
-    !url.username().is_empty() || url.password().is_some()
-}
-
-/// `url` without the username and password inside it.
-fn without_login(mut url: Url) -> Url {
-    if has_login(&url) {
-        // Only a URL that can't have a login refuses it.
-        url.set_username("").expect("a URL with a login has a host");
-        url.set_password(None)
-            .expect("a URL with a login has a host");
-    }
-    url
-}
-
-/// Whether the host of `url`, as parsed, is this computer itself:
-/// `localhost`, `127.0.0.1` or `::1`.
-fn on_this_computer(url: &Url) -> bool {
-    match url.host() {
-        Some(url::Host::Domain(domain)) => domain == "localhost",
-        Some(url::Host::Ipv4(address)) => address == std::net::Ipv4Addr::LOCALHOST,
-        Some(url::Host::Ipv6(address)) => address == std::net::Ipv6Addr::LOCALHOST,
-        None => false,
-    }
+    Some(to)
 }
 
 /// Whether a redirect from `from` to `to` stays with the server the user
 /// named, so that the password may go along: an address [`check_address`]
 /// takes, on the same host and port, or on the same host moving from `http`
 /// to `https` on their usual ports.
-fn same_server(from: &Url, to: &Url) -> bool {
+fn may_redirect(from: &Url, to: &Url) -> bool {
     check_address(to).is_ok()
         && from.host_str() == to.host_str()
         && ((from.scheme() == to.scheme() && from.port() == to.port())
@@ -855,13 +899,18 @@ fn same_server(from: &Url, to: &Url) -> bool {
                 && to.port().is_none()))
 }
 
+/// The URL that `href`, from an answer from `base`, names, unchecked.
+fn join_href(base: &Url, href: &str) -> Option<Url> {
+    base.join(href.trim()).ok()
+}
+
 /// The URL that `href`, from an answer from `base`, names: one FreeCal may
 /// send the password to. That rules out what [`check_address`] refuses, and
 /// moving from `https` to `http`, also on this computer. Unlike a redirect,
 /// it may name another host, as iCloud's calendar homes do: the server it
 /// comes from has the password already.
 fn follow_href(base: &Url, href: &str) -> Option<Url> {
-    base.join(href.trim()).ok().filter(|url| {
+    join_href(base, href).filter(|url| {
         check_address(url).is_ok() && !(base.scheme() == "https" && url.scheme() == "http")
     })
 }
@@ -1255,6 +1304,7 @@ fn parse(xml: &str) -> Option<Element> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ErrorCode;
 
     #[test]
     fn a_write_refused_for_its_content_is_no_refusal_of_writes() {
@@ -1375,22 +1425,22 @@ mod tests {
         let url = |text| Url::parse(text).unwrap();
         let from = url("http://localhost/");
 
-        assert!(same_server(&from, &url("http://localhost/dav/")));
-        assert!(same_server(&from, &url("https://localhost/dav/")));
-        assert!(!same_server(&from, &url("http://127.0.0.1/dav/")));
-        assert!(!same_server(&from, &url("http://localhost:8080/")));
-        assert!(!same_server(&url("https://localhost/"), &from));
+        assert!(may_redirect(&from, &url("http://localhost/dav/")));
+        assert!(may_redirect(&from, &url("https://localhost/dav/")));
+        assert!(!may_redirect(&from, &url("http://127.0.0.1/dav/")));
+        assert!(!may_redirect(&from, &url("http://localhost:8080/")));
+        assert!(!may_redirect(&url("https://localhost/"), &from));
         let from = url("https://dav.example.org/");
-        assert!(same_server(&from, &url("https://dav.example.org/dav/")));
-        assert!(!same_server(&from, &url("https://evil.example.org/dav/")));
-        assert!(!same_server(&from, &url("http://dav.example.org/")));
-        assert!(!same_server(
+        assert!(may_redirect(&from, &url("https://dav.example.org/dav/")));
+        assert!(!may_redirect(&from, &url("https://evil.example.org/dav/")));
+        assert!(!may_redirect(&from, &url("http://dav.example.org/")));
+        assert!(!may_redirect(
             &from,
             &url("https://alice:pw@dav.example.org/dav/")
         ));
         // Never there, even between two addresses without encryption.
         let unencrypted = url("http://dav.example.org/");
-        assert!(!same_server(&unencrypted, &unencrypted));
+        assert!(!may_redirect(&unencrypted, &unencrypted));
     }
 
     #[test]
@@ -1459,12 +1509,7 @@ mod tests {
         let url = Url::parse(&format!("http://{}/", closed.local_addr().unwrap())).unwrap();
         drop(closed);
         let mut client = client(url.as_str());
-        client.agent = ureq::Agent::config_builder()
-            .allow_non_standard_methods(true)
-            .timeout_global(Some(Duration::from_secs(5)))
-            .proxy(Some(ureq::Proxy::new(&proxy_url).unwrap()))
-            .build()
-            .new_agent();
+        client.agent.use_proxy(&proxy_url);
 
         let result = client.propfind(&url, Depth::Zero, &[GETETAG]);
 
@@ -1488,6 +1533,32 @@ mod tests {
             matches!(waiting, Err(std::io::ErrorKind::WouldBlock)),
             "{waiting:?}"
         );
+    }
+
+    #[test]
+    fn a_stored_calendar_address_is_refused_for_the_rule_it_breaks() {
+        let server = Url::parse("https://dav.example.org/").unwrap();
+        let code = |calendar| stored_url(&server, calendar).unwrap_err().code();
+
+        assert_eq!(
+            code("https://bob:pw@dav.example.org/work/"),
+            ErrorCode::ServerUrlWithLogin
+        );
+        assert_eq!(
+            code("http://dav.example.org/work/"),
+            ErrorCode::InvalidServerUrl
+        );
+        assert_eq!(code("http://localhost/work/"), ErrorCode::InvalidServerUrl);
+        assert_eq!(code("https://[work/"), ErrorCode::NotCalDavServer);
+    }
+
+    /// The server gave the ETag, so the Account's address isn't at fault.
+    #[test]
+    fn an_etag_no_request_can_carry_is_the_servers_fault() {
+        let deleted =
+            client("https://dav.example.org/").delete("/work/", "/work/a.ics", "\"a\nb\"");
+
+        assert!(matches!(deleted, Err(CoreError::NotCalDavServer)));
     }
 
     #[test]

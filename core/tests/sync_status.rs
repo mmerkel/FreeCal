@@ -556,6 +556,31 @@ fn a_stored_sync_error_is_made_plain_again() {
     assert_eq!(message.chars().count(), 200);
 }
 
+#[test]
+fn a_stored_redirect_address_is_read_without_the_login_inside_it() {
+    let server = Server::new();
+    server.harness.arrange_local_store(&format!(
+        "UPDATE calendar SET last_sync_outcome =
+             '{{\"kind\":\"syncError\",\"error\":{{\"code\":\"redirectedElsewhere\",\"url\":\"https://bob:hunter2@dav.example.org/\"}}}}'
+             WHERE id = {home}",
+        home = server.home.0,
+    ));
+
+    let server = server.relaunch();
+
+    assert_eq!(
+        server
+            .calendar_status(server.home)
+            .last_sync
+            .map(|finished| finished.outcome),
+        Some(SyncOutcome::SyncError {
+            error: ErrorCode::RedirectedElsewhere {
+                url: "https://dav.example.org/".to_owned()
+            }
+        })
+    );
+}
+
 /// A stored Sync Record that doesn't read is a Local Store Malfunction
 /// (ADR 0021, case 1).
 #[test]
