@@ -118,3 +118,8 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
   - **Near misses of 2027-01-01 ended:** the two that called these texts untrue where the server refuses writes.
   - **Decisions, for review:** none. **Builds on:** none. **Near misses:** none. **New terms:** none.
   - **Conformance Breaches:** none. **Switched-off tests:** none. **Follow-up tickets:** none.
+- 2027-01-02 (/review-ticket, run of part B, 192 to 18): Review of 67d0a92..a4ae5f5.
+  - **Fixed:** the comment of the tray's Quit where the window can't be asked (`ask_to_quit`, `src-tauri/src/main.rs`) still said that the Unsent Changes "are sent once FreeCal runs again"; it now says that the next start tries to send them. The list under "Rule replaced" above missed it.
+  - **Checked, nothing found:** the dialog's three texts are word for word those agreed above, in `src/i18n/en.ts` and in the tests. The longer one fits: the shared `Dialog` has a fixed width, wraps its text and scrolls its body if the window is too low; read from the component, not looked at in the real window. By concept, no other comment or document in force promises a send at the next start: the spec, the ADRs, `GLOSSARY.md`, the release document, `core/`, `src-tauri/` and `src/`. Older ticket comments keep the old texts as history.
+  - **Declined:** none. **Decisions, for review:** none. **Near misses:** none. **New terms:** none.
+  - **Conformance Breaches:** none. **Switched-off tests:** none. **Follow-up tickets:** none.

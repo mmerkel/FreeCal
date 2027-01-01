@@ -799,7 +799,7 @@ fn open_main_window(app: &AppHandle) {
 /// Has the frontend quit as Quit in the main menu does, trying to send the
 /// Unsent Changes first. Where the window can't be asked, FreeCal quits at
 /// once, as the user asked: the Unsent Changes stay in the Local Store
-/// and are sent once FreeCal runs again.
+/// for the next start, which tries to send them.
 fn ask_to_quit(app: &AppHandle) {
     if let Err(error) = app.emit_to(MAIN_WINDOW, QUIT_ASKED_EVENT, ()) {
         log::warn!("Couldn't ask the window to quit, quitting at once: {error}");
