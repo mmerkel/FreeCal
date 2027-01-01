@@ -16,7 +16,7 @@ Spec: "Time zones and locale"; "Untrusted content". ADRs 0007, 0017, 0021.
 
 **Effort:** M
 
-**Version:** unassigned
+**Version:** 0.4
 
 - [ ] An Event with a start and end in a `TZID` FreeCal doesn't know, renamed in FreeCal, has on the server the same `DTSTART`, `DTEND` and `VTIMEZONE` as before (against Radicale)
 - [ ] The same for an Event with one floating end and one with a zone
@@ -28,3 +28,4 @@ Spec: "Time zones and locale"; "Untrusted content". ADRs 0007, 0017, 0021.
 ## Comments
 
 - 2027-01-01: From the review of 187 (its decisions 2 and 3). ADR 0021 (2026-11-29) asks that a loss of what the server holds fails or is shown. Strongest con: it reverses decision 6 of ticket 175, which the user approved on 2026-11-28 (the server's zone name is lost on the next write), and adds code to the reader, writer and edits for rare Events. Smaller alternative: keep the loss, and name it in the details before the user edits, with ticket 197's mark, whose comparison now takes the dropped `TZID` as deliberate. Ticket 247 asks about the same times ("they have a zone, so floating would be wrong"); its answer may change this ticket.
+- 2027-01-01, the user: not for 0.1, maybe 0.4; still to be triaged. To see whether the user's own Events bump into this, ticket 336's check of their Google exports also counts Events with a `TZID` FreeCal doesn't know and those with only one floating time. If there are any, whether this moves into 0.1 is decided with the user before the import.

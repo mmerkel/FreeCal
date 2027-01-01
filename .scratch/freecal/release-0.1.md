@@ -168,7 +168,7 @@ A test that can't pass until a later ticket is switched off, naming that ticket,
 
 - **0.2:** Google (27, 208, 210 to 214, with the export, 09, which 214 needs) and reminders (12, 141) (Google is reconsidered if the user's calendars have all moved to CalDAV); the relaxed Undo rule for a server that rewrites an Event after receiving it (338); tickets 322 and 323, after the open question of `later/occurrence-following-discussion.md` is decided.
 - **0.3:** the remaining Divergence work of ADR 0024, decided separately for each of the three kinds after some weeks of use; Restore Version and Revert Change (314, 340); dropping old history (185); the Status Marks (202), which the Conflict list needs. To be discussed with the user before the Undo's part (ticket 313) is built: a move whose other Calendar was removed, which blocks Ctrl+Z for good in 0.1.
-- **0.4:** feeds that change their Event IDs at every download (337).
+- **0.4:** feeds that change their Event IDs at every download (337); perhaps the time zone a pinned Event came with (346, to be triaged).
 - **Before 1.0, unassigned:** attendees, time zone settings, Floating Events. Also unassigned, taken out of tickets reduced for 0.1: 339 (the window's part of refused writes), 341 (several Calendars restored at once), 342 (`.rpm` and AppImage).
 
 The `**Version:**` line of each ticket decides; this list only sums up.

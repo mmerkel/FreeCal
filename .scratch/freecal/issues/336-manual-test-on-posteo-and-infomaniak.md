@@ -6,6 +6,8 @@
 
 **Do the user's own Events trigger it?** The user exports their calendars from Google and names the files. An agent writes a quick throwaway check, not committed, that lists the Events that could make a server send mail: those with an `ORGANIZER` and `ATTENDEE`s, apart by whether the organizer is an address of the user's own (the server may invite the guests) or someone else's (it may send the organizer an answer), and by whether they are past or to come. The check only reads the files and sends nothing; the files, and names and addresses from them, stay out of the repository and the ticket, which gets counts only. Best done before the first try after phase B.
 
+**Do their times keep their zone?** The same throwaway check counts, per calendar, the Events with a `TZID` FreeCal doesn't know (by the reader's own rules, `iana_zone` in `core/src/ical/read/mod.rs` and the `X-LIC-LOCATION` of its `VTIMEZONE`), with each such `TZID`; those with only one of start and end floating; and those with both floating, which get a Pinned Zone. An edit in FreeCal, of the title too, makes the times of the first two floating on the server (ticket 346, planned for 0.4). If there are any, settle with the user before the import whether 346 moves into 0.1. Only the counts and the unknown `TZID`s go into the ticket.
+
 Release: `release-0.1.md`, "The manual test"; US-94 to US-97. ADRs 0019, 0026, 0027.
 
 **Blocked by:** 11, 18, 28, 197, 203, 207, 218, 243, 330, 332, 334, 343
@@ -18,6 +20,7 @@ Release: `release-0.1.md`, "The manual test"; US-94 to US-97. ADRs 0019, 0026, 0
 
 - [ ] Invitations: the code read, the invented Event imported on both servers, the outcome in a comment here
 - [ ] The user's Google exports checked for Events that would trigger invitations or answers, the counts in a comment here, and what to do about them settled with the user before the import below
+- [ ] The same exports checked for Events with an unknown `TZID` or floating times, the counts in a comment here; if there are any of ticket 346's, whether it moves into 0.1 settled with the user
 - [ ] Posteo: creating, editing, moving and deleting, single and recurring, from FreeCal and from the other side (its web page or a phone), and offline
 - [ ] Infomaniak: the same
 - [ ] "Save, sync, reopen the editor" on both: if the server rewrites the Event and the editor then says "was changed meanwhile", that is fixed in 0.1
@@ -31,3 +34,4 @@ Release: `release-0.1.md`, "The manual test"; US-94 to US-97. ADRs 0019, 0026, 0
 
 - 2026-12-31: written in session 3 of `.scratch/release-0.1-work-plan.md`.
 - 2027-01-01 (with the user): the check of the user's own Google exports added. The agent asks the user for the files when part B is done.
+- 2027-01-01 (with the user): the check for unknown `TZID`s and floating times in the Google exports added, from ticket 346.
