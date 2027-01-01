@@ -87,3 +87,4 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
   - New terms: none. Follow-up tickets: none.
   - Conformance Breaches: none
 - 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included. Decision 4 (late writes) isn't among them: it is still being discussed.
+- 2027-01-01, the user, on decision 4 (late writes): stays as built here; the better rule worked out with the user is ticket 357, to be triaged.

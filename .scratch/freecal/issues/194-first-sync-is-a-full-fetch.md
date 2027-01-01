@@ -103,3 +103,4 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
   - **Follow-up tickets:** none.
   - Conformance Breaches: none
 - 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included. Decisions 1 and 2 of the last review came after the report and are still for review.
+- 2027-01-01, the user, on decisions 1 and 2 of the last review: both ok. A resource without Events is an Ignored Resource, and a listing that looks whole is believed.

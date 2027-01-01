@@ -37,3 +37,9 @@ Release: `release-0.1.md`, "The manual test"; US-94 to US-97. ADRs 0019, 0026, 0
 - 2027-01-01 (with the user): the check for unknown `TZID`s and floating times in the Google exports added, from ticket 346.
 - 2027-01-01 (with the user): the count of two Exceptions for one Occurrence added, from ticket 348.
 - 2027-01-01 (with the user): the count of rules FreeCal can't expand added, from ticket 350.
+- 2027-01-01: the user's two Google exports (work and private, as of that day) checked with a throwaway script that only read them. Counts, work / private:
+  - Events 3480 / 1421, Exceptions 234 / 62.
+  - With guests other than the user: 1 / 0, past, the user the organizer. With the user as the only guest and no organizer: 1 / 0, past. With someone else as organizer: none. **Decided by the user:** the work export is imported from a copy without that Event's guests and organizer, marked "MODIFIED" in its file name; the user has its place. An export made anew has them again.
+  - Unknown `TZID`s, floating times, Occurrences with two Exceptions: none, so 346 and 348 stay in 0.4.
+  - Repeat Rules: all of ordinary form; still to be run through FreeCal's own reader (350).
+  - Exceptions whose Recurring Event isn't in the file: 0 / 5, past, left from an import into Google in 2017; how FreeCal imports them is still to be looked at.
