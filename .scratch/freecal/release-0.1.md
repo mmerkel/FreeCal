@@ -9,7 +9,7 @@ The first version meant for daily use, by its author first: Local Calendars, Cal
 Everything built so far stays, except what "Differences from the spec" and phase A take out. What the tickets below add or change:
 
 - **Calendars:** Local, CalDAV both ways, and **Subscribed Calendars** (`GLOSSARY.md`). A Subscribed Calendar is read-only, is listed in the sidebar group "Subscriptions", and is refreshed hourly and by "Sync now". Its changes are in the Calendar History. Its address is kept in the keyring, as a secret iCal address works like a password, and never reaches the Log or an error text. If a refresh fails, the last Events stay, with a Sync Error.
-- **Sync Divergence** (ADR 0027): the server's version wins, including all changed Occurrences of the Event. A toast stays until dismissed. The replaced change keeps a permanent mark in the Calendar History, also shown in the Event's History.
+- **Sync Divergence** (ADR 0027): the server's version wins: for a Recurring Event with all its Exceptions if its own Event Entry differs, otherwise for each Exception on its own. A toast stays until dismissed. The replaced change keeps a permanent mark in the Calendar History, also shown in the Event's History.
 - **Undo and redo** (ADR 0027): only without a Divergence; any later change blocks. A toast says so, and the step stays, so older steps are out of reach too. A step over several Events is all or nothing.
 - **Stale Edit** (ADR 0027): a notice in the editor as soon as the change arrives. The draft stays editable and selectable, only Save is disabled, and Cancel closes. A stale drag or delete is refused with a toast, and the drag snaps back.
 - **Histories:** An Event's History and the Calendar History, to view only.
@@ -92,7 +92,7 @@ The order of the rows is the order of work. Each ticket has the line `**Version:
 | 218 | An edited description drops its HTML |
 | 18 | Reduced: quitting with unsent changes, without Conflicts as a reason |
 
-**Then a first try against Posteo and Infomaniak**, each with a test calendar, so that surprises show early.
+**Then a first try against Posteo and Infomaniak**, each with a test calendar, so that surprises show early. No file with real guests is imported there before the check of the user's Google exports (ticket 336, its first two boxes); **ask the user for those `.ics` files when part B is done**.
 
 ### C. What the user sees
 
@@ -125,7 +125,7 @@ Then the tag `v0.1.0`.
 - Creating, editing, moving and deleting, single and recurring, from both sides, and offline.
 - "Save, sync, reopen the editor": if the server rewrites the Event and the editor then says "was changed meanwhile", that is fixed in 0.1.
 - "Save, sync, Ctrl+Z": a blocked Undo is accepted in 0.1 and only noted for 0.2 (338).
-- Importing a Google export into the test calendar. **First** find out, from the code and with an invented Event whose only guest is an address of the user's own, whether importing Events with attendees makes the server send invitations. If it does, settle that before any real export is imported.
+- Importing a Google export into the test calendar. **First** find out, from the code and with an invented Event whose only guest is an address of the user's own, whether importing Events with attendees makes the server send invitations. An agent also checks the user's Google exports, whose files the user names, for Events that would trigger it. If any would, settle that before any real export is imported.
 
 ## How it is built
 

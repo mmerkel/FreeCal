@@ -26,3 +26,4 @@ Spec: as ticket 247 leaves it. ADRs 0007, 0012.
 
 - 2026-12-02 (with the user): a draft; waits for the decisions of ticket 247.
 - 2026-12-03: ADR 0022 replaces the Normal Form: a floating Recurring Event's recurrence IDs and excluded dates are wall times without a zone, and `RecurrenceId::conforming_to` is the one step that gives the stored form (256, 257).
+- 2027-01-01 (with the user, from 186's question): 186 rewrites floating times in the Unimplemented Fields (`RDATE`, the `UNTIL` and `EXDATE`s of a rule FreeCal can't expand) into the Pinned Zone where an edit gives a pinned Event's times their zone. Here that step goes, or serves where the user gives a Floating Event a zone; whatever 247 leaves pinned still needs it.

@@ -66,7 +66,7 @@ Not in 0.1, so no module, type, column or parameter is prepared for it: the merg
 
 ### The outcomes, from `compare_event` to the plan
 
-`compare_event(base, ours, theirs)` answers per UID: `Conflict`, or `Decided` with an outcome per Occurrence. 0.1 turns them into the plan by one rule, a function in `sync/plan.rs`:
+`compare_event(base, ours, theirs)` answers per UID: `Conflict`, or `Decided` with an outcome per Occurrence; 189 gives an Exception changed differently on both sides an outcome of its own there, which today makes the whole UID a `Conflict`. 0.1 turns them into the plan by one rule, a function in `sync/plan.rs`:
 
 | Outcome of the comparison | In the plan |
 |---|---|
@@ -74,10 +74,11 @@ Not in 0.1, so no module, type, column or parameter is prepared for it: the merg
 | only `Theirs` changed anything in the UID | follow the server |
 | only `Ours` | keep the user's; it stays different from the server's mark and is sent |
 | both to the same content (`Agreed`) | the server's mark moves to the user's version |
-| `Conflict`, or `Combined` for any Occurrence | a Server Event Replacement of the whole UID |
-| a mix of `Ours`, `Theirs` and `Agreed` over different Occurrences, none `Combined` | each Occurrence by its own row, as ticket 189 asks for changes to different Exceptions |
+| `Conflict` of the UID (the Recurring Event's own Event Entry, its Excluded Dates included, changed on one side and anything on the other), or `Combined` for the Event that isn't an Exception | a Server Event Replacement of the whole UID |
+| `Conflict` or `Combined` for an Exception, the Recurring Event's Event Entry not differing | a Server Event Replacement of that Exception alone |
+| a mix over different Exceptions | each by its own row (decided 2027-01-01, ADR 0027) |
 
-- A replacement writes the server's versions of every single Event of the UID, ends the User's Versions and sends nothing.
+- A replacement writes the server's versions of every single Event of the UID, or of the one Exception, ends the User's Versions and sends nothing.
 - `Combined` is read as "replace", so `comparison/` keeps its result although 0.1 never writes it. Strongest con: code whose result is thrown away; kept, as the merge of 0.3 needs it and ticket 330 decides that `compare_event` stays.
 - The plan names the Event Entries **the user had changed** among the replaced ones: those whose `Ours` differs from `Base`, a deletion included. 332 records them.
 
