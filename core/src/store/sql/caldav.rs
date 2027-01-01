@@ -5,14 +5,15 @@
 //! but for [`Store::has_guests`]: each write takes a
 //! [`SyncEngineWritePermission`], which only [`crate::sync`] can make, and is
 //! a method of a [`DatabaseTransaction`], and the reads are methods of
-//! [`Store`]. The CalDAV Sender's write of a Send Failure sits here too.
+//! [`Store`]. The writes of a Send Failure and of the Unanswered Sends sit here
+//! too.
 
 use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, params};
 
 use super::{StoredRow, computed, row_id, stored};
-use crate::store::{DatabaseTransaction, Store};
+use crate::store::{CurrentVersions, DatabaseTransaction, Store};
 use crate::sync::SyncEngineWritePermission;
 use crate::sync::caldav::{KnownServerResource, ResourceVersion};
 use crate::{CalendarId, Result};
@@ -117,6 +118,68 @@ impl DatabaseTransaction<'_> {
                (SELECT 1 FROM differing_event_entry WHERE calendar_id = ?1 AND uid = ?2) \
              ON CONFLICT (calendar_id, uid) DO UPDATE SET send_failure = excluded.send_failure",
             params![calendar_id.0, uid, send_failure],
+        )?;
+        Ok(())
+    }
+
+    /// (new term, code only) Records the Unanswered Send of the UID `uid` in
+    /// the Calendar `calendar_id`, in place of any it had: `sent`, all its
+    /// current Entry Versions, and as sent without one each Event Entry the
+    /// server holds and the user has deleted.
+    pub(crate) fn set_unanswered_send(
+        &self,
+        permission: &SyncEngineWritePermission,
+        calendar_id: CalendarId,
+        uid: &str,
+        sent: &CurrentVersions,
+    ) -> Result<()> {
+        self.delete_unanswered_send(permission, calendar_id, uid)?;
+        let mut insert = (self.tx).prepare_cached(
+            "INSERT INTO unanswered_send (event_entry, entry_version) VALUES (?1, ?2)",
+        )?;
+        for (event_entry, version) in sent.iter() {
+            insert.execute(params![event_entry.0, version.0])?;
+        }
+        self.tx
+            .prepare_cached(
+                "INSERT INTO unanswered_send (event_entry) SELECT id FROM event_entry \
+                 WHERE calendar_id = ?1 AND uid = ?2 AND server_version IS NOT NULL \
+                   AND id NOT IN (SELECT event_entry FROM unanswered_send)",
+            )?
+            .execute(params![calendar_id.0, uid])?;
+        Ok(())
+    }
+
+    /// (new term, code only) Removes the Unanswered Send of the UID `uid` in
+    /// the Calendar `calendar_id`, if it has one.
+    pub(crate) fn delete_unanswered_send(
+        &self,
+        _: &SyncEngineWritePermission,
+        calendar_id: CalendarId,
+        uid: &str,
+    ) -> Result<()> {
+        self.tx
+            .prepare_cached(
+                "DELETE FROM unanswered_send WHERE event_entry IN \
+                 (SELECT id FROM event_entry WHERE calendar_id = ?1 AND uid = ?2)",
+            )?
+            .execute(params![calendar_id.0, uid])?;
+        Ok(())
+    }
+
+    /// (new term, code only) Removes every Unanswered Send of the Calendar
+    /// `calendar_id`.
+    pub(crate) fn delete_unanswered_sends(
+        &self,
+        _: &SyncEngineWritePermission,
+        calendar_id: CalendarId,
+    ) -> Result<()> {
+        self.tx.execute(
+            "DELETE FROM unanswered_send WHERE event_entry IN \
+             (SELECT event_entry.id FROM unanswered_send \
+              JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
+              WHERE calendar_id = ?1)",
+            [calendar_id.0],
         )?;
         Ok(())
     }

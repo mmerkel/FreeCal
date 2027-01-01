@@ -987,6 +987,49 @@ impl Store {
         Ok(versions)
     }
 
+    /// (new term, code only) The Unanswered Send of the UID `uid` in the
+    /// Calendar `calendar_id`: the Entry Versions sent, in the order of their
+    /// Event Entries, an empty list where its deletion was; none where every
+    /// send of it was answered.
+    pub(crate) fn unanswered_send(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+    ) -> Result<Option<Vec<UidEvent>>> {
+        let sent: bool = (self.conn)
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM unanswered_send \
+                   JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
+                 WHERE calendar_id = ?1 AND uid = ?2)",
+            )?
+            .query_row(params![calendar_id.0, uid], |row| computed(row, 0))?;
+        if !sent {
+            return Ok(None);
+        }
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {UID_EVENT}, {EVENT_FIELDS}, unimplemented FROM \
+               (SELECT entry_version.*, calendar_id, uid FROM unanswered_send \
+                JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
+                JOIN entry_version ON entry_version.id = unanswered_send.entry_version) \
+             WHERE calendar_id = ?1 AND uid = ?2 ORDER BY event_entry"
+        ))?;
+        let versions = stmt
+            .query_map(params![calendar_id.0, uid], uid_event)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some(versions))
+    }
+
+    /// (new term, code only) Whether a Calendar has an Unanswered Send.
+    pub(crate) fn has_unanswered_sends(&self, calendar_id: CalendarId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM unanswered_send \
+               JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
+             WHERE calendar_id = ?1)",
+            [calendar_id.0],
+            |row| computed(row, 0),
+        )?)
+    }
+
     /// The UIDs of a Calendar's Events.
     pub fn event_uids(&self, calendar_id: CalendarId) -> Result<HashSet<String>> {
         let mut stmt = self.conn.prepare(

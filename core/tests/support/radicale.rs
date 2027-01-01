@@ -524,8 +524,8 @@ pub fn closed_port_url() -> String {
 /// [`RewritingProxy::drop_etags_of_writes`] it answers a `PUT` without the
 /// ETag, as RFC 4791 §5.3.4 lets a server that changed the text it stored.
 /// Between [`RewritingProxy::lose_answers_of_writes`] and
-/// [`RewritingProxy::come_back`] it passes a `PUT` on and closes the
-/// connection unanswered, as one that breaks once the server has written.
+/// [`RewritingProxy::come_back`] it passes a `PUT` or `DELETE` on and
+/// closes the connection unanswered, as one that breaks once the server has written.
 /// [`RewritingProxy::hold_answer`] has it keep one answer back, as a slow
 /// server's.
 pub struct RewritingProxy {
@@ -620,7 +620,7 @@ impl RewritingProxy {
                     }
                 }
                 let mut response = agent.run(request.body(body).unwrap()).unwrap();
-                if method == "PUT" && loses.load(Ordering::SeqCst) {
+                if ["PUT", "DELETE"].contains(&method) && loses.load(Ordering::SeqCst) {
                     continue;
                 }
                 let mut answer = response.body_mut().read_to_string().unwrap_or_default();
@@ -687,7 +687,7 @@ impl RewritingProxy {
         self.away.store(true, Ordering::SeqCst);
     }
 
-    /// Passes each `PUT` on and its answer not back from now on.
+    /// Passes each `PUT` and `DELETE` on and its answer not back from now on.
     pub fn lose_answers_of_writes(&self) {
         self.lost_answers.store(true, Ordering::SeqCst);
     }

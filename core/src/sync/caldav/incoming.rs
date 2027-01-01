@@ -20,7 +20,7 @@ use crate::history::{SnapshotOrigin, SnapshotWriter};
 use crate::ical::read::PinningZones;
 use crate::remote::{Changes, KnownVersions, Remote, ServerObject};
 use crate::store::{CalendarToSync, Store};
-use crate::sync::{self, Recorder};
+use crate::sync::{self, Recorder, WRITE_PERMISSION};
 use crate::{CalendarId, ImportedEvent, Result};
 
 /// Runs the CalDAV Incoming Sync of `calendar`, as
@@ -99,7 +99,8 @@ fn changes(
 
 /// Brings `changes` into the Calendar `calendar_id` in `snapshot_writer`,
 /// as [`keep_and_take_in`] does it, and records its new sync state with
-/// them.
+/// them. The Calendar's Unanswered Sends go: the server holds what was sent, as
+/// the plan of each UID fetched found, or something else, which is now known.
 fn incoming_sync(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
@@ -112,6 +113,8 @@ fn incoming_sync(
         &changes.removed,
         changes.zone,
     )?;
+    (snapshot_writer.database_transaction())
+        .delete_unanswered_sends(WRITE_PERMISSION, calendar_id)?;
     snapshot_writer.synced(calendar_id, changes.state.token.as_deref())
 }
 

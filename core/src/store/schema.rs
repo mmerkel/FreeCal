@@ -125,6 +125,13 @@ const MIGRATIONS: &[&str] = &[
     // when read. That its UID still differs is the Store Check's
     // (`send_failure_is_of_what_differs`).
     //
+    // A row of `unanswered_send` is an Event Entry an Outgoing Sync is about
+    // to send, or sent without learning what became of it, with the Entry
+    // Version sent, none where the server is to hold none of it any more (ADR
+    // 0019, \"An Outgoing Sync\"). The Outgoing Sync's closing Database
+    // Transaction removes the answered ones, and the next Incoming Sync the
+    // rest, so the table is empty but between the two.
+    //
     // Ticket 13: whether closing the window keeps FreeCal running in the
     // background where a tray exists, and whether it starts at login. Both
     // untrusted when read.
@@ -204,6 +211,15 @@ const MIGRATIONS: &[&str] = &[
         uid TEXT NOT NULL,
         send_failure TEXT NOT NULL,
         PRIMARY KEY (calendar_id, uid)
+    ) STRICT;
+    CREATE TABLE unanswered_send (
+        event_entry INTEGER PRIMARY KEY REFERENCES event_entry (id) ON DELETE CASCADE,
+        entry_version INTEGER,
+        -- ADR 0023, \"Where the invariants are recorded\": the version sent
+        -- is one of its own Event Entry, and stays while it is named.
+        -- Deferred, as the server's Current-Version Mark's.
+        FOREIGN KEY (event_entry, entry_version) REFERENCES entry_version (event_entry, id)
+            DEFERRABLE INITIALLY DEFERRED
     ) STRICT;
     CREATE TABLE snapshot (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1237,8 +1253,9 @@ mod tests {
     /// server's Current-Version Mark moves between the Entry Versions of its
     /// own Event Entry and to empty. It keeps the one it names: a delete of
     /// it is refused at commit, and so is a mark naming another's or none.
+    /// Ticket 349: so does an Unanswered Send, which goes with its Event Entry.
     #[test]
-    fn the_servers_mark_names_a_kept_entry_version_of_its_own_event_entry() {
+    fn the_servers_mark_and_an_unanswered_send_name_a_kept_entry_version_of_their_event_entry() {
         let conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", true).unwrap();
         migrate(&conn).unwrap();
@@ -1280,6 +1297,21 @@ mod tests {
         commit("UPDATE event_entry SET server_version = NULL WHERE id = 1").unwrap();
         commit("DELETE FROM entry_version WHERE id = 12").unwrap();
         commit("UPDATE event_entry SET server_version = 21 WHERE id = 2").unwrap();
-        commit("DELETE FROM event_entry WHERE id = 2").unwrap();
+
+        commit(&version(13, 1)).unwrap();
+        commit("INSERT INTO unanswered_send VALUES (1, 13), (2, NULL)").unwrap();
+        for refused in [
+            "DELETE FROM entry_version WHERE id = 13",
+            "UPDATE unanswered_send SET entry_version = 21 WHERE event_entry = 1",
+            "UPDATE unanswered_send SET entry_version = 99 WHERE event_entry = 1",
+        ] {
+            assert!(commit(refused).is_err(), "{refused}");
+        }
+
+        commit("DELETE FROM event_entry").unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM unanswered_send", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }

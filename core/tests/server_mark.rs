@@ -6,7 +6,9 @@
 
 mod support;
 
-use freecal_core::{EventDraft, EventEntryId, ExistingEvents, ScopeChoice, SendFailure, StartedBy};
+use freecal_core::{
+    EventDraft, EventEntryId, ExistingEvents, ScopeChoice, SendFailure, Signal, StartedBy,
+};
 use support::radicale::{Radicale, RewritingProxy};
 use support::{
     OnServer, ctrl_z, dentist, draft, ics, import, newest_snapshot, on, reference, reschedule_all,
@@ -38,6 +40,11 @@ impl OnServer {
         self.core
             .sync_account(self.account, StartedBy::FreeCal)
             .unwrap();
+    }
+
+    fn sync_failing(&self) {
+        let failed = self.core.sync_account(self.account, StartedBy::FreeCal);
+        assert!(failed.is_err());
     }
 }
 
@@ -490,9 +497,7 @@ fn a_stop_before_the_closing_transaction_is_repaired_by_the_next_incoming_sync()
     repairs_a_stop_before_the_closing_transaction(OnServer::sync_incoming_only);
 }
 
-/// As above, by a whole sync, whose Outgoing Sync comes first: the server
-/// refuses all three, as it holds them, and the Incoming Sync after it ends
-/// the Send Failures too.
+/// As above, by a whole sync: it sends none of the three again.
 #[test]
 fn a_stop_before_the_closing_transaction_is_repaired_by_the_next_sync() {
     repairs_a_stop_before_the_closing_transaction(OnServer::sync);
@@ -509,22 +514,7 @@ fn repairs_a_stop_before_the_closing_transaction(sync: impl Fn(&OnServer)) {
     on_server.delete("Gone");
     on_server.create_dentist();
     let unsent = on_server.differing();
-    on_server.harness.arrange_local_store(
-        "CREATE TABLE entries_before AS SELECT id, server_version FROM event_entry; \
-         CREATE TABLE objects_before AS SELECT * FROM caldav_server_object; \
-         CREATE TABLE calendars_before AS SELECT id, sync_token FROM calendar",
-    );
-    on_server.sync();
-    assert_eq!(on_server.differing(), [""; 0]);
-    on_server.harness.arrange_local_store(
-        "UPDATE event_entry SET server_version = before.server_version \
-         FROM entries_before AS before WHERE before.id = event_entry.id; \
-         DELETE FROM caldav_server_object; \
-         INSERT INTO caldav_server_object SELECT * FROM objects_before; \
-         UPDATE calendar SET sync_token = before.sync_token \
-         FROM calendars_before AS before WHERE before.id = calendar.id; \
-         DROP TABLE entries_before; DROP TABLE objects_before; DROP TABLE calendars_before",
-    );
+    on_server.sync_stopping_before_the_closing_transaction();
     assert_eq!(on_server.differing(), unsent);
     assert_eq!(on_server.unsent(on_server.work), 3);
     let before = newest_snapshot(&on_server.harness);
@@ -674,10 +664,7 @@ fn an_exception_made_again_stays_its_event_entry_after_a_send_whose_answer_was_l
     let marked = |event_entry: EventEntryId| on_server.has_server_mark(event_entry);
 
     proxy.lose_answers_of_writes();
-    let lost = on_server
-        .core
-        .sync_account(on_server.account, StartedBy::FreeCal);
-    assert!(lost.is_err(), "the answer is lost");
+    on_server.sync_failing();
     proxy.come_back();
     assert_eq!([marked(first), marked(second)], [true, false]);
 
@@ -687,4 +674,163 @@ fn an_exception_made_again_stays_its_event_entry_after_a_send_whose_answer_was_l
     assert_eq!([marked(first), marked(second)], [false, true]);
     assert_eq!(on_server.differing(), [""; 0]);
     on_server.assert_marked_as_on_the_server();
+}
+
+/// Ticket 349 (ADR 0019, "An Outgoing Sync"): what was sent before its
+/// answers were lost is known as the user's own.
+impl OnServer {
+    /// A sync whose answers to its writes `proxy` loses, after the server
+    /// took them.
+    fn sync_losing_the_answers(&self, proxy: &RewritingProxy) {
+        proxy.lose_answers_of_writes();
+        self.sync_failing();
+        proxy.come_back();
+    }
+
+    /// A sync in which FreeCal stops after the requests, before the closing
+    /// Database Transaction.
+    fn sync_stopping_before_the_closing_transaction(&self) {
+        self.harness.arrange_local_store(
+            "CREATE TRIGGER stop BEFORE DELETE ON unanswered_send \
+             BEGIN SELECT RAISE(ABORT, 'FreeCal stops here'); END",
+        );
+        self.sync_failing();
+        self.harness.arrange_local_store("DROP TRIGGER stop");
+        assert!(self.unanswered_sends() > 0);
+    }
+
+    fn unanswered_sends(&self) -> i64 {
+        (self.harness).read_local_store("SELECT COUNT(*) FROM unanswered_send")[0]
+    }
+
+    /// Syncs, and checks that both sides agree on `titles` and that the sync
+    /// made no Snapshot, so replaced nothing.
+    fn sync_keeping(&self, titles: &[&str]) {
+        let before = newest_snapshot(&self.harness);
+        self.sync();
+        assert_eq!(newest_snapshot(&self.harness), before);
+        self.assert_agreed_on(titles);
+    }
+
+    fn assert_agreed_on(&self, titles: &[&str]) {
+        assert_eq!(self.titles(), titles);
+        let (_harness, other, calendar) = self.another_client(&self.url);
+        assert_eq!(support::titles(&other, calendar), titles);
+        assert_eq!(self.unanswered_sends(), 0);
+        assert_eq!(self.unsent(self.work), 0);
+        assert_eq!(self.differing(), [""; 0]);
+        self.assert_marked_as_on_the_server();
+    }
+}
+
+fn with_standup(proxy: &RewritingProxy) -> OnServer {
+    OnServer::through(proxy, &[("standup", titled("standup", "Standup"))]).writable()
+}
+
+/// The window hears of the Unsent Change the sync found and sent.
+#[test]
+fn an_edit_undone_after_its_answer_was_lost_stays_undone() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+    assert!(on_server.on_the_server("standup").contains("SUMMARY:Sent"));
+    ctrl_z(&on_server.core);
+    on_server.harness.signals.clear();
+
+    on_server.sync_keeping(&["Standup"]);
+
+    let changed = Signal::OccurrencesChanged {
+        calendar_ids: vec![on_server.work],
+    };
+    assert!(on_server.harness.signals.received().contains(&changed));
+}
+
+#[test]
+fn an_edit_edited_back_after_its_answer_was_lost_stays_edited_back() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+    on_server.rename("Sent", "Standup");
+
+    on_server.sync_keeping(&["Standup"]);
+}
+
+#[test]
+fn an_event_deleted_after_the_answer_to_its_create_was_lost_stays_deleted() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.create_dentist();
+    on_server.sync_losing_the_answers(&proxy);
+    on_server.delete("Dentist");
+
+    on_server.sync_keeping(&["Standup"]);
+}
+
+#[test]
+fn a_deletion_undone_after_its_answer_was_lost_stays_undone() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.delete("Standup");
+    on_server.sync_losing_the_answers(&proxy);
+    ctrl_z(&on_server.core);
+
+    on_server.sync_keeping(&["Standup"]);
+}
+
+#[test]
+fn an_edit_edited_further_after_its_answer_was_lost_is_sent() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+    on_server.rename("Sent", "Newer");
+
+    on_server.sync_keeping(&["Newer"]);
+}
+
+#[test]
+fn someone_elses_change_after_a_lost_answer_wins() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+    on_server.rename("Sent", "Newer");
+    on_server.put("standup", titled("standup", "Theirs"));
+
+    on_server.sync();
+
+    on_server.assert_agreed_on(&["Theirs"]);
+}
+
+#[test]
+fn an_edit_unchanged_since_its_answer_was_lost_is_agreed_without_a_snapshot() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+
+    on_server.sync_keeping(&["Sent"]);
+
+    assert_eq!(proxy.requests_holding("SUMMARY:Sent"), 1, "sent once");
+}
+
+/// A stop of FreeCal loses the answers too, of a whole send.
+#[test]
+fn changes_after_a_stop_before_the_closing_transaction_stay() {
+    let on_server = OnServer::with(&[
+        ("standup", titled("standup", "Standup")),
+        ("lunch", titled("lunch", "Lunch")),
+    ])
+    .writable();
+    on_server.rename("Standup", "Sent");
+    on_server.rename("Lunch", "Lunch sent");
+    on_server.create_dentist();
+    on_server.sync_stopping_before_the_closing_transaction();
+    on_server.rename("Sent", "Standup");
+    on_server.delete("Lunch sent");
+    on_server.delete("Dentist");
+
+    on_server.sync_keeping(&["Standup"]);
 }

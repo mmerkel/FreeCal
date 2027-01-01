@@ -100,6 +100,7 @@ All in `store/schema.rs`, in its one baseline migration, which each ticket edits
 | `caldav_ignored_resource` | the triggers say "kept", not "mirrored" | 187 |
 | `unsent_change` | goes | 192 |
 | a table for why a send failed | by Calendar and UID, named `send_failure` after the existing type `SendFailure`; a row goes when its UID no longer differs, or a send of it succeeds (changed in ticket 192: a change made while the send ran still differs, but the last try didn't fail) | 192 |
+| `unanswered_send` | one row per Event Entry being sent, naming the Entry Version sent, empty for a deletion; normally empty (changed in ticket 349: the table is new, and while it has rows of a Calendar, its Incoming Sync goes before its Outgoing Sync too) | 349 |
 | `differing_event_entry`, a view | the Event Entries that differ between the marks, compared by content (changed in ticket 192: every reader and the Store Check ask the schema's one definition) | 192 |
 | `server_event_replacement` | Snapshot and Event Entry, one row for each Event Entry whose change by the user was replaced; goes with its Snapshot | 332 |
 

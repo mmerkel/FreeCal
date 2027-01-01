@@ -638,8 +638,10 @@ impl Core {
     ) -> Result<CalendarId> {
         // Sending makes no Snapshot, but it changes what the
         // window shows of the Events it sends: their Unsent Changes go, or
-        // get a Send Failure.
-        let had_unsent = history::has_unsent_changes(&self.store(), calendar.0)?;
+        // get a Send Failure. So does one the sync itself finds still to
+        // be sent, as the server took what was sent before it.
+        let may_send = history::has_unsent_changes(&self.store(), calendar.0)?
+            || self.store().has_unanswered_sends(calendar.0)?;
         let record: sync::Recorder =
             &|origin, change| self.write_snapshot(origin, SnapshotRead::NothingReadBefore, change);
         let synced = sync::sync_calendar(
@@ -654,7 +656,7 @@ impl Core {
         if synced.server_read_only_changed {
             self.signals.send(Signal::CalendarsChanged);
         }
-        if had_unsent {
+        if may_send {
             self.signals.send(Signal::OccurrencesChanged {
                 calendar_ids: vec![calendar.0],
             });

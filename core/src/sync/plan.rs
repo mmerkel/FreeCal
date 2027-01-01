@@ -18,6 +18,9 @@ use crate::store::{EventEntryId, UidEvent};
 /// (new term, code only) The three sides of one fetched UID in a Calendar.
 pub(crate) struct UidSides {
     pub(crate) uid: String,
+    /// The versions last sent, where FreeCal doesn't know whether the server
+    /// took them: the UID's Unanswered Send.
+    pub(crate) sent: Option<Vec<UidEvent>>,
     /// The versions with the server's Current-Version Mark.
     pub(crate) base: Vec<UidEvent>,
     /// The user's current versions.
@@ -73,8 +76,15 @@ impl<'a> UidPlan<'a> {
     /// Conflict of the UID included: what the user changed of it is then
     /// replaced (ADR 0027). So it does where an Event Entry would be needed
     /// for two Occurrences, one the user's and one the server's.
+    ///
+    /// Where the server holds what an Unanswered Send sent, the server took
+    /// it, and the versions sent are the base: what the user changed since is
+    /// then the only change (ADR 0019, "An Outgoing Sync").
     fn new(sides: &'a UidSides) -> Self {
-        let sides = ComparedSides::new(sides);
+        let sides = (sides.sent.as_deref())
+            .map(|sent| ComparedSides::new(sides, sent))
+            .filter(ComparedSides::server_holds_the_base)
+            .unwrap_or_else(|| ComparedSides::new(sides, &sides.base));
         let followed = match sides.compare() {
             UidOutcome::Conflict => None,
             UidOutcome::Decided(outcomes) => sides.decided(&outcomes),
@@ -204,12 +214,10 @@ struct ComparedSides<'a> {
 }
 
 impl<'a> ComparedSides<'a> {
-    fn new(sides: &'a UidSides) -> Self {
+    /// `sides` compared from `base`, the versions both sides last had.
+    fn new(sides: &'a UidSides, base: &'a [UidEvent]) -> Self {
         let UidSides {
-            uid,
-            base,
-            ours,
-            theirs,
+            uid, ours, theirs, ..
         } = sides;
         let theirs_by_key: BTreeMap<Option<RecurrenceId>, &EntryVersionContent> = (theirs.iter())
             .map(|content| (content.fields.recurrence_id.clone(), content))
@@ -237,6 +245,14 @@ impl<'a> ComparedSides<'a> {
             theirs: theirs_by_key,
             event_entries,
         }
+    }
+
+    /// Whether the server holds the base: the same Occurrences, each with the
+    /// same content.
+    fn server_holds_the_base(&self) -> bool {
+        self.base.0.len() == self.theirs.len()
+            && (self.theirs.iter())
+                .all(|(key, content)| self.base.contents_at(key) == [content.canonical()])
     }
 
     fn compare(&self) -> UidOutcome {
@@ -471,9 +487,84 @@ mod tests {
             .collect();
         UidSides {
             uid: "u".to_owned(),
+            sent: None,
             base,
             ours,
             theirs,
+        }
+    }
+
+    /// The plan where an Unanswered Send sent `sent`, whose version IDs are
+    /// those of [`sent_version`].
+    fn planned_after_sending(
+        sent: Side,
+        base: Side,
+        ours: Side,
+        theirs: Vec<EntryVersionContent>,
+    ) -> Planned {
+        let mut all = sides(base, ours, theirs);
+        let mut sent = sides(sent, vec![], vec![]).base;
+        for event in &mut sent {
+            event.id = EntryVersionId(sent_version(event.event_entry.0).1);
+        }
+        all.sent = Some(sent);
+        planned_of(&all)
+    }
+
+    fn sent_version(event_entry: i64) -> (i64, i64) {
+        (event_entry, event_entry * 10 + 2)
+    }
+
+    /// Ticket 349: the server took the send, so the user's later change is the
+    /// only one, and the server's mark moves to what was sent.
+    #[test]
+    fn what_the_server_took_is_no_change_of_the_servers() {
+        let stays_to_be_sent = Planned {
+            marks: vec![sent_version(1)],
+            ..Planned::default()
+        };
+        let of =
+            |base, ours| planned_after_sending(lunch_as("Sent"), base, ours, vec![single("Sent")]);
+        assert_eq!(of(lunch_as("A"), lunch_as("A")), stays_to_be_sent, "undone");
+        assert_eq!(of(lunch_as("A"), lunch_as("Newer")), stays_to_be_sent);
+        assert_eq!(
+            of(vec![], vec![]),
+            stays_to_be_sent,
+            "created, then deleted"
+        );
+
+        let deletion_undone = planned_after_sending(vec![], lunch_as("A"), lunch_as("A"), vec![]);
+        assert_eq!(deletion_undone, Planned::default());
+
+        let unchanged_since = of(lunch_as("A"), lunch_as("Sent"));
+        let expected = Planned {
+            marks: vec![users(1)],
+            ..Planned::default()
+        };
+        assert_eq!(unchanged_since, expected);
+    }
+
+    /// Ticket 349: where the server holds anything else, an Exception more or
+    /// less too, what was sent says nothing.
+    #[test]
+    fn an_unanswered_send_the_server_doesnt_hold_says_nothing() {
+        let others = vec![
+            (lunch_as("Sent"), vec![single("Theirs")]),
+            (lunch_as("Sent"), vec![]),
+            (vec![], vec![single("Theirs")]),
+            (
+                with_exceptions("Sent", &[(2, "Moved", MONDAY)]),
+                vec![series("Sent")],
+            ),
+            (
+                with_exceptions("Sent", &[]),
+                vec![series("Sent"), exception("Moved", MONDAY)],
+            ),
+        ];
+        for (sent, theirs) in others {
+            let as_without = planned(lunch_as("A"), lunch_as("Mine"), theirs.clone());
+            let plan = planned_after_sending(sent, lunch_as("A"), lunch_as("Mine"), theirs);
+            assert_eq!(plan, as_without);
         }
     }
 

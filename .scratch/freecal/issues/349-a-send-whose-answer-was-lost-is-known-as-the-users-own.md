@@ -15,20 +15,36 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
 
 **Blocked by:** 192
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
 **Version:** 0.1
 
-- [ ] Each against Radicale through `RewritingProxy`, the answer to the write lost after the server stored it: an edit then undone, an edit then edited back by hand, and an Event created then deleted are as the user left them after the next sync, here and on the server
-- [ ] An edit whose answer was lost, then edited further: the newer edit is sent, with no Server Event Replacement
-- [ ] Someone else's change after the lost answer: the server's version wins as today
-- [ ] An edit whose answer was lost, with no change since: the sides agree, and no Snapshot is made
-- [ ] The Store Check passes after every scenario, a stop between the request and the closing Database Transaction included
+- [x] Each against Radicale through `RewritingProxy`, the answer to the write lost after the server stored it: an edit then undone, an edit then edited back by hand, and an Event created then deleted are as the user left them after the next sync, here and on the server
+- [x] An edit whose answer was lost, then edited further: the newer edit is sent, with no Server Event Replacement
+- [x] Someone else's change after the lost answer: the server's version wins as today
+- [x] An edit whose answer was lost, with no change since: the sides agree, and no Snapshot is made
+- [x] The Store Check passes after every scenario, a stop between the request and the closing Database Transaction included
 
 ## Comments
 
 - 2027-01-01: From the review of 189. Strongest con: one more stored state of the sync, and a write to the Local Store before each Outgoing Sync, for a case that needs a lost answer and a change of the user's before the next sync. To decide at triage: whether 0.1 needs it, as the change that comes back is silent there (ADR 0021). Nothing is lost for good: the user's state stays in the Event's History.
 - 2027-01-01, the user: into 0.1, with the state kept as described above. The user wrote "before 192"; the coordinator had proposed after it, as the closing Database Transaction is 192's. **The order is open**; until the user settles it, the ticket stays blocked by 192.
 - 2027-01-01, the user: after 192. The server's Current-Version Mark stays on the Event Entry's row and doesn't move into this table: the mark is permanent and the table normally empty, an empty field would be ambiguous, and each reading of what to send would need one more join (ADR 0023).
+- 2027-01-01: Started from commit 9c6fe1b.
+- 2027-01-01 (build): Built. Before its requests an Outgoing Sync records the Entry Versions it sends (`unanswered_send`); its closing Database Transaction removes what was answered. The next Incoming Sync compares with the sent versions as the base where the server holds them, and removes the rest.
+  - **Decisions, for review** (the user was away):
+    1. While a Calendar has such a record, its sync runs an Incoming Sync first, then the Outgoing and the Incoming Sync as always. The box asks for the user's state on the server "after the next sync", and a second Outgoing Sync would overwrite the record. Alternative: keep the order, and send one sync later. Strongest con: one more Incoming Sync, at every sync while a server keeps refusing one Event, and a failing Incoming Sync holds back that Calendar's sends.
+    2. The record covers every Event Entry of a UID sent, not only the differing ones, as the resource is sent whole. Alternative: only what differs. Strongest con: more rows for a Recurring Event with many Exceptions.
+    3. Every failed request keeps the record, a refusal with a status too, as a gateway's 504 may hide a write the server took. Alternative: keep it only without an HTTP answer. Strongest con: a plain refusal (413, 507) keeps a record it doesn't need, which costs decision 1's Incoming Sync.
+    4. A finished Incoming Sync removes all records of its Calendar, also of UIDs it didn't fetch: their ETag is unchanged, so the server didn't take the write. Alternative: only the fetched UIDs. Strongest con: a server still working on a request whose connection dropped may take it after that Incoming Sync; then it is as before this ticket.
+    5. A new Event whose address is still kept for another UID (192, decision 11) keeps its record, as it is treated as if FreeCal had stopped there. Alternative: remove it. Strongest con: the record then says "unanswered" of a send that was answered.
+    6. The writes sit in `core/src/store/sql/caldav.rs` under the Sync Engine's Write Permission, beside those of a Send Failure, though the table isn't CalDAV's own. Alternative: a file for both. Strongest con: Google's Sender (0.x) will call into a file named after CalDAV.
+  - **Builds on:** 192, decisions 1, 2 and 11; 188, decision 1.
+  - **Near misses:** (a) Between the lost answer and the next sync, an edit taken back shows no Unsent Mark and gives no quit warning, though the server holds the edit. (b) A server that stores another form than was sent never matches the record, so there it is as before; ticket 193's read-back doesn't help, as it needs the answer.
+  - **Layout plan, changed:** the table `unanswered_send`, and the order of decision 1.
+  - **New terms:** Unanswered Send (glossary): the record, kept from before an Outgoing Sync's requests, of the Entry Versions it sends of a UID, until the answer is recorded or an Incoming Sync has compared. ADRs 0019 and 0023 use it; `GLOSSARY.md` gets it, with a line in "Outgoing Sync", once approved. Code only: `unanswered_send`, `has_unanswered_sends`, `set_unanswered_send`, `delete_unanswered_send`, `delete_unanswered_sends`, `Tried::Unanswered`, `all_recorded`, `server_holds_the_base`.
+  - **Tests:** in `core/tests/server_mark.rs` against Radicale, a deletion undone included; the rules in `core/src/sync/plan.rs`. The stop is now a trigger that fails the closing Database Transaction, also in 192's tests of it. `RewritingProxy` loses the answers to `DELETE` too. Switched off: none.
+  - Follow-up tickets: none; a comment on 185.
+  - Conformance Breaches: none

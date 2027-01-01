@@ -13,15 +13,18 @@
 //! hasn't read: an update or a delete on the ETag the CalDAV table holds,
 //! and a create on nothing being at its address.
 //!
-//! What to send is read once, at the start; the requests run while the Local
-//! Store is free; and one closing Database Transaction records them all. A
+//! What to send is read once, at the start, and recorded as the UIDs'
+//! Unanswered Sends; the requests run while the Local Store is free; and one
+//! closing Database Transaction records what became of them all. A
 //! UID the server took gets its new ETag and the server's Current-Version
 //! Marks on the Entry Versions sent, so a change the user made meanwhile
 //! differs still, and is sent by the next Outgoing Sync. One it didn't take
 //! differs as before, and the Incoming Sync compares it with what the
-//! server holds, which may replace it (ADRs 0019 and 0027). If FreeCal stops
-//! before the closing Database Transaction, nothing is recorded, and the
-//! next Incoming Sync fetches what was sent, as its ETag changed. The
+//! server holds, which may replace it (ADRs 0019 and 0027). Where a request
+//! failed, or FreeCal stops before the closing Database Transaction, it isn't
+//! known whether the server took the UID: its Unanswered Send stays, by which
+//! the next Incoming Sync, which fetches what the server took as its ETag
+//! changed, tells it from a change on the server. The
 //! Sender makes no Snapshot: the Calendar History holds every change since
 //! it was made.
 
@@ -44,7 +47,9 @@ use crate::{CalendarId, CoreError, Result};
 /// Sends the Unsent Changes of the CalDAV Calendar `calendar` through its
 /// Account's server `remote`, UID by UID, writing them with `now` as their
 /// time of revision, and then records what became of them all in one Database
-/// Transaction.
+/// Transaction. The Calendar has no Unanswered Sends: an Incoming Sync has
+/// gone before, if it had any.
+///
 /// Neither a Calendar whose First Sync is unfinished nor a Server read-only
 /// one gets here: [`crate::sync::sync_calendar`] sends nothing of them. A
 /// failure about the whole Account stops it and is returned, and so does the
@@ -57,13 +62,18 @@ pub(crate) fn send(
     &(calendar_id, ref url, _): &CalendarToSync,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    let uids = ToSend::all(&store.lock().unwrap(), calendar_id, url)?;
+    let uids = ToSend::all_recorded(&store.lock().unwrap(), calendar_id, url)?;
+    if uids.is_empty() {
+        return Ok(());
+    }
+    // What became of the UIDs in order, as far as they were tried.
     let mut tried = Vec::new();
     let mut failed = None;
     for to_send in &uids {
         match to_send.send(remote, now) {
-            Ok(became) => tried.push((to_send, became)),
+            Ok(became) => tried.push(became),
             Err(error) if beyond_uid(&error) => {
+                tried.push(Tried::Unanswered(None));
                 failed = Some(error);
                 break;
             }
@@ -71,23 +81,24 @@ pub(crate) fn send(
                 let send_failure = SendFailure::Failed {
                     error: error.code(),
                 };
-                tried.push((to_send, Tried::NotSent(send_failure)));
+                tried.push(Tried::Unanswered(Some(send_failure)));
                 failed.get_or_insert(error);
             }
         }
     }
-    if !tried.is_empty() {
-        let recorded = store.lock().unwrap().write(|database_transaction| {
-            (tried.iter())
-                .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))
-        });
-        if let Err(error) = recorded {
-            // One error is returned, so the send's own goes to the Log.
-            if let Some(failed) = failed {
-                log::warn!("Sending to Calendar {} failed: {failed}", calendar_id.0);
-            }
-            return Err(error);
+    let recorded = store.lock().unwrap().write(|database_transaction| {
+        for untried in &uids[tried.len()..] {
+            untried.answered(database_transaction)?;
         }
+        (uids.iter().zip(&tried))
+            .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))
+    });
+    if let Err(error) = recorded {
+        // One error is returned, so the send's own goes to the Log.
+        if let Some(failed) = failed {
+            log::warn!("Sending to Calendar {} failed: {failed}", calendar_id.0);
+        }
+        return Err(error);
     }
     failed.map_or(Ok(()), Err)
 }
@@ -117,12 +128,17 @@ enum Tried {
     Deleted,
     /// The server holds what it held.
     NotSent(SendFailure),
+    /// The request failed, so whether the server took it isn't known, as when
+    /// only its answer was lost; the Send Failure unless the failure is
+    /// [`beyond_uid`].
+    Unanswered(Option<SendFailure>),
 }
 
 impl<'a> ToSend<'a> {
-    /// Each UID with Unsent Changes of the Calendar `calendar_id` at `url`.
-    fn all(store: &Store, calendar_id: CalendarId, url: &'a str) -> Result<Vec<Self>> {
-        (events_to_send(store, calendar_id)?.into_iter())
+    /// Each UID with Unsent Changes of the Calendar `calendar_id` at `url`,
+    /// recorded as its Unanswered Send.
+    fn all_recorded(store: &Store, calendar_id: CalendarId, url: &'a str) -> Result<Vec<Self>> {
+        let uids: Vec<Self> = (events_to_send(store, calendar_id)?.into_iter())
             .map(|events| {
                 let held = store.server_object(calendar_id, events.uid())?;
                 Ok(Self {
@@ -132,7 +148,30 @@ impl<'a> ToSend<'a> {
                     held,
                 })
             })
-            .collect()
+            .collect::<Result<_>>()?;
+        if !uids.is_empty() {
+            store.write(|database_transaction| {
+                uids.iter().try_for_each(|to_send| {
+                    database_transaction.set_unanswered_send(
+                        WRITE_PERMISSION,
+                        calendar_id,
+                        to_send.events.uid(),
+                        to_send.events.current_versions(),
+                    )
+                })
+            })?;
+        }
+        Ok(uids)
+    }
+
+    /// Removes the UID's Unanswered Send: what the server holds of it is
+    /// known.
+    fn answered(&self, database_transaction: &DatabaseTransaction) -> Result<()> {
+        database_transaction.delete_unanswered_send(
+            WRITE_PERMISSION,
+            self.calendar_id,
+            self.events.uid(),
+        )
     }
 
     /// Sends the UID's Events as one CalDAV resource, written from their
@@ -210,14 +249,15 @@ impl<'a> ToSend<'a> {
     /// `database_transaction`: of a UID the server took, the CalDAV table's
     /// row and the server's Current-Version Marks together, so that the table
     /// never holds the ETag of a version without those marks, or the other way
-    /// round; of any other why it wasn't sent, its Send Failure. A Server
+    /// round; of any other why it wasn't sent, its Send Failure. The UID's
+    /// Unanswered Send goes, unless the request failed. A Server
     /// Object written without an ETag is fetched by the next Incoming Sync (ADR
     /// 0015); so are the Ignored Resources holding the UID of a deleted one,
     /// one of which takes it over ([`deleted_by_sender`]). A Server Object
     /// created at the address where another UID's is still kept, which the
     /// server must have deleted since, isn't recorded, as if FreeCal had
-    /// stopped here: the next Incoming Sync finds its ETag changed and takes in
-    /// both UIDs.
+    /// stopped here, so its Unanswered Send stays: the next Incoming Sync finds
+    /// its ETag changed and takes in both UIDs.
     fn record(&self, database_transaction: &DatabaseTransaction, tried: &Tried) -> Result<()> {
         let (calendar_id, uid) = (self.calendar_id, self.events.uid());
         match tried {
@@ -230,16 +270,31 @@ impl<'a> ToSend<'a> {
             }
             Tried::Deleted => deleted_by_sender(database_transaction, calendar_id, uid)?,
             Tried::NotSent(send_failure) => {
-                return database_transaction.set_send_failure(
-                    WRITE_PERMISSION,
-                    calendar_id,
-                    uid,
-                    &send_failure.stored(),
-                );
+                self.answered(database_transaction)?;
+                return self.keep_why(database_transaction, send_failure);
+            }
+            Tried::Unanswered(send_failure) => {
+                return (send_failure.iter())
+                    .try_for_each(|why| self.keep_why(database_transaction, why));
             }
         }
+        self.answered(database_transaction)?;
         let sent = self.events.current_versions();
         server_took(database_transaction, calendar_id, uid, sent)
+    }
+
+    /// Keeps `send_failure` as the UID's.
+    fn keep_why(
+        &self,
+        database_transaction: &DatabaseTransaction,
+        send_failure: &SendFailure,
+    ) -> Result<()> {
+        database_transaction.set_send_failure(
+            WRITE_PERMISSION,
+            self.calendar_id,
+            self.events.uid(),
+            &send_failure.stored(),
+        )
     }
 
     /// The Log line for a UID whose resource couldn't be built, because of
@@ -680,6 +735,12 @@ mod tests {
         assert_eq!(failures, [None, None]);
         let held = store.server_object(calendar_id, "dentist").unwrap();
         assert!(held.is_some());
+        // Ticket 349: only of the one it met isn't it known what became of it.
+        let unanswered = |uid| store.unanswered_send(calendar_id, uid).unwrap().is_some();
+        assert_eq!(
+            ["dentist", "lunch", "yoga"].map(unanswered),
+            [false, true, false]
+        );
     }
 
     /// The review of ticket 192: of two UIDs the server refuses the first and

@@ -73,6 +73,12 @@ pub(crate) struct CalendarSyncResult {
 /// once it ran, so that the Calendar shows a Sync Error. The Outgoing Sync
 /// makes no Snapshot.
 ///
+/// While the Calendar has Unanswered Sends, an Incoming Sync goes before the
+/// Outgoing Sync too, and nothing is sent if it fails: it finds whether the
+/// server took what was sent, so that what the user changed since is sent on
+/// the new ETags in the same sync, and the Outgoing Sync's own record
+/// replaces none still needed (ADR 0019).
+///
 /// A Server read-only Calendar sends nothing: its Unsent Changes fail with
 /// [`CoreError::WritesRefused`] without a request, the Calendar's Sync
 /// Error, as the server would refuse them. The user's Read-only mark holds
@@ -154,6 +160,9 @@ fn sync_both_ways(
             Ok(())
         }
     } else {
+        if store.lock().unwrap().has_unanswered_sends(calendar_id)? {
+            incoming_sync(remote, store, calendar, clock, record)?;
+        }
         let now = clock.now().with_timezone(&Utc);
         let sent = match remote.provider() {
             Provider::Local => unreachable!("the Local Provider has no server"),
@@ -183,21 +192,33 @@ fn sync_both_ways(
     {
         return sent;
     }
+    incoming_sync(remote, store, calendar, clock, record)?;
+    sent
+}
+
+/// Runs the Incoming Sync of `calendar`, by the Sync Engine of its Provider.
+fn incoming_sync(
+    remote: &dyn Remote,
+    store: &Mutex<Store>,
+    calendar: &CalendarToSync,
+    clock: &dyn Clock,
+    record: Recorder,
+) -> Result<()> {
     match remote.provider() {
         Provider::Local => unreachable!("the Local Provider has no server"),
         Provider::CalDav => {
-            caldav::incoming::sync(remote, store, calendar, clock.time_zone(), record)?;
+            caldav::incoming::sync(remote, store, calendar, clock.time_zone(), record)
         }
     }
-    sent
 }
 
 /// (new term, code only) Takes `fetched` into the Calendar `calendar_id`:
 /// what the server holds now of each of these UIDs, one content for each
 /// Occurrence in the one form of its recurrence IDs (ADR 0022), none for a
-/// UID it holds no more. Compares them with the user's current versions and
-/// the server's marks, read in the Database Transaction of `snapshot_writer`,
-/// and writes what the [`IncomingSyncPlan`] says in the same one (ADR 0019,
+/// UID it holds no more. Compares them with the user's current versions, the
+/// server's marks and the Unanswered Sends, read in the Database Transaction
+/// of `snapshot_writer`, and writes what the [`IncomingSyncPlan`] says in the
+/// same one (ADR 0019,
 /// "The invariant").
 fn take_in(
     snapshot_writer: &mut SnapshotWriter,
@@ -207,6 +228,8 @@ fn take_in(
     let sides = (fetched.into_iter())
         .map(|(uid, theirs)| {
             Ok(UidSides {
+                sent: (snapshot_writer.database_transaction())
+                    .unanswered_send(calendar_id, &uid)?,
                 base: (snapshot_writer.database_transaction())
                     .versions_with_server_mark(calendar_id, &uid)?,
                 ours: snapshot_writer.events_with_uid(calendar_id, &uid)?,
@@ -286,8 +309,9 @@ impl SendFailure {
 }
 
 /// The Sync Engine's Write Permission (ADR 0015), which the writes of the
-/// Server Objects, of the Ignored Resources and of a new Send Failure take. Its field is
-/// private to this module, so that nothing else can make one.
+/// Server Objects, of the Ignored Resources, of a new Send Failure and of the
+/// Unanswered Sends take. Its field is private to this module, so that nothing
+/// else can make one.
 pub(crate) struct SyncEngineWritePermission(());
 
 /// The [`SyncEngineWritePermission`] the Sync Engine's writes pass.
