@@ -10,19 +10,6 @@ use chrono_tz::Tz;
 
 use crate::{AvailableCalendar, CalDavLogin, Provider, Result, ServerLogin, caldav};
 
-/// The most Events a page of a Calendar's First Sync holds. Each page is
-/// committed on its own, so that Events appear as they load.
-pub const FIRST_SYNC_PAGE: usize = 50;
-
-/// How far a Calendar whose First Sync finished is synced.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SyncPoint {
-    /// What its server gave to ask for the changes since, such as a CalDAV
-    /// sync token (RFC 6578); none if it gives none, so that each
-    /// Incoming Sync lists the whole Calendar.
-    pub token: Option<String>,
-}
-
 /// The Known Server Resources of a Calendar as the Provider interface takes
 /// them: each one's address as the server gave it, with the ETag of the
 /// version FreeCal holds; none if the server gave none or FreeCal couldn't
@@ -67,8 +54,10 @@ pub(crate) struct Changes {
     /// The addresses of the Known Server Resources that are gone, as
     /// FreeCal holds them.
     pub removed: Vec<String>,
-    /// The Calendar's sync state after these changes.
-    pub state: SyncPoint,
+    /// What its server gave to ask for the changes after these, such as a
+    /// CalDAV sync token (RFC 6578); none if it gives none, so that the next
+    /// Incoming Sync is a Full Fetch again.
+    pub sync_token: Option<String>,
     /// The zone floating times are pinned to (ADR 0007), for those of the
     /// objects FreeCal holds already as well.
     pub zone: Tz,
@@ -134,29 +123,20 @@ pub(crate) trait Remote {
     /// Calendar at `url`, as it says now.
     fn server_read_only(&self, url: &str) -> Result<bool>;
 
-    /// Fetches every Server Object of the Calendar at `url` and hands them,
-    /// as received, to `page`, up to [`FIRST_SYNC_PAGE`] at a time,
-    /// stopping at the first error, its own or `page`'s. `page` gets them
-    /// with the zone their floating times are pinned to (ADR 0007): the
-    /// Calendar's own time zone if the server gives one, otherwise
-    /// `display`. Returns the
-    /// Calendar's sync state as of before it was listed, so that a change
-    /// made meanwhile comes with the next Incoming Sync.
-    fn all_events(
-        &self,
-        url: &str,
-        display: Tz,
-        page: &mut dyn FnMut(Vec<ServerObject>, Tz) -> Result<()>,
-    ) -> Result<SyncPoint>;
-
-    /// What changed in the Calendar at `url` since `token`, or since FreeCal
-    /// last held `known_server_resources` without one: the Known Server
-    /// Resources, by address with their versions. A resource whose ETag
-    /// FreeCal holds already isn't fetched again; one FreeCal holds without
-    /// an ETag is fetched on every Incoming Sync, listed as changed or not. A
-    /// Known Server Resource that is gone is among the removed. Those that
-    /// `fetch_too` asks for are fetched with the rest, changed or not. The
-    /// zone in [`Changes`] is the one [`Remote::all_events`] gives `page`.
+    /// What changed in the Calendar at `url` since `token`, compared with
+    /// `known_server_resources`, its Known Server Resources by address with
+    /// their versions. Without a token, or with one the server refuses, as
+    /// after a reset, it is a Full Fetch (ADR 0019): every resource of the
+    /// Calendar is fetched. Otherwise a resource whose ETag FreeCal holds
+    /// already isn't fetched again; one FreeCal holds without an ETag is
+    /// fetched on every Incoming Sync, listed as changed or not, which is a
+    /// Full Fetch too where the server gives no ETags. A Known Server Resource
+    /// that is gone is among the removed. Those that `fetch_too` asks for are
+    /// fetched with the rest, changed or not. Floating times are pinned to the
+    /// zone in [`Changes`] (ADR 0007): the Calendar's own time zone if the
+    /// server gives one, otherwise `display`. The new token is as of before
+    /// anything was fetched, so that a change made meanwhile comes with the
+    /// next Incoming Sync.
     fn changes(
         &self,
         url: &str,
@@ -199,15 +179,6 @@ impl Remote for caldav::Client {
 
     fn server_read_only(&self, url: &str) -> Result<bool> {
         caldav::Client::server_read_only(self, url)
-    }
-
-    fn all_events(
-        &self,
-        url: &str,
-        display: Tz,
-        page: &mut dyn FnMut(Vec<ServerObject>, Tz) -> Result<()>,
-    ) -> Result<SyncPoint> {
-        caldav::Client::all_events(self, url, display, page)
     }
 
     fn changes(

@@ -61,7 +61,7 @@ use crate::{CalendarId, CoreError, Result};
 /// [`crate::sync::sync_calendar`] runs an Incoming Sync before where it had
 /// any; where a UID to send still has one, recording fails and nothing is sent.
 ///
-/// Neither a Calendar whose First Sync is unfinished nor a Server read-only
+/// Neither a Calendar that hasn't finished a sync nor a Server read-only
 /// one gets here: [`crate::sync::sync_calendar`] sends nothing of them. A
 /// failure about the whole Account stops it and is returned, and so does the
 /// server refusing writes to the Calendar; what was sent before is recorded.
@@ -70,7 +70,11 @@ use crate::{CalendarId, CoreError, Result};
 pub(crate) fn send(
     remote: &dyn Remote,
     store: &Mutex<Store>,
-    &(calendar_id, ref url, _): &CalendarToSync,
+    &CalendarToSync {
+        id: calendar_id,
+        ref url,
+        ..
+    }: &CalendarToSync,
     now: DateTime<Utc>,
     display: Tz,
     record: Recorder,
@@ -453,7 +457,7 @@ mod tests {
     use crate::event::{EventFields, EventSchedule, EventTimes, Source};
     use crate::history::{SnapshotOrigin, SnapshotRead, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
-    use crate::remote::{Changes, FetchToo, KnownVersions, Put, ServerObject, SyncPoint};
+    use crate::remote::{Changes, FetchToo, KnownVersions, Put};
     use crate::store::StoredEvent;
     use crate::{AvailableCalendar, ErrorCode, Provider};
 
@@ -578,15 +582,6 @@ mod tests {
             unreachable!()
         }
 
-        fn all_events(
-            &self,
-            _: &str,
-            _: Tz,
-            _: &mut dyn FnMut(Vec<ServerObject>, Tz) -> Result<()>,
-        ) -> Result<SyncPoint> {
-            unreachable!()
-        }
-
         fn changes(
             &self,
             _: &str,
@@ -657,6 +652,16 @@ mod tests {
         (directory, Mutex::new(store), calendar_id)
     }
 
+    /// The Calendar `calendar_id`, after its First Sync.
+    fn calendar_to_sync(calendar_id: CalendarId) -> CalendarToSync {
+        CalendarToSync {
+            id: calendar_id,
+            url: "/user/work/".to_owned(),
+            sync_token: None,
+            has_synced: true,
+        }
+    }
+
     /// Sends the Unsent Changes of `calendar` to `server`.
     fn send_to(server: &Answering, store: &Mutex<Store>, calendar: &CalendarToSync) -> Result<()> {
         send(
@@ -693,11 +698,7 @@ mod tests {
         store: &Mutex<Store>,
         calendar_id: CalendarId,
     ) -> (Result<()>, Vec<Option<SendFailure>>) {
-        let calendar = (
-            calendar_id,
-            "/user/work/".to_owned(),
-            Some(SyncPoint { token: None }),
-        );
+        let calendar = calendar_to_sync(calendar_id);
         let sent = send_to(server, store, &calendar);
         let store = store.lock().unwrap();
         let unsent = store.unsent_uids(calendar_id).unwrap();
@@ -1008,11 +1009,7 @@ mod tests {
             }))),
             puts: RefCell::default(),
         };
-        let calendar = (
-            calendar_id,
-            "/user/work/".to_owned(),
-            Some(SyncPoint { token: None }),
-        );
+        let calendar = calendar_to_sync(calendar_id);
 
         send_to(&server, &store, &calendar).unwrap();
 

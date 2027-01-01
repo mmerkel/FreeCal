@@ -38,7 +38,6 @@ use crate::event::{
 use crate::guests;
 use crate::history::{SnapshotId, SnapshotOrigin};
 use crate::read_only::ReadOnly;
-use crate::remote::SyncPoint;
 use crate::sync::SendFailure;
 use crate::sync_status::{SyncOutcome, SyncRecord};
 use crate::unimplemented::UnimplementedFields;
@@ -844,25 +843,23 @@ impl Store {
     }
 
     /// (new term, code only) The server Calendar `id` with its address on the
-    /// server and how far it is synced: none until its first sync finished.
-    /// None where it was removed.
+    /// server, its sync token and whether it has finished a sync. None where
+    /// it was removed.
     pub(crate) fn calendar_to_sync(&self, id: CalendarId) -> Result<Option<CalendarToSync>> {
         let calendar = (self.conn)
             .prepare_cached(
-                "SELECT id, url, synced, sync_token FROM calendar \
+                "SELECT id, url, sync_token, last_synced_at IS NOT NULL FROM calendar \
                  WHERE id = ?1 AND url IS NOT NULL",
             )?
             .query_row([id.0], |row| {
                 let id = row_id(row, 0)?;
                 let at = StoredRow::calendar(id);
-                let synced: bool = stored(row, 2, at);
-                Ok((
-                    CalendarId(id),
-                    stored(row, 1, at),
-                    synced.then(|| SyncPoint {
-                        token: stored(row, 3, at),
-                    }),
-                ))
+                Ok(CalendarToSync {
+                    id: CalendarId(id),
+                    url: stored(row, 1, at),
+                    sync_token: stored(row, 2, at),
+                    has_synced: computed(row, 3)?,
+                })
             })
             .optional()?;
         Ok(calendar)
@@ -875,8 +872,7 @@ impl Store {
             "SELECT calendar.id, calendar.last_sync_at, calendar.last_sync_outcome, \
                  calendar.last_synced_at, calendar.account_id, \
                  (SELECT COUNT(*) FROM differing_event_entry AS differing \
-                   WHERE differing.calendar_id = calendar.id), \
-                 calendar.synced \
+                   WHERE differing.calendar_id = calendar.id) \
              FROM calendar JOIN account ON account.id = calendar.account_id \
              WHERE account.provider != 'local' ORDER BY calendar.id",
         )?;
@@ -884,15 +880,11 @@ impl Store {
             .query_map([], |row| {
                 let id = row_id(row, 0)?;
                 let at = StoredRow::calendar(id);
-                // Read as `calendar_to_sync` reads it, so that the Sync Status
-                // and the next sync agree.
-                let synced: bool = stored(row, 6, at);
                 Ok(ServerCalendarState {
                     calendar_id: CalendarId(id),
                     account_id: AccountId(stored(row, 4, at)),
                     record: sync_record(row, at),
                     unsent_changes: computed(row, 5)?,
-                    first_sync_unfinished: !synced,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -1455,20 +1447,29 @@ impl Store {
     }
 }
 
-/// A server Calendar to sync: its address on the server, and how far it is
-/// synced, none while its First Sync is unfinished.
-pub type CalendarToSync = (CalendarId, String, Option<SyncPoint>);
+/// A server Calendar to sync.
+#[derive(Debug, Clone)]
+pub struct CalendarToSync {
+    pub id: CalendarId,
+    /// Its address on the server.
+    pub url: String,
+    /// What its server gave at its last Incoming Sync to ask for the changes
+    /// since; with none, its next Incoming Sync is a Full Fetch.
+    pub sync_token: Option<String>,
+    /// Whether a sync of it has succeeded, by its Sync Record: until then, its
+    /// sync is its First Sync.
+    pub has_synced: bool,
+}
 
 /// What the Local Store holds toward a server Account's Calendar's Sync
-/// Status (new term: Server Calendar State): its Sync Record, how many
-/// Unsent Changes it has, and whether its First Sync is unfinished.
+/// Status (new term: Server Calendar State): its Sync Record and how many
+/// Unsent Changes it has.
 #[derive(Debug, Clone)]
 pub struct ServerCalendarState {
     pub calendar_id: CalendarId,
     pub account_id: AccountId,
     pub record: SyncRecord,
     pub unsent_changes: u32,
-    pub first_sync_unfinished: bool,
 }
 
 /// The sidebar's stored columns: whether it is shown, and its width, none

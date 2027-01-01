@@ -32,7 +32,7 @@ fn described(line: &EventHistoryLine) -> String {
         SnapshotOrigin::Import => "import",
         SnapshotOrigin::Undo => "undo",
         SnapshotOrigin::Redo => "redo",
-        SnapshotOrigin::FirstSync | SnapshotOrigin::IncomingSync => "server",
+        SnapshotOrigin::IncomingSync => "server",
     };
     let change = match &line.change {
         EventHistoryChange::Appeared { title } => format!("appeared {title}"),

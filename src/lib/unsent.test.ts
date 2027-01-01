@@ -19,7 +19,7 @@ function statuses(account: SyncStatus, calendar: SyncStatus): SyncStatuses {
   return {
     overall: { state: { kind: 'synced' }, lastSync: null },
     accounts: [{ accountId: work.accountId, report: report(account) }],
-    calendars: [{ calendarId: work.id, report: report(calendar), firstSyncUnfinished: false }],
+    calendars: [{ calendarId: work.id, report: report(calendar), hasSynced: true }],
   };
 }
 
@@ -65,15 +65,6 @@ test('a hostile server message in a Send Failure stays text', () => {
 
   expect(notYetSyncedText(refused, statuses(synced, synced), work)).toBe(
     hostile.expected.notYetSynced,
-  );
-});
-
-test('an unfinished First Sync holds the changes back', () => {
-  const loading = statuses(synced, synced);
-  loading.calendars[0].firstSyncUnfinished = true;
-
-  expect(notYetSyncedText(changedOnServer, loading, work)).toBe(
-    'Not yet synced: loading for the first time',
   );
 });
 

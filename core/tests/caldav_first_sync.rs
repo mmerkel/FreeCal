@@ -1,10 +1,16 @@
 mod support;
 
-use std::sync::{Arc, Mutex, Weak};
+use std::thread;
 
-use freecal_core::{CalendarId, Core, FIRST_SYNC_PAGE, Piece, Signal, SyncStatus, link_allowed};
-use support::radicale::{NewCalendar, Radicale, User};
-use support::{Harness, add_account, all_day, date, details, event, ics, timed, titles};
+use freecal_core::{
+    AccountId, CalDavLogin, Calendar, CalendarId, Core, ErrorCode, FETCH_PAGE, Piece, Signal,
+    SnapshotId, StartedBy, SyncStatus, link_allowed,
+};
+use support::radicale::{HeldAnswer, NewCalendar, Radicale, RewritingProxy, User};
+use support::{
+    Harness, OnServer, add_account, add_loaded_calendars, all_day, calendar_sync_status, date,
+    dentist, details, event, ics, newest_snapshot, timed, titles, user_login,
+};
 
 fn server_calendar(radicale: &Radicale, user: &User) -> String {
     radicale.create_calendar(
@@ -59,7 +65,7 @@ fn adding_a_calendar_pulls_its_events() {
     let core = harness.open_without_starting_calendars();
     let account = add_account(&core, radicale, &user);
 
-    let added = core.add_calendars(account, &[work]).unwrap();
+    let added = add_loaded_calendars(&core, account, &[work]);
 
     let occurrences = core
         .occurrences(date("2026-10-01"), date("2026-11-01"))
@@ -96,9 +102,7 @@ fn a_recurring_event_comes_with_its_exceptions() {
     let core = harness.open_without_starting_calendars();
     let account = add_account(&core, radicale, &user);
 
-    let added = core
-        .add_calendars(account, std::slice::from_ref(&work))
-        .unwrap();
+    let added = add_loaded_calendars(&core, account, std::slice::from_ref(&work));
 
     assert_eq!(titles(&core, added[0].id), ["Weekly", "Moved", "Weekly"]);
     // The Recurring Event and its Exception refer to the object holding them.
@@ -116,119 +120,283 @@ fn a_recurring_event_comes_with_its_exceptions() {
     assert_eq!(held(1), held(0));
 }
 
-#[test]
-fn the_first_sync_commits_page_by_page_and_reports_that_it_runs() {
-    let radicale = Radicale::shared();
-    let user = radicale.user();
-    let work = server_calendar(radicale, &user);
-    for index in 0..=FIRST_SYNC_PAGE {
-        let uid = format!("event-{index:03}");
-        radicale.put_event(
-            &user,
-            &work,
-            &uid,
-            ics(&event(
-                &uid,
-                "DTSTART:20261005T070000Z",
-                "DTEND:20261005T073000Z",
-            )),
-        );
+/// (new term, code only) A new Core with a user's Account, whose server has
+/// the Calendar "Work" with more Events than a page holds, reached through
+/// `proxy`. The Calendar isn't added yet.
+struct Large {
+    user: User,
+    /// Of the Calendar, without the proxy.
+    url: String,
+    proxy: RewritingProxy,
+    harness: Harness,
+    core: Core,
+    account: AccountId,
+}
+
+impl Large {
+    const EVENTS: usize = FETCH_PAGE + 1;
+
+    fn new() -> Self {
+        let radicale = Radicale::shared();
+        let user = radicale.user();
+        let url = server_calendar(radicale, &user);
+        for index in 0..Self::EVENTS {
+            let uid = format!("event-{index:03}");
+            let held = event(&uid, "DTSTART:20261005T070000Z", "DTEND:20261005T073000Z");
+            radicale.put_event(&user, &url, &uid, ics(&held));
+        }
+        let proxy = RewritingProxy::passthrough(radicale);
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let account = core
+            .add_caldav_account(&CalDavLogin {
+                url: proxy.url.clone(),
+                ..user_login(radicale, &user)
+            })
+            .unwrap()
+            .account
+            .id;
+        Self {
+            user,
+            url,
+            proxy,
+            harness,
+            core,
+            account,
+        }
     }
-    let harness = Harness::new();
-    let core = Arc::new(harness.open_without_starting_calendars());
-    let account = add_account(&core, radicale, &user);
-    // What a subscriber reading the core on each Signal sees: whether the
-    // Calendar's Sync Status says it is on its first sync, and how many of
-    // its Events are there.
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let reader: Weak<Core> = Arc::downgrade(&core);
-    let record = seen.clone();
-    harness.signals.on_receive(move |signal| {
-        let core = reader.upgrade().unwrap();
-        let first_sync = core
-            .sync_statuses()
-            .unwrap()
-            .calendars
-            .pop()
-            .is_some_and(|calendar| {
-                calendar.first_sync_unfinished
-                    && matches!(calendar.report.status, SyncStatus::Syncing { .. })
-            });
-        let events = core
-            .occurrences(date("2026-10-05"), date("2026-10-06"))
-            .unwrap()
-            .len();
-        let kind = match signal {
-            Signal::CalendarsChanged => "calendars changed",
-            Signal::OccurrencesChanged { .. } => "occurrences changed",
-            Signal::AccountSyncStatusChanged(_) => "account sync status changed",
-            Signal::CalendarSyncStatusChanged(_) => "calendar sync status changed",
-            Signal::DateChanged { .. } => "date changed",
-        };
-        record.lock().unwrap().push((kind, first_sync, events));
-    });
-    harness.signals.clear();
 
-    core.add_calendars(account, &[work]).unwrap();
+    /// Adds the Calendar, which runs no sync.
+    fn add(&self) -> Calendar {
+        let url = self.core.available_calendars(self.account).unwrap()[0]
+            .url
+            .clone();
+        self.core
+            .add_calendars(self.account, &[url])
+            .unwrap()
+            .remove(0)
+    }
 
+    /// It after quitting FreeCal and launching it again.
+    fn relaunched(self) -> Self {
+        drop(self.core);
+        let core = self.harness.open();
+        Self { core, ..self }
+    }
+
+    /// Runs the syncs due, and calls `meanwhile` while the answer with the
+    /// Calendar's second page is kept back.
+    fn sync_with_the_second_page_held(&self, meanwhile: impl FnOnce()) {
+        self.sync_with_the_first_page_held(|first| {
+            let second = self.proxy.hold_answer("calendar-multiget");
+            drop(first);
+            second.wait();
+            meanwhile();
+        });
+    }
+
+    /// Runs the syncs due, and calls `meanwhile` with the answer with the
+    /// Calendar's first page, kept back until it is dropped.
+    fn sync_with_the_first_page_held(&self, meanwhile: impl FnOnce(HeldAnswer)) {
+        let first = self.proxy.hold_answer("calendar-multiget");
+        thread::scope(|scope| {
+            let sync = scope.spawn(|| self.core.run_scheduled_syncs());
+            first.wait();
+            meanwhile(first);
+            sync.join().unwrap();
+        });
+    }
+
+    fn entry_versions(&self) -> Vec<i64> {
+        (self.harness).read_local_store("SELECT COUNT(*) FROM entry_version")
+    }
+
+    fn sync_token(&self) -> Vec<Option<String>> {
+        (self.harness).read_local_store(
+            "SELECT sync_token FROM calendar JOIN account ON account.id = calendar.account_id \
+             WHERE account.provider = 'caldav'",
+        )
+    }
+
+    /// The Event Entries whose server's mark is on their current Entry
+    /// Version.
+    fn marked_as_current(&self) -> usize {
+        self.harness
+            .read_local_store::<i64>(
+                "SELECT event_entry.id FROM event_entry JOIN current_entry_version AS current \
+                 ON current.id = event_entry.server_version",
+            )
+            .len()
+    }
+}
+
+#[test]
+fn adding_a_calendar_stores_it_empty_without_fetching_its_events() {
+    let large = Large::new();
+    large.harness.signals.clear();
+
+    let work = large.add();
+
+    assert_eq!(large.proxy.requests_holding("calendar-multiget"), 0);
+    assert!(large.core.list_calendars().unwrap().contains(&work));
+    assert_eq!(large.entry_versions(), [0]);
+    assert_eq!(large.sync_token(), [None]);
+    let status = calendar_sync_status(&large.core, work.id);
+    assert!(!status.has_synced);
+    // "Calendars changed" once, and how the added Calendar stands.
     assert_eq!(
-        *seen.lock().unwrap(),
+        large.harness.signals.received(),
         [
-            ("calendars changed", true, 0),
-            ("calendar sync status changed", true, 0),
-            ("account sync status changed", true, 0),
-            ("occurrences changed", true, FIRST_SYNC_PAGE),
-            ("occurrences changed", true, FIRST_SYNC_PAGE + 1),
-            ("calendar sync status changed", false, FIRST_SYNC_PAGE + 1),
-            ("account sync status changed", false, FIRST_SYNC_PAGE + 1),
+            Signal::CalendarsChanged,
+            Signal::CalendarSyncStatusChanged(status)
         ]
     );
 }
 
 #[test]
-fn a_calendar_removed_during_its_first_sync_stops_it() {
-    let radicale = Radicale::shared();
-    let user = radicale.user();
-    let work = server_calendar(radicale, &user);
-    for index in 0..=FIRST_SYNC_PAGE {
-        let uid = format!("event-{index:03}");
-        radicale.put_event(
-            &user,
-            &work,
-            &uid,
-            ics(&event(
-                &uid,
-                "DTSTART:20261005T070000Z",
-                "DTEND:20261005T073000Z",
-            )),
-        );
-    }
-    let harness = Harness::new();
-    let core = Arc::new(harness.open_without_starting_calendars());
-    let account = add_account(&core, radicale, &user);
-    let reader: Weak<Core> = Arc::downgrade(&core);
-    harness.signals.on_receive(move |signal| {
-        if let Signal::OccurrencesChanged { calendar_ids } = signal {
-            let core = reader.upgrade().unwrap();
-            #[expect(clippy::let_underscore_must_use, reason = "a later Signal may find the Calendar removed already; the test checks that removing it during a Signal works")]
-            let _ = core.remove_calendar(calendar_ids[0]);
-        }
+fn a_first_sync_is_one_incoming_sync_snapshot_with_nothing_stored_before() {
+    let large = Large::new();
+    let work = large.add();
+    let before = newest_snapshot(&large.harness);
+
+    large.sync_with_the_second_page_held(|| {
+        assert_eq!(large.entry_versions(), [0]);
+        assert_eq!(large.sync_token(), [None]);
+        let status = calendar_sync_status(&large.core, work.id);
+        assert!(!status.has_synced);
+        assert_eq!(status.report.status, SyncStatus::Syncing { by_user: true });
     });
 
-    core.add_calendars(account, std::slice::from_ref(&work))
-        .unwrap();
+    assert!(calendar_sync_status(&large.core, work.id).has_synced);
+    assert_eq!(titles(&large.core, work.id).len(), Large::EVENTS);
+    assert_eq!(large.marked_as_current(), Large::EVENTS);
+    assert!(large.sync_token()[0].is_some());
+    assert_eq!(
+        newest_snapshot(&large.harness),
+        SnapshotId(before.0 + 1),
+        "one Snapshot"
+    );
+    assert_eq!(occurrences_changed(&large.harness, work.id), 1);
+}
 
-    assert_eq!(core.list_calendars().unwrap(), []);
-    assert_eq!(
-        core.occurrences(date("2026-10-05"), date("2026-10-06"))
-            .unwrap(),
-        []
+/// By the network, and then by FreeCal closing: the next Incoming Sync
+/// fetches every page again.
+#[test]
+fn an_interrupted_first_sync_leaves_nothing_and_runs_again_from_the_beginning() {
+    let large = Large::new();
+    let work = large.add();
+
+    large.sync_with_the_first_page_held(|_first| large.proxy.go_away());
+
+    assert_eq!(large.entry_versions(), [0]);
+    assert_eq!(large.sync_token(), [None]);
+    assert!(!calendar_sync_status(&large.core, work.id).has_synced);
+
+    large.proxy.come_back();
+    let large = large.relaunched();
+    assert!(!calendar_sync_status(&large.core, work.id).has_synced);
+    let pages = large.proxy.requests_holding("calendar-multiget");
+    large.core.run_scheduled_syncs();
+
+    assert_eq!(large.proxy.requests_holding("calendar-multiget") - pages, 2);
+    assert_eq!(titles(&large.core, work.id).len(), Large::EVENTS);
+    assert!(calendar_sync_status(&large.core, work.id).has_synced);
+}
+
+#[test]
+fn an_event_created_while_its_calendar_loads_is_sent_after_the_first_sync() {
+    let large = Large::new();
+    let work = large.add();
+    (large.core).set_calendar_read_only(work.id, false).unwrap();
+    let on_server = || Radicale::shared().event_names(&large.url).len();
+
+    large.sync_with_the_second_page_held(|| {
+        large.core.create_event(dentist(work.id)).unwrap();
+    });
+
+    assert_eq!(titles(&large.core, work.id).len(), Large::EVENTS + 1);
+    assert_eq!(on_server(), Large::EVENTS, "the First Sync sends nothing");
+    let unsent = || {
+        calendar_sync_status(&large.core, work.id)
+            .report
+            .unsent_changes
+    };
+    assert_eq!(unsent(), 1);
+
+    large.core.run_scheduled_syncs();
+
+    assert_eq!(on_server(), Large::EVENTS + 1);
+    assert_eq!(unsent(), 0);
+    assert_eq!(large.marked_as_current(), Large::EVENTS + 1);
+}
+
+#[test]
+fn a_calendar_removed_during_its_first_sync_stops_it() {
+    let large = Large::new();
+    let work = large.add();
+
+    large.sync_with_the_second_page_held(|| large.core.remove_calendar(work.id).unwrap());
+
+    assert!(!large.core.list_calendars().unwrap().contains(&work));
+    assert_eq!(large.entry_versions(), [0]);
+    let available = large.core.available_calendars(large.account).unwrap();
+    assert_eq!(available.len(), 1, "it is available again");
+}
+
+/// Adding the Calendar worked; its First Sync's failure is shown on it.
+#[test]
+fn a_first_sync_that_fails_is_the_calendars_sync_error() {
+    let large = Large::new();
+    let work = large.add();
+    Radicale::shared().delete_calendar(&large.user, &large.url);
+
+    large.core.run_scheduled_syncs();
+
+    let status = calendar_sync_status(&large.core, work.id);
+    assert!(!status.has_synced);
+    assert!(
+        matches!(
+            status.report.status,
+            SyncStatus::SyncError {
+                error: ErrorCode::ServerRefused { status: 404, .. }
+            }
+        ),
+        "{status:?}"
     );
-    assert_eq!(
-        core.available_calendars(account).unwrap()[0].url,
-        work,
-        "it is available again"
+}
+
+/// After a reset of the sync token, and on a server that gives no ETags:
+/// the next sync fetches every resource again. Where nothing changed, it
+/// makes no Snapshot.
+#[test]
+fn a_reset_sync_token_and_a_server_without_etags_make_a_sync_a_full_fetch() {
+    let standup = event(
+        "standup",
+        "DTSTART:20261005T070000Z",
+        "DTEND:20261005T073000Z",
     );
+    let forms = [
+        "UPDATE calendar SET sync_token = 'http://radicale.org/ns/sync/unknown' \
+         WHERE sync_token IS NOT NULL",
+        "UPDATE calendar SET sync_token = NULL",
+        "UPDATE caldav_server_object SET etag = NULL",
+    ];
+    for form in forms {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = OnServer::through(&proxy, &[("standup", ics(&standup))]);
+        on_server.harness.arrange_local_store(form);
+        let fetched = proxy.requests_holding("standup.ics");
+        let before = newest_snapshot(&on_server.harness);
+
+        on_server
+            .core
+            .sync_account(on_server.account, StartedBy::FreeCal)
+            .unwrap();
+
+        assert_eq!(proxy.requests_holding("standup.ics") - fetched, 1, "{form}");
+        assert_eq!(newest_snapshot(&on_server.harness), before, "{form}");
+        assert_eq!(on_server.titles(), ["standup"]);
+    }
 }
 
 #[test]
@@ -241,7 +409,7 @@ fn a_calendar_with_no_events_sends_no_occurrences_changed() {
     let account = add_account(&core, radicale, &user);
     harness.signals.clear();
 
-    core.add_calendars(account, &[work]).unwrap();
+    add_loaded_calendars(&core, account, &[work]);
 
     assert!(
         !harness
@@ -285,7 +453,7 @@ fn an_event_the_server_holds_that_freecal_cant_read_is_left_out() {
     let core = harness.open_without_starting_calendars();
     let account = add_account(&core, radicale, &user);
 
-    let added = core.add_calendars(account, &[work]).unwrap();
+    let added = add_loaded_calendars(&core, account, &[work]);
 
     assert_eq!(titles(&core, added[0].id), ["standup"]);
     assert_eq!(occurrences_changed(&harness, added[0].id), 1);
@@ -332,7 +500,7 @@ mod floating_times {
         let core = harness.open_without_starting_calendars();
         let account = add_account(&core, radicale, &user);
 
-        core.add_calendars(account, &[work]).unwrap();
+        add_loaded_calendars(&core, account, &[work]);
 
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
@@ -356,7 +524,7 @@ mod floating_times {
         let core = harness.open_without_starting_calendars();
         let account = add_account(&core, radicale, &user);
 
-        core.add_calendars(account, &[work]).unwrap();
+        add_loaded_calendars(&core, account, &[work]);
 
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
@@ -414,7 +582,7 @@ mod hostile {
         let core = harness.open_without_starting_calendars();
         let account = add_account(&core, radicale, &user);
 
-        core.add_calendars(account, &[work]).unwrap();
+        add_loaded_calendars(&core, account, &[work]);
 
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
@@ -452,8 +620,7 @@ mod hostile {
         let core = harness.open_without_starting_calendars();
         let account = add_account(&core, radicale, &user);
 
-        core.add_calendars(account, std::slice::from_ref(&work))
-            .unwrap();
+        add_loaded_calendars(&core, account, std::slice::from_ref(&work));
 
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))

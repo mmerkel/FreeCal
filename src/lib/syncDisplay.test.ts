@@ -21,7 +21,7 @@ function statuses(byUser: boolean | undefined): SyncStatuses {
       {
         calendarId: calendarId(3),
         report: { status: { kind: 'offline' }, lastSync: null, unsentChanges: 0 },
-        firstSyncUnfinished: false,
+        hasSynced: true,
       },
     ],
   };

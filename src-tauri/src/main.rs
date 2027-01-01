@@ -265,8 +265,8 @@ async fn available_calendars(
     .await
 }
 
-/// Returns once every added Calendar's first sync has ended, which the
-/// sidebar shows meanwhile.
+/// Returns once the Calendars are stored, before their First Syncs, which
+/// the sidebar shows.
 #[tauri::command]
 async fn add_calendars(
     app: AppHandle,

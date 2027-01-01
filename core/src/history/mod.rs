@@ -65,12 +65,9 @@ pub enum SnapshotOrigin {
     Undo,
     /// A redo: it takes back an Undo (ADR 0020, "A redo").
     Redo,
-    /// A page of a Calendar's First Sync: its Snapshot is an Incoming Sync
-    /// Snapshot, one per page until ticket 194.
-    FirstSync,
-    /// An Incoming Sync of one Calendar after its First Sync, what its
-    /// server changed; or an Outgoing Sync, where the server stored another
-    /// form of what it was sent.
+    /// An Incoming Sync of one Calendar, its First Sync too: what its server
+    /// changed; or an Outgoing Sync, where the server stored another form of
+    /// what it was sent.
     IncomingSync,
 }
 
@@ -120,21 +117,20 @@ impl SnapshotOrigin {
 
 impl SnapshotOrigin {
     /// How a Snapshot stores it, in `snapshot.origin` and, for a user
-    /// action, `snapshot.user_action`: a First Sync page's Snapshot is an
-    /// Incoming Sync Snapshot.
+    /// action, `snapshot.user_action`.
     pub(crate) fn stored_as(self) -> (&'static str, Option<&'static str>) {
         match self {
             SnapshotOrigin::UserAction { action } => ("user", Some(action.stored_as())),
             SnapshotOrigin::Import => ("import", None),
             SnapshotOrigin::Undo => ("undo", None),
             SnapshotOrigin::Redo => ("redo", None),
-            SnapshotOrigin::FirstSync | SnapshotOrigin::IncomingSync => ("incoming_sync", None),
+            SnapshotOrigin::IncomingSync => ("incoming_sync", None),
         }
     }
 
     /// The origin a Snapshot stores as `origin` with the kind of a user
     /// action `action` ([`SnapshotOrigin::stored_as`]); none for one
-    /// FreeCal doesn't store. A First Sync's reads as an Incoming Sync.
+    /// FreeCal doesn't store.
     pub(crate) fn read_stored(origin: &str, action: Option<&str>) -> Option<Self> {
         let read = match (origin, action) {
             ("user", Some(action)) => SnapshotOrigin::UserAction {
@@ -156,10 +152,7 @@ impl SnapshotOrigin {
     pub(crate) fn is_users_own(self) -> bool {
         match self {
             SnapshotOrigin::UserAction { .. } | SnapshotOrigin::Import => true,
-            SnapshotOrigin::Undo
-            | SnapshotOrigin::Redo
-            | SnapshotOrigin::FirstSync
-            | SnapshotOrigin::IncomingSync => false,
+            SnapshotOrigin::Undo | SnapshotOrigin::Redo | SnapshotOrigin::IncomingSync => false,
         }
     }
 
@@ -173,10 +166,7 @@ impl SnapshotOrigin {
     /// Whether it is an Incoming Sync, whose changes come from the server
     /// and so aren't Unsent Changes.
     pub(crate) fn is_incoming_sync(self) -> bool {
-        matches!(
-            self,
-            SnapshotOrigin::FirstSync | SnapshotOrigin::IncomingSync
-        )
+        self == SnapshotOrigin::IncomingSync
     }
 }
 
@@ -339,13 +329,8 @@ impl<'a> SnapshotWriter<'a> {
         &self.database_transaction
     }
 
-    /// The Snapshot's origin.
-    pub(crate) fn origin(&self) -> SnapshotOrigin {
-        self.origin
-    }
-
-    /// Records, with the Snapshot, that an Incoming Sync of a Calendar
-    /// finished with the sync token `token`.
+    /// Records, with the Snapshot, the sync token `token` that a
+    /// Calendar's server gave for the Incoming Sync, if any.
     pub(crate) fn synced(&self, calendar_id: CalendarId, token: Option<&str>) -> Result<()> {
         self.database_transaction.set_synced(calendar_id, token)
     }
@@ -904,14 +889,13 @@ mod tests {
     }
 
     /// Ticket 272 (ADR 0023, "What an Incoming Sync took in"): every
-    /// Incoming Sync Snapshot, the First Sync's too, names the Entry Version
+    /// Incoming Sync Snapshot names the Entry Version
     /// it took in; no other Snapshot does.
     #[test]
     fn only_an_incoming_sync_snapshot_names_what_it_took_in() {
         for (origin, takes_in) in [
             (SnapshotOrigin::EDITED, false),
             (SnapshotOrigin::Import, false),
-            (SnapshotOrigin::FirstSync, true),
             (SnapshotOrigin::IncomingSync, true),
         ] {
             let (_directory, store, calendar_id, id) = with_dentist();

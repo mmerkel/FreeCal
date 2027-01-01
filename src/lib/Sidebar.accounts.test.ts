@@ -8,7 +8,7 @@ import { expect, test } from 'vitest';
 import hostile from '../../fixtures/hostile-event.json';
 import type { Account, AvailableCalendar, Calendar, SyncStatusReport } from '../core/types';
 import { caldavAccount, calendar, calendarsChanged, firstLaunch } from '../test/answers';
-import { failure } from '../test/fakeCore';
+import { failure, type FakeCore } from '../test/fakeCore';
 import { showApp } from '../test/showApp';
 
 const work: AvailableCalendar = {
@@ -58,6 +58,23 @@ async function addAccount(user: ReturnType<typeof userEvent.setup>, username = '
   return dialog;
 }
 
+/** Scripts Sync Statuses of `of`, with whether it has finished a sync, and emits them. */
+function reporter(core: FakeCore, of: Calendar) {
+  return (status: SyncStatusReport['status'], hasSynced: boolean) => {
+    const own = {
+      calendarId: of.id,
+      report: { status, lastSync: null, unsentChanges: 0 },
+      hasSynced,
+    };
+    core.answer('syncStatuses', {
+      overall: { state: { kind: 'synced' }, lastSync: null },
+      accounts: [],
+      calendars: [own],
+    });
+    core.emit({ kind: 'calendarSyncStatusChanged', ...own });
+  };
+}
+
 /** Opens "Manage calendars…" from an Account's ⋮ menu. */
 async function manage(user: ReturnType<typeof userEvent.setup>, account: string) {
   await user.click(screen.getByRole('button', { name: `Options for ${account}` }));
@@ -82,44 +99,54 @@ test('adds a CalDAV Account, then the Calendars the user chooses, which load for
   expect(within(chooser).getByRole('checkbox', { name: 'Work' })).toBeChecked();
   expect(within(chooser).getByRole('checkbox', { name: 'Home' })).toBeChecked();
   await user.click(within(chooser).getByRole('checkbox', { name: 'Home' }));
-  const firstSync = core.pending('addCalendars');
+  const workCalendar = added(work);
+  core.answer('addCalendars', [workCalendar]);
   await user.click(within(chooser).getByRole('button', { name: 'Save' }));
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(core.callsOf('addCalendars')).toEqual([[alice.id, [work.url]]]);
-  const workCalendar = added(work);
-  const syncing = (status: SyncStatusReport['status'], firstSyncUnfinished: boolean) => {
-    const report = { status, lastSync: null, unsentChanges: 0 };
-    core.answer('syncStatuses', {
-      overall: { state: { kind: 'synced' }, lastSync: null },
-      accounts: [],
-      calendars: [{ calendarId: workCalendar.id, report, firstSyncUnfinished }],
-    });
-    core.emit({
-      kind: 'calendarSyncStatusChanged',
-      calendarId: workCalendar.id,
-      report,
-      firstSyncUnfinished,
-    });
-  };
   calendarsChanged(core, { accounts: [alice], calendars: [workCalendar] });
-  syncing({ kind: 'syncing', byUser: true }, true);
+  const reportWork = reporter(core, workCalendar);
+  reportWork({ kind: 'synced' }, false);
   const list = await screen.findByRole('list', { name: ALICE });
-  await waitFor(() =>
-    expect(within(list).getByRole('switch', { name: 'Work' })).toHaveAccessibleDescription(
-      'Loading for the first time… Read-only Work: shown, click to hide',
-    ),
-  );
+  const says = (text: string) =>
+    waitFor(() =>
+      expect(within(list).getByRole('switch', { name: 'Work' })).toHaveAccessibleDescription(
+        `${text}Read-only Work: shown, click to hide`,
+      ),
+    );
+  await says('Not loaded yet ');
 
-  syncing({ kind: 'synced' }, false);
-  firstSync.resolve([workCalendar]);
+  reportWork({ kind: 'syncing', byUser: true }, false);
+  await says('Loading for the first time… ');
 
-  await waitFor(() =>
-    expect(screen.queryByText('Loading for the first time…')).not.toBeInTheDocument(),
-  );
-  expect(within(list).getByRole('switch', { name: 'Work' })).toHaveAccessibleDescription(
-    'Read-only Work: shown, click to hide',
-  );
+  reportWork({ kind: 'synced' }, true);
+  await says('');
+});
+
+test('a Calendar added in “Manage calendars…” loads for the first time, and a failure is its Sync Error', async () => {
+  const user = userEvent.setup();
+  const core = firstLaunch({ accounts: [alice] });
+  const workCalendar = added(work);
+  core.answer('availableCalendars', [work]);
+  core.answer('addCalendars', [workCalendar]);
+  await showApp(core);
+
+  const dialog = await manage(user, ALICE);
+  await user.click(await within(dialog).findByRole('checkbox', { name: 'Work' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  calendarsChanged(core, { accounts: [alice], calendars: [workCalendar] });
+  const reportWork = reporter(core, workCalendar);
+  reportWork({ kind: 'syncing', byUser: true }, false);
+  expect(await screen.findByText('Loading for the first time…')).toBeInTheDocument();
+
+  const error = { code: 'serverRefused', status: 404, message: 'Not Found' } as const;
+  reportWork({ kind: 'syncError', error }, false);
+
+  expect(await screen.findByText(/^Sync error: .*404.* · not loaded yet$/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('a server that offers no Calendars says so after adding its Account', async () => {
@@ -273,7 +300,7 @@ test('unchecking a Calendar in “Manage calendars…” says what happens, and 
   expect(core.callsOf('addCalendars')).toEqual([]);
 });
 
-test('Calendars that couldn’t be added or loaded are reported in the sidebar', async () => {
+test('Calendars that couldn’t be added are reported in the sidebar', async () => {
   const user = userEvent.setup();
   const core = firstLaunch({ accounts: [alice] });
   core.answer('availableCalendars', [work]);
@@ -285,7 +312,7 @@ test('Calendars that couldn’t be added or loaded are reported in the sidebar',
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Not every calendar could be added and loaded: the server couldn’t be reached',
+    'The calendars couldn’t be added: the server couldn’t be reached',
   );
 });
 

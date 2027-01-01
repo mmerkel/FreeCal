@@ -667,8 +667,20 @@ pub fn add_account_with_calendar(core: &Core, radicale: &Radicale) -> (AccountId
     let user = radicale.user();
     let url = radicale.create_calendar(&user, NewCalendar::default());
     let account = add_account(core, radicale, &user);
-    let calendar = core.add_calendars(account, &[url]).unwrap()[0].id;
+    let calendar = add_loaded_calendars(core, account, &[url])[0].id;
     (account, calendar)
+}
+
+/// (new term, code only) Adds the Available Calendars at `urls` of `account`
+/// and runs the syncs due, their First Syncs among them, which must work.
+pub fn add_loaded_calendars(core: &Core, account: AccountId, urls: &[String]) -> Vec<Calendar> {
+    let added = core.add_calendars(account, urls).unwrap();
+    core.run_scheduled_syncs();
+    for calendar in &added {
+        let status = calendar_sync_status(core, calendar.id);
+        assert!(status.has_synced, "{status:?}");
+    }
+    added
 }
 
 /// Adds the CalDAV Account of `user` on `radicale`.
@@ -778,7 +790,7 @@ impl OnServer {
             .account
             .id;
         let offered = core.available_calendars(account).unwrap()[0].url.clone();
-        let work = core.add_calendars(account, &[offered]).unwrap()[0].id;
+        let work = add_loaded_calendars(&core, account, &[offered])[0].id;
         harness.signals.clear();
         Self {
             radicale,
@@ -843,7 +855,7 @@ impl OnServer {
         let harness = Harness::new();
         let core = harness.open_without_starting_calendars();
         let account = add_account(&core, self.radicale, &self.user);
-        let calendar = core.add_calendars(account, &[url.to_owned()]).unwrap()[0].id;
+        let calendar = add_loaded_calendars(&core, account, &[url.to_owned()])[0].id;
         (harness, core, calendar)
     }
 
@@ -852,6 +864,14 @@ impl OnServer {
         self.core.set_calendar_read_only(self.work, false).unwrap();
         self.harness.signals.clear();
         self
+    }
+
+    /// It after quitting FreeCal and launching it again, its launch syncs due.
+    pub fn relaunched(self) -> Self {
+        drop(self.core);
+        let core = self.harness.open();
+        self.harness.signals.clear();
+        Self { core, ..self }
     }
 
     /// The Event titled `title`, in October 2026.

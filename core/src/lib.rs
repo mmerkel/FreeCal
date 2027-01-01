@@ -48,6 +48,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 pub use account::{Account, AccountId, AddedAccount, CalDavLogin, Provider, ServerLogin};
+pub use caldav::FETCH_PAGE;
 pub use calendar::{AvailableCalendar, Calendar, CalendarId, Colour};
 pub use clock::{Clock, SystemClock};
 pub use error::{CoreError, ErrorCode, Meanwhile};
@@ -67,7 +68,6 @@ pub use import::{
 pub use keyring::{Keyring, KeyringError};
 use logged::WindowLogLines;
 pub use logged::{panic_line, panic_text};
-pub use remote::FIRST_SYNC_PAGE;
 pub use settings::{Appearance, Settings, SettingsUpdate};
 pub use sidebar::SidebarState;
 pub use signal::{Signal, SignalSink};
@@ -293,18 +293,14 @@ impl Core {
     /// as its Calendars, all or none. Their names and colours are the
     /// server's as it offers them now.
     ///
-    /// Then their First Syncs pull their Events, as a sync of the Account
-    /// that the user started and that syncs only them (see
-    /// [`Core::sync_account`]): their Sync Status and the Account's say
-    /// Syncing from when they are added, and each First Sync commits page
-    /// by page. A failure ends their syncs and the Account's as in any sync
-    /// of the Account, and is returned; the Calendars stay added, with the
-    /// Events pulled so far, and the next sync runs the rest of their First
-    /// Syncs.
+    /// They are stored empty and it returns at once: "Calendars changed" and
+    /// their Sync Statuses are sent, and the Sync Scheduler is asked for their
+    /// First Syncs, as the user's (ADR 0023, "Calendars"). How those go is the
+    /// Calendars' Sync Status.
     pub fn add_calendars(&self, account_id: AccountId, urls: &[String]) -> Result<Vec<Calendar>> {
-        let remote = self.remote(account_id)?;
-        let offered = offered_by(remote.as_deref())?;
-        let add = |store: &Store| {
+        let offered = self.offered_calendars(account_id)?;
+        let added = {
+            let store = self.store();
             // Added already, or earlier in `urls`.
             let mut taken = store.calendar_urls(account_id)?;
             store.write(|database_transaction| {
@@ -319,29 +315,17 @@ impl Core {
                         }
                     })
                     .collect::<Result<Vec<_>>>()
-            })
+            })?
         };
-        let Some(remote) = remote else {
-            let added = add(&self.store())?;
-            self.signals.send(Signal::CalendarsChanged);
-            return Ok(added);
-        };
-        let added = self.sync_status().add_calendars(account_id, add)?;
-        let calendars = added
-            .calendars
-            .iter()
-            .zip(added.calendar_syncs)
-            .map(|(calendar, sync)| (calendar.id, Some(sync)))
-            .collect();
-        // Adding them read their privileges already.
-        self.sync_calendars(
-            added.account_sync,
-            StartedBy::User,
-            false,
-            remote.as_ref(),
-            calendars,
-        )?;
-        Ok(added.calendars)
+        self.signals.send(Signal::CalendarsChanged);
+        let ids: Vec<CalendarId> = added.iter().map(|calendar| calendar.id).collect();
+        self.sync_status().calendars_added(&ids);
+        self.ask_for_sync(|scheduler| {
+            for id in ids {
+                scheduler.ask_calendar(account_id, id, StartedBy::User);
+            }
+        });
+        Ok(added)
     }
 
     /// Syncs a server Account on demand: each Calendar's Unsent Changes are
@@ -354,10 +338,8 @@ impl Core {
     /// committed; an Incoming Sync that changes nothing makes no Snapshot.
     /// Sending makes one before it where the server stored another form of
     /// what it was sent.
-    /// A Calendar whose First Sync is unfinished gets the rest of it: page
-    /// by page while it holds
-    /// nothing from its server yet, otherwise as one Incoming Sync. A
-    /// Calendar syncing now is synced again once that sync ended; one removed
+    /// A Calendar that hasn't finished a sync gets its First Sync, a Full
+    /// Fetch. A Calendar syncing now is synced again once that sync ended; one removed
     /// meanwhile is left out.
     ///
     /// The Account's Sync Status and each Calendar's say Syncing while they
@@ -407,7 +389,6 @@ impl Core {
                 calendars
                     .into_iter()
                     .filter(|calendar_id| only.is_none_or(|only| only.contains(calendar_id)))
-                    .map(|calendar| (calendar, None))
                     .collect(),
             ),
             // No server to sync with, or a failure about the Account before
@@ -419,9 +400,8 @@ impl Core {
     /// Syncs the Calendars `calendars` of a server Account, in order,
     /// through its server `remote`, in the Account's Running Sync
     /// `account_sync`, started by `started_by`, within the launch sync when
-    /// `at_launch`, and ends that. The Calendars paired with a Running Sync
-    /// show as syncing already, as [`Core::add_calendars`] starts them; any
-    /// other syncing now is synced again once that sync ended. A failure about
+    /// `at_launch`, and ends that. A Calendar syncing now is synced again once
+    /// that sync ended. A failure about
     /// the whole Account stops it: the Calendars it didn't reach keep their
     /// Sync Status as it was before, and the next sync reaches them. Each
     /// Calendar's sync and the Account's end as [`Core::sync_account`] says;
@@ -432,16 +412,13 @@ impl Core {
         started_by: StartedBy,
         at_launch: bool,
         remote: &dyn Remote,
-        calendars: Vec<(CalendarId, Option<RunningSync>)>,
+        calendars: Vec<CalendarId>,
     ) -> Result<Vec<CalendarId>> {
         let mut synced = Vec::new();
         let mut failed = None;
         let mut about_account = None;
-        // The Calendars it doesn't reach end as before the sync, as the
-        // loop drops their Running Syncs.
-        for (calendar_id, started) in calendars {
-            let calendar_sync = started
-                .unwrap_or_else(|| self.sync_status().start_calendar(calendar_id, started_by));
+        for calendar_id in calendars {
+            let calendar_sync = self.sync_status().start_calendar(calendar_id, started_by);
             match calendar_sync.end(self.sync_calendar(remote, calendar_id, started_by, at_launch))
             {
                 Ok(changed) => synced.extend(changed),
@@ -540,7 +517,11 @@ impl Core {
                 return None;
             }
             for calendar in &unsent {
-                scheduler.ask_calendar(calendar.account_id, calendar.calendar_id);
+                scheduler.ask_calendar(
+                    calendar.account_id,
+                    calendar.calendar_id,
+                    StartedBy::FreeCal,
+                );
             }
             Some(scheduler.next_batch())
         });
@@ -672,7 +653,8 @@ impl Core {
     /// Every Calendar a server Account's server offers now, added or not;
     /// none for the Local Account.
     fn offered_calendars(&self, id: AccountId) -> Result<Vec<AvailableCalendar>> {
-        offered_by(self.remote(id)?.as_deref())
+        self.remote(id)?
+            .map_or_else(|| Ok(Vec::new()), |remote| remote.discover())
     }
 
     /// The Provider interface to a server Account's server, logged in with
@@ -1214,7 +1196,7 @@ impl Core {
         if !to_send.is_empty() {
             self.ask_for_sync(|scheduler| {
                 for (account, calendar) in &to_send {
-                    scheduler.ask_calendar(*account, *calendar);
+                    scheduler.ask_calendar(*account, *calendar, StartedBy::FreeCal);
                 }
             });
         }
@@ -1258,11 +1240,6 @@ fn server_accounts_of(store: &Store) -> Result<Vec<AccountId>> {
         .filter(|account| account.provider != Provider::Local)
         .map(|account| account.id)
         .collect())
-}
-
-/// Every Calendar a server offers, added or not; none without a server.
-fn offered_by(remote: Option<&dyn Remote>) -> Result<Vec<AvailableCalendar>> {
-    remote.map_or_else(|| Ok(Vec::new()), Remote::discover)
 }
 
 /// The Snapshot's origin of a user action of the kind `action`.

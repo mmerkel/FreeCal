@@ -13,8 +13,7 @@ use quick_xml::{NsReader, Writer};
 use url::Url;
 
 use crate::remote::{
-    Changes, FIRST_SYNC_PAGE, FetchToo, Fetched, KnownVersions, Precondition, Put, ServerObject,
-    SyncPoint, WriteOutcome,
+    Changes, FetchToo, Fetched, KnownVersions, Precondition, Put, ServerObject, WriteOutcome,
 };
 use crate::{AvailableCalendar, CalDavLogin, Colour, CoreError, Result};
 use authorized_agent::{AuthorizedAgent, check_address, has_login};
@@ -39,6 +38,9 @@ impl Depth {
         }
     }
 }
+
+/// (new term, code only) The most resources one `calendar-multiget` asks for.
+pub const FETCH_PAGE: usize = 50;
 
 /// How many redirects within the server one request follows.
 const MAX_REDIRECTS: usize = 5;
@@ -352,37 +354,16 @@ impl Client {
         ))
     }
 
-    /// Every object of the Calendar at `calendar`, handed to `page`
-    /// [`FIRST_SYNC_PAGE`] at a time: the Calendar's members are listed,
-    /// then fetched with `calendar-multiget` (RFC 4791). `page` gets them
-    /// with the Calendar's `calendar-timezone`, otherwise `display`, the
-    /// zone their floating times are pinned to. Returns the Calendar's sync
-    /// token as the listing gave it.
-    pub fn all_events(
-        &self,
-        calendar: &str,
-        display: Tz,
-        page: &mut dyn FnMut(Vec<ServerObject>, Tz) -> Result<()>,
-    ) -> Result<SyncPoint> {
-        let listing = self.listing(&stored_url(&self.url, calendar)?, display)?;
-        let members: Vec<String> = listing.members.into_iter().map(|(path, _)| path).collect();
-        for hrefs in members.chunks(FIRST_SYNC_PAGE) {
-            let zone = listing.zone.unwrap_or(display);
-            page(self.multiget(&listing.calendar, hrefs)?.0, zone)?;
-        }
-        Ok(SyncPoint {
-            token: listing.token,
-        })
-    }
-
     /// What changed in the Calendar at `calendar` since `token`, asked with
-    /// `sync-collection` (RFC 6578), or else found by listing the whole
-    /// Calendar with ETags and comparing with `known_server_resources`, the
-    /// Known Server Resources, by their address as the server gave it. Objects whose ETag
-    /// FreeCal holds are left out; the others, and every Known Server
+    /// `sync-collection` (RFC 6578). Objects whose ETag FreeCal holds, by
+    /// `known_server_resources`, the Known Server Resources by their address
+    /// as the server gave it, are left out; the others, and every Known Server
     /// Resource without a stored ETag, listed or not, are fetched with
-    /// `calendar-multiget`, together with those `fetch_too` asks for. A Known
-    /// Server Resource the server then says it doesn't hold is gone too.
+    /// `calendar-multiget` (RFC 4791), together with those `fetch_too` asks
+    /// for. Without a token, or when the server refuses it, a Full Fetch: the
+    /// whole Calendar is listed, every member is fetched whatever its ETag, and
+    /// a Known Server Resource not listed is gone. One the server then says it
+    /// doesn't hold is gone too.
     pub fn changes(
         &self,
         calendar: &str,
@@ -394,7 +375,7 @@ impl Client {
         let calendar = stored_url(&self.url, calendar)?;
         let since = match token {
             // A server that refuses the token, as when it expired, or the
-            // report, is asked for the whole Calendar instead.
+            // report, gets a Full Fetch instead.
             Some(token) => match self.sync_collection(&calendar, token) {
                 Err(CoreError::ServerRefused { .. }) => None,
                 listed => Some(listed?),
@@ -405,6 +386,7 @@ impl Client {
             Some((listing, removed)) => (listing, Some(removed)),
             None => (self.listing(&calendar, display)?, None),
         };
+        let full_fetch = removed.is_none();
         // An href the server gave once that isn't a member's now, as
         // [`Client::put`] won't write to it either.
         let path =
@@ -440,7 +422,7 @@ impl Client {
             .members
             .into_iter()
             .filter(|(path, etag)| {
-                etag.is_none() || held.get(path).is_none_or(|(_, held)| *held != etag)
+                full_fetch || etag.is_none() || held.get(path).is_none_or(|(_, held)| *held != etag)
             })
             .map(|(path, _)| path)
             .collect();
@@ -487,9 +469,7 @@ impl Client {
         Ok(Changes {
             changed,
             removed,
-            state: SyncPoint {
-                token: listing.token,
-            },
+            sync_token: listing.token,
             zone,
         })
     }
@@ -533,14 +513,14 @@ impl Client {
     }
 
     /// (new term, code only) [`Client::multiget`] of any number of `hrefs`,
-    /// asked for in pages.
+    /// asked for [`FETCH_PAGE`] at a time.
     fn multiget_all(
         &self,
         calendar: &Url,
         hrefs: &[String],
     ) -> Result<(Vec<ServerObject>, Vec<String>)> {
         let (mut objects, mut gone) = (Vec::new(), Vec::new());
-        for hrefs in hrefs.chunks(FIRST_SYNC_PAGE) {
+        for hrefs in hrefs.chunks(FETCH_PAGE) {
             let (held, missing) = self.multiget(calendar, hrefs)?;
             objects.extend(held);
             gone.extend(missing);

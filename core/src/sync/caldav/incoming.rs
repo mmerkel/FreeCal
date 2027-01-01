@@ -1,10 +1,11 @@
 //! The CalDAV Incoming Sync: what changed in a Calendar on its server, asked
 //! for before its Snapshot is begun ([`changes`]), then, in one Database
-//! Transaction, written to the CalDAV table and taken in as one Snapshot, or
-//! one for each page of a First Sync until ticket 194, by the Incoming Sync
-//! Plan ([`sync::take_in`]). Fetched resources are matched with the Known
-//! Server Resources by address, and a CalDAV Server Object is its Calendar and
-//! UID: an Ambiguous UID is kept by one at a time (ADR 0015).
+//! Transaction, written to the CalDAV table and taken in as one Snapshot by the
+//! Incoming Sync Plan ([`sync::take_in`]). A Full Fetch, a First Sync's too,
+//! goes the same way, so an interrupted one leaves nothing behind. Fetched
+//! resources are matched with the Known Server Resources by address, and a
+//! CalDAV Server Object is its Calendar and UID: an Ambiguous UID is kept by one
+//! at a time (ADR 0015).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -15,7 +16,7 @@ use super::{
     Holds, Ignored, KnownServerResource, ResourceVersion, fixed_order, forget_ignored, ignore,
     ignored_to_fetch, keep_object, read_caldav_resource, remove_object, unreadable,
 };
-use crate::event::{self, Loaded};
+use crate::event;
 use crate::history::{SnapshotOrigin, SnapshotWriter};
 use crate::ical::read::PinningZones;
 use crate::remote::{Changes, KnownVersions, Remote, ServerObject};
@@ -24,63 +25,31 @@ use crate::sync::{self, Recorder, WRITE_PERMISSION};
 use crate::{CalendarId, ImportedEvent, Result};
 
 /// Runs the CalDAV Incoming Sync of `calendar`, as
-/// [`crate::sync::sync_calendar`] says, deciding from its Known Server
-/// Resources: a Calendar whose First Sync is unfinished, without a sync
-/// point, gets the rest of it, unrecorded like the rest: page by page
-/// ([`first_sync`]) while it holds nothing from its server yet, otherwise
-/// as one Snapshot of the origin First Sync. Any other Calendar gets what
-/// changed since its sync point as one Snapshot of the origin Incoming
-/// Sync.
+/// [`crate::sync::sync_calendar`] says: gets what changed since its sync
+/// token, or everything in a Full Fetch where it has none ([`Remote::changes`]),
+/// and takes it in as one Snapshot, through `record`. A Calendar removed
+/// meanwhile ends it with
+/// [`CoreError::CalendarNotFound`](crate::CoreError::CalendarNotFound).
 pub(crate) fn sync(
     remote: &dyn Remote,
     store: &Mutex<Store>,
-    &(calendar_id, ref url, ref state): &CalendarToSync,
+    calendar: &CalendarToSync,
     display: Tz,
     record: Recorder,
 ) -> Result<()> {
-    let known = store.lock().unwrap().known_server_resources(calendar_id)?;
-    let origin = match state {
-        None if known.is_empty() => {
-            return first_sync(remote, store, calendar_id, url, display, record);
-        }
-        None => SnapshotOrigin::FirstSync,
-        Some(_) => SnapshotOrigin::IncomingSync,
-    };
-    let token = state.as_ref().and_then(|state| state.token.as_deref());
-    let changes = changes(remote, &known, url, token, display)?;
-    record(origin, &mut |snapshot_writer| {
-        incoming_sync(snapshot_writer, calendar_id, &changes)
-    })
-}
-
-/// Pulls every Event of the Calendar `calendar_id` at `url` on the server,
-/// page by page, as a First Sync, each page one Snapshot, with "Occurrences
-/// changed"
-/// for each page. A Calendar removed meanwhile ends it with
-/// [`CoreError::CalendarNotFound`](crate::CoreError::CalendarNotFound).
-fn first_sync(
-    remote: &dyn Remote,
-    store: &Mutex<Store>,
-    calendar_id: CalendarId,
-    url: &str,
-    display: Tz,
-    record: Recorder,
-) -> Result<()> {
-    let state = remote.all_events(url, display, &mut |fetched, zone| {
-        record(SnapshotOrigin::FirstSync, &mut |snapshot_writer| {
-            keep_and_take_in(snapshot_writer, calendar_id, &fetched, &[], zone)
-        })
-    })?;
-    store.lock().unwrap().write(|database_transaction| {
-        database_transaction.set_synced(calendar_id, state.token.as_deref())
+    let known = store.lock().unwrap().known_server_resources(calendar.id)?;
+    let token = calendar.sync_token.as_deref();
+    let changes = changes(remote, &known, &calendar.url, token, display)?;
+    record(SnapshotOrigin::IncomingSync, &mut |snapshot_writer| {
+        incoming_sync(snapshot_writer, calendar.id, &changes)
     })
 }
 
 /// Asks `remote` what changed in the Calendar at `url` since `token`, given
-/// `known`, its Known Server Resources by address. The Ignored Resources
-/// that a takeover may need ([`ignored_to_fetch`])
-/// are fetched in the same request as the rest. Runs before the
-/// Snapshot, as no network request runs inside a Database Transaction.
+/// `known`, its Known Server Resources by address. The Ignored Resources that a
+/// takeover may need ([`ignored_to_fetch`]) are fetched in the same request as
+/// the rest. Runs before the Snapshot, as no network request runs inside a
+/// Database Transaction.
 fn changes(
     remote: &dyn Remote,
     known: &HashMap<String, KnownServerResource>,
@@ -98,7 +67,7 @@ fn changes(
 }
 
 /// Brings `changes` into the Calendar `calendar_id` in `snapshot_writer`,
-/// as [`keep_and_take_in`] does it, and records its new sync state with
+/// as [`keep_and_take_in`] does it, and records its new sync token with
 /// them. The Calendar's Unanswered Sends go: the server holds what was sent, as
 /// the plan of each UID fetched found, or something else, which is now known.
 fn incoming_sync(
@@ -115,7 +84,7 @@ fn incoming_sync(
     )?;
     (snapshot_writer.database_transaction())
         .delete_unanswered_sends(WRITE_PERMISSION, calendar_id)?;
-    snapshot_writer.synced(calendar_id, changes.state.token.as_deref())
+    snapshot_writer.synced(calendar_id, changes.sync_token.as_deref())
 }
 
 /// A fetched CalDAV resource holding the Events `events` of one UID: a
@@ -161,6 +130,8 @@ pub(super) fn keep_and_take_in(
     zone: Tz,
 ) -> Result<()> {
     snapshot_writer.writable(calendar_id)?;
+    // As before these changes, to tell a version held already.
+    let known = (snapshot_writer.database_transaction()).known_server_resources(calendar_id)?;
     // First every Server Object that goes or stops keeping its UID goes, so
     // that the UID is free for another before any is kept, and its
     // address for another UID.
@@ -179,7 +150,12 @@ pub(super) fn keep_and_take_in(
     let pinning = PinningZones::new(pinned, zone);
     let read: Vec<(&ServerObject, Holds)> = fetched
         .iter()
-        .map(|object| (object, read_caldav_resource(object, &pinning)))
+        .map(|object| {
+            let held_etag = known
+                .get(&object.href)
+                .and_then(|held| held.etag.as_deref());
+            (object, read_caldav_resource(object, held_etag, &pinning))
+        })
         .collect();
     let mut by_uid: Vec<(&str, Vec<Candidate>)> = Vec::new();
     let mut place_of_uid: HashMap<&str, usize> = HashMap::new();
@@ -260,12 +236,7 @@ fn remove_at(
 /// and when it is unchanged, no candidate does. With no Server Object keeping
 /// `uid`, as when it went in this Incoming Sync, removed, moved to another
 /// address or holding something else now, the first candidate by the
-/// [`fixed_order`] keeps it. In a First Sync, every Server Object was fetched
-/// in the same Incoming Sync, so the one keeping `uid` competes with the
-/// candidates by the fixed order, and becomes an Ignored Resource if one comes
-/// first. Whether it holds only Exceptions is told by the UID's current Events,
-/// as its text isn't kept: a user's change made in the middle of the First Sync
-/// counts too.
+/// [`fixed_order`] keeps it.
 fn keep<'a>(
     snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,
@@ -283,22 +254,6 @@ fn keep<'a>(
                 (candidates.iter()).find(|candidate| candidate.object.href == held.href)
             {
                 Some(candidate)
-            } else if snapshot_writer.origin() == SnapshotOrigin::FirstSync
-                && let only_exceptions =
-                    Loaded::of_uid(snapshot_writer, calendar_id, uid)?.only_exceptions()
-                && let Some(first) = first.filter(|candidate| {
-                    candidate.fixed_order() < fixed_order(&held.href, only_exceptions)
-                })
-            {
-                remove_object(snapshot_writer.database_transaction(), calendar_id, uid)?;
-                let kept_by = &first.object.href;
-                ignore(
-                    snapshot_writer,
-                    calendar_id,
-                    &held,
-                    Ignored::UidKept { uid, kept_by },
-                )?;
-                Some(first)
             } else {
                 // It stays and keeps the UID.
                 ignore_others(snapshot_writer, calendar_id, uid, candidates, &held.href)?;

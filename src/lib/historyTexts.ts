@@ -27,7 +27,6 @@ export function originText(origin: SnapshotOrigin): string {
     case 'redo':
       return t('history.origin.redo');
     case 'incomingSync':
-    case 'firstSync':
       return t('history.origin.server');
   }
 }

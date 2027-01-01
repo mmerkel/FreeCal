@@ -51,7 +51,7 @@ impl ReadOnly {
 
     /// Whether an edit of `origin` may be made to the Events of a UID in
     /// the Calendar `id`, which have guests as `has_guests` reads, or why
-    /// not: an Incoming Sync and a First Sync may always edit, as they load
+    /// not: an Incoming Sync may always edit, as it loads
     /// what the server has; every other origin may not edit a
     /// Read-only Calendar, nor, but an Undo or a redo, an Event with guests (ADR
     /// 0020, "Events with guests"). A Read-only Calendar is named first, as
@@ -88,8 +88,6 @@ mod tests {
         SnapshotOrigin::Redo,
     ];
 
-    const SYNCS: [SnapshotOrigin; 2] = [SnapshotOrigin::IncomingSync, SnapshotOrigin::FirstSync];
-
     /// The ways a Calendar is read-only: the user's mark, Server read-only.
     const READ_ONLY: [(bool, bool); 2] = [(true, false), (false, true)];
 
@@ -107,7 +105,7 @@ mod tests {
 
     #[test]
     fn a_writable_calendar_without_guests_may_be_edited() {
-        for origin in EDITS.into_iter().chain(SYNCS) {
+        for origin in EDITS.into_iter().chain([SnapshotOrigin::IncomingSync]) {
             let calendar = ReadOnly::calendar(false, false);
             assert!(calendar.may_edit(ID, origin).is_ok(), "{origin:?}");
             assert!(calendar.may_edit_event(ID, origin, || Ok(false)).is_ok());
@@ -125,9 +123,7 @@ mod tests {
                     "{origin:?}"
                 );
             }
-            for origin in SYNCS {
-                assert!(calendar.may_edit(ID, origin).is_ok());
-            }
+            assert!(calendar.may_edit(ID, SnapshotOrigin::IncomingSync).is_ok());
         }
     }
 
@@ -141,8 +137,11 @@ mod tests {
                 "{origin:?}"
             );
         }
-        let undo_and_redo = [SnapshotOrigin::Undo, SnapshotOrigin::Redo];
-        for origin in SYNCS.into_iter().chain(undo_and_redo) {
+        for origin in [
+            SnapshotOrigin::IncomingSync,
+            SnapshotOrigin::Undo,
+            SnapshotOrigin::Redo,
+        ] {
             assert!(calendar.may_edit_event(ID, origin, no_guests_read).is_ok());
         }
     }

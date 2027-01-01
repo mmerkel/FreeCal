@@ -14,10 +14,10 @@ const MIGRATIONS: &[&str] = &[
     //
     // A Calendar's `read_only` is the user's mark, `server_read_only` whether
     // its server doesn't allow changing it. A server Account's Calendar has
-    // the `url` it lives at, which names its Available Calendar; whether its
-    // First Sync finished; and the sync token (RFC 6578) its server gave for
-    // the last Incoming Sync, if it gives them. A CalDAV Account's password lives in
-    // the keyring under `keyring_key`.
+    // the `url` it lives at, which names its Available Calendar, and the
+    // sync token (RFC 6578) its server gave for the last Incoming Sync, if
+    // it gives them. A CalDAV Account's password lives in the keyring under
+    // `keyring_key`.
     //
     // A Snapshot is one Database Transaction's changes to the user's side
     // (ADR 0023, "Snapshots"): `id` is its place in the line, never given
@@ -157,7 +157,6 @@ const MIGRATIONS: &[&str] = &[
         shown INTEGER NOT NULL DEFAULT 1 CHECK (shown IN (0, 1)),
         read_only INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)),
         url TEXT,
-        synced INTEGER NOT NULL DEFAULT 0 CHECK (synced IN (0, 1)),
         sync_token TEXT,
         server_read_only INTEGER NOT NULL DEFAULT 0 CHECK (server_read_only IN (0, 1)),
         last_sync_at INTEGER,
@@ -709,7 +708,7 @@ mod tests {
             ("account", "last_sync_at", "1e30"),
             ("calendar", "account_id", "'one'"),
             ("calendar", "url", "x'00'"),
-            ("calendar", "synced", "'yes'"),
+            ("calendar", "shown", "'yes'"),
             ("app_state", "sidebar_width", "'wide'"),
             ("app_state", "sidebar_shown", "2.5"),
         ] {
@@ -719,7 +718,6 @@ mod tests {
         for (table, flag) in [
             ("calendar", "shown"),
             ("calendar", "read_only"),
-            ("calendar", "synced"),
             ("calendar", "server_read_only"),
             ("app_state", "sidebar_shown"),
             ("app_state", "run_in_background"),

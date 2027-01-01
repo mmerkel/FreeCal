@@ -105,10 +105,8 @@ pub(crate) struct CalendarSyncResult {
 /// of the Calendar's show.
 ///
 /// First its Outgoing Sync sends its Unsent Changes, then its Incoming Sync
-/// brings in what changed on the server, deciding from its Known Server
-/// Resources between a First Sync, page by page while the Calendar holds
-/// nothing from its server yet, its unfinished rest, and an incremental
-/// Incoming Sync. Sending first gets the user's changes to the server
+/// brings in what changed on the server, or everything in a Full Fetch where the
+/// Calendar has no sync token. Sending first gets the user's changes to the server
 /// soonest, and the Incoming Sync right after finds what failed a
 /// precondition. The price: a server change since the last sync makes a
 /// write fail its precondition, a request in vain, where an Incoming Sync
@@ -129,8 +127,10 @@ pub(crate) struct CalendarSyncResult {
 /// [`CoreError::WritesRefused`] without a request, the Calendar's Sync
 /// Error, as the server would refuse them. The user's Read-only mark holds
 /// none back: it only stops new changes, so those made before it are sent
-/// (ticket 130). Those of a Calendar whose First Sync is unfinished wait,
-/// as FreeCal doesn't yet know every Server Object.
+/// (ticket 130). A First Sync, the sync of a Calendar that hasn't finished one
+/// yet, is the Incoming Sync alone: what the user changed meanwhile waits for
+/// the next sync, as FreeCal doesn't yet know the Calendar's Server Objects, so
+/// that a create could meet a UID the server holds.
 ///
 /// Whether the server lets the user change the Calendar, Server read-only,
 /// is read when it is added, and again only when FreeCal has a reason to
@@ -139,12 +139,11 @@ pub(crate) struct CalendarSyncResult {
 /// the refusal stays the outcome unless that reading fails about the whole
 /// Account. A Server read-only Calendar sends no writes, so nothing tells of
 /// a permission granted again: a sync the user starts and the launch sync
-/// read it again before sending, once its First Sync is finished, as only
-/// then could it send. Trade-off, named: this rule exists because
-/// reading a CalDAV Calendar's privileges costs one request per Calendar,
-/// so a CalDAV cost rule lives in Provider-neutral code; with one Provider,
-/// a rule per Provider would be a seam for a hypothetical (ticket 213 may
-/// move it into the Provider).
+/// read it again before sending, but for a First Sync, which sends nothing.
+/// Trade-off, named: this rule exists because reading a CalDAV Calendar's
+/// privileges costs one request per Calendar, so a CalDAV cost rule lives in
+/// Provider-neutral code; with one Provider, a rule per Provider would be a
+/// seam for a hypothetical (ticket 213 may move it into the Provider).
 pub(crate) fn sync_calendar(
     remote: &dyn Remote,
     store: &Mutex<Store>,
@@ -186,22 +185,17 @@ fn sync_both_ways(
     let calendar_id = activity.calendar_id;
     let calendar = &(store.lock().unwrap().calendar_to_sync(calendar_id)?)
         .ok_or(CoreError::CalendarNotFound(calendar_id))?;
-    let (_, _, ref state) = *calendar;
     let mut server_read_only = store
         .lock()
         .unwrap()
         .read_only(calendar_id)?
         .server_read_only();
-    // A Calendar in its First Sync sends nothing, so a grant changes
-    // nothing yet, and adding it read its privileges just now.
-    if server_read_only && look_for_grants && state.is_some() {
+    // A First Sync sends nothing, so a grant changes nothing yet.
+    if server_read_only && look_for_grants && calendar.has_synced {
         server_read_only =
             read_server_read_only(remote, store, calendar, server_read_only_changed)?;
     }
-    let sent = if state.is_none() {
-        // Its First Sync is unfinished: its Unsent Changes wait, as
-        // FreeCal doesn't yet know every Server Object, so a create could
-        // meet a UID the server holds.
+    let sent = if !calendar.has_synced {
         Ok(())
     } else if server_read_only {
         if has_unsent_changes(&store.lock().unwrap(), calendar_id)? {
@@ -300,7 +294,11 @@ fn take_in(
 fn read_server_read_only(
     remote: &dyn Remote,
     store: &Mutex<Store>,
-    &(calendar_id, ref url, _): &CalendarToSync,
+    &CalendarToSync {
+        id: calendar_id,
+        ref url,
+        ..
+    }: &CalendarToSync,
     changed: &mut bool,
 ) -> Result<bool> {
     let server_read_only = remote.server_read_only(url)?;
@@ -317,7 +315,7 @@ fn read_server_read_only(
 /// about the UID itself. What is about its Account or Calendar is that one's
 /// Sync Status instead, and stores none: the Account Offline, the Calendar's
 /// Sync Error (the server refusing writes, a paused Calendar) or its First
-/// Sync unfinished; one from an earlier try stays. A UID never tried has none. A
+/// Sync, not finished yet; one from an earlier try stays. A UID never tried has none. A
 /// change made after the try shows it too, until the next try. The Local
 /// Store keeps it as its JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

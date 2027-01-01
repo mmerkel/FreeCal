@@ -8,8 +8,8 @@ use freecal_core::{
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, captured_log, date, details, event, ics, newest_snapshot, recurrence_id,
-    write_files,
+    Harness, OnServer, add_loaded_calendars, captured_log, date, details, event, ics,
+    newest_snapshot, recurrence_id, write_files,
 };
 
 impl OnServer {
@@ -22,16 +22,6 @@ impl OnServer {
             Some(&proxy.url),
             write_files(files),
         )
-    }
-
-    /// Makes the Calendar's next sync the rest of a First Sync that stopped
-    /// after the pages it had, as if what the server holds now came on a
-    /// later page.
-    fn first_sync_unfinished(&self) {
-        self.harness.arrange_local_store(&format!(
-            "UPDATE calendar SET synced = 0, sync_token = NULL WHERE id = {}",
-            self.work.0
-        ));
     }
 
     /// The Log line for the resource `name` ignored as it holds `uid`,
@@ -53,8 +43,8 @@ impl OnServer {
         self.radicale.write_event_file(&self.url, name, ics);
     }
 
-    /// Makes the Calendar sync as on a server without sync tokens, listing
-    /// the whole Calendar each time.
+    /// Makes the Calendar's next sync a Full Fetch, as each is on a server
+    /// without sync tokens.
     fn without_sync_tokens(&self) {
         self.harness.arrange_local_store(&format!(
             "UPDATE calendar SET sync_token = NULL WHERE id = {}",
@@ -582,11 +572,8 @@ fn each_calendar_syncs_as_a_snapshot_of_its_own_with_its_own_signal() {
             ..NewCalendar::default()
         },
     );
-    let home = synced
-        .core
-        .add_calendars(synced.account, std::slice::from_ref(&home_url))
-        .unwrap()[0]
-        .id;
+    let urls = std::slice::from_ref(&home_url);
+    let home = add_loaded_calendars(&synced.core, synced.account, urls)[0].id;
     synced.put("standup", standup("Standup moved"));
     synced
         .radicale
@@ -761,7 +748,7 @@ mod privileges {
     #[test]
     fn a_permission_granted_again_is_noticed_at_launch_and_by_sync_now() {
         let proxy = RewritingProxy::new(Radicale::shared(), "<read />", "<all />");
-        let on_server = server_read_only_through(&proxy);
+        let on_server = server_read_only_through(&proxy).relaunched();
         let run_scheduled_syncs = || {
             on_server.harness.signals.clear();
             on_server.core.run_scheduled_syncs();
@@ -967,73 +954,7 @@ mod floating_times {
 }
 
 #[test]
-fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it() {
-    let synced = OnServer::with(&[
-        ("standup", standup("Standup")),
-        (
-            "review",
-            ics(&event(
-                "review",
-                "DTSTART:20261006T070000Z",
-                "DTEND:20261006T080000Z",
-            )),
-        ),
-    ]);
-    // As a first sync that stopped before the review.
-    synced.harness.arrange_local_store(&format!(
-        "UPDATE calendar SET synced = 0, sync_token = NULL WHERE id = {0};
-         DELETE FROM entry_version_span WHERE event_entry IN
-             (SELECT id FROM event_entry WHERE calendar_id = {0} AND uid = 'review');
-         DELETE FROM derived_utc_instants WHERE event_entry IN
-             (SELECT id FROM event_entry WHERE calendar_id = {0} AND uid = 'review');
-         DELETE FROM incoming_entry_version WHERE entry_version IN
-             (SELECT entry_version.id FROM entry_version JOIN event_entry
-                ON event_entry.id = entry_version.event_entry
-              WHERE calendar_id = {0} AND uid = 'review');
-         DELETE FROM entry_version WHERE event_entry IN
-             (SELECT id FROM event_entry WHERE calendar_id = {0} AND uid = 'review');
-         DELETE FROM event_entry WHERE calendar_id = {0} AND uid = 'review';
-         DELETE FROM caldav_server_object WHERE calendar_id = {0} AND href LIKE '%/review.ics';",
-        synced.work.0
-    ));
-    assert_eq!(synced.titles(), ["Standup"]);
-    synced.put(
-        "late",
-        ics(&event(
-            "late",
-            "DTSTART:20261007T070000Z",
-            "DTEND:20261007T080000Z",
-        )),
-    );
-    synced.delete_on_the_server("standup");
-
-    synced.sync();
-
-    assert_eq!(synced.titles(), ["review", "late"]);
-    assert_eq!(
-        synced.harness.signals.received_but_sync_status(),
-        synced.changed_signals()
-    );
-    assert!(
-        synced
-            .harness
-            .signals
-            .received()
-            .iter()
-            .any(|signal| matches!(
-                signal,
-                Signal::CalendarSyncStatusChanged(status) if status.first_sync_unfinished
-                    && matches!(status.report.status, SyncStatus::Syncing { .. })
-            )),
-        "its Sync Status says it is a First Sync"
-    );
-    // It is finished now: the next sync is recorded.
-    synced.put("late", titled("late", "late moved", "20261007"));
-    assert!(synced.sync().is_some());
-}
-
-#[test]
-fn a_sync_token_the_server_refuses_lists_the_whole_calendar_instead() {
+fn a_sync_token_the_server_refuses_makes_the_sync_a_full_fetch() {
     let synced = OnServer::with(&[
         ("standup", standup("Standup")),
         (
@@ -1209,21 +1130,20 @@ mod server_objects {
         assert_eq!(lines, []);
     }
 
-    /// A Server Object of an earlier page is read again when a resource of a
-    /// later page holds its UID, but its Log line was written on its own.
+    /// A Full Fetch reads every Server Object again, but the Log line of one
+    /// whose ETag is the same was written before.
     #[test]
-    fn a_held_resource_read_again_in_a_first_sync_writes_no_second_log_line() {
+    fn a_held_resource_read_again_in_a_full_fetch_writes_no_second_log_line() {
         let held = String::from_utf8(standup("Standup B")).unwrap();
         let held = held.replace("BEGIN:VCALENDAR\r\n", "BEGIN:VCALENDAR\r\nCOLOR:red\r\n");
         assert!(held.contains("COLOR"));
         let synced = OnServer::with_files(&[("b-standup", held.into_bytes())]);
-        synced.first_sync_unfinished();
-        synced.write("a-standup", standup("Standup A"));
+        synced.without_sync_tokens();
         captured_log::start();
 
-        synced.sync();
+        assert_eq!(synced.sync(), None);
 
-        assert_eq!(synced.titles(), ["Standup A"]);
+        assert_eq!(synced.titles(), ["Standup B"]);
         let mut lines = captured_log::lines().into_iter();
         assert_eq!(lines.find(|(_, line)| line.contains("COLOR")), None);
     }
@@ -1348,61 +1268,34 @@ mod server_objects {
         }
     }
 
-    /// Of two resources arriving on different pages of a First Sync, the
-    /// first by the fixed order keeps the UID, whichever page it came on:
-    /// the one holding the Recurring Event, else the lower href. The other
-    /// is ignored, and written to the Log once.
+    /// Of two resources with one UID in a First Sync, the first by the fixed
+    /// order keeps it: the one holding the Recurring Event, else the lower
+    /// href. The other is ignored, and written to the Log once.
     #[test]
-    fn a_first_sync_keeps_the_first_by_the_fixed_order_whichever_page_it_came_on() {
-        let a = || ("a-standup", standup("Standup A"));
-        let b = || ("b-standup", standup("Standup B"));
-        let recurring = || ("z-weekly", weekly("Weekly"));
-        let exception = || ("a-weekly-moved", ics(&moved("Moved")));
-        let weekly = ["Weekly", "Weekly", "Weekly"].as_slice();
-        // The resource on the earlier page and the one on the later page,
-        // the one keeping the UID, the one ignored, the UID, and the titles
-        // shown.
+    fn a_first_sync_keeps_the_first_by_the_fixed_order() {
+        let weekly_moved = ("a-weekly-moved", ics(&moved("Moved")));
+        // The resources, the one keeping the UID, the one ignored, the UID,
+        // and the titles shown.
         let cases = [
             (
-                a(),
-                b(),
+                two_standups(),
                 "a-standup",
                 "b-standup",
                 "standup",
                 ["Standup A"].as_slice(),
             ),
             (
-                b(),
-                a(),
-                "a-standup",
-                "b-standup",
-                "standup",
-                &["Standup A"],
-            ),
-            (
-                recurring(),
-                exception(),
+                [weekly_moved, ("z-weekly", weekly("Weekly"))],
                 "z-weekly",
                 "a-weekly-moved",
                 "weekly",
-                weekly,
-            ),
-            (
-                exception(),
-                recurring(),
-                "z-weekly",
-                "a-weekly-moved",
-                "weekly",
-                weekly,
+                &["Weekly", "Weekly", "Weekly"],
             ),
         ];
-        for (earlier, later, kept, ignored, uid, titles) in cases {
-            let synced = OnServer::with_files(&[earlier]);
-            synced.first_sync_unfinished();
-            synced.write(later.0, later.1);
+        for (files, kept, ignored, uid, titles) in cases {
             captured_log::start();
 
-            synced.sync();
+            let synced = OnServer::with_files(&files);
 
             assert_eq!(synced.titles(), titles, "{kept} kept");
             assert!(synced.href(titles[0]).ends_with(&format!("/{kept}.ics")));
@@ -1411,22 +1304,19 @@ mod server_objects {
         }
     }
 
-    /// The user deleted the Recurring Event the first page brought before the
-    /// rest of the First Sync ran: its resource still keeps the UID, so the
-    /// delete reaches it and not the resource holding only an Exception,
-    /// which would otherwise take it over.
+    /// The user deleted the Recurring Event before a Full Fetch: its resource
+    /// still keeps the UID, so the delete reaches it and not the resource
+    /// holding only an Exception, which would otherwise take it over.
     #[test]
-    fn a_first_sync_keeps_the_resource_of_an_event_the_user_deleted_meanwhile() {
+    fn a_full_fetch_keeps_the_resource_of_an_event_the_user_deleted_meanwhile() {
         let synced = OnServer::writable_with(&[("z-weekly", weekly("Weekly"))]);
         let id = synced.event("Weekly").reference.identity.event;
         (synced.core)
             .delete_event(&reference(&synced.core, id))
             .unwrap();
-        synced.first_sync_unfinished();
+        synced.without_sync_tokens();
         synced.write("a-weekly-moved", ics(&moved("Moved")));
 
-        synced.sync();
-        // The First Sync sends nothing; the next sync sends the delete.
         synced.sync();
 
         assert_eq!(synced.radicale.event_names(&synced.url), ["a-weekly-moved"]);
@@ -1954,11 +1844,11 @@ mod server_objects {
 }
 
 /// ADR 0015: a CalDAV resource holding several UIDs, which RFC 4791 §4.1
-/// forbids, is an Ignored Resource, fetched and written to the Log again
-/// only when it changes. Each fetch of it writes one Log line, which is how
-/// these tests count them. A resource FreeCal can't read is fetched on
-/// every Incoming Sync until it reads, with one Log line when it becomes
-/// unreadable.
+/// forbids, is an Ignored Resource, written to the Log again and, but in a
+/// Full Fetch, fetched again only when it changes. Each fetch of it writes
+/// one Log line, which is how these tests count them. A resource FreeCal
+/// can't read is fetched on every Incoming Sync until it reads, with one Log
+/// line when it becomes unreadable.
 mod ignored_resources {
     use super::*;
 
@@ -2009,6 +1899,13 @@ mod ignored_resources {
         )
     }
 
+    /// (new term, code only) What [`sync_and_count`] returns for a resource
+    /// unchanged since the last sync: only a Full Fetch fetches it again, and it
+    /// writes no Log line.
+    fn unchanged(tokens: bool) -> (usize, usize) {
+        (usize::from(!tokens), 0)
+    }
+
     #[test]
     fn is_fetched_and_logged_once_until_it_changes_and_kept_once_it_holds_one_uid() {
         for tokens in [false, true] {
@@ -2017,18 +1914,18 @@ mod ignored_resources {
             synced.put("two", two_uids("A"));
 
             assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-            assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+            assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
             assert_eq!(synced.titles(), ["Standup"]);
 
             synced.put("two", two_uids("A changed"));
             assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-            assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+            assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
 
             synced.put("two", titled("a", "A alone", "20261006"));
             assert_eq!(sync(), (1, 0), "tokens: {tokens}");
             assert_eq!(synced.titles(), ["Standup", "A alone"]);
             assert!(synced.href("A alone").ends_with("/two.ics"));
-            assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+            assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
 
             synced.put("two", two_uids("A again"));
             assert_eq!(sync(), (1, 1), "tokens: {tokens}");
@@ -2061,7 +1958,7 @@ mod ignored_resources {
             synced.put("once", once(Some("Moved")));
 
             assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-            assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+            assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
             assert_eq!(synced.titles(), ["Standup"], "tokens: {tokens}");
             assert_eq!(synced.unsent(synced.work), 0, "tokens: {tokens}");
             assert_eq!(proxy.requests_holding("SUMMARY:Once"), 0, "nothing is sent");
@@ -2206,7 +2103,7 @@ mod ignored_resources {
                 proxy.stop_rewriting();
                 assert_eq!(sync(), (1, 0), "tokens: {tokens}");
                 assert_eq!(synced.titles(), ["Standup", "Late"]);
-                assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+                assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
             }
         }
 
@@ -2220,7 +2117,7 @@ mod ignored_resources {
                 // Radicale refuses a second resource holding a UID.
                 synced.write("copy", titled("standup", "Copy", "20261008"));
                 assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-                assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+                assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
 
                 synced.write("copy", late("standup", "Copy"));
                 assert_eq!(sync(), (1, 1), "tokens: {tokens}");
@@ -2229,7 +2126,7 @@ mod ignored_resources {
 
                 proxy.stop_rewriting();
                 assert_eq!(sync(), (1, 1), "ignored as it reads, tokens: {tokens}");
-                assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+                assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
                 synced.delete_on_the_server("standup");
                 synced.sync();
                 assert_eq!(synced.titles(), ["Copy"]);
@@ -2255,7 +2152,7 @@ mod ignored_resources {
                 assert_eq!(sync(), (1, 0), "tokens: {tokens}");
                 assert_eq!(synced.titles(), ["Standup", "Late moved"]);
                 assert_eq!(synced.event("Late moved").reference.identity.event, id);
-                assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+                assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
             }
         }
     }

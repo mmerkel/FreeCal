@@ -9,7 +9,7 @@
   - In a Read-only Calendar and for guests, either choice is a lasting difference from the server, which the next Incoming Sync must not undo or repeat.
   - Deleting under RFC 6638 may send a decline to the organizer.
   - "Always separate" can make duplicates when the server later delivers the Recurring Event or the Occurrence.
-  - A Recurring Event not yet arrived (the First Sync's pages, until ticket 194) isn't missing; such Exceptions stay as they are until the Calendar is complete.
+  - A Recurring Event not yet arrived isn't missing. Since ticket 194 this can't happen in a First Sync, which takes in everything at once.
 - **What it would simplify in 291 to 296** (built first, 2026-12-21): the counts' none path (`#askScope`, 296), the single-kind Exception's tests of the Occurrence Version (292, 294, 296) and the rule that one is deleted alone (295). Their design stays.
 - **To decide:** the setting's place (app or Calendar), the dialog, which of the two choices is offered where, and whether "always" can be taken back.
 

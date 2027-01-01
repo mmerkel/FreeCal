@@ -9,7 +9,7 @@ use support::reference;
 
 use freecal_core::{EventDraft, ExistingEvents, ImportFile, StartedBy};
 use support::radicale::{NewCalendar, Radicale};
-use support::{Harness, add_account, calendar, dentist, ics};
+use support::{Harness, add_account, add_loaded_calendars, calendar, dentist, ics};
 
 /// Each Snapshot's origin, with the kind of a user action, in the line's
 /// order.
@@ -131,8 +131,6 @@ fn removing_a_calendar_removes_its_entry_versions_and_the_snapshots_left_empty()
     );
 }
 
-/// Until ticket 194, each page of a First Sync is an Incoming Sync
-/// Snapshot of its own, as every write is; this one has one page.
 #[test]
 fn a_first_sync_and_an_incoming_sync_make_incoming_sync_snapshots() {
     let radicale = Radicale::shared();
@@ -155,8 +153,7 @@ fn a_first_sync_and_an_incoming_sync_make_incoming_sync_snapshots() {
     let harness = Harness::new();
     let core = harness.open_without_starting_calendars();
     let account = add_account(&core, radicale, &user);
-    core.add_calendars(account, std::slice::from_ref(&work))
-        .unwrap();
+    add_loaded_calendars(&core, account, std::slice::from_ref(&work));
     assert_eq!(origins(&harness), ["incoming_sync"]);
     radicale.put_event(&user, &work, "retro", standup("retro"));
 

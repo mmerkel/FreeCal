@@ -41,9 +41,7 @@ function withServer() {
   let statuses: SyncStatuses = {
     overall: { state: { kind: 'synced' }, lastSync: noon.at },
     accounts: [{ accountId: account.id, report: report({ kind: 'synced' }) }],
-    calendars: [
-      { calendarId: team.id, report: report({ kind: 'synced' }), firstSyncUnfinished: false },
-    ],
+    calendars: [{ calendarId: team.id, report: report({ kind: 'synced' }), hasSynced: true }],
   };
   core.answer('listAccounts', [localAccount, account]);
   core.answer('listCalendars', [team]);
@@ -66,19 +64,15 @@ function withServer() {
     core.emit({ kind: 'accountSyncStatusChanged', accountId: id, report: accountReport });
   };
   /**
-   * Scripts a new Sync Status Report of the Calendar, with whether its First
-   * Sync is unfinished, and emits "Sync status changed".
+   * Scripts a new Sync Status Report of the Calendar, with whether it has
+   * finished a sync, and emits "Sync status changed".
    */
-  const reportCalendar = (
-    id: CalendarId,
-    calendarReport: SyncStatusReport,
-    firstSyncUnfinished = false,
-  ) => {
+  const reportCalendar = (id: CalendarId, calendarReport: SyncStatusReport, hasSynced = true) => {
     statuses = {
       ...statuses,
       calendars: [
         ...statuses.calendars.filter((found) => found.calendarId !== id),
-        { calendarId: id, report: calendarReport, firstSyncUnfinished },
+        { calendarId: id, report: calendarReport, hasSynced },
       ],
     };
     core.answer('syncStatuses', statuses);
@@ -86,7 +80,7 @@ function withServer() {
       kind: 'calendarSyncStatusChanged',
       calendarId: id,
       report: calendarReport,
-      firstSyncUnfinished,
+      hasSynced,
     });
   };
   return {
@@ -258,28 +252,28 @@ test('a sync the user started shows as Syncing at once', async () => {
   expect(accountSection().getByText('Syncing…')).toBeInTheDocument();
 });
 
-test('a Calendar whose First Sync is unfinished says so, whatever its Sync Status', async () => {
+test('a Calendar that hasn’t finished a sync says so, whatever its Sync Status', async () => {
   const { core, team: id, reportCalendar } = withServer();
   await showApp(core);
-  const unfinished = (status: SyncStatus, lastSync: SyncStatusReport['lastSync']) =>
-    reportCalendar(id, { status, lastSync, unsentChanges: 0 }, true);
+  const notSynced = (status: SyncStatus, lastSync: SyncStatusReport['lastSync']) =>
+    reportCalendar(id, { status, lastSync, unsentChanges: 0 }, false);
   const refused = { code: 'serverRefused', status: 404, message: 'Not Found' } as const;
 
-  unfinished({ kind: 'syncing', byUser: true }, null);
+  notSynced({ kind: 'syncing', byUser: true }, null);
   await vi.waitFor(() =>
     expect(team()).toHaveAccessibleDescription(/^Loading for the first time… /),
   );
 
   // Waiting for the next sync, as after a relaunch or a sync that didn't reach it.
-  unfinished({ kind: 'synced' }, null);
+  notSynced({ kind: 'synced' }, null);
   await vi.waitFor(() => expect(team()).toHaveAccessibleDescription(/^Not loaded yet /));
 
-  unfinished(
+  notSynced(
     { kind: 'syncError', error: refused },
     { at: noon.at, outcome: { kind: 'syncError', error: refused } },
   );
   await vi.waitFor(() =>
-    expect(team()).toHaveAccessibleDescription(/^Sync error: .*404.* · not fully loaded /),
+    expect(team()).toHaveAccessibleDescription(/^Sync error: .*404.* · not loaded yet /),
   );
 
   // Once it finishes, it says nothing.
@@ -287,23 +281,23 @@ test('a Calendar whose First Sync is unfinished says so, whatever its Sync Statu
   await vi.waitFor(() => expect(team()).not.toHaveAccessibleDescription(/loaded/));
 });
 
-test('the overall status doesn’t show a Calendar whose First Sync is unfinished', async () => {
+test('the overall status doesn’t show a Calendar that hasn’t finished a sync', async () => {
   const { core, team: id, reportCalendar } = withServer();
   await showApp(core);
 
-  reportCalendar(id, report({ kind: 'synced' }), true);
+  reportCalendar(id, report({ kind: 'synced' }), false);
 
   await vi.waitFor(() => expect(team()).toHaveAccessibleDescription(/^Not loaded yet /));
   expect(statusText()).toBe('Synced 3 minutes ago');
 });
 
-test('a Calendar whose First Sync is unfinished says “Not loaded yet” while its Account is Offline', async () => {
+test('a Calendar that hasn’t finished a sync says “Not loaded yet” while its Account is Offline', async () => {
   const { core, account, team: id, reportAccount, reportCalendar } = withServer();
   await showApp(core);
   const offline = { at: '2026-10-03T10:01:00Z', outcome: { kind: 'offline' } } as const;
 
   reportAccount(account, { status: { kind: 'offline' }, lastSync: offline, unsentChanges: 0 });
-  reportCalendar(id, { status: { kind: 'synced' }, lastSync: null, unsentChanges: 0 }, true);
+  reportCalendar(id, { status: { kind: 'synced' }, lastSync: null, unsentChanges: 0 }, false);
 
   await vi.waitFor(() => expect(team()).toHaveAccessibleDescription(/^Not loaded yet /));
   expect(accountSection().getByText('Offline')).toBeInTheDocument();

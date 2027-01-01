@@ -65,9 +65,8 @@ export interface CoreApi {
   availableCalendars(accountId: AccountId): Promise<AvailableCalendar[]>;
   /**
    * Adds Available Calendars of a server Account, by their `url`, all or
-   * none. Resolves once each one's first sync has pulled its Events; until
-   * then the Calendar's Sync Status says so. Should a first sync fail, the
-   * Calendars stay added and this rejects.
+   * none. Resolves once they are stored, still empty: each one's Sync Status
+   * says whether its First Sync has finished, and how it failed.
    */
   addCalendars(accountId: AccountId, urls: string[]): Promise<Calendar[]>;
   /**

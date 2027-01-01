@@ -874,7 +874,7 @@ describe('one dialog at a time', () => {
         {
           calendarId: calendarId(1),
           report: { status: { kind: 'synced' }, lastSync: null, unsentChanges: 1 },
-          firstSyncUnfinished: false,
+          hasSynced: true,
         },
       ],
     });

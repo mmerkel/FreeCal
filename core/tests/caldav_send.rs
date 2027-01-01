@@ -13,7 +13,10 @@ use freecal_core::{
     ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
-use support::{OnServer, date, dentist, details, draft, ics, newest_snapshot, on, timed, yoga};
+use support::{
+    OnServer, add_loaded_calendars, date, dentist, details, draft, ics, newest_snapshot, on, timed,
+    yoga,
+};
 
 impl OnServer {
     /// Like [`OnServer::writable_with`], with `files` written straight into
@@ -32,11 +35,8 @@ impl OnServer {
                 ..NewCalendar::default()
             },
         );
-        let home = self
-            .core
-            .add_calendars(self.account, std::slice::from_ref(&url))
-            .unwrap()[0]
-            .id;
+        let urls = std::slice::from_ref(&url);
+        let home = add_loaded_calendars(&self.core, self.account, urls)[0].id;
         self.core.set_calendar_read_only(home, false).unwrap();
         (home, url)
     }
@@ -580,10 +580,7 @@ mod sent_as_made {
                 ..NewCalendar::default()
             },
         );
-        on_server
-            .core
-            .add_calendars(on_server.account, &[url])
-            .unwrap();
+        add_loaded_calendars(&on_server.core, on_server.account, &[url]);
         on_server.launched();
 
         // Moving an Event changes the Calendar it leaves and the one it

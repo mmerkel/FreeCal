@@ -59,9 +59,8 @@ function reasonOf(status: SyncStatus | undefined): string | undefined {
 
 /**
  * Why the Unsent Changes of `calendar` wait, as its Account's and its own
- * Sync Status say: the Account Offline or with a Sync Error, the Calendar
- * with a Sync Error, or its First Sync unfinished, which sends nothing.
- * The Account's comes first. Undefined when none says.
+ * Sync Status say: the Account Offline or with a Sync Error, or the Calendar
+ * with a Sync Error. The Account's comes first. Undefined when none says.
  */
 export function heldBackBy(
   statuses: SyncStatuses | undefined,
@@ -70,11 +69,7 @@ export function heldBackBy(
   if (!statuses || !calendar) return undefined;
   const account = statuses.accounts.find((status) => status.accountId === calendar.accountId);
   const own = statuses.calendars.find((status) => status.calendarId === calendar.id);
-  return (
-    reasonOf(account?.report.status) ??
-    reasonOf(own?.report.status) ??
-    (own?.firstSyncUnfinished ? t('unsent.firstSyncUnfinished') : undefined)
-  );
+  return reasonOf(account?.report.status) ?? reasonOf(own?.report.status);
 }
 
 const sendFailureMessages: Record<Exclude<SendFailure['kind'], 'failed'>, MessageKey> = {

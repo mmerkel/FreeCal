@@ -1,8 +1,9 @@
 //! The Sync Scheduler (new term): decides when FreeCal syncs (spec: "Sync
 //! timing"). It polls every server Account every 5 minutes while the
 //! window is open and every 15 minutes in the background, and syncs on
-//! window focus, on waking from sleep, after local edits, when the network
-//! returns, and on sync now. With no network at all it syncs nothing.
+//! window focus, on waking from sleep, after local edits, when Calendars
+//! are added, when the network returns, and on sync now. With no network at
+//! all it syncs nothing.
 //!
 //! It only decides; [`crate::Core::run_scheduled_syncs`] runs the syncs it
 //! finds due, on the one thread the shell keeps for them.
@@ -26,8 +27,8 @@ const POLL_IN_BACKGROUND: TimeDelta = TimeDelta::minutes(15);
 /// and forth between windows, doesn't sync again and again.
 const FOCUS_QUIET: TimeDelta = TimeDelta::minutes(1);
 
-/// Something besides a poll, a local edit or sync now that makes every
-/// server Account sync at once, as the shell notices it.
+/// Something besides a poll, a local edit, an added Calendar or sync now that
+/// makes every server Account sync at once, as the shell notices it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncTrigger {
     WindowFocused,
@@ -44,8 +45,9 @@ pub(crate) struct SyncRequests {
     every_account: Option<StartedBy>,
     accounts: BTreeMap<AccountId, StartedBy>,
     /// Calendars to sync without the rest of their Account, by Account, as
-    /// after a local change; always asked for by FreeCal.
-    calendars: BTreeMap<AccountId, BTreeSet<CalendarId>>,
+    /// after a local change or when they are added, with who asked for any of
+    /// them.
+    calendars: BTreeMap<AccountId, (StartedBy, BTreeSet<CalendarId>)>,
     /// Whether they hold the sync of every Account at launch, the first
     /// that runs.
     at_launch: bool,
@@ -79,13 +81,14 @@ impl SyncRequests {
         if self.every_account.is_some() || self.accounts.contains_key(&id) {
             return None;
         }
-        self.calendars.get(&id)
+        self.calendars.get(&id).map(|(_, calendars)| calendars)
     }
 
     /// Who the sync of the Account `id` counts as started by.
     pub fn started_by(&self, id: AccountId) -> StartedBy {
         self.every_account
             .max(self.accounts.get(&id).copied())
+            .max(self.calendars.get(&id).map(|(by, _)| *by))
             .unwrap_or(StartedBy::FreeCal)
     }
 
@@ -104,8 +107,10 @@ impl SyncRequests {
         *asked = (*asked).max(by);
     }
 
-    fn ask_calendar(&mut self, account: AccountId, calendar: CalendarId) {
-        self.calendars.entry(account).or_default().insert(calendar);
+    fn ask_calendar(&mut self, account: AccountId, calendar: CalendarId, by: StartedBy) {
+        let (asked, calendars) = (self.calendars.entry(account)).or_insert((by, BTreeSet::new()));
+        *asked = (*asked).max(by);
+        calendars.insert(calendar);
     }
 }
 
@@ -183,10 +188,10 @@ impl SyncScheduler {
         self.requests.ask_account(id, by);
     }
 
-    /// Asks FreeCal for a sync of the Calendar `calendar` of the Account
-    /// `account`, without the rest of the Account.
-    pub fn ask_calendar(&mut self, account: AccountId, calendar: CalendarId) {
-        self.requests.ask_calendar(account, calendar);
+    /// Asks for a sync of the Calendar `calendar` of the Account `account`,
+    /// without the rest of the Account.
+    pub fn ask_calendar(&mut self, account: AccountId, calendar: CalendarId, by: StartedBy) {
+        self.requests.ask_calendar(account, calendar, by);
     }
 
     pub fn has_requests(&self) -> bool {

@@ -159,7 +159,7 @@ fn samples_file() -> (String, Vec<String>) {
             last_sync: None,
             unsent_changes: 0,
         },
-        first_sync_unfinished: true,
+        has_synced: false,
     };
     let overall = OverallStatus {
         state: OverallState::Synced,
@@ -638,7 +638,6 @@ fn samples_file() -> (String, Vec<String>) {
             SnapshotOrigin::Import,
             SnapshotOrigin::Undo,
             SnapshotOrigin::Redo,
-            SnapshotOrigin::FirstSync,
             SnapshotOrigin::IncomingSync,
         ]),
         samples(&[

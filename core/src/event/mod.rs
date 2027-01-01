@@ -403,12 +403,6 @@ impl Loaded {
         &self.versions
     }
 
-    /// (new term, code only) Whether there are Events and every one is an
-    /// Exception.
-    pub fn only_exceptions(&self) -> bool {
-        self.event.is_none() && !self.exceptions.is_empty()
-    }
-
     /// (new term, code only) The content of each of the Events.
     pub fn contents(&self) -> Vec<&EntryVersionContent> {
         let event = self.event.iter().map(|(_, content)| content);

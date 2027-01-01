@@ -10,9 +10,8 @@ import { t, tCount, titleText } from '../i18n';
 import { hourCycle } from './clock.svelte';
 import { fromServer, type Directory } from './windowModel.svelte';
 
-/** Whether `origin` is a change on the server: an Incoming Sync's, a First Sync's too. */
-const onServer = (origin: SnapshotOrigin) =>
-  origin.kind === 'incomingSync' || origin.kind === 'firstSync';
+/** Whether `origin` is a change on the server: an Incoming Sync's. */
+const onServer = (origin: SnapshotOrigin) => origin.kind === 'incomingSync';
 
 /** When a Snapshot was made, the instant `madeAt`: its time on FreeCal's clock, with its date unless it is today, as of `now`. */
 export function madeAtText(madeAt: string, now: Date): string {
@@ -41,7 +40,6 @@ function changeText({ origin, madeAt }: NamedChange, shared: string | null, now:
     case 'redo':
       return title === null ? t('undo.what.redo', { time }) : t('undo.what.titled', { title });
     case 'incomingSync':
-    case 'firstSync':
       return t('undo.what.server', { time });
   }
 }

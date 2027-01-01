@@ -87,11 +87,12 @@ export type CalendarId = number & { readonly __brand: "CalendarId" };
 
 export type CalendarSyncStatus = { calendarId: CalendarId, report: SyncStatusReport,
 /**
- * Whether its First Sync is unfinished, whatever its Sync Status: its
- * Events may be missing. The Local Store says so, not the running
- * syncs, so that it holds after a relaunch too.
+ * Whether a sync of it has succeeded, whatever its Sync Status: until
+ * then, its First Sync hasn't finished and the server's Events are
+ * missing. Read from its Sync Record, so that it holds after a relaunch
+ * too.
  */
-firstSyncUnfinished: boolean, };
+hasSynced: boolean, };
 
 /**
  * How many Events, UIDs in the Calendar `calendar`, an Undo or
@@ -515,7 +516,7 @@ export type ScopeExceptions = { stay: number, dropped: number, cancelledBack: nu
  * about the UID itself. What is about its Account or Calendar is that one's
  * Sync Status instead, and stores none: the Account Offline, the Calendar's
  * Sync Error (the server refusing writes, a paused Calendar) or its First
- * Sync unfinished; one from an earlier try stays. A UID never tried has none. A
+ * Sync, not finished yet; one from an earlier try stays. A UID never tried has none. A
  * change made after the try shows it too, until the next try. The Local
  * Store keeps it as its JSON.
  */
@@ -588,7 +589,7 @@ export type SnapshotId = number & { readonly __brand: "SnapshotId" };
  * also decides where they may write. A Backup restore comes with
  * ticket 11, "Stop waiting and mark read-only" with ticket 200.
  */
-export type SnapshotOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "redo" } | { "kind": "firstSync" } | { "kind": "incomingSync" };
+export type SnapshotOrigin = { "kind": "userAction", action: UserAction, } | { "kind": "import" } | { "kind": "undo" } | { "kind": "redo" } | { "kind": "incomingSync" };
 
 /**
  * An Event's description or location, ready to show and to edit.

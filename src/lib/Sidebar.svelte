@@ -101,21 +101,17 @@
   }
 
   /**
-   * What a Calendar's row says about its Sync Status. One whose First Sync
-   * is unfinished never just looks empty: it says so whatever its Sync
+   * What a Calendar's row says about its Sync Status. One that hasn't
+   * finished a sync never just looks empty: it says so whatever its Sync
    * Status.
    */
   function calendarSyncText(status: CalendarSyncStatus | undefined): string | undefined {
     const text = syncText(status?.report.status);
-    if (!status?.firstSyncUnfinished) return text;
-    switch (status.report.status.kind) {
-      case 'syncing':
-        return t('calendar.firstSync');
-      case 'syncError':
-        return t('calendar.notFullyLoaded', { state: text ?? '' });
-      default:
-        return t('calendar.notLoaded');
-    }
+    if (!status || status.hasSynced) return text;
+    if (status.report.status.kind === 'syncing') return t('calendar.firstSync');
+    return text === undefined
+      ? t('calendar.notLoaded')
+      : t('calendar.notLoadedWithState', { state: text });
   }
 
   function calendarsOf(account: Account): Calendar[] {
@@ -169,8 +165,8 @@
 
   /**
    * Saves "Manage calendars…": removes the unchecked Calendars, then closes
-   * the dialog while the added ones load for the first time, which the
-   * sidebar shows. A failure to add or load them is reported here too.
+   * the dialog while the checked ones are added. They load afterwards, which
+   * their rows show, a failure too; a failure to add them is reported here.
    */
   async function saveCalendars(account: Account, removed: CalendarId[], added: string[]) {
     manageFailure = undefined;

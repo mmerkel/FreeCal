@@ -164,16 +164,22 @@ impl Holds {
 /// What the CalDAV resource `object` holds, its Events read as the file
 /// import reads files ([`read_events`]), those that aren't Exceptions
 /// first, with floating times pinned by `pinning`. Writes to the Log what
-/// the reader reports, so it is called once per fetched resource; nothing
-/// of one without Events, such as one holding only tasks: it gets no row in
-/// the CalDAV table ([`Holds::NoEvents`]), so FreeCal never writes it and
-/// nothing of it is lost, and a server without sync tokens gives it again
-/// at every Incoming Sync (ADR 0017).
-fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds {
+/// the reader reports, so it is called once per fetched resource; nothing of
+/// the version `held_etag` names, the one FreeCal holds already, as a Full
+/// Fetch fetches it again though its Log lines were written; and nothing of one
+/// without Events, such as one holding only tasks: it gets no row in the CalDAV
+/// table ([`Holds::NoEvents`]), so FreeCal never writes it and nothing of it is
+/// lost, and a Full Fetch fetches it each time (ADR 0017).
+fn read_caldav_resource(
+    object: &ServerObject,
+    held_etag: Option<&str>,
+    pinning: &PinningZones,
+) -> Holds {
     let Ok(read) = read_events(&object.href, object.data.as_bytes(), pinning) else {
         return Holds::Unreadable;
     };
-    if !read.events.is_empty() || !read.exceptions.is_empty() {
+    let held = held_etag.is_some() && object.etag.as_deref() == held_etag;
+    if !held && (!read.events.is_empty() || !read.exceptions.is_empty()) {
         log_violations(&object.href, &read.violations);
         log_left_out_of_calendar_level(&object.href, &read.left_out_of_calendar_level);
     }
@@ -364,7 +370,7 @@ mod tests {
                 etag: None,
                 data: format!("BEGIN:VCALENDAR\r\n{body}END:VCALENDAR\r\n"),
             };
-            read_caldav_resource(&object, &PinningZones::to(Tz::UTC))
+            read_caldav_resource(&object, None, &PinningZones::to(Tz::UTC))
         };
         let event = |uid: &str, extra: &str| {
             format!(

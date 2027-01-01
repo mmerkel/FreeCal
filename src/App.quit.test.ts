@@ -33,7 +33,7 @@ function statuses(
   ): CalendarSyncStatus => ({
     calendarId,
     report: { status, lastSync: null, unsentChanges },
-    firstSyncUnfinished: false,
+    hasSynced: true,
   });
   return {
     overall: { state: { kind: 'synced' }, lastSync: null },

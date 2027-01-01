@@ -613,7 +613,7 @@ export const samples = {
         "lastSync": null,
         "unsentChanges": 0
       },
-      "firstSyncUnfinished": true
+      "hasSynced": false
     }
   ],
   SyncStatus: [
@@ -703,7 +703,7 @@ export const samples = {
         "lastSync": null,
         "unsentChanges": 0
       },
-      "firstSyncUnfinished": true
+      "hasSynced": false
     }
   ],
   OverallState: [
@@ -774,7 +774,7 @@ export const samples = {
             "lastSync": null,
             "unsentChanges": 0
           },
-          "firstSyncUnfinished": true
+          "hasSynced": false
         }
       ]
     }
@@ -1138,9 +1138,6 @@ export const samples = {
     },
     {
       "kind": "redo"
-    },
-    {
-      "kind": "firstSync"
     },
     {
       "kind": "incomingSync"

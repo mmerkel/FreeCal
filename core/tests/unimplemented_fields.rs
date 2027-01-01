@@ -11,8 +11,8 @@ use freecal_core::{
 };
 use support::radicale::{NewCalendar, Radicale};
 use support::{
-    Harness, OnServer, calendar, choice, ctrl_z, details, draft, edit_all, ics, import, number, on,
-    put_events, redo, reference, reschedule_all, timed, user_login,
+    Harness, OnServer, add_loaded_calendars, calendar, choice, ctrl_z, details, draft, edit_all,
+    ics, import, number, on, put_events, redo, reference, reschedule_all, timed, user_login,
 };
 
 const MORE: &str = "SUMMARY;LANGUAGE=de:Standup\nLOCATION;X-ID=4:Room 4\nX-A:1\n\
@@ -426,7 +426,7 @@ fn a_move_to_another_calendar_carries_them() {
         .iter()
         .map(|calendar| calendar.url.clone())
         .collect();
-    for added in core.add_calendars(account, &urls).unwrap() {
+    for added in add_loaded_calendars(&core, account, &urls) {
         core.set_calendar_read_only(added.id, false).unwrap();
     }
 

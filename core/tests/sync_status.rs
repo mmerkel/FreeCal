@@ -8,15 +8,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use freecal_core::{
-    AccountId, AccountSyncStatus, CalDavLogin, CalendarId, CalendarSyncStatus, Core, CoreError,
-    ErrorCode, FinishedSync, OverallState, OverallStatus, Signal, StartedBy, SyncOutcome,
-    SyncStatus, SyncStatusReport,
+    AccountId, AccountSyncStatus, CalDavLogin, CalendarId, CalendarSyncStatus, Core, ErrorCode,
+    FinishedSync, OverallState, OverallStatus, Signal, StartedBy, SyncOutcome, SyncStatus,
+    SyncStatusReport,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy, User, closed_port_url};
 use support::{
-    Harness, account_sync_status, add_account, add_account_with_calendar, assert_malfunction,
-    calendar, calendar_sync_status, draft, event, ics, panic_message, timed, titles, user_login,
-    utc,
+    Harness, account_sync_status, add_account, add_account_with_calendar, add_loaded_calendars,
+    assert_malfunction, calendar, calendar_sync_status, draft, event, ics, panic_message, timed,
+    titles, user_login, utc,
 };
 
 /// A user on Radicale with two Calendars, "Work" and "Home", both added
@@ -48,7 +48,7 @@ impl Server {
                 },
             )
         });
-        let added = core.add_calendars(account, &urls).unwrap();
+        let added = add_loaded_calendars(&core, account, &urls);
         harness.signals.clear();
         Self {
             radicale,
@@ -156,21 +156,22 @@ fn calendar_signal(id: CalendarId, status: SyncStatus, last_sync: Option<Finishe
     Signal::CalendarSyncStatusChanged(CalendarSyncStatus {
         calendar_id: id,
         report: report(status, last_sync),
-        first_sync_unfinished: false,
+        has_synced: true,
     })
 }
 
-/// Like [`calendar_signal`], for a Calendar whose First Sync is unfinished.
-fn unfinished_signal(
-    id: CalendarId,
-    status: SyncStatus,
-    last_sync: Option<FinishedSync>,
-) -> Signal {
-    Signal::CalendarSyncStatusChanged(CalendarSyncStatus {
+/// Like [`calendar_signal`], for a Calendar that never finished a sync.
+fn never_synced_signal(id: CalendarId, status: SyncStatus) -> Signal {
+    Signal::CalendarSyncStatusChanged(never_synced(id, status))
+}
+
+/// The Sync Status of a Calendar that never finished a sync.
+fn never_synced(id: CalendarId, status: SyncStatus) -> CalendarSyncStatus {
+    CalendarSyncStatus {
         calendar_id: id,
-        report: report(status, last_sync),
-        first_sync_unfinished: true,
-    })
+        report: report(status, None),
+        has_synced: false,
+    }
 }
 
 fn account_signal(id: AccountId, status: SyncStatus, last_sync: Option<FinishedSync>) -> Signal {
@@ -231,13 +232,15 @@ fn adding_calendars_reports_their_first_sync_as_started_by_the_user() {
     harness.signals.clear();
 
     let work = core.add_calendars(account, &[url]).unwrap()[0].id;
+    core.run_scheduled_syncs();
 
     assert_eq!(
         harness.signals.received(),
         [
             Signal::CalendarsChanged,
-            unfinished_signal(work, syncing(true), None),
+            never_synced_signal(work, SyncStatus::Synced),
             account_signal(account, syncing(true), None),
+            never_synced_signal(work, syncing(true)),
             calendar_signal(work, SyncStatus::Synced, Some(noon())),
             account_signal(account, SyncStatus::Synced, Some(noon())),
         ]
@@ -627,7 +630,7 @@ fn a_change_in_a_server_calendar_reports_its_unsent_changes() {
                 unsent_changes: 1,
                 ..report(SyncStatus::Synced, Some(noon()))
             },
-            first_sync_unfinished: false,
+            has_synced: true,
         }))
     );
     assert!(
@@ -706,7 +709,7 @@ fn three_calendars(
 }
 
 /// Runs `react` once, on the first Signal saying that the Calendar listed
-/// first in Sync Statuses is Synced.
+/// first in Sync Statuses has synced.
 fn once_first_synced(
     harness: &Harness,
     core: &Arc<Core>,
@@ -720,17 +723,14 @@ fn once_first_synced(
         };
         let core = reader.upgrade().unwrap();
         let first = core.sync_statuses().unwrap().calendars[0].calendar_id;
-        if status.calendar_id == first
-            && status.report.status == SyncStatus::Synced
-            && !done.swap(true, Ordering::SeqCst)
-        {
+        if status.calendar_id == first && status.has_synced && !done.swap(true, Ordering::SeqCst) {
             react();
         }
     });
 }
 
 #[test]
-fn adding_calendars_stopped_by_a_failure_about_the_account_leaves_the_rest_for_the_next_sync() {
+fn first_syncs_stopped_by_a_failure_about_the_account_leave_the_rest_for_the_next_sync() {
     let radicale = Radicale::shared();
     let user = radicale.user();
     let proxy = Arc::new(RewritingProxy::passthrough(radicale));
@@ -738,30 +738,10 @@ fn adding_calendars_stopped_by_a_failure_about_the_account_leaves_the_rest_for_t
     let away = proxy.clone();
     once_first_synced(&harness, &core, move || away.go_away());
 
-    let failed = core.add_calendars(account, &urls);
+    let added = core.add_calendars(account, &urls).unwrap();
+    let ids: Vec<CalendarId> = added.iter().map(|calendar| calendar.id).collect();
+    core.run_scheduled_syncs();
 
-    assert!(
-        matches!(failed, Err(CoreError::ServerUnreachable { .. })),
-        "{failed:?}"
-    );
-    let ids: Vec<CalendarId> = core
-        .list_calendars()
-        .unwrap()
-        .into_iter()
-        .filter(|calendar| calendar.account_id == account)
-        .map(|calendar| calendar.id)
-        .collect();
-    // Each added Calendar is syncing its First Sync from when it is added.
-    assert_eq!(
-        harness.signals.received()[..5],
-        [
-            Signal::CalendarsChanged,
-            unfinished_signal(ids[0], syncing(true), None),
-            unfinished_signal(ids[1], syncing(true), None),
-            unfinished_signal(ids[2], syncing(true), None),
-            account_signal(account, syncing(true), None),
-        ]
-    );
     let statuses = core.sync_statuses().unwrap();
     assert_eq!(
         statuses.calendars,
@@ -769,19 +749,10 @@ fn adding_calendars_stopped_by_a_failure_about_the_account_leaves_the_rest_for_t
             CalendarSyncStatus {
                 calendar_id: ids[0],
                 report: report(SyncStatus::Synced, Some(noon())),
-                first_sync_unfinished: false,
+                has_synced: true,
             },
-            // As before the sync: never synced.
-            CalendarSyncStatus {
-                calendar_id: ids[1],
-                report: report(SyncStatus::Synced, None),
-                first_sync_unfinished: true,
-            },
-            CalendarSyncStatus {
-                calendar_id: ids[2],
-                report: report(SyncStatus::Synced, None),
-                first_sync_unfinished: true,
-            },
+            never_synced(ids[1], SyncStatus::Synced),
+            never_synced(ids[2], SyncStatus::Synced),
         ]
     );
     assert_eq!(
@@ -803,14 +774,14 @@ fn adding_calendars_stopped_by_a_failure_about_the_account_leaves_the_rest_for_t
     for id in &ids {
         let status = calendar_sync_status(&core, *id);
         assert_eq!(status.report.status, SyncStatus::Synced);
-        assert!(!status.first_sync_unfinished);
+        assert!(status.has_synced);
     }
     assert_eq!(titles(&core, ids[1]), ["B"]);
     assert_eq!(titles(&core, ids[2]), ["C"]);
 }
 
 #[test]
-fn a_failure_about_one_calendar_while_adding_calendars_is_that_calendars_sync_error() {
+fn a_first_sync_failing_on_its_calendar_is_that_calendars_sync_error() {
     let radicale = Radicale::shared();
     let user = radicale.user();
     let proxy = RewritingProxy::passthrough(radicale);
@@ -818,12 +789,9 @@ fn a_failure_about_one_calendar_while_adding_calendars_is_that_calendars_sync_er
     let b = urls[1].replace(&proxy.url, &radicale.url());
     once_first_synced(&harness, &core, move || radicale.delete_calendar(&user, &b));
 
-    let failed = core.add_calendars(account, &urls);
+    core.add_calendars(account, &urls).unwrap();
+    core.run_scheduled_syncs();
 
-    assert!(
-        matches!(failed, Err(CoreError::ServerRefused { status: 404, .. })),
-        "{failed:?}"
-    );
     let statuses = core.sync_statuses().unwrap();
     let [a, b, c] = statuses.calendars.as_slice() else {
         panic!("{statuses:?}");
@@ -838,64 +806,16 @@ fn a_failure_about_one_calendar_while_adding_calendars_is_that_calendars_sync_er
         ),
         "{b:?}"
     );
-    assert!(b.first_sync_unfinished);
+    assert!(!b.has_synced);
     // The other Calendars still sync, as in any sync of the Account.
     assert_eq!(c.report.status, SyncStatus::Synced);
-    assert!(!c.first_sync_unfinished);
+    assert!(c.has_synced);
     assert_eq!(titles(&core, c.calendar_id), ["C"]);
     assert_eq!(
         account_sync_status(&core, account).report,
         report(SyncStatus::Synced, Some(noon()))
     );
     assert_eq!(statuses.overall.state, OverallState::SyncError);
-}
-
-#[test]
-fn a_calendar_quit_during_its_first_sync_says_so_after_a_relaunch_until_it_finishes() {
-    let server = Server::new();
-    // As if FreeCal quit during the Work Calendar's First Sync.
-    server.harness.arrange_local_store(&format!(
-        "UPDATE calendar SET synced = 0, sync_token = NULL, last_sync_at = NULL, \
-             last_sync_outcome = NULL, last_synced_at = NULL WHERE id = {}",
-        server.work.0
-    ));
-    let server = server.relaunch();
-
-    let statuses = server.core.sync_statuses().unwrap();
-
-    assert_eq!(
-        statuses.calendars[0],
-        CalendarSyncStatus {
-            calendar_id: server.work,
-            report: report(SyncStatus::Synced, None),
-            first_sync_unfinished: true,
-        }
-    );
-    assert!(!statuses.calendars[1].first_sync_unfinished);
-    // The overall status doesn't show it; never having synced does.
-    assert_eq!(
-        statuses.overall,
-        OverallStatus {
-            state: OverallState::Synced,
-            last_sync: None,
-        }
-    );
-
-    server.harness.signals.clear();
-    server
-        .core
-        .sync_account(server.account, StartedBy::FreeCal)
-        .unwrap();
-
-    let at_noon = Some(noon());
-    let received = server.harness.signals.received();
-    assert_eq!(
-        received[1..3],
-        [
-            unfinished_signal(server.work, syncing(false), None),
-            calendar_signal(server.work, SyncStatus::Synced, at_noon),
-        ]
-    );
 }
 
 #[test]
@@ -911,11 +831,8 @@ fn a_sync_ending_after_its_account_was_removed_says_nothing_about_it() {
         signals.clear();
     });
 
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the Account is removed during the sync; the test checks the Signals after it"
-    )]
-    let _ = core.add_calendars(account, &urls);
+    core.add_calendars(account, &urls).unwrap();
+    core.run_scheduled_syncs();
 
     let after_removal = harness.signals.received();
     assert!(

@@ -8,8 +8,7 @@
 //! one's last sync ended is its [`SyncRecord`], which only the Local Store
 //! keeps, so that a relaunch shows it until the next sync, and removing an
 //! Account or Calendar removes it. The Sync Records are read, the Unsent
-//! Changes counted and whether a Calendar's First Sync is unfinished read
-//! in one Local Store read whenever a [`SyncStatusReport`] is made.
+//! Changes counted in one Local Store read whenever a [`SyncStatusReport`] is made.
 //!
 //! [`SyncStatusKeeper`] is the only code that touches the Running Syncs,
 //! writes a Sync Record or sends "Sync status changed".
@@ -21,9 +20,7 @@ use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::store::{ServerCalendarState, Store};
-use crate::{
-    AccountId, Calendar, CalendarId, Clock, CoreError, ErrorCode, Result, Signal, SignalSink,
-};
+use crate::{AccountId, CalendarId, Clock, CoreError, ErrorCode, Result, Signal, SignalSink};
 
 /// Whether the user started a sync (sync now, adding Calendars), so that
 /// its Syncing shows at once, or FreeCal did (polls and the other
@@ -154,10 +151,11 @@ pub struct AccountSyncStatus {
 pub struct CalendarSyncStatus {
     pub calendar_id: CalendarId,
     pub report: SyncStatusReport,
-    /// Whether its First Sync is unfinished, whatever its Sync Status: its
-    /// Events may be missing. The Local Store says so, not the running
-    /// syncs, so that it holds after a relaunch too.
-    pub first_sync_unfinished: bool,
+    /// Whether a sync of it has succeeded, whatever its Sync Status: until
+    /// then, its First Sync hasn't finished and the server's Events are
+    /// missing. Read from its Sync Record, so that it holds after a relaunch
+    /// too.
+    pub has_synced: bool,
 }
 
 /// The most important state of all server Accounts and Calendars, as the
@@ -363,37 +361,9 @@ impl<'a> SyncStatusKeeper<'a> {
         self.running_sync(Syncing::Calendar(id))
     }
 
-    /// Adds Calendars to the server Account `account` through `add`, and
-    /// starts the syncs of the Account and of each Calendar added as the
-    /// user's, under the same Store lock, so that they say Syncing from when
-    /// they are added. Sends "Calendars changed", then their Sync Statuses.
-    /// Returns the Calendars added, with the Account's Running Sync and
-    /// theirs.
-    pub fn add_calendars(
-        &self,
-        account: AccountId,
-        add: impl FnOnce(&Store) -> Result<Vec<Calendar>>,
-    ) -> Result<AddedCalendars<'a>> {
-        let calendars = {
-            let (store, mut running) = self.lock();
-            let calendars = add(&store)?;
-            running.start(Syncing::Account(account), StartedBy::User);
-            for calendar in &calendars {
-                running.start(Syncing::Calendar(calendar.id), StartedBy::User);
-            }
-            calendars
-        };
-        self.signals.send(Signal::CalendarsChanged);
-        let ids: Vec<CalendarId> = calendars.iter().map(|calendar| calendar.id).collect();
-        self.send(&[account], &ids);
-        Ok(AddedCalendars {
-            account_sync: self.running_sync(Syncing::Account(account)),
-            calendar_syncs: ids
-                .into_iter()
-                .map(|id| self.running_sync(Syncing::Calendar(id)))
-                .collect(),
-            calendars,
-        })
+    /// Sends the Sync Status of the server Calendars `ids`, just added.
+    pub fn calendars_added(&self, ids: &[CalendarId]) {
+        self.send(&[], ids);
     }
 
     fn running_sync(&self, syncing: Syncing) -> RunningSync<'a> {
@@ -520,14 +490,6 @@ impl<'a> SyncStatusKeeper<'a> {
     }
 }
 
-/// Calendars just added with [`SyncStatusKeeper::add_calendars`], and the
-/// Running Syncs of their First Syncs and of their Account's sync.
-pub(crate) struct AddedCalendars<'a> {
-    pub calendars: Vec<Calendar>,
-    pub account_sync: RunningSync<'a>,
-    pub calendar_syncs: Vec<RunningSync<'a>>,
-}
-
 /// The server Accounts and Calendars with their Sync Records and running
 /// syncs, as read together.
 struct Current {
@@ -577,7 +539,7 @@ impl Current {
         CalendarSyncStatus {
             calendar_id: calendar.calendar_id,
             report: state.report(calendar.unsent_changes),
-            first_sync_unfinished: calendar.first_sync_unfinished,
+            has_synced: calendar.record.last_synced.is_some(),
         }
     }
 

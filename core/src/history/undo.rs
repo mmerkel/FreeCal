@@ -426,7 +426,6 @@ mod tests {
             (EDIT, None),
             undo(3),
             (SnapshotOrigin::IncomingSync, None),
-            (SnapshotOrigin::FirstSync, None),
         ]);
 
         assert_eq!(found, [2, 1]);
