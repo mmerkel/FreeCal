@@ -11,7 +11,6 @@ mod account;
 mod caldav;
 mod calendar;
 mod clock;
-#[allow(dead_code, reason = "until ticket 189 compares by it")]
 mod comparison;
 mod error;
 mod event;

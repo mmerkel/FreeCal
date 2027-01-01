@@ -10,7 +10,7 @@ use crate::event::{EventFields, EventSchedule, RecurrenceId, rule};
 use crate::store::EventEntryId;
 
 /// (new term, code only) An Entry Version of one side, by its Event Entry.
-type Stored<'a> = (EventEntryId, &'a EntryVersionContent);
+pub(super) type Stored<'a> = (EventEntryId, &'a EntryVersionContent);
 
 /// (new term, code only) The Event Entry each incoming Exception of one UID
 /// is, by its recurrence ID; none for one that is a new Event Entry. No Event
@@ -88,7 +88,7 @@ fn not_exception<'a>(
 /// as two on one day once the server made the Recurring Event all-day, those
 /// that named an Occurrence of `side`'s own rule go first, then the older
 /// Event Entry. A cancelled Occurrence is none, as for the Occurrence Kind.
-fn by_occurrence<'a>(
+pub(super) fn by_occurrence<'a>(
     side: &[Stored<'a>],
     schedule: Option<&EventSchedule>,
 ) -> BTreeMap<RecurrenceId, Vec<Stored<'a>>> {

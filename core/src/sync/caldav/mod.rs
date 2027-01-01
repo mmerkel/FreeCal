@@ -15,7 +15,6 @@ use std::collections::{HashMap, HashSet};
 
 use super::WRITE_PERMISSION;
 
-use crate::event::Loaded;
 use crate::history::SnapshotWriter;
 use crate::ical::read::{
     PinningZones, ReadFile, log_left_out_of_calendar_level, log_violations, read_events,
@@ -175,26 +174,6 @@ fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds 
     Holds::of(read)
 }
 
-/// Deletes the Events of `uid` in the Calendar `calendar_id`, and the
-/// server's Current-Version Marks with them, if no CalDAV Server Object
-/// holds it any more, as an Incoming Sync found the
-/// one keeping it gone and none taking over.
-fn delete_if_unkept(
-    snapshot_writer: &mut SnapshotWriter,
-    calendar_id: CalendarId,
-    uid: &str,
-) -> Result<()> {
-    if snapshot_writer
-        .database_transaction()
-        .server_object(calendar_id, uid)?
-        .is_some()
-    {
-        return Ok(());
-    }
-    Loaded::of_uid(snapshot_writer, calendar_id, uid)?.delete_all(snapshot_writer)?;
-    snapshot_writer.server_holds_current(calendar_id, uid)
-}
-
 /// The most UIDs a Log line of [`ignore`] lists.
 const LOGGED_UIDS: usize = 5;
 
@@ -284,8 +263,8 @@ fn unreadable_line(calendar_id: CalendarId, href: &str) -> String {
 /// Removes the Server Object of a Calendar and the UID `uid` from the
 /// CalDAV table, in `database_transaction`, as an Incoming Sync finds it gone
 /// from the server or no longer keeping its UID, or the Sender deleted it
-/// ([`deleted_by_sender`]). The Events of its UID stay, for the Incoming
-/// Sync to propagate the Server Object taking over to, or delete ([`delete_if_unkept`]).
+/// ([`deleted_by_sender`]). The Events of its UID stay: the Incoming Sync
+/// compares them with what the Server Object taking over holds, or with none.
 fn remove_object(
     database_transaction: &DatabaseTransaction,
     calendar_id: CalendarId,

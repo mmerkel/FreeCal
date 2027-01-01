@@ -14,7 +14,7 @@ Spec: US-73 to US-76; "Sync engine"; "Calendar History". ADRs 0017 ("Part of the
 
 **Blocked by:** 177, 188, 256, 282
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -22,14 +22,14 @@ Spec: US-73 to US-76; "Sync engine"; "Calendar History". ADRs 0017 ("Part of the
 
 **Switched-off tests:** in `core/tests/caldav_send.rs`, the ETag group, as the old Conflict detection goes: `an_edit_is_not_written_over_a_newer_*`, `an_update…` and `a_delete_without_a_stored_etag_waits` with `#[ignore = "until ticket 192: the old Conflict detection goes; 192 sends from the marks"]`; `a_write_answered_without_an_etag_*` with `#[ignore = "until ticket 193: the old Conflict detection goes; 193 reads back"]`. **Rewritten:** `caldav_sync.rs`'s pull group (`a_sync_pulls_*`, `a_sync_deletes_*`, `a_sync_replaces_*`, `a_sync_token_*`, floating zones).
 
-- [ ] One function compares (`compare_event`); the Incoming Sync Plan is pure and unit-tested per case
-- [ ] An Incoming Sync writes one Incoming Sync Snapshot per Calendar with every version fetched, the server's versions current for what is in Conflict, the whole UID or one Exception, and the User's Versions ended, and the moved marks, in one Database Transaction
-- [ ] An Incoming Sync that would change nothing makes no Snapshot; a Server Event Replacement sends nothing
-- [ ] An edit back by hand while the server changed the Event follows the server; both sides changing an Event to the same content ends with the server's mark on the user's row
-- [ ] After an Undo, an Incoming Sync takes the server's changes in at once, as after any change
-- [ ] The tests listed above; the tests above switched off with their notes and the pull group rewritten
-- [ ] Propagate is gone from the code; `GLOSSARY.md` follows (Propagate a Server Object goes; Incoming Sync and Server Event Replacement checked against the code)
-- [ ] An Exception the user deleted and made again on one Occurrence, its title changed on the server meanwhile and different in the user's second one: a Conflict of the UID, the server's version current on the first Event Entry, the user's second one ended before it
+- [x] One function compares (`compare_event`); the Incoming Sync Plan is pure and unit-tested per case
+- [x] An Incoming Sync writes one Incoming Sync Snapshot per Calendar with every version fetched, the server's versions current for what is in Conflict, the whole UID or one Exception, and the User's Versions ended, and the moved marks, in one Database Transaction
+- [x] An Incoming Sync that would change nothing makes no Snapshot; a Server Event Replacement sends nothing
+- [x] An edit back by hand while the server changed the Event follows the server; both sides changing an Event to the same content ends with the server's mark on the user's row
+- [x] After an Undo, an Incoming Sync takes the server's changes in at once, as after any change
+- [x] The tests listed above; the tests above switched off with their notes and the pull group rewritten
+- [x] Propagate is gone from the code; `GLOSSARY.md` follows (Propagate a Server Object goes; Incoming Sync and Server Event Replacement checked against the code)
+- [x] An Exception the user deleted and made again on one Occurrence, its title changed on the server meanwhile and different in the user's second one: a Conflict of the UID, the server's version current on the first Event Entry, the user's second one ended before it
 
 ## Comments
 
@@ -40,3 +40,21 @@ Spec: US-73 to US-76; "Sync engine"; "Calendar History". ADRs 0017 ("Part of the
 - 2026-12-31 (session 3 of the 0.1 plan): adapted to ADR 0027. `compare_event` stays although 0.1 uses only whether the two sides changed and agree, not which Field Groups. Strongest con: code that computes more than 0.1 needs; it is built and tested, and 0.3 builds on it.
 - 2027-01-01, the user, before the run of part B: ADR 0027 and this ticket disagreed on changes to different Exceptions. Decided, for 0.1 only: if the Recurring Event's Event Entry differs, the server's version wins for all its Occurrences; otherwise each Event Entry is decided on its own. So one Exception changed on both sides no longer replaces the user's changes to others. Strongest con, accepted: a single Occurrence the user deleted is an Excluded Date of the Recurring Event, so it comes back when the server changed any other Occurrence meanwhile. From the merge on, Excluded Dates count for their Occurrence alone (ADR 0024; 198).
 - 2027-01-01, from the review of 282, for the Incoming Sync Plan: `match_exceptions` answers only which Event Entry each incoming Exception is. After a change of zone or kind, `compare_event` pairs the three sides by recurrence ID (`UidVersions::new`, which fails where two have one), so the plan has to put those of `Base` and `Ours` into the incoming form too, and where two then name one Occurrence, keep the one the matching puts first (`by_occurrence`, `sync/matching.rs`) for the comparison; the other's Event Entry still needs its outcome. Until this ticket, a deleted Exception that an Incoming Sync makes current again stays an Unsent Change; the reset of the Unsent Changes named above ends that.
+- 2027-01-01 (build): Started from commit b6e9890.
+- 2027-01-01 (build): Built. An Incoming Sync compares per UID what it fetched with the user's current versions and the server's marks and writes one Incoming Sync Snapshot; where both sides changed an Event differently, the server's version replaces the user's. Propagate is gone.
+  - **Decisions, for review** (the user was away):
+    1. The ETags aren't part of the Incoming Sync Plan: the CalDAV code writes them in the same Database Transaction. Alternative: in the plan, as the layout said. Strongest con: the plan doesn't show the whole write.
+    2. In a replaced UID, an Event whose content is already the server's gets no new Entry Version; the server's mark goes on the user's row. Alternative: a new Entry Version for every Event of the UID, as the ticket's wording has it. Strongest con: the Snapshot doesn't name every Event of the replaced UID.
+    3. Where both sides re-formed a series alike, as to another time zone, and the user also changed an Exception, the mark stays on that Exception's version in the old recurrence-ID form. Alternative: a new Entry Version only for the mark. Strongest con: the marked row's text differs from the server's form.
+    4. Where one Event Entry would be needed for two Occurrences, the server's version replaces the whole UID. Alternative: a new Event Entry for one of them. Strongest con: in that rare case user changes are replaced that could be kept.
+    5. The reset of the Unsent Changes compares which row is current and which has the mark, as the Store Check does, not their content. So an edit back by hand, while the server changed nothing, stays unsent and is sent once more. Alternative: compare content. Strongest con: an unneeded send, until 192.
+    6. That reset deletes settled Unsent Changes in the whole Calendar but adds them only for the fetched UIDs, so that a First Sync doesn't scan the Calendar per page. Alternative: both for the whole Calendar. Strongest con: for the other UIDs it relies on `what_differs_is_unsent` having held before.
+  - **Builds on:** 188 decision 1; 282 decision 1. 188's decision 2 and 282's glue are replaced here.
+  - **188's case of a mark on a version never sent,** which this ticket could overwrite silently: here a mark moves only to a version just written from the server, or to one whose content equals the server's. The plan's fields are private, and the other move, `server_took`, marks what was sent. No check finds such a mark if a bug sets it, as 188 says.
+  - **Near misses,** none stops the run: decision 1, as 193 calls the same function, `take_in`, and would write its ETag beside it anyway; decisions 5 and 6, as 192 deletes the reset.
+  - **Layout plan, changed:** the ETags (decision 1); `take_in` is in `sync/mod.rs`; `keep_and_propagate` is now `keep_and_take_in`; where the reset is.
+  - **New terms.** Glossary, from the layout plan, not added yet: **Incoming Sync Plan** (`IncomingSyncPlan`), what one Incoming Sync will write, decided before anything is written; **Incoming Sync Writer** (`IncomingSyncWriter`), the one way an Incoming Sync writes Entry Versions and the server's marks. Code only: `OccurrenceOutcome::Conflict`, an Exception both sides changed differently; `UidSides`, the three sides of a UID; `UidPlan`, the plan of one UID; `StoredSide` and `ComparedSides`, a side and all three in the incoming recurrence-ID form; `take_in`, read the sides, plan and write; `keep_and_take_in`, the same after keeping the Server Objects; `reset_unsent_changes`.
+  - **Tests:** each case of the comparison in `sync/plan.rs`; the wiring against Radicale in the new `core/tests/incoming_sync.rs` and in `core/tests/server_mark.rs`, which has the last box's test. Switched off: the four of the ETag group. They still passed when switched off, as the Sender's conditional writes stay. Of the pull group in `caldav_sync.rs`, only `the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same_event` needed another outcome: the user's change of the whole series is now replaced. The `a_sync_pulls_*`, `a_sync_deletes_*`, `a_sync_token_*` and floating-zone tests assert only what the server alone changed; they hold as written and stay unchanged.
+  - **Not tested:** the Signal for an Unsent Change made while a sync runs and settled by that sync without a Snapshot; the core interface has no way to time it.
+  - **Left open:** the grid still builds a Recurring Event's rule twice (comment of 2026-11-30), as this ticket didn't reshape `Loaded`. The replaced Event Entries (`UidPlan::replaced`) are computed and unit-tested, but nothing reads them until 332.
+  - Conformance Breaches: none

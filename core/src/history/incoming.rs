@@ -1,0 +1,76 @@
+//! What an Incoming Sync writes of the Calendar History (ADR 0019, "An
+//! Incoming Sync"): its Incoming Sync Snapshot and the server's
+//! Current-Version Marks that move with it.
+
+use super::{ContentAfterwards, ContentsAfterwards, SnapshotWriter, WRITE_PERMISSION, versions};
+use crate::Result;
+use crate::event::Source;
+use crate::store::StoredEvent;
+use crate::sync::plan::IncomingSyncPlan;
+
+/// (new term) The one way an Incoming Sync writes Entry Versions, in the
+/// Database Transaction of its caller's [`SnapshotWriter`]. It writes an
+/// [`IncomingSyncPlan`] whole and has no operation that moves the server's
+/// marks alone (ADR 0019, "The invariant").
+pub(crate) struct IncomingSyncWriter<'w, 'a>(&'w mut SnapshotWriter<'a>);
+
+impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
+    /// # Panics
+    ///
+    /// Panics in a Snapshot that isn't an Incoming Sync's.
+    pub(crate) fn new(snapshot_writer: &'w mut SnapshotWriter<'a>) -> Self {
+        assert!(
+            snapshot_writer.origin.is_incoming_sync(),
+            "only an Incoming Sync writes what the server holds"
+        );
+        Self(snapshot_writer)
+    }
+
+    /// Writes `plan`: of each of its UIDs the contents, which begin with the
+    /// Incoming Sync Snapshot, and the server's marks, on each content written
+    /// and where the plan says. Then it resets the Calendar's Unsent Changes
+    /// to what differs (until ticket 192), and the Calendar counts as
+    /// changed where that changed any, as the window shows them. A plan that
+    /// writes no content makes no Snapshot.
+    pub(crate) fn write(self, plan: &IncomingSyncPlan) -> Result<()> {
+        let snapshot_writer = self.0;
+        let calendar_id = plan.calendar_id();
+        for uid_plan in plan.uids() {
+            let uid = uid_plan.uid();
+            let contents: ContentsAfterwards = (uid_plan.contents().iter())
+                .map(|(&event_entry, content)| {
+                    (event_entry, content.clone().map(ContentAfterwards::New))
+                })
+                .collect();
+            // Those that end do so before one added takes their Occurrence.
+            snapshot_writer.write_contents(&contents)?;
+            let mut written: Vec<_> = (uid_plan.contents().iter())
+                .filter_map(|(&event_entry, content)| content.as_ref().map(|_| event_entry))
+                .collect();
+            for content in uid_plan.added() {
+                let event = StoredEvent {
+                    calendar_id,
+                    content: content.clone(),
+                };
+                written.push(snapshot_writer.create(uid, &event)?);
+            }
+            let mut marked = snapshot_writer.events_with_uid(calendar_id, uid)?;
+            marked.retain(|event| written.contains(&event.event_entry));
+            marked.extend(uid_plan.marks().cloned());
+            let marked = marked.iter().map(|event| (event.event_entry, event.id));
+            versions::move_server_marks(snapshot_writer.sql(), calendar_id, uid, marked)?;
+        }
+        let reset = (snapshot_writer.database_transaction).reset_unsent_changes(
+            WRITE_PERMISSION,
+            calendar_id,
+            plan.uids().iter().map(|uid_plan| uid_plan.uid()),
+            snapshot_writer.made_at,
+        )?;
+        // The sync sends the Signal for the Unsent Changes it began with; this
+        // is for one made since, which has no Snapshot here either.
+        if reset && !snapshot_writer.calendars.contains(&calendar_id) {
+            snapshot_writer.calendars.push(calendar_id);
+        }
+        Ok(())
+    }
+}

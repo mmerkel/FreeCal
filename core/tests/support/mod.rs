@@ -15,10 +15,10 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
-    Colour, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Frequency, ImportFile,
-    ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails, OccurrenceIdentity,
-    OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ShownTimes, Signal,
-    SignalSink, SnapshotId, SyncStatus, WiderChoice,
+    Colour, Core, CoreError, ErrorCode, EventDraft, EventEntryId, ExistingEvents, Frequency,
+    ImportFile, ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails,
+    OccurrenceIdentity, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice,
+    ShownTimes, Signal, SignalSink, SnapshotId, StartedBy, SyncStatus, WiderChoice,
 };
 use freecal_core::{BlockedReason, UndoReply, Undone};
 use tempfile::TempDir;
@@ -677,6 +677,11 @@ pub fn add_account(core: &Core, radicale: &Radicale, user: &User) -> AccountId {
         .id
 }
 
+/// The content of an Entry Version with its UID, as one line.
+const CONTENT: &str = "json_array(event_entry.uid, title, all_day, start_at, end_at, \
+     start_zone, end_zone, location, description, description_html, zone_pinned, rrule, \
+     exdates, recurrence_id, unimplemented)";
+
 /// A Radicale user with a Calendar "Work", and a new Core with the user's
 /// CalDAV Account added and that Calendar's First Sync done. The Signals
 /// of setting it up are forgotten.
@@ -842,6 +847,57 @@ impl OnServer {
     /// The Sync Status of the Calendar `id`.
     pub fn status(&self, id: CalendarId) -> SyncStatus {
         calendar_sync_status(&self.core, id).report.status
+    }
+
+    /// The content of the Entry Versions with the server's mark.
+    pub fn marked(&self) -> Vec<String> {
+        self.harness.read_local_store(&format!(
+            "SELECT {CONTENT} AS content FROM event_entry \
+             JOIN entry_version ON entry_version.id = event_entry.server_version \
+             ORDER BY content"
+        ))
+    }
+
+    /// Asserts that the Entry Versions with the server's mark read as the
+    /// server's resources do: as the Events a second FreeCal has after its
+    /// First Sync of the Calendar.
+    pub fn assert_marked_as_on_the_server(&self) {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let account = add_account(&core, self.radicale, &self.user);
+        core.add_calendars(account, std::slice::from_ref(&self.url))
+            .unwrap();
+        let on_server = harness.read_local_store::<String>(&format!(
+            "SELECT {CONTENT} AS content FROM event_entry \
+             JOIN entry_version ON entry_version.event_entry = event_entry.id \
+             WHERE entry_version.id IN (SELECT id FROM current_entry_version) \
+             ORDER BY content"
+        ));
+        assert_eq!(self.marked(), on_server);
+    }
+
+    /// The UIDs with an Event whose server's mark isn't on its current Entry
+    /// Version, or on one where it has none.
+    pub fn differing(&self) -> Vec<String> {
+        self.harness.read_local_store(
+            "SELECT DISTINCT event_entry.uid FROM event_entry \
+             LEFT JOIN current_entry_version AS current ON current.event_entry = event_entry.id \
+             WHERE event_entry.server_version IS NOT current.id ORDER BY 1",
+        )
+    }
+
+    /// Syncs with the Calendar's Unsent Changes, if any, staying unsent, as
+    /// its server takes no writes meanwhile: only the Incoming Sync does
+    /// something.
+    pub fn sync_incoming_only(&self) {
+        self.harness
+            .arrange_local_store("UPDATE calendar SET server_read_only = 1 WHERE url IS NOT NULL");
+        let unsent = self.unsent(self.work) > 0;
+        let synced = self.core.sync_account(self.account, StartedBy::FreeCal);
+        let refused = synced.err().map(|error| error.code());
+        assert_eq!(refused, unsent.then_some(ErrorCode::WritesRefused));
+        self.harness
+            .arrange_local_store("UPDATE calendar SET server_read_only = 0");
     }
 }
 

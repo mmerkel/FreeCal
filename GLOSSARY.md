@@ -236,7 +236,7 @@ A Full Fetch run because a Calendar's last Full Fetch is more than a week old, t
 _Avoid_: Resync, consistency check, audit
 
 **Server Event Replacement**:
-What an Incoming Sync Snapshot does to one Event with a Clash: the Server Version takes the place of the User's Version whole, the Recurring Event with every Exception, nothing of the two combined, and the Conflict is recorded. Restore Version brings back the User's Version.
+What an Incoming Sync Snapshot does to one Event that both sides changed differently: the Server Version takes the place of the User's Version whole, nothing of the two combined, and nothing of the User's Version is sent. Where either side changed the Recurring Event itself, its Excluded Dates included, that is the Recurring Event with every Exception; where only Exceptions changed, it is only each Exception that both changed. The User's Version ends and stays in the Event's History. Until Server Event Merges and Conflicts are built, it also replaces what could be combined, and no Conflict is recorded (ADR 0027).
 _Avoid_: Override (an Exception's name elsewhere), merge, auto-merge, resolution (the Resolution is the user's)
 
 **Conflict Event Entry**:
@@ -376,10 +376,6 @@ _Avoid_: EXDATE (outside iCalendar), exclusion, cancelled date, Normal Form
 The one Server Object of a Calendar that a UID's Entry Versions belong to. On CalDAV, the one CalDAV Server Object holding that UID, as any other resource holding it is an Ignored Resource; on Google, the Google Server Object holding that UID and Occurrence.
 _Avoid_: Owner, primary object, home object
 
-**Propagate a Server Object**:
-Bring what a Server Object holds into the Events of its UID, as part of its Server Version: each Occurrence is replaced, added or deleted to match, unless an Unsent Change about it keeps the User's Version or raises a Conflict. Always "to its Events", from the server inwards. Goes when the code follows ADR 0019.
-_Avoid_: Take, apply, reconcile, rewrite Combined Event Keys
-
 **Database Transaction**:
 One SQLite transaction on the Local Store, committed all or nothing. Every write takes one; a Snapshot is made inside one, and so are an Incoming Sync's writes of the Server Objects.
 _Avoid_: Transaction (on its own), db transaction
@@ -401,7 +397,7 @@ The code that exchanges a Calendar's changes with its server, by Incoming Syncs 
 _Avoid_: Syncer, sync module, server code
 
 **Incoming Sync**:
-The Sync Engine bringing in what the server changed in one Calendar. A First Sync is a Calendar's first Incoming Sync. "Sync" on its own means both directions, as the user sees it.
+The Sync Engine bringing in what the server changed in one Calendar: it compares what it fetched with the user's current versions and those with the server's mark, and writes what follows as one Incoming Sync Snapshot, or none where no Event changes. A First Sync is a Calendar's first Incoming Sync. "Sync" on its own means both directions, as the user sees it.
 _Avoid_: Sync (on its own, for this direction), pull, fetch
 
 **Outgoing Sync**:

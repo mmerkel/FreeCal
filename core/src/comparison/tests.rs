@@ -351,11 +351,33 @@ fn the_same_change_to_the_recurring_event_on_both_sides_leaves_exceptions_free()
 }
 
 #[test]
-fn an_exception_removed_on_one_side_and_edited_on_the_other_is_a_conflict() {
+fn an_exception_removed_on_one_side_and_edited_on_the_other_is_its_conflict_alone() {
+    let base = series(&[(TUESDAY, "Yoga"), (WEDNESDAY, "Yoga")]);
+    let removed = series(&[(WEDNESDAY, "Tai chi")]);
+    let edited = series(&[(TUESDAY, "Pilates"), (WEDNESDAY, "Yoga")]);
+    let decided = decided_all(compare_event(&base, &removed, &edited));
+    assert!(matches!(decided[&None], OccurrenceOutcome::Unchanged));
+    assert!(matches!(
+        decided[&key(TUESDAY)],
+        OccurrenceOutcome::Conflict
+    ));
+    assert!(matches!(decided[&key(WEDNESDAY)], OccurrenceOutcome::Ours));
+}
+
+#[test]
+fn an_exception_given_two_titles_is_its_conflict_alone() {
     let base = series(&[(TUESDAY, "Yoga")]);
-    let removed = series(&[]);
-    let edited = series(&[(TUESDAY, "Pilates")]);
-    assert!(is_conflict(&compare_event(&base, &removed, &edited)));
+    let ours = series(&[(TUESDAY, "Pilates")]);
+    let theirs = series(&[(TUESDAY, "Tai chi"), (WEDNESDAY, "New")]);
+    let decided = decided_all(compare_event(&base, &ours, &theirs));
+    assert!(matches!(
+        decided[&key(TUESDAY)],
+        OccurrenceOutcome::Conflict
+    ));
+    assert!(matches!(
+        decided[&key(WEDNESDAY)],
+        OccurrenceOutcome::Theirs
+    ));
 }
 
 #[test]

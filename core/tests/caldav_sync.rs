@@ -377,9 +377,10 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
 }
 
 /// ADR 0023: an Exception stays the same Event Entry when a change to its
-/// Recurring Event's start re-forms its recurrence ID, and while that change
-/// is unsent, the server's version of the Exception, its recurrence ID in
-/// the old form, is that Event Entry too.
+/// Recurring Event's start re-forms its recurrence ID, and the server's
+/// version of the Exception, its recurrence ID in the old form, is that Event
+/// Entry too. As the user changed the Recurring Event, the server's change to
+/// the Exception replaces the whole UID (ADR 0027).
 #[test]
 fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same_event() {
     let weekly = |moved: &str| {
@@ -423,8 +424,8 @@ fn the_servers_version_of_an_exception_re_formed_by_an_unsent_change_is_the_same
 
     assert_eq!(
         synced.unsent(synced.work),
-        2,
-        "the Recurring Event and its Exception"
+        0,
+        "the user's Recurring Event is replaced too"
     );
     assert_eq!(
         synced.harness.read_local_store::<String>(
@@ -537,7 +538,7 @@ fn series(start: &str, exceptions: &[(&str, &str)]) -> Vec<u8> {
     ))
 }
 
-/// ADR 0023, "Snapshots": Propagating a changed Server Object is one
+/// ADR 0023, "Snapshots": taking in a changed Server Object is one
 /// Snapshot that replaces its Entry Version; a sync that changes nothing
 /// makes none.
 #[test]

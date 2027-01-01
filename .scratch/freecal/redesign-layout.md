@@ -13,7 +13,7 @@ Approved by the user on 2026-11-28, not in `GLOSSARY.md`.
 - **Entry Version Content**: what one Entry Version holds that the comparison reads: the Managed Fields and the Unimplemented Fields, without its row ID, Calendar or Snapshots. Type `EntryVersionContent` (`comparison/`).
 - **Event Comparison**: the comparison per Occurrence, three ways and by Field Group, over every single Event of one UID at once, with the outcome for that UID. In 0.1 only syncs call it. Function `compare_event` (`comparison/`).
 - **Snapshot Writer**: the handle through which one Database Transaction makes one Snapshot on the user's side; the Snapshot row is written with its first change, never for a step that changes nothing. Type `SnapshotWriter` (`history/`).
-- **Incoming Sync Plan**: what one Incoming Sync will write, decided before anything is written: per UID, follow the server, keep the user's, agree, or a Server Event Replacement; the marks and ETags to move; and the replaced Event Entries the user had changed. Type `IncomingSyncPlan` (`sync/plan.rs`).
+- **Incoming Sync Plan**: what one Incoming Sync will write, decided before anything is written: per UID, follow the server, keep the user's, agree, or a Server Event Replacement; the marks to move; and the replaced Event Entries the user had changed. (changed in ticket 189: without the ETags, which belong to CalDAV alone: `sync/caldav/incoming.rs` writes them in the same Database Transaction.) Type `IncomingSyncPlan` (`sync/plan.rs`).
 - **Sides** of the comparison, plain names inside `comparison` and `sync/plan.rs`: `Base` (the versions with the server's mark), `Ours` (the current versions on the user's side) and `Theirs` (the fetched versions).
 
 ## The target module tree
@@ -44,6 +44,8 @@ core/src/
     mod.rs                  one sync activity per Calendar (193)
     matching.rs             which Event Entry an incoming Exception is, pure (282)
     plan.rs                 IncomingSyncPlan, pure (189)
+    mod.rs                  `take_in`: reads the sides, plans, writes, for every Provider and for
+                            the read-back of 193 (changed in ticket 189: not in caldav/incoming.rs)
     caldav/incoming.rs      fetch, then plan, then write (189); the Full Fetch (194)
     caldav/sender.rs        the Outgoing Sync: writes from Entry Versions (187), from the marks (192),
                             reads back (193), asks the Mass-Change Guard (201)
@@ -66,7 +68,7 @@ Not in 0.1, so no module, type, column or parameter is prepared for it: the merg
 
 ### The outcomes, from `compare_event` to the plan
 
-`compare_event(base, ours, theirs)` answers per UID: `Conflict`, or `Decided` with an outcome per Occurrence; 189 gives an Exception changed differently on both sides an outcome of its own there, which today makes the whole UID a `Conflict`. 0.1 turns them into the plan by one rule, a function in `sync/plan.rs`:
+`compare_event(base, ours, theirs)` answers per UID: `Conflict`, or `Decided` with an outcome per Occurrence; 189 gives an Exception changed differently on both sides an outcome of its own there, `OccurrenceOutcome::Conflict`. 0.1 turns them into the plan by one rule, a function in `sync/plan.rs`:
 
 | Outcome of the comparison | In the plan |
 |---|---|
@@ -122,7 +124,7 @@ In working order (`release-0.1.md`). Only what the ticket itself doesn't say abo
 - **187.** `sync/caldav/sender.rs` calls `write_resource` (`ical/write/mod.rs`) and logs what it left out. `mirror` and `read_caldav_resource` (`sync/caldav/mod.rs`) keep no text; Propagate reads the fetched `ImportedEvent`s, until 189. `Core::original_server_data` goes with the window's view of it. (changed in ticket 187: `mirror` is now `keep_object` and `mirror_and_propagate` `keep_and_propagate`, as the Mirror is gone; `pair_with_server` and `ServerPairing` went already, as only the patching writer used them; the table's reader returns where a Server Object is and its ETag (`ResourceVersion`), and `ServerObject`, with the text, is only what a fetch answers (`remote.rs`).)
 - **188.** The mark is set by the Incoming Sync's write and by the Sender's success (`sent`, `sync/caldav/sender.rs`), both through `history/`. Both are glue: 189 replaces the first, 192 the second.
 - **282.** `sync/matching.rs`, called by today's `keep_and_propagate` first, by the plan from 189 on. (changed in ticket 282: `propagate_to_events` left `event/` already, as it asks the Sync Engine's matching: it is `propagate` in `sync/caldav/incoming.rs`, which 189 replaces. Its parts 189 can use for `Theirs` and `Base`: `contents_of_uid` (`event/mod.rs`), a Server Object's Events as Entry Version Contents, one per Occurrence in the incoming form, and `Store::versions_with_server_mark`.)
-- **189.** `keep_and_propagate` (`sync/caldav/incoming.rs`) becomes fetch → plan → write. The First Sync goes the same way with an empty `Base` until 194.
+- **189.** `keep_and_propagate` (`sync/caldav/incoming.rs`) becomes fetch → plan → write. The First Sync goes the same way with an empty `Base` until 194. (changed in ticket 189: it is now `keep_and_take_in`, which keeps the Server Objects and hands the UIDs fetched or lost to `take_in` in `sync/mod.rs`; that one knows no Provider. The reset of the Unsent Changes, glue until 192, is `reset_unsent_changes` in `store/sql/history.rs`, called by the `IncomingSyncWriter`.)
 - **192.** `history/unsent.rs` is the one reader of what differs; the Sender, the Unsent Mark, the quit warning and the check of a Server read-only Calendar all use it. The Sender's `sending`, `sent` and `not_sent` go with the Sent Event Rows and `add_unsent_change`.
 - **193.** The lock per Calendar is around `sync_both_ways` (`sync/mod.rs`). The read-back calls 189's plan and writer with the sent versions as `Base`, after the marks have moved to them. The server's version wins there too: an edit made during the send is replaced where the server rewrote the Event.
 - **194.** `first_sync` goes; a missing sync token means a Full Fetch. No time of the last Full Fetch is stored (195).

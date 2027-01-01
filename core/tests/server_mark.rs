@@ -6,56 +6,13 @@
 
 mod support;
 
-use freecal_core::{ErrorCode, EventDraft, EventEntryId, ScopeChoice, StartedBy};
+use freecal_core::{EventDraft, EventEntryId, ScopeChoice, StartedBy};
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, add_account, dentist, draft, ics, newest_snapshot, put_events, reference,
-    reschedule_all, timed,
+    OnServer, dentist, draft, ics, newest_snapshot, put_events, reference, reschedule_all, timed,
 };
 
-/// The content of an Entry Version with its UID, as one line.
-const CONTENT: &str = "json_array(event_entry.uid, title, all_day, start_at, end_at, \
-     start_zone, end_zone, location, description, description_html, zone_pinned, rrule, \
-     exdates, recurrence_id, unimplemented)";
-
 impl OnServer {
-    /// The content of the Entry Versions with the server's mark.
-    fn marked(&self) -> Vec<String> {
-        self.harness.read_local_store(&format!(
-            "SELECT {CONTENT} AS content FROM event_entry \
-             JOIN entry_version ON entry_version.id = event_entry.server_version \
-             ORDER BY content"
-        ))
-    }
-
-    /// Asserts that the Entry Versions with the server's mark read as the
-    /// server's resources do: as the Events a second FreeCal has after its
-    /// First Sync of the Calendar.
-    fn assert_marked_as_on_the_server(&self) {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let account = add_account(&core, self.radicale, &self.user);
-        core.add_calendars(account, std::slice::from_ref(&self.url))
-            .unwrap();
-        let on_server = harness.read_local_store::<String>(&format!(
-            "SELECT {CONTENT} AS content FROM event_entry \
-             JOIN entry_version ON entry_version.event_entry = event_entry.id \
-             WHERE entry_version.id IN (SELECT id FROM current_entry_version) \
-             ORDER BY content"
-        ));
-        assert_eq!(self.marked(), on_server);
-    }
-
-    /// The UIDs with an Event whose server's mark isn't on its current Entry
-    /// Version, or on one where it has none.
-    fn differing(&self) -> Vec<String> {
-        self.harness.read_local_store(
-            "SELECT DISTINCT event_entry.uid FROM event_entry \
-             LEFT JOIN current_entry_version AS current ON current.event_entry = event_entry.id \
-             WHERE event_entry.server_version IS NOT current.id ORDER BY 1",
-        )
-    }
-
     /// Renames the Event titled `title` to `new_title`.
     fn rename(&self, title: &str, new_title: &str) {
         let event = self.event(title);
@@ -80,15 +37,6 @@ impl OnServer {
         self.core
             .sync_account(self.account, StartedBy::FreeCal)
             .unwrap();
-    }
-
-    /// Syncs with the Calendar's Unsent Changes staying unsent, as its
-    /// server takes no writes: only the Incoming Sync does something.
-    fn sync_incoming_only(&self) {
-        self.harness
-            .arrange_local_store("UPDATE calendar SET server_read_only = 1 WHERE url IS NOT NULL");
-        let refused = self.core.sync_account(self.account, StartedBy::FreeCal);
-        assert_eq!(refused.unwrap_err().code(), ErrorCode::WritesRefused);
     }
 }
 
@@ -364,9 +312,6 @@ fn an_exception_deleted_here_goes_on_while_it_has_the_servers_mark() {
     on_server.sync_incoming_only();
     assert_eq!(event_entry(), first);
 
-    on_server
-        .harness
-        .arrange_local_store("UPDATE calendar SET server_read_only = 0");
     delete();
     on_server.put("weekly", weekly(&[19]));
     on_server.sync_incoming_only();
@@ -412,26 +357,54 @@ impl OnServer {
     }
 }
 
-/// Ticket 282 (ADR 0019): an Exception deleted and made again here, and the
-/// Server Object changed meanwhile, whether the Exception is unchanged on the
-/// server or changed: it goes on in the first's Event Entry.
+/// Tickets 282 and 189 (ADR 0019): an Exception deleted and made again here,
+/// both sides giving it another title: the server's version goes on in the
+/// first's Event Entry, and the user's second one ends before it.
 #[test]
-fn an_exception_deleted_and_made_again_here_goes_on_in_the_first_ones_event_entry() {
-    let changed = || {
-        let text = String::from_utf8(weekly(&[12])).unwrap();
-        text.replace("Moved 12", "Changed 12").into_bytes()
+fn an_exception_deleted_and_made_again_here_is_replaced_in_the_first_ones_event_entry() {
+    let on_server = OnServer::with(&[("weekly", weekly(&[12]))]).writable();
+    let [first, second] = on_server.delete_and_make_again();
+
+    let text = String::from_utf8(weekly(&[12])).unwrap();
+    on_server.put(
+        "weekly",
+        text.replace("Moved 12", "Changed 12").into_bytes(),
+    );
+    on_server.sync_incoming_only();
+
+    assert_eq!(on_server.event_entry("Changed 12"), first);
+    assert!(!on_server.titles().contains(&"Made again".to_owned()));
+    let newest = newest_snapshot(&on_server.harness).0;
+    let spans = |event_entry: EventEntryId, bound: &str| {
+        on_server.harness.read_local_store::<i64>(&format!(
+            "SELECT COUNT(*) FROM entry_version_span \
+             JOIN entry_version ON entry_version.id = entry_version_span.entry_version \
+             WHERE entry_version.event_entry = {} AND \"{bound}\" = {newest}",
+            support::number(event_entry)
+        ))[0]
     };
-    for (on_the_server, title) in [(weekly(&[12, 19]), "Moved 12"), (changed(), "Changed 12")] {
-        let on_server = OnServer::with(&[("weekly", weekly(&[12]))]).writable();
-        let [first, _] = on_server.delete_and_make_again();
+    assert_eq!((spans(first, "begin"), spans(first, "end")), (1, 0));
+    assert_eq!((spans(second, "begin"), spans(second, "end")), (0, 1));
+    assert_eq!(on_server.differing(), [""; 0]);
+    assert_eq!(on_server.unsent(on_server.work), 0);
+    on_server.assert_marked_as_on_the_server();
+}
 
-        on_server.put("weekly", on_the_server);
-        on_server.sync_incoming_only();
+/// Tickets 282 and 189 (ADR 0019): an Exception deleted and made again here,
+/// and unchanged on the server, which changed another: the user's stays to be
+/// sent, and the server's mark stays on the first.
+#[test]
+fn an_exception_made_again_here_stays_while_the_server_changes_another() {
+    let on_server = OnServer::with(&[("weekly", weekly(&[12]))]).writable();
+    let [_, second] = on_server.delete_and_make_again();
 
-        assert_eq!(on_server.event_entry(title), first);
-        assert!(!on_server.titles().contains(&"Made again".to_owned()));
-        on_server.assert_marked_as_on_the_server();
-    }
+    on_server.put("weekly", weekly(&[12, 19]));
+    on_server.sync_incoming_only();
+
+    assert_eq!(on_server.titles(), ["Weekly", "Made again", "Moved 19"]);
+    assert_eq!(on_server.event_entry("Made again"), second);
+    assert_eq!(on_server.differing(), ["weekly"]);
+    on_server.assert_marked_as_on_the_server();
 }
 
 /// Ticket 282 (ADR 0019, step 1): the send of an Exception deleted and made

@@ -76,7 +76,7 @@ pub struct EventEntryId(pub(crate) i64);
 
 /// Which Entry Versions of a Calendar's UID are current, by row ID, each
 /// with its Event Entry, as read: for telling whether they changed since, and
-/// for moving the server's Current-Version Marks to those sent or taken in. An
+/// for moving the server's Current-Version Marks to those sent. An
 /// Entry Version never changes, so other content gives other rows, and an
 /// Undo or a redo may give back the rows of an earlier read with their content.
 #[derive(Default, PartialEq, Eq)]

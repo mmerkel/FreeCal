@@ -1,8 +1,8 @@
 //! The Event Comparison (ADR 0019, "Whether the server changed"; ADR 0020,
 //! "Where both changed"): two sides of one UID compared with what both are
 //! compared with, per Occurrence and by Field Group, with the outcome for
-//! the whole UID. An Incoming Sync will call [`compare_event`] (ticket 189);
-//! it writes nothing.
+//! the whole UID. The Incoming Sync Plan calls [`compare_event`]
+//! (`sync/plan.rs`); it writes nothing.
 //!
 //! The sides are `base` (the versions both sides last agreed on), `ours`
 //! (the user's current versions) and `theirs` (the server's).
@@ -19,8 +19,9 @@
 //! its deletion counts for every Occurrence; an Exception's for its own.
 //! So a change to the Recurring Event against a change to an Exception on
 //! the other side is a Conflict of the whole UID, never combined: groups
-//! combine within one Entry Version only. A Conflict on any Occurrence is a
-//! Conflict of the whole UID.
+//! combine within one Entry Version only. So is a Conflict of the Event that
+//! isn't an Exception; one of an Exception is a Conflict of its Occurrence
+//! alone, and the others keep their own outcomes.
 //!
 //! **Unimplemented Fields go with their Managed Field.** What they keep of a
 //! managed property belongs to that field's group
@@ -179,7 +180,8 @@ pub(crate) enum UidOutcome {
     /// What each Occurrence any side has becomes, keyed as in
     /// [`UidVersions`].
     Decided(BTreeMap<Option<RecurrenceId>, OccurrenceOutcome>),
-    /// Both sides changed the UID in ways that can't be combined.
+    /// Both sides changed the UID in ways that can't be combined, the Event
+    /// that isn't an Exception on at least one of them.
     Conflict,
 }
 
@@ -197,7 +199,17 @@ pub(crate) enum OccurrenceOutcome {
     Agreed,
     /// Both changed it in different Field Groups: each group from the side
     /// that changed it.
-    Combined(Box<EntryVersionContent>),
+    Combined(
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "the merge of 0.3 writes it (ADR 0024)")
+        )]
+        Box<EntryVersionContent>,
+    ),
+    /// (new term, code only) Both changed it, an Exception, in ways that can't
+    /// be combined. Never the outcome of the Event that isn't an Exception,
+    /// as that is a [`UidOutcome::Conflict`].
+    Conflict,
 }
 
 /// Compares `ours` and `theirs`, two sides of one UID, with `base`, what
@@ -230,35 +242,42 @@ pub(crate) fn compare_event(
     let mut decided = BTreeMap::new();
     for key in keys.iter().copied() {
         let (base, ours, theirs) = (base.get(key), ours.get(key), theirs.get(key));
-        let Some(outcome) = occurrence_outcome(base, ours, theirs) else {
+        let outcome = occurrence_outcome(base, ours, theirs);
+        if key.is_none() && matches!(outcome, OccurrenceOutcome::Conflict) {
             return UidOutcome::Conflict;
-        };
+        }
         decided.insert(key.clone(), outcome);
     }
     UidOutcome::Decided(decided)
 }
 
-/// The outcome for one Occurrence; none for a Conflict.
+/// The outcome for one Occurrence.
 fn occurrence_outcome(
     base: Option<&ContentWithGroupForms>,
     ours: Option<&ContentWithGroupForms>,
     theirs: Option<&ContentWithGroupForms>,
-) -> Option<OccurrenceOutcome> {
+) -> OccurrenceOutcome {
     if same(ours, theirs) {
-        return Some(match same(base, ours) {
+        return match same(base, ours) {
             true => OccurrenceOutcome::Unchanged,
             false => OccurrenceOutcome::Agreed,
-        });
+        };
     }
     if same(base, ours) {
-        return Some(OccurrenceOutcome::Theirs);
+        return OccurrenceOutcome::Theirs;
     }
     if same(base, theirs) {
-        return Some(OccurrenceOutcome::Ours);
+        return OccurrenceOutcome::Ours;
     }
     // Changed differently on both sides; a deletion against any change, or
     // two different creations, is a Conflict.
-    combined(base?, ours?, theirs?).map(|combined| OccurrenceOutcome::Combined(Box::new(combined)))
+    let (Some(base), Some(ours), Some(theirs)) = (base, ours, theirs) else {
+        return OccurrenceOutcome::Conflict;
+    };
+    match combined(base, ours, theirs) {
+        Some(combined) => OccurrenceOutcome::Combined(Box::new(combined)),
+        None => OccurrenceOutcome::Conflict,
+    }
 }
 
 /// Whether `one` and `other` are the same version: equal forms, as their

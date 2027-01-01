@@ -9,7 +9,7 @@ use rusqlite::{Transaction, params};
 use super::{SnapshotId, SnapshotOrigin};
 use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, EventTimesText, RecurrenceId, RepeatRule, rule};
-use crate::store::{CurrentVersions, EntryVersionId, EventEntryId};
+use crate::store::{EntryVersionId, EventEntryId};
 use crate::{CalendarId, CoreError, Result};
 
 /// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,
@@ -224,12 +224,13 @@ pub(super) fn write_instants(
 
 /// (new term, code only) Moves the server's Current-Version Marks of the UID
 /// `uid` in the Calendar `calendar_id` to `versions`, what the server holds of
-/// it: an Event Entry of the UID not among them has none after.
+/// it, each Event Entry with one of its Entry Versions: an Event Entry of the
+/// UID not among them has none after.
 pub(super) fn move_server_marks(
     sql: &Transaction,
     calendar_id: CalendarId,
     uid: &str,
-    versions: &CurrentVersions,
+    versions: impl IntoIterator<Item = (EventEntryId, EntryVersionId)>,
 ) -> Result<()> {
     sql.prepare_cached(
         "UPDATE event_entry SET server_version = NULL \
@@ -238,7 +239,7 @@ pub(super) fn move_server_marks(
     .execute(params![calendar_id.0, uid])?;
     let mut mark =
         sql.prepare_cached("UPDATE event_entry SET server_version = ?2 WHERE id = ?1")?;
-    for (event_entry, version) in versions.iter() {
+    for (event_entry, version) in versions {
         let marked = mark.execute(params![event_entry.0, version.0])?;
         assert_eq!(marked, 1, "the server's mark is for an Event Entry read");
     }

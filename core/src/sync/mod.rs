@@ -6,25 +6,30 @@
 //! [`caldav`] (ADR 0015); this module holds what every Provider and both
 //! directions share: the entry that syncs a Calendar both ways and picks the
 //! Provider's Sync Engine ([`sync_calendar`]), the [`Recorder`] it makes
-//! Snapshots through, and the Write Permission. Which Event Entry an incoming
-//! Exception is, the same for every Provider, is in `matching`. A Calendar's
+//! Snapshots through, the writing of what was fetched ([`take_in`]), and the
+//! Write Permission. Which Event Entry an incoming Exception is, the same for
+//! every Provider, is in `matching`, and what an Incoming Sync writes of what
+//! it fetched is decided in [`plan`]. A Calendar's
 //! Events with one UID belong to the UID's Corresponding Server Object,
 //! and only that Server Object writes them (ADR 0015).
 
 pub(crate) mod caldav;
 mod matching;
+pub(crate) mod plan;
 
 use std::sync::Mutex;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use crate::history::SnapshotOrigin;
-use crate::history::SnapshotWriter;
+use crate::comparison::EntryVersionContent;
+use crate::event::Source;
+use crate::history::{IncomingSyncWriter, SnapshotOrigin, SnapshotWriter};
 use crate::remote::Remote;
 use crate::store::{CalendarToSync, Store};
 use crate::sync_status::{StartedBy, about_account};
-use crate::{Clock, CoreError, ErrorCode, Provider, Result};
+use crate::{CalendarId, Clock, CoreError, ErrorCode, Provider, Result};
+use plan::{IncomingSyncPlan, UidSides};
 
 /// Runs a change as one Snapshot of an origin and then sends its Signals,
 /// as `Core::write_snapshot` does, so that what follows a commit stays in
@@ -187,6 +192,33 @@ fn sync_both_ways(
     sent
 }
 
+/// (new term, code only) Takes `fetched` into the Calendar `calendar_id`:
+/// what the server holds now of each of these UIDs, one content for each
+/// Occurrence in the one form of its recurrence IDs (ADR 0022), none for a
+/// UID it holds no more. Compares them with the user's current versions and
+/// the server's marks, read in the Database Transaction of `snapshot_writer`,
+/// and writes what the [`IncomingSyncPlan`] says in the same one (ADR 0019,
+/// "The invariant"). Called once per Snapshot, as its writer resets the
+/// Calendar's Unsent Changes.
+fn take_in(
+    snapshot_writer: &mut SnapshotWriter,
+    calendar_id: CalendarId,
+    fetched: Vec<(String, Vec<EntryVersionContent>)>,
+) -> Result<()> {
+    let sides = (fetched.into_iter())
+        .map(|(uid, theirs)| {
+            Ok(UidSides {
+                base: (snapshot_writer.database_transaction())
+                    .versions_with_server_mark(calendar_id, &uid)?,
+                ours: snapshot_writer.events_with_uid(calendar_id, &uid)?,
+                theirs,
+                uid,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    IncomingSyncWriter::new(snapshot_writer).write(&IncomingSyncPlan::new(calendar_id, &sides))
+}
+
 /// Reads from the server `remote` whether it lets the user change
 /// `calendar`, keeps it as its Server read-only, sets `changed` when that
 /// changed, and returns it.
@@ -217,8 +249,8 @@ fn read_server_read_only(
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SendFailure {
     /// An update or a delete failed its precondition: the server holds a
-    /// version FreeCal hasn't read yet, which the Incoming Sync brings in
-    /// (a Conflict once ticket 190 raises them).
+    /// version FreeCal hasn't read yet, which the Incoming Sync brings in and
+    /// compares with the user's.
     ServerChanged,
     /// A create failed its precondition: something already is at the
     /// address of the new resource, maybe holding another UID.

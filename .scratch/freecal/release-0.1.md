@@ -155,8 +155,8 @@ A test that can't pass until a later ticket is switched off, naming that ticket,
 | Tests | Off | Until |
 |---|---|---|
 | `src-tauri/src/keyring.rs`: the one that needs a desktop session's keyring | now | 28 |
-| `core/tests/caldav_send.rs`: `an_edit_is_not_written_over_a_newer_*`, `an_update…`, `a_delete_without_a_stored_etag_waits` | from 189 | 192 |
-| `core/tests/caldav_send.rs`: `a_write_answered_without_an_etag_*` | from 189 | 193 |
+| `core/tests/caldav_send.rs`: `an_edit_is_not_written_over_a_newer_*`, `an_update…`, `a_delete_without_a_stored_etag_waits` | now | 192 |
+| `core/tests/caldav_send.rs`: `a_write_answered_without_an_etag_*` | now | 193 |
 
 ## After the tag, by the user
 
