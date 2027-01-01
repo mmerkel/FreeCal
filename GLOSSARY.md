@@ -192,6 +192,10 @@ _Avoid_: Event Instance (an instance is an Occurrence in iCalendar and Google Ca
 The coloured badge showing a status (`src-tauri/icons/src/mark-<status>.svg`): the overall one in the window's status indicator and on the tray icon's calendar, and an Account's or a Calendar's own on its line in the sidebar.
 _Avoid_: Badge, overlay, status icon
 
+**Pause mark**:
+The Status Mark of a Calendar paused by the Mass-Change Guard, on its line in the sidebar. It is a button: it opens the dialog with the numbers and "Send".
+_Avoid_: Pause button, pause badge
+
 **Unsent Mark**:
 The hourglass on an Event, and on its Calendar's line in the sidebar, while the Event has an Unsent Change.
 _Avoid_: Pending icon, dashed outline, unsent count
@@ -210,6 +214,18 @@ One of the fields of an Event that FreeCal manages, such as the title, as oppose
 **Unimplemented Fields**:
 What a server holds about one Event beyond the fields FreeCal manages, such as alarms, attachments, custom properties and unknown parameters. FreeCal keeps them without showing them. They form a tree; one node at its top is an **Unimplemented Field**.
 _Avoid_: Entry (that is an Event Entry), unknown fields, unmanaged fields, not-yet-implemented fields, server data (on its own)
+
+**Round-trip check**:
+The comparison of a fetched CalDAV resource with what FreeCal would write back for it, made in memory at each fetch (ADR 0017).
+_Avoid_: Write check, validation
+
+**Round-Trip Loss**:
+A part of a CalDAV resource that FreeCal wouldn't write back as the server holds it, found by the round-trip check. The Log names it, and the Event's details say that there is one.
+_Avoid_: Data loss, dropped field
+
+**Lost time zone**:
+A Round-Trip Loss: a time of an Event that FreeCal would write without the time zone it came with.
+_Avoid_: Unknown time zone (the zone itself, which FreeCal doesn't know)
 
 **Conformance Breach**:
 A way a change lets the Local Store hold a value its readers can't read, or lets a writer produce text that breaks RFC 5545 or RFC 4791 (`CODING_STANDARDS.md`, "Conformance"). The content of properties and components FreeCal doesn't manage, kept as received, is the one exception. The open ones are listed in `.scratch/freecal/conformance.md`.
@@ -412,6 +428,10 @@ _Avoid_: Free write, open write
 The code that exchanges a Calendar's changes with its server, by Incoming Syncs and Outgoing Syncs. It is the only code that writes the Server Objects and the Ignored Resources.
 _Avoid_: Syncer, sync module, server code
 
+**Sync activity**:
+One sync of a Calendar with its server. A Calendar has at most one at a time; a sync asked for meanwhile waits for it.
+_Avoid_: Sync lock, running sync
+
 **Incoming Sync**:
 The Sync Engine bringing in what the server changed in one Calendar: it compares what it fetched with the user's current versions and those with the server's mark, and writes what follows as one Incoming Sync Snapshot, or none where no Event changes. A First Sync is a Calendar's first Incoming Sync. "Sync" on its own means both directions, as the user sees it.
 _Avoid_: Sync (on its own, for this direction), pull, fetch
@@ -419,6 +439,14 @@ _Avoid_: Sync (on its own, for this direction), pull, fetch
 **Outgoing Sync**:
 The Sync Engine sending a Calendar's Unsent Changes, as they are when it begins, through its Sender. Before its requests it records what it is about to send as Unconfirmed Sent Changes. Once the requests are done, one Database Transaction records what the server took: the Server Objects' new ETags, and the server's Current-Version Marks on the Entry Versions sent. It makes no Snapshot, but for an Incoming Sync Snapshot where the server stored another form of an Event than it was sent, or someone else has changed it since.
 _Avoid_: Send (on its own), push, upload
+
+**Read-back**:
+The fetch of what the server took without giving an ETag, after an Outgoing Sync's requests and before its closing Database Transaction.
+_Avoid_: Re-fetch, verification
+
+**Closing Database Transaction**:
+The one Database Transaction that records what became of an Outgoing Sync after its requests.
+_Avoid_: Final commit
 
 **Unconfirmed Sent Change**:
 The record, for one Calendar and UID, of the Entry Versions an Outgoing Sync sends, unchanged Exceptions sent along included, and of the Event Entries it deletes on the server. It is made before the requests and goes once FreeCal knows whether the server took them; where an answer was lost or doesn't tell, or FreeCal stopped, it stays until the next Incoming Sync of the Calendar that succeeds. If the server then holds what was sent, that Incoming Sync compares with the versions sent instead of those with the server's mark, so the user's own sent version isn't taken for a change on the server (ADR 0019). Table `unconfirmed_sent_change`, normally empty.

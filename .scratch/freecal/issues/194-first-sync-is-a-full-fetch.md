@@ -3,7 +3,7 @@
 **What to build:** The First Sync as ADR 0023 decides it: adding an Available Calendar stores the Calendar at once, with no Entry Versions, sync token or ETags, and its First Sync is its first Incoming Sync, a Full Fetch (ADR 0019) that takes in everything as one Incoming Sync Snapshot in one Database Transaction. The First Sync's own write, its stored state "First Sync unfinished" and the paged rest of an unfinished one come out. Old ticket 155 (`git show design/snapshot-line:.scratch/freecal-v1/issues/155-first-sync-is-a-full-fetch.md`) as written. The dialog choosing the Calendars (208) isn't in 0.1; today's way of adding them stays.
 
 - **Adding Available Calendars** (`Core::add_calendars`) stores each chosen Calendar, sends "Calendars changed" once and asks the Sync Scheduler for their Incoming Syncs, without waiting for them. The add-Account dialog and "Manage calendars…" (`saveCalendars`, `src/lib/Sidebar.svelte`) return once the Calendars are stored, and they fill in as their First Syncs finish. A First Sync that fails is the Calendar's Sync Error, no longer an error of adding, so `sidebar.addCalendarsFailed` (`src/i18n/en.ts`) speaks of adding only.
-- **The Full Fetch** is the Incoming Sync's path when a Calendar has no sync token, its server gives no ETags, or the server resets the sync token: every resource fetched into memory (CalDAV: the member listing and the multiget in pages, `caldav.rs`), then 189's plan and writer, with the CalDAV table's rows, their ETags, the Ignored Resources and the sync token in the same Database Transaction. With no marks, all of it is "only the server changed". Nothing is written page by page; this ends 179's one Snapshot per page and 189's separate First Sync path.
+- **The Full Fetch** is the Incoming Sync's path for a Calendar's First Sync, when its server gives no ETags, or when the server resets the sync token (on a server that gives ETags but no sync token, later Incoming Syncs compare the ETags of the member listing and fetch only what differs, decided 2027-01-01): every resource fetched into memory (CalDAV: the member listing and the multiget in pages, `caldav.rs`), then 189's plan and writer, with the CalDAV table's rows, their ETags, the Ignored Resources and the sync token in the same Database Transaction. With no marks, all of it is "only the server changed". Nothing is written page by page; this ends 179's one Snapshot per page and 189's separate First Sync path.
 - **Interrupted** by the network or by FreeCal closing, a Full Fetch leaves nothing behind; the next Incoming Sync starts it again.
 - **"Not loaded yet" is read, not stored:** the Sync Status reports whether a Calendar has finished a sync; none means its First Sync hasn't. The sidebar's line reads its texts from that: "Loading for the first time…" while it syncs, "Not loaded yet" otherwise, with the state beside it, so that an empty Calendar never looks like one without Events (ADR 0021). 202 later turns them into the marks' tooltips.
 - **Editing a Calendar still loading** is allowed; the Full Fetch finds such an Event on the user's side only, and the next Outgoing Sync sends it. **Cancelling** is removing the Calendar (ticket 112's rule for a Calendar removed meanwhile). **An Undo of the First Sync's Snapshot** is no special case.
@@ -13,7 +13,7 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
 
 **Blocked by:** 193
 
-**Status:** done
+**Status:** ready-for-agent
 
 **Effort:** M
 
@@ -31,6 +31,7 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
 - [x] The First Sync flag, `first_sync_unfinished` and the First Sync's own write are gone from the Local Store, the core and the window
 - [x] The tests above rewritten or deleted; the Store Check passes after every scenario
 - [x] `GLOSSARY.md`'s Sync Status and Available Calendar checked for an unfinished First Sync
+- [ ] On a server that gives ETags but never a sync token, an Incoming Sync of a Calendar that has finished a sync lists its resources, fetches only those whose ETag is new or changed, and finds what went; its First Sync stays a Full Fetch. Test first; ADR 0019 ("Whether the server changed"), `GLOSSARY.md` ("Full Fetch") and the layout plan name the case
 
 ## Comments
 
@@ -73,3 +74,4 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
   - **New terms (code only):** `StillWanted`, asked before each page of a fetch whether to go on; `only_for_now`, whether a refusal says only that the server can't answer now; `set_sync_token`; `first_sync` in `CalendarSyncResult`; in the tests `overload`, by which the proxy answers some requests with 503. Not listed by the build, all in tests: `never_synced`, `never_synced_signal`, `sync_with_the_first_page_held`, `sync_with_the_second_page_held`, `marked_as_current`, `reporter`.
   - **Follow-up ticket:** 353, a resource the server leaves out of an answer is lost silently; the code was so before this ticket.
   - Conformance Breaches: none
+- 2027-01-01, the user, on decision 1: as the review recommended, compare the ETags where a server gives no sync token, once the Calendar has finished a sync (new box). Alternative: as built, a Full Fetch at each Poll. Strongest con, accepted: a third way to sync beside the token and the Full Fetch, and on such a server nothing checks the server's marks again in 0.1, as Mark Reconciliation isn't in it. A server that refuses each request for the changes since its token wasn't part of the question: it keeps the Full Fetch.

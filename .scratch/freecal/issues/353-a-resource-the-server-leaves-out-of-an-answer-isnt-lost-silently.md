@@ -10,7 +10,7 @@ Spec: "Sync engine". ADRs 0019, 0021.
 
 **Effort:** S
 
-**Version:** unassigned
+**Version:** 0.1
 
 - [ ] A listed resource left out of the answer makes the Incoming Sync fail: the Calendar shows a Sync Error and keeps its old sync token
 - [ ] The next Incoming Sync whose answer is complete brings the resource in
@@ -19,3 +19,4 @@ Spec: "Sync engine". ADRs 0019, 0021.
 ## Comments
 
 - 2027-01-01: From the review of 194. The code was so before it. Strongest con: a server that always leaves out a resource it lists, such as one it can't read itself, would keep the whole Calendar in a Sync Error, where now all others sync.
+- 2027-01-01, the user: into 0.1, as recommended. Still to decide before it is ready: what being left out means for a resource asked for only because FreeCal holds it without an ETag, or for a takeover.

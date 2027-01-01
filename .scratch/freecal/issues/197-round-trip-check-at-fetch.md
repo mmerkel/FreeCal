@@ -67,3 +67,4 @@ Spec: "Event details"; "Untrusted content". ADR 0017 ("The round-trip check"). L
   - **New terms,** beside the build's. Glossary: **round-trip check**, the comparison ADR 0017 describes; **lost time zone**, a time FreeCal would write without the zone it came with. Code only: `roundtrip`, `compare`, `paired`, `whole`, `zone_lost`, `managed_field`, `unknown_zones`, `unknown_tzids` (not listed by the build); `Places`, `shown`, `Vtimezones`, `CheckedResource`, `losses_known` (from the review).
   - **Follow-up ticket:** 354, the other Log lines of a resource without an ETag repeat at every sync; they did before this ticket.
   - Conformance Breaches: ended by the build, which said none: a `TZID` written without the `VTIMEZONE` kept for it, where the `TZID` is escaped.
+- 2027-01-01, the user: **Round-Trip Loss**, **round-trip check** and **lost time zone** approved for the glossary.

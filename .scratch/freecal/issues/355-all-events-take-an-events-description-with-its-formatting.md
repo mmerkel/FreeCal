@@ -21,3 +21,4 @@ Spec: US-42, US-43; "Recurrence". ADRs 0017.
 ## Comments
 
 - 2027-01-01: From the review of 218. Strongest con: it is rare, as it needs an Exception with a formatted description of its own and a change for all events made on it, and no text is lost, only the formatting.
+- 2027-01-01, the user: the HTML description is to become a Managed Field of its own in the not too distant future; this ticket then goes into that work. It stays unassigned until then.

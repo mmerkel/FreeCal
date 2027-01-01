@@ -4,17 +4,17 @@
 
 - **Where:** in the Sender (`sync/caldav/sender.rs`), after it has read what differs between the Current-Version Marks and before the first request.
 - **What counts:** the Event Entries, a Recurring Event and each of its Exceptions as one each, on both sides of the share (decided 2027-01-01), that it would change or delete on the server: those with a version carrying the server's mark whose current user's version differs or is missing. Creations don't count. The share is of the Events on the server's side. The thresholds are `mass_change_guard::exceeded` as it is (more than 10 Events **and** more than 5%).
-- **Not counted:** an Event whose current version began with a Snapshot of origin import or Backup restore (read from `history/`) and doesn't carry the server's mark: the import's choice or the restore's confirmation was the approval. A Backup restore replaces the Calendar's content (ADR 0023, "Restoring a Backup replaces the Calendar's content"), so it also deletes the Events made since the Backup; its warning counts those, so an Event such a Snapshot deleted isn't counted either. The one place where sync reads origins. The restore's case is tested once ticket 11 makes restores.
+- **Not counted:** an Event whose current version began with a Snapshot of origin import or Backup restore (read from `history/`) and doesn't carry the server's mark: the import's choice or the restore's confirmation was the approval. A Backup restore replaces the Calendar's content (ADR 0023, "Restoring a Backup replaces the Calendar's content"), so it also deletes the Events made since the Backup; its warning counts those, so an Event a restore deleted isn't counted either. What an import deleted counts (decided 2027-01-01), as its preview doesn't name it. The one place where sync reads origins. The restore's case is tested once ticket 11 makes restores.
 - **Everything else counts:** an Undo or redo (of an import or a Backup restore too), many small edits made offline or while writes were refused. A Server Event Replacement leaves nothing that differs, so it never counts. Not in 0.1, and tested by the tickets that build them: Restore Version and Revert Change as actions of the user (314), also where they take back a Server Event Merge or Replacement (the merge toast's button, 198; a Conflict's "All yours", 191), a Revert Change of an Incoming Sync Snapshot, a choice saved in a Conflict's Field Group Comparison (191), a Server Event Merge's combination.
 - **Paused:** past the thresholds nothing is sent, and the Calendar's Sync Status is Paused, a state of its own beside Sync Error, with the numbers to change and delete as values. The overall status has Paused too, after Sync Error and before Offline. The window learns that a Calendar is paused, and the numbers, also while it syncs, so that the pause mark (203) doesn't go at every Poll. A paused Calendar takes in Incoming Syncs and stays editable; every later Outgoing Sync is checked afresh: once under the thresholds it sends and the pause ends, while past them the numbers are brought up to date. An Event's reason for being unsent says its Calendar is paused.
-- **"Send":** a call on the core interface for one Calendar that runs one Outgoing Sync without the check, sending what differs at that moment. Nothing stores the approval; the next Outgoing Sync is checked again. Refused when the Calendar isn't paused.
+- **"Send":** a call on the core interface for one Calendar that takes the numbers the user was shown, and runs one Outgoing Sync that sends what differs at that moment, unless it would change or delete more on the server than either number says: then nothing is sent and the Calendar stays Paused with the new numbers (decided 2027-01-01). Nothing stores the approval; the next Outgoing Sync is checked again. Refused when the Calendar isn't paused.
 - **Types:** the Sync Status and overall state Paused, the unsent reason and the call are interface types; regenerate the TypeScript types. The window's part stays what the type change forces; 203 adds "Send" and the words.
 
 Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "Core application interface". ADRs 0023 (a Snapshot's origin, "Restoring a Backup replaces the Calendar's content"), 0019 ("The Mass-Change Guard", "Consequences"). Layout: "By ticket", 201.
 
 **Blocked by:** 192
 
-**Status:** done
+**Status:** ready-for-agent
 
 **Effort:** M
 
@@ -26,6 +26,8 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 - [x] A paused Calendar takes in Incoming Syncs and is sent again by itself once under the thresholds
 - [x] "Send" runs one Outgoing Sync unchecked, stores nothing, and is refused on a Calendar that isn't paused
 - [x] Tests through the core interface against Radicale, test-first: the exact boundaries of both thresholds; changes and deletes counted, creations not; an import past the thresholds sent without a pause; its Undo paused; a redo of that Undo paused; an import the server's side has reached, then edited, counts; "Send" sends and the next Outgoing Sync is checked again; a pause ended because the user undid enough; an Incoming Sync taken in while paused; a large Incoming Sync not checked; a Server Event Replacement isn't counted (old 152's test, moved here)
+- [ ] "Send" approves only the numbers shown: where the number to change or the number to delete has grown since, nothing is sent and the Calendar stays Paused with the new numbers, which the window's dialog shows; where they are the same or smaller, it sends. Tests through the core interface and of the component
+- [ ] Event Entries an import deleted count (the Exceptions its version of a Recurring Event lacks); what an import changed still doesn't. Tested both ways; ADR 0019 ("The Mass-Change Guard") and the spec say it
 
 ## Comments
 
@@ -69,3 +71,6 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
   - Stop: none. Near misses: none; no later ticket of the part builds on an open decision (18 reads that a Calendar is paused, by `heldBack`).
   - **Conformance Breaches:** none
   - Follow-up tickets: none.
+- 2027-01-01, the user, on decision 4: "Send" approves the numbers shown, as recommended (new box). Alternative: as built, whatever differs when it sends. Strongest con, accepted: who goes on editing meanwhile may have to press "Send" twice.
+- 2027-01-01, the user, on decision 6: what an import deleted counts, as recommended (new box). Alternatives: not counted, as built; or named in the import preview. Strongest con, accepted: a large import that was meant may pause the Calendar.
+- 2027-01-01, the user, on the new terms: "pause mark" is approved for the glossary.

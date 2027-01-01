@@ -10,7 +10,7 @@ Spec: "Sync engine". ADRs 0019, 0021.
 
 **Effort:** S
 
-**Version:** unassigned
+**Version:** 0.4
 
 - [ ] Two Incoming Syncs of an unchanged resource without an ETag that breaks RFC 5545 write its Log lines once
 - [ ] The same for an Ignored Resource without an ETag
@@ -19,3 +19,4 @@ Spec: "Sync engine". ADRs 0019, 0021.
 ## Comments
 
 - 2027-01-01: From the review of 197. The lines were so before it (194, decision 6). Strongest con: servers without ETags are rare, as RFC 4791 (5.3.4) requires them, and a stored hash is a second way to tell a version beside the ETag.
+- 2027-01-01, the user: 0.4.

@@ -76,3 +76,4 @@ Spec: US-62, US-63, US-72, US-131; "Sync engine"; "Local Store". ADR 0019 ("What
   - **New terms,** beside the build's: "closing Database Transaction" (new term, glossary), the one Database Transaction that records what became of an Outgoing Sync after its requests; `events_to_send` (code only) for `uids_to_send`; the module `history/unsent.rs` (code only).
   - Switched off: none. Follow-up tickets: none.
   - Conformance Breaches: none added or ended by the review.
+- 2027-01-01, the user: **closing Database Transaction** approved for the glossary.

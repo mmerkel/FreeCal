@@ -67,3 +67,4 @@ Spec: "Sync engine". ADRs 0023 ("Who may write"), 0019 ("An Outgoing Sync"). Lay
   - Stop: none.
   - **Follow-up tickets:** 351 (a Calendar's ID is never given out again), 352 (the Accounts sync side by side), both unassigned; a comment on 194.
   - Conformance Breaches: none
+- 2027-01-01, the user: **sync activity**, **read-back** approved for the glossary.

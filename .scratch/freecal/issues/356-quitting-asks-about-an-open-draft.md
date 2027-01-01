@@ -24,3 +24,4 @@ Spec: "Quitting" and "Event editor" under Frontend. ADRs 0016, 0021.
 ## Comments
 
 - 2027-01-01: From the review of 18. Strongest con: the tray's Quit and the close then depend on the window's answer also with nothing unsent, and the spec says that the tray's Quit ends FreeCal at once then.
+- 2027-01-01, the user: not in 0.1; later, perhaps 0.4.

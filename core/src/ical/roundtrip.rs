@@ -1,8 +1,8 @@
 //! The round-trip check: whether FreeCal would write a CalDAV resource back
 //! as the server holds it. What the reader took from a fetched resource is
 //! written in memory, and the two texts are compared. What is missing from the
-//! second is a Round-Trip Loss (new term, glossary): a change of the Event
-//! would remove it from the server.
+//! second is a Round-Trip Loss: a change of the Event would remove it from
+//! the server.
 //!
 //! Both texts are parsed here into their components, properties, parameters
 //! and values alone, with the `icalendar` library, so that a part the reader
