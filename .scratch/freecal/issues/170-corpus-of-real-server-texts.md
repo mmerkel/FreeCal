@@ -1,6 +1,6 @@
 # 170: A corpus of real servers' texts, run through the round-trip check in the tests
 
-**What to build:** A collection of CalDAV resources as real servers and clients write them, run through ticket 197's round-trip check in a test, so that gaps in ticket 175's reader are found before a user loses data (ADR 0017, Consequences). Ticket 176 has a small corpus already (`core/src/sync/caldav/resource/tests.rs`); this one covers what other clients write.
+**What to build:** A collection of CalDAV resources as real servers and clients write them, run through ticket 197's round-trip check in a test, so that gaps in ticket 175's reader are found before a user loses data (ADR 0017, Consequences). There is a small corpus already, the Server Texts (`core/src/ical/server_texts.rs`); this one covers what other clients write.
 
 - **Sources:** Nextcloud, Radicale, Fastmail, iCloud and Google's CalDAV endpoint, and Events written there by Outlook, Thunderbird, Apple Calendar, GNOME Calendar, DAVx⁵ and a booking or meeting tool. Include Recurring Events with Exceptions, alarms, attachments, attendees, non-IANA `TZID`s and custom `VTIMEZONE`s.
 - **Personal data:** every text is scrubbed of names, addresses, titles and descriptions before it is committed, with the structure kept (replace values, never remove properties).

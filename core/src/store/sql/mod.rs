@@ -21,6 +21,7 @@ mod caldav;
 mod history;
 mod unguarded;
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
@@ -1041,8 +1042,13 @@ impl Store {
                 },
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        // Once per UID, which a Recurring Event shares with its Exceptions.
+        let mut asked: HashMap<(CalendarId, String), bool> = HashMap::new();
         for event in &mut events {
-            event.has_guests = self.has_guests(event.calendar_id, &event.uid)?;
+            event.has_guests = match asked.entry((event.calendar_id, event.uid.clone())) {
+                Entry::Occupied(asked) => *asked.get(),
+                Entry::Vacant(ask) => *ask.insert(self.has_guests(event.calendar_id, &event.uid)?),
+            };
         }
         Ok(events)
     }

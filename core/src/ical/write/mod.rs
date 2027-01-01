@@ -7,8 +7,10 @@
 //! - **Managed properties** are written from the Managed Fields, each with
 //!   the unknown parameters the tree holds under its name. The end is
 //!   always a `DTEND`, also one read from `DURATION`.
-//! - **The times of a pinned Event** are written floating, as they were
-//!   received, in all its properties (ADR 0007, rule 4): see [`Floating`].
+//! - **The times of a pinned Event** are written floating in all its
+//!   properties, as a floating time was received (ADR 0007, rule 4): see
+//!   [`Floating`]. So is a time received with a zone where the other end
+//!   floated, or with a `TZID` FreeCal doesn't know (ticket 346).
 //! - **The Unimplemented Fields** go back as properties and components after
 //!   the managed properties, in the tree's order. One without the `ical:`
 //!   prefix isn't written, as a Calendar of another Provider holds it. What

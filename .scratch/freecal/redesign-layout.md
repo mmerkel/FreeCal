@@ -35,8 +35,8 @@ core/src/
   store/
     schema.rs               the baseline migration, edited in place until 63
     check.rs                the Store Check
-    sql/mirror/caldav.rs    becomes sql/caldav.rs: the CalDAV table and Ignored Resources, for the Sync
-                            Engine only (187)
+    sql/caldav.rs           was sql/mirror/caldav.rs: the CalDAV table and Ignored Resources, for the Sync
+                            Engine only (187, done)
     sql/unguarded.rs        set_synced stores the sync token only (194); finish_account_sync and
                             finish_calendar_sync stay, as they write the Sync Record
   event/                    Propagate goes: propagate_to_events (189); pair_with_server, ServerPairing went in 187

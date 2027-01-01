@@ -208,6 +208,15 @@ impl OnServer {
     }
 }
 
+/// The text of the one resource of the Calendar at `url`.
+fn only(on_server: &OnServer, url: &str) -> String {
+    let names = on_server.names(url);
+    let [name] = &names[..] else {
+        panic!("one resource: {names:?}")
+    };
+    on_server.radicale.get_event(&on_server.user, url, name).1
+}
+
 /// A server Event with properties FreeCal doesn't show.
 fn standup(title: &str) -> Vec<u8> {
     ics(&format!(
@@ -1166,15 +1175,6 @@ mod what_freecal_doesnt_show {
         ))
     }
 
-    /// The text of the one resource of the Calendar at `url`.
-    fn only(on_server: &OnServer, url: &str) -> String {
-        let names = on_server.names(url);
-        let [name] = &names[..] else {
-            panic!("one resource: {names:?}")
-        };
-        on_server.radicale.get_event(&on_server.user, url, name).1
-    }
-
     fn assert_has(text: &str, lines: &[&str]) {
         for line in lines {
             assert!(text.lines().any(|held| held == *line), "{line} in {text}");
@@ -1286,7 +1286,8 @@ mod what_freecal_doesnt_show {
 }
 
 /// ADR 0007: a floating Event goes out floating for as long as the user
-/// changes no time of it, and with its Pinned Zone once they move it.
+/// changes no time of it, and with its Pinned Zone once they do or move it
+/// to another Calendar.
 mod floating_times {
     use super::*;
 
@@ -1334,7 +1335,7 @@ mod floating_times {
     }
 
     #[test]
-    fn go_out_in_the_pinned_zone_after_a_move() {
+    fn go_out_in_the_pinned_zone_after_a_change_of_the_time() {
         let on_server = daily();
 
         on_server.reschedule(
@@ -1356,5 +1357,71 @@ mod floating_times {
         }
         assert!(text.contains("BEGIN:VTIMEZONE"), "{text}");
         on_server.assert_read_back(on_server.work, &on_server.url);
+    }
+
+    #[test]
+    fn go_out_in_the_pinned_zone_after_a_move_to_another_calendar() {
+        let on_server = daily();
+        let (home, home_url) = on_server.add_home();
+
+        let occurrence = on_server.on("2026-10-05");
+        let identity = &occurrence.reference.identity;
+        let core = &on_server.core;
+        core.edit_occurrence(
+            &reference(core, identity),
+            crate::support::choice(core, identity, Scope::All, false),
+            EventDraft {
+                repeat: details(core, identity.event).repeat,
+                ..draft(home, "Daily", occurrence.shown_times)
+            },
+        )
+        .unwrap();
+        on_server.sync();
+
+        let text = only(&on_server, &home_url);
+        for line in [
+            "DTSTART;TZID=Europe/Berlin:20261005T090000",
+            "DTEND;TZID=Europe/Berlin:20261005T093000",
+            "RRULE:FREQ=DAILY;UNTIL=20261009T070000Z",
+            "EXDATE;TZID=Europe/Berlin:20261006T090000",
+            "RECURRENCE-ID;TZID=Europe/Berlin:20261007T090000",
+            "DTSTART;TZID=Europe/Berlin:20261007T140000",
+            "DTEND;TZID=Europe/Berlin:20261007T143000",
+        ] {
+            assert!(text.lines().any(|held| held == line), "{line} in {text}");
+        }
+        on_server.assert_read_back(home, &home_url);
+    }
+
+    /// An Exception without its Recurring Event, whose recurrence ID then
+    /// has the form for one without it, in UTC (ADR 0022).
+    #[test]
+    fn of_an_exception_alone_go_out_with_a_zone_after_a_move_to_another_calendar() {
+        let on_server = OnServer::writable_with(&[(
+            "daily",
+            ics("BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily late\n\
+                 RECURRENCE-ID:20261007T090000\nDTSTART:20261007T140000\n\
+                 DTEND:20261007T143000\nEND:VEVENT\n"),
+        )]);
+        let (home, home_url) = on_server.add_home();
+
+        let event = on_server.on("2026-10-07");
+        (on_server.core)
+            .edit_event(
+                &event.reference,
+                draft(home, "Daily later", event.shown_times),
+            )
+            .unwrap();
+        on_server.sync();
+
+        let text = only(&on_server, &home_url);
+        for line in [
+            "RECURRENCE-ID:20261007T070000Z",
+            "DTSTART;TZID=Europe/Berlin:20261007T140000",
+            "DTEND;TZID=Europe/Berlin:20261007T143000",
+        ] {
+            assert!(text.lines().any(|held| held == line), "{line} in {text}");
+        }
+        on_server.assert_read_back(home, &home_url);
     }
 }

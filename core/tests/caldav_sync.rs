@@ -1335,6 +1335,27 @@ mod server_objects {
         }
     }
 
+    /// The user deleted the Recurring Event the first page brought before the
+    /// rest of the First Sync ran: its resource still keeps the UID, so the
+    /// delete reaches it and not the resource holding only an Exception,
+    /// which would otherwise take it over.
+    #[test]
+    fn a_first_sync_keeps_the_resource_of_an_event_the_user_deleted_meanwhile() {
+        let synced = OnServer::writable_with(&[("z-weekly", weekly("Weekly"))]);
+        let id = synced.event("Weekly").reference.identity.event;
+        (synced.core)
+            .delete_event(&reference(&synced.core, id))
+            .unwrap();
+        synced.first_sync_unfinished();
+        synced.write("a-weekly-moved", ics(&moved("Moved")));
+
+        synced.sync();
+        // The First Sync sends nothing; the next sync sends the delete.
+        synced.sync();
+
+        assert_eq!(synced.radicale.event_names(&synced.url), ["a-weekly-moved"]);
+    }
+
     /// The kept one and an Ignored Resource holding its UID both change in
     /// one Incoming Sync: the kept one keeps the UID.
     #[test]

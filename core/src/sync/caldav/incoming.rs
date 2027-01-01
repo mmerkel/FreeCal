@@ -131,25 +131,24 @@ impl Candidate<'_> {
     }
 }
 
-/// Keeps and propagates the resources `fetched` into the Calendar
-/// `calendar_id` in `snapshot_writer`, their floating times pinned to
+/// (new term, code only) Keeps and propagates the resources `fetched` into the
+/// Calendar `calendar_id` in `snapshot_writer`, their floating times pinned to
 /// `zone`, and removes those at the addresses `removed`. A removed Server
-/// Object, or one that no longer holds the UID it kept, goes from the
-/// CalDAV table first, and the UID's Events with it unless a resource takes
-/// over. The resources holding one UID, an Ambiguous UID when there are
-/// several, compete to keep it as [`keep`] decides; the one keeping it is
-/// the UID's Server Object, and propagated to the UID's Events as
-/// [`event::propagate_to_events`] writes them, and the others are
-/// Ignored Resources. A resource holding nothing FreeCal keeps isn't
-/// kept; one holding several UIDs, which RFC 4791 §4.1 forbids, or an
-/// Event that doesn't repeat with Exceptions, which RFC 5545 forbids, is an
-/// Ignored Resource ([`ignore`]), and an Ignored Resource that now holds
-/// nothing, or is removed, is forgotten. One FreeCal can't read loses its
-/// ETag, so that it is fetched again ([`unreadable`]): a Server Object
-/// keeps its UID and the Events of its last readable version, an Ignored Resource
-/// its UID, and a new one becomes an Ignored Resource. A Server Object
-/// holds its whole UID, so its Exceptions take the form of the Recurring
-/// Event it holds, or none without one (ADR 0022).
+/// Object, or one that no longer holds the UID it kept, goes from the CalDAV
+/// table first, and the UID's Events with it unless a resource takes over. The
+/// resources holding one UID, an Ambiguous UID when there are several, compete
+/// to keep it as [`keep`] decides; the one keeping it is the UID's Server
+/// Object, and propagated to the UID's Events as [`event::propagate_to_events`]
+/// writes them, and the others are Ignored Resources. A resource holding
+/// nothing FreeCal keeps isn't kept; one holding several UIDs, which RFC 4791
+/// §4.1 forbids, or an Event that doesn't repeat with Exceptions, which RFC
+/// 5545 forbids, is an Ignored Resource ([`ignore`]), and an Ignored Resource
+/// that now holds nothing, or is removed, is forgotten. One FreeCal can't read
+/// loses its ETag, so that it is fetched again ([`unreadable`]): a Server
+/// Object keeps its UID and the Events of its last readable version, an Ignored
+/// Resource its UID, and a new one becomes an Ignored Resource. A Server Object
+/// holds its whole UID, so its Exceptions take the form of the Recurring Event
+/// it holds, or none without one (ADR 0022).
 fn keep_and_propagate(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,

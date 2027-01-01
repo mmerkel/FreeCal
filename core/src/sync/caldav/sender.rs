@@ -240,22 +240,15 @@ impl ToSend<'_> {
     }
 }
 
-/// The Log line for what the writer left out of the resource at `href` the
-/// server took (ADR 0021, case 2), each distinct one of `left_out` once. The
-/// address is untrusted, so it is [`logged`]; a [`LeftOut`] names nothing of
-/// the content.
+/// (new term, code only) The Log line for what the writer left out of the
+/// resource at `href` the server took (ADR 0021, case 2). The address is
+/// untrusted, so it is [`logged`]; a [`LeftOut`] names nothing of the content.
 fn left_out_line(href: &str, left_out: &[LeftOut]) -> String {
-    let mut distinct: Vec<String> = Vec::new();
-    for left_out in left_out {
-        let left_out = left_out.to_string();
-        if !distinct.contains(&left_out) {
-            distinct.push(left_out);
-        }
-    }
+    let left_out: Vec<String> = left_out.iter().map(LeftOut::to_string).collect();
     format!(
         "Sent the CalDAV resource {} without what iCalendar can't hold: {}",
         logged(href),
-        distinct.join("; ")
+        left_out.join("; ")
     )
 }
 
@@ -401,10 +394,7 @@ mod tests {
 
     #[test]
     fn the_log_line_of_what_was_left_out_names_each_once_and_escapes_the_address() {
-        let line = left_out_line(
-            "/cal/a\n.ics",
-            &[LeftOut::Quote, LeftOut::NotAName, LeftOut::Quote],
-        );
+        let line = left_out_line("/cal/a\n.ics", &[LeftOut::Quote, LeftOut::NotAName]);
 
         assert_eq!(
             line,

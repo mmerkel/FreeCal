@@ -415,13 +415,14 @@ impl Loaded {
         Ok(Self::sorted(calendar_id, uid.to_owned(), events))
     }
 
-    /// Whether none of the Events isn't an Exception, also when there are
-    /// none.
+    /// (new term, code only) Whether there are Events and every one is an
+    /// Exception.
     pub fn only_exceptions(&self) -> bool {
-        self.event.is_none()
+        self.event.is_none() && !self.exceptions.is_empty()
     }
 
-    /// The Managed Fields and Unimplemented Fields of each of the Events.
+    /// (new term, code only) The Managed Fields and Unimplemented Fields of
+    /// each of the Events.
     pub fn contents(&self) -> Vec<(&EventFields, &UnimplementedFields)> {
         let event = self.event.iter().map(|(_, content)| content);
         let exceptions = self.exceptions.iter().map(|exception| &exception.content);

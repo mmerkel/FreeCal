@@ -873,7 +873,7 @@ fn an_unimplemented_field_holding_a_managed_property_whole_is_left_out() {
 
 /// What a valid Local Store never holds is a bug, which tests and debug
 /// builds find on every write; a release build returns it, for the sender
-/// to report (ticket 187, ADR 0021).
+/// to write to the Log (ADR 0021).
 #[test]
 #[cfg_attr(
     debug_assertions,

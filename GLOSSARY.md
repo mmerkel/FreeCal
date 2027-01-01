@@ -437,7 +437,7 @@ A Calendar's first Incoming Sync, a Full Fetch with no server's marks yet, after
 _Avoid_: Baseline (that word is the squashed schema migration, ADR 0008), initial import
 
 **Pinned Zone**:
-The Event Time Zone FreeCal gave an Event that arrived with floating times (ADR 0007). It stays until the user changes the Event's time.
+The Event Time Zone FreeCal gave an Event that arrived with floating times (ADR 0007). It stays until the user changes the Event's time or moves it to another Calendar.
 _Avoid_: Assumed zone, default zone
 
 **Window Model**:

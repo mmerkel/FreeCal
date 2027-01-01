@@ -29,3 +29,4 @@ Spec: "Event details"; "Untrusted content". ADR 0017 ("The round-trip check"). L
 ## Comments
 
 - 2027-01-01 (from the review of 242): the list of deliberate drops (`DROPPED`, `core/src/ical/read/mod.rs`) has one row, `VCALENDAR`, for everything outside the Events that has no row of its own there. The check must take it as the rule of each such property and component, or it reports each as lost. An unknown `VTIMEZONE` that an Event uses is still kept, and its loss is one to report.
+- 2027-01-01 (from the review of 187): the list of deliberate drops holds the `TZID` of a start, end, recurrence ID or `EXDATE` whose zone FreeCal doesn't know, so as written this check wouldn't report it, though since 187 any edit of such an Event loses it on the server and other clients show another time. Until ticket 346 keeps it, this check should report it as lost.
