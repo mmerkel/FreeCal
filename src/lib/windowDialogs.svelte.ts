@@ -104,12 +104,13 @@ interface Toast {
 
 /**
  * What is open over the calendar grid, one at a time, and the steps between
- * them: an Event's details and editor, the Scope Prompt, import from asking
- * for the file to its outcome, sending what a paused Calendar holds back, notices, settings and About, with the message
- * at the bottom of the window and the modal "Working…". It writes through
- * the core and tells the Window Model which Event's details are open and
- * which read the editor started from; the Window Model never knows about it.
- * Read its fields as `dialogs.x`; destructuring them loses their reactivity.
+ * them: an Event's details and editor, the Scope Prompt, import from asking for
+ * the file to its outcome, sending what a paused Calendar holds back, notices,
+ * settings and About, with the message at the bottom of the window and the
+ * modal "Working…". It writes through the core and tells the Window Model which
+ * Event's details are open and which read the editor started from; the Window
+ * Model never knows about it. Read its fields as `dialogs.x`; destructuring
+ * them loses their reactivity.
  */
 export class WindowDialogs {
   readonly #core: CoreApi;

@@ -18,9 +18,9 @@ import { heldBack } from './syncDisplay.svelte';
 export const OUTLINE_DELAY_MS = 5000;
 
 /**
- * When the Occurrence's dashed outline is due, in epoch milliseconds: at
- * once while its Account is Offline (`offline`), otherwise
- * {@link OUTLINE_DELAY_MS} after its Event's latest Unsent Change. Undefined when it has none.
+ * When the Occurrence's dashed outline is due, in epoch milliseconds: at once
+ * while its Account is Offline (`offline`), otherwise {@link OUTLINE_DELAY_MS}
+ * after its Event's latest Unsent Change. Undefined when it has none.
  */
 export function outlineDue(occurrence: Occurrence, offline: boolean): number | undefined {
   if (occurrence.unsentSince === null) return undefined;

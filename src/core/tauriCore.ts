@@ -6,7 +6,10 @@ import type { Signal } from './types';
 /** The Tauri event on which the shell forwards the core's Signals. */
 const SIGNAL_EVENT = 'freecal://signal';
 
-/** The Tauri event on which the shell asks the window to quit, as the tray's Quit and closing it do while Unsent Changes wait. */
+/**
+ * The Tauri event on which the shell asks the window to quit, as the tray's Quit
+ * and closing it do while Unsent Changes wait.
+ */
 const QUIT_ASKED_EVENT = 'freecal://quit-asked';
 
 /** The core application interface, reached through the Tauri shell's commands. */

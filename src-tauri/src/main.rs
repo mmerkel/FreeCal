@@ -764,9 +764,9 @@ fn on_tray_choice(app: &AppHandle, choice: tray::TrayChoice) {
 
 /// (new term, code only) Quit in the tray menu (spec: "Quitting"): with Unsent
 /// Changes waiting, as Quit in the main menu, in the window, which comes to the
-/// front for it at once, also from the background; with none, FreeCal quits and a hidden
-/// window stays hidden. Where the window can't be shown, FreeCal quits at
-/// once, as the user asked, rather than ask in a window nobody sees: the
+/// front for it at once, also from the background; with none, FreeCal quits and
+/// a hidden window stays hidden. Where the window can't be shown, FreeCal quits
+/// at once, as the user asked, rather than ask in a window nobody sees: the
 /// Unsent Changes stay in the Local Store (ADR 0021).
 fn quit_from_tray(app: &AppHandle) {
     let no_window_to_ask =
