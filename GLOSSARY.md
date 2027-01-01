@@ -417,7 +417,7 @@ The Sync Engine bringing in what the server changed in one Calendar: it compares
 _Avoid_: Sync (on its own, for this direction), pull, fetch
 
 **Outgoing Sync**:
-The Sync Engine sending a Calendar's Unsent Changes, as they are when it begins, through its Sender. Once the requests are done, one Database Transaction records what the server took: the Server Objects' new ETags, and the server's Current-Version Marks on the Entry Versions sent. It makes no Snapshot.
+The Sync Engine sending a Calendar's Unsent Changes, as they are when it begins, through its Sender. Once the requests are done, one Database Transaction records what the server took: the Server Objects' new ETags, and the server's Current-Version Marks on the Entry Versions sent. It makes no Snapshot, but for an Incoming Sync Snapshot where the server stored another form of an Event than it was sent, or someone else has changed it since.
 _Avoid_: Send (on its own), push, upload
 
 **Sender**:

@@ -45,6 +45,19 @@ pub(crate) struct ServerObject {
     pub data: String,
 }
 
+/// (new term, code only) What a server holds at the addresses it was asked for
+/// ([`Remote::fetch`]).
+#[derive(Debug, Clone)]
+pub(crate) struct Fetched {
+    /// The Server Objects, each with the address as it was asked for.
+    pub objects: Vec<ServerObject>,
+    /// The addresses, as they were asked for, where the server says it holds
+    /// nothing.
+    pub gone: Vec<String>,
+    /// The zone floating times are pinned to (ADR 0007).
+    pub zone: Tz,
+}
+
 /// What changed in a Calendar on its server.
 #[derive(Debug, Clone)]
 pub(crate) struct Changes {
@@ -154,15 +167,9 @@ pub(crate) trait Remote {
     ) -> Result<Changes>;
 
     /// Fetches the Server Objects at `hrefs` in the Calendar at `calendar`,
-    /// addresses as the server gave them, each returned with the address as in
-    /// `hrefs`; those gone are left out. With the zone their floating times are
-    /// pinned to, as [`Remote::all_events`] gives `page`.
-    fn fetch(
-        &self,
-        calendar: &str,
-        hrefs: &[String],
-        display: Tz,
-    ) -> Result<(Vec<ServerObject>, Tz)>;
+    /// addresses as the server gave them. Their floating times are pinned to
+    /// the Calendar's zone, otherwise to `display`.
+    fn fetch(&self, calendar: &str, hrefs: &[String], display: Tz) -> Result<Fetched>;
 
     /// Writes `data` as the Server Object at `href` in the Calendar at
     /// `calendar`, an address as the server gave it, or a name for a new
@@ -214,12 +221,7 @@ impl Remote for caldav::Client {
         caldav::Client::changes(self, url, token, known_server_resources, display, fetch_too)
     }
 
-    fn fetch(
-        &self,
-        calendar: &str,
-        hrefs: &[String],
-        display: Tz,
-    ) -> Result<(Vec<ServerObject>, Tz)> {
+    fn fetch(&self, calendar: &str, hrefs: &[String], display: Tz) -> Result<Fetched> {
         caldav::Client::fetch(self, calendar, hrefs, display)
     }
 

@@ -35,3 +35,4 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
 ## Comments
 
 - 2026-12-31 (session 3 of the 0.1 plan): checked that today's way of adding server Calendars works after this ticket without 208: `Core::add_calendars` has the same callers and only stops waiting. What was missing is written in above: the sidebar's two texts stay, as 202, which was to bring them back, isn't in 0.1.
+- 2027-01-01, from the review of 193: with the First Syncs on the Sync Scheduler's one thread, a long one holds up every other Account's syncs, and the attempt to send before quitting, whenever Calendars are added. Until now it did so only where a sync of the same Calendar was asked for meanwhile. Ticket 352 proposes a thread for each Account; this ticket doesn't need it.

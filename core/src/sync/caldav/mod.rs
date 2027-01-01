@@ -66,12 +66,12 @@ pub(crate) struct KnownServerResource {
 
 /// The addresses of the Ignored Resources among `known`, a Calendar's
 /// Known Server Resources by address, to fetch with `asked`, the addresses
-/// of those an Incoming Sync fetches or finds removed, for a takeover (ADR
-/// 0015): those holding a UID that a Server Object among `asked` keeps,
-/// whether or not it still keeps it once fetched. Which resource keeps the
-/// UID is decided inside the Snapshot Writer; fetching them in the same
-/// request needs no second one, at the price of fetching them when the
-/// Server Object still keeps its UID.
+/// of those an Incoming Sync fetches or finds removed, or an Outgoing Sync
+/// reads back, for a takeover (ADR 0015): those holding a UID that a Server
+/// Object among `asked` keeps, whether or not it still keeps it once fetched.
+/// Which resource keeps the UID is decided inside the Snapshot Writer;
+/// fetching them in the same request needs no second one, at the price of
+/// fetching them when the Server Object still keeps its UID.
 fn ignored_to_fetch(known: &HashMap<String, KnownServerResource>, asked: &[String]) -> Vec<String> {
     let asked_set: HashSet<&str> = asked.iter().map(String::as_str).collect();
     let kept: HashSet<&str> = asked

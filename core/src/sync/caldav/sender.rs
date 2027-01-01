@@ -46,7 +46,7 @@ use crate::event::Loaded;
 use crate::history::{SnapshotOrigin, events_to_send, server_took};
 use crate::ical::write::{LeftOut, write_resource};
 use crate::logged::logged;
-use crate::remote::{Precondition, Remote, ServerObject, WriteOutcome};
+use crate::remote::{Fetched, Precondition, Remote, WriteOutcome};
 use crate::store::{CalendarToSync, DatabaseTransaction, Store};
 use crate::sync::{Recorder, SendFailure, WRITE_PERMISSION};
 use crate::sync_status::about_account;
@@ -108,7 +108,7 @@ pub(crate) fn send(
     // Incoming Sync's, as the resource is kept without an ETag.
     if !failed.as_ref().is_some_and(about_account) {
         match read_back(remote, store, calendar_id, url, &tried, display) {
-            Ok(objects) => read = objects,
+            Ok(fetched) => read = fetched,
             Err(error) if about_account(&error) => {
                 if let Some(failed) = failed.replace(error) {
                     log::warn!("Sending to Calendar {} failed: {failed}", calendar_id.0);
@@ -130,9 +130,11 @@ pub(crate) fn send(
             .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))?;
         // The server's marks are on what was sent now, the base of this.
         match &read {
-            Some((objects, zone)) => {
-                keep_and_take_in(snapshot_writer, calendar_id, objects, &[], *zone)
-            }
+            Some(Fetched {
+                objects,
+                gone,
+                zone,
+            }) => keep_and_take_in(snapshot_writer, calendar_id, objects, gone, *zone),
             None => Ok(()),
         }
     });
@@ -148,10 +150,8 @@ pub(crate) fn send(
 
 /// (new term, code only) Fetches the resources of the Calendar `calendar_id` at
 /// `url` that the server took without giving an ETag, by what became of the
-/// UIDs `tried`, with the zone of their floating times; none where it gave each
-/// one. The Ignored Resources a takeover may need come with them, as in an
-/// Incoming Sync ([`ignored_to_fetch`]). One gone meanwhile isn't among them:
-/// the next Incoming Sync finds that.
+/// UIDs `tried`; none where it gave each one. The Ignored Resources a takeover
+/// may need come with them, as in an Incoming Sync ([`ignored_to_fetch`]).
 fn read_back(
     remote: &dyn Remote,
     store: &Mutex<Store>,
@@ -159,7 +159,7 @@ fn read_back(
     url: &str,
     tried: &[Tried],
     display: Tz,
-) -> Result<Option<(Vec<ServerObject>, Tz)>> {
+) -> Result<Option<Fetched>> {
     let mut hrefs: Vec<String> = (tried.iter())
         .filter_map(|became| match became {
             Tried::Written(ResourceVersion { href, etag: None }) => Some(href.clone()),
@@ -598,7 +598,7 @@ mod tests {
             unreachable!()
         }
 
-        fn fetch(&self, _: &str, _: &[String], _: Tz) -> Result<(Vec<ServerObject>, Tz)> {
+        fn fetch(&self, _: &str, _: &[String], _: Tz) -> Result<Fetched> {
             unreachable!()
         }
 

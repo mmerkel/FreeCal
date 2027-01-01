@@ -69,7 +69,8 @@ pub enum SnapshotOrigin {
     /// Snapshot, one per page until ticket 194.
     FirstSync,
     /// An Incoming Sync of one Calendar after its First Sync, what its
-    /// server changed.
+    /// server changed; or an Outgoing Sync, where the server stored another
+    /// form of what it was sent.
     IncomingSync,
 }
 
@@ -263,7 +264,8 @@ pub(crate) enum SnapshotRead {
     /// The caller's claim that it read nothing before the Snapshot Writer's
     /// own Database Transaction, so the newest Snapshot made in it stands
     /// for the read. True of a creation, which depends on no read, and of an
-    /// Incoming Sync, which compares inside its own write. Untrue, until
+    /// Incoming Sync and an Outgoing Sync's closing Database Transaction,
+    /// which compare inside their own write. Untrue, until
     /// the tickets named, of an import (318 hands it the preview's
     /// Snapshot) and of an Undo and a redo (313 hands the Snapshot the
     /// window read). The core makes it for these alone; tests make it too.

@@ -489,6 +489,38 @@ fn a_create_at_the_address_of_an_event_gone_from_the_server_is_taken_in_by_the_i
     on_server.assert_marked_as_on_the_server();
 }
 
+/// The review of ticket 193: as above, and the user edits the new Event while
+/// its create runs. Its Unanswered Send, which stays as the create isn't
+/// recorded, tells the Incoming Sync and the read-back what was sent, so the
+/// edit isn't replaced but sent next.
+#[test]
+fn an_edit_made_while_a_create_at_a_kept_address_ran_is_sent_next() {
+    for with_etags in [true, false] {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = OnServer::through(&proxy, &[("new", titled("old", "Old"))]).writable();
+        if !with_etags {
+            proxy.drop_etags_of_writes();
+        }
+        on_server.delete_on_the_server("new");
+        import(
+            &on_server.core,
+            on_server.work,
+            titled("new", "New"),
+            ExistingEvents::Update,
+        );
+
+        on_server.sync_meanwhile(&proxy, "SUMMARY:New", || {
+            on_server.rename("New", "Meanwhile");
+        });
+
+        assert_eq!(on_server.titles(), ["Meanwhile"], "ETags: {with_etags}");
+        assert_eq!(on_server.unsent(on_server.work), 1);
+        assert_eq!(on_server.unanswered_sends(), 0);
+        on_server.assert_marked_as_on_the_server();
+        on_server.sync_keeping(&["Meanwhile"]);
+    }
+}
+
 /// Ticket 192 (ADR 0019, "An Outgoing Sync"): FreeCal stops after the
 /// server took an update, a create and a delete, and before the closing
 /// Database Transaction. All three still show as unsent, and the next
@@ -1083,6 +1115,108 @@ fn someone_elses_change_in_the_read_back_is_in_the_same_snapshot() {
 
     assert_eq!(on_server.origins_since(before), ["incoming_sync"]);
     on_server.assert_agreed_on(&["First stored", "Someone else's"]);
+}
+
+#[test]
+fn someone_elses_deletion_found_in_the_read_back_is_in_the_same_snapshot() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(
+        &proxy,
+        &[
+            ("standup", titled("standup", "Standup")),
+            ("review", titled("review", "Review")),
+        ],
+    )
+    .writable();
+    proxy.store_another_form("SUMMARY:First sent", "SUMMARY:First stored");
+    on_server.rename("Standup", "First sent");
+    on_server.rename("Review", "Second sent");
+    let before = newest_snapshot(&on_server.harness);
+
+    on_server.sync_meanwhile(&proxy, "SUMMARY:Second sent", || {
+        on_server.delete_on_the_server("review");
+    });
+
+    assert_eq!(on_server.origins_since(before), ["incoming_sync"]);
+    on_server.assert_agreed_on(&["First stored"]);
+}
+
+/// A sync token needn't tell of a resource that came and went since. One kept
+/// without an ETag is asked for at each Incoming Sync, which finds it gone.
+#[test]
+fn a_resource_without_an_etag_the_server_doesnt_hold_is_gone() {
+    let on_server = OnServer::with(&[("standup", titled("standup", "Standup"))]);
+    on_server.harness.arrange_local_store(
+        "UPDATE caldav_server_object SET etag = NULL, \
+         href = replace(href, 'standup', 'came-and-went')",
+    );
+
+    on_server.sync();
+
+    assert_eq!(on_server.titles(), [""; 0]);
+    assert_eq!(on_server.marked(), [""; 0]);
+}
+
+/// The resource is kept without an ETag, so the next Incoming Sync fetches it
+/// and compares it with what was sent, also where it is gone by then.
+#[test]
+fn a_read_back_that_fails_is_left_to_the_next_incoming_sync() {
+    for about_account in [true, false] {
+        for gone in [true, false] {
+            let proxy = RewritingProxy::new(Radicale::shared(), "calendar-data", "no-data");
+            proxy.stop_rewriting();
+            let on_server = OnServer::through(&proxy, &[]).writable();
+            proxy.drop_etags_of_writes();
+            on_server.create_dentist();
+
+            let held = proxy.hold_answer("SUMMARY:Dentist");
+            std::thread::scope(|scope| {
+                let syncing = scope.spawn(|| on_server.sync_failing());
+                held.wait();
+                match about_account {
+                    true => proxy.go_away(),
+                    false => proxy.start_rewriting(),
+                }
+                drop(held);
+                syncing.join().unwrap();
+            });
+            proxy.come_back();
+            proxy.stop_rewriting();
+
+            assert_eq!(on_server.held("Dentist").unwrap().etag, None);
+            assert_eq!(on_server.unsent(on_server.work), 0);
+            if gone {
+                on_server.radicale.delete_event(
+                    &on_server.user,
+                    &on_server.url,
+                    &on_server.radicale.event_names(&on_server.url)[0],
+                );
+                on_server.sync();
+                on_server.assert_agreed_on(&[]);
+            } else {
+                on_server.sync_keeping(&["Dentist"]);
+            }
+        }
+    }
+}
+
+/// Removing a Calendar doesn't wait for its sync activity.
+#[test]
+fn a_calendar_removed_while_a_write_ran_ends_its_sync_without_an_error() {
+    for etags in [true, false] {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = with_standup(&proxy);
+        if !etags {
+            proxy.drop_etags_of_writes();
+        }
+        on_server.rename("Standup", "Sent");
+
+        on_server.sync_meanwhile(&proxy, "SUMMARY:Sent", || {
+            on_server.core.remove_calendar(on_server.work).unwrap();
+        });
+
+        assert!(on_server.core.list_calendars().unwrap().is_empty());
+    }
 }
 
 /// The stop is at the Snapshot, after the marks and the ETag were written.

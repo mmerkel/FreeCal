@@ -13,8 +13,8 @@ use quick_xml::{NsReader, Writer};
 use url::Url;
 
 use crate::remote::{
-    Changes, FIRST_SYNC_PAGE, FetchToo, KnownVersions, Precondition, Put, ServerObject, SyncPoint,
-    WriteOutcome,
+    Changes, FIRST_SYNC_PAGE, FetchToo, Fetched, KnownVersions, Precondition, Put, ServerObject,
+    SyncPoint, WriteOutcome,
 };
 use crate::{AvailableCalendar, CalDavLogin, Colour, CoreError, Result};
 use authorized_agent::{AuthorizedAgent, check_address, has_login};
@@ -368,7 +368,7 @@ impl Client {
         let members: Vec<String> = listing.members.into_iter().map(|(path, _)| path).collect();
         for hrefs in members.chunks(FIRST_SYNC_PAGE) {
             let zone = listing.zone.unwrap_or(display);
-            page(self.multiget(&listing.calendar, hrefs)?, zone)?;
+            page(self.multiget(&listing.calendar, hrefs)?.0, zone)?;
         }
         Ok(SyncPoint {
             token: listing.token,
@@ -381,7 +381,8 @@ impl Client {
     /// Known Server Resources, by their address as the server gave it. Objects whose ETag
     /// FreeCal holds are left out; the others, and every Known Server
     /// Resource without a stored ETag, listed or not, are fetched with
-    /// `calendar-multiget`, together with those `fetch_too` asks for.
+    /// `calendar-multiget`, together with those `fetch_too` asks for. A Known
+    /// Server Resource the server then says it doesn't hold is gone too.
     pub fn changes(
         &self,
         calendar: &str,
@@ -475,15 +476,13 @@ impl Client {
         let zone = match listing.zone {
             _ if fetch.is_empty() && removed.is_empty() => display,
             Some(zone) => zone,
-            None => {
-                let (answer, _) =
-                    self.propfind(&listing.calendar, Depth::Zero, &[CALENDAR_TIMEZONE])?;
-                calendar_zone(&answer, display)?
-            }
+            None => self.zone_of(&listing.calendar, display)?.0,
         };
-        let mut changed = Vec::new();
-        for hrefs in fetch.chunks(FIRST_SYNC_PAGE) {
-            changed.extend(self.multiget(&listing.calendar, hrefs)?);
+        let (changed, gone) = self.multiget_all(&listing.calendar, &fetch)?;
+        // The server may not say again that one is gone, as when it came and
+        // went since `token`.
+        for gone in gone {
+            removed.extend(held.get(&path(&gone)?).map(|(href, _)| (*href).clone()));
         }
         Ok(Changes {
             changed,
@@ -495,34 +494,58 @@ impl Client {
         })
     }
 
-    /// The objects at `hrefs`, addresses as the server gave them, in the
-    /// Calendar at `calendar`, each with its address as in `hrefs`, those gone
-    /// left out, with the Calendar's `calendar-timezone`, otherwise `display`.
-    pub fn fetch(
-        &self,
-        calendar: &str,
-        hrefs: &[String],
-        display: Tz,
-    ) -> Result<(Vec<ServerObject>, Tz)> {
+    /// What the Calendar at `calendar` holds at `hrefs`, addresses as the server
+    /// gave them, with its `calendar-timezone`, otherwise `display`.
+    pub fn fetch(&self, calendar: &str, hrefs: &[String], display: Tz) -> Result<Fetched> {
         let calendar = stored_url(&self.url, calendar)?;
-        let (answer, calendar) = self.propfind(&calendar, Depth::Zero, &[CALENDAR_TIMEZONE])?;
-        let zone = calendar_zone(&answer, display)?;
+        let (zone, calendar) = self.zone_of(&calendar, display)?;
         // The server may spell an address another way than it did before.
         let asked: HashMap<Url, &String> = (hrefs.iter())
             .map(|href| Ok((member_url(&calendar, href)?, href)))
             .collect::<Result<_>>()?;
-        let mut objects = Vec::new();
+        let as_asked = |href: &str| {
+            (asked.get(&member_url(&calendar, href)?))
+                .map(|href| (*href).clone())
+                .ok_or(CoreError::NotCalDavServer)
+        };
+        let (objects, gone) = self.multiget_all(&calendar, hrefs)?;
+        Ok(Fetched {
+            objects: (objects.into_iter())
+                .map(|object| {
+                    Ok(ServerObject {
+                        href: as_asked(&object.href)?,
+                        ..object
+                    })
+                })
+                .collect::<Result<_>>()?,
+            gone: (gone.iter())
+                .map(|href| as_asked(href))
+                .collect::<Result<_>>()?,
+            zone,
+        })
+    }
+
+    /// (new term, code only) The zone of the Calendar at `calendar`, as
+    /// [`calendar_zone`] reads it, with the address that answered.
+    fn zone_of(&self, calendar: &Url, display: Tz) -> Result<(Tz, Url)> {
+        let (answer, calendar) = self.propfind(calendar, Depth::Zero, &[CALENDAR_TIMEZONE])?;
+        Ok((calendar_zone(&answer, display)?, calendar))
+    }
+
+    /// (new term, code only) [`Client::multiget`] of any number of `hrefs`,
+    /// asked for in pages.
+    fn multiget_all(
+        &self,
+        calendar: &Url,
+        hrefs: &[String],
+    ) -> Result<(Vec<ServerObject>, Vec<String>)> {
+        let (mut objects, mut gone) = (Vec::new(), Vec::new());
         for hrefs in hrefs.chunks(FIRST_SYNC_PAGE) {
-            for object in self.multiget(&calendar, hrefs)? {
-                let href = (asked.get(&member_url(&calendar, &object.href)?))
-                    .ok_or(CoreError::NotCalDavServer)?;
-                objects.push(ServerObject {
-                    href: (*href).clone(),
-                    ..object
-                });
-            }
+            let (held, missing) = self.multiget(calendar, hrefs)?;
+            objects.extend(held);
+            gone.extend(missing);
         }
-        Ok((objects, zone))
+        Ok((objects, gone))
     }
 
     /// Writes `data` as the object at `href` in the Calendar at `calendar`
@@ -658,18 +681,27 @@ impl Client {
     }
 
     /// The objects at `hrefs` in the Calendar at `calendar`, fetched with
-    /// `calendar-multiget` (RFC 4791), as received.
-    fn multiget(&self, calendar: &Url, hrefs: &[String]) -> Result<Vec<ServerObject>> {
+    /// `calendar-multiget` (RFC 4791), as received, and the addresses, as the
+    /// server gives them, of those gone.
+    fn multiget(
+        &self,
+        calendar: &Url,
+        hrefs: &[String],
+    ) -> Result<(Vec<ServerObject>, Vec<String>)> {
         let (answer, _) = self.send(
             b"REPORT",
             calendar,
             Depth::One,
             calendar_multiget_body(hrefs),
         )?;
-        answer
-            .children(DAV, "response")
-            .filter_map(|response| fetched(calendar, response).transpose())
-            .collect()
+        let (mut objects, mut gone) = (Vec::new(), Vec::new());
+        for response in answer.children(DAV, "response") {
+            match fetched(calendar, response)? {
+                Some(object) => objects.push(object),
+                None => gone.push(response_href(response)?.to_owned()),
+            }
+        }
+        Ok((objects, gone))
     }
 
     /// The URL of the principal of the user who is logged in. Asking for it
@@ -797,7 +829,7 @@ fn calendar_zone(answer: &Element, display: Tz) -> Result<Tz> {
 
 /// The object a `response` of a `calendar-multiget` of the Calendar at
 /// `calendar` holds, its href as the server gave it; none if it is gone
-/// since it was listed (status 404), which the next Incoming Sync finds.
+/// since it was listed or written (status 404).
 /// Any other response without the object's data, or without an href of
 /// the Calendar's server FreeCal follows ([`member_url`]), is the server
 /// answering not as a CalDAV server.

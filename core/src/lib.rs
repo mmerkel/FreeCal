@@ -352,6 +352,8 @@ impl Core {
     /// Incoming Sync is one Snapshot of the origin Incoming Sync, in
     /// Read-only Calendars too, and sends one "Occurrences changed" once
     /// committed; an Incoming Sync that changes nothing makes no Snapshot.
+    /// Sending makes one before it where the server stored another form of
+    /// what it was sent.
     /// A Calendar whose First Sync is unfinished gets the rest of it: page
     /// by page while it holds
     /// nothing from its server yet, otherwise as one Incoming Sync. A
