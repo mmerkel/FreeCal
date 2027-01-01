@@ -1908,6 +1908,56 @@ fn an_exception_with_the_values_of_its_recurring_event_isnt_counted() {
     );
 }
 
+/// Another client's alarm for one Occurrence is a value of that Exception's
+/// own, though FreeCal doesn't show it: where its Occurrence goes, the user
+/// is asked about it as about any other (ADR 0017, ADR 0021). What an
+/// Exception has none of, the rule's, makes no difference.
+#[test]
+fn an_exception_with_unimplemented_fields_of_its_own_is_counted_and_kept_or_removed() {
+    for remove_dropped in [false, true] {
+        let harness = Harness::new();
+        let core = harness.open();
+        let home = calendar(&core, "Home");
+        import(
+            &core,
+            home.id,
+            "BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nX-A:1\n\
+             DTSTART;TZID=Europe/Berlin:20261005T180000\n\
+             DTEND;TZID=Europe/Berlin:20261005T190000\n\
+             RRULE;X-P=1:FREQ=WEEKLY;COUNT=3\nRDATE:20270101T180000Z\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nX-A:1\n\
+             RECURRENCE-ID;X-P=1;TZID=Europe/Berlin:20261012T180000\n\
+             DTSTART;TZID=Europe/Berlin:20261012T180000\n\
+             DTEND;TZID=Europe/Berlin:20261012T190000\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:yoga\nSUMMARY:Yoga\nX-A:1\n\
+             RECURRENCE-ID;TZID=Europe/Berlin:20261019T180000\n\
+             DTSTART;TZID=Europe/Berlin:20261019T180000\n\
+             DTEND;TZID=Europe/Berlin:20261019T190000\n\
+             BEGIN:VALARM\nACTION:DISPLAY\nDESCRIPTION:Yoga\nTRIGGER:-PT5M\nEND:VALARM\n\
+             END:VEVENT\n",
+        );
+        let first = on(&core, "2026-10-05");
+        let once = EventDraft {
+            repeat: None,
+            ..draft_of(&core, &first)
+        };
+
+        let counted = core
+            .exception_counts(&first.reference, once.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(counted.all.unwrap().dropped, 1);
+
+        let scope = choice(&core, &first.reference.identity, Scope::All, false);
+        let scope = removing_dropped(scope, remove_dropped);
+        core.edit_occurrence(&first.reference, scope, once).unwrap();
+        let shown = core
+            .occurrences("2026-10-01".parse().unwrap(), "2026-11-01".parse().unwrap())
+            .unwrap();
+        assert_eq!(shown.len(), if remove_dropped { 1 } else { 2 });
+    }
+}
+
 /// "Also change …" counts the Exceptions that stay only for a change of a
 /// field they take with it: the title, the location or the description,
 /// not the Calendar or the time, and only those with a value of their own

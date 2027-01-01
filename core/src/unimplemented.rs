@@ -132,8 +132,8 @@ impl UnimplementedFields {
         self.fields.is_empty()
     }
 
-    /// What of this a Calendar of `provider` holds, as an Event is added to
-    /// one (ADR 0017, "Moves across Accounts"): the Unimplemented Fields
+    /// (new term) What of this a Calendar of `provider` holds, as an Event is added to
+    /// one (spec, "Moves across Accounts"): the Unimplemented Fields
     /// with a prefix of its own ([`prefixes`]) and the neutral ones, which
     /// have none.
     pub(crate) fn held_by(&self, provider: Provider) -> Self {
@@ -381,7 +381,7 @@ pub(crate) mod tests {
         assert_eq!(one.canonical(), other.canonical());
     }
 
-    /// ADR 0017, "Moves across Accounts": a move keeps what the target's
+    /// Spec, "Moves across Accounts": a move keeps what the target's
     /// Provider has under its prefixes, and what every format names alike.
     #[test]
     fn a_calendar_holds_the_prefixes_of_its_provider_and_the_neutral_names() {

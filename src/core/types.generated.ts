@@ -497,14 +497,13 @@ export type ScopeChoice = { "scope": "this" } | { "scope": "thisAndFollowing" } 
  * their own values of the [`TakenFields`] unless the user asks for them to
  * take the change too, and are counted only where that changes one
  * ([`Changes::differ_when_ticked`]). Those with values of their own, a
- * title, location, description or time that differs from what their
- * Recurring Event gives them, or naming no Occurrence of its rule (ADR
- * 0022), whose Occurrence the change drops, or that name none when it
- * changes the timing, are `dropped`, and the user removes them or keeps
- * them as single Events. The cancelled
- * Occurrences whose original start the changed rule doesn't give come
- * back, their excluded dates dropped; `cancelled_back` counts those the
- * user sees again (`Loaded::reshape`).
+ * title, location, description, time or Unimplemented Field that differs
+ * from what their Recurring Event gives them, or naming no Occurrence of
+ * its rule (ADR 0022), whose Occurrence the change drops, or that name
+ * none when it changes the timing, are `dropped`, and the user removes
+ * them or keeps them as single Events. The cancelled Occurrences whose
+ * original start the changed rule doesn't give come back, their excluded
+ * dates dropped; `cancelled_back` counts those the user sees again (`Loaded::reshape`).
  */
 export type ScopeExceptions = { stay: number, dropped: number, cancelledBack: number, };
 

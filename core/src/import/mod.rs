@@ -173,7 +173,7 @@ impl ImportedEvent {
     pub(crate) fn single_beside(mut self) -> Self {
         if let Some(rid) = self.recurrence_id.take() {
             self.uid = split_uid(&self.uid, &rid.conforming_to(None));
-            self.unimplemented = self.unimplemented.fitting(&self.schedule, false);
+            self.unimplemented = self.unimplemented.fitting(&self.uid, &self.schedule, false);
         }
         self
     }

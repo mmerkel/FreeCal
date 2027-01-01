@@ -288,6 +288,18 @@ fn the_line_for_times_that_dont_read_names_no_value() {
 }
 
 #[test]
+fn the_line_for_a_dropped_rule_names_no_value() {
+    assert_eq!(
+        dropped_rule_line("u\n1"),
+        format!(
+            "Left out the repeat rule kept for the Event {}, with its excluded dates: FreeCal \
+             couldn't expand it and can now, and the Event would start to repeat",
+            logged("u\n1")
+        )
+    );
+}
+
+#[test]
 fn an_exception_starts_with_the_unimplemented_fields_but_those_of_the_rule() {
     let recurring = content(
         "DTSTART:20261005T070000Z\r\nDTEND:20261005T080000Z\r\nSUMMARY;X-P=1:Dentist\r\n\
@@ -306,6 +318,22 @@ fn an_exception_starts_with_the_unimplemented_fields_but_those_of_the_rule() {
 
     assert_eq!(tree(&exception), ["SUMMARY parameters", "X-A:1"]);
     assert_eq!(exception.fields.recurrence_id, Some(recurrence_id));
+}
+
+/// A component named as a managed property is, which no Managed Field holds
+/// anything of.
+#[test]
+fn a_component_with_the_name_of_a_managed_property_stays() {
+    let was = content(
+        "DTSTART:20261005T070000Z\r\nDTEND:20261005T080000Z\r\nSUMMARY;X-P=1:Dentist\r\n\
+         BEGIN:SUMMARY\r\nX-A:1\r\nEND:SUMMARY\r\n\
+         BEGIN:RRULE\r\nX-A:1\r\nEND:RRULE\r\n",
+    );
+    assert_eq!(tree(&was), ["RRULE", "SUMMARY parameters", "SUMMARY"]);
+
+    let renamed = edited(&was, |fields| fields.title = "Doctor".into());
+
+    assert_eq!(tree(&renamed), ["RRULE", "SUMMARY"]);
 }
 
 /// A rule FreeCal couldn't read at the Event's times, as it ended before

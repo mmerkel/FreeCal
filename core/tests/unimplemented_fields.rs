@@ -255,6 +255,93 @@ fn an_edit_of_all_events_carries_each_ones_own() {
     assert_eq!(tree(&harness, recurring), ["ical:RRULE", "ical:X-A=1"]);
 }
 
+/// The split alone changes the rule's end and shares out the cancelled
+/// Occurrences, so both halves keep what stands beside them; the half
+/// without a cancelled Occurrence has no `EXDATE` for it to stand beside.
+#[test]
+fn this_and_following_events_keeps_those_of_the_rule_on_both_halves() {
+    let (harness, core, _) = imported(standup(
+        "RRULE;X-P=1:FREQ=WEEKLY;COUNT=6\nEXDATE;X-P=1:20261012T070000Z\nX-A:1\n",
+    ));
+    let recurring = id_on(&core, "2026-10-05");
+    let occurrence = on(&core, "2026-10-19");
+    let scope = choice(
+        &core,
+        &occurrence.reference.identity,
+        Scope::ThisAndFollowing,
+        false,
+    );
+
+    let following = core
+        .reschedule_occurrence(
+            &occurrence.reference,
+            scope,
+            timed("2026-10-19T15:00:00", "2026-10-19T15:30:00"),
+        )
+        .unwrap();
+
+    assert_eq!(
+        tree(&harness, recurring),
+        ["ical:EXDATE", "ical:RRULE", "ical:X-A=1"]
+    );
+    assert_eq!(tree(&harness, following), ["ical:RRULE", "ical:X-A=1"]);
+}
+
+/// As deep as the reader takes components, a calendar and its Event
+/// counted, the tree still reads back from the Local Store.
+#[test]
+fn the_deepest_nesting_read_is_stored_and_reads_back() {
+    let nested = |depth: usize| {
+        standup(&format!(
+            "{}X-A;X-P=1:1\n{}",
+            "BEGIN:X-N\n".repeat(depth),
+            "END:X-N\n".repeat(depth)
+        ))
+    };
+
+    let (harness, core, home) = imported(nested(30));
+
+    let id = id_on(&core, "2026-10-05");
+    assert_eq!(tree(&harness, id), ["ical:X-N"]);
+    let read = details(&core, id);
+    let renamed = draft(home, "Retro", read.shown_times);
+    core.edit_event(&read.reference, renamed).unwrap();
+    assert_eq!(tree(&harness, id), ["ical:X-N"]);
+}
+
+/// A Recurring Event moves with its Exceptions, each with its own.
+#[test]
+fn a_move_of_all_events_carries_each_ones_own() {
+    let (harness, core, _) = imported(ics(
+        "BEGIN:VEVENT\nUID:standup\nDTSTAMP:20260101T000000Z\nSUMMARY:Standup\n\
+         DTSTART:20261005T070000Z\nDTEND:20261005T073000Z\nRRULE:FREQ=WEEKLY;COUNT=6\n\
+         X-A:1\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:standup\nDTSTAMP:20260101T000000Z\nSUMMARY:Long\n\
+         RECURRENCE-ID:20261012T070000Z\nDTSTART:20261012T070000Z\n\
+         DTEND:20261012T083000Z\nX-A:2\nEND:VEVENT\n",
+    ));
+    let work = calendar(&core, "Work").id;
+    let recurring = id_on(&core, "2026-10-05");
+    let read = on(&core, "2026-10-05");
+    let repeat = details(&core, recurring).repeat;
+
+    edit_all(
+        &core,
+        recurring,
+        EventDraft {
+            repeat,
+            ..draft(work, "Standup", read.shown_times)
+        },
+    )
+    .unwrap();
+
+    for (date, own) in [("2026-10-05", "ical:X-A=1"), ("2026-10-12", "ical:X-A=2")] {
+        let id = id_on(&core, date);
+        assert_eq!(details(&core, id).calendar_id, work);
+        assert_eq!(tree(&harness, id), [own]);
+    }
+}
+
 /// The Calendar the user sees as `name`.
 fn named(core: &Core, name: &str) -> CalendarId {
     let calendars = core.list_calendars().unwrap();

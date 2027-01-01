@@ -514,6 +514,26 @@ mod failures {
         );
     }
 
+    /// Hostile text: nested without end, it would exhaust the stack, or be
+    /// stored as a tree too deep to read back.
+    #[test]
+    fn a_file_with_components_nested_too_deep_is_not_a_calendar() {
+        for depth in [70, 200_000] {
+            let nested = ics(&format!(
+                "BEGIN:VEVENT\nUID:deep\nDTSTART:20261005T080000Z\n{}{}END:VEVENT\n",
+                "begin:X-N\n".repeat(depth),
+                "END:X-N\n".repeat(depth),
+            ));
+
+            assert_eq!(
+                failure("deep.ics", nested),
+                ErrorCode::ImportNotCalendar {
+                    file: "deep.ics".into()
+                }
+            );
+        }
+    }
+
     #[test]
     fn a_broken_ics_file_in_a_zip_is_named_inside_the_zip() {
         let contents = zip(&[

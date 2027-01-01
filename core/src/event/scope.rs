@@ -171,14 +171,13 @@ impl TakenFields {
 /// their own values of the [`TakenFields`] unless the user asks for them to
 /// take the change too, and are counted only where that changes one
 /// ([`Changes::differ_when_ticked`]). Those with values of their own, a
-/// title, location, description or time that differs from what their
-/// Recurring Event gives them, or naming no Occurrence of its rule (ADR
-/// 0022), whose Occurrence the change drops, or that name none when it
-/// changes the timing, are `dropped`, and the user removes them or keeps
-/// them as single Events. The cancelled
-/// Occurrences whose original start the changed rule doesn't give come
-/// back, their excluded dates dropped; `cancelled_back` counts those the
-/// user sees again (`Loaded::reshape`).
+/// title, location, description, time or Unimplemented Field that differs
+/// from what their Recurring Event gives them, or naming no Occurrence of
+/// its rule (ADR 0022), whose Occurrence the change drops, or that name
+/// none when it changes the timing, are `dropped`, and the user removes
+/// them or keeps them as single Events. The cancelled Occurrences whose
+/// original start the changed rule doesn't give come back, their excluded
+/// dates dropped; `cancelled_back` counts those the user sees again (`Loaded::reshape`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -712,7 +711,8 @@ impl Loaded {
         reshape: &Reshape,
         slots: &BTreeMap<NaiveDateTime, EventTimes>,
     ) -> Vec<(&Exception, Fate)> {
-        let was = self.recurring_event();
+        let recurring = self.recurring_content();
+        let was = &recurring.fields;
         let now = &reshape.fields;
         let timing = reshape.changes.changes_timing();
         let carried = (self.exceptions.iter()).filter(|exception| {
@@ -741,11 +741,11 @@ impl Loaded {
                         recurrence_id,
                         slot: None,
                     },
-                    // One that names no Occurrence, or whose title,
-                    // location, description or time differs from what the
-                    // Recurring Event gives it, has values of its own.
+                    // One that names no Occurrence, or that differs from
+                    // what the Recurring Event gives it, has values of its
+                    // own.
                     _ if was_at
-                        .is_none_or(|slot| differs(&exception.content.fields, was, &slot)) =>
+                        .is_none_or(|slot| differs(&exception.content, recurring, &slot)) =>
                     {
                         Fate::Dropped
                     }
@@ -845,7 +845,7 @@ impl Loaded {
 /// the changes, and the Recurring Event they make.
 struct Reshape {
     changes: Changes,
-    /// The Recurring Event of these Occurrences before the change: itself,
+    /// (new term) The Recurring Event of these Occurrences before the change: itself,
     /// or for "this and following events" as it is from the changed
     /// Occurrence on, so that what the split alone derives counts as no
     /// change ([`EntryVersionContent::edited`]).
@@ -904,10 +904,20 @@ enum Fate {
     Goes,
 }
 
-/// Whether an Exception with `fields` differs in its title, location,
-/// description or time from what the Recurring Event `recurring` gives it,
-/// at `slot`.
-fn differs(fields: &EventFields, recurring: &EventFields, slot: &EventTimes) -> bool {
+/// Whether the Exception `exception` differs in its title, location,
+/// description, time or Unimplemented Fields from what the Recurring Event
+/// `recurring` gives it, at `slot`. Another client's alarm for that one
+/// Occurrence counts like any field (ADR 0017), as it would be lost without
+/// a word.
+fn differs(
+    exception: &EntryVersionContent,
+    recurring: &EntryVersionContent,
+    slot: &EventTimes,
+) -> bool {
+    if (exception.unimplemented).differ_for_exception(&recurring.unimplemented) {
+        return true;
+    }
+    let (fields, recurring) = (&exception.fields, &recurring.fields);
     fields.title != recurring.title
         || fields.location != recurring.location
         || (&fields.description, fields.description_html)
@@ -946,15 +956,19 @@ fn in_scope(
             &became_event,
         )?,
         Some((_, ended)) => {
+            let ended = EventFields {
+                schedule: ended.clone(),
+                ..recurring.fields.clone()
+            };
+            // Its new end comes of the split, so it counts as no change, as
+            // in [`Reshape::was`].
+            let was = EntryVersionContent {
+                fields: ended.clone(),
+                unimplemented: recurring.unimplemented.clone(),
+            };
             let ended = StoredEvent {
                 calendar_id: loaded.calendar_id,
-                content: recurring.edited(
-                    &loaded.uid,
-                    EventFields {
-                        schedule: ended.clone(),
-                        ..recurring.fields.clone()
-                    },
-                ),
+                content: was.edited(&loaded.uid, ended),
             };
             snapshot_writer.replace(loaded.recurring_event_entry(), &ended)?;
             let uid = new_uid();

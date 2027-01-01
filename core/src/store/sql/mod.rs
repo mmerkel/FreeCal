@@ -243,8 +243,9 @@ impl EventRows {
 /// stored field: one that doesn't read as `T`, as its type or as FreeCal
 /// stores it, is a Local Store Malfunction, and FreeCal stops
 /// ([`malfunction`]), naming the column. Every stored value is read through
-/// it but a row's own ID ([`row_id`]) and an Event's fields
-/// ([`read_event_fields`]).
+/// it but a row's own ID ([`row_id`]), an Event's fields
+/// ([`read_event_fields`]) and its whole Entry Version Content
+/// ([`read_event_content`]).
 fn stored<T: FromSql>(row: &Row, index: usize, at: StoredRow) -> T {
     read_field(row, index).unwrap_or_else(|column| malfunction(at, &column))
 }

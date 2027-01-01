@@ -16,7 +16,8 @@
 //! rules leave out on purpose, and which parameters of a managed property
 //! they read, is said by the Property Rules ([`PROPERTIES`]), and nowhere
 //! else; the writer asks [`reads_as_rule`] and [`reads_as_excluded_dates`]
-//! what of its tree the reader would read as a Managed Field.
+//! what of its tree the reader would read as a Managed Field, and an edit
+//! asks the first (`event/carry`).
 //!
 //! What a text holds at the calendar level, outside its Events, describes
 //! the calendar it came from and isn't kept, but for the `VTIMEZONE` of a
@@ -269,14 +270,42 @@ pub(crate) fn read_events(name: &str, contents: &[u8], pinning: &PinningZones) -
     Ok(read)
 }
 
+/// The most components FreeCal reads inside each other. RFC 5545 nests
+/// three, as an alarm in an Event in a calendar. The limit keeps hostile
+/// text from exhausting the parser's stack, and every tree the Local Store
+/// holds within the 128 levels `serde_json` reads back, two for each
+/// component (spec, "Untrusted content").
+const MAX_NESTING: usize = 32;
+
+/// Whether the unfolded text `unfolded` nests its components deeper than
+/// [`MAX_NESTING`], counted before the parser, which recurses into each.
+fn nested_too_deep(unfolded: &str) -> bool {
+    let starts = |line: &str, with: &str| {
+        (line.get(..with.len())).is_some_and(|start| start.eq_ignore_ascii_case(with))
+    };
+    let mut depth = 0_usize;
+    unfolded.lines().any(|line| {
+        if starts(line, "BEGIN:") {
+            depth += 1;
+        } else if starts(line, "END:") {
+            depth = depth.saturating_sub(1);
+        }
+        depth > MAX_NESTING
+    })
+}
+
 /// Gives `read` the `VCALENDAR` components at the top of iCalendar text,
-/// and returns what it makes of them; nothing if the text can't be read.
+/// and returns what it makes of them; nothing if the text can't be read or
+/// nests its components too deep ([`nested_too_deep`]).
 /// Every reader of iCalendar text starts here, so that they agree on what
 /// FreeCal can read.
 pub(crate) fn read_vcalendars<R>(text: &str, read: impl FnOnce(Vec<Parsed<'_>>) -> R) -> Option<R> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let text = without_stray_controls(text);
     let unfolded = names_in_lower_case(&icalendar::parser::unfold(&text));
+    if nested_too_deep(&unfolded) {
+        return None;
+    }
     let roots = icalendar::parser::read_components(&unfolded).ok()?;
     Some(read(
         roots

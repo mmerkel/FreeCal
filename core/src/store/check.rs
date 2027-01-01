@@ -210,6 +210,7 @@ const INSTANTS_ARE_SPANS: (&str, &str) = (
      finds its Occurrences (ADR 0007; CODING_STANDARDS.md, \"Conformance\").",
 );
 
+/// (new term)
 const MANAGED_WHOLE_ONLY_WHERE_KEPT: (&str, &str) = (
     "managed_whole_only_where_kept",
     "An Entry Version's Unimplemented Fields hold a managed property whole only where the \
@@ -217,6 +218,7 @@ const MANAGED_WHOLE_ONLY_WHERE_KEPT: (&str, &str) = (
      expand (ADR 0017, \"What is in the tree\").",
 );
 
+/// (new term)
 const NO_CALENDAR_LEVEL: (&str, &str) = (
     "no_calendar_level",
     "An Entry Version's Unimplemented Fields hold nothing of the calendar its text came \
@@ -370,7 +372,7 @@ fn misplaced(tree: &UnimplementedFields) -> Vec<((&'static str, &'static str), &
                 return Some((NO_CALENDAR_LEVEL, "ical:VCALENDAR"));
             }
             let rule = PropertyRule::of_unimplemented_field(name)?;
-            let whole = !matches!(field.value, UnimplementedValue::Parameters(_));
+            let whole = matches!(field.value, UnimplementedValue::Property { .. });
             (whole && rule.never_whole()).then(|| (MANAGED_WHOLE_ONLY_WHERE_KEPT, rule.name()))
         })
         .collect()
@@ -811,6 +813,13 @@ mod tests {
         insert("other", property("ical:X-A", "1"));
         insert("rule", property("ical:RRULE", "FREQ=FORTNIGHTLY"));
         insert("known", unimplemented_field("ical:SUMMARY", parameters));
+        // A component with a managed property's name is no such property.
+        let component = UnimplementedValue::Component(Component {
+            name: "SUMMARY".to_owned(),
+            properties: Vec::new(),
+            components: Vec::new(),
+        });
+        insert("component", unimplemented_field("ical:SUMMARY", component));
         assert_eq!(broken(&sql), []);
 
         insert("title", property("ical:SUMMARY", "Dentist"));
@@ -818,11 +827,11 @@ mod tests {
 
         assert_eq!(
             found_of(&sql, "managed_whole_only_where_kept"),
-            ["entry_version 6: SUMMARY"]
+            ["entry_version 7: SUMMARY"]
         );
         assert_eq!(
             found_of(&sql, "no_calendar_level"),
-            ["entry_version 7: ical:VCALENDAR"]
+            ["entry_version 8: ical:VCALENDAR"]
         );
     }
 

@@ -1,9 +1,10 @@
 //! How a change made in FreeCal carries the Unimplemented Fields from one
 //! Entry Version to the next (ADR 0017, "Part of the version"): all of them,
 //! but for those under the name of a managed property the change gives
-//! another value, as they described the value before. Every change goes
-//! through [`EntryVersionContent::edited`], a new Exception first through
-//! [`EntryVersionContent::occurrence`].
+//! another value, as they described the value before, and those that no
+//! longer fit the Event ([`UnimplementedFields::fitting`]). An edit, in
+//! whatever scope, goes through [`EntryVersionContent::edited`], a new
+//! Exception first through [`EntryVersionContent::occurrence`].
 //!
 //! The one place that changes an Unimplemented Field rather than carry or
 //! drop it: where a change gives a pinned Event's times their zone for good
@@ -38,7 +39,7 @@ impl EntryVersionContent {
         let was = &self.fields;
         let changed = |field| changed(field, was, &fields);
         let mut unimplemented = (self.unimplemented)
-            .without(|name| matches!(read_into(name), Some(field) if changed(field)));
+            .without(|held| matches!(read_into(held), Some(field) if changed(field)));
         if let Some(zone) = was.pinned_zone().filter(|_| !fields.zone_pinned) {
             let (given, unread) = unimplemented.given_zone(zone);
             if !unread.is_empty() {
@@ -48,7 +49,7 @@ impl EntryVersionContent {
         }
         let is_exception = fields.recurrence_id.is_some();
         Self {
-            unimplemented: unimplemented.fitting(&fields.schedule, is_exception),
+            unimplemented: unimplemented.fitting(uid, &fields.schedule, is_exception),
             fields,
         }
     }
@@ -62,8 +63,8 @@ impl EntryVersionContent {
         let of_rule = [ManagedField::Rule, ManagedField::ExcludedDates];
         let fields = self.fields.occurrence(recurrence_id, times);
         let unimplemented = (self.unimplemented)
-            .without(|name| read_into(name).is_some_and(|field| of_rule.contains(&field)))
-            .fitting(&fields.schedule, true);
+            .without(|held| read_into(held).is_some_and(|field| of_rule.contains(&field)))
+            .without_unused_zones();
         Self {
             fields,
             unimplemented,
@@ -72,11 +73,14 @@ impl EntryVersionContent {
 }
 
 /// The Managed Field the reader reads the property of the Unimplemented
-/// Field `name` into, if any.
-fn read_into(name: &str) -> Option<ManagedField> {
-    // No failure: a name of another format or of no managed property
-    // describes no Managed Field.
-    let rule = PropertyRule::of_unimplemented_field(name.strip_prefix(ICAL)?)?;
+/// Field `held` into, if any. A component is no property, whatever its name.
+fn read_into(held: &UnimplementedField) -> Option<ManagedField> {
+    // No failure: a component, or a name of another format or of no managed
+    // property, describes no Managed Field.
+    if matches!(held.value, UnimplementedValue::Component(_)) {
+        return None;
+    }
+    let rule = PropertyRule::of_unimplemented_field(held.name.strip_prefix(ICAL)?)?;
     match rule.field? {
         Field::Read(field) => Some(field),
         Field::KeptWith(_) => None,
@@ -118,38 +122,82 @@ fn unread_times_line(uid: &str, zone: Tz, names: &[&str]) -> String {
     )
 }
 
+/// The Log line for a repeat rule FreeCal couldn't expand, dropped from the
+/// Event `uid` with its excluded dates as it reads at the Event's times now.
+/// It names no value, as that is Event content.
+fn dropped_rule_line(uid: &str) -> String {
+    format!(
+        "Left out the repeat rule kept for the Event {}, with its excluded dates: FreeCal \
+         couldn't expand it and can now, and the Event would start to repeat",
+        logged(uid)
+    )
+}
+
 impl UnimplementedFields {
-    /// These without the ones whose name `left_out` picks.
-    fn without(&self, left_out: impl Fn(&str) -> bool) -> Self {
-        let kept = self.fields().iter().filter(|field| !left_out(&field.name));
+    /// These without the ones `left_out` picks.
+    fn without(&self, left_out: impl Fn(&UnimplementedField) -> bool) -> Self {
+        let kept = self.fields().iter().filter(|field| !left_out(field));
         Self::new(kept.cloned().collect())
     }
 
-    /// (new term) Those of these that fit an Event with `schedule`, an
+    /// These without the `VTIMEZONE` of a time zone none of the others use.
+    fn without_unused_zones(&self) -> Self {
+        let used: HashSet<String> = (tree_tzids(self.fields()).into_iter())
+            .map(|(tzid, _)| tzid)
+            .collect();
+        self.without(|field| tzid_of_kept_zone(field).is_some_and(|tzid| !used.contains(&tzid)))
+    }
+
+    /// (new term) Whether what an Exception can have of its own in these
+    /// differs from `others`: all of them but those of the recurrence set,
+    /// which is its Recurring Event's, and of the recurrence ID.
+    pub(super) fn differ_for_exception(&self, others: &Self) -> bool {
+        let own = |tree: &Self| {
+            tree.without(|field| {
+                matches!(
+                    read_into(field),
+                    Some(
+                        ManagedField::Rule
+                            | ManagedField::ExcludedDates
+                            | ManagedField::RecurrenceId
+                    )
+                ) || field.name.strip_prefix(ICAL) == Some("RDATE")
+            })
+            .without_unused_zones()
+        };
+        own(self) != own(others)
+    }
+
+    /// (new term) Those of these that fit the Event `uid` with `schedule`, an
     /// Exception where `is_exception`, as the reader would keep them of it:
     /// without those of a recurrence ID for one that isn't an Exception;
+    /// without the parameters of excluded dates for one that has none;
     /// without the rule of one FreeCal shows as not repeating, nor its
     /// excluded dates, where FreeCal would read that rule at the times of
-    /// `schedule`, as the Event would start to repeat unasked; and without
-    /// the `VTIMEZONE` of a time zone none of the others use any more.
-    pub(crate) fn fitting(&self, schedule: &EventSchedule, is_exception: bool) -> Self {
+    /// `schedule`, as the Event would start to repeat unasked, with a Log
+    /// line; and without the `VTIMEZONE` of a time zone none of the others
+    /// use any more.
+    pub(crate) fn fitting(&self, uid: &str, schedule: &EventSchedule, is_exception: bool) -> Self {
         let rule_reads = !is_exception
             && schedule.rule().is_none()
             && (self.fields().iter()).any(|field| {
-                read_into(&field.name) == Some(ManagedField::Rule)
+                read_into(field) == Some(ManagedField::Rule)
                     && reads_as_rule_at(field, schedule.times())
             });
-        let fitting = self.without(|name| match read_into(name) {
+        if rule_reads {
+            log::warn!("{}", dropped_rule_line(uid));
+        }
+        let none_excluded = schedule.excluded().next().is_none();
+        self.without(|field| match read_into(field) {
             Some(ManagedField::RecurrenceId) => !is_exception,
-            Some(ManagedField::Rule | ManagedField::ExcludedDates) => rule_reads,
+            Some(ManagedField::Rule) => rule_reads,
+            Some(ManagedField::ExcludedDates) => {
+                let parameters = matches!(field.value, UnimplementedValue::Parameters(_));
+                rule_reads || (parameters && none_excluded)
+            }
             _ => false,
-        });
-        let used: HashSet<String> = (tree_tzids(fitting.fields()).into_iter())
-            .map(|(tzid, _)| tzid)
-            .collect();
-        let fields = (fitting.fields().iter())
-            .filter(|field| tzid_of_kept_zone(field).is_none_or(|tzid| used.contains(&tzid)));
-        Self::new(fields.cloned().collect())
+        })
+        .without_unused_zones()
     }
 
     /// (new term) These with the zone `zone` given to each floating time of
