@@ -238,9 +238,10 @@ fn remove_at(
 
 /// Decides which of `candidates`, the fetched resources holding `uid` in
 /// the Calendar `calendar_id`, keeps the UID, an Ambiguous UID when they
-/// are several or a Server Object holds it already, keeps it and
-/// propagates it to the UID's Events, and makes the others Ignored
-/// Resources holding `uid` (ADR 0015). The Server Object keeping `uid`
+/// are several or a Server Object holds it already, keeps it,
+/// propagates it to the UID's Events and moves the server's Current-Version
+/// Marks to them, and makes the others Ignored Resources holding `uid` (ADR
+/// 0015). The Server Object keeping `uid`
 /// keeps it as long as it holds it: when it is a candidate, it keeps it,
 /// and when it is unchanged, no candidate does. With no Server Object
 /// keeping `uid`, as when it went in this Incoming Sync, removed, moved to

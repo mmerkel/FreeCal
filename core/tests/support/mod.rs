@@ -798,6 +798,11 @@ impl OnServer {
         .writable()
     }
 
+    /// Puts the object `name` into the Calendar on the server.
+    pub fn put(&self, name: &str, ics: Vec<u8>) {
+        self.radicale.put_event(&self.user, &self.url, name, ics);
+    }
+
     /// It with the Calendar marked writable.
     pub fn writable(self) -> Self {
         self.core.set_calendar_read_only(self.work, false).unwrap();

@@ -1,8 +1,8 @@
 //! The SQL of the tables `event_entry`, `entry_version`, `entry_version_span`,
 //! `incoming_entry_version`, `snapshot` and `derived_utc_instants`, which only the
 //! [`SnapshotWriter`](super::SnapshotWriter),
-//! [`super::recompute_instants`] and [`super::server_took`] call (ADR 0023,
-//! "Who may write").
+//! [`super::recompute_instants`], [`super::server_took`] and
+//! [`super::remove_calendar`] call (ADR 0023, "Who may write").
 
 use rusqlite::{Transaction, params};
 
@@ -222,9 +222,9 @@ pub(super) fn write_instants(
     Ok(())
 }
 
-/// (new term, code only) Moves the server's Current-Version Marks of the UID `uid` in the
-/// Calendar `calendar_id` to `versions`, what the server holds of it: an
-/// Event Entry of the UID not among them has none after.
+/// (new term, code only) Moves the server's Current-Version Marks of the UID
+/// `uid` in the Calendar `calendar_id` to `versions`, what the server holds of
+/// it: an Event Entry of the UID not among them has none after.
 pub(super) fn move_server_marks(
     sql: &Transaction,
     calendar_id: CalendarId,
@@ -239,7 +239,8 @@ pub(super) fn move_server_marks(
     let mut mark =
         sql.prepare_cached("UPDATE event_entry SET server_version = ?2 WHERE id = ?1")?;
     for (event_entry, version) in versions.iter() {
-        mark.execute(params![event_entry.0, version.0])?;
+        let marked = mark.execute(params![event_entry.0, version.0])?;
+        assert_eq!(marked, 1, "the server's mark is for an Event Entry read");
     }
     Ok(())
 }

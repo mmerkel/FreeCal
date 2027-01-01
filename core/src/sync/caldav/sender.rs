@@ -206,13 +206,13 @@ impl ToSend<'_> {
         }
     }
 
-    /// Writes `taken` to the CalDAV table and records that `sending` was
-    /// sent, in one Database Transaction, so that the table never holds the
-    /// ETag of a version whose Unsent Changes are still there to send, or
-    /// the other way round. A Server Object written without an ETag is
-    /// fetched by the next Incoming Sync (ADR 0015); so are the Ignored
-    /// Resources holding the UID of a deleted one, one of which takes it
-    /// over ([`deleted_by_sender`]).
+    /// Writes `taken` to the CalDAV table and records that `sending` was sent,
+    /// in one Database Transaction, so that the table never holds the ETag of a
+    /// version whose Unsent Changes are still there to send, or which hasn't
+    /// the server's Current-Version Mark, or the other way round. A Server
+    /// Object written without an ETag is fetched by the next Incoming Sync (ADR
+    /// 0015); so are the Ignored Resources holding the UID of a deleted one,
+    /// one of which takes it over ([`deleted_by_sender`]).
     fn sent(&self, store: &Mutex<Store>, taken: &Taken, sending: &SentEventRows) -> Result<()> {
         store.lock().unwrap().write(|database_transaction| {
             match taken {
@@ -283,8 +283,9 @@ fn new_resource_name(uid: &str) -> String {
 
 /// The Sent Event Rows: the current Entry Versions of one Calendar and UID
 /// as the Sender read them to send them, by their row IDs, so that
-/// [`sent`] can tell whether they changed while it sent them. Goes with the
-/// Unsent Changes in ticket 192.
+/// [`sent`] can move the server's Current-Version Marks to them and tell
+/// whether they changed while it sent them. Goes with the Unsent Changes in
+/// ticket 192.
 struct SentEventRows {
     calendar_id: CalendarId,
     uid: String,
@@ -349,7 +350,7 @@ mod tests {
 
     use super::*;
     use crate::comparison::EntryVersionContent;
-    use crate::event::{EventFields, EventSchedule, EventTimes};
+    use crate::event::{EventFields, EventSchedule, EventTimes, Source};
     use crate::history::{SnapshotOrigin, SnapshotRead, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
     use crate::remote::{Changes, FetchToo, KnownVersions, Put, ServerObject, SyncPoint};
@@ -679,6 +680,52 @@ mod tests {
 
         sent.unwrap();
         assert_eq!(failures, []);
+    }
+
+    /// Ticket 188: a write the server refuses, or answers with a failed
+    /// precondition, leaves the server's mark on the version it took last.
+    #[test]
+    fn a_send_that_fails_moves_no_server_mark() {
+        let (_directory, store, calendar_id) = with_dentist(None);
+        let marked = || -> Vec<String> {
+            let store = store.lock().unwrap();
+            let mut titles = store
+                .connection()
+                .prepare(
+                    "SELECT title FROM event_entry \
+                     JOIN entry_version ON entry_version.id = server_version",
+                )
+                .unwrap();
+            let titles = titles.query_map([], |row| row.get(0)).unwrap();
+            titles.map(rusqlite::Result::unwrap).collect()
+        };
+        let create = Answering::new(server_changed);
+        send_failures(&create, &store, calendar_id).0.unwrap();
+        assert_eq!(marked(), [""; 0]);
+        send_failures(&Answering::new(done), &store, calendar_id)
+            .0
+            .unwrap();
+        assert_eq!(marked(), ["Dentist"]);
+        write_snapshot(
+            &store.lock().unwrap(),
+            SnapshotOrigin::EDITED,
+            0,
+            SnapshotRead::NothingReadBefore,
+            |snapshot_writer| {
+                let id = snapshot_writer.events_with_uid(calendar_id, "dentist")?[0].event_entry;
+                snapshot_writer.replace(id, &dentist(calendar_id, "Dentist, moved"))?;
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        let answers: [fn() -> Result<WriteOutcome<()>>; 2] =
+            [server_changed, || Err(CoreError::WritesRefused)];
+        for answer in answers {
+            let (_, failures) = send_failures(&Answering::new(answer), &store, calendar_id);
+            assert_eq!(failures.len(), 1, "it stays unsent");
+            assert_eq!(marked(), ["Dentist"]);
+        }
     }
 
     #[test]

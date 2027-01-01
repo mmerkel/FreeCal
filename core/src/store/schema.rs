@@ -1177,7 +1177,7 @@ mod tests {
     /// Exception and any number that are, and nothing of an Event Entry
     /// changes but the server's mark (ticket 188).
     #[test]
-    fn an_event_entry_that_isnt_an_exception_is_unique_and_none_ever_changes() {
+    fn an_event_entry_that_isnt_an_exception_is_unique_and_only_its_mark_changes() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         conn.execute_batch(

@@ -65,10 +65,6 @@ impl OnServer {
         )
     }
 
-    fn put(&self, name: &str, ics: Vec<u8>) {
-        self.radicale.put_event(&self.user, &self.url, name, ics);
-    }
-
     fn delete(&self, name: &str) {
         self.radicale.delete_event(&self.user, &self.url, name);
     }

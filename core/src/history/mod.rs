@@ -3,11 +3,12 @@
 //! Snapshots those open and end in (ADR 0023). It is the only writer of the
 //! tables `event_entry`, `entry_version`, `entry_version_span`,
 //! `incoming_entry_version` and `snapshot` (ADR 0023, "Who may write"):
-//! their SQL lives in [`versions`], which only this module calls, through
-//! the [`SnapshotWriter`]. On an Event Entry's row it also keeps the server's
-//! Current-Version Mark, which moves without a Snapshot: with what an
-//! Incoming Sync took in ([`SnapshotWriter::server_holds_current`]) and with
-//! what was sent ([`server_took`]).
+//! their SQL lives in [`versions`], which only this module calls, for what
+//! makes a Snapshot through the [`SnapshotWriter`]. On an Event Entry's row
+//! it also keeps the server's Current-Version Mark, which moves without a
+//! Snapshot: with what an Incoming Sync took in
+//! ([`SnapshotWriter::server_holds_current`]) and with what was sent
+//! ([`server_took`]).
 //! Every write of an Event runs as one step through a [`SnapshotWriter`]
 //! ([`write_snapshot`]), which makes one Snapshot.
 
@@ -215,15 +216,16 @@ impl ContentAfterwards {
 /// The Snapshot Writer: the handle through which one Database Transaction
 /// makes one Snapshot. Version Spans open and end through it, and the
 /// Snapshot row is written with its first change, never for a step that
-/// changes nothing. A write changes no row but a Version Span's `end`; it
-/// adds the derived UTC instants of each Version Span it opens and deletes
-/// those of each one it ends. It adds the new Entry Version, even when an
+/// changes nothing. A write of an Event changes no row but a Version Span's
+/// `end`; it adds the derived UTC instants of each Version Span it opens and
+/// deletes those of each one it ends. It adds the new Entry Version, even when an
 /// earlier one holds the same, ends the open Version Span of the one it
 /// replaces and opens one on the new; only an Undo or a redo opens one on an
 /// Entry Version it brings back (ADR 0023), as [`Self::bring_back`] asserts. A
 /// step writes each Event once: ending a Version Span that began with the
-/// same Snapshot is refused by the Local Store. Each write checks that its
-/// Calendar may be written, and, until ticket 192, adds the Unsent Changes.
+/// same Snapshot is refused by the Local Store. Each write of an Event checks
+/// that its Calendar may be written, and, until ticket 192, adds the Unsent
+/// Changes.
 pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: SnapshotOrigin,
@@ -345,8 +347,10 @@ impl<'a> SnapshotWriter<'a> {
     /// holds the Events of `uid` in the Calendar `calendar_id` as they are
     /// now: the server's Current-Version Marks of the UID move to its current
     /// Entry Versions, and go where it has none. Called once the user's side
-    /// was made equal to what the server holds. Makes no Snapshot by itself.
-    /// Goes with ticket 189, whose writer moves the marks itself.
+    /// was made equal to what the server holds, which only its callers keep:
+    /// it departs from "no operation that moves the server's marks alone"
+    /// (ADR 0019, "The invariant") until ticket 189, whose writer does both
+    /// in one. Makes no Snapshot by itself.
     ///
     /// # Panics
     ///
@@ -354,7 +358,7 @@ impl<'a> SnapshotWriter<'a> {
     pub(crate) fn server_holds_current(&self, calendar_id: CalendarId, uid: &str) -> Result<()> {
         assert!(
             self.origin.is_incoming_sync(),
-            "only an Incoming Sync records what the server holds"
+            "only an Incoming Sync makes the user's side what the server holds"
         );
         let current = CurrentVersions::of(&self.events_with_uid(calendar_id, uid)?);
         versions::move_server_marks(self.sql(), calendar_id, uid, &current)
@@ -654,12 +658,13 @@ pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> 
 }
 
 /// (new term, code only) Records, in the Database Transaction
-/// `database_transaction` that stores their new ETag, that the server took
-/// `sent`, the Entry Versions of the UID `uid` in the Calendar `calendar_id`
-/// as they were sent, none for a delete: the server's Current-Version Marks
-/// of the UID move to them, also where the user changed the Events since. No
-/// Snapshot is made, as the Calendar History holds what was sent already.
-/// Called per sent UID until ticket 192.
+/// `database_transaction` that writes what became of their Server Object, with
+/// its new ETag if it has one, that the server took `sent`, the Entry Versions
+/// of the UID `uid` in the Calendar `calendar_id` as they were sent, none for a
+/// delete: the server's Current-Version Marks of the UID move to them, also
+/// where the user changed the Events since. No Snapshot is made, as the
+/// Calendar History holds what was sent already. Called per sent UID until
+/// ticket 192.
 pub(crate) fn server_took(
     database_transaction: &DatabaseTransaction,
     calendar_id: CalendarId,

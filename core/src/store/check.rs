@@ -144,7 +144,7 @@ const INVARIANTS: &[Invariant] = &[
     },
     // (new term, code only)
     Invariant {
-        name: "server_object_has_marks",
+        name: "server_object_has_server_marks",
         rule: "A CalDAV Server Object, and so every stored ETag, belongs to a UID with an \
                Entry Version carrying the server's Current-Version Mark (ADR 0023, \
                \"Where the invariants are recorded\").",
@@ -156,7 +156,7 @@ const INVARIANTS: &[Invariant] = &[
     },
     // (new term, code only)
     Invariant {
-        name: "marks_have_a_server_object",
+        name: "server_marks_have_a_server_object",
         rule: "An Entry Version with the server's Current-Version Mark belongs to a CalDAV \
                Server Object, which has its ETag unless the server gave none or FreeCal \
                can't read the resource any more (ADR 0023, \"Where the invariants are \
@@ -166,6 +166,22 @@ const INVARIANTS: &[Invariant] = &[
                   AND NOT EXISTS (SELECT 1 FROM caldav_server_object AS object \
                     WHERE object.calendar_id = event_entry.calendar_id \
                       AND object.uid = event_entry.uid)",
+    },
+    // (new term, code only)
+    Invariant {
+        name: "what_differs_is_unsent",
+        rule: "An Event Entry of a server Calendar whose current Entry Version isn't the \
+               one with the server's Current-Version Mark, a missing mark or a deleted \
+               Event included, is an Unsent Change, until ticket 192 reads what differs \
+               from the marks alone (ADR 0023, \"Two Current-Version Marks\").",
+        query: "SELECT 'event_entry ' || event_entry.id FROM event_entry \
+                JOIN calendar ON calendar.id = event_entry.calendar_id \
+                LEFT JOIN current_entry_version AS current \
+                  ON current.event_entry = event_entry.id \
+                WHERE calendar.url IS NOT NULL \
+                  AND event_entry.server_version IS NOT current.id \
+                  AND NOT EXISTS (SELECT 1 FROM unsent_change \
+                    WHERE unsent_change.event_entry = event_entry.id)",
     },
 ];
 
@@ -1023,10 +1039,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            found_of(&sql, "server_object_has_marks"),
+            found_of(&sql, "server_object_has_server_marks"),
             ["caldav_server_object 2", "caldav_server_object 3"]
         );
-        assert_eq!(found_of(&sql, "marks_have_a_server_object"), [""; 0]);
+        assert_eq!(found_of(&sql, "server_marks_have_a_server_object"), [""; 0]);
     }
 
     /// Ticket 188: an Entry Version with the server's mark whose UID has no
@@ -1044,10 +1060,54 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            found_of(&sql, "marks_have_a_server_object"),
+            found_of(&sql, "server_marks_have_a_server_object"),
             ["event_entry 3"]
         );
-        assert_eq!(found_of(&sql, "server_object_has_marks"), [""; 0]);
+        assert_eq!(found_of(&sql, "server_object_has_server_marks"), [""; 0]);
+    }
+
+    /// Ticket 188: a current Event without the server's mark, and a deleted
+    /// one with it, are reported in a server Calendar, unless they are
+    /// Unsent Changes; a Local Calendar has neither.
+    #[test]
+    fn a_server_mark_that_differs_without_an_unsent_change_is_reported() {
+        let sql = keeping_every_invariant();
+        insert(&sql, "gone", 1, Some(2));
+        insert(&sql, "lunch", 2, None);
+        let entries: Vec<i64> = sql
+            .prepare("SELECT id FROM event_entry ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(rusqlite::Result::unwrap)
+            .collect();
+        let [dentist, gone, lunch] = entries[..] else {
+            panic!("three Event Entries: {entries:?}");
+        };
+        sql.execute(
+            "UPDATE event_entry SET server_version = 3 WHERE id = ?1",
+            [gone],
+        )
+        .unwrap();
+        assert_eq!(found_of(&sql, "what_differs_is_unsent"), [""; 0]);
+
+        sql.execute("UPDATE calendar SET url = '/work/' WHERE id = 1", [])
+            .unwrap();
+        assert_eq!(
+            found_of(&sql, "what_differs_is_unsent"),
+            [
+                format!("event_entry {dentist}"),
+                format!("event_entry {gone}"),
+                format!("event_entry {lunch}")
+            ]
+        );
+
+        sql.execute_batch(&format!(
+            "UPDATE event_entry SET server_version = 2 WHERE id = {dentist};
+             INSERT INTO unsent_change (event_entry, since) VALUES ({gone}, 0), ({lunch}, 0);"
+        ))
+        .unwrap();
+        assert_eq!(found_of(&sql, "what_differs_is_unsent"), [""; 0]);
     }
 
     /// Two Version Spans of one Event Entry that share a stretch of the

@@ -6,7 +6,7 @@
 
 mod support;
 
-use freecal_core::{ErrorCode, EventDraft, StartedBy};
+use freecal_core::{ErrorCode, EventDraft, ScopeChoice, StartedBy};
 use support::{Harness, OnServer, add_account, dentist, draft, ics, newest_snapshot, reference};
 
 /// The content of an Entry Version with its UID, as one line.
@@ -50,10 +50,6 @@ impl OnServer {
              LEFT JOIN current_entry_version AS current ON current.event_entry = event_entry.id \
              WHERE event_entry.server_version IS NOT current.id ORDER BY 1",
         )
-    }
-
-    fn put(&self, name: &str, ics: Vec<u8>) {
-        self.radicale.put_event(&self.user, &self.url, name, ics);
     }
 
     /// Renames the Event titled `title` to `new_title`.
@@ -240,15 +236,106 @@ fn after_a_send_the_marks_are_on_the_versions_sent() {
     sent(2);
 }
 
-/// A refused write moves no mark.
+/// Where the server changed an Event the user changed too, or only one of
+/// them deleted it, the server's version becomes the user's and gets the
+/// mark.
 #[test]
-fn a_change_the_server_refuses_leaves_the_marks() {
-    let on_server = OnServer::with(&[("standup", titled("standup", "Standup"))]).writable();
-    let marked = on_server.marked();
-    on_server.rename("Standup", "Standup moved");
+fn a_fetched_event_with_an_unsent_change_gets_the_mark_on_the_servers_version() {
+    let on_server = OnServer::with(&[
+        ("both", titled("both", "Both")),
+        ("deleted", titled("deleted", "Deleted here")),
+        ("gone", titled("gone", "Gone there")),
+    ])
+    .writable();
+    on_server.rename("Both", "Both by the user");
+    on_server.delete("Deleted here");
+    on_server.rename("Gone there", "Gone there by the user");
+    on_server.put("both", titled("both", "Both on the server"));
+    on_server.put("deleted", titled("deleted", "Deleted here moved"));
+    on_server
+        .radicale
+        .delete_event(&on_server.user, &on_server.url, "gone");
 
     on_server.sync_incoming_only();
 
+    assert_eq!(on_server.marked().len(), 2);
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.assert_marked_as_on_the_server();
+}
+
+/// An Ignored Resource that takes its UID over brings the marks with it.
+#[test]
+fn a_resource_taking_over_gets_the_marks() {
+    let on_server = OnServer::with_files(&[
+        ("a-standup", titled("standup", "Standup A")),
+        ("b-standup", titled("standup", "Standup B")),
+    ]);
+    assert_eq!(on_server.titles(), ["Standup A"]);
+    on_server
+        .radicale
+        .delete_event(&on_server.user, &on_server.url, "a-standup");
+
+    on_server.sync();
+
+    assert_eq!(on_server.titles(), ["Standup B"]);
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.assert_marked_as_on_the_server();
+}
+
+/// An Incoming Sync that fails at its last write keeps the marks and ETags
+/// of before, both.
+#[test]
+fn an_incoming_sync_that_fails_moves_neither_marks_nor_etags() {
+    let on_server = OnServer::with(&[("standup", titled("standup", "Standup"))]);
+    let marked = on_server.marked();
+    let etag = on_server.held("Standup").expect("kept").etag;
+    on_server.put("standup", titled("standup", "Standup moved"));
+    on_server.harness.arrange_local_store(
+        "CREATE TRIGGER fail BEFORE UPDATE OF sync_token ON calendar \
+         BEGIN SELECT RAISE(ABORT, 'the last write fails'); END;",
+    );
+
+    let failed = on_server
+        .core
+        .sync_account(on_server.account, StartedBy::FreeCal);
+
+    assert!(failed.is_err());
     assert_eq!(on_server.marked(), marked);
-    assert_eq!(on_server.differing(), ["standup"]);
+    assert_eq!(on_server.held("Standup").expect("kept").etag, etag);
+    on_server.harness.arrange_local_store("DROP TRIGGER fail;");
+    on_server.sync();
+    assert_ne!(on_server.held("Standup moved").expect("kept").etag, etag);
+    on_server.assert_marked_as_on_the_server();
+}
+
+/// One send moves the marks of every Event Entry of its UID: to a changed
+/// Recurring Event and a new Exception, and off a deleted one.
+#[test]
+fn a_send_moves_the_marks_of_a_recurring_event_and_its_exceptions() {
+    let on_server = OnServer::with(&[("weekly", weekly(&[12]))]).writable();
+    assert_eq!(on_server.marked().len(), 2);
+    let occurrence = support::on(&on_server.core, "2026-10-19");
+    on_server
+        .core
+        .edit_occurrence(
+            &occurrence.reference,
+            ScopeChoice::This,
+            EventDraft {
+                repeat: on_server.event("Weekly").repeat,
+                ..draft(on_server.work, "Changed 19", occurrence.shown_times)
+            },
+        )
+        .unwrap();
+    on_server
+        .core
+        .delete_occurrence(&on_server.event("Moved 12").reference)
+        .unwrap();
+    assert_eq!(on_server.marked().len(), 2);
+
+    on_server.sync();
+
+    assert_eq!(on_server.unsent(on_server.work), 0);
+    assert_eq!(on_server.marked().len(), 2);
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.assert_marked_as_on_the_server();
 }
