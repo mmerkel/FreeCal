@@ -16,7 +16,9 @@ The state is in the repository alone: tickets, commits and that table. The same 
    - **stopped**: a `Stop:` line in its comments without the user's answer after it. Go to "At a stop".
 
    Then run `git status --short`. Changes that clearly belong to the first ticket not reviewed are an interrupted step's, for its next sub-agent to be told of. Any others may be the user's: ask before going on.
-2. **Ask first,** only while no ticket of the part is built. Read the part's tickets with their comments and look for what only the user can settle: a text to agree, a look, an open grilling, a choice that meets the stop test (`building-tickets.md`, "In a run"). Ask it all in one message, each question with your recommendation and its strongest con, and wait. Record each answer in its ticket's comments and commit (`Ticket NN decided: …`). With nothing to ask, go on.
+2. **Ask first,** only while no ticket of the part is built. Read the part's tickets with their comments and look for what only the user can settle: a text to agree, a look, an open grilling, a choice that meets the stop test (`building-tickets.md`, "In a run"). Ask it all in one message, each question with your recommendation and its strongest con, and wait. Record each answer in its ticket's comments and commit (`Ticket NN decided: …`). With nothing to ask, go on to step 3.
+
+   After the commit, **pause** before the first ticket, so that the user can compact: the run needs none of the tickets' text any more. Say that the answers are committed, and give this line to paste, filled in, then "go on" to continue: `/compact Coordinator of /run-part <part>. Step 2 is finished, its answers are committed in the tickets. Next: step 3, from ticket NN.` Advise against `/clear` here: with no ticket built, step 2 would start again. On "go on", compacted or not, go to step 3.
 3. **Build and review,** strictly in order, one sub-agent at a time (`general-purpose`). For the first ticket not reviewed:
    1. Not built: a sub-agent told to run the `implement-ticket` skill for ticket NN, in a `/run-part` run of this part.
    2. Built: a fresh one told to run the `review-ticket` skill for it, likewise.
