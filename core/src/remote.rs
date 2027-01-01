@@ -56,7 +56,7 @@ pub(crate) struct Changes {
     pub removed: Vec<String>,
     /// What its server gave to ask for the changes after these, such as a
     /// CalDAV sync token (RFC 6578); none if it gives none, so that the next
-    /// Incoming Sync is a Full Fetch again.
+    /// Incoming Sync compares the ETags of all the Calendar holds.
     pub sync_token: Option<String>,
     /// The zone floating times are pinned to (ADR 0007), for those of the
     /// objects FreeCal holds already as well.
@@ -129,18 +129,19 @@ pub(crate) trait Remote {
 
     /// What changed in the Calendar at `url` since `token`, compared with
     /// `known_server_resources`, its Known Server Resources by address with
-    /// their versions. Without a token, with one the server refuses, as after a
-    /// reset, or where FreeCal holds no resource with an ETag, as on a server
-    /// that gives none, it is a Full Fetch (ADR 0019): every resource of the
-    /// Calendar is fetched. Otherwise a resource whose ETag FreeCal holds
-    /// already isn't fetched again; one FreeCal holds without an ETag is
-    /// fetched on every Incoming Sync, listed as changed or not. A Known Server
-    /// Resource that is gone is among the removed. Those that `fetch_too` asks
-    /// for are fetched with the rest, changed or not. `still_wanted` can end it
-    /// between two pages. Floating times are pinned to the zone in [`Changes`]
-    /// (ADR 0007): the Calendar's own time zone if the server gives one,
-    /// otherwise `display`. The new token is as of before anything was fetched,
-    /// so that a change made meanwhile comes with the next Incoming Sync.
+    /// their versions. With a token the server refuses, as after a reset, or
+    /// where FreeCal holds no resource with an ETag, as in a First Sync or on a
+    /// server that gives none, it is a Full Fetch (ADR 0019): every resource of
+    /// the Calendar is fetched. Otherwise, also without a token, a resource
+    /// whose ETag FreeCal holds already isn't fetched again; one FreeCal holds
+    /// without an ETag is fetched on every Incoming Sync, listed as changed or
+    /// not. A Known Server Resource that is gone is among the removed. Those
+    /// that `fetch_too` asks for are fetched with the rest, changed or not.
+    /// `still_wanted` can end it between two pages. Floating times are pinned to
+    /// the zone in [`Changes`] (ADR 0007): the Calendar's own time zone if the
+    /// server gives one, otherwise `display`. The new token is as of before
+    /// anything was fetched, so that a change made meanwhile comes with the next
+    /// Incoming Sync.
     fn changes(
         &self,
         url: &str,

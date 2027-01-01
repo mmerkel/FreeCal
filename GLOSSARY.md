@@ -244,7 +244,7 @@ The Snapshot in which an Incoming Sync takes in what it fetched from one Calenda
 _Avoid_: Server Intake, Join, pull, fetch (both name the Incoming Sync)
 
 **Full Fetch**:
-An Incoming Sync that fetches every resource of a Calendar and compares it with the versions carrying the server's mark, because no sync token or ETags say what changed: a First Sync, one after the server reset its sync token, and every Incoming Sync of a server without ETags; also a Mark Reconciliation.
+An Incoming Sync that fetches every resource of a Calendar and compares it with the versions carrying the server's mark, because no sync token or ETags say what changed: a First Sync, one after the server reset its sync token, and every Incoming Sync of a server without ETags; also a Mark Reconciliation. On a server that gives ETags but never a sync token, only the First Sync is one: later Incoming Syncs compare the ETags of the whole listing.
 _Avoid_: Initial load, resync, full sync
 
 **Mark Reconciliation**:

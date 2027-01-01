@@ -12,6 +12,20 @@ use support::{
     newest_snapshot, recurrence_id, write_files,
 };
 
+/// (new term, code only) What tells an Incoming Sync which resources changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToldBy {
+    SyncToken,
+    /// Those of the whole listing, as on a server that gives no sync token.
+    ETags,
+    /// Nothing, as after the server reset the sync token: all are fetched.
+    FullFetch,
+}
+
+impl ToldBy {
+    const ALL: [Self; 3] = [Self::SyncToken, Self::ETags, Self::FullFetch];
+}
+
 impl OnServer {
     /// Like [`OnServer::with_files`], through `proxy`.
     fn files_through(proxy: &RewritingProxy, files: &[(&str, Vec<u8>)]) -> Self {
@@ -43,11 +57,15 @@ impl OnServer {
         self.radicale.write_event_file(&self.url, name, ics);
     }
 
-    /// Makes the Calendar's next sync a Full Fetch, as each is on a server
-    /// without sync tokens.
-    fn without_sync_tokens(&self) {
+    /// Has the Calendar's next sync learn what changed by `told_by`.
+    fn next_sync(&self, told_by: ToldBy) {
+        let token = match told_by {
+            ToldBy::SyncToken => return,
+            ToldBy::ETags => "NULL",
+            ToldBy::FullFetch => "'http://radicale.org/ns/sync/unknown'",
+        };
         self.harness.arrange_local_store(&format!(
-            "UPDATE calendar SET sync_token = NULL WHERE id = {}",
+            "UPDATE calendar SET sync_token = {token} WHERE id = {}",
             self.work.0
         ));
     }
@@ -966,10 +984,7 @@ fn a_sync_token_the_server_refuses_makes_the_sync_a_full_fetch() {
             )),
         ),
     ]);
-    synced.harness.arrange_local_store(&format!(
-        "UPDATE calendar SET sync_token = 'http://radicale.org/ns/sync/unknown' WHERE id = {}",
-        synced.work.0
-    ));
+    synced.next_sync(ToldBy::FullFetch);
     synced.delete_on_the_server("standup");
     synced.put("review", titled("review", "review moved", "20261006"));
 
@@ -1098,7 +1113,7 @@ mod round_trip {
     #[test]
     fn a_held_resource_read_again_keeps_the_mark_without_a_second_log_line() {
         let synced = OnServer::with_files(&[("a", in_an_unknown_zone("Lossy"))]);
-        synced.without_sync_tokens();
+        synced.next_sync(ToldBy::FullFetch);
         captured_log::start();
 
         assert_eq!(synced.sync(), None);
@@ -1321,7 +1336,7 @@ mod server_objects {
 
         let synced = OnServer::files_through(&proxy, &files);
         for _ in 0..2 {
-            synced.without_sync_tokens();
+            synced.next_sync(ToldBy::ETags);
             let fetches = proxy.requests_holding("todo.ics");
             synced.sync();
             let fetches = proxy.requests_holding("todo.ics") - fetches;
@@ -1343,7 +1358,7 @@ mod server_objects {
         let held = held.replace("BEGIN:VCALENDAR\r\n", "BEGIN:VCALENDAR\r\nCOLOR:red\r\n");
         assert!(held.contains("COLOR"));
         let synced = OnServer::with_files(&[("b-standup", held.into_bytes())]);
-        synced.without_sync_tokens();
+        synced.next_sync(ToldBy::FullFetch);
         captured_log::start();
 
         assert_eq!(synced.sync(), None);
@@ -1378,20 +1393,18 @@ mod server_objects {
     /// changes change no Event.
     #[test]
     fn of_two_objects_with_one_uid_a_first_sync_keeps_the_lower_href() {
-        for tokens in [true, false] {
+        for told_by in ToldBy::ALL {
             let synced = OnServer::with_files(&[
                 ("b-standup", standup("Standup B")),
                 ("a-standup", standup("Standup A")),
             ]);
-            if !tokens {
-                synced.without_sync_tokens();
-            }
+            synced.next_sync(told_by);
             assert_eq!(synced.titles(), ["Standup A"]);
             assert!(synced.href("Standup A").ends_with("/a-standup.ics"));
             assert_eq!(synced.sync(), None);
 
             synced.write("b-standup", standup("Standup elsewhere"));
-            assert_eq!(synced.sync(), None, "tokens: {tokens}");
+            assert_eq!(synced.sync(), None, "{told_by:?}");
             assert_eq!(synced.titles(), ["Standup A"]);
 
             synced.write("a-standup", standup("Standup moved"));
@@ -1431,25 +1444,23 @@ mod server_objects {
 
     /// ADR 0015: the Ignored Resource holding the UID of a removed Server
     /// Object is fetched again in the same Incoming Sync and takes over,
-    /// with or without a sync token; the Event stays shown, with its
-    /// content.
+    /// whatever tells of the change; the Event stays shown,
+    /// with its content.
     #[test]
     fn an_ignored_object_takes_over_when_the_kept_one_goes() {
-        for tokens in [true, false] {
+        for told_by in ToldBy::ALL {
             let synced = OnServer::writable_with(&[]);
             synced.write("weekly", weekly("Weekly"));
             synced.write("weekly-moved", ics(&moved("Moved")));
             synced.sync();
-            if !tokens {
-                synced.without_sync_tokens();
-            }
+            synced.next_sync(told_by);
             synced.delete_on_the_server("weekly");
 
             synced.sync().unwrap();
 
-            assert_eq!(synced.titles(), ["Moved"], "tokens: {tokens}");
+            assert_eq!(synced.titles(), ["Moved"], "{told_by:?}");
             assert!(synced.href("Moved").ends_with("/weekly-moved.ics"));
-            assert_eq!(synced.sync(), None, "tokens: {tokens}");
+            assert_eq!(synced.sync(), None, "{told_by:?}");
         }
     }
 
@@ -1457,17 +1468,15 @@ mod server_objects {
     /// token: the Event of the old UID stays, in the other object.
     #[test]
     fn an_ignored_object_takes_over_when_the_kept_ones_uid_changes() {
-        for tokens in [true, false] {
+        for told_by in ToldBy::ALL {
             let synced = OnServer::with_files(&two_standups());
-            if !tokens {
-                synced.without_sync_tokens();
-            }
+            synced.next_sync(told_by);
             let id = synced.event("Standup A").reference.identity.event;
             synced.write("a-standup", titled("review", "Review", "20261006"));
 
             synced.sync();
 
-            assert_eq!(synced.titles(), ["Standup B", "Review"], "tokens: {tokens}");
+            assert_eq!(synced.titles(), ["Standup B", "Review"], "{told_by:?}");
             assert_eq!(synced.event("Standup B").reference.identity.event, id);
             assert!(synced.href("Standup B").ends_with("/b-standup.ics"));
         }
@@ -1519,7 +1528,7 @@ mod server_objects {
         (synced.core)
             .delete_event(&reference(&synced.core, id))
             .unwrap();
-        synced.without_sync_tokens();
+        synced.next_sync(ToldBy::FullFetch);
         synced.write("a-weekly-moved", ics(&moved("Moved")));
 
         synced.sync();
@@ -1548,7 +1557,7 @@ mod server_objects {
     /// ADR 0015's amendment for ticket 108: a CalDAV Server Object is its
     /// Calendar and UID, so the kept resource moved to another href is a
     /// takeover, and competes with the Ignored Resources holding its UID by
-    /// the fixed order, with or without a sync token. The Event stays.
+    /// the fixed order, whatever tells of the change. The Event stays.
     #[test]
     fn a_kept_resource_moved_to_another_href_competes_with_the_ignored_resources_by_the_fixed_order()
      {
@@ -1558,24 +1567,22 @@ mod server_objects {
             ("z-standup", ("b-standup", "Standup B")),
             ("0-standup", ("0-standup", "Standup moved")),
         ];
-        for (tokens, (to, (kept, title))) in [true, false]
+        for (told_by, (to, (kept, title))) in ToldBy::ALL
             .into_iter()
-            .flat_map(|tokens| cases.map(|case| (tokens, case)))
+            .flat_map(|told_by| cases.map(|case| (told_by, case)))
         {
             let synced = OnServer::with_files(&two_standups());
-            if !tokens {
-                synced.without_sync_tokens();
-            }
+            synced.next_sync(told_by);
             let id = synced.event("Standup A").reference.identity.event;
             synced.delete_on_the_server("a-standup");
             synced.write(to, standup("Standup moved"));
 
             synced.sync();
 
-            assert_eq!(synced.titles(), [title], "tokens: {tokens}, to {to}");
+            assert_eq!(synced.titles(), [title], "{told_by:?}, to {to}");
             assert_eq!(synced.event(title).reference.identity.event, id);
             assert!(synced.href(title).ends_with(&format!("/{kept}.ics")));
-            assert_eq!(synced.sync(), None, "tokens: {tokens}, to {to}");
+            assert_eq!(synced.sync(), None, "{told_by:?}, to {to}");
         }
     }
 
@@ -1593,25 +1600,23 @@ mod server_objects {
             ),
             (todo, &["Standup B"]),
         ];
-        for tokens in [true, false] {
+        for told_by in ToldBy::ALL {
             for (holds, titles) in &cases {
                 let proxy = RewritingProxy::passthrough(Radicale::shared());
                 let synced = OnServer::files_through(&proxy, &two_standups());
-                if !tokens {
-                    synced.without_sync_tokens();
-                }
+                synced.next_sync(told_by);
                 let id = synced.event("Standup A").reference.identity.event;
                 synced.write("a-standup", holds.clone());
                 let multigets = proxy.requests_holding("calendar-multiget");
 
                 synced.sync();
 
-                assert_eq!(synced.titles(), *titles, "tokens: {tokens}");
+                assert_eq!(synced.titles(), *titles, "{told_by:?}");
                 assert_eq!(synced.event("Standup B").reference.identity.event, id);
                 assert_eq!(
                     proxy.requests_holding("calendar-multiget") - multigets,
                     1,
-                    "tokens: {tokens}"
+                    "{told_by:?}"
                 );
             }
         }
@@ -2082,18 +2087,16 @@ mod ignored_resources {
         (synced, proxy)
     }
 
-    /// Syncs, without a sync token unless `tokens`, and returns how many
+    /// Syncs, told by `told_by` what changed, and returns how many
     /// times it fetched the resource `name` and how many Log lines
     /// [`resource_log_lines`] counts it wrote.
     fn sync_and_count(
         synced: &OnServer,
         proxy: &RewritingProxy,
         name: &str,
-        tokens: bool,
+        told_by: ToldBy,
     ) -> (usize, usize) {
-        if !tokens {
-            synced.without_sync_tokens();
-        }
+        synced.next_sync(told_by);
         let path = format!("{name}.ics");
         let fetched = proxy.requests_holding(&path);
         captured_log::start();
@@ -2107,33 +2110,33 @@ mod ignored_resources {
     /// (new term, code only) What [`sync_and_count`] returns for a resource
     /// unchanged since the last sync: only a Full Fetch fetches it again, and it
     /// writes no Log line.
-    fn unchanged(tokens: bool) -> (usize, usize) {
-        (usize::from(!tokens), 0)
+    fn unchanged(told_by: ToldBy) -> (usize, usize) {
+        (usize::from(told_by == ToldBy::FullFetch), 0)
     }
 
     #[test]
     fn is_fetched_and_logged_once_until_it_changes_and_kept_once_it_holds_one_uid() {
-        for tokens in [false, true] {
+        for told_by in ToldBy::ALL {
             let (synced, proxy) = through_proxy();
-            let sync = || sync_and_count(&synced, &proxy, "two", tokens);
+            let sync = || sync_and_count(&synced, &proxy, "two", told_by);
             synced.put("two", two_uids("A"));
 
-            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-            assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
+            assert_eq!(sync(), (1, 1), "{told_by:?}");
+            assert_eq!(sync(), unchanged(told_by), "{told_by:?}");
             assert_eq!(synced.titles(), ["Standup"]);
 
             synced.put("two", two_uids("A changed"));
-            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-            assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
+            assert_eq!(sync(), (1, 1), "{told_by:?}");
+            assert_eq!(sync(), unchanged(told_by), "{told_by:?}");
 
             synced.put("two", titled("a", "A alone", "20261006"));
-            assert_eq!(sync(), (1, 0), "tokens: {tokens}");
+            assert_eq!(sync(), (1, 0), "{told_by:?}");
             assert_eq!(synced.titles(), ["Standup", "A alone"]);
             assert!(synced.href("A alone").ends_with("/two.ics"));
-            assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
+            assert_eq!(sync(), unchanged(told_by), "{told_by:?}");
 
             synced.put("two", two_uids("A again"));
-            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
+            assert_eq!(sync(), (1, 1), "{told_by:?}");
             assert_eq!(synced.titles(), ["Standup"], "its Event goes");
         }
     }
@@ -2157,25 +2160,25 @@ mod ignored_resources {
     /// RFC 5545 gives Exceptions only to a Recurring Event (ADR 0022).
     #[test]
     fn an_event_that_does_not_repeat_with_an_exception_is_stored_and_sent_not_until_it_has_none() {
-        for tokens in [false, true] {
+        for told_by in ToldBy::ALL {
             let (synced, proxy) = through_proxy();
-            let sync = || sync_and_count(&synced, &proxy, "once", tokens);
+            let sync = || sync_and_count(&synced, &proxy, "once", told_by);
             synced.put("once", once(Some("Moved")));
 
-            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-            assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
-            assert_eq!(synced.titles(), ["Standup"], "tokens: {tokens}");
-            assert_eq!(synced.unsent(synced.work), 0, "tokens: {tokens}");
+            assert_eq!(sync(), (1, 1), "{told_by:?}");
+            assert_eq!(sync(), unchanged(told_by), "{told_by:?}");
+            assert_eq!(synced.titles(), ["Standup"], "{told_by:?}");
+            assert_eq!(synced.unsent(synced.work), 0, "{told_by:?}");
             assert_eq!(proxy.requests_holding("SUMMARY:Once"), 0, "nothing is sent");
 
             synced.put("once", once(None));
-            assert_eq!(sync(), (1, 0), "tokens: {tokens}");
-            assert_eq!(synced.titles(), ["Standup", "Once"], "tokens: {tokens}");
+            assert_eq!(sync(), (1, 0), "{told_by:?}");
+            assert_eq!(synced.titles(), ["Standup", "Once"], "{told_by:?}");
 
             synced.put("once", once(Some("Moved")));
-            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
+            assert_eq!(sync(), (1, 1), "{told_by:?}");
             assert_eq!(synced.titles(), ["Standup"], "its Event goes");
-            assert_eq!(synced.unsent(synced.work), 0, "tokens: {tokens}");
+            assert_eq!(synced.unsent(synced.work), 0, "{told_by:?}");
         }
     }
 
@@ -2183,12 +2186,10 @@ mod ignored_resources {
     /// holding its UID takes over.
     #[test]
     fn an_ignored_resource_takes_over_once_the_kept_one_holds_several_uids() {
-        for tokens in [false, true] {
+        for told_by in ToldBy::ALL {
             let proxy = RewritingProxy::new(Radicale::shared(), MARKER, SECOND_UID);
             let synced = OnServer::files_through(&proxy, &two_standups());
-            if !tokens {
-                synced.without_sync_tokens();
-            }
+            synced.next_sync(told_by);
             let id = synced.event("Standup A").reference.identity.event;
             let several = ics(&format!(
                 "BEGIN:VEVENT\nUID:standup\nSUMMARY:Standup A\nDTSTART:20261005T070000Z\n\
@@ -2198,7 +2199,7 @@ mod ignored_resources {
 
             synced.sync();
 
-            assert_eq!(synced.titles(), ["Standup B"], "tokens: {tokens}");
+            assert_eq!(synced.titles(), ["Standup B"], "{told_by:?}");
             assert_eq!(synced.event("Standup B").reference.identity.event, id);
         }
     }
@@ -2229,15 +2230,15 @@ mod ignored_resources {
     /// it, writes no Log line.
     #[test]
     fn fetched_again_unchanged_it_writes_no_log_line() {
-        for tokens in [false, true] {
+        for told_by in ToldBy::ALL {
             let proxy = RewritingProxy::passthrough(Radicale::shared());
             let synced = OnServer::files_through(&proxy, &two_standups());
             synced.write("a-standup", standup("Standup A changed"));
 
             assert_eq!(
-                sync_and_count(&synced, &proxy, "b-standup", tokens),
+                sync_and_count(&synced, &proxy, "b-standup", told_by),
                 (1, 0),
-                "tokens: {tokens}"
+                "{told_by:?}"
             );
             assert_eq!(synced.titles(), ["Standup A changed"]);
         }
@@ -2247,18 +2248,18 @@ mod ignored_resources {
     /// it is fetched and logged again.
     #[test]
     fn is_forgotten_once_removed_from_the_server() {
-        for tokens in [false, true] {
+        for told_by in ToldBy::ALL {
             let (synced, proxy) = through_proxy();
-            let sync = || sync_and_count(&synced, &proxy, "two", tokens);
+            let sync = || sync_and_count(&synced, &proxy, "two", told_by);
             synced.put("two", two_uids("A"));
-            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
+            assert_eq!(sync(), (1, 1), "{told_by:?}");
 
             synced.delete_on_the_server("two");
-            assert_eq!(sync(), (0, 0), "tokens: {tokens}");
+            assert_eq!(sync(), (0, 0), "{told_by:?}");
             assert_eq!(synced.titles(), ["Standup"]);
 
             synced.put("two", two_uids("A"));
-            assert_eq!(sync(), (1, 1), "tokens: {tokens}");
+            assert_eq!(sync(), (1, 1), "{told_by:?}");
         }
     }
 
@@ -2296,19 +2297,19 @@ mod ignored_resources {
 
         #[test]
         fn a_new_one_is_fetched_on_each_sync_until_it_reads_and_its_event_then_shows() {
-            for tokens in [false, true] {
+            for told_by in ToldBy::ALL {
                 let (synced, proxy) = through_proxy();
-                let sync = || sync_and_count(&synced, &proxy, "late", tokens);
+                let sync = || sync_and_count(&synced, &proxy, "late", told_by);
                 synced.put("late", late("late", "Late"));
 
-                assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-                assert_eq!(sync(), (1, 0), "tokens: {tokens}");
+                assert_eq!(sync(), (1, 1), "{told_by:?}");
+                assert_eq!(sync(), (1, 0), "{told_by:?}");
                 assert_eq!(synced.titles(), ["Standup"]);
 
                 proxy.stop_rewriting();
-                assert_eq!(sync(), (1, 0), "tokens: {tokens}");
+                assert_eq!(sync(), (1, 0), "{told_by:?}");
                 assert_eq!(synced.titles(), ["Standup", "Late"]);
-                assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
+                assert_eq!(sync(), unchanged(told_by), "{told_by:?}");
             }
         }
 
@@ -2316,22 +2317,22 @@ mod ignored_resources {
         /// Object keeping the UID goes.
         #[test]
         fn an_ignored_resource_is_fetched_on_each_sync_until_it_reads() {
-            for tokens in [false, true] {
+            for told_by in ToldBy::ALL {
                 let (synced, proxy) = through_proxy();
-                let sync = || sync_and_count(&synced, &proxy, "copy", tokens);
+                let sync = || sync_and_count(&synced, &proxy, "copy", told_by);
                 // Radicale refuses a second resource holding a UID.
                 synced.write("copy", titled("standup", "Copy", "20261008"));
-                assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-                assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
+                assert_eq!(sync(), (1, 1), "{told_by:?}");
+                assert_eq!(sync(), unchanged(told_by), "{told_by:?}");
 
                 synced.write("copy", late("standup", "Copy"));
-                assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-                assert_eq!(sync(), (1, 0), "tokens: {tokens}");
+                assert_eq!(sync(), (1, 1), "{told_by:?}");
+                assert_eq!(sync(), (1, 0), "{told_by:?}");
                 assert_eq!(synced.titles(), ["Standup"]);
 
                 proxy.stop_rewriting();
-                assert_eq!(sync(), (1, 1), "ignored as it reads, tokens: {tokens}");
-                assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
+                assert_eq!(sync(), (1, 1), "ignored as it reads, {told_by:?}");
+                assert_eq!(sync(), unchanged(told_by), "{told_by:?}");
                 synced.delete_on_the_server("standup");
                 synced.sync();
                 assert_eq!(synced.titles(), ["Copy"]);
@@ -2340,24 +2341,24 @@ mod ignored_resources {
 
         #[test]
         fn a_server_object_keeps_its_uid_and_events_and_is_fetched_until_it_reads() {
-            for tokens in [false, true] {
+            for told_by in ToldBy::ALL {
                 let (synced, proxy) = through_proxy();
-                let sync = || sync_and_count(&synced, &proxy, "late", tokens);
+                let sync = || sync_and_count(&synced, &proxy, "late", told_by);
                 synced.put("late", titled("late", "Late", "20261007"));
-                assert_eq!(sync(), (1, 0), "tokens: {tokens}");
+                assert_eq!(sync(), (1, 0), "{told_by:?}");
                 let id = synced.event("Late").reference.identity.event;
 
                 synced.put("late", late("late", "Late moved"));
-                assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-                assert_eq!(sync(), (1, 0), "tokens: {tokens}");
+                assert_eq!(sync(), (1, 1), "{told_by:?}");
+                assert_eq!(sync(), (1, 0), "{told_by:?}");
                 assert_eq!(synced.titles(), ["Standup", "Late"]);
                 assert_eq!(synced.event("Late").reference.identity.event, id);
 
                 proxy.stop_rewriting();
-                assert_eq!(sync(), (1, 0), "tokens: {tokens}");
+                assert_eq!(sync(), (1, 0), "{told_by:?}");
                 assert_eq!(synced.titles(), ["Standup", "Late moved"]);
                 assert_eq!(synced.event("Late moved").reference.identity.event, id);
-                assert_eq!(sync(), unchanged(tokens), "tokens: {tokens}");
+                assert_eq!(sync(), unchanged(told_by), "{told_by:?}");
             }
         }
     }

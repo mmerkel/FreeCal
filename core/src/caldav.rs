@@ -361,11 +361,13 @@ impl Client {
     /// the server gave it, are left out; the others, and every Known Server
     /// Resource without a stored ETag, listed or not, are fetched with
     /// `calendar-multiget` (RFC 4791), together with those `fetch_too` asks
-    /// for, as long as `still_wanted`. Without a token, when the server refuses
-    /// it, or when none of them has an ETag, a Full Fetch: the whole Calendar
-    /// is listed, every member is fetched whatever its ETag, and a Known Server
-    /// Resource not listed is gone. One the server then says it doesn't hold is
-    /// gone too.
+    /// for, as long as `still_wanted`. Without a token, as on a server that
+    /// gives none, the whole Calendar is listed instead and its ETags compared
+    /// the same way, and a Known Server Resource not listed is gone. With none
+    /// known, as in a First Sync, that fetches every member, so it is a Full
+    /// Fetch. So is a sync whose token the server refuses, or where no Known
+    /// Server Resource has an ETag: every member listed is fetched, whatever
+    /// its ETag. One the server then says it doesn't hold is gone too.
     pub fn changes(
         &self,
         calendar: &str,
@@ -392,7 +394,9 @@ impl Client {
             Some((listing, removed)) => (listing, Some(removed)),
             None => (self.listing(&calendar, display)?, None),
         };
-        let full_fetch = removed.is_none();
+        // The server refused the token, or gives no ETags. Without a token the
+        // ETags are compared.
+        let full_fetch = token.is_some() && removed.is_none();
         // An href the server gave once that isn't a member's now, as
         // [`Client::put`] won't write to it either.
         let path =

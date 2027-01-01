@@ -13,7 +13,7 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
 
 **Blocked by:** 193
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -31,7 +31,7 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
 - [x] The First Sync flag, `first_sync_unfinished` and the First Sync's own write are gone from the Local Store, the core and the window
 - [x] The tests above rewritten or deleted; the Store Check passes after every scenario
 - [x] `GLOSSARY.md`'s Sync Status and Available Calendar checked for an unfinished First Sync
-- [ ] On a server that gives ETags but never a sync token, an Incoming Sync of a Calendar that has finished a sync lists its resources, fetches only those whose ETag is new or changed, and finds what went; its First Sync stays a Full Fetch. Test first; ADR 0019 ("Whether the server changed"), `GLOSSARY.md` ("Full Fetch") and the layout plan name the case
+- [x] On a server that gives ETags but never a sync token, an Incoming Sync of a Calendar that has finished a sync lists its resources, fetches only those whose ETag is new or changed, and finds what went; its First Sync stays a Full Fetch. Test first; ADR 0019 ("Whether the server changed"), `GLOSSARY.md` ("Full Fetch") and the layout plan name the case
 
 ## Comments
 
@@ -75,3 +75,15 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
   - **Follow-up ticket:** 353, a resource the server leaves out of an answer is lost silently; the code was so before this ticket.
   - Conformance Breaches: none
 - 2027-01-01, the user, on decision 1: as the review recommended, compare the ETags where a server gives no sync token, once the Calendar has finished a sync (new box). Alternative: as built, a Full Fetch at each Poll. Strongest con, accepted: a third way to sync beside the token and the Full Fetch, and on such a server nothing checks the server's marks again in 0.1, as Mark Reconciliation isn't in it. A server that refuses each request for the changes since its token wasn't part of the question: it keeps the Full Fetch.
+- 2027-01-01: Started from commit 5728e72.
+- 2027-01-01 (build of the last box): On a server that gives ETags but no sync token, an Incoming Sync after the First Sync lists the Calendar, fetches only what its ETags say is new or changed, and finds what went (`Client::changes`, `core/src/caldav.rs`). A refused sync token and a server without ETags keep the Full Fetch.
+  - **Decisions, for review**
+    1. What makes a First Sync a Full Fetch is that FreeCal holds no ETags of the Calendar yet, not `has_synced`. The two differ only where FreeCal stopped after the First Sync's Database Transaction and before its Sync Record: the next sync then compares the ETags, as it uses the sync token where there is one. Alternative: pass `has_synced` to `Remote::changes`. Strongest con: that a First Sync is a Full Fetch follows from the one Database Transaction that stores everything, and a later way of storing part of a First Sync would end it without a compiler error; the tests of an interrupted First Sync would notice.
+    2. A resource without Events, such as one holding only tasks, is fetched at each Incoming Sync of such a server: FreeCal keeps nothing of it (ADR 0017), so its ETag is always new to it. It was so before this ticket, and a test holds it. Alternative: remember it with its ETag as an Ignored Resource. Strongest con: a Calendar with many tasks has them all downloaded at each Poll there.
+  - **Builds on:** none. The earlier build's decisions 2 to 6 stay as they are.
+  - **Near misses:** none. No later ticket of the part builds on these two, and each is confined to one place.
+  - **New terms (code only, in tests):** `ToldBy`, what tells an Incoming Sync which resources changed: the sync token, the ETags, or nothing (a Full Fetch); `RewritingProxy::without_sync_tokens`, a server that gives ETags but no sync token.
+  - **Where the changed rule applies:** ADR 0019 ("Whether the server changed") and ADR 0023 ("Calendars"), `GLOSSARY.md` ("Full Fetch"), the spec ("Sync engine"), the layout plan (the `calendar` table and "By ticket", 194), and the comments of `Remote::changes`, `Client::changes`, `Changes::sync_token`, `CalendarToSync::sync_token`, `sync_calendar`, the CalDAV Incoming Sync and `read_caldav_resource`. ADR 0018 is superseded by 0023 there and unchanged. 195 needs no change: its weekly Full Fetch covers such a server too.
+  - **Tests:** the box in `caldav_first_sync.rs`. In `server_mark.rs`, through a server without sync tokens: the user's edit sent, or replaced where the server changed the Event too; seven changes after a send whose answer was lost; a resource kept without an ETag, unchanged with an unsent edit, or gone. The tests of `caldav_sync.rs` that ran with and without a sync token now run all three ways. Switched-off tests: none turned off or on.
+  - **Follow-up tickets:** none.
+  - Conformance Breaches: none

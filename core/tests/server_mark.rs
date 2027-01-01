@@ -849,6 +849,139 @@ fn an_edit_unchanged_since_its_answer_was_lost_is_agreed_without_a_snapshot() {
     assert_eq!(proxy.requests_holding("SUMMARY:Sent"), 1, "sent once");
 }
 
+/// Ticket 194: where the server gives no sync token, and the ETags tell what
+/// changed, what was sent before its answers were lost is known too.
+#[test]
+fn changes_after_a_lost_answer_stay_on_a_server_without_sync_tokens() {
+    type Step = fn(&OnServer);
+    let sent: Step = |on_server| on_server.rename("Standup", "Sent");
+    let deleted: Step = |on_server| on_server.delete("Standup");
+    let undone: Step = |on_server| {
+        ctrl_z(&on_server.core);
+    };
+    let cases: [(&str, Step, Step, &str); 7] = [
+        ("an edit kept", sent, |_| {}, "Sent"),
+        ("an edit undone", sent, undone, "Standup"),
+        (
+            "an edit edited back",
+            sent,
+            |on_server| on_server.rename("Sent", "Standup"),
+            "Standup",
+        ),
+        (
+            "an edit edited further",
+            sent,
+            |on_server| on_server.rename("Sent", "Newer"),
+            "Newer",
+        ),
+        (
+            "a create deleted",
+            OnServer::create_dentist,
+            |on_server| on_server.delete("Dentist"),
+            "Standup",
+        ),
+        ("a deletion undone", deleted, undone, "Standup"),
+        (
+            "an edit of a resource without an ETag",
+            sent,
+            |on_server| {
+                on_server
+                    .harness
+                    .arrange_local_store("UPDATE caldav_server_object SET etag = NULL");
+                on_server.rename("Sent", "Newer");
+            },
+            "Newer",
+        ),
+    ];
+    for (case, send, then, title) in cases {
+        let proxy = RewritingProxy::without_sync_tokens(Radicale::shared());
+        let on_server = with_standup(&proxy);
+        send(&on_server);
+        on_server.sync_losing_the_answers(&proxy);
+        then(&on_server);
+        let before = newest_snapshot(&on_server.harness);
+
+        on_server.sync();
+
+        assert_eq!(newest_snapshot(&on_server.harness), before, "{case}");
+        assert_eq!(on_server.titles(), [title], "{case}");
+        on_server.assert_agreed_on(&[title]);
+        assert_eq!(proxy.requests_holding("sync-collection"), 0);
+    }
+}
+
+/// Ticket 194: where the ETags tell what changed, an edit of a resource the
+/// server didn't change is sent and isn't fetched again; the server's version
+/// wins where both changed it; and someone else's change after a send whose
+/// answer was lost wins too.
+#[test]
+fn an_edit_on_a_server_without_sync_tokens_is_sent_unless_the_server_changed_the_event() {
+    let proxy = RewritingProxy::without_sync_tokens(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Edited");
+    let fetches = proxy.requests_holding("calendar-multiget");
+    on_server.sync_keeping(&["Edited"]);
+    on_server.sync_keeping(&["Edited"]);
+    assert_eq!(proxy.requests_holding("calendar-multiget"), fetches);
+
+    on_server.rename("Edited", "Mine");
+    on_server.put("standup", titled("standup", "Theirs"));
+    on_server.sync();
+    on_server.assert_agreed_on(&["Theirs"]);
+
+    on_server.rename("Theirs", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+    on_server.put("standup", titled("standup", "Theirs again"));
+    on_server.sync();
+    on_server.assert_agreed_on(&["Theirs again"]);
+}
+
+/// Ticket 194: where the ETags tell what changed, a resource kept without one
+/// is fetched though it is unchanged, its unsent edit waits for its ETag, and
+/// one the listing doesn't name is gone. The others aren't fetched.
+#[test]
+fn a_resource_without_an_etag_on_a_server_without_sync_tokens_is_fetched_or_gone() {
+    let proxy = RewritingProxy::without_sync_tokens(Radicale::shared());
+    let on_server = OnServer::through(
+        &proxy,
+        &[
+            ("standup", titled("standup", "Standup")),
+            ("review", titled("review", "Review")),
+            ("lunch", titled("lunch", "Lunch")),
+        ],
+    )
+    .writable();
+    on_server.rename("Standup", "Edited");
+    on_server.harness.arrange_local_store(
+        "UPDATE caldav_server_object SET etag = NULL WHERE uid <> 'review';
+         UPDATE caldav_server_object SET href = replace(href, 'lunch', 'came-and-went')
+           WHERE uid = 'lunch'",
+    );
+    on_server.delete_on_the_server("lunch");
+    let fetches = |name: &str| proxy.requests_holding(&format!("/{name}.ics"));
+    let before = ["standup", "review"].map(fetches);
+
+    on_server.sync();
+
+    assert_eq!(
+        ["standup", "review"].map(fetches),
+        [before[0] + 1, before[1]]
+    );
+    let mut titles = on_server.titles();
+    titles.sort();
+    assert_eq!(titles, ["Edited", "Review"]);
+    assert_eq!(on_server.unsent(on_server.work), 1, "it waited");
+
+    on_server.sync();
+
+    let mut titles = on_server.titles();
+    titles.sort();
+    assert_eq!(titles, ["Edited", "Review"]);
+    assert_eq!(on_server.unsent(on_server.work), 0);
+    assert!(on_server.on_the_server("standup").contains("Edited"));
+    on_server.assert_marked_as_on_the_server();
+}
+
 /// The Incoming Sync that ends the same sync removes the record of a write
 /// that failed with a 5xx, so the next sync starts as always.
 #[test]

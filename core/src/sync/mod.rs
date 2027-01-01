@@ -134,10 +134,11 @@ pub(crate) struct CalendarSyncResult {
 /// of the Calendar's show.
 ///
 /// First its Outgoing Sync sends its Unsent Changes, then its Incoming Sync
-/// brings in what changed on the server, or everything in a Full Fetch where the
-/// Calendar has no sync token. Sending first gets the user's changes to the server
-/// soonest, and the Incoming Sync right after finds what failed a
-/// precondition. The price: a server change since the last sync makes a
+/// brings in what changed on the server, or everything in a Full Fetch where
+/// nothing tells what changed ([`Remote::changes`]). Sending first gets the
+/// user's changes to the server soonest, and the Incoming Sync right after
+/// finds what failed a precondition. The price: a server change since the last
+/// sync makes a
 /// write fail its precondition, a request in vain, where an Incoming Sync
 /// first would have read the new version beforehand. A failure of the
 /// Outgoing Sync about the whole Account (see [`about_account`]) stops the

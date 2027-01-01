@@ -203,7 +203,8 @@ impl CheckedResource {
 /// an ETag, where they are known of ([`losses_known`], with the UIDs `marked`);
 /// and nothing of one without Events, such as one holding only tasks: it gets
 /// no row in the CalDAV table ([`Holds::NoEvents`]), so FreeCal never writes it
-/// and nothing of it is lost, and a Full Fetch fetches it each time (ADR 0017).
+/// and nothing of it is lost, and each Incoming Sync that lists the whole
+/// Calendar fetches it again (ADR 0017).
 fn read_caldav_resource(
     calendar_id: CalendarId,
     CheckedResource { object, losses }: &CheckedResource,

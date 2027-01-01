@@ -576,6 +576,11 @@ impl RewritingProxy {
         Self::new(radicale, "X-UNUSED", "X-UNUSED")
     }
 
+    /// (new term, code only) A server that gives ETags but no sync token.
+    pub fn without_sync_tokens(radicale: &Radicale) -> Self {
+        Self::new(radicale, "sync-token>", "x-none>")
+    }
+
     pub fn new(radicale: &Radicale, marker: &str, replacement: &str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());

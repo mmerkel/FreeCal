@@ -406,7 +406,6 @@ fn a_reset_sync_token_and_a_server_without_etags_make_a_sync_a_full_fetch() {
     let forms = [
         "UPDATE calendar SET sync_token = 'http://radicale.org/ns/sync/unknown' \
          WHERE sync_token IS NOT NULL",
-        "UPDATE calendar SET sync_token = NULL",
         "UPDATE caldav_server_object SET etag = NULL",
     ];
     for form in forms {
@@ -446,6 +445,56 @@ fn a_server_without_etags_is_asked_for_its_whole_calendar() {
         .sync_account(on_server.account, StartedBy::FreeCal)
         .unwrap();
 
+    assert_eq!(proxy.requests_holding("sync-collection"), 0);
+}
+
+/// The First Sync, with no ETags to compare yet, is a Full Fetch. After it,
+/// the ETags tell what is new or changed, and the listing what went.
+#[test]
+fn a_server_without_sync_tokens_is_asked_only_for_what_its_etags_say_changed() {
+    let proxy = RewritingProxy::without_sync_tokens(Radicale::shared());
+    let at_seven = |uid, title: &str| {
+        let times = "DTSTART:20261005T070000Z\nDTEND:20261005T073000Z";
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{title}\n{times}\nEND:VEVENT\n"
+        ))
+    };
+    let names = ["standup", "review", "lunch", "dentist"];
+    let fetches = || names.map(|name| proxy.requests_holding(&format!("/{name}.ics")));
+    let on_server = OnServer::through(
+        &proxy,
+        &[
+            ("standup", at_seven("standup", "Standup")),
+            ("review", at_seven("review", "Review")),
+            ("lunch", at_seven("lunch", "Lunch")),
+        ],
+    );
+    let sync = || {
+        (on_server.core)
+            .sync_account(on_server.account, StartedBy::FreeCal)
+            .unwrap();
+    };
+    assert_eq!(fetches(), [1, 1, 1, 0]);
+    let before = newest_snapshot(&on_server.harness);
+
+    sync();
+    assert_eq!(fetches(), [1, 1, 1, 0], "nothing changed");
+    assert_eq!(newest_snapshot(&on_server.harness), before);
+
+    on_server.put("review", at_seven("review", "Review moved"));
+    on_server.delete_on_the_server("lunch");
+    on_server.put("dentist", at_seven("dentist", "Dentist"));
+    sync();
+
+    assert_eq!(fetches(), [1, 2, 1, 1]);
+    let mut titles = on_server.titles();
+    titles.sort();
+    assert_eq!(titles, ["Dentist", "Review moved", "Standup"]);
+    assert_eq!(
+        newest_snapshot(&on_server.harness),
+        SnapshotId(before.0 + 1),
+        "one Snapshot"
+    );
     assert_eq!(proxy.requests_holding("sync-collection"), 0);
 }
 

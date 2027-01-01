@@ -26,8 +26,8 @@ use crate::sync::{self, Recorder, WRITE_PERMISSION};
 use crate::{CalendarId, CoreError, ImportedEvent, Result};
 
 /// Runs the CalDAV Incoming Sync of `calendar`, as
-/// [`crate::sync::sync_calendar`] says: gets what changed since its sync
-/// token, or everything in a Full Fetch where it has none ([`Remote::changes`]),
+/// [`crate::sync::sync_calendar`] says: gets what changed by its sync token or
+/// its ETags, or everything in a Full Fetch ([`Remote::changes`]),
 /// and takes it in as one Snapshot, through `record`. A Calendar removed
 /// meanwhile ends it, before its next page is fetched, with
 /// [`CoreError::CalendarNotFound`].
