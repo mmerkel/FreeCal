@@ -1115,7 +1115,8 @@ impl Changes {
 
     /// Changes the fields `fields` shares with `was`, the Event as it was
     /// before; with `was` the Occurrence that was changed itself, all of
-    /// them. Leaves the time alone.
+    /// them. A description that reads as the new one does already stays as
+    /// stored, HTML or not. Leaves the time alone.
     fn follow(&self, fields: &mut EventFields, was: &EventFields) {
         if let Some(title) = &self.title
             && fields.title == was.title
@@ -1130,6 +1131,7 @@ impl Changes {
         if let Some(description) = &self.description
             && (&fields.description, fields.description_html)
                 == (&was.description, was.description_html)
+            && fields.description().text != *description
         {
             fields.description.clone_from(description);
             // HTML when it looks like it, as the reader takes it.

@@ -36,3 +36,14 @@ Spec: "Untrusted content"; "Sync engine". ADRs 0017 ("Part of the version"). Lay
   - **Layout plan:** "By ticket", 218, amended: no function of its own.
   - **Follow-up tickets:** none.
   - Conformance Breaches: none
+- 2027-01-01: Review of c718c3a..7a5caf9. Both axes were reviewed in one session, without sub-agents, as the ticket is small.
+  - **Fixed: a description left as it was could lose its HTML.** In a change for "all events" or "this and following events" made on an Exception whose own description is stored as HTML, the series takes that description (262), and the Exception was given it too, as plain text. So the Exception lost its formatting, and since this ticket its `X-ALT-DESC`, though the user changed only the title. A description that reads as the new one does already now stays as stored (`Changes::follow`, `core/src/event/scope.rs`), which also holds for the other Exceptions with "Also change the description" ticked. Test, failing before: `a_description_saved_as_it_was_keeps_its_html` (`core/tests/unimplemented_fields.rs`).
+  - **Checked, no finding:** every other edit compares the description with the text the editor showed, so one saved unchanged, or changed and changed back before saving, keeps its HTML, with line breaks or stored as HTML too. Changed back in a second save, the HTML is gone, as the first save dropped it; an Undo brings it back.
+  - **Decision 2, settled: fixed.** ADR 0017 now names the description's `X-ALT-DESC` among what an edit drops, where it speaks of the unknown parameters and in its consequences. It only records what this ticket decided. Decision 1's general rule is not in the ADR, as it is still for review.
+  - **Declined:** the edit (`belongs_to`) and the Event Comparison (`unimplemented_field_group`) each match `Read` and `KeptWith` of a Property Rule. Strongest con: a third kind must be added in both; the compiler names both places.
+  - **Declined:** a property, not a component, that another client names `VTIMEZONE` inside an Event now goes with a change of the times. Strongest con: content of another client is dropped; no client is known to write one.
+  - **Decision still for review:** 1, as built.
+  - Near miss: none; no later ticket of the part builds on decision 1. Stop: none.
+  - **New terms,** still for approval: code only, `belongs_to`. The review adds none.
+  - **Follow-up tickets:** 355 (unassigned), the series takes an Exception's unchanged description with its formatting.
+  - Conformance Breaches: none

@@ -503,6 +503,34 @@ fn another_title_in_any_scope_keeps_the_descriptions_html() {
     }
 }
 
+/// Saving the description as the editor shows it changes nothing of it,
+/// in lines or stored as HTML, also where the series takes it from an
+/// Exception.
+#[test]
+fn a_description_saved_as_it_was_keeps_its_html() {
+    for own in ["Own\\nlines", "<b>Own</b>"] {
+        for scope in [Scope::This, Scope::All] {
+            let (harness, core, home) = described(own);
+            let id = id_on(&core, "2026-10-12");
+            let before = tree(&harness, id);
+            let shown = details(&core, id).description;
+
+            describe(
+                &core,
+                home,
+                "2026-10-12",
+                scope,
+                ("Retro", shown.text.as_str()),
+            );
+
+            let id = id_on(&core, "2026-10-12");
+            assert_eq!(details(&core, id).title.as_str(), "Retro");
+            assert_eq!(details(&core, id).description, shown, "{own}, {scope:?}");
+            assert_eq!(tree(&harness, id), before, "{own}, {scope:?}");
+        }
+    }
+}
+
 /// Between two CalDAV Calendars, into a Local Calendar and out of it again.
 #[test]
 fn a_move_to_another_calendar_carries_them() {
