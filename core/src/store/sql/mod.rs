@@ -7,12 +7,13 @@
 //! the Calendar History's beside its Entry Versions, [`caldav`] for the
 //! Sync Engine's, and [`unguarded`] for the Unguarded Writes.
 //!
-//! Writing the tables a Guard holds, `entry_version`, `snapshot`,
-//! `caldav_server_object`, `caldav_ignored_resource` and `send_failure`,
-//! takes that Guard's Write Permission ([`HistoryWritePermission`],
-//! [`SyncEngineWritePermission`]), which only
-//! its module can make: so the compiler keeps everything else from writing
-//! them. A new write to one of those tables takes one too.
+//! Writing the tables a Guard holds, `event_entry`, `entry_version`,
+//! `entry_version_span`, `incoming_entry_version`, `snapshot`,
+//! `caldav_server_object`, `caldav_ignored_resource`, `send_failure` and
+//! `unconfirmed_sent_change`, takes that Guard's Write Permission
+//! ([`HistoryWritePermission`], [`SyncEngineWritePermission`]), which only its
+//! module can make: so the compiler keeps everything else from writing them. A
+//! new write to one of those tables takes one too.
 //!
 //! [`HistoryWritePermission`]: crate::history::HistoryWritePermission
 //! [`SyncEngineWritePermission`]: crate::sync::SyncEngineWritePermission
@@ -1306,8 +1307,7 @@ impl Store {
 
     /// (new term, code only) The UIDs of a Calendar with something to send,
     /// each once, in the order of their first differing Event Entries: the
-    /// Event Entries
-    /// whose two Current-Version Marks differ (ADR 0019).
+    /// Event Entries whose two Current-Version Marks differ (ADR 0019).
     pub(crate) fn uids_to_send(&self, calendar_id: CalendarId) -> Result<Vec<String>> {
         let uids = self
             .conn
@@ -1391,14 +1391,13 @@ impl Store {
         Ok(differing)
     }
 
-    /// The Unsent Changes of the current Events of the UID `uid` in a
-    /// Calendar, those taken back after a send whose answer was lost too
-    /// (the view `unsent_event_entry`), in the order of their Event Entries,
-    /// each since the Snapshot
-    /// its current Entry Version became current with, and with the UID's Send
-    /// Failure, if any. One whose Snapshot was dropped counts since the oldest
-    /// kept, which is later than the truth (until ticket 185 decides). One of
-    /// a deleted Event isn't among them, as no Event shows it.
+    /// The Unsent Changes of the current Events of the UID `uid` in a Calendar,
+    /// those taken back after a send whose answer was lost too (the view
+    /// `unsent_event_entry`), in the order of their Event Entries, each since
+    /// the Snapshot its current Entry Version became current with, and with the
+    /// UID's Send Failure, if any. One whose Snapshot was dropped counts since
+    /// the oldest kept, which is later than the truth (until ticket 185
+    /// decides). One of a deleted Event isn't among them, as no Event shows it.
     pub(crate) fn unsent_changes_of(
         &self,
         calendar_id: CalendarId,

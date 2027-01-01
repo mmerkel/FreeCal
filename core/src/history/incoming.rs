@@ -38,8 +38,13 @@ impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
         let calendar_id = plan.calendar_id();
         for uid_plan in plan.uids() {
             let uid = uid_plan.uid();
-            let differed =
-                (snapshot_writer.database_transaction).differing_event_entries(calendar_id, uid)?;
+            // Asked only until the Calendar counts as changed.
+            let differed = if snapshot_writer.calendars.contains(&calendar_id) {
+                None
+            } else {
+                let database_transaction = &snapshot_writer.database_transaction;
+                Some(database_transaction.differing_event_entries(calendar_id, uid)?)
+            };
             let contents: ContentsAfterwards = (uid_plan.contents().iter())
                 .map(|(&event_entry, content)| {
                     (event_entry, content.clone().map(ContentAfterwards::New))
@@ -66,9 +71,11 @@ impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
             // ended without a Snapshot: `Core::sync_calendar` sends the Signal
             // only where there were some, or Unconfirmed Sent Changes, when
             // the sync began.
-            let differing =
-                (snapshot_writer.database_transaction).differing_event_entries(calendar_id, uid)?;
-            if differing != differed {
+            if let Some(differed) = differed
+                && (snapshot_writer.database_transaction)
+                    .differing_event_entries(calendar_id, uid)?
+                    != differed
+            {
                 snapshot_writer.calendar_changed(calendar_id);
             }
         }
