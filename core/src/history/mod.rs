@@ -152,7 +152,7 @@ impl SnapshotOrigin {
         }
     }
 
-    /// (new term) Whether it is a forward step, which Ctrl+Z takes back: a
+    /// Whether it is a forward step, which Ctrl+Z takes back: a
     /// change of the user's own or a redo (ADR 0020, "Ctrl+Z and redo scan
     /// the line").
     pub(crate) fn is_forward_step(self) -> bool {

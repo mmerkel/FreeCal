@@ -47,3 +47,5 @@ Spec: "Untrusted content". ADR 0021 (case 1). `CODING_STANDARDS.md`, "Conformanc
   - 1, decision, for review, stays open: one comment for all these `CHECK`s. No later ticket builds on it, so no `Stop:` and no near miss.
   - Terms: "Sync Outcome" (new term), how a finished sync ended: Synced, Offline or Sync Error; proposed place: glossary (Internals). It is older than this ticket (15) and in the new comment in `schema.rs`; no approval found in the tickets.
   - Follow-up tickets: none. Conformance Breaches: none added or ended; item 3 only reworded.
+- 2027-01-01, the user, on decision 1: OK as built. **Sync Outcome** is approved and in `GLOSSARY.md` (Internals).
+- 2027-01-01, the user, on `/simplify` of part A (`483e1f0`): its decision, the assertion in `edit_event`, is OK as built, and its code-only terms are approved.

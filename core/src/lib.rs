@@ -1051,7 +1051,7 @@ impl Core {
         )
     }
 
-    /// (new term) The counts [`Core::exception_counts`] gives for `edit`, of
+    /// The counts [`Core::exception_counts`] gives for `edit`, of
     /// the Occurrence `handed` as read at the Snapshot `read`.
     fn counts_in_scope(
         &self,

@@ -688,7 +688,7 @@ export class WindowDialogs {
     this.#toast = { message, action, stays: false };
   }
 
-  /** (new term) The toast says the problem `message`, and stays until dismissed. */
+  /** The toast says the problem `message`, and stays until dismissed. */
   #showProblem(message: string) {
     this.#toast = { message, stays: true };
   }

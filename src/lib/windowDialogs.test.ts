@@ -43,7 +43,7 @@ const recurringDetails = branded<OccurrenceDetails>(
 const single = eventEntryId(3);
 const singleIdentity = { event: single };
 const singleReference = occurrenceReference(singleIdentity, 'single');
-/** (new term) The sample details of an Occurrence of `kind`. */
+/** The sample details of an Occurrence of `kind`. */
 const detailsOfKind = (kind: OccurrenceKind) =>
   branded<OccurrenceDetails>(
     samples.OccurrenceDetails.find((details) => details.reference.kind === kind)!,
@@ -68,7 +68,7 @@ async function started(core = new FakeCore()) {
   return { core, model, dialogs };
 }
 
-/** (new term) Window Dialogs with `details` open, by `identity`. */
+/** Window Dialogs with `details` open, by `identity`. */
 async function detailsOpen(details: OccurrenceDetails, identity = details.reference.identity) {
   const opened = await started();
   opened.core.answer('occurrenceDetails', details);

@@ -36,7 +36,7 @@ export function gridId(occurrence: Occurrence): string {
   return identityText(occurrence.reference.identity);
 }
 
-/** (new term) The Occurrence that FullCalendar shows as `event`, from its `extendedProps`. */
+/** The Occurrence that FullCalendar shows as `event`, from its `extendedProps`. */
 export function occurrenceOf(event: Pick<GridEvent, 'extendedProps'>): Occurrence {
   return event.extendedProps.occurrence as Occurrence;
 }

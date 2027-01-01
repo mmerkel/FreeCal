@@ -487,7 +487,7 @@ pub fn dentist(calendar_id: CalendarId) -> EventDraft {
     )
 }
 
-/// (new term) A single Event, Dentist on 7 October 2026 at 10:00, as the grid reads it.
+/// A single Event, Dentist on 7 October 2026 at 10:00, as the grid reads it.
 pub fn read_dentist(core: &Core, calendar_id: CalendarId) -> Occurrence {
     let times = timed("2026-10-07T10:00:00", "2026-10-07T11:00:00");
     core.create_event(draft(calendar_id, "Dentist", times))

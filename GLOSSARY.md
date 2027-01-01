@@ -76,6 +76,10 @@ The zone a Calendar's setting gives its Floating Events. Planned (tickets 247 to
 A strip at the top of the editor, above the fields, that tells the user something about the Event being edited and offers its choices: that the Event changed meanwhile, that it was deleted meanwhile, or that it is in an open Conflict. The draft stays editable below it. Where the user has to choose between their draft and a change made meanwhile, part by part, the Field Group Comparison asks, not the Notice. Planned (tickets 291 and 205).
 _Avoid_: Banner, editor warning
 
+**FreeCal Dev**:
+The app that a build from the repository makes, beside the installed FreeCal, with its own Local Store, keyring entries, name and icon.
+_Avoid_: Development version, debug build, test app
+
 ## Storage
 
 **Local Store**:
@@ -420,6 +424,10 @@ _Avoid_: Sync timer, sync loop, syncer
 The regular sync of every server Account, every 5 minutes while the window is open and every 15 minutes in the background. Any sync of every Account restarts its period.
 _Avoid_: Refresh, periodic sync, tick
 
+**Sync Outcome**:
+How a finished sync ended: Synced, Offline or Sync Error.
+_Avoid_: Sync result, Sync Status (it can also be Syncing)
+
 **Running Sync**:
 One sync of a server Account or Calendar while it runs, from its start, which shows Syncing, to its end, which gives its Sync Status how it ended. Ending it is the only way a sync changes a Sync Status; one dropped without an end leaves the Sync Status as before the sync.
 _Avoid_: Sync job, sync handle, active sync
@@ -471,3 +479,11 @@ _Avoid_: Stale write, edit conflict
 **Window Shown**:
 Whether the window has been shown since FreeCal started. Once it has, the shell no longer shows the window by itself when the frontend is slow to start, since the user may have closed it to the tray.
 _Avoid_: Shown once, first show
+
+**App ID**:
+The reverse-domain name the desktop knows an app by. FreeCal and FreeCal Dev each have their own.
+_Avoid_: Bundle identifier, package name
+
+**Packaged configuration**:
+The second configuration file, `src-tauri/tauri.packaged.conf.json`, that makes a build FreeCal instead of FreeCal Dev.
+_Avoid_: Release configuration, production configuration

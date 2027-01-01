@@ -6,7 +6,7 @@
 
 Release: `release-0.1.md`, "The manual test"; US-94 to US-97. ADRs 0019, 0026, 0027.
 
-**Blocked by:** 11, 18, 28, 197, 203, 207, 218, 243, 330, 332, 334
+**Blocked by:** 11, 18, 28, 197, 203, 207, 218, 243, 330, 332, 334, 343
 
 **Status:** ready-for-human
 

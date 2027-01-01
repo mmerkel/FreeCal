@@ -76,6 +76,7 @@ The order of the rows is the order of work. Each ticket has the line `**Version:
 
 | Ticket | What 0.1 builds |
 |---|---|
+| 343 | CalDAV Accounts only over `https://`, and no login inside the address |
 | 242 | The calendar level of a text isn't kept |
 | 186 | Entry Versions carry the Unimplemented Fields |
 | 187 | The Sender builds from Entry Versions |
@@ -140,7 +141,7 @@ Rules for the tickets above, kept from the redesign plan (whole: `git show desig
 | Part | Start commit | Then | `/simplify` done up to |
 |---|---|---|---|
 | A | `42b5fe6` (where the redesign's last `/simplify` ended) | `/simplify` | `d1ecfa3` |
-| B, 242 to 189 | | `/simplify` | |
+| B, 343 to 189 | | `/simplify` | |
 | B, 192 to 18 | | `/simplify`, then `/improve-codebase-architecture` over all of B | |
 | C and D | | `/simplify`, then `/improve-codebase-architecture` | |
 

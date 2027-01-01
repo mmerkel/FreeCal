@@ -34,3 +34,4 @@ Release: `release-0.1.md`, "What 0.1 includes"; "Untrusted content"; "Sync engin
 ## Comments
 
 - 2026-12-31: written in session 3 of `.scratch/release-0.1-work-plan.md`.
+- 2027-01-01, the user: `http://` addresses stay allowed here, though CalDAV Accounts refuse them (343); the window warns (334). No change to this ticket.

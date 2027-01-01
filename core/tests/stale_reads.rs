@@ -182,7 +182,7 @@ fn rename_alone(core: &Core, date: &str, title: &str) {
         .unwrap();
 }
 
-/// (new term) A change of the title of every Occurrence of the series of the
+/// A change of the title of every Occurrence of the series of the
 /// one on `date`, read again first.
 fn rename_series(core: &Core, date: &str, title: &str) {
     let now = on(core, date);

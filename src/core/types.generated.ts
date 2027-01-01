@@ -55,7 +55,7 @@ colour: Colour | null,
 readOnly: boolean, };
 
 /**
- * (new term) Why a step can't be taken back (ADR 0027). Where several
+ * Why a step can't be taken back (ADR 0027). Where several
  * reasons apply, a Calendar's is named before an Event's, and a removed
  * Calendar's first, as nothing ends that one.
  */
@@ -94,7 +94,7 @@ export type CalendarSyncStatus = { calendarId: CalendarId, report: SyncStatusRep
 firstSyncUnfinished: boolean, };
 
 /**
- * (new term) How many Events, UIDs in the Calendar `calendar`, an Undo or
+ * How many Events, UIDs in the Calendar `calendar`, an Undo or
  * a redo changed there.
  */
 export type ChangedIn = { calendar: CalendarId, events: number, };

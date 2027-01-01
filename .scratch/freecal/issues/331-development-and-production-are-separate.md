@@ -74,3 +74,4 @@ Release: `release-0.1.md`, "What 0.1 includes". ADRs 0005, 0006.
   - Switched-off tests: none off or on. Conformance Breaches: none. Follow-up tickets: none.
 - 2026-12-31, the user, on decision 1: purple is OK. No code changes.
 - 2026-12-31, the user has deleted the old FreeCal passwords in the GNOME keyring and the old development data directory, so nothing named above is left that the first installed FreeCal would find.
+- 2027-01-01, the user, on decisions 2 to 6: OK as built. The terms are approved; **FreeCal Dev**, **app ID** and **packaged configuration** are in `GLOSSARY.md`.

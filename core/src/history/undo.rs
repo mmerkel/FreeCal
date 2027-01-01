@@ -62,7 +62,7 @@ pub struct NamedChange {
     pub made_at: DateTime<Utc>,
 }
 
-/// (new term) How many Events, UIDs in the Calendar `calendar`, an Undo or
+/// How many Events, UIDs in the Calendar `calendar`, an Undo or
 /// a redo changed there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -83,7 +83,7 @@ pub enum UndoReply {
     NothingToTakeBack,
 }
 
-/// (new term) Why a step can't be taken back (ADR 0027). Where several
+/// Why a step can't be taken back (ADR 0027). Where several
 /// reasons apply, a Calendar's is named before an Event's, and a removed
 /// Calendar's first, as nothing ends that one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -274,7 +274,7 @@ pub(in crate::store) fn computed<T: FromSql>(row: &Row, index: usize) -> rusqlit
     read_column(row, index)
 }
 
-/// (new term) The condition for the Version Spans open just after the
+/// The condition for the Version Spans open just after the
 /// Snapshot `?3`: begun with or before it, an empty `begin` before every
 /// Snapshot kept, and not ended by it.
 const OPEN_AT: &str =
@@ -700,7 +700,7 @@ impl Store {
         ))
     }
 
-    /// (new term) The Entry Versions of the UID `uid` in the Calendar
+    /// The Entry Versions of the UID `uid` in the Calendar
     /// `calendar_id`, in the order they were written, whose Version Spans
     /// meet `condition`, SQL that names the Snapshot `snapshot` as `?3`.
     fn uid_versions_where(
@@ -1427,7 +1427,7 @@ mod tests {
         );
     }
 
-    /// (new term) The steps SQLite plans for the query `sql` with `params`.
+    /// The steps SQLite plans for the query `sql` with `params`.
     fn query_plan(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Vec<String> {
         conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
             .unwrap()
