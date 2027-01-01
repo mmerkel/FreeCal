@@ -120,9 +120,10 @@ const MIGRATIONS: &[&str] = &[
     //
     // A row of `send_failure` is the Send Failure of a Calendar and UID with
     // Unsent Changes: why the Sender's last try didn't send them, as the
-    // JSON of `SendFailure`; none before a try, or when a try failed for a
-    // reason its Account or Calendar shows. Untrusted when read. That its UID
-    // still differs is the Store Check's (`send_failure_is_of_what_differs`).
+    // JSON of `SendFailure`; none before a try; a try that fails for a
+    // reason its Account or Calendar shows leaves it as it is. Untrusted
+    // when read. That its UID still differs is the Store Check's
+    // (`send_failure_is_of_what_differs`).
     //
     // Ticket 13: whether closing the window keeps FreeCal running in the
     // background where a tray exists, and whether it starts at login. Both

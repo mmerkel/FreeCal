@@ -171,8 +171,9 @@ const INVARIANTS: &[Invariant] = &[
     Invariant {
         name: "send_failure_is_of_what_differs",
         rule: "A Send Failure's Calendar and UID have an Unsent Change, an Event Entry that \
-               differs between the two Current-Version Marks (ticket 192): one left behind \
-               would show on the UID's next change.",
+               differs between the two Current-Version Marks (ADR 0023, \"Where the \
+               invariants are recorded\"): one left behind would show on the UID's \
+               next change.",
         query: "SELECT 'send_failure ' || send_failure.rowid FROM send_failure \
                 WHERE NOT EXISTS (SELECT 1 FROM differing_event_entry AS differing \
                     WHERE differing.calendar_id = send_failure.calendar_id \

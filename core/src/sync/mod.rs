@@ -235,13 +235,14 @@ fn read_server_read_only(
 }
 
 /// Why the Sender's last try to send the Unsent Changes of a UID didn't
-/// send them (new term: Send Failure), kept by Calendar and UID until a send
+/// send them (a Send Failure), kept by Calendar and UID until a send
 /// succeeds or the UID differs no more from what the server has, for "Not yet
 /// synced: …" with its reason (spec: "Event details"). It covers only what is
 /// about the UID itself. What is about its Account or Calendar is that one's
 /// Sync Status instead, and stores none: the Account Offline, the Calendar's
 /// Sync Error (the server refusing writes, a paused Calendar) or its First
-/// Sync unfinished. An Unsent Change never tried has none either. The Local
+/// Sync unfinished; one from an earlier try stays. A UID never tried has none. A
+/// change made after the try shows it too, until the next try. The Local
 /// Store keeps it as its JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -285,7 +286,7 @@ impl SendFailure {
 }
 
 /// The Sync Engine's Write Permission (ADR 0015), which the writes of the
-/// Server Objects and of the Ignored Resources take. Its field is
+/// Server Objects, of the Ignored Resources and of a new Send Failure take. Its field is
 /// private to this module, so that nothing else can make one.
 pub(crate) struct SyncEngineWritePermission(());
 

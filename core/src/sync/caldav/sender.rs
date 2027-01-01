@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 
 use super::{ResourceVersion, deleted_by_sender, keep_object};
 use crate::event::Loaded;
-use crate::history::{server_took, uids_to_send};
+use crate::history::{events_to_send, server_took};
 use crate::ical::write::{LeftOut, write_resource};
 use crate::logged::logged;
 use crate::remote::{Precondition, Remote, WriteOutcome};
@@ -57,12 +57,12 @@ pub(crate) fn send(
     &(calendar_id, ref url, _): &CalendarToSync,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    let to_send = ToSend::all(&store.lock().unwrap(), calendar_id, url)?;
+    let uids = ToSend::all(&store.lock().unwrap(), calendar_id, url)?;
     let mut tried = Vec::new();
     let mut failed = None;
-    for to_send in &to_send {
+    for to_send in &uids {
         match to_send.send(remote, now) {
-            Ok(tried_send) => tried.push((to_send, tried_send)),
+            Ok(became) => tried.push((to_send, became)),
             Err(error) if beyond_uid(&error) => {
                 failed = Some(error);
                 break;
@@ -77,10 +77,17 @@ pub(crate) fn send(
         }
     }
     if !tried.is_empty() {
-        store.lock().unwrap().write(|database_transaction| {
+        let recorded = store.lock().unwrap().write(|database_transaction| {
             (tried.iter())
-                .try_for_each(|(to_send, tried)| to_send.record(database_transaction, tried))
-        })?;
+                .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))
+        });
+        if let Err(error) = recorded {
+            // One error is returned, so the send's own goes to the Log.
+            if let Some(failed) = failed {
+                log::warn!("Sending to Calendar {} failed: {failed}", calendar_id.0);
+            }
+            return Err(error);
+        }
     }
     failed.map_or(Ok(()), Err)
 }
@@ -115,7 +122,7 @@ enum Tried {
 impl<'a> ToSend<'a> {
     /// Each UID with Unsent Changes of the Calendar `calendar_id` at `url`.
     fn all(store: &Store, calendar_id: CalendarId, url: &'a str) -> Result<Vec<Self>> {
-        (uids_to_send(store, calendar_id)?.into_iter())
+        (events_to_send(store, calendar_id)?.into_iter())
             .map(|events| {
                 let held = store.server_object(calendar_id, events.uid())?;
                 Ok(Self {
@@ -151,8 +158,8 @@ impl<'a> ToSend<'a> {
             // No state FreeCal writes: an Event Entry with the server's mark
             // has a Server Object (the Store Check's
             // `server_marks_have_a_server_object`), and a deleted one without
-            // it doesn't differ. The server has nothing to delete.
-            (None, None) => WriteOutcome::Done(Tried::Deleted),
+            // it doesn't differ. A bug, so FreeCal stops (ADR 0021).
+            (None, None) => unreachable!("a UID to send has neither Events nor a Server Object"),
             (Some(written), None) => {
                 let name = new_resource_name(self.events.uid());
                 remote
@@ -206,11 +213,21 @@ impl<'a> ToSend<'a> {
     /// round; of any other why it wasn't sent, its Send Failure. A Server
     /// Object written without an ETag is fetched by the next Incoming Sync (ADR
     /// 0015); so are the Ignored Resources holding the UID of a deleted one,
-    /// one of which takes it over ([`deleted_by_sender`]).
+    /// one of which takes it over ([`deleted_by_sender`]). A Server Object
+    /// created at the address where another UID's is still kept, which the
+    /// server must have deleted since, isn't recorded, as if FreeCal had
+    /// stopped here: the next Incoming Sync finds its ETag changed and takes in
+    /// both UIDs.
     fn record(&self, database_transaction: &DatabaseTransaction, tried: &Tried) -> Result<()> {
         let (calendar_id, uid) = (self.calendar_id, self.events.uid());
         match tried {
-            Tried::Written(object) => keep_object(database_transaction, calendar_id, object, uid)?,
+            Tried::Written(object) => {
+                let kept = database_transaction.uid_at(calendar_id, &object.href)?;
+                if kept.is_some_and(|kept| kept != uid) {
+                    return Ok(());
+                }
+                keep_object(database_transaction, calendar_id, object, uid)?;
+            }
             Tried::Deleted => deleted_by_sender(database_transaction, calendar_id, uid)?,
             Tried::NotSent(send_failure) => {
                 return database_transaction.set_send_failure(
@@ -663,6 +680,40 @@ mod tests {
         assert_eq!(failures, [None, None]);
         let held = store.server_object(calendar_id, "dentist").unwrap();
         assert!(held.is_some());
+    }
+
+    /// The review of ticket 192: of two UIDs the server refuses the first and
+    /// takes the second. Only the second's has a server's mark afterwards, and
+    /// only the first a Send Failure.
+    #[test]
+    fn a_refused_uid_differs_still_beside_one_the_server_took() {
+        let (_directory, store, calendar_id) = with_dentist(None);
+        change(&store, |snapshot_writer| {
+            snapshot_writer.create("lunch", &dentist(calendar_id, "Lunch"))
+        });
+        let answers = Cell::new(0);
+        let server = Answering::new(|| {
+            answers.set(answers.get() + 1);
+            match answers.get() {
+                1 => Err(CoreError::ServerRefused {
+                    status: 507,
+                    message: "Full".to_owned(),
+                }),
+                _ => done(),
+            }
+        });
+
+        let (sent, failures) = send_failures(&server, &store, calendar_id);
+
+        assert!(matches!(
+            sent,
+            Err(CoreError::ServerRefused { status: 507, .. })
+        ));
+        assert!(matches!(failures[..], [Some(SendFailure::Failed { .. })]));
+        let store = store.lock().unwrap();
+        assert_eq!(store.unsent_uids(calendar_id).unwrap(), ["dentist"]);
+        let held = |uid| store.server_object(calendar_id, uid).unwrap().is_some();
+        assert_eq!([held("dentist"), held("lunch")], [false, true]);
     }
 
     /// Ticket 192: the user takes the change back while the server refuses

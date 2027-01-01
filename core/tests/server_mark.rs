@@ -6,10 +6,11 @@
 
 mod support;
 
-use freecal_core::{EventDraft, EventEntryId, ScopeChoice, SendFailure, StartedBy};
+use freecal_core::{EventDraft, EventEntryId, ExistingEvents, ScopeChoice, SendFailure, StartedBy};
 use support::radicale::{Radicale, RewritingProxy};
 use support::{
-    OnServer, ctrl_z, dentist, draft, ics, newest_snapshot, on, reference, reschedule_all, timed,
+    OnServer, ctrl_z, dentist, draft, ics, import, newest_snapshot, on, reference, reschedule_all,
+    timed,
 };
 
 impl OnServer {
@@ -413,12 +414,92 @@ fn a_change_made_while_the_requests_run_is_sent_by_the_next_outgoing_sync() {
     on_server.assert_marked_as_on_the_server();
 }
 
+/// The review of ticket 192: what the server took is recorded in the one
+/// closing Database Transaction, not UID by UID: while the answer about the
+/// second is on its way, the first still differs.
+#[test]
+fn an_outgoing_sync_records_nothing_before_its_last_answer() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(
+        &proxy,
+        &[
+            ("standup", titled("standup", "Standup")),
+            ("review", titled("review", "Review")),
+        ],
+    )
+    .writable();
+    on_server.rename("Standup", "First sent");
+    on_server.rename("Review", "Second sent");
+    // The UID whose Event Entry came first is sent first.
+    let first: Vec<String> = on_server
+        .harness
+        .read_local_store("SELECT uid FROM event_entry ORDER BY id LIMIT 1");
+    let second = match first[0].as_str() {
+        "standup" => "SUMMARY:Second sent",
+        _ => "SUMMARY:First sent",
+    };
+    let held = proxy.hold_answer(second);
+
+    std::thread::scope(|scope| {
+        let syncing = scope.spawn(|| on_server.sync());
+        held.wait();
+        assert_eq!(proxy.requests_holding("BEGIN:VEVENT"), 2);
+        assert_eq!(on_server.differing(), ["review", "standup"]);
+        drop(held);
+        syncing.join().unwrap();
+    });
+
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.assert_marked_as_on_the_server();
+}
+
+/// The review of ticket 192: the server deleted "Old", whose resource has the
+/// address a new Event's UID gives, and FreeCal hasn't seen that yet. The new
+/// Event is created there; the rest of the Outgoing Sync is recorded, and the
+/// Incoming Sync after it takes in both.
+#[test]
+fn a_create_at_the_address_of_an_event_gone_from_the_server_is_taken_in_by_the_incoming_sync() {
+    let on_server = OnServer::writable_with(&[
+        ("new", titled("old", "Old")),
+        ("standup", titled("standup", "Standup")),
+    ]);
+    on_server.delete_on_the_server("new");
+    on_server.rename("Standup", "Standup moved");
+    import(
+        &on_server.core,
+        on_server.work,
+        titled("new", "New"),
+        ExistingEvents::Update,
+    );
+
+    on_server.sync();
+
+    let mut titles = on_server.titles();
+    titles.sort();
+    assert_eq!(titles, ["New", "Standup moved"]);
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.assert_marked_as_on_the_server();
+}
+
 /// Ticket 192 (ADR 0019, "An Outgoing Sync"): FreeCal stops after the
 /// server took an update, a create and a delete, and before the closing
 /// Database Transaction. All three still show as unsent, and the next
 /// Incoming Sync finds them on the server, without a Snapshot.
 #[test]
 fn a_stop_before_the_closing_transaction_is_repaired_by_the_next_incoming_sync() {
+    repairs_a_stop_before_the_closing_transaction(OnServer::sync_incoming_only);
+}
+
+/// As above, by a whole sync, whose Outgoing Sync comes first: the server
+/// refuses all three, as it holds them, and the Incoming Sync after it ends
+/// the Send Failures too.
+#[test]
+fn a_stop_before_the_closing_transaction_is_repaired_by_the_next_sync() {
+    repairs_a_stop_before_the_closing_transaction(OnServer::sync);
+}
+
+/// Arranges the stop and lets `sync` repair it.
+fn repairs_a_stop_before_the_closing_transaction(sync: impl Fn(&OnServer)) {
     let on_server = OnServer::with(&[
         ("standup", titled("standup", "Standup")),
         ("gone", titled("gone", "Gone")),
@@ -448,11 +529,15 @@ fn a_stop_before_the_closing_transaction_is_repaired_by_the_next_incoming_sync()
     assert_eq!(on_server.unsent(on_server.work), 3);
     let before = newest_snapshot(&on_server.harness);
 
-    on_server.sync_incoming_only();
+    sync(&on_server);
 
     assert_eq!(newest_snapshot(&on_server.harness), before);
     assert_eq!(on_server.unsent(on_server.work), 0);
     assert_eq!(on_server.titles(), ["Standup moved", "Dentist"]);
+    let failures: Vec<i64> = on_server
+        .harness
+        .read_local_store("SELECT COUNT(*) FROM send_failure");
+    assert_eq!(failures, [0]);
     on_server.assert_marked_as_on_the_server();
 }
 

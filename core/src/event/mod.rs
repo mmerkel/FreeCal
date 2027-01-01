@@ -167,9 +167,10 @@ pub enum Apart {
     NamesNoOccurrence,
 }
 
-/// The Unsent Change of an Event as the window gets it: since when it
-/// waits, the Event's latest change, and why the Sender's last try to send
-/// its UID failed, none before a try.
+/// The Unsent Change of an Event as the window gets it: when the Event was
+/// last changed, and the Send Failure of its UID, if any. That one may be older
+/// than this change, or about another Event of the UID, as the UID's Events are
+/// sent together.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -197,8 +198,8 @@ pub struct Occurrence {
     /// Whether its Event has guests, which makes it read-only (spec:
     /// "Attendees"), as [`OccurrenceDetails::has_guests`] says.
     pub has_guests: bool,
-    /// Since when its Event has an Unsent Change, an instant in RFC 3339
-    /// UTC, for the dashed outline (spec: "Event chips stay sparse"); none
+    /// When its Event, which has an Unsent Change, was last changed, an instant
+    /// in RFC 3339 UTC, for the dashed outline (spec: "Event chips stay sparse"); none
     /// when it has none. It is its Event's [`OccurrenceDetails::unsent_change`]: an
     /// Occurrence that an Exception changed has the Exception's, any other
     /// Occurrence of a Recurring Event the Recurring Event's.
@@ -1343,8 +1344,8 @@ pub(crate) fn create_event(
 /// first by ID, paired by Occurrence. An Occurrence of the rule is identified
 /// by its Recurring Event's ID and its original start in the form of its
 /// Recurring Event's start (ADR 0022), any other by its Event's ID alone
-/// ([`OccurrenceIdentity`]). Each says since when its Event has an
-/// Unsent Change, if it has one.
+/// ([`OccurrenceIdentity`]). Each says when its Event was last
+/// changed, if it has an Unsent Change.
 pub(crate) fn occurrences(
     store: &DatabaseTransaction,
     from: NaiveDate,

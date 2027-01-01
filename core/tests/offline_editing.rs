@@ -1,7 +1,7 @@
 //! Offline editing and replay (ticket 18): changes made while an Account is
 //! Offline wait as Unsent Changes and are sent once the network returns;
-//! Occurrences and Events say whether they have an Unsent Change, since
-//! when and why its last send failed; and quitting first tries to send
+//! Occurrences and Events say whether they have an Unsent Change, when
+//! they were last changed and why its last send failed; and quitting first tries to send
 //! what waits, for a few seconds. Tested against Radicale.
 
 mod support;
@@ -91,7 +91,7 @@ fn the_networks_return_sends_what_waited() {
 }
 
 #[test]
-fn an_occurrence_says_since_when_it_has_unsent_changes() {
+fn an_occurrence_with_an_unsent_change_says_when_it_was_last_changed() {
     let on_server = OnServer::launched_writable();
     on_server.core.set_network_available(false);
     on_server.create_dentist();

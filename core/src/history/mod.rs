@@ -26,7 +26,7 @@ pub use event_history::{
 pub(crate) use incoming::IncomingSyncWriter;
 pub use undo::{BlockedReason, ChangedIn, NamedChange, UndoReply, Undone};
 pub(crate) use undo::{ctrl_z, redo};
-pub(crate) use unsent::{UnsentChanges, has_unsent_changes, uids_to_send};
+pub(crate) use unsent::{UnsentChanges, events_to_send, has_unsent_changes};
 
 use std::collections::BTreeMap;
 

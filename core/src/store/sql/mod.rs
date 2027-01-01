@@ -1309,7 +1309,8 @@ impl Store {
     }
 
     /// (new term, code only) The Send Failure of the UID `uid` in a Calendar,
-    /// none when its last try didn't fail by itself, or there was none.
+    /// none when no try failed for a reason of its own since the UID was last
+    /// sent or last equalled what the server has.
     pub(crate) fn send_failure(
         &self,
         calendar_id: CalendarId,

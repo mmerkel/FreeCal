@@ -10,7 +10,7 @@ import type {
 import { errorText, t, type MessageKey } from '../i18n';
 
 /**
- * How long an Unsent Change waits before its Occurrence gets the dashed
+ * How long after an Event's latest Unsent Change its Occurrence gets the dashed
  * outline, so that the outline doesn't flash on every edit sent at once
  * (spec: "Event chips stay sparse").
  */
@@ -18,8 +18,8 @@ export const OUTLINE_DELAY_MS = 5000;
 
 /**
  * When the Occurrence's dashed outline is due, in epoch milliseconds: at
- * once while its Account is Offline (`offline`), otherwise once its Unsent
- * Change waited {@link OUTLINE_DELAY_MS}. Undefined when it has none.
+ * once while its Account is Offline (`offline`), otherwise
+ * {@link OUTLINE_DELAY_MS} after its Event's latest Unsent Change. Undefined when it has none.
  */
 export function outlineDue(occurrence: Occurrence, offline: boolean): number | undefined {
   if (occurrence.unsentSince === null) return undefined;

@@ -282,8 +282,8 @@ reference: OccurrenceReference, calendarId: CalendarId, title: string, shownTime
  */
 hasGuests: boolean,
 /**
- * Since when its Event has an Unsent Change, an instant in RFC 3339
- * UTC, for the dashed outline (spec: "Event chips stay sparse"); none
+ * When its Event, which has an Unsent Change, was last changed, an instant
+ * in RFC 3339 UTC, for the dashed outline (spec: "Event chips stay sparse"); none
  * when it has none. It is its Event's [`OccurrenceDetails::unsent_change`]: an
  * Occurrence that an Exception changed has the Exception's, any other
  * Occurrence of a Recurring Event the Recurring Event's.
@@ -509,13 +509,14 @@ export type ScopeExceptions = { stay: number, dropped: number, cancelledBack: nu
 
 /**
  * Why the Sender's last try to send the Unsent Changes of a UID didn't
- * send them (new term: Send Failure), kept by Calendar and UID until a send
+ * send them (a Send Failure), kept by Calendar and UID until a send
  * succeeds or the UID differs no more from what the server has, for "Not yet
  * synced: …" with its reason (spec: "Event details"). It covers only what is
  * about the UID itself. What is about its Account or Calendar is that one's
  * Sync Status instead, and stores none: the Account Offline, the Calendar's
  * Sync Error (the server refusing writes, a paused Calendar) or its First
- * Sync unfinished. An Unsent Change never tried has none either. The Local
+ * Sync unfinished; one from an earlier try stays. A UID never tried has none. A
+ * change made after the try shows it too, until the next try. The Local
  * Store keeps it as its JSON.
  */
 export type SendFailure = { "kind": "serverChanged" } | { "kind": "addressTaken" } | { "kind": "waitingForServerVersion" } | { "kind": "unbuildable" } | { "kind": "failed", error: ErrorCode, };
@@ -656,9 +657,10 @@ export type UndoReply = { "kind": "undone" } & Undone | { "kind": "blocked", rea
 export type Undone = { takenBack: SnapshotId, namedChange: NamedChange, title: string | null, changed: Array<ChangedIn>, };
 
 /**
- * The Unsent Change of an Event as the window gets it: since when it
- * waits, the Event's latest change, and why the Sender's last try to send
- * its UID failed, none before a try.
+ * The Unsent Change of an Event as the window gets it: when the Event was
+ * last changed, and the Send Failure of its UID, if any. That one may be older
+ * than this change, or about another Event of the UID, as the UID's Events are
+ * sent together.
  */
 export type UnsentChange = {
 /**

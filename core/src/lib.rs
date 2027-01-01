@@ -1179,7 +1179,7 @@ impl Core {
 
     /// Sends "Occurrences changed" for the Calendars of a Snapshot just
     /// made, once the Store lock is released. A change of `origin`
-    /// other than a sync can add Unsent Changes, so it also sends "Sync
+    /// other than a sync can add or end Unsent Changes, so it also sends "Sync
     /// status changed" for those of its Calendars that are a server
     /// Account's, and their Accounts; a sync sends its own as it ends.
     fn signal<T>(&self, written: history::Written<T>, origin: SnapshotOrigin) -> T {

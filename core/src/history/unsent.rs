@@ -1,9 +1,10 @@
 //! What differs between the two Current-Version Marks of a server Calendar
-//! (ADR 0019, "What to send"): its Unsent Changes, which no list keeps. This
-//! module is the one reader of them: the Sender, the Unsent Mark and the Sync
-//! Engine's checks all ask it, and only the count in a Calendar's Sync Status,
-//! which the quit warning asks for, is read with the Calendars
-//! ([`Store::server_calendar_states`]), from the same view of the schema.
+//! (ADR 0019, "What to send"): its Unsent Changes, which no list keeps. The
+//! Sender, the Unsent Mark and the Sync Engine's check of a Server read-only
+//! Calendar ask this module. All else that asks what differs, such as the count
+//! in a Calendar's Sync Status ([`Store::server_calendar_states`]) and the
+//! writes of the Send Failures, asks the same view of the schema,
+//! `differing_event_entry`.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -17,7 +18,7 @@ use crate::{CalendarId, Result};
 /// deleted. They come in the order of their first differing Event Entries.
 /// What an Outgoing Sync sends, and what the server holds once it took it
 /// ([`super::server_took`]).
-pub(crate) fn uids_to_send(store: &Store, calendar_id: CalendarId) -> Result<Vec<Loaded>> {
+pub(crate) fn events_to_send(store: &Store, calendar_id: CalendarId) -> Result<Vec<Loaded>> {
     (store.unsent_uids(calendar_id)?.iter())
         .map(|uid| Loaded::of_uid(store, calendar_id, uid))
         .collect()

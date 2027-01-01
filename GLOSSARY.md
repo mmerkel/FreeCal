@@ -397,7 +397,7 @@ One SQLite transaction on the Local Store, committed all or nothing. Every write
 _Avoid_: Transaction (on its own), db transaction
 
 **Write Permission**:
-A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Entry Versions, Snapshots, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Server Objects, the Ignored Resources and why a send failed. Goes when the code follows ADR 0023.
+A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Entry Versions, Snapshots, Conflicts, removing why a send failed, and deleting Calendars and accounts; the Sync Engine's covers the Server Objects, the Ignored Resources and keeping why a send failed. Goes when the code follows ADR 0023.
 _Avoid_: Token, Journaled, owner
 
 **Guard**:
