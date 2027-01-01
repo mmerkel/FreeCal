@@ -90,7 +90,7 @@ fn an_unreachable_server_stores_nothing() {
 
     let result = core.add_caldav_account(&login(&closed_port_url(), "alice", "secret"));
 
-    assert!(matches!(result, Err(CoreError::ServerUnreachable(_))));
+    assert!(matches!(result, Err(CoreError::ServerUnreachable { .. })));
     assert_nothing_stored(&harness, &core);
 }
 

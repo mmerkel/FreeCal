@@ -499,7 +499,8 @@ impl Core {
                 due.at_launch(),
             );
             match synced {
-                Ok(_) | Err(CoreError::ServerUnreachable(_) | CoreError::AccountNotFound(_)) => {}
+                Ok(_)
+                | Err(CoreError::ServerUnreachable { .. } | CoreError::AccountNotFound(_)) => {}
                 Err(error) => log::warn!("Syncing Account {} failed: {error}", id.0),
             }
         }

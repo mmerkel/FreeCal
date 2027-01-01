@@ -502,6 +502,12 @@ fn malfunction_line(at: StoredRow, field: &str) -> String {
 /// The columns every query of Events starts with, read by [`uid_event`].
 const UID_EVENT: &str = "id, event_entry, calendar_id, uid";
 
+/// (new term, code only) The Entry Versions the Unanswered Sends sent, with
+/// their Event Entries' columns, as a query to read from.
+const SENT_ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid FROM unanswered_send \
+     JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
+     JOIN entry_version ON entry_version.id = unanswered_send.entry_version)";
+
 /// Every Version Span, open and ended, with its own row ID as `rowid`, its
 /// `begin` and `end`, and its Entry Version's columns and Event Entry's
 /// Calendar and UID as if they were its own (ADR 0023, "Event Entries, Entry
@@ -1007,10 +1013,7 @@ impl Store {
             return Ok(None);
         }
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {UID_EVENT}, {EVENT_FIELDS}, unimplemented FROM \
-               (SELECT entry_version.*, calendar_id, uid FROM unanswered_send \
-                JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
-                JOIN entry_version ON entry_version.id = unanswered_send.entry_version) \
+            "SELECT {UID_EVENT}, {EVENT_FIELDS}, unimplemented FROM {SENT_ENTRY_VERSIONS} \
              WHERE calendar_id = ?1 AND uid = ?2 ORDER BY event_entry"
         ))?;
         let versions = stmt
@@ -1047,12 +1050,30 @@ impl Store {
     /// The Pinned Zone of each UID of a Calendar whose Events have one: of
     /// the Event that isn't an Exception if it is pinned, otherwise of the
     /// first pinned Exception by ID.
+    pub fn pinned_zones(&self, calendar_id: CalendarId) -> Result<HashMap<String, Tz>> {
+        self.pinned_zones_in(calendar_id, "current_entry_version")
+    }
+
+    /// (new term, code only) As [`Store::pinned_zones`], of the Entry Versions
+    /// the Calendar's Unanswered Sends sent: the zone the floating times the
+    /// server may have taken were pinned to, also where the user has deleted
+    /// the Event since or given it times with a zone.
+    pub(crate) fn sent_pinned_zones(&self, calendar_id: CalendarId) -> Result<HashMap<String, Tz>> {
+        self.pinned_zones_in(calendar_id, SENT_ENTRY_VERSIONS)
+    }
+
+    /// The Pinned Zone of each UID of a Calendar that has one in the Entry
+    /// Versions `versions`, a view or a query in parentheses.
     /// Each pinned Event's Pinned Zone is [`EventFields::pinned_zone`] of
     /// its fields, read as every Event's are ([`event_fields`]); the flag
     /// alone picks the rows, since the table's check keeps it readable.
-    pub fn pinned_zones(&self, calendar_id: CalendarId) -> Result<HashMap<String, Tz>> {
+    fn pinned_zones_in(
+        &self,
+        calendar_id: CalendarId,
+        versions: &str,
+    ) -> Result<HashMap<String, Tz>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT id, event_entry, uid, {EVENT_FIELDS} FROM current_entry_version \
+            "SELECT id, event_entry, uid, {EVENT_FIELDS} FROM {versions} \
              WHERE calendar_id = ?1 AND zone_pinned \
              ORDER BY recurrence_id IS NOT NULL, id"
         ))?;

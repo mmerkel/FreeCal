@@ -816,6 +816,22 @@ fn an_edit_unchanged_since_its_answer_was_lost_is_agreed_without_a_snapshot() {
     assert_eq!(proxy.requests_holding("SUMMARY:Sent"), 1, "sent once");
 }
 
+/// The Incoming Sync that ends the same sync removes the record of a write
+/// that failed with a 5xx, so the next sync starts as always.
+#[test]
+fn a_refused_send_is_no_unanswered_one_after_its_sync() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Refused");
+    proxy.refuse_writes();
+
+    on_server.sync_failing();
+
+    assert_eq!(on_server.unanswered_sends(), 0);
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    assert_eq!(on_server.titles(), ["Refused"]);
+}
+
 /// A stop of FreeCal loses the answers too, of a whole send.
 #[test]
 fn changes_after_a_stop_before_the_closing_transaction_stay() {
@@ -833,4 +849,72 @@ fn changes_after_a_stop_before_the_closing_transaction_stay() {
     on_server.delete("Dentist");
 
     on_server.sync_keeping(&["Standup"]);
+}
+
+/// The record stays while an Incoming Sync fails, which holds back what the
+/// user changed since, and the next one that succeeds still tells what was
+/// sent from a change on the server.
+#[test]
+fn a_failed_incoming_sync_keeps_what_was_sent_known_as_the_users() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+    on_server.rename("Sent", "Standup");
+    proxy.go_away();
+
+    on_server.sync_failing();
+
+    assert_eq!(on_server.unanswered_sends(), 1);
+    assert_eq!(proxy.requests_holding("SUMMARY:Standup"), 0, "held back");
+    proxy.come_back();
+    on_server.sync_keeping(&["Standup"]);
+}
+
+#[test]
+fn an_edit_of_a_recurring_event_with_an_exception_undone_after_its_answer_was_lost_stays_undone() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(&proxy, &[("weekly", weekly(&[12]))]).writable();
+    let titles = on_server.titles();
+    let all = on_server.event_entry("Weekly");
+    let times = timed("2026-10-05T18:00:00", "2026-10-05T19:00:00");
+    reschedule_all(&on_server.core, all, times).unwrap();
+    on_server.sync_losing_the_answers(&proxy);
+    assert!(!on_server.on_the_server("weekly").contains("Moved 12"));
+    ctrl_z(&on_server.core);
+
+    let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+    on_server.sync_keeping(&titles);
+}
+
+/// An Event without a time zone that was sent is read back in the zone it was
+/// pinned to then, also where the user has deleted it since or given it a time
+/// with a zone.
+#[test]
+fn a_floating_event_changed_after_its_answer_was_lost_keeps_the_change() {
+    for deletes in [true, false] {
+        let floating = ics("BEGIN:VEVENT\nUID:standup\nSUMMARY:Standup\n\
+             DTSTART:20261005T090000\nDTEND:20261005T093000\nEND:VEVENT\n");
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = OnServer::through(&proxy, &[("standup", floating)]).writable();
+        on_server.harness.clock.set_time_zone("Asia/Tokyo");
+        on_server.rename("Standup", "Sent");
+        on_server.sync_losing_the_answers(&proxy);
+        assert!((on_server.on_the_server("standup")).contains("DTSTART:20261005T090000"));
+        if deletes {
+            on_server.delete("Sent");
+            on_server.sync_keeping(&[]);
+        } else {
+            let times = timed("2026-10-05T18:00:00", "2026-10-05T19:00:00");
+            let sent = on_server.event("Sent").reference.identity.event;
+            (on_server.core)
+                .edit_event(
+                    &reference(&on_server.core, sent),
+                    draft(on_server.work, "Sent", times),
+                )
+                .unwrap();
+            on_server.sync_keeping(&["Sent"]);
+            assert_eq!(on_server.event("Sent").shown_times, times);
+        }
+    }
 }

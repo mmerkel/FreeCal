@@ -169,10 +169,10 @@ fn keep_and_take_in(
         lost.extend(remove_at(snapshot_writer, calendar_id, href, |_| true)?);
     }
     // Each UID's floating times are read in its Pinned Zone, any other's in
-    // `zone` (ADR 0007).
-    let pinned = snapshot_writer
-        .database_transaction()
-        .pinned_zones(calendar_id)?;
+    // `zone` (ADR 0007). A UID with none now that was sent with one is read in
+    // that, so that the plan knows it as what was sent.
+    let mut pinned = (snapshot_writer.database_transaction()).sent_pinned_zones(calendar_id)?;
+    pinned.extend((snapshot_writer.database_transaction()).pinned_zones(calendar_id)?);
     let pinning = PinningZones::new(pinned, zone);
     let read: Vec<(&ServerObject, Holds)> = fetched
         .iter()

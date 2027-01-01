@@ -14,7 +14,7 @@ Approved by the user on 2026-11-28, not in `GLOSSARY.md`.
 - **Event Comparison**: the comparison per Occurrence, three ways and by Field Group, over every single Event of one UID at once, with the outcome for that UID. In 0.1 only syncs call it. Function `compare_event` (`comparison/`).
 - **Snapshot Writer**: the handle through which one Database Transaction makes one Snapshot on the user's side; the Snapshot row is written with its first change, never for a step that changes nothing. Type `SnapshotWriter` (`history/`).
 - **Incoming Sync Plan**: what one Incoming Sync will write, decided before anything is written: per UID, follow the server, keep the user's, agree, or a Server Event Replacement; the marks to move; and the replaced Event Entries the user had changed. (changed in ticket 189: without the ETags, which belong to CalDAV alone: `sync/caldav/incoming.rs` writes them in the same Database Transaction.) Type `IncomingSyncPlan` (`sync/plan.rs`).
-- **Sides** of the comparison, plain names inside `comparison` and `sync/plan.rs`: `Base` (the versions with the server's mark), `Ours` (the current versions on the user's side) and `Theirs` (the fetched versions).
+- **Sides** of the comparison, plain names inside `comparison` and `sync/plan.rs`: `Base` (the versions with the server's mark, or the sent ones of an Unanswered Send the server took; changed in ticket 349: a lost answer), `Ours` (the current versions on the user's side) and `Theirs` (the fetched versions).
 
 ## The target module tree
 

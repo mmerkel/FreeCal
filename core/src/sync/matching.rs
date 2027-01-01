@@ -15,7 +15,8 @@ pub(super) type Stored<'a> = (EventEntryId, &'a EntryVersionContent);
 /// (new term, code only) The Event Entry each incoming Exception of one UID
 /// is, by its recurrence ID; none for one that is a new Event Entry. No Event
 /// Entry is there twice. `marked` are the UID's Entry Versions with the
-/// server's Current-Version Mark and `current` the user's current ones, each
+/// server's Current-Version Mark, or those of the Unanswered Send the server
+/// took, and `current` the user's current ones, each
 /// with the Event that isn't an Exception where that side has one; `incoming`
 /// is what the server holds now, one for each Occurrence, in the one form of
 /// its recurrence IDs (ADR 0022). Of ADR 0019's steps, the first that applies:

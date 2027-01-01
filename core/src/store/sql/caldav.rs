@@ -123,17 +123,17 @@ impl DatabaseTransaction<'_> {
     }
 
     /// (new term, code only) Records the Unanswered Send of the UID `uid` in
-    /// the Calendar `calendar_id`, in place of any it had: `sent`, all its
-    /// current Entry Versions, and as sent without one each Event Entry the
-    /// server holds and the user has deleted.
+    /// the Calendar `calendar_id`: `sent`, all its current Entry Versions, and
+    /// as sent without one each Event Entry the server holds and the user has
+    /// deleted. It fails where an Event Entry still has one, which an Incoming
+    /// Sync has to compare with first, so none is overwritten.
     pub(crate) fn set_unanswered_send(
         &self,
-        permission: &SyncEngineWritePermission,
+        _: &SyncEngineWritePermission,
         calendar_id: CalendarId,
         uid: &str,
         sent: &CurrentVersions,
     ) -> Result<()> {
-        self.delete_unanswered_send(permission, calendar_id, uid)?;
         let mut insert = (self.tx).prepare_cached(
             "INSERT INTO unanswered_send (event_entry, entry_version) VALUES (?1, ?2)",
         )?;
@@ -144,7 +144,9 @@ impl DatabaseTransaction<'_> {
             .prepare_cached(
                 "INSERT INTO unanswered_send (event_entry) SELECT id FROM event_entry \
                  WHERE calendar_id = ?1 AND uid = ?2 AND server_version IS NOT NULL \
-                   AND id NOT IN (SELECT event_entry FROM unanswered_send)",
+                   AND NOT EXISTS (SELECT 1 FROM entry_version_span \
+                     WHERE entry_version_span.event_entry = event_entry.id \
+                       AND entry_version_span.\"end\" IS NULL)",
             )?
             .execute(params![calendar_id.0, uid])?;
         Ok(())

@@ -102,8 +102,10 @@ pub enum CoreError {
     ServerUrlWithLogin,
     #[error("the server didn't accept the username and password")]
     WrongCredentials,
-    #[error("the server couldn't be reached: {0}")]
-    ServerUnreachable(String),
+    /// `connected` if a connection to it was made, so that the request may
+    /// have arrived and only its answer be lost.
+    #[error("the server couldn't be reached: {why}")]
+    ServerUnreachable { why: String, connected: bool },
     #[error("no secure connection to the server could be made: {0}")]
     SecureConnectionFailed(String),
     #[error("the server answered, but not as a CalDAV server")]
@@ -184,7 +186,7 @@ impl CoreError {
             CoreError::InvalidServerUrl => ErrorCode::InvalidServerUrl,
             CoreError::ServerUrlWithLogin => ErrorCode::ServerUrlWithLogin,
             CoreError::WrongCredentials => ErrorCode::WrongCredentials,
-            CoreError::ServerUnreachable(_) => ErrorCode::ServerUnreachable,
+            CoreError::ServerUnreachable { .. } => ErrorCode::ServerUnreachable,
             CoreError::SecureConnectionFailed(_) => ErrorCode::SecureConnectionFailed,
             CoreError::NotCalDavServer => ErrorCode::NotCalDavServer,
             CoreError::ServerRefused { status, message } => ErrorCode::ServerRefused {

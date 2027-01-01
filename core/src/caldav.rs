@@ -171,8 +171,8 @@ mod authorized_agent {
                         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                         .build(),
                 )
-                .build()
-                .new_agent();
+                .build();
+            let agent = super::not_connected::agent(agent);
             Self {
                 agent,
                 authorization: format!(
@@ -213,12 +213,12 @@ mod authorized_agent {
         /// As if the environment named the proxy at `proxy`.
         #[cfg(test)]
         pub(super) fn use_proxy(&mut self, proxy: &str) {
-            self.agent = ureq::Agent::config_builder()
+            let agent = ureq::Agent::config_builder()
                 .allow_non_standard_methods(true)
                 .timeout_global(Some(Duration::from_secs(5)))
                 .proxy(Some(ureq::Proxy::new(proxy).unwrap()))
-                .build()
-                .new_agent();
+                .build();
+            self.agent = super::not_connected::agent(agent);
         }
     }
 
@@ -1042,15 +1042,89 @@ fn calendar_colour(text: &str) -> Option<Colour> {
     Colour::parse(text.get(..7)?).ok()
 }
 
-/// A failure before the server answered: being offline, or a secure
-/// connection that couldn't be made.
+/// (new term, code only) Tells a request that failed before a connection to
+/// the server was made from one that may have arrived. ureq's own errors don't:
+/// a failed name lookup and a connection that broke are both I/O errors. Its
+/// resolver and connector are in `ureq::unversioned`, which a minor release of
+/// ureq may change; the compiler then says so.
+mod not_connected {
+    use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+    use ureq::unversioned::transport::{
+        ConnectionDetails, Connector, DefaultConnector, NextTimeout,
+    };
+
+    /// (new term, code only) The failure to make a connection.
+    #[derive(Debug)]
+    pub(super) struct NotConnected(pub(super) ureq::Error);
+
+    impl std::fmt::Display for NotConnected {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+
+    impl std::error::Error for NotConnected {}
+
+    fn not_connected(error: ureq::Error) -> ureq::Error {
+        ureq::Error::Other(Box::new(NotConnected(error)))
+    }
+
+    /// ureq's own `T`, whose errors are [`NotConnected`].
+    #[derive(Debug, Default)]
+    struct Marking<T>(T);
+
+    impl Resolver for Marking<DefaultResolver> {
+        fn resolve(
+            &self,
+            uri: &ureq::http::Uri,
+            config: &ureq::config::Config,
+            timeout: NextTimeout,
+        ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+            (self.0.resolve(uri, config, timeout)).map_err(not_connected)
+        }
+    }
+
+    impl Connector for Marking<DefaultConnector> {
+        type Out = <DefaultConnector as Connector>::Out;
+
+        fn connect(
+            &self,
+            details: &ConnectionDetails,
+            chained: Option<()>,
+        ) -> Result<Option<Self::Out>, ureq::Error> {
+            self.0.connect(details, chained).map_err(not_connected)
+        }
+    }
+
+    /// An agent as `config` says, whose errors tell.
+    pub(super) fn agent(config: ureq::config::Config) -> ureq::Agent {
+        ureq::Agent::with_parts(
+            config,
+            Marking::<DefaultConnector>::default(),
+            Marking::<DefaultResolver>::default(),
+        )
+    }
+}
+
+/// A failure before the server answered: being offline, a secure connection
+/// that couldn't be made, or an answer that was lost.
 fn transport_error(error: ureq::Error) -> CoreError {
+    let (error, connected) = match error {
+        ureq::Error::Other(other) => match other.downcast::<not_connected::NotConnected>() {
+            Ok(not_connected) => (not_connected.0, false),
+            Err(other) => (ureq::Error::Other(other), true),
+        },
+        error => (error, true),
+    };
     match error {
         ureq::Error::Tls(_) | ureq::Error::NativeTls(_) | ureq::Error::Der(_) => {
             CoreError::SecureConnectionFailed(error.to_string())
         }
         ureq::Error::Protocol(_) | ureq::Error::Http(_) => CoreError::NotCalDavServer,
-        error => CoreError::ServerUnreachable(error.to_string()),
+        error => CoreError::ServerUnreachable {
+            why: error.to_string(),
+            connected,
+        },
     }
 }
 
@@ -1500,6 +1574,28 @@ mod tests {
         assert_nobody_connected(&listener);
     }
 
+    /// Ticket 349: only a request that may have arrived can have been taken.
+    /// The name of RFC 6761 never resolves, offline or not.
+    #[test]
+    fn a_request_that_never_left_differs_from_one_whose_answer_was_lost() {
+        let closes = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/", closes.local_addr().unwrap());
+        let server = std::thread::spawn(move || drop(closes.accept().unwrap()));
+        let connected = |url: &str| {
+            let url = Url::parse(url).unwrap();
+            match client(url.as_str()).propfind(&url, Depth::Zero, &[GETETAG]) {
+                Err(CoreError::ServerUnreachable { connected, .. }) => connected,
+                other => panic!("{:?}", other.map(drop)),
+            }
+        };
+
+        assert!(connected(&address));
+        server.join().unwrap();
+        // Nothing listens there any more.
+        assert!(!connected(&address));
+        assert!(!connected("https://freecal.invalid/"));
+    }
+
     #[test]
     fn a_request_to_this_computer_goes_through_no_proxy() {
         let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1514,7 +1610,13 @@ mod tests {
 
         let result = client.propfind(&url, Depth::Zero, &[GETETAG]);
 
-        assert!(matches!(result, Err(CoreError::ServerUnreachable(_))));
+        assert!(matches!(
+            result,
+            Err(CoreError::ServerUnreachable {
+                connected: false,
+                ..
+            })
+        ));
         assert_nobody_connected(&proxy);
     }
 

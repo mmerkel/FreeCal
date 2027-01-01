@@ -64,7 +64,8 @@ impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
             versions::move_server_marks(snapshot_writer.sql(), calendar_id, uid, marked)?;
             // For an Unsent Change the user made while the sync ran and this
             // ended without a Snapshot: `Core::sync_calendar` sends the Signal
-            // only for those there were when the sync began.
+            // only where there were some, or Unanswered Sends, when the sync
+            // began.
             let differing =
                 (snapshot_writer.database_transaction).differing_event_entries(calendar_id, uid)?;
             if differing != differed {

@@ -106,7 +106,7 @@ const MIGRATIONS: &[&str] = &[
     //
     // No table holds the Unsent Changes: one is an Event Entry of a server
     // Calendar whose two Current-Version Marks differ, a row of the view
-    // `differing_event_entry` (ADR 0019, \"What to send\").
+    // `differing_event_entry` (ADR 0019, "What to send").
     //
     // Ticket 15: a server Account's or Calendar's Sync Record, so that a
     // relaunch shows how its last sync ended until it syncs again: when its
@@ -128,7 +128,7 @@ const MIGRATIONS: &[&str] = &[
     // A row of `unanswered_send` is an Event Entry an Outgoing Sync is about
     // to send, or sent without learning what became of it, with the Entry
     // Version sent, none where the server is to hold none of it any more (ADR
-    // 0019, \"An Outgoing Sync\"). The Outgoing Sync's closing Database
+    // 0019, "An Outgoing Sync"). The Outgoing Sync's closing Database
     // Transaction removes the answered ones, and the next Incoming Sync the
     // rest, so the table is empty but between the two.
     //

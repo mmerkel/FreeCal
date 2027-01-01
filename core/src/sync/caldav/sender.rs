@@ -21,12 +21,12 @@
 //! differs still, and is sent by the next Outgoing Sync. One it didn't take
 //! differs as before, and the Incoming Sync compares it with what the
 //! server holds, which may replace it (ADRs 0019 and 0027). Where a request
-//! failed, or FreeCal stops before the closing Database Transaction, it isn't
-//! known whether the server took the UID: its Unanswered Send stays, by which
-//! the next Incoming Sync, which fetches what the server took as its ETag
-//! changed, tells it from a change on the server. The
-//! Sender makes no Snapshot: the Calendar History holds every change since
-//! it was made.
+//! may have reached the server and no answer says what became of it, or
+//! FreeCal stops before the closing Database Transaction, its Unanswered Send
+//! stays, by which the next Incoming Sync, which fetches what the server took
+//! as its ETag changed, tells it from a change on the server. The Sender
+//! makes no Snapshot: the Calendar History holds every change since it was
+//! made.
 
 use std::sync::Mutex;
 
@@ -47,8 +47,9 @@ use crate::{CalendarId, CoreError, Result};
 /// Sends the Unsent Changes of the CalDAV Calendar `calendar` through its
 /// Account's server `remote`, UID by UID, writing them with `now` as their
 /// time of revision, and then records what became of them all in one Database
-/// Transaction. The Calendar has no Unanswered Sends: an Incoming Sync has
-/// gone before, if it had any.
+/// Transaction. The Calendar has no Unanswered Sends, as
+/// [`crate::sync::sync_calendar`] runs an Incoming Sync before where it had
+/// any; where a UID to send still has one, recording fails and nothing is sent.
 ///
 /// Neither a Calendar whose First Sync is unfinished nor a Server read-only
 /// one gets here: [`crate::sync::sync_calendar`] sends nothing of them. A
@@ -72,23 +73,27 @@ pub(crate) fn send(
     for to_send in &uids {
         match to_send.send(remote, now) {
             Ok(became) => tried.push(became),
-            Err(error) if beyond_uid(&error) => {
-                tried.push(Tried::Unanswered(None));
-                failed = Some(error);
-                break;
-            }
             Err(error) => {
-                let send_failure = SendFailure::Failed {
+                let stops = beyond_uid(&error);
+                let send_failure = (!stops).then(|| SendFailure::Failed {
                     error: error.code(),
-                };
-                tried.push(Tried::Unanswered(Some(send_failure)));
+                });
+                tried.push(if surely_not_taken(&error) {
+                    Tried::NotSent(send_failure)
+                } else {
+                    Tried::Unanswered(send_failure)
+                });
+                if stops {
+                    failed = Some(error);
+                    break;
+                }
                 failed.get_or_insert(error);
             }
         }
     }
     let recorded = store.lock().unwrap().write(|database_transaction| {
         for untried in &uids[tried.len()..] {
-            untried.answered(database_transaction)?;
+            untried.remove_unanswered_send(database_transaction)?;
         }
         (uids.iter().zip(&tried))
             .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))
@@ -110,6 +115,24 @@ fn beyond_uid(error: &CoreError) -> bool {
     about_account(error) || matches!(error, CoreError::WritesRefused)
 }
 
+/// (new term, code only) Whether a write that failed with `error` surely
+/// left the server as it was: it never left this computer, or the server
+/// refused it. Its answer being lost, or an answer that the server or a
+/// gateway before it gives while the write may still go through, a 408 or a
+/// 5xx, doesn't tell.
+fn surely_not_taken(error: &CoreError) -> bool {
+    match error {
+        CoreError::ServerUnreachable { connected, .. } => !connected,
+        CoreError::ServerRefused { status, .. } => (400..500).contains(status) && *status != 408,
+        CoreError::SecureConnectionFailed(_)
+        | CoreError::WrongCredentials
+        | CoreError::WritesRefused
+        | CoreError::InvalidServerUrl
+        | CoreError::ServerUrlWithLogin => true,
+        _ => false,
+    }
+}
+
 /// A UID with Unsent Changes of the CalDAV Calendar `calendar_id` at `url`,
 /// as it was when the Outgoing Sync began.
 struct ToSend<'a> {
@@ -126,17 +149,18 @@ enum Tried {
     Written(ResourceVersion),
     /// The server holds no Server Object of the UID any more.
     Deleted,
-    /// The server holds what it held.
-    NotSent(SendFailure),
-    /// The request failed, so whether the server took it isn't known, as when
-    /// only its answer was lost; the Send Failure unless the failure is
+    /// The server didn't take it; the Send Failure unless the failure is
     /// [`beyond_uid`].
+    NotSent(Option<SendFailure>),
+    /// (new term, code only) The request failed without telling whether the
+    /// server took it ([`surely_not_taken`]), as when only its answer was
+    /// lost; the Send Failure as in [`Tried::NotSent`].
     Unanswered(Option<SendFailure>),
 }
 
 impl<'a> ToSend<'a> {
-    /// Each UID with Unsent Changes of the Calendar `calendar_id` at `url`,
-    /// recorded as its Unanswered Send.
+    /// (new term, code only) Each UID with Unsent Changes of the Calendar
+    /// `calendar_id` at `url`, recorded as its Unanswered Send.
     fn all_recorded(store: &Store, calendar_id: CalendarId, url: &'a str) -> Result<Vec<Self>> {
         let uids: Vec<Self> = (events_to_send(store, calendar_id)?.into_iter())
             .map(|events| {
@@ -164,9 +188,9 @@ impl<'a> ToSend<'a> {
         Ok(uids)
     }
 
-    /// Removes the UID's Unanswered Send: what the server holds of it is
-    /// known.
-    fn answered(&self, database_transaction: &DatabaseTransaction) -> Result<()> {
+    /// (new term, code only) Removes the UID's Unanswered Send: whether the
+    /// server took it is known.
+    fn remove_unanswered_send(&self, database_transaction: &DatabaseTransaction) -> Result<()> {
         database_transaction.delete_unanswered_send(
             WRITE_PERMISSION,
             self.calendar_id,
@@ -189,7 +213,7 @@ impl<'a> ToSend<'a> {
                 Ok(written) => Some(written),
                 Err(error) => {
                     log::warn!("{}", self.unbuilt_line(&error.to_string()));
-                    return Ok(Tried::NotSent(SendFailure::Unbuildable));
+                    return Ok(Tried::NotSent(Some(SendFailure::Unbuildable)));
                 }
             }
         };
@@ -212,7 +236,7 @@ impl<'a> ToSend<'a> {
             }
             (written, Some(ResourceVersion { href, etag })) => {
                 let Some(etag) = etag else {
-                    return Ok(Tried::NotSent(SendFailure::WaitingForServerVersion));
+                    return Ok(Tried::NotSent(Some(SendFailure::WaitingForServerVersion)));
                 };
                 match written {
                     Some(written) => remote
@@ -239,9 +263,9 @@ impl<'a> ToSend<'a> {
                 tried
             }
             WriteOutcome::ServerChanged if self.held.is_none() => {
-                Tried::NotSent(SendFailure::AddressTaken)
+                Tried::NotSent(Some(SendFailure::AddressTaken))
             }
-            WriteOutcome::ServerChanged => Tried::NotSent(SendFailure::ServerChanged),
+            WriteOutcome::ServerChanged => Tried::NotSent(Some(SendFailure::ServerChanged)),
         })
     }
 
@@ -250,7 +274,7 @@ impl<'a> ToSend<'a> {
     /// row and the server's Current-Version Marks together, so that the table
     /// never holds the ETag of a version without those marks, or the other way
     /// round; of any other why it wasn't sent, its Send Failure. The UID's
-    /// Unanswered Send goes, unless the request failed. A Server
+    /// Unanswered Send goes, unless it is [`Tried::Unanswered`]. A Server
     /// Object written without an ETag is fetched by the next Incoming Sync (ADR
     /// 0015); so are the Ignored Resources holding the UID of a deleted one,
     /// one of which takes it over ([`deleted_by_sender`]). A Server Object
@@ -270,21 +294,22 @@ impl<'a> ToSend<'a> {
             }
             Tried::Deleted => deleted_by_sender(database_transaction, calendar_id, uid)?,
             Tried::NotSent(send_failure) => {
-                self.answered(database_transaction)?;
-                return self.keep_why(database_transaction, send_failure);
+                self.remove_unanswered_send(database_transaction)?;
+                return (send_failure.iter())
+                    .try_for_each(|why| self.record_send_failure(database_transaction, why));
             }
             Tried::Unanswered(send_failure) => {
                 return (send_failure.iter())
-                    .try_for_each(|why| self.keep_why(database_transaction, why));
+                    .try_for_each(|why| self.record_send_failure(database_transaction, why));
             }
         }
-        self.answered(database_transaction)?;
+        self.remove_unanswered_send(database_transaction)?;
         let sent = self.events.current_versions();
         server_took(database_transaction, calendar_id, uid, sent)
     }
 
-    /// Keeps `send_failure` as the UID's.
-    fn keep_why(
+    /// (new term, code only) Keeps `send_failure` as the UID's.
+    fn record_send_failure(
         &self,
         database_transaction: &DatabaseTransaction,
         send_failure: &SendFailure,
@@ -331,9 +356,9 @@ const NAMED_UID_LENGTH: usize = 100;
 /// characters of those no server or client encodes in an address, else
 /// the SHA-256 of it in hex, so that an untrusted UID never makes an
 /// address of its own. Either way with `.ics`. One UID always gets the same
-/// name, so that a create sent again, as after FreeCal stopped before
-/// storing its success, fails its precondition rather than making a second
-/// resource, and the Incoming Sync keeps the first.
+/// name, so that a create of a UID the server holds already, unknown to
+/// FreeCal, fails its precondition rather than making a second resource, and
+/// the Incoming Sync keeps the first.
 fn new_resource_name(uid: &str) -> String {
     let plain = !uid.is_empty()
         && uid.len() <= NAMED_UID_LENGTH
@@ -678,15 +703,55 @@ mod tests {
         assert_eq!(failures, [None]);
     }
 
+    /// The server unreachable, where a connection was made if `connected`.
+    fn unreachable_once(connected: bool) -> CoreError {
+        CoreError::ServerUnreachable {
+            why: "gone".to_owned(),
+            connected,
+        }
+    }
+
+    /// Ticket 349: what was sent is kept for the next Incoming Sync only where
+    /// the server may have taken it. Otherwise a deletion tried while offline
+    /// and undone, and later made by someone else, would look like the user's
+    /// own, and the Event would be made on the server again.
+    #[test]
+    fn only_a_write_the_server_may_have_taken_stays_unanswered() {
+        let refused = |status| CoreError::ServerRefused {
+            status,
+            message: String::new(),
+        };
+        let stays = |error: fn() -> CoreError| {
+            let (_directory, store, calendar_id) = with_dentist(None);
+            let (sent, _) = send_failures(&Answering::new(|| Err(error())), &store, calendar_id);
+            assert!(sent.is_err());
+            store
+                .lock()
+                .unwrap()
+                .has_unanswered_sends(calendar_id)
+                .unwrap()
+        };
+
+        assert!(stays(|| unreachable_once(true)));
+        assert!(stays(|| CoreError::NotCalDavServer));
+        assert!(!stays(|| unreachable_once(false)));
+        assert!(!stays(|| CoreError::SecureConnectionFailed(String::new())));
+        assert!(!stays(|| CoreError::WrongCredentials));
+        assert!(!stays(|| CoreError::WritesRefused));
+        for (status, taken) in [(408, true), (413, false), (504, true), (507, true)] {
+            assert_eq!(surely_not_taken(&refused(status)), !taken, "{status}");
+        }
+    }
+
     /// Being Offline is the Account's Sync Status, not the UID's.
     #[test]
     fn a_failure_about_the_account_keeps_no_send_failure() {
         let (_directory, store, calendar_id) = with_dentist(None);
-        let unreachable = || Err(CoreError::ServerUnreachable("gone".to_owned()));
+        let unreachable = || Err(unreachable_once(true));
 
         let (sent, failures) = send_failures(&Answering::new(unreachable), &store, calendar_id);
 
-        assert!(matches!(sent, Err(CoreError::ServerUnreachable(_))));
+        assert!(matches!(sent, Err(CoreError::ServerUnreachable { .. })));
         assert_eq!(failures, [None]);
     }
 
@@ -722,13 +787,13 @@ mod tests {
             answers.set(answers.get() + 1);
             match answers.get() {
                 1 => done(),
-                _ => Err(CoreError::ServerUnreachable("gone".to_owned())),
+                _ => Err(unreachable_once(true)),
             }
         });
 
         let (sent, failures) = send_failures(&server, &store, calendar_id);
 
-        assert!(matches!(sent, Err(CoreError::ServerUnreachable(_))));
+        assert!(matches!(sent, Err(CoreError::ServerUnreachable { .. })));
         assert_eq!(answers.get(), 2, "the third isn't tried");
         let store = store.lock().unwrap();
         assert_eq!(store.unsent_uids(calendar_id).unwrap(), ["lunch", "yoga"]);

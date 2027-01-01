@@ -741,7 +741,7 @@ fn adding_calendars_stopped_by_a_failure_about_the_account_leaves_the_rest_for_t
     let failed = core.add_calendars(account, &urls);
 
     assert!(
-        matches!(failed, Err(CoreError::ServerUnreachable(_))),
+        matches!(failed, Err(CoreError::ServerUnreachable { .. })),
         "{failed:?}"
     );
     let ids: Vec<CalendarId> = core

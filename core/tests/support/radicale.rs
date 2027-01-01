@@ -525,7 +525,8 @@ pub fn closed_port_url() -> String {
 /// ETag, as RFC 4791 §5.3.4 lets a server that changed the text it stored.
 /// Between [`RewritingProxy::lose_answers_of_writes`] and
 /// [`RewritingProxy::come_back`] it passes a `PUT` or `DELETE` on and
-/// closes the connection unanswered, as one that breaks once the server has written.
+/// closes the connection unanswered, as one that breaks once the server has
+/// written. After [`RewritingProxy::refuse_writes`] it refuses them itself.
 /// [`RewritingProxy::hold_answer`] has it keep one answer back, as a slow
 /// server's.
 pub struct RewritingProxy {
@@ -535,6 +536,7 @@ pub struct RewritingProxy {
     away: Arc<AtomicBool>,
     etagless_writes: Arc<AtomicBool>,
     lost_answers: Arc<AtomicBool>,
+    refused_writes: Arc<AtomicBool>,
     to_hold: Arc<Mutex<Option<ToHold>>>,
 }
 
@@ -584,6 +586,8 @@ impl RewritingProxy {
         let without_etags = etagless_writes.clone();
         let lost_answers = Arc::new(AtomicBool::new(false));
         let loses = lost_answers.clone();
+        let refused_writes = Arc::new(AtomicBool::new(false));
+        let refuses = refused_writes.clone();
         let to_hold = Arc::new(Mutex::new(None::<ToHold>));
         let holds = to_hold.clone();
         let (marker, replacement, proxy) = (marker.to_owned(), replacement.to_owned(), url.clone());
@@ -608,6 +612,15 @@ impl RewritingProxy {
                 recorded.lock().unwrap().push(text);
                 let mut parts = request_line.split(' ');
                 let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
+                let writes = ["PUT", "DELETE"].contains(&method);
+                if writes && refuses.load(Ordering::SeqCst) {
+                    reply(
+                        &mut stream,
+                        b"HTTP/1.1 507 Insufficient Storage\r\n\
+                          Content-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    continue;
+                }
                 let drop_etag = method == "PUT" && without_etags.load(Ordering::SeqCst);
                 let mut request = ureq::http::Request::builder()
                     .method(ureq::http::Method::from_bytes(method.as_bytes()).unwrap())
@@ -620,7 +633,7 @@ impl RewritingProxy {
                     }
                 }
                 let mut response = agent.run(request.body(body).unwrap()).unwrap();
-                if ["PUT", "DELETE"].contains(&method) && loses.load(Ordering::SeqCst) {
+                if writes && loses.load(Ordering::SeqCst) {
                     continue;
                 }
                 let mut answer = response.body_mut().read_to_string().unwrap_or_default();
@@ -658,6 +671,7 @@ impl RewritingProxy {
             away,
             etagless_writes,
             lost_answers,
+            refused_writes,
             to_hold,
         }
     }
@@ -690,6 +704,12 @@ impl RewritingProxy {
     /// Passes each `PUT` and `DELETE` on and its answer not back from now on.
     pub fn lose_answers_of_writes(&self) {
         self.lost_answers.store(true, Ordering::SeqCst);
+    }
+
+    /// Answers each `PUT` and `DELETE` with 507 (Insufficient Storage) from now
+    /// on, without passing it on.
+    pub fn refuse_writes(&self) {
+        self.refused_writes.store(true, Ordering::SeqCst);
     }
 
     /// Passes requests and answers through again.

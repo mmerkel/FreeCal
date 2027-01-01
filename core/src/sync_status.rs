@@ -99,7 +99,7 @@ impl SyncOutcome {
     /// couldn't be reached at the network level, a Sync Error otherwise.
     pub(crate) fn of_failure(error: &CoreError) -> Self {
         match error {
-            CoreError::ServerUnreachable(_) => SyncOutcome::Offline,
+            CoreError::ServerUnreachable { .. } => SyncOutcome::Offline,
             error => SyncOutcome::SyncError {
                 error: error.code(),
             },
@@ -211,7 +211,7 @@ pub struct SyncStatuses {
 pub(crate) fn about_account(error: &CoreError) -> bool {
     matches!(
         error,
-        CoreError::ServerUnreachable(_)
+        CoreError::ServerUnreachable { .. }
             | CoreError::SecureConnectionFailed(_)
             | CoreError::WrongCredentials
             | CoreError::KeyringUnavailable(_)

@@ -161,7 +161,7 @@ fn sync_both_ways(
         }
     } else {
         if store.lock().unwrap().has_unanswered_sends(calendar_id)? {
-            incoming_sync(remote, store, calendar, clock, record)?;
+            run_incoming_sync(remote, store, calendar, clock, record)?;
         }
         let now = clock.now().with_timezone(&Utc);
         let sent = match remote.provider() {
@@ -192,12 +192,13 @@ fn sync_both_ways(
     {
         return sent;
     }
-    incoming_sync(remote, store, calendar, clock, record)?;
+    run_incoming_sync(remote, store, calendar, clock, record)?;
     sent
 }
 
-/// Runs the Incoming Sync of `calendar`, by the Sync Engine of its Provider.
-fn incoming_sync(
+/// (new term, code only) Runs the Incoming Sync of `calendar`, by the
+/// Sync Engine of its Provider.
+fn run_incoming_sync(
     remote: &dyn Remote,
     store: &Mutex<Store>,
     calendar: &CalendarToSync,

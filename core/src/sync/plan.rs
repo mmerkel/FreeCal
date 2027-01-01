@@ -1,6 +1,7 @@
 //! What an Incoming Sync will write, decided before anything is written
 //! (ADR 0019, "An Incoming Sync"): the UIDs it fetched, compared with the
-//! user's current versions and the server's marks by [`compare_event`], and
+//! user's current versions and the server's marks, or what an Unanswered Send
+//! sent, by [`compare_event`], and
 //! in 0.1 the server's version wins where both sides changed an Event
 //! differently (ADR 0027). Pure: it reads and writes nothing; the
 //! [`IncomingSyncWriter`](crate::history::IncomingSyncWriter) writes it.
@@ -15,7 +16,8 @@ use crate::comparison::{
 use crate::event::{EventSchedule, RecurrenceId};
 use crate::store::{EventEntryId, UidEvent};
 
-/// (new term, code only) The three sides of one fetched UID in a Calendar.
+/// (new term, code only) The three sides of one fetched UID in a
+/// Calendar, with what may be the base instead of `base`.
 pub(crate) struct UidSides {
     pub(crate) uid: String,
     /// The versions last sent, where FreeCal doesn't know whether the server
@@ -109,8 +111,8 @@ impl<'a> UidPlan<'a> {
     }
 
     /// The stored versions that have the server's mark afterwards: the
-    /// user's where it holds what the server does, and the one that has it
-    /// already where the user's stays to be sent.
+    /// user's where it holds what the server does, and the base's where the
+    /// user's stays to be sent: the one that has it already, or the one sent.
     pub(crate) fn marks(&self) -> impl Iterator<Item = &'a UidEvent> + '_ {
         self.marks.values().copied()
     }
@@ -247,8 +249,8 @@ impl<'a> ComparedSides<'a> {
         }
     }
 
-    /// Whether the server holds the base: the same Occurrences, each with the
-    /// same content.
+    /// (new term, code only) Whether the server holds the base: the
+    /// same Occurrences, each with the same content.
     fn server_holds_the_base(&self) -> bool {
         self.base.0.len() == self.theirs.len()
             && (self.theirs.iter())
@@ -368,7 +370,7 @@ impl<'a> ComparedSides<'a> {
 
     /// The Event Entries of `contents` whose state the user had changed and
     /// that end in another. The user changed one if its version differs from
-    /// the one with the server's mark, as do those of an Occurrence of either:
+    /// the base's, as do those of an Occurrence of either:
     /// an Exception deleted and made again alike is no change.
     fn replaced(
         &self,
