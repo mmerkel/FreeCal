@@ -161,7 +161,7 @@ def short(s, n=30):
         ls = [ls[0], textwrap.shorten(" ".join(ls[1:]), n, placeholder="…")]
     return "<br/>".join(html.escape(l) for l in ls)
 
-# The graph and the unlinked chips show the open tickets of the version under work, the lowest with
+# The graph, the unlinked chips and the list of ready tickets show the open tickets of the version under work, the lowest with
 # an open ticket, or every open ticket where none has a version; the table lists all. No blocker is of
 # a later version, so the longest chain to one of these tickets has no ticket of a later version.
 graph_version = min((t["version"] for t in open_.values() if t["version"] and t["version"] != "unassigned"), key=order, default=None)
@@ -213,7 +213,7 @@ for n, t in tickets.items():
     cls = "dim" if t["status"] in ("done", "wontfix") else ("crit" if n in crit_set else "")
     rows.append(f'<tr class="{cls}"><td>{n}</td><td>{html.escape(t["title"])}</td><td>{badge(t["status"])}</td><td>{eff(t["effort"])}</td><td>{t["version"] or "–"}</td><td>{blocked_txt}</td><td>{unblocks}</td></tr>')
 
-frontier = sorted((n for n, t in open_.items() if ready(t)), key=lambda n: (-len(downstream(n)), int(n)))
+frontier = sorted((n for n, t in open_.items() if n in shown and ready(t)), key=lambda n: (-len(downstream(n)), int(n)))
 front_rows = "".join(
     f'<tr class="{"crit" if n in crit_set else ""}"><td>{n}</td><td>{html.escape(open_[n]["title"])}</td><td>{badge(open_[n]["status"])}</td><td>{eff(open_[n]["effort"])}</td><td>{open_[n]["version"] or "–"}</td><td>{len(downstream(n))}</td></tr>'
     for n in frontier)
@@ -278,7 +278,7 @@ tr.dim td {{ color: #8a8a8a; }} tr.crit td:first-child {{ color: #dc2626; }}
 <div class="crittxt"><b>Longest remaining chain</b> (the critical path through open work): {crit_txt}</div>
 
 <h2>Ready to start now ({len(frontier)})</h2>
-<p style="margin-top:0">Open tickets whose blockers are all done, sorted by how many open tickets they eventually unblock.</p>
+<p style="margin-top:0">Open tickets{f' of {graph_version}' if graph_version else ''} whose blockers are all done, sorted by how many open tickets they eventually unblock.</p>
 <table><tr><th>#</th><th>Ticket</th><th>Status</th><th>Effort</th><th>Version</th><th>Unblocks (transitively)</th></tr>{front_rows}</table>
 
 <div class="graph"><h2 style="margin-top:0">{graph_title}</h2>
