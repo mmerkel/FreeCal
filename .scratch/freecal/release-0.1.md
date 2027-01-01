@@ -110,6 +110,7 @@ The order of the rows is the order of work. Each ticket has the line `**Version:
 | 334 | Subscribed Calendars in the window |
 | 335 | One source for the version (ADR 0026) |
 | 28 | Reduced: the `.deb` |
+| 347 | The Store Check runs in this `.deb`, for the week of daily use |
 
 ### E. Release
 
@@ -162,7 +163,7 @@ A test that can't pass until a later ticket is switched off, naming that ticket,
 1. Export the calendars from Google.
 2. Move the user's own calendars to Posteo or Infomaniak, and the phone with them. Subscribe to those that stay on Google.
 3. Mark the calendars read-only in FreeCal for a day or two. Allow writing once everything displays correctly.
-4. Use FreeCal daily for a week. What turns up becomes 0.1.1.
+4. Use FreeCal daily for a week. What turns up becomes 0.1.1. If all went well, its package is built without the Store Check (347).
 
 ## Later versions
 
