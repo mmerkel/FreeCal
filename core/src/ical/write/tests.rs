@@ -362,29 +362,11 @@ fn a_tree_made_as_given_reads_back_equal() {
             UnimplementedValue::Parameters(vec![parameter("X-U", &["u"])]),
         ),
         unimplemented_field("ical:VALARM", UnimplementedValue::Component(alarm.clone())),
-        unimplemented_field(
-            "ical:VCALENDAR",
-            UnimplementedValue::Component(Component {
-                name: "VCALENDAR".to_owned(),
-                properties: vec![
-                    property("X-WR-CALNAME", Vec::new(), "Work\\, mostly"),
-                    property("CALSCALE", Vec::new(), "JULIAN"),
-                ],
-                components: vec![component(
-                    "VTODO",
-                    vec![property("UID", Vec::new(), "todo")],
-                    Vec::new(),
-                )],
-            }),
-        ),
     ]);
     let text = assert_round_trip("a", &[(fields(), tree)]);
 
     assert!(text.contains("X-ESCAPED:a\\,b,c\\nd\\\\\r\n"), "{text}");
     assert!(text.contains("SEQUENCE:4\r\n"));
-    let level = text.find("X-WR-CALNAME").unwrap();
-    assert!(level < text.find("BEGIN:VEVENT").unwrap());
-    assert!(text.find("BEGIN:VTODO").unwrap() < text.find("BEGIN:VEVENT").unwrap());
 }
 
 #[test]
@@ -645,6 +627,7 @@ fn hostile_managed_and_unimplemented_fields_cant_change_the_structure() {
             LeftOut::NotAName,
             LeftOut::Structure,
             LeftOut::SetByWriter,
+            LeftOut::Misplaced,
         ]),
         "every kind is reported"
     );
@@ -789,25 +772,37 @@ fn a_kept_vtimezone_without_a_tzid_is_left_out_though_a_tzid_of_none_is_used() {
     assert!(!written.text.contains("Nowhere"), "{}", written.text);
 }
 
+/// The reader keeps no calendar level, so a tree that holds one, of any
+/// form and on any Event, is none of its making.
 #[test]
-fn a_calendar_level_on_another_than_the_first_event_is_reported() {
-    let level = |name: &str| {
-        UnimplementedFields::new(vec![unimplemented_field(
-            "ical:VCALENDAR",
-            UnimplementedValue::Component(Component {
-                name: "VCALENDAR".to_owned(),
-                properties: vec![property("X-WR-CALNAME", Vec::new(), name)],
-                components: Vec::new(),
-            }),
-        )])
-    };
-    let (first, other) = (level("Work"), level("Home"));
+fn a_calendar_level_in_the_tree_is_left_out_and_reported() {
+    let level = UnimplementedValue::Component(Component {
+        name: "VCALENDAR".to_owned(),
+        properties: vec![
+            property("X-WR-CALNAME", Vec::new(), "Work"),
+            property("METHOD", Vec::new(), "PUBLISH"),
+            property("CALSCALE", Vec::new(), "JULIAN"),
+        ],
+        components: vec![component("VTODO", Vec::new(), Vec::new())],
+    });
+    let parameters = UnimplementedValue::Parameters(vec![parameter("X-P", &["1"])]);
     let exception = exception("2026-10-06T07:00:00", "Later");
+    let none = UnimplementedFields::default();
+    let without = unchecked_write("a", &[(&fields(), &none), (&exception, &none)]);
+    for field in [
+        unimplemented_field("ical:VCALENDAR", level.clone()),
+        unimplemented_field("ical:vcalendar", level),
+        unimplemented_field("ical:VCALENDAR", parameters),
+        whole("ical:VCALENDAR", Vec::new(), "Work"),
+    ] {
+        let tree = UnimplementedFields::new(vec![field]);
+        for (first, other) in [(&tree, &none), (&none, &tree)] {
+            let written = unchecked_write("a", &[(&fields(), first), (&exception, other)]);
 
-    let unlike = unchecked_write("a", &[(&fields(), &first), (&exception, &other)]);
-
-    assert_eq!(unlike.left_out, [LeftOut::Misplaced]);
-    assert!(!unlike.text.contains("Home"), "{}", unlike.text);
+            assert_eq!(written.left_out, [LeftOut::Misplaced], "{tree:?}");
+            assert_eq!(written.text, without.text);
+        }
+    }
 }
 
 #[test]
@@ -845,54 +840,6 @@ fn a_second_copy_of_a_once_only_property_in_the_tree_is_left_out() {
     assert_eq!(written.left_out, [LeftOut::Repeated]);
     assert!(written.text.contains("CLASS:PUBLIC"), "{}", written.text);
     assert!(!written.text.contains("PRIVATE"), "{}", written.text);
-}
-
-#[test]
-fn a_second_calscale_in_the_tree_is_left_out() {
-    let level = Component {
-        name: "VCALENDAR".to_owned(),
-        properties: vec![
-            property("CALSCALE", Vec::new(), "JULIAN"),
-            property("CALSCALE", Vec::new(), "HEBREW"),
-        ],
-        components: Vec::new(),
-    };
-    let tree = UnimplementedFields::new(vec![unimplemented_field(
-        "ical:VCALENDAR",
-        UnimplementedValue::Component(level),
-    )]);
-
-    let written = unchecked_write("a", &[(&fields(), &tree)]);
-
-    assert_eq!(written.left_out, [LeftOut::Repeated]);
-    assert!(written.text.contains("CALSCALE:JULIAN"), "{}", written.text);
-    assert!(!written.text.contains("HEBREW"), "{}", written.text);
-}
-
-#[test]
-fn method_in_the_tree_is_left_out() {
-    let level = Component {
-        name: "VCALENDAR".to_owned(),
-        properties: vec![
-            property("METHOD", Vec::new(), "PUBLISH"),
-            property("X-WR-CALNAME", Vec::new(), "Work"),
-        ],
-        components: Vec::new(),
-    };
-    let tree = UnimplementedFields::new(vec![unimplemented_field(
-        "ical:VCALENDAR",
-        UnimplementedValue::Component(level),
-    )]);
-
-    let written = unchecked_write("a", &[(&fields(), &tree)]);
-
-    assert_eq!(written.left_out, [LeftOut::Misplaced]);
-    assert!(!written.text.contains("METHOD"), "{}", written.text);
-    assert!(
-        written.text.contains("X-WR-CALNAME:Work"),
-        "{}",
-        written.text
-    );
 }
 
 /// An Unimplemented Field that holds whole a managed property the reader

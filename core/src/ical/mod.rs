@@ -51,8 +51,8 @@ pub(crate) struct Dropped {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PropertyRule {
     /// Where: `COMPONENT.PROPERTY` or `COMPONENT.PROPERTY;PARAMETER`, a
-    /// component at the calendar level as `VCALENDAR.COMPONENT`, the
-    /// calendar level itself as `VCALENDAR`, or `*` for a component outside
+    /// component as `VCALENDAR.COMPONENT` or `VEVENT.COMPONENT`, all else
+    /// at the calendar level as `VCALENDAR`, or `*` for a component outside
     /// every `VCALENDAR`.
     pub(crate) path: &'static str,
     /// Whether the rule is for a component, not a property or parameter:
@@ -103,14 +103,19 @@ impl PropertyRule {
         Self::of(&format!("VCALENDAR.{name}")).filter(|rule| rule.component)
     }
 
+    /// The rule of `name`, in any case, if it names a component of the
+    /// calendar level, which the reader leaves out of a `VEVENT`.
+    pub(crate) fn never_in_event(name: &str) -> Option<&'static PropertyRule> {
+        Self::of_event(&name.to_ascii_uppercase()).filter(|rule| rule.component)
+    }
+
     /// The rule of the Unimplemented Field named `name` without its prefix,
-    /// in any case: what the reader keeps of a `VEVENT`, or one of
-    /// [`CALENDAR_LEVEL`].
+    /// in any case: what the reader keeps of a `VEVENT`, or a `VTIMEZONE`,
+    /// which it keeps from the calendar level.
     pub(crate) fn of_unimplemented_field(name: &str) -> Option<&'static PropertyRule> {
         let name = name.to_ascii_uppercase();
         match name.as_str() {
-            "VCALENDAR" => Self::of("VCALENDAR"),
-            _ if CALENDAR_LEVEL.contains(&name.as_str()) => Self::of_calendar_component(&name),
+            "VTIMEZONE" => Self::of_calendar_component(&name),
             _ => Self::of_event(&name),
         }
     }
@@ -141,11 +146,6 @@ impl PropertyRule {
         })
     }
 }
-
-/// The Unimplemented Fields that the reader puts in an Event's tree from
-/// outside its `VEVENT`, and the writer writes outside it: the calendar
-/// level, and a `VTIMEZONE` FreeCal doesn't know.
-pub(crate) const CALENDAR_LEVEL: &[&str] = &["VCALENDAR", "VTIMEZONE"];
 
 /// What each column of a rule is unless the row says otherwise: a property
 /// with no Managed Field, which the reader keeps and the writer doesn't
@@ -219,6 +219,16 @@ const fn time_parameter(path: &'static str) -> PropertyRule {
 const TIME_RULE: &str = "the managed time holds its zone and whether it is a date; a TZID \
      FreeCal doesn't know reads as floating and is pinned (ADR 0007)";
 
+/// A component of the calendar level, which has no place in a `VEVENT`.
+const fn calendar_level_only(path: &'static str) -> PropertyRule {
+    PropertyRule {
+        path,
+        component: true,
+        dropped: dropped("a component RFC 5545 allows only outside a VEVENT"),
+        ..ROW
+    }
+}
+
 /// The Property Rules, one per path. The reader, the writer and the Event
 /// Comparison read them, and match on no name for what they say.
 pub(crate) const PROPERTIES: &[PropertyRule] = &[
@@ -232,7 +242,8 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         path: "VCALENDAR",
         component: true,
         dropped: dropped(
-            "the calendar-level content of a text with several UIDs, which no one Event holds",
+            "the calendar level describes the calendar the text came from, not its Events; \
+             what has no rule of its own there is reported by name",
         ),
         ..ROW
     },
@@ -277,6 +288,8 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
         ),
         ..ROW
     },
+    calendar_level_only("VEVENT.VCALENDAR"),
+    calendar_level_only("VEVENT.VTIMEZONE"),
     managed("VEVENT.UID", ManagedField::Uid),
     managed("VEVENT.DTSTART", ManagedField::Times),
     managed("VEVENT.DTEND", ManagedField::Times),

@@ -12,19 +12,32 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
 **Version:** 0.1
 
-- [ ] The reader keeps nothing of the calendar level but the `VTIMEZONE`s of unknown `TZID`s, for one UID and for several
-- [ ] What it left out is returned by name; the import and the Incoming Sync write one Log line per text, through a tested function; nothing the writer sets fresh, no `METHOD` and no `CALSCALE:GREGORIAN` is in it
-- [ ] A `CALSCALE` other than `GREGORIAN` is reported as an RFC violation
-- [ ] The writer writes no calendar level from the tree; an `ical:VCALENDAR` entry is `LeftOut::Misplaced`
-- [ ] `calendar_level_holders` and the writer's `calendar_level` are gone; the Property Rules say the new rule
-- [ ] The round-trip check passes on every text in `server_texts.rs`; every test that passed before passes or is rewritten to the new rule
+- [x] The reader keeps nothing of the calendar level but the `VTIMEZONE`s of unknown `TZID`s, for one UID and for several
+- [x] What it left out is returned by name; the import and the Incoming Sync write one Log line per text, through a tested function; nothing the writer sets fresh, no `METHOD` and no `CALSCALE:GREGORIAN` is in it
+- [x] A `CALSCALE` other than `GREGORIAN` is reported as an RFC violation
+- [x] The writer writes no calendar level from the tree; an `ical:VCALENDAR` entry is `LeftOut::Misplaced`
+- [x] `calendar_level_holders` and the writer's `calendar_level` are gone; the Property Rules say the new rule
+- [x] The round-trip check passes on every text in `server_texts.rs`; every test that passed before passes or is rewritten to the new rule
 
 ## Comments
 
 - 2026-12-02 (with the user): written `ready-for-agent`, run before 186, so that the tree is never stored with calendar-level entries and 186 needs no rule leaving them out of a new Exception. Strongest con, accepted: a calendar-level property another client wrote into a CalDAV resource is lost on FreeCal's next write of it, with only a Log line. No server text FreeCal is tested with holds one.
+- 2027-01-01: Started from commit 1c1090b.
+- 2027-01-01 (built by `/implement-ticket` in a `/run-part` run, the user not in the loop):
+  - Built: the reader keeps of the calendar level only the `VTIMEZONE` of a `TZID` FreeCal doesn't know, on each Event whose tree uses it, and returns the names of the rest (`ReadFile::left_out_of_calendar_level`, `core/src/ical/read/mod.rs`). The import's preview and the reading of a CalDAV resource write them as one `warn` line (`log_left_out_of_calendar_level`), names and source escaped and cut, at most 20 names. The writer writes `VERSION`, `PRODID` and the `VTIMEZONE`s alone; an `ical:VCALENDAR` entry of any form is `LeftOut::Misplaced`. `CALENDAR_LEVEL` is gone.
+  - Decision 1, for review: a `VCALENDAR` or `VTIMEZONE` inside a `VEVENT`, as a component or a property, is left out and reported as an RFC violation (Property Rules `VEVENT.VCALENDAR` and `VEVENT.VTIMEZONE`). Without it the reader would itself put an `ical:VCALENDAR` in a tree, which the writer calls misplaced. Alternative: keep them as any unknown component. Con: the ticket doesn't ask for it, and that content is lost with only an `info` line.
+  - Decision 2, for review: a `CALSCALE` other than `GREGORIAN` is both an RFC violation and in the list of names, as the ticket's list leaves out `CALSCALE:GREGORIAN` only. Alternative: the violation alone. Con: two Log lines say one thing.
+  - Decision 3, for review: a `VTIMEZONE` of an unknown `TZID` that no Event's tree uses is in the list as `VTIMEZONE`, as it is neither kept nor written fresh. One whose `X-LIC-LOCATION` names a zone FreeCal knows isn't. Alternative: never list a `VTIMEZONE`. Con: a line for an unused definition, which nobody misses.
+  - Con of the ticket's own rule, for the user to know: in a CalDAV Calendar that holds tasks too, each fetched resource with only a `VTODO` writes one `warn` line, possibly many in a First Sync, though FreeCal never writes that resource.
+  - Fixed on the way: a component in a `VEVENT` whose name isn't one (`X_F`) was reported as left out but went into the tree; it is now left out.
+  - Found, not fixed, older than this ticket: a text with several `VCALENDAR`s one after the other, which RFC 5545 (3.4) allows, is refused as no calendar: the `icalendar` library's `read_components` reads only one. The user is told, so nothing is silent, but the import of such a file fails, and the reader's code for several is never used. It needs a ticket.
+  - Builds on: none.
+  - New terms, all code only: `left_out_of_calendar_level` (new term), the names of what the reader left out at the calendar level; `logged_list` (new term), untrusted texts as a Log line lists them; `never_in_event` (new term), the rule of a component that has no place in a `VEVENT`; `CalscaleNotGregorian` and `NotInEvent` (new terms), the two new RFC violations.
+  - Layout plan: amended in "By ticket", 242. Switched-off tests: none off or on.
+  - Conformance Breaches: ended, "An export of a whole Calendar" (content from outside the Events); none added.

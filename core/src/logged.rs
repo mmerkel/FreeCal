@@ -14,6 +14,23 @@ pub(crate) fn logged(untrusted: &str) -> String {
     format!("{cut:?}")
 }
 
+/// The untrusted texts `untrusted` as a Log line lists them: the first
+/// `most` of them, each [`logged`], and a count of the others.
+pub(crate) fn logged_list<'a>(
+    untrusted: impl IntoIterator<Item = &'a String>,
+    most: usize,
+) -> String {
+    let mut untrusted = untrusted.into_iter();
+    let listed: Vec<String> = (untrusted.by_ref().take(most))
+        .map(|text| logged(text))
+        .collect();
+    let others = match untrusted.count() {
+        0 => String::new(),
+        others => format!(" and {others} more"),
+    };
+    format!("{}{others}", listed.join(", "))
+}
+
 /// The most Log lines the window writes in one run of FreeCal (ADR 0021,
 /// "The window's Log lines"), so that a window taken over by hostile content
 /// can't fill the Log.

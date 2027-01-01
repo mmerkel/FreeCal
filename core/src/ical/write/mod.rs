@@ -8,11 +8,11 @@
 //!   the unknown parameters the tree holds under its name. The end is
 //!   always a `DTEND`, also one read from `DURATION`.
 //! - **The Unimplemented Fields** go back as properties and components after
-//!   the managed properties, in the tree's order; those named
-//!   `ical:VCALENDAR`, of the Event the reader puts them on, go outside the
-//!   `VEVENT`s. One without the `ical:` prefix isn't written, as a Calendar
-//!   of another Provider holds it. What can't be written of one with the
-//!   prefix is returned ([`LeftOut`]).
+//!   the managed properties, in the tree's order. One without the `ical:`
+//!   prefix isn't written, as a Calendar of another Provider holds it. What
+//!   can't be written of one with the prefix is returned ([`LeftOut`]).
+//! - **The calendar level**, outside the `VEVENT`s, holds `VERSION`,
+//!   `PRODID` and the `VTIMEZONE`s alone.
 //! - **Fresh on every write:** `DTSTAMP`, `LAST-MODIFIED`, `VERSION`,
 //!   `PRODID`, and a `VTIMEZONE` for each zone a written time is given in,
 //!   by a Managed Field or by a `TZID` of the tree that names a zone
@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use super::read::{
     PinningZones, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule, unquoted,
 };
-use super::{CALENDAR_LEVEL, Field, ManagedField, PropertyRule, is_name, managed_text, tree_tzids};
+use super::{Field, ManagedField, PropertyRule, is_name, managed_text, tree_tzids};
 use crate::EventTimes;
 use crate::Result;
 use crate::event::{EventFields, EventSchedule, RecurrenceId};
@@ -79,9 +79,8 @@ pub(crate) fn write_resource(
 
 /// The Events `events` of [`write_resource`] in the writer's order of
 /// Occurrences, by recurrence ID: the Event that isn't an Exception first.
-/// The reader puts the calendar level on the first Event of this order, and
-/// the writer takes it from there. Two of one Occurrence, which the Local
-/// Store refuses, are a caller's bug, and panic.
+/// Two of one Occurrence, which the Local Store refuses, are a caller's
+/// bug, and panic.
 fn in_writer_order<'e>(
     events: &[(&'e EventFields, &'e UnimplementedFields)],
 ) -> Vec<(&'e EventFields, &'e UnimplementedFields)> {
@@ -123,44 +122,11 @@ fn write_without_read_back(
     out.begin("VCALENDAR");
     out.line("VERSION", &[], "2.0");
     out.line("PRODID", &[], PRODID);
-    // The reader puts the calendar level on the first Event of this order.
-    let level = events.first().map(|(_, tree)| calendar_level(tree));
-    let (properties, components) = level.unwrap_or_default();
-    for (_, tree) in events.iter().skip(1) {
-        let (other_properties, other_components) = calendar_level(tree);
-        if !other_properties.is_empty() || !other_components.is_empty() {
-            out.leave_out(LeftOut::Misplaced);
-        }
-    }
-    for property in &properties {
-        match PropertyRule::of_calendar_property(&property.name) {
-            Some(rule) if rule.set_by_writer => out.leave_out(LeftOut::SetByWriter),
-            // The reader leaves it out, as `METHOD`, which RFC 4791 forbids
-            // in a CalDAV resource.
-            Some(rule) if rule.drops(&property.value) => out.leave_out(LeftOut::Misplaced),
-            // A second `CALSCALE`, of this tree or of another `VCALENDAR`.
-            Some(rule) if rule.once && out.holds(&property.name) => {
-                out.leave_out(LeftOut::Repeated);
-            }
-            _ => out.tree_property(property),
-        }
-    }
     for (tzid, zone, from) in &vevents.zones {
         vtimezone(tzid, *zone, *from, &mut out);
     }
     for kept in kept_vtimezones(events, &vevents.zones, &mut out) {
         out.tree_component(&kept);
-    }
-    for component in &components {
-        if PropertyRule::of_calendar_component(&component.name)
-            .is_some_and(|rule| rule.set_by_writer)
-        {
-            out.leave_out(LeftOut::SetByWriter);
-        } else if component.name.eq_ignore_ascii_case("VEVENT") {
-            out.leave_out(LeftOut::Structure);
-        } else {
-            out.tree_component(component);
-        }
     }
     out.text.push_str(&vevents.text);
     out.end("VCALENDAR");
@@ -318,8 +284,8 @@ pub(crate) enum LeftOut {
     /// A property, parameter or component whose name has characters other
     /// than letters, digits and dashes.
     NotAName,
-    /// A property `BEGIN` or `END`, or a `VEVENT` or `VTIMEZONE` at the
-    /// calendar level, which would change the text's structure.
+    /// A property `BEGIN` or `END`, which would change the text's
+    /// structure.
     Structure,
     /// A second copy of a property RFC 5545 allows once in its component,
     /// beside the managed one or another of the tree.
@@ -333,10 +299,9 @@ pub(crate) enum LeftOut {
     /// a Managed Field (a `RECURRENCE-ID` on an Event that isn't an
     /// Exception, a rule FreeCal can expand, a readable `EXDATE` of a
     /// Recurring Event); a managed property held whole that the reader never
-    /// keeps whole ([`PropertyRule::kept_whole`]); a calendar-level property
-    /// the reader leaves out, such as `METHOD`; a calendar level other than
-    /// on the first Event; a `VCALENDAR` or `VTIMEZONE` that isn't a
-    /// component; or a `VTIMEZONE` of a `TZID` the tree doesn't use.
+    /// keeps whole ([`PropertyRule::kept_whole`]); a `VCALENDAR`, as the
+    /// calendar level isn't kept; a `VTIMEZONE` that isn't a component, or
+    /// one of a `TZID` the tree doesn't use.
     Misplaced,
 }
 
@@ -346,7 +311,7 @@ impl fmt::Display for LeftOut {
             LeftOut::ControlCharacter => "control characters",
             LeftOut::Quote => "quotes in a parameter value",
             LeftOut::NotAName => "a name with characters other than letters, digits and dashes",
-            LeftOut::Structure => "a property or component that would change the structure",
+            LeftOut::Structure => "a property that would change the structure",
             LeftOut::Repeated => "a second copy of a property allowed once",
             LeftOut::SetByWriter => "a property the writer sets itself",
             LeftOut::Misplaced => "an Unimplemented Field where the reader never puts it",
@@ -363,7 +328,10 @@ fn kept_vtimezones(
     out: &mut Lines,
 ) -> Vec<Component> {
     let mut kept: BTreeMap<String, Component> = BTreeMap::new();
-    let is_zone = |field: &&UnimplementedField| field.name.strip_prefix(ICAL) == Some("VTIMEZONE");
+    let is_zone = |field: &&UnimplementedField| {
+        let name = field.name.strip_prefix(ICAL);
+        name.is_some_and(|name| name.eq_ignore_ascii_case("VTIMEZONE"))
+    };
     for (_, tree) in events {
         let others = tree.fields().iter().filter(|field| !is_zone(field));
         let used: HashSet<String> = tree_tzids(others)
@@ -396,22 +364,6 @@ fn kept_vtimezones(
         }
     }
     kept.into_values().collect()
-}
-
-/// The properties and components of the Unimplemented Fields
-/// `ical:VCALENDAR` of `tree`.
-fn calendar_level(tree: &UnimplementedFields) -> (Vec<Property>, Vec<Component>) {
-    let mut properties = Vec::new();
-    let mut components = Vec::new();
-    for field in tree.fields() {
-        if let (Some("VCALENDAR"), UnimplementedValue::Component(level)) =
-            (field.name.strip_prefix(ICAL), &field.value)
-        {
-            properties.extend(level.properties.iter().cloned());
-            components.extend(level.components.iter().cloned());
-        }
-    }
-    (properties, components)
 }
 
 /// Writes the `VEVENT` of `fields` and `tree`, a single Event of the UID
@@ -483,12 +435,14 @@ fn vevent(
     let unimplemented = tree.fields().iter();
     let unimplemented =
         unimplemented.filter_map(|field| Some((field.name.strip_prefix(ICAL)?, &field.value)));
-    let (unimplemented, outside): (Vec<_>, Vec<_>) =
-        unimplemented.partition(|(name, _)| !CALENDAR_LEVEL.contains(name));
-    for (_, value) in outside {
-        if !matches!(value, UnimplementedValue::Component(_)) {
-            out.leave_out(LeftOut::Misplaced);
-        }
+    let (outside, unimplemented): (Vec<_>, Vec<_>) =
+        unimplemented.partition(|(name, _)| PropertyRule::never_in_event(name).is_some());
+    // A `VTIMEZONE` is written, or reported, by `kept_vtimezones`.
+    if outside
+        .iter()
+        .any(|(name, _)| !name.eq_ignore_ascii_case("VTIMEZONE"))
+    {
+        out.leave_out(LeftOut::Misplaced);
     }
     let exception = fields.recurrence_id.is_some();
     let ruled = managed.contains(&"RRULE");

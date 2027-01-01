@@ -19,8 +19,10 @@ use super::WRITE_PERMISSION;
 
 use crate::event::{Loaded, ServerObject};
 use crate::history::SnapshotWriter;
-use crate::ical::read::{PinningZones, log_violations, read_events};
-use crate::logged::logged;
+use crate::ical::read::{
+    PinningZones, log_left_out_of_calendar_level, log_violations, read_events,
+};
+use crate::logged::{logged, logged_list};
 use crate::store::DatabaseTransaction;
 use crate::{CalendarId, ImportedEvent, Result};
 
@@ -129,6 +131,7 @@ fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds 
         return Holds::Unreadable;
     };
     log_violations(&object.href, &read.violations);
+    log_left_out_of_calendar_level(&object.href, &read.left_out_of_calendar_level);
     let single = read.events.iter().any(|event| event.rule().is_none());
     let has_exceptions = !read.exceptions.is_empty();
     let events: Vec<ImportedEvent> = read.events.into_iter().chain(read.exceptions).collect();
@@ -185,21 +188,10 @@ enum Ignored<'a> {
 /// UIDs and a count of the others.
 fn ignored_line(calendar_id: CalendarId, href: &str, why: Ignored) -> String {
     let reason = match why {
-        Ignored::SeveralUids(uids) => {
-            let listed: Vec<String> = uids
-                .iter()
-                .take(LOGGED_UIDS)
-                .map(|uid| logged(uid))
-                .collect();
-            let others = match uids.len().saturating_sub(LOGGED_UIDS) {
-                0 => String::new(),
-                others => format!(" and {others} more"),
-            };
-            format!(
-                "it holds several UIDs, which RFC 4791 §4.1 forbids: {}{others}",
-                listed.join(", ")
-            )
-        }
+        Ignored::SeveralUids(uids) => format!(
+            "it holds several UIDs, which RFC 4791 §4.1 forbids: {}",
+            logged_list(uids, LOGGED_UIDS)
+        ),
         Ignored::UidKept { uid, kept_by } => format!(
             "it holds the UID {} that the CalDAV resource {} holds, \
              which RFC 4791 §4.1 forbids",

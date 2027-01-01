@@ -21,7 +21,9 @@ use crate::event::{
     EventSchedule, ExceptionsLost, Loaded, RecurrenceId, RepeatRule, latest, new_uid, split_uid,
 };
 use crate::history::SnapshotWriter;
-use crate::ical::read::{PinningZones, ReadFile, log_violations, read_events};
+use crate::ical::read::{
+    PinningZones, ReadFile, log_left_out_of_calendar_level, log_violations, read_events,
+};
 use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, EventTimes, Result, StructuredText};
 
@@ -343,6 +345,7 @@ pub(crate) fn preview(
         .map(|(name, contents)| {
             let read = read_events(&name, &contents, pinning)?;
             log_violations(&name, &read.violations);
+            log_left_out_of_calendar_level(&name, &read.left_out_of_calendar_level);
             Ok(read)
         })
         .collect::<Result<Vec<_>>>()?;

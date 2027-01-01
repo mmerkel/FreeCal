@@ -454,7 +454,6 @@ fn every_managed_property_has_its_group() {
         // What FreeCal doesn't manage.
         ("ical:VALARM", FieldGroup::Unimplemented),
         ("ical:X-MOZ-GENERATION", FieldGroup::Unimplemented),
-        ("ical:VCALENDAR", FieldGroup::Unimplemented),
         ("caldav:SUMMARY", FieldGroup::Unimplemented),
     ];
     for (name, group) in groups {

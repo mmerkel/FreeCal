@@ -117,7 +117,7 @@ In working order (`release-0.1.md`). Only what the ticket itself doesn't say abo
 
 - **312.** After 329, which leaves `history/undo.rs` without comparison or answers.
 - **243.** `store/schema.rs` alone; `stored` (`store/sql/mod.rs`) reads the values as before.
-- **242.** `ical/read/mod.rs` and `ical/write/mod.rs`; `calendar_level_holders` and `calendar_level` go.
+- **242.** `ical/read/mod.rs` and `ical/write/mod.rs`; `calendar_level_holders` and `calendar_level` go. (changed in ticket 242: also `ical/mod.rs`, whose Property Rules keep a `VCALENDAR` or `VTIMEZONE` inside a `VEVENT` out of the tree, so that the writer's `LeftOut::Misplaced` holds; and `logged_list` in `logged.rs`, the one way a Log line lists untrusted names.)
 - **186.** The tree goes from the reader through `event/` and the `SnapshotWriter`, which stores the whole Entry Version Content. The scope edits (`event/scope.rs`) carry it. The rule which prefixes a Provider holds is one function beside `UnimplementedFields` (`unimplemented.rs`).
 - **187.** `sync/caldav/sender.rs` calls `write_resource` (`ical/write/mod.rs`) and logs what it left out. `mirror` and `read_caldav_resource` (`sync/caldav/mod.rs`) keep no text; Propagate reads the fetched `ImportedEvent`s, until 189. `Core::original_server_data` goes with the window's view of it.
 - **188.** The mark is set by the Incoming Sync's write and by the Sender's success (`sent`, `sync/caldav/sender.rs`), both through `history/`. Both are glue: 189 replaces the first, 192 the second.

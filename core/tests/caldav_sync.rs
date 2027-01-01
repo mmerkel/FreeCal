@@ -1108,6 +1108,31 @@ mod server_objects {
         ])
     }
 
+    /// ADR 0017: what another client wrote outside the Events isn't kept,
+    /// and the Log names it, once per resource.
+    #[test]
+    fn what_a_resource_holds_outside_its_events_is_one_log_line() {
+        let level = "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Secret\r\nCOLOR:red\r\n";
+        let file = String::from_utf8(titled("a", "Standup", "20261005")).unwrap();
+        let file = file.replace("BEGIN:VCALENDAR\r\n", level).into_bytes();
+        let synced = OnServer::with_files(&[("plain", titled("b", "Plain", "20261006"))]);
+        synced.write("standup", file);
+        captured_log::start();
+
+        synced.sync();
+
+        assert_eq!(synced.titles(), ["Standup", "Plain"]);
+        let lines: Vec<_> = (captured_log::lines().into_iter())
+            .filter(|(_, line)| line.contains("holds outside its Events"))
+            .collect();
+        let [(log::Level::Warn, line)] = &lines[..] else {
+            panic!("{lines:?}");
+        };
+        let expected = "/standup.ics\" holds outside its Events what FreeCal doesn't keep: \
+                        \"COLOR\", \"X-WR-CALNAME\"";
+        assert!(line.ends_with(expected), "{line}");
+    }
+
     /// A `RECURRENCE-ID` FreeCal can't read, a UTC time with a zone, which
     /// Radicale takes, makes the resource one FreeCal can't read, as an
     /// unreadable start does, not a second Event of the UID (ticket 215).

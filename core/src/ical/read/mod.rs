@@ -18,17 +18,19 @@
 //! else; the writer asks [`reads_as_rule`] and [`reads_as_excluded_dates`]
 //! what of its tree the reader would read as a Managed Field.
 //!
-//! What a text holds at the calendar level, outside its Events, is one
-//! Unimplemented Field `ical:VCALENDAR` per `VCALENDAR`, on the text's
-//! single Event or Recurring Event, or, when it holds only Exceptions, on
-//! the one with the earliest recurrence ID.
+//! What a text holds at the calendar level, outside its Events, describes
+//! the calendar it came from and isn't kept, but for the `VTIMEZONE` of a
+//! `TZID` FreeCal doesn't know, an Unimplemented Field `ical:VTIMEZONE` on
+//! each Event whose tree uses that `TZID`. The names of what is left out
+//! come back with what the reader read
+//! ([`ReadFile::left_out_of_calendar_level`]).
 //!
 //! The text is untrusted (spec: "Untrusted content"): it is parsed by the
 //! `icalendar` library, and one it can't read is refused whole. The RFC
 //! violations the reader notices come back with what it read, for the
 //! caller's Log.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -46,7 +48,7 @@ use super::{
 };
 use crate::event::{EventSchedule, EventTimes, RecurrenceId, instant, new_uid, rule};
 use crate::import::ImportedEvent;
-use crate::logged::logged;
+use crate::logged::{logged, logged_list};
 use crate::unimplemented::{
     Component, ICAL, Parameter, Property, UnimplementedField, UnimplementedFields,
     UnimplementedValue,
@@ -86,9 +88,14 @@ pub(crate) struct ReadFile {
     pub(crate) exceptions: Vec<ImportedEvent>,
     /// The RFC violations noticed while reading, for the caller's Log.
     pub(crate) violations: Vec<RfcViolation>,
+    /// The names, without values, of the properties and components left out
+    /// at the calendar level, for the caller's Log. What has a Property
+    /// Rule of its own there isn't in it: what the writer sets fresh,
+    /// `METHOD` and a `CALSCALE:GREGORIAN`. Untrusted content.
+    pub(crate) left_out_of_calendar_level: BTreeSet<String>,
 }
 
-/// A violation of RFC 5545 the reader noticed in a `VEVENT`. It names no
+/// A violation of RFC 5545 the reader noticed in a text. It names no
 /// untrusted content, so a Log line may hold it as it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RfcViolation {
@@ -109,6 +116,12 @@ pub(crate) enum RfcViolation {
     ZoneWithoutTzid,
     /// An end before its start, or for an all-day Event not after it.
     EndBeforeStart,
+    /// A `CALSCALE` other than `GREGORIAN`, the only one the RFC defines;
+    /// left out, and the times read as Gregorian.
+    CalscaleNotGregorian,
+    /// A component of the calendar level in a `VEVENT`, by its name, or a
+    /// property of that name; left out.
+    NotInEvent(&'static str),
     /// A control character other than a tab, which the reader leaves out.
     ControlCharacter,
     /// A `RECURRENCE-ID` a date beside a `DTSTART` that is a time, a time
@@ -143,6 +156,10 @@ impl fmt::Display for RfcViolation {
                 "a VEVENT's RECURRENCE-ID is not of the kind of its recurring DTSTART"
             ),
             RfcViolation::ZoneWithoutTzid => write!(f, "a VTIMEZONE has no TZID, left out"),
+            RfcViolation::CalscaleNotGregorian => {
+                write!(f, "a VCALENDAR has a CALSCALE other than GREGORIAN")
+            }
+            RfcViolation::NotInEvent(name) => write!(f, "a VEVENT holds a {name}, left out"),
             RfcViolation::EndBeforeStart => write!(f, "a VEVENT ends before it starts"),
             RfcViolation::ControlCharacter => {
                 write!(f, "the text holds control characters, left out")
@@ -173,6 +190,30 @@ pub(crate) fn log_violations(source: &str, violations: &[RfcViolation]) {
             distinct.join("; ")
         );
     }
+}
+
+/// The most names a Log line of [`log_left_out_of_calendar_level`] lists.
+const LOGGED_NAMES: usize = 20;
+
+/// Writes to the Log, in one line, the names `left_out` of what the reader
+/// left out at the calendar level of the iCalendar text `source` names
+/// ([`ReadFile::left_out_of_calendar_level`]); nothing if it left out
+/// nothing. Only a Log line, by decision (ADR 0017, Consequences).
+pub(crate) fn log_left_out_of_calendar_level(source: &str, left_out: &BTreeSet<String>) {
+    if !left_out.is_empty() {
+        log::warn!("{}", left_out_of_calendar_level_line(source, left_out));
+    }
+}
+
+/// The Log line of [`log_left_out_of_calendar_level`]. The names are
+/// untrusted as `source` is, so each is [`logged`], and only the first
+/// [`LOGGED_NAMES`] are listed.
+fn left_out_of_calendar_level_line(source: &str, left_out: &BTreeSet<String>) -> String {
+    format!(
+        "{} holds outside its Events what FreeCal doesn't keep: {}",
+        logged(source),
+        logged_list(left_out, LOGGED_NAMES)
+    )
 }
 
 /// The zone each UID's floating times are pinned to while they are read
@@ -318,27 +359,24 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
     if vtimezones.any(|zone| first_named(zone, "TZID").is_none()) {
         read.violations.push(RfcViolation::ZoneWithoutTzid);
     }
-    let mut calendar_level = Vec::new();
     // The writer writes one `VCALENDAR` for all of them.
     let mut seen = HashSet::new();
     for root in roots {
         let zones = Zones::of(root);
-        let mut level = Component {
-            name: "VCALENDAR".to_owned(),
-            properties: Vec::new(),
-            components: Vec::new(),
-        };
         for property in root.properties.iter().filter(named).map(tree_property) {
             let rule = PropertyRule::of_calendar_property(&property.name);
             if let Some(rule) = rule.filter(|rule| rule.once)
                 && !seen.insert(rule.path)
             {
                 read.violations.push(RfcViolation::Repeated(rule.path));
+            }
+            if rule.is_some_and(|rule| rule.drops(&property.value)) {
                 continue;
             }
-            if !rule.is_some_and(|rule| rule.drops(&property.value)) {
-                level.properties.push(property);
+            if property.name == "CALSCALE" {
+                read.violations.push(RfcViolation::CalscaleNotGregorian);
             }
+            read.left_out_of_calendar_level.insert(property.name);
         }
         for component in &root.components {
             if is(&component.name, "VEVENT") {
@@ -351,37 +389,43 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
                 && !PropertyRule::of_calendar_component(component.name.as_ref())
                     .is_some_and(PropertyRule::drops_all)
             {
-                level.components.push(tree_component(component));
+                let name = component.name.as_ref().to_ascii_uppercase();
+                read.left_out_of_calendar_level.insert(name);
             }
-        }
-        if !level.properties.is_empty() || !level.components.is_empty() {
-            calendar_level.push(level);
-        }
-    }
-    for holder in calendar_level_holders(&mut read) {
-        for level in &calendar_level {
-            holder.unimplemented.push(UnimplementedField {
-                name: format!("{ICAL}VCALENDAR"),
-                value: UnimplementedValue::Component(level.clone()),
-            });
         }
     }
     conform_recurrence_ids(&mut read);
     let unknown_zones = unknown_zones(roots);
+    let mut kept_zones: HashSet<&str> = HashSet::new();
     for event in read.events.iter_mut().chain(&mut read.exceptions) {
         let used: HashSet<String> = tree_tzids(event.unimplemented.fields())
             .into_iter()
             .map(|(tzid, _)| tzid)
             .collect();
-        for (_, zone) in unknown_zones
+        for (tzid, zone) in unknown_zones
             .iter()
             .filter(|(tzid, _)| used.contains(*tzid))
         {
+            kept_zones.insert(tzid);
             event.unimplemented.push(UnimplementedField {
                 name: format!("{ICAL}VTIMEZONE"),
                 value: UnimplementedValue::Component(zone.clone()),
             });
         }
+    }
+    // One whose `X-LIC-LOCATION` names a zone FreeCal knows is read as that
+    // zone, which the writer writes fresh.
+    let known = |tzid: &str| {
+        roots
+            .iter()
+            .any(|root| Zones::of(root).zone(tzid).is_some())
+    };
+    if unknown_zones
+        .keys()
+        .any(|tzid| !kept_zones.contains(tzid.as_str()) && !known(tzid))
+    {
+        read.left_out_of_calendar_level
+            .insert("VTIMEZONE".to_owned());
     }
     Some(read)
 }
@@ -404,32 +448,6 @@ fn unknown_zones(roots: &[Parsed<'_>]) -> BTreeMap<String, Component> {
         }
     }
     zones
-}
-
-/// The Events that hold the calendar-level content of `read`: every
-/// revision of its single Event or Recurring Event, or of the Exception
-/// with the earliest recurrence ID, so that whichever revision is kept
-/// holds it (`event::latest`); none when it holds several UIDs.
-fn calendar_level_holders(read: &mut ReadFile) -> Vec<&mut ImportedEvent> {
-    let uids: HashSet<&str> = read
-        .events
-        .iter()
-        .chain(&read.exceptions)
-        .map(|event| event.uid.as_str())
-        .collect();
-    if uids.len() != 1 {
-        return Vec::new();
-    }
-    if !read.events.is_empty() {
-        return read.events.iter_mut().collect();
-    }
-    let earliest = (read.exceptions.iter())
-        .map(|exception| exception.recurrence_id.clone())
-        .min();
-    read.exceptions
-        .iter_mut()
-        .filter(|exception| Some(&exception.recurrence_id) == earliest.as_ref())
-        .collect()
 }
 
 /// Gives each Exception in `read` its recurrence ID in its one form
@@ -631,12 +649,23 @@ struct Properties {
 
 impl Properties {
     /// The properties of `vevent`, without every copy after the first of
-    /// one RFC 5545 allows once, each an RFC violation.
+    /// one RFC 5545 allows once, and without those named like a component
+    /// of the calendar level. Each is an RFC violation, as is such a
+    /// component in `vevent`, which [`Properties::into_tree`] leaves out.
     fn of(vevent: &Parsed<'_>) -> Self {
         let mut left = Vec::new();
         let mut violations = Vec::new();
         let mut seen = HashSet::new();
+        for component in &vevent.components {
+            if let Some(rule) = PropertyRule::never_in_event(component.name.as_ref()) {
+                violations.push(RfcViolation::NotInEvent(rule.name()));
+            }
+        }
         for property in vevent.properties.iter().filter(named).map(tree_property) {
+            if let Some(rule) = PropertyRule::never_in_event(&property.name) {
+                violations.push(RfcViolation::NotInEvent(rule.name()));
+                continue;
+            }
             let once = PropertyRule::of_event(&property.name).filter(|rule| rule.once);
             if let Some(rule) = once
                 && !seen.insert(rule.path)
@@ -745,7 +774,8 @@ impl Properties {
     }
 
     /// The tree: the Unimplemented Fields so far, then every property not
-    /// read, and every component of `vevent`, whole.
+    /// read, and every component of `vevent`, whole, but for those of the
+    /// calendar level and those whose name isn't one.
     fn into_tree(self, vevent: &Parsed<'_>) -> UnimplementedFields {
         let mut fields = self.tree;
         fields.extend(
@@ -764,6 +794,10 @@ impl Properties {
             vevent
                 .components
                 .iter()
+                .filter(|component| {
+                    let name = component.name.as_ref();
+                    is_name(name) && PropertyRule::never_in_event(name).is_none()
+                })
                 .map(tree_component)
                 .map(|component| UnimplementedField {
                     name: format!("{ICAL}{}", component.name),

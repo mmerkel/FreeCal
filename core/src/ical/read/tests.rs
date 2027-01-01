@@ -303,56 +303,69 @@ fn a_second_copy_after_one_freecal_cant_read_is_left_out_too() {
     assert_eq!(read.violations, [RfcViolation::Repeated("VEVENT.RRULE")]);
 }
 
-/// RFC 5545 allows `CALSCALE` once in a `VCALENDAR`; the writer writes
-/// one `VCALENDAR` for all a text's, so a copy after the first of any of
-/// them is left out.
-#[test]
-fn a_second_calscale_is_left_out_and_a_violation() {
-    let text = vevent("").replace("PRODID", "CALSCALE:JULIAN\r\nCALSCALE:HEBREW\r\nPRODID");
-    let read = read(&text);
-
-    let UnimplementedValue::Component(level) =
-        unimplemented_values(&read.events[0], "ical:VCALENDAR")[0]
-    else {
-        panic!("no calendar level");
-    };
-    assert_eq!(
-        level.properties,
-        [property("CALSCALE", Vec::new(), "JULIAN")]
-    );
-    assert_eq!(
+/// The names `text` reads as left out at the calendar level, and its RFC
+/// violations; no Event of it keeps anything.
+fn left_out_of_calendar_level(text: &str) -> (Vec<String>, Vec<RfcViolation>) {
+    let read = read(text);
+    for event in read.events.iter().chain(&read.exceptions) {
+        assert!(event.unimplemented.is_empty(), "{:?}", names(event));
+    }
+    (
+        read.left_out_of_calendar_level.into_iter().collect(),
         read.violations,
-        [RfcViolation::Repeated("VCALENDAR.CALSCALE")]
-    );
-    assert!(DROPPED.contains(&("VCALENDAR.CALSCALE", ONCE_RULE)));
+    )
 }
 
-/// A `GREGORIAN` the reader leaves out is a first copy all the same.
+/// RFC 5545 defines no `CALSCALE` but `GREGORIAN`.
 #[test]
-fn a_calscale_after_a_gregorian_one_is_left_out() {
-    let text = vevent("").replace("PRODID", "CALSCALE:GREGORIAN\r\nCALSCALE:JULIAN\r\nPRODID");
-    let read = read(&text);
+fn a_calscale_other_than_gregorian_is_left_out_and_a_violation() {
+    for (calscale, left_out, violations) in [
+        ("GREGORIAN", vec![], vec![]),
+        ("gregorian", vec![], vec![]),
+        (
+            "JULIAN",
+            vec!["CALSCALE"],
+            vec![RfcViolation::CalscaleNotGregorian],
+        ),
+    ] {
+        let text = vevent("").replace("PRODID", &format!("CALSCALE:{calscale}\r\nPRODID"));
+        let left_out = left_out.into_iter().map(str::to_owned).collect();
+        assert_eq!(
+            left_out_of_calendar_level(&text),
+            (left_out, violations),
+            "{calscale}"
+        );
+    }
+}
 
-    assert!(unimplemented_values(&read.events[0], "ical:VCALENDAR").is_empty());
-    assert_eq!(
-        read.violations,
-        [RfcViolation::Repeated("VCALENDAR.CALSCALE")]
-    );
+/// RFC 5545 allows `CALSCALE` once in a `VCALENDAR`.
+#[test]
+fn a_second_calscale_is_a_violation() {
+    let repeated = RfcViolation::Repeated("VCALENDAR.CALSCALE");
+    for (second, left_out, violations) in [
+        ("GREGORIAN", vec![], vec![repeated]),
+        (
+            "JULIAN",
+            vec!["CALSCALE".to_owned()],
+            vec![repeated, RfcViolation::CalscaleNotGregorian],
+        ),
+    ] {
+        let calscales = format!("CALSCALE:GREGORIAN\r\nCALSCALE:{second}\r\nPRODID");
+        let text = vevent("").replace("PRODID", &calscales);
+        assert_eq!(
+            left_out_of_calendar_level(&text),
+            (left_out, violations),
+            "{second}"
+        );
+    }
+    assert!(DROPPED.contains(&("VCALENDAR.CALSCALE", ONCE_RULE)));
 }
 
 #[test]
 fn method_is_left_out_and_listed_in_dropped() {
-    let text = vevent("").replace("PRODID", "METHOD:PUBLISH\r\nX-WR-CALNAME:Work\r\nPRODID");
-    let event = one(&text);
+    let text = vevent("").replace("PRODID", "METHOD:PUBLISH\r\nPRODID");
 
-    let UnimplementedValue::Component(level) = unimplemented_values(&event, "ical:VCALENDAR")[0]
-    else {
-        panic!("no calendar level");
-    };
-    assert_eq!(
-        level.properties,
-        [property("X-WR-CALNAME", Vec::new(), "Work")]
-    );
+    assert_eq!(left_out_of_calendar_level(&text), (vec![], vec![]));
     assert!(DROPPED.iter().any(|(path, _)| *path == "VCALENDAR.METHOD"));
 }
 
@@ -480,7 +493,8 @@ fn only_the_rule_and_its_excluded_dates_are_kept_whole() {
 fn names_that_arent_and_control_characters_are_left_out_and_reported() {
     let read = read(&vevent(
         "SUMMARY:Ti\u{7}tle\r\nX-A_B:v\r\nX-C;X_Q=1;X-R=2:w\r\nX-D:a\u{1}b\r\n\
-         BEGIN:VALARM\r\nX_E:1\r\nACTION:DISPLAY\r\nEND:VALARM\r\n",
+         BEGIN:VALARM\r\nX_E:1\r\nACTION:DISPLAY\r\nEND:VALARM\r\n\
+         BEGIN:X_F\r\nX-G:1\r\nEND:X_F\r\n",
     ));
     assert_eq!(
         read.violations,
@@ -555,104 +569,116 @@ fn calendar(events: &[(&str, &str)]) -> String {
     text
 }
 
-fn calendar_level() -> UnimplementedValue {
-    UnimplementedValue::Component(Component {
-        name: "VCALENDAR".to_owned(),
-        properties: vec![property("X-WR-CALNAME", Vec::new(), "Work")],
-        components: vec![Component {
-            name: "VTODO".to_owned(),
-            properties: vec![property("UID", Vec::new(), "t")],
-            components: Vec::new(),
-        }],
-    })
-}
-
-/// The recurrence IDs (none for an Event that isn't an Exception) of the
-/// Events of `read` that hold the calendar-level Unimplemented Field.
-fn holders(read: &ReadFile) -> Vec<Option<String>> {
-    let events = read.events.iter().chain(&read.exceptions);
-    events
-        .filter(|event| !unimplemented_values(event, "ical:VCALENDAR").is_empty())
-        .inspect(|event| {
-            assert_eq!(
-                unimplemented_values(event, "ical:VCALENDAR"),
-                [&calendar_level()]
-            )
-        })
-        .map(|event| event.recurrence_id.as_ref().map(RecurrenceId::to_text))
-        .collect()
-}
-
-/// The Property Rule of a calendar-level property doesn't drop a component
+/// The Property Rule of a calendar-level property isn't that of a component
 /// of its name.
 #[test]
-fn a_calendar_level_component_named_like_a_dropped_property_is_kept() {
-    let text = format!(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VERSION\r\nX-A:1\r\nEND:VERSION\r\n\
-         BEGIN:CALSCALE\r\nX-B:2\r\nEND:CALSCALE\r\nBEGIN:VEVENT\r\nUID:a\r\n{STAMP}\
-         DTSTART:20261005T070000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+fn a_calendar_level_component_named_like_a_property_with_a_rule_is_reported() {
+    let text = vevent("").replace(
+        "PRODID",
+        "BEGIN:VERSION\r\nX-A:1\r\nEND:VERSION\r\nBEGIN:CALSCALE\r\nX-B:2\r\n\
+         END:CALSCALE\r\nPRODID",
     );
 
-    let read = read(&text);
+    assert_eq!(
+        left_out_of_calendar_level(&text),
+        (vec!["CALSCALE".to_owned(), "VERSION".to_owned()], vec![])
+    );
+}
 
-    let component = |name: &str, x: &str, value: &str| Component {
-        name: name.to_owned(),
-        properties: vec![property(x, Vec::new(), value)],
-        components: Vec::new(),
+#[test]
+fn the_calendar_level_is_left_out_and_reported_by_name_whatever_the_events() {
+    let moved = "RECURRENCE-ID:20261006T070000Z\r\n";
+    for events in [
+        &[("a", "")][..],
+        &[("a", moved), ("a", "RRULE:FREQ=DAILY;COUNT=3\r\n")],
+        &[("a", "RECURRENCE-ID:20261007T070000Z\r\n"), ("a", moved)],
+        &[("a", ""), ("b", "")],
+        &[],
+    ] {
+        assert_eq!(
+            left_out_of_calendar_level(&calendar(events)),
+            (vec!["VTODO".to_owned(), "X-WR-CALNAME".to_owned()], vec![]),
+            "{events:?}"
+        );
+    }
+}
+
+#[test]
+fn a_name_at_the_calendar_level_is_reported_once_whatever_its_case() {
+    let text = calendar(&[("a", "")]).replace(
+        "BEGIN:VEVENT",
+        "x-wr-calname:Home\r\nCOLOR;X-P=1:red\r\nBEGIN:VTODO\r\nUID:u\r\nEND:VTODO\r\nBEGIN:VEVENT",
+    );
+
+    let (left_out, _) = left_out_of_calendar_level(&text);
+
+    assert_eq!(left_out, ["COLOR", "VTODO", "X-WR-CALNAME"]);
+}
+
+/// One of a `TZID` FreeCal knows is written fresh; one of another is lost
+/// unless a tree uses it.
+#[test]
+fn a_vtimezone_freecal_doesnt_know_is_kept_where_used_and_reported_otherwise() {
+    let with_zone = |tzid: &str, lines: &str| {
+        let zone = format!("BEGIN:VTIMEZONE\r\nTZID:{tzid}\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT");
+        read(&vevent(lines).replace("BEGIN:VEVENT", &zone))
     };
-    let level = UnimplementedValue::Component(Component {
-        name: "VCALENDAR".to_owned(),
-        properties: Vec::new(),
-        components: vec![
-            component("CALSCALE", "X-B", "2"),
-            component("VERSION", "X-A", "1"),
-        ],
-    });
+    let used = "X-AT;TZID=Custom:20261006T090000\r\n";
+
+    let kept = with_zone("Custom", used);
+    assert_eq!(names(&kept.events[0]), ["ical:VTIMEZONE", "ical:X-AT"]);
+    assert!(kept.left_out_of_calendar_level.is_empty());
+
+    let unused = with_zone("Custom", "");
+    assert!(names(&unused.events[0]).is_empty());
     assert_eq!(
-        unimplemented_values(&read.events[0], "ical:VCALENDAR"),
-        [&level]
+        unused.left_out_of_calendar_level,
+        BTreeSet::from(["VTIMEZONE".to_owned()])
     );
+
+    for known in ["Europe/Berlin", "Custom\r\nX-LIC-LOCATION:Europe/Berlin"] {
+        let known = with_zone(known, "");
+        assert!(names(&known.events[0]).is_empty());
+        assert!(known.left_out_of_calendar_level.is_empty());
+    }
+}
+
+/// So that no tree holds an `ical:VCALENDAR`, or an `ical:VTIMEZONE` from
+/// elsewhere than the calendar level.
+#[test]
+fn a_calendar_level_component_in_a_vevent_is_left_out_and_a_violation() {
+    for name in ["VCALENDAR", "VTIMEZONE"] {
+        for lines in [
+            format!("BEGIN:{name}\r\nX-A:1\r\nEND:{name}\r\n"),
+            format!("{}:1\r\n", name.to_lowercase()),
+        ] {
+            let read = read(&vevent(&lines));
+
+            assert!(names(&read.events[0]).is_empty(), "{lines}");
+            assert_eq!(read.violations, [RfcViolation::NotInEvent(name)], "{lines}");
+        }
+        let path = format!("VEVENT.{name}");
+        assert!(DROPPED.iter().any(|(dropped, _)| *dropped == path));
+    }
 }
 
 #[test]
-fn calendar_level_content_sits_on_the_single_or_recurring_event_or_the_earliest_exception() {
-    let single = read(&calendar(&[("a", "")]));
-    assert_eq!(holders(&single), [None]);
+fn the_log_line_of_a_calendar_level_escapes_and_cuts_what_it_names() {
+    let long = "X".repeat(crate::logged::LOGGED_LENGTH + 1);
+    let mut left_out = BTreeSet::from(["A\nforged line".to_owned(), long.clone()]);
 
-    let recurring = read(&calendar(&[
-        ("a", "RECURRENCE-ID:20261006T070000Z\r\n"),
-        ("a", "RRULE:FREQ=DAILY;COUNT=3\r\n"),
-    ]));
-    assert_eq!(holders(&recurring), [None]);
-
-    let exceptions = read(&calendar(&[
-        ("a", "RECURRENCE-ID:20261007T070000Z\r\n"),
-        ("a", "RECURRENCE-ID:20261006T070000Z\r\n"),
-    ]));
     assert_eq!(
-        holders(&exceptions),
-        [Some("2026-10-06T07:00:00[UTC]".to_owned())]
+        left_out_of_calendar_level_line("work\r\n.ics", &left_out),
+        format!(
+            "\"work\\r\\n.ics\" holds outside its Events what FreeCal doesn't keep: \
+             \"A\\nforged line\", \"{}\"",
+            &long[1..]
+        )
     );
 
-    let several_uids = read(&calendar(&[("a", ""), ("b", "")]));
-    assert_eq!(holders(&several_uids), Vec::<Option<String>>::new());
-}
-
-#[test]
-fn calendar_level_content_sits_on_every_revision_of_its_occurrence() {
-    let revisions = read(&calendar(&[
-        ("a", "SEQUENCE:1\r\n"),
-        ("a", "SEQUENCE:2\r\n"),
-    ]));
-    assert_eq!(holders(&revisions), [None, None]);
-
-    let exceptions = read(&calendar(&[
-        ("a", "RECURRENCE-ID:20261007T070000Z\r\n"),
-        ("a", "RECURRENCE-ID:20261006T070000Z\r\nSEQUENCE:1\r\n"),
-        ("a", "RECURRENCE-ID:20261006T070000Z\r\nSEQUENCE:2\r\n"),
-    ]));
-    let earliest = Some("2026-10-06T07:00:00[UTC]".to_owned());
-    assert_eq!(holders(&exceptions), [earliest.clone(), earliest]);
+    left_out.extend((0..LOGGED_NAMES).map(|n| format!("B{n}")));
+    let line = left_out_of_calendar_level_line("work.ics", &left_out);
+    assert!(line.ends_with(" and 2 more"), "{line}");
 }
 
 #[test]
@@ -808,24 +834,6 @@ fn parts_kept(read: &ReadFile) -> BTreeMap<Part, usize> {
         for field in event.unimplemented.fields() {
             let name = field.name.strip_prefix(ICAL).unwrap();
             match &field.value {
-                UnimplementedValue::Component(Component {
-                    properties,
-                    components,
-                    ..
-                }) if name == "VCALENDAR" => {
-                    for property in properties {
-                        count(
-                            format!("VCALENDAR.{}", property.name),
-                            property_form(property),
-                        );
-                    }
-                    for component in components {
-                        count(
-                            format!("VCALENDAR.{}", component.name),
-                            component_form(component),
-                        );
-                    }
-                }
                 UnimplementedValue::Parameters(parameters) => {
                     for parameter in parameters {
                         let path = format!("VEVENT.{name};{}", parameter.name);
@@ -894,6 +902,10 @@ fn the_server_texts_are_read_without_loss_but_what_dropped_lists() {
         [&calscale[..], &zones, &stamp, &tzid, &exceptions].concat(),
         [&calscale[..], &stamp].concat(),
     ];
+    for text in SERVER_TEXTS {
+        let named = read(text).left_out_of_calendar_level;
+        assert!(named.is_empty(), "{named:?} lost from\n{text}");
+    }
     for ((text, left_out), expected) in SERVER_TEXTS.iter().zip(&left_out).zip(expected) {
         let mut expected: Vec<&str> = expected;
         expected.extend(["VCALENDAR.PRODID", "VCALENDAR.VERSION"]);

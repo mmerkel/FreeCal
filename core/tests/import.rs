@@ -8,7 +8,7 @@ use freecal_core::{
     MAX_IMPORT_SIZE, PinnedZone, link_allowed,
 };
 use icalendar::{Component, EventLike};
-use support::{Harness, calendar, date, event, ics, time, zip};
+use support::{Harness, calendar, captured_log, date, event, ics, time, zip};
 
 fn preview(core: &Core, name: &str, contents: Vec<u8>) -> Result<ImportPreview, CoreError> {
     let home = core.list_calendars().unwrap()[0].id;
@@ -241,6 +241,31 @@ fn utc_times_get_the_files_calendar_time_zone_or_stay_utc() {
         )
     );
     assert_eq!(google.pinned, []);
+}
+
+/// ADR 0017: what describes the calendar the file came from isn't kept,
+/// and the Log names it, once per file.
+#[test]
+fn what_a_file_holds_outside_its_events_is_one_log_line() {
+    let harness = Harness::new();
+    let core = harness.open();
+    let plain =
+        "BEGIN:VEVENT\nUID:a\nDTSTAMP:20261001T080000Z\nDTSTART:20261005T070000Z\nEND:VEVENT\n";
+    let level = "METHOD:PUBLISH\nX-WR-CALNAME:Secret\nCOLOR:red\n";
+    captured_log::start();
+
+    preview(&core, "plain.ics", ics(plain)).unwrap();
+    preview(&core, "work.ics", ics(&format!("{level}{plain}"))).unwrap();
+
+    assert_eq!(
+        captured_log::lines(),
+        [(
+            log::Level::Warn,
+            "\"work.ics\" holds outside its Events what FreeCal doesn't keep: \
+             \"COLOR\", \"X-WR-CALNAME\""
+                .to_owned()
+        )]
+    );
 }
 
 mod floating_times {
