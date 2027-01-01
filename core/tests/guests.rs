@@ -49,10 +49,6 @@ impl OnServer {
         .writable()
     }
 
-    fn writable_with(events: &[(&str, Vec<u8>)]) -> Self {
-        Self::of(Radicale::shared().user(), events)
-    }
-
     fn sync(&self) {
         self.core
             .sync_account(self.account, StartedBy::FreeCal)

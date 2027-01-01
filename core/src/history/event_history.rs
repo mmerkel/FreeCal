@@ -253,23 +253,10 @@ fn lines_of(
 /// later check has.
 fn only_re_formed(before: &EntryVersionContent, after: &EntryVersionContent) -> bool {
     before.fields.recurrence_id != after.fields.recurrence_id
-        && content_in_form_of(before, after).canonical()
-            == content_in_form_of(after, after).canonical()
-}
-
-/// `content` with the recurrence ID in the form `other` has it, a version of
-/// the same Occurrence, so that the form counts as no change.
-fn content_in_form_of(
-    content: &EntryVersionContent,
-    other: &EntryVersionContent,
-) -> EntryVersionContent {
-    EntryVersionContent {
-        fields: EventFields {
-            recurrence_id: other.fields.recurrence_id.clone(),
-            ..content.fields.clone()
-        },
-        unimplemented: content.unimplemented.clone(),
-    }
+        && before
+            .re_formed(after.fields.recurrence_id.as_ref())
+            .canonical()
+            == after.canonical()
 }
 
 /// The Field Groups in which `after` differs from `before`, the form of the
@@ -280,8 +267,9 @@ fn field_group_changes(
     after: &EntryVersionContent,
     zone: Tz,
 ) -> Vec<FieldGroupChange> {
-    let groups =
-        content_in_form_of(before, after).changed_groups(&content_in_form_of(after, after));
+    let groups = before
+        .re_formed(after.fields.recurrence_id.as_ref())
+        .changed_groups(after);
     let (before, after) = (&before.fields, &after.fields);
     groups
         .into_iter()

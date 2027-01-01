@@ -789,6 +789,23 @@ impl OnServer {
         }
     }
 
+    /// Like [`OnServer::with`], with the Calendar marked writable, so that
+    /// the user can change it.
+    pub fn writable_with(events: &[(&str, Vec<u8>)]) -> Self {
+        Self::with(events).writable()
+    }
+
+    /// Like [`OnServer::with`], reaching the server through `proxy`.
+    pub fn through(proxy: &RewritingProxy, events: &[(&str, Vec<u8>)]) -> Self {
+        Self::arranged(
+            Radicale::shared().user(),
+            NewCalendar::default(),
+            Radicale::create_calendar,
+            Some(&proxy.url),
+            put_events(events),
+        )
+    }
+
     /// A new user's Calendar with no Events that the server lets the user
     /// only read, reached through `proxy`, and marked writable; FreeCal
     /// takes it as writable while `proxy` says so.
@@ -806,6 +823,26 @@ impl OnServer {
     /// Puts the object `name` into the Calendar on the server.
     pub fn put(&self, name: &str, ics: Vec<u8>) {
         self.radicale.put_event(&self.user, &self.url, name, ics);
+    }
+
+    /// Deletes the object `name` of the Calendar on the server.
+    pub fn delete_on_the_server(&self, name: &str) {
+        self.radicale.delete_event(&self.user, &self.url, name);
+    }
+
+    /// The text of the object `name` of the Calendar on the server.
+    pub fn on_the_server(&self, name: &str) -> String {
+        self.radicale.get_event(&self.user, &self.url, name).1
+    }
+
+    /// A second FreeCal of the user after its First Sync of the Calendar at
+    /// `url`, a whole listing of what the server holds, and the Calendar.
+    pub fn another_client(&self, url: &str) -> (Harness, Core, CalendarId) {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let account = add_account(&core, self.radicale, &self.user);
+        let calendar = core.add_calendars(account, &[url.to_owned()]).unwrap()[0].id;
+        (harness, core, calendar)
     }
 
     /// It with the Calendar marked writable.
@@ -862,11 +899,7 @@ impl OnServer {
     /// server's resources do: as the Events a second FreeCal has after its
     /// First Sync of the Calendar.
     pub fn assert_marked_as_on_the_server(&self) {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let account = add_account(&core, self.radicale, &self.user);
-        core.add_calendars(account, std::slice::from_ref(&self.url))
-            .unwrap();
+        let (harness, _core, _) = self.another_client(&self.url);
         let on_server = harness.read_local_store::<String>(&format!(
             "SELECT {CONTENT} AS content FROM event_entry \
              JOIN entry_version ON entry_version.event_entry = event_entry.id \
@@ -899,6 +932,24 @@ impl OnServer {
         self.harness
             .arrange_local_store("UPDATE calendar SET server_read_only = 0");
     }
+}
+
+/// A Recurring Event on 5, 12 and 19 October 2026 titled `title`, with an
+/// Exception of each day in `exceptions`, a title each.
+pub fn weekly_ics(title: &str, exceptions: &[(u32, &str)]) -> Vec<u8> {
+    let exceptions: String = (exceptions.iter())
+        .map(|(day, title)| {
+            format!(
+                "BEGIN:VEVENT\nUID:weekly\nSUMMARY:{title}\n\
+                 RECURRENCE-ID:202610{day:02}T080000Z\nDTSTART:202610{day:02}T090000Z\n\
+                 DTEND:202610{day:02}T100000Z\nEND:VEVENT\n"
+            )
+        })
+        .collect();
+    ics(&format!(
+        "BEGIN:VEVENT\nUID:weekly\nSUMMARY:{title}\nDTSTART:20261005T080000Z\n\
+         DTEND:20261005T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n{exceptions}"
+    ))
 }
 
 /// The Sync Status of the server Account `id`.

@@ -49,7 +49,9 @@ pub(crate) fn match_exceptions(
             let found =
                 (side.get(occurrence).into_iter().flatten()).find(|(event_entry, stored)| {
                     !taken.contains(event_entry)
-                        && (!only_equal || holds(stored, occurrence, content))
+                        && (!only_equal
+                            || stored.re_formed(Some(occurrence)).canonical()
+                                == content.canonical())
                 });
             if let Some(&(event_entry, _)) = found {
                 taken.insert(event_entry);
@@ -58,18 +60,6 @@ pub(crate) fn match_exceptions(
         }
     }
     matched
-}
-
-/// (new term, code only) Whether `stored`, an Exception of `occurrence`, has
-/// the content `incoming` once its recurrence ID has the incoming form.
-fn holds(
-    stored: &EntryVersionContent,
-    occurrence: &RecurrenceId,
-    incoming: &EntryVersionContent,
-) -> bool {
-    let mut stored = stored.clone();
-    stored.fields.recurrence_id = Some(occurrence.clone());
-    stored.canonical() == incoming.canonical()
 }
 
 /// (new term, code only) The fields of the Event among `contents`, those of
@@ -128,7 +118,7 @@ pub(super) fn by_occurrence<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use chrono::NaiveDate;
 
     use super::*;
@@ -138,10 +128,10 @@ mod tests {
         RecurrenceId::read(text).expect("a recurrence ID")
     }
 
-    const MONDAY: &str = "2026-10-12T08:00:00[UTC]";
-    const TUESDAY: &str = "2026-10-13T08:00:00[UTC]";
+    pub(in crate::sync) const MONDAY: &str = "2026-10-12T08:00:00[UTC]";
+    pub(in crate::sync) const TUESDAY: &str = "2026-10-13T08:00:00[UTC]";
 
-    fn content(
+    pub(in crate::sync) fn content(
         title: &str,
         schedule: EventSchedule,
         recurrence_id: Option<&str>,
@@ -158,7 +148,7 @@ mod tests {
     }
 
     /// An Exception of the Occurrence `recurrence_id`.
-    fn exception(title: &str, recurrence_id: &str) -> EntryVersionContent {
+    pub(in crate::sync) fn exception(title: &str, recurrence_id: &str) -> EntryVersionContent {
         let times = EventTimes::timed_in("2026-10-12T14:00:00", "2026-10-12T15:00:00", "UTC");
         content(title, EventSchedule::once(times), Some(recurrence_id))
     }

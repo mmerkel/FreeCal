@@ -8,28 +8,11 @@ use freecal_core::{
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, captured_log, date, details, event, ics, newest_snapshot, put_events,
-    recurrence_id, write_files,
+    Harness, OnServer, captured_log, date, details, event, ics, newest_snapshot, recurrence_id,
+    write_files,
 };
 
 impl OnServer {
-    /// Like [`OnServer::with`], with the Calendar marked writable, so that
-    /// the user can change it.
-    fn writable_with(events: &[(&str, Vec<u8>)]) -> Self {
-        Self::with(events).writable()
-    }
-
-    /// Like [`OnServer::with`], through `proxy`.
-    fn through(proxy: &RewritingProxy, events: &[(&str, Vec<u8>)]) -> Self {
-        Self::arranged(
-            Radicale::shared().user(),
-            NewCalendar::default(),
-            Radicale::create_calendar,
-            Some(&proxy.url),
-            put_events(events),
-        )
-    }
-
     /// Like [`OnServer::with_files`], through `proxy`.
     fn files_through(proxy: &RewritingProxy, files: &[(&str, Vec<u8>)]) -> Self {
         Self::arranged(
@@ -63,10 +46,6 @@ impl OnServer {
             self.work.0,
             href(kept_by),
         )
-    }
-
-    fn delete(&self, name: &str) {
-        self.radicale.delete_event(&self.user, &self.url, name);
     }
 
     /// Writes the object `name` straight into the server's storage.
@@ -214,7 +193,7 @@ fn a_sync_deletes_an_event_deleted_on_the_server_with_its_exceptions() {
         ),
     ]);
     assert_eq!(synced.titles(), ["Standup", "Weekly", "Moved", "Weekly"]);
-    synced.delete("weekly");
+    synced.delete_on_the_server("weekly");
 
     synced.sync();
 
@@ -847,7 +826,7 @@ mod undo {
             .core
             .delete_event(&synced.event("Standup").reference)
             .unwrap();
-        synced.delete("standup");
+        synced.delete_on_the_server("standup");
         synced.sync();
 
         support::ctrl_z(&synced.core);
@@ -1027,7 +1006,7 @@ fn a_calendar_whose_first_sync_didnt_finish_gets_the_rest_of_it() {
             "DTEND:20261007T080000Z",
         )),
     );
-    synced.delete("standup");
+    synced.delete_on_the_server("standup");
 
     synced.sync();
 
@@ -1071,7 +1050,7 @@ fn a_sync_token_the_server_refuses_lists_the_whole_calendar_instead() {
         "UPDATE calendar SET sync_token = 'http://radicale.org/ns/sync/unknown' WHERE id = {}",
         synced.work.0
     ));
-    synced.delete("standup");
+    synced.delete_on_the_server("standup");
     synced.put("review", titled("review", "review moved", "20261006"));
 
     let snapshot = synced.sync();
@@ -1125,7 +1104,7 @@ fn a_stored_href_freecal_wont_follow_is_a_sync_error() {
 fn an_event_whose_object_moved_to_another_address_stays_the_same_event() {
     let synced = OnServer::with(&[("standup", standup("Standup"))]);
     let id = synced.event("Standup").reference.identity.event;
-    synced.delete("standup");
+    synced.delete_on_the_server("standup");
     synced.put("standup-moved", standup("Standup moved"));
 
     synced.sync();
@@ -1308,7 +1287,7 @@ mod server_objects {
             if !tokens {
                 synced.without_sync_tokens();
             }
-            synced.delete("weekly");
+            synced.delete_on_the_server("weekly");
 
             synced.sync().unwrap();
 
@@ -1462,7 +1441,7 @@ mod server_objects {
                 synced.without_sync_tokens();
             }
             let id = synced.event("Standup A").reference.identity.event;
-            synced.delete("a-standup");
+            synced.delete_on_the_server("a-standup");
             synced.write(to, standup("Standup moved"));
 
             synced.sync();
@@ -1521,7 +1500,7 @@ mod server_objects {
         ]);
         synced.write("b-standup", standup("Standup B"));
         assert_eq!(synced.sync(), None);
-        synced.delete("a-standup");
+        synced.delete_on_the_server("a-standup");
 
         synced.sync();
 
@@ -1531,7 +1510,7 @@ mod server_objects {
         synced.write("z-weekly", weekly("Weekly"));
         synced.write("a-weekly-moved", ics(&moved("Moved again")));
         assert_eq!(synced.sync(), None);
-        synced.delete("m-weekly-moved");
+        synced.delete_on_the_server("m-weekly-moved");
 
         synced.sync();
 
@@ -1556,7 +1535,7 @@ mod server_objects {
         let synced = OnServer::with_files(&two_standups());
         synced.write("b-standup", unreadable_standup("Standup B"));
         synced.sync();
-        synced.delete("a-standup");
+        synced.delete_on_the_server("a-standup");
 
         synced.sync();
 
@@ -1587,7 +1566,7 @@ mod server_objects {
     #[test]
     fn a_removed_ignored_object_changes_no_event() {
         let synced = google_like();
-        synced.delete("weekly-moved");
+        synced.delete_on_the_server("weekly-moved");
 
         assert_eq!(synced.sync(), None);
 
@@ -1626,7 +1605,7 @@ mod server_objects {
         ]);
         assert_eq!(synced.titles(), ["Weekly", "Moved", "Weekly"]);
 
-        synced.delete("weekly");
+        synced.delete_on_the_server("weekly");
         synced.sync();
 
         assert_eq!(synced.titles(), ["Moved elsewhere"]);
@@ -1759,7 +1738,7 @@ mod server_objects {
             ]);
             assert_eq!(shown(&synced), weekly_with("Weekly"));
 
-            synced.delete("weekly");
+            synced.delete_on_the_server("weekly");
             synced.sync();
 
             assert_eq!(shown(&synced), alone("Moved"));
@@ -2141,7 +2120,7 @@ mod ignored_resources {
             synced.put("two", two_uids("A"));
             assert_eq!(sync(), (1, 1), "tokens: {tokens}");
 
-            synced.delete("two");
+            synced.delete_on_the_server("two");
             assert_eq!(sync(), (0, 0), "tokens: {tokens}");
             assert_eq!(synced.titles(), ["Standup"]);
 
@@ -2220,7 +2199,7 @@ mod ignored_resources {
                 proxy.stop_rewriting();
                 assert_eq!(sync(), (1, 1), "ignored as it reads, tokens: {tokens}");
                 assert_eq!(sync(), (0, 0), "tokens: {tokens}");
-                synced.delete("standup");
+                synced.delete_on_the_server("standup");
                 synced.sync();
                 assert_eq!(synced.titles(), ["Copy"]);
             }

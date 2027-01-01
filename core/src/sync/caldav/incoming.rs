@@ -176,6 +176,7 @@ fn keep_and_take_in(
         .map(|object| (object, read_caldav_resource(object, &pinning)))
         .collect();
     let mut by_uid: Vec<(&str, Vec<Candidate>)> = Vec::new();
+    let mut place_of_uid: HashMap<&str, usize> = HashMap::new();
     for (object, holds) in &read {
         let href = &object.href;
         lost.extend(remove_at(snapshot_writer, calendar_id, href, |uid| {
@@ -202,10 +203,11 @@ fn keep_and_take_in(
             }
             Holds::OneUid { uid, events } => {
                 let candidate = Candidate { object, events };
-                match by_uid.iter_mut().find(|(held, _)| held == uid) {
-                    Some((_, candidates)) => candidates.push(candidate),
-                    None => by_uid.push((uid, vec![candidate])),
-                }
+                let place = *place_of_uid.entry(uid).or_insert_with(|| {
+                    by_uid.push((uid, Vec::new()));
+                    by_uid.len() - 1
+                });
+                by_uid[place].1.push(candidate);
             }
         }
     }
@@ -264,38 +266,33 @@ fn keep<'a>(
     uid: &str,
     candidates: &[Candidate<'a>],
 ) -> Result<Option<&'a [ImportedEvent]>> {
-    let first = candidates
-        .iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| a.fixed_order().cmp(&b.fixed_order()))
-        .map(|(index, _)| index);
+    let first = (candidates.iter()).min_by(|a, b| a.fixed_order().cmp(&b.fixed_order()));
     let held = snapshot_writer
         .database_transaction()
         .server_object(calendar_id, uid)?;
     let keeper = match held {
         None => first,
         Some(held) => {
-            if let Some(index) = candidates
-                .iter()
-                .position(|candidate| candidate.object.href == held.href)
+            if let Some(candidate) =
+                (candidates.iter()).find(|candidate| candidate.object.href == held.href)
             {
-                Some(index)
+                Some(candidate)
             } else if snapshot_writer.origin() == SnapshotOrigin::FirstSync
                 && let only_exceptions =
                     Loaded::of_uid(snapshot_writer, calendar_id, uid)?.only_exceptions()
-                && let Some(index) = first.filter(|&index| {
-                    candidates[index].fixed_order() < fixed_order(&held.href, only_exceptions)
+                && let Some(first) = first.filter(|candidate| {
+                    candidate.fixed_order() < fixed_order(&held.href, only_exceptions)
                 })
             {
                 remove_object(snapshot_writer.database_transaction(), calendar_id, uid)?;
-                let kept_by = &candidates[index].object.href;
+                let kept_by = &first.object.href;
                 ignore(
                     snapshot_writer,
                     calendar_id,
                     &held,
                     Ignored::UidKept { uid, kept_by },
                 )?;
-                Some(index)
+                Some(first)
             } else {
                 // It stays and keeps the UID.
                 ignore_others(snapshot_writer, calendar_id, uid, candidates, &held.href)?;
@@ -303,10 +300,9 @@ fn keep<'a>(
             }
         }
     };
-    let Some(index) = keeper else {
+    let Some(&Candidate { object, events }) = keeper else {
         return Ok(None);
     };
-    let Candidate { object, events } = candidates[index];
     keep_object(
         snapshot_writer.database_transaction(),
         calendar_id,

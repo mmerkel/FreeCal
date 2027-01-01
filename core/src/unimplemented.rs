@@ -68,6 +68,14 @@ pub(crate) struct UnimplementedField {
     pub(crate) value: UnimplementedValue,
 }
 
+impl UnimplementedField {
+    /// (new term, code only) The name iCalendar gives it; none for one of
+    /// another format.
+    pub(crate) fn ical_name(&self) -> Option<&str> {
+        self.name.strip_prefix(ICAL)
+    }
+}
+
 /// What an [`UnimplementedField`] holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

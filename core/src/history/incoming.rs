@@ -2,6 +2,8 @@
 //! Incoming Sync"): its Incoming Sync Snapshot and the server's
 //! Current-Version Marks that move with it.
 
+use std::collections::BTreeSet;
+
 use super::{ContentAfterwards, ContentsAfterwards, SnapshotWriter, WRITE_PERMISSION, versions};
 use crate::Result;
 use crate::event::Source;
@@ -44,20 +46,20 @@ impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
                 .collect();
             // Those that end do so before one added takes their Occurrence.
             snapshot_writer.write_contents(&contents)?;
-            let mut written: Vec<_> = (uid_plan.contents().iter())
-                .filter_map(|(&event_entry, content)| content.as_ref().map(|_| event_entry))
-                .collect();
+            let mut written: BTreeSet<_> = uid_plan.contents().keys().copied().collect();
             for content in uid_plan.added() {
                 let event = StoredEvent {
                     calendar_id,
                     content: content.clone(),
                 };
-                written.push(snapshot_writer.create(uid, &event)?);
+                written.insert(snapshot_writer.create(uid, &event)?);
             }
-            let mut marked = snapshot_writer.events_with_uid(calendar_id, uid)?;
-            marked.retain(|event| written.contains(&event.event_entry));
-            marked.extend(uid_plan.marks().cloned());
-            let marked = marked.iter().map(|event| (event.event_entry, event.id));
+            // One that ended is no longer among the current versions.
+            let current = snapshot_writer.events_with_uid(calendar_id, uid)?;
+            let marked = (current.iter())
+                .filter(|event| written.contains(&event.event_entry))
+                .chain(uid_plan.marks())
+                .map(|event| (event.event_entry, event.id));
             versions::move_server_marks(snapshot_writer.sql(), calendar_id, uid, marked)?;
         }
         let reset = (snapshot_writer.database_transaction).reset_unsent_changes(

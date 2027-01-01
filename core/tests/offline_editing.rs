@@ -15,7 +15,7 @@ use freecal_core::{
     EventDraft, Occurrence, RepeatEnd, ScopeChoice, SendFailure, Signal, StartedBy, SyncStatuses,
     UnsentChange,
 };
-use support::radicale::{NewCalendar, Radicale, RewritingProxy};
+use support::radicale::{Radicale, RewritingProxy};
 use support::{
     OnServer, assert_malfunction, dentist, details, draft, ics, on, panic_message, timed, utc, yoga,
 };
@@ -262,14 +262,7 @@ mod sending_before_quit {
     /// with the Dentist created while its Account was Offline, which asks
     /// for no sync.
     fn dentist_made_offline(proxy: &RewritingProxy) -> OnServer {
-        let on_server = OnServer::arranged(
-            Radicale::shared().user(),
-            NewCalendar::default(),
-            Radicale::create_calendar,
-            Some(&proxy.url),
-            |_, _, _| {},
-        )
-        .writable();
+        let on_server = OnServer::through(proxy, &[]).writable();
         on_server.core.run_scheduled_syncs();
         proxy.go_away();
         assert!(

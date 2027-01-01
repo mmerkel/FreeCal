@@ -56,6 +56,19 @@ impl EntryVersionContent {
         }
     }
 
+    /// (new term, code only) This with the recurrence ID `recurrence_id`, the
+    /// form another version has for the same Occurrence, so that the form
+    /// counts as no change (ADR 0022).
+    pub(crate) fn re_formed(&self, recurrence_id: Option<&RecurrenceId>) -> Self {
+        Self {
+            fields: EventFields {
+                recurrence_id: recurrence_id.cloned(),
+                ..self.fields.clone()
+            },
+            unimplemented: self.unimplemented.clone(),
+        }
+    }
+
     /// The canonical form: equal for two contents exactly when they are
     /// the same version. The recurrence ID counts by its text, in its one
     /// form (ADR 0022), and the tree by its canonical form.

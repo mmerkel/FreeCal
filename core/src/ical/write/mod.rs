@@ -41,7 +41,7 @@
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone, Utc};
 use chrono_tz::{OffsetComponents, OffsetName, Tz, TzOffset};
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -50,26 +50,26 @@ use super::read::{
 };
 use super::{
     Field, ManagedField, PropertyRule, is_name, managed_text, tree_tzids, tzid_of_kept_zone,
+    used_tzids,
 };
 use crate::EventTimes;
 use crate::Result;
+use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, EventSchedule, RecurrenceId};
 use crate::unimplemented::{
-    Component, ICAL, Parameter, Property, UnimplementedField, UnimplementedFields,
-    UnimplementedValue,
+    Component, Parameter, Property, UnimplementedField, UnimplementedFields, UnimplementedValue,
 };
 
 /// The `PRODID` of every resource FreeCal writes.
 const PRODID: &str = "-//FreeCal//FreeCal//EN";
 
 /// The iCalendar text of the CalDAV resource of the UID `uid`, holding
-/// `events`, its single Events, each as Managed Fields and tree, stamped
-/// and last modified `now`. `events` are what the Local Store holds, one
-/// Entry Version per Occurrence: two of one Occurrence are a caller's bug,
-/// and panic.
+/// `events`, its single Events, stamped and last modified `now`. `events`
+/// are what the Local Store holds, one Entry Version per Occurrence: two of
+/// one Occurrence are a caller's bug, and panic.
 pub(crate) fn write_resource(
     uid: &str,
-    events: &[(&EventFields, &UnimplementedFields)],
+    events: &[&EntryVersionContent],
     now: DateTime<Utc>,
 ) -> Result<Written> {
     let events = in_writer_order(events);
@@ -86,15 +86,13 @@ pub(crate) fn write_resource(
 /// Occurrences, by recurrence ID: the Event that isn't an Exception first.
 /// Two of one Occurrence, which the Local Store refuses, are a caller's
 /// bug, and panic.
-fn in_writer_order<'e>(
-    events: &[(&'e EventFields, &'e UnimplementedFields)],
-) -> Vec<(&'e EventFields, &'e UnimplementedFields)> {
+fn in_writer_order<'e>(events: &[&'e EntryVersionContent]) -> Vec<&'e EntryVersionContent> {
     let mut events = events.to_vec();
-    events.sort_by(|(a, _), (b, _)| a.recurrence_id.cmp(&b.recurrence_id));
+    events.sort_by(|a, b| a.fields.recurrence_id.cmp(&b.fields.recurrence_id));
     assert!(
         events
             .windows(2)
-            .all(|pair| pair[0].0.recurrence_id != pair[1].0.recurrence_id),
+            .all(|pair| pair[0].fields.recurrence_id != pair[1].fields.recurrence_id),
         "the writer was given two Entry Versions of one Occurrence"
     );
     events
@@ -102,11 +100,9 @@ fn in_writer_order<'e>(
 
 /// The Event Schedule of the Event that isn't an Exception of `events`, in
 /// the writer's order; none when they are all Exceptions.
-fn schedule_of<'a>(
-    events: &[(&'a EventFields, &UnimplementedFields)],
-) -> Option<&'a EventSchedule> {
-    match events.first() {
-        Some((fields, _)) if fields.recurrence_id.is_none() => Some(&fields.schedule),
+fn schedule_of<'a>(events: &[&'a EntryVersionContent]) -> Option<&'a EventSchedule> {
+    match events.first().map(|event| &event.fields) {
+        Some(fields) if fields.recurrence_id.is_none() => Some(&fields.schedule),
         _ => None,
     }
 }
@@ -125,10 +121,10 @@ struct Floating {
 
 impl Floating {
     /// Those of `events`, in the writer's order.
-    fn of(events: &[(&EventFields, &UnimplementedFields)]) -> Self {
-        let pinned = |(fields, _): &(&EventFields, _)| fields.pinned_zone();
+    fn of(events: &[&EntryVersionContent]) -> Self {
+        let pinned = |event: &&EntryVersionContent| event.fields.pinned_zone();
         let recurring = (events.first())
-            .filter(|(fields, _)| fields.recurrence_id.is_none())
+            .filter(|event| event.fields.recurrence_id.is_none())
             .and_then(pinned);
         let mut zones = events.iter().filter_map(pinned);
         let first = zones.next();
@@ -165,13 +161,17 @@ fn floated(time: Time) -> Time {
 /// without the read-back.
 fn write_without_read_back(
     uid: &str,
-    events: &[(&EventFields, &UnimplementedFields)],
+    events: &[&EntryVersionContent],
     now: DateTime<Utc>,
 ) -> Result<Written> {
     let recurring = schedule_of(events);
     let floating = Floating::of(events);
     let mut vevents = Lines::default();
-    for (fields, tree) in events {
+    for EntryVersionContent {
+        fields,
+        unimplemented: tree,
+    } in events
+    {
         vevent(uid, fields, tree, recurring, &floating, now, &mut vevents)?;
     }
     let mut out = Lines::default();
@@ -198,7 +198,7 @@ fn write_without_read_back(
 /// Reads `written`, the text of `events` of the UID `uid`, back with the
 /// reader, as tests and debug builds do after every write: panics on
 /// anything that [`first_difference`] finds.
-fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written: &Written) {
+fn read_back(uid: &str, events: &[&EntryVersionContent], written: &Written) {
     if let Some(difference) = first_difference(uid, events, written) {
         panic!("{difference}");
     }
@@ -211,7 +211,7 @@ fn read_back(uid: &str, events: &[(&EventFields, &UnimplementedFields)], written
 /// are a bug, and panic.
 pub(crate) fn read_back_differences(
     uid: &str,
-    events: &[(&EventFields, &UnimplementedFields)],
+    events: &[&EntryVersionContent],
     now: DateTime<Utc>,
 ) -> Option<String> {
     let events = in_writer_order(events);
@@ -230,7 +230,7 @@ pub(crate) fn read_back_differences(
 /// Violations, never a value.
 fn first_difference(
     uid: &str,
-    events: &[(&EventFields, &UnimplementedFields)],
+    events: &[&EntryVersionContent],
     written: &Written,
 ) -> Option<String> {
     if !written.left_out.is_empty() {
@@ -255,7 +255,7 @@ fn first_difference(
     let read: Vec<_> = read.events.iter().chain(&read.exceptions).collect();
     let read_fields: Vec<EventFields> =
         read.iter().map(|event| EventFields::from(*event)).collect();
-    let went_in = parts(events.iter().map(|(fields, tree)| (uid, *fields, *tree)));
+    let went_in = parts((events.iter()).map(|event| (uid, &event.fields, &event.unimplemented)));
     let came_back = parts(
         read.iter()
             .zip(&read_fields)
@@ -295,7 +295,7 @@ pub(super) fn parts<'e>(
             let written = tree
                 .fields()
                 .iter()
-                .filter(|field| field.name.starts_with(ICAL));
+                .filter(|field| field.ical_name().is_some());
             let tree = UnimplementedFields::new(written.cloned().collect());
             let parts = vec![
                 ("UID", (*uid).to_owned()),
@@ -375,21 +375,17 @@ impl fmt::Display for LeftOut {
 /// Unimplemented Fields `ical:VTIMEZONE` of `events` hold: one per `TZID`,
 /// the first, by `TZID`, none for a zone written fresh.
 fn kept_vtimezones(
-    events: &[(&EventFields, &UnimplementedFields)],
+    events: &[&EntryVersionContent],
     fresh: &[(String, Tz, NaiveDateTime)],
     out: &mut Lines,
 ) -> Vec<Component> {
     let mut kept: BTreeMap<String, Component> = BTreeMap::new();
     let is_zone = |field: &&UnimplementedField| {
-        let name = field.name.strip_prefix(ICAL);
-        name.is_some_and(|name| name.eq_ignore_ascii_case("VTIMEZONE"))
+        (field.ical_name()).is_some_and(|name| name.eq_ignore_ascii_case("VTIMEZONE"))
     };
-    for (_, tree) in events {
+    for tree in events.iter().map(|event| &event.unimplemented) {
         let others = tree.fields().iter().filter(|field| !is_zone(field));
-        let used: HashSet<String> = tree_tzids(others)
-            .into_iter()
-            .map(|(tzid, _)| tzid)
-            .collect();
+        let used = used_tzids(others);
         for field in tree.fields().iter().filter(is_zone) {
             let UnimplementedValue::Component(zone) = &field.value else {
                 out.leave_out(LeftOut::Misplaced);
@@ -492,8 +488,7 @@ fn vevent(
         out.escaped_text(name, &unknown(name), text);
     }
     let unimplemented = tree.fields().iter();
-    let unimplemented =
-        unimplemented.filter_map(|field| Some((field.name.strip_prefix(ICAL)?, &field.value)));
+    let unimplemented = unimplemented.filter_map(|field| Some((field.ical_name()?, &field.value)));
     let (never_in_event, unimplemented): (Vec<_>, Vec<_>) =
         unimplemented.partition(|(name, _)| PropertyRule::never_in_event(name).is_some());
     // A `VTIMEZONE` is written, or reported, by `kept_vtimezones`.
@@ -569,7 +564,7 @@ fn vevent(
 /// property `name`.
 fn unknown_parameters(tree: &UnimplementedFields, name: &str) -> Vec<Parameter> {
     let unimplemented = tree.fields().iter();
-    let held = unimplemented.filter(|field| field.name.strip_prefix(ICAL) == Some(name));
+    let held = unimplemented.filter(|field| field.ical_name() == Some(name));
     held.filter_map(|field| match &field.value {
         UnimplementedValue::Parameters(parameters) => Some(parameters.iter().cloned()),
         _ => None,

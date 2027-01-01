@@ -921,14 +921,11 @@ impl Store {
     /// its stored user mark and Server read-only.
     pub fn read_only(&self, id: CalendarId) -> Result<ReadOnly> {
         self.conn
-            .query_row(
-                "SELECT read_only, server_read_only FROM calendar WHERE id = ?1",
-                [id.0],
-                |row| {
-                    let at = StoredRow::calendar(id.0);
-                    Ok(ReadOnly::calendar(stored(row, 0, at), stored(row, 1, at)))
-                },
-            )
+            .prepare_cached("SELECT read_only, server_read_only FROM calendar WHERE id = ?1")?
+            .query_row([id.0], |row| {
+                let at = StoredRow::calendar(id.0);
+                Ok(ReadOnly::calendar(stored(row, 0, at), stored(row, 1, at)))
+            })
             .optional()?
             .ok_or(CoreError::CalendarNotFound(id))
     }

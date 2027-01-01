@@ -37,7 +37,6 @@ use crate::store::{
     StoredEvent, UidEvent, WriteOrder,
 };
 use crate::sync::SendFailure;
-use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
 pub use recurrence_id::RecurrenceId;
@@ -418,14 +417,11 @@ impl Loaded {
         self.event.is_none() && !self.exceptions.is_empty()
     }
 
-    /// (new term, code only) The Managed Fields and Unimplemented Fields of
-    /// each of the Events.
-    pub fn contents(&self) -> Vec<(&EventFields, &UnimplementedFields)> {
+    /// (new term, code only) The content of each of the Events.
+    pub fn contents(&self) -> Vec<&EntryVersionContent> {
         let event = self.event.iter().map(|(_, content)| content);
         let exceptions = self.exceptions.iter().map(|exception| &exception.content);
-        (event.chain(exceptions))
-            .map(|content| (&content.fields, &content.unimplemented))
-            .collect()
+        event.chain(exceptions).collect()
     }
 
     /// `events`, those of a Calendar with one UID, sorted.

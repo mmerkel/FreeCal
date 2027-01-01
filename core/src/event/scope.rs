@@ -589,7 +589,7 @@ impl Loaded {
         let fields = self.changed(&changes, &first, rule.clone())?;
         let mut reshape = Reshape {
             changes,
-            was: recurring.clone(),
+            was: self.recurring_content().clone(),
             fields,
             choice,
             split: split.map(|(ended, _)| (original, ended)),
@@ -601,7 +601,7 @@ impl Loaded {
             (recurring.schedule.excluded()).partition(|start| reshape.carries(*start));
         if let Some((_, ended)) = &mut reshape.split {
             *ended = ended.excluding(before);
-            reshape.was.schedule = match rule {
+            reshape.was.fields.schedule = match rule {
                 Some(rule) => EventSchedule::repeating(first, rule)?.excluding(carried.clone()),
                 None => EventSchedule::once(first),
             };
@@ -851,7 +851,7 @@ struct Reshape {
     /// or for "this and following events" as it is from the changed
     /// Occurrence on, so that what the split alone derives counts as no
     /// change ([`EntryVersionContent::edited`]).
-    was: EventFields,
+    was: EntryVersionContent,
     /// The Recurring Event the Occurrences become.
     fields: EventFields,
     /// The scope, and what becomes of the Exceptions in it.
@@ -943,13 +943,9 @@ fn in_scope(
 ) -> Result<EventEntryId> {
     let recurring = loaded.recurring_content();
     let calendar_id = reshape.changes.calendar_id.unwrap_or(loaded.calendar_id);
-    let was = EntryVersionContent {
-        fields: reshape.was.clone(),
-        unimplemented: recurring.unimplemented.clone(),
-    };
     let became_event = StoredEvent {
         calendar_id,
-        content: was.edited(&loaded.uid, reshape.fields.clone()),
+        content: (reshape.was).edited(&loaded.uid, reshape.fields.clone()),
     };
     let written = match &reshape.split {
         None => loaded.write_over(
@@ -958,19 +954,17 @@ fn in_scope(
             &became_event,
         )?,
         Some((_, ended)) => {
-            let ended = EventFields {
-                schedule: ended.clone(),
-                ..recurring.fields.clone()
-            };
             // Its new end comes of the split, so it counts as no change, as
-            // in [`Reshape::was`].
-            let was = EntryVersionContent {
-                fields: ended.clone(),
-                unimplemented: recurring.unimplemented.clone(),
-            };
+            // in [`Reshape::was`]: it keeps what still fits it.
             let ended = StoredEvent {
                 calendar_id: loaded.calendar_id,
-                content: was.edited(&loaded.uid, ended),
+                content: EntryVersionContent {
+                    unimplemented: recurring.unimplemented.fitting(&loaded.uid, ended, false),
+                    fields: EventFields {
+                        schedule: ended.clone(),
+                        ..recurring.fields.clone()
+                    },
+                },
             };
             snapshot_writer.replace(loaded.recurring_event_entry(), &ended)?;
             let uid = new_uid();

@@ -46,7 +46,7 @@ use icalendar::{CalendarDateTime, DatePerhapsTime, Property as IcalProperty};
 use super::windows_zones::WINDOWS_ZONES;
 use super::{
     ONCE_RULE, PROPERTIES, PropertyRule, UNREADABLE_RULE, is_name, managed_text, stray_control,
-    tree_tzids, without_stray_controls,
+    used_tzids, without_stray_controls,
 };
 use crate::event::{EventSchedule, EventTimes, RecurrenceId, instant, new_uid, rule};
 use crate::import::ImportedEvent;
@@ -431,20 +431,19 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
     conform_recurrence_ids(&mut read);
     let unknown_zones = unknown_zones(roots);
     let mut kept_zones: HashSet<&str> = HashSet::new();
-    for event in read.events.iter_mut().chain(&mut read.exceptions) {
-        let used: HashSet<String> = tree_tzids(event.unimplemented.fields())
-            .into_iter()
-            .map(|(tzid, _)| tzid)
-            .collect();
-        for (tzid, zone) in unknown_zones
-            .iter()
-            .filter(|(tzid, _)| used.contains(*tzid))
-        {
-            kept_zones.insert(tzid);
-            event.unimplemented.push(UnimplementedField {
-                name: format!("{ICAL}VTIMEZONE"),
-                value: UnimplementedValue::Component(zone.first.clone()),
-            });
+    if !unknown_zones.is_empty() {
+        for event in read.events.iter_mut().chain(&mut read.exceptions) {
+            let used = used_tzids(event.unimplemented.fields());
+            for (tzid, zone) in unknown_zones
+                .iter()
+                .filter(|(tzid, _)| used.contains(*tzid))
+            {
+                kept_zones.insert(tzid);
+                event.unimplemented.push(UnimplementedField {
+                    name: format!("{ICAL}VTIMEZONE"),
+                    value: UnimplementedValue::Component(zone.first.clone()),
+                });
+            }
         }
     }
     if unknown_zones

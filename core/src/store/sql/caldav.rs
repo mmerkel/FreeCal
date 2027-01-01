@@ -60,18 +60,14 @@ impl Store {
     pub fn uid_at(&self, calendar_id: CalendarId, href: &str) -> Result<Option<String>> {
         Ok(self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT uid, id FROM caldav_server_object WHERE calendar_id = ?1 AND href = ?2",
-                params![calendar_id.0, href],
-                |row| {
-                    let at = StoredRow::in_calendar(
-                        "caldav_server_object",
-                        row_id(row, 1)?,
-                        calendar_id.0,
-                    );
-                    Ok(stored(row, 0, at))
-                },
-            )
+            )?
+            .query_row(params![calendar_id.0, href], |row| {
+                let at =
+                    StoredRow::in_calendar("caldav_server_object", row_id(row, 1)?, calendar_id.0);
+                Ok(stored(row, 0, at))
+            })
             .optional()?)
     }
 }
@@ -87,22 +83,18 @@ impl Store {
     ) -> Result<Option<ResourceVersion>> {
         Ok(self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT href, etag, id FROM caldav_server_object \
                  WHERE calendar_id = ?1 AND uid = ?2",
-                params![calendar_id.0, uid],
-                |row| {
-                    let at = StoredRow::in_calendar(
-                        "caldav_server_object",
-                        row_id(row, 2)?,
-                        calendar_id.0,
-                    );
-                    Ok(ResourceVersion {
-                        href: stored(row, 0, at),
-                        etag: stored(row, 1, at),
-                    })
-                },
-            )
+            )?
+            .query_row(params![calendar_id.0, uid], |row| {
+                let at =
+                    StoredRow::in_calendar("caldav_server_object", row_id(row, 2)?, calendar_id.0);
+                Ok(ResourceVersion {
+                    href: stored(row, 0, at),
+                    etag: stored(row, 1, at),
+                })
+            })
             .optional()?)
     }
 }
@@ -155,13 +147,14 @@ impl DatabaseTransaction<'_> {
         uid: &str,
     ) -> Result<()> {
         self.forget_ignored_resource(permission, calendar_id, &object.href)?;
-        self.tx.execute(
-            "INSERT INTO caldav_server_object (calendar_id, uid, href, etag) \
-             VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT (calendar_id, uid) DO UPDATE \
-             SET href = excluded.href, etag = excluded.etag",
-            params![calendar_id.0, uid, object.href, object.etag],
-        )?;
+        self.tx
+            .prepare_cached(
+                "INSERT INTO caldav_server_object (calendar_id, uid, href, etag) \
+                 VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT (calendar_id, uid) DO UPDATE \
+                 SET href = excluded.href, etag = excluded.etag",
+            )?
+            .execute(params![calendar_id.0, uid, object.href, object.etag])?;
         Ok(())
     }
 
@@ -176,17 +169,16 @@ impl DatabaseTransaction<'_> {
     ) -> Result<Option<Option<String>>> {
         Ok(self
             .tx
-            .query_row(
-                &format!("SELECT etag, rowid FROM {table} WHERE calendar_id = ?1 AND href = ?2"),
-                params![calendar_id.0, href],
-                |row| {
-                    Ok(stored(
-                        row,
-                        0,
-                        StoredRow::in_calendar(table, row_id(row, 1)?, calendar_id.0),
-                    ))
-                },
-            )
+            .prepare_cached(&format!(
+                "SELECT etag, rowid FROM {table} WHERE calendar_id = ?1 AND href = ?2"
+            ))?
+            .query_row(params![calendar_id.0, href], |row| {
+                Ok(stored(
+                    row,
+                    0,
+                    StoredRow::in_calendar(table, row_id(row, 1)?, calendar_id.0),
+                ))
+            })
             .optional()?)
     }
 
@@ -205,19 +197,22 @@ impl DatabaseTransaction<'_> {
     ) -> Result<bool> {
         let at = params![calendar_id.0, href];
         if let Some(etag) = self.etag_at("caldav_server_object", calendar_id, href)? {
-            self.tx.execute(
-                "UPDATE caldav_server_object SET etag = NULL WHERE calendar_id = ?1 AND href = ?2",
-                at,
-            )?;
+            self.tx
+                .prepare_cached(
+                    "UPDATE caldav_server_object SET etag = NULL \
+                     WHERE calendar_id = ?1 AND href = ?2",
+                )?
+                .execute(at)?;
             return Ok(etag.is_some());
         }
         let ignored = self.etag_at("caldav_ignored_resource", calendar_id, href)?;
-        self.tx.execute(
-            "INSERT INTO caldav_ignored_resource (calendar_id, href, etag, uid) \
-             VALUES (?1, ?2, NULL, NULL) \
-             ON CONFLICT (calendar_id, href) DO UPDATE SET etag = NULL",
-            at,
-        )?;
+        self.tx
+            .prepare_cached(
+                "INSERT INTO caldav_ignored_resource (calendar_id, href, etag, uid) \
+                 VALUES (?1, ?2, NULL, NULL) \
+                 ON CONFLICT (calendar_id, href) DO UPDATE SET etag = NULL",
+            )?
+            .execute(at)?;
         Ok(ignored.is_none_or(|etag| etag.is_some()))
     }
 
@@ -230,10 +225,12 @@ impl DatabaseTransaction<'_> {
         calendar_id: CalendarId,
         uid: &str,
     ) -> Result<()> {
-        self.tx.execute(
-            "UPDATE caldav_ignored_resource SET etag = NULL WHERE calendar_id = ?1 AND uid = ?2",
-            params![calendar_id.0, uid],
-        )?;
+        self.tx
+            .prepare_cached(
+                "UPDATE caldav_ignored_resource SET etag = NULL \
+                 WHERE calendar_id = ?1 AND uid = ?2",
+            )?
+            .execute(params![calendar_id.0, uid])?;
         Ok(())
     }
 
@@ -245,10 +242,9 @@ impl DatabaseTransaction<'_> {
         calendar_id: CalendarId,
         uid: &str,
     ) -> Result<()> {
-        self.tx.execute(
-            "DELETE FROM caldav_server_object WHERE calendar_id = ?1 AND uid = ?2",
-            params![calendar_id.0, uid],
-        )?;
+        self.tx
+            .prepare_cached("DELETE FROM caldav_server_object WHERE calendar_id = ?1 AND uid = ?2")?
+            .execute(params![calendar_id.0, uid])?;
         Ok(())
     }
 
@@ -266,12 +262,14 @@ impl DatabaseTransaction<'_> {
         uid: Option<&str>,
     ) -> Result<bool> {
         let remembered = self.etag_at("caldav_ignored_resource", calendar_id, &object.href)?;
-        self.tx.execute(
-            "INSERT INTO caldav_ignored_resource (calendar_id, href, etag, uid) \
-             VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT (calendar_id, href) DO UPDATE SET etag = excluded.etag, uid = excluded.uid",
-            params![calendar_id.0, object.href, object.etag, uid],
-        )?;
+        self.tx
+            .prepare_cached(
+                "INSERT INTO caldav_ignored_resource (calendar_id, href, etag, uid) \
+                 VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT (calendar_id, href) DO UPDATE \
+                 SET etag = excluded.etag, uid = excluded.uid",
+            )?
+            .execute(params![calendar_id.0, object.href, object.etag, uid])?;
         let unchanged = remembered
             .flatten()
             .is_some_and(|etag| object.etag == Some(etag));
@@ -286,10 +284,11 @@ impl DatabaseTransaction<'_> {
         calendar_id: CalendarId,
         href: &str,
     ) -> Result<()> {
-        self.tx.execute(
-            "DELETE FROM caldav_ignored_resource WHERE calendar_id = ?1 AND href = ?2",
-            params![calendar_id.0, href],
-        )?;
+        self.tx
+            .prepare_cached(
+                "DELETE FROM caldav_ignored_resource WHERE calendar_id = ?1 AND href = ?2",
+            )?
+            .execute(params![calendar_id.0, href])?;
         Ok(())
     }
 }

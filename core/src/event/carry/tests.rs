@@ -4,6 +4,7 @@ use super::*;
 use crate::PinningZones;
 use crate::ical::read::read_events;
 use crate::ical::write::read_back_differences;
+use crate::unimplemented::ICAL;
 
 /// The content of the one Event whose `VEVENT` holds `lines`, its floating
 /// times pinned to Europe/Berlin, with `calendar` beside it.
@@ -36,9 +37,8 @@ fn edited(of: &EntryVersionContent, change: impl FnOnce(&mut EventFields)) -> En
 }
 
 fn assert_conforms(content: &EntryVersionContent) {
-    let events = [(&content.fields, &content.unimplemented)];
     assert_eq!(
-        read_back_differences("u", &events, DateTime::UNIX_EPOCH),
+        read_back_differences("u", &[content], DateTime::UNIX_EPOCH),
         None
     );
 }
@@ -47,7 +47,7 @@ fn assert_conforms(content: &EntryVersionContent) {
 /// name, parameters and value, and a component's or the parameters' name.
 fn tree(content: &EntryVersionContent) -> Vec<String> {
     let described = |field: &UnimplementedField| {
-        let name = field.name.strip_prefix(ICAL).unwrap_or(&field.name);
+        let name = field.ical_name().unwrap_or(&field.name);
         match &field.value {
             UnimplementedValue::Property { parameters, value } => {
                 let parameters: String = (parameters.iter())

@@ -7,10 +7,8 @@
 mod support;
 
 use freecal_core::{EventDraft, EventEntryId, ScopeChoice, StartedBy};
-use support::radicale::{NewCalendar, Radicale, RewritingProxy};
-use support::{
-    OnServer, dentist, draft, ics, newest_snapshot, put_events, reference, reschedule_all, timed,
-};
+use support::radicale::{Radicale, RewritingProxy};
+use support::{OnServer, dentist, draft, ics, newest_snapshot, reference, reschedule_all, timed};
 
 impl OnServer {
     /// Renames the Event titled `title` to `new_title`.
@@ -48,22 +46,17 @@ fn titled(uid: &str, title: &str) -> Vec<u8> {
     ))
 }
 
-/// A Recurring Event with Exceptions of its Occurrences on `days` of
+/// [`support::weekly_ics`] with Exceptions of its Occurrences on `days` of
 /// October 2026.
 fn weekly(days: &[u32]) -> Vec<u8> {
-    let exceptions: String = (days.iter())
-        .map(|day| {
-            format!(
-                "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Moved {day}\n\
-                 RECURRENCE-ID:202610{day:02}T080000Z\nDTSTART:202610{day:02}T090000Z\n\
-                 DTEND:202610{day:02}T100000Z\nEND:VEVENT\n"
-            )
-        })
+    let titles: Vec<_> = days
+        .iter()
+        .map(|day| (*day, format!("Moved {day}")))
         .collect();
-    ics(&format!(
-        "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\nDTSTART:20261005T080000Z\n\
-         DTEND:20261005T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n{exceptions}"
-    ))
+    let exceptions: Vec<_> = (titles.iter())
+        .map(|(day, title)| (*day, title.as_str()))
+        .collect();
+    support::weekly_ics("Weekly", &exceptions)
 }
 
 #[test]
@@ -79,9 +72,7 @@ fn after_an_incoming_sync_the_marked_versions_read_as_the_servers_resources() {
     on_server.put("standup", titled("standup", "Standup moved"));
     on_server.put("new", titled("new", "New"));
     on_server.put("weekly", weekly(&[19]));
-    on_server
-        .radicale
-        .delete_event(&on_server.user, &on_server.url, "gone");
+    on_server.delete_on_the_server("gone");
     on_server.sync();
 
     assert_eq!(on_server.marked().len(), 4);
@@ -110,9 +101,7 @@ fn with_unsent_changes_the_marked_versions_read_as_the_servers_resources() {
     on_server.assert_marked_as_on_the_server();
 
     on_server.put("standup", titled("standup", "Standup moved"));
-    on_server
-        .radicale
-        .delete_event(&on_server.user, &on_server.url, "gone");
+    on_server.delete_on_the_server("gone");
     on_server.sync_incoming_only();
 
     assert_eq!(on_server.marked().len(), 3);
@@ -204,9 +193,7 @@ fn a_fetched_event_with_an_unsent_change_gets_the_mark_on_the_servers_version() 
     on_server.rename("Gone there", "Gone there by the user");
     on_server.put("both", titled("both", "Both on the server"));
     on_server.put("deleted", titled("deleted", "Deleted here moved"));
-    on_server
-        .radicale
-        .delete_event(&on_server.user, &on_server.url, "gone");
+    on_server.delete_on_the_server("gone");
 
     on_server.sync_incoming_only();
 
@@ -414,14 +401,7 @@ fn an_exception_made_again_here_stays_while_the_server_changes_another() {
 #[test]
 fn an_exception_made_again_stays_its_event_entry_after_a_send_whose_answer_was_lost() {
     let proxy = RewritingProxy::passthrough(Radicale::shared());
-    let on_server = OnServer::arranged(
-        Radicale::shared().user(),
-        NewCalendar::default(),
-        Radicale::create_calendar,
-        Some(&proxy.url),
-        put_events(&[("weekly", weekly(&[12]))]),
-    )
-    .writable();
+    let on_server = OnServer::through(&proxy, &[("weekly", weekly(&[12]))]).writable();
     let [first, second] = on_server.delete_and_make_again();
     let marked = |event_entry: EventEntryId| {
         on_server.harness.read_local_store::<bool>(&format!(

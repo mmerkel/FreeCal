@@ -5,13 +5,11 @@
 
 mod support;
 
-use freecal_core::{
-    BlockedReason, EventDraft, Scope, ScopeChoice, Signal, SnapshotId, StartedBy, UndoReply,
-};
-use support::radicale::{NewCalendar, Radicale, RewritingProxy};
+use freecal_core::{BlockedReason, EventDraft, Scope, Signal, SnapshotId, StartedBy, UndoReply};
+use support::radicale::{Radicale, RewritingProxy};
 use support::{
-    OnServer, blocked, choice, ctrl_z, draft, ics, newest_snapshot, on, put_events, reference,
-    timed,
+    OnServer, blocked, choice, ctrl_z, draft, ics, newest_snapshot, on, reference, timed,
+    weekly_ics,
 };
 
 impl OnServer {
@@ -43,19 +41,15 @@ impl OnServer {
             .unwrap();
     }
 
-    /// Gives the Occurrence on `date` of [`weekly`] the title `title`, in
+    /// Gives the Occurrence on `date` of [`weekly_ics`] the title `title`, in
     /// `scope`.
     fn rename_on(&self, date: &str, scope: Scope, title: &str) {
         let occurrence = on(&self.core, date);
         let identity = &occurrence.reference.identity;
-        let chosen = match scope {
-            Scope::This => ScopeChoice::This,
-            wider => choice(&self.core, identity, wider, false),
-        };
         self.core
             .edit_occurrence(
                 &occurrence.reference,
-                chosen,
+                choice(&self.core, identity, scope, false),
                 EventDraft {
                     title: title.to_owned(),
                     repeat: support::details(&self.core, identity.event).repeat,
@@ -63,15 +57,6 @@ impl OnServer {
                 },
             )
             .unwrap();
-    }
-
-    fn delete_on_the_server(&self, name: &str) {
-        self.radicale.delete_event(&self.user, &self.url, name);
-    }
-
-    /// The iCalendar object `name` the server holds.
-    fn on_the_server(&self, name: &str) -> String {
-        self.radicale.get_event(&self.user, &self.url, name).1
     }
 
     /// Syncs without sending, and gives back the Snapshot made, if any.
@@ -165,28 +150,10 @@ fn titled(uid: &str, title: &str) -> Vec<u8> {
     with_lines(uid, title, "")
 }
 
-/// A Recurring Event on 5, 12 and 19 October 2026 titled `title`, with an
-/// Exception of each day in `exceptions`, a title each.
-fn weekly(title: &str, exceptions: &[(u32, &str)]) -> Vec<u8> {
-    let exceptions: String = (exceptions.iter())
-        .map(|(day, title)| {
-            format!(
-                "BEGIN:VEVENT\nUID:weekly\nSUMMARY:{title}\n\
-                 RECURRENCE-ID:202610{day:02}T080000Z\nDTSTART:202610{day:02}T090000Z\n\
-                 DTEND:202610{day:02}T100000Z\nEND:VEVENT\n"
-            )
-        })
-        .collect();
-    ics(&format!(
-        "BEGIN:VEVENT\nUID:weekly\nSUMMARY:{title}\nDTSTART:20261005T080000Z\n\
-         DTEND:20261005T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n{exceptions}"
-    ))
-}
-
 /// "Weekly" with the Exceptions "Twelve" and "Nineteen", writable.
 fn with_two_exceptions() -> OnServer {
     let exceptions = [(12, "Twelve"), (19, "Nineteen")];
-    OnServer::with(&[("weekly", weekly("Weekly", &exceptions))]).writable()
+    OnServer::with(&[("weekly", weekly_ics("Weekly", &exceptions))]).writable()
 }
 
 /// "Standup" alone, writable.
@@ -204,14 +171,8 @@ fn through_a_proxy(titles: &[&str]) -> (OnServer, RewritingProxy) {
     let events: Vec<_> = (events.iter())
         .map(|(name, title)| (name.as_str(), titled(name, title)))
         .collect();
-    let on_server = OnServer::arranged(
-        Radicale::shared().user(),
-        NewCalendar::default(),
-        Radicale::create_calendar,
-        Some(&proxy.url),
-        put_events(&events),
-    );
-    (on_server.writable(), proxy)
+    let on_server = OnServer::through(&proxy, &events).writable();
+    (on_server, proxy)
 }
 
 #[test]
@@ -449,14 +410,14 @@ fn unimplemented_fields_changed_on_both_sides_are_the_servers() {
 fn the_recurring_event_against_an_occurrence_replaces_the_whole_uid() {
     let on_server = with_two_exceptions();
     on_server.rename_on("2026-10-05", Scope::All, "Weekly here");
-    let there = weekly("Weekly", &[(12, "Twelve there"), (19, "Nineteen")]);
+    let there = weekly_ics("Weekly", &[(12, "Twelve there"), (19, "Nineteen")]);
     on_server.put("weekly", there);
 
     assert!(on_server.take_in().is_some());
     on_server.assert_follows_the_server(&["Nineteen", "Twelve there", "Weekly"]);
 
     on_server.rename_on("2026-10-19", Scope::This, "Nineteen here");
-    let there = weekly("Weekly there", &[(12, "Twelve there"), (19, "Nineteen")]);
+    let there = weekly_ics("Weekly there", &[(12, "Twelve there"), (19, "Nineteen")]);
     on_server.put("weekly", there);
 
     assert!(on_server.take_in().is_some());
@@ -466,13 +427,13 @@ fn the_recurring_event_against_an_occurrence_replaces_the_whole_uid() {
 /// An Occurrence the user deletes is an Excluded Date of the Recurring Event.
 #[test]
 fn an_occurrence_deleted_here_against_another_changed_there_comes_back() {
-    let on_server = OnServer::with(&[("weekly", weekly("Weekly", &[]))]).writable();
+    let on_server = OnServer::with(&[("weekly", weekly_ics("Weekly", &[]))]).writable();
     on_server
         .core
         .delete_occurrence(&on(&on_server.core, "2026-10-12").reference)
         .unwrap();
     assert_eq!(on_server.titles(), ["Weekly", "Weekly"]);
-    on_server.put("weekly", weekly("Weekly", &[(19, "Nineteen there")]));
+    on_server.put("weekly", weekly_ics("Weekly", &[(19, "Nineteen there")]));
 
     assert!(on_server.take_in().is_some());
 
@@ -483,7 +444,7 @@ fn an_occurrence_deleted_here_against_another_changed_there_comes_back() {
 fn changes_to_different_exceptions_are_both_kept() {
     let on_server = with_two_exceptions();
     on_server.rename_on("2026-10-12", Scope::This, "Twelve here");
-    let there = weekly("Weekly", &[(12, "Twelve"), (19, "Nineteen there")]);
+    let there = weekly_ics("Weekly", &[(12, "Twelve"), (19, "Nineteen there")]);
     on_server.put("weekly", there);
 
     assert!(on_server.take_in().is_some());
@@ -496,7 +457,7 @@ fn of_two_exceptions_changed_here_only_the_one_changed_there_too_is_replaced() {
     let on_server = with_two_exceptions();
     on_server.rename_on("2026-10-12", Scope::This, "Twelve here");
     on_server.rename_on("2026-10-19", Scope::This, "Nineteen here");
-    let there = weekly("Weekly", &[(12, "Twelve there"), (19, "Nineteen")]);
+    let there = weekly_ics("Weekly", &[(12, "Twelve there"), (19, "Nineteen")]);
     on_server.put("weekly", there);
 
     let snapshot = on_server.take_in().expect("a Snapshot");
@@ -516,7 +477,7 @@ fn an_unsent_change_that_stays_keeps_its_time_and_reason() {
     on_server.harness.arrange_local_store(
         "UPDATE unsent_change SET since = 7, send_failure = '{\"kind\":\"serverChanged\"}'",
     );
-    let there = weekly("Weekly", &[(12, "Twelve there"), (19, "Nineteen")]);
+    let there = weekly_ics("Weekly", &[(12, "Twelve there"), (19, "Nineteen")]);
     on_server.put("weekly", there);
 
     on_server.take_in();

@@ -36,6 +36,7 @@ use super::times::{
 };
 use super::{EventSchedule, RecurrenceId};
 use crate::comparison::EntryVersionContent;
+use crate::ical::wall_time;
 use crate::{CoreError, Result};
 
 /// A repeat rule as the editor sets it.
@@ -722,14 +723,10 @@ impl Rule {
 impl Until {
     fn parse(value: &str) -> Option<Self> {
         if let Some(utc) = value.strip_suffix('Z') {
-            return NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S")
-                .ok()
-                .map(Until::Utc);
+            return wall_time(utc).map(Until::Utc);
         }
         if value.contains('T') {
-            return NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S")
-                .ok()
-                .map(Until::Floating);
+            return wall_time(value).map(Until::Floating);
         }
         NaiveDate::parse_from_str(value, "%Y%m%d")
             .ok()

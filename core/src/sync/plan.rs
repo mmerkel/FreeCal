@@ -130,9 +130,7 @@ impl<'a> StoredSide<'a> {
             .collect();
         let in_form = |occurrence: &RecurrenceId, event_entry| {
             let event: &UidEvent = events[&event_entry];
-            let mut content = event.content.clone();
-            content.fields.recurrence_id = Some(occurrence.clone());
-            (event, content)
+            (event, event.content.re_formed(Some(occurrence)))
         };
         let mut by_key: BTreeMap<Option<RecurrenceId>, Vec<_>> =
             (by_occurrence(&stored(side), schedule).iter())
@@ -318,7 +316,6 @@ impl<'a> ComparedSides<'a> {
             .map(|(&event_entry, _)| (event_entry, None))
             .collect();
         let mut added = Vec::new();
-        let mut taken: BTreeMap<EventEntryId, String> = BTreeMap::new();
         for &key in followed {
             let Some(&content) = self.theirs.get(key) else {
                 continue;
@@ -332,10 +329,9 @@ impl<'a> ComparedSides<'a> {
             if kept || marks.contains_key(&event_entry) {
                 return None;
             }
-            let form = content.canonical();
             match current {
                 // What it has is taken in with the mark, without a copy.
-                Some((_, event)) if event.content.canonical() == form => {
+                Some((_, event)) if event.content.canonical() == content.canonical() => {
                     contents.remove(&event_entry);
                     marks.insert(event_entry, event);
                 }
@@ -343,9 +339,8 @@ impl<'a> ComparedSides<'a> {
                     contents.insert(event_entry, Some(content.clone()));
                 }
             }
-            taken.insert(event_entry, form);
         }
-        let replaced = self.replaced(&contents, &taken);
+        let replaced = self.replaced(&contents);
         Some(UidPlan {
             uid: self.uid,
             contents,
@@ -356,28 +351,29 @@ impl<'a> ComparedSides<'a> {
     }
 
     /// The Event Entries of `contents` whose state the user had changed and
-    /// that end in another, `taken` being the forms of those that don't end.
-    /// The user changed one if its version differs from the one with the
-    /// server's mark, as do those of an Occurrence of either: an Exception
-    /// deleted and made again alike is no change.
+    /// that end in another. The user changed one if its version differs from
+    /// the one with the server's mark, as do those of an Occurrence of either:
+    /// an Exception deleted and made again alike is no change.
     fn replaced(
         &self,
         contents: &BTreeMap<EventEntryId, Option<EntryVersionContent>>,
-        taken: &BTreeMap<EventEntryId, String>,
     ) -> Vec<EventEntryId> {
+        if contents.is_empty() {
+            return Vec::new();
+        }
         let (base, ours) = (self.base.forms(), self.ours.forms());
-        (contents.keys())
-            .filter(|event_entry| {
+        (contents.iter())
+            .filter(|(event_entry, content)| {
                 let (before, after) = (base.get(event_entry), ours.get(event_entry));
                 let form = |version: Option<&(&Option<RecurrenceId>, String)>| {
                     version.map(|(_, form)| form.clone())
                 };
                 form(before) != form(after)
-                    && form(after) != taken.get(event_entry).cloned()
+                    && form(after) != content.as_ref().map(EntryVersionContent::canonical)
                     && (before.iter().chain(after.iter()))
                         .any(|(key, _)| self.base.contents_at(key) != self.ours.contents_at(key))
             })
-            .copied()
+            .map(|(&event_entry, _)| event_entry)
             .collect()
     }
 }
@@ -391,30 +387,12 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::*;
-    use crate::event::{EventFields, EventTimes};
+    use crate::event::EventTimes;
     use crate::store::EntryVersionId;
+    use crate::sync::matching::tests::{MONDAY, TUESDAY, content, exception};
 
     const CALENDAR: CalendarId = CalendarId(1);
-    const MONDAY: &str = "2026-10-12T08:00:00[UTC]";
-    const TUESDAY: &str = "2026-10-13T08:00:00[UTC]";
     const MONDAY_IN_BERLIN: &str = "2026-10-12T10:00:00[Europe/Berlin]";
-
-    fn content(
-        title: &str,
-        schedule: EventSchedule,
-        recurrence_id: Option<&str>,
-    ) -> EntryVersionContent {
-        EntryVersionContent::of_fields(EventFields {
-            title: title.to_owned(),
-            schedule,
-            location: String::new(),
-            description: String::new(),
-            description_html: false,
-            zone_pinned: false,
-            recurrence_id: recurrence_id
-                .map(|text| RecurrenceId::read(text).expect("a recurrence ID")),
-        })
-    }
 
     fn lunch() -> EventTimes {
         EventTimes::timed_in("2026-10-12T14:00:00", "2026-10-12T15:00:00", "UTC")
@@ -423,10 +401,6 @@ mod tests {
     /// An Event that doesn't repeat.
     fn single(title: &str) -> EntryVersionContent {
         content(title, EventSchedule::once(lunch()), None)
-    }
-
-    fn exception(title: &str, recurrence_id: &str) -> EntryVersionContent {
-        content(title, EventSchedule::once(lunch()), Some(recurrence_id))
     }
 
     fn at(title: &str, location: &str, recurrence_id: Option<&str>) -> EntryVersionContent {

@@ -13,36 +13,14 @@ use freecal_core::{
     ShownTimes, Signal, SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
-use support::{
-    Harness, OnServer, add_account, date, dentist, details, draft, ics, newest_snapshot, on,
-    put_events, timed, yoga,
-};
+use support::{OnServer, date, dentist, details, draft, ics, newest_snapshot, on, timed, yoga};
 
 impl OnServer {
-    /// A writable Calendar with `events` (name, iCalendar object) on the
-    /// server first.
-    fn writable_with(events: &[(&str, Vec<u8>)]) -> Self {
-        Self::with(events).writable()
-    }
-
     /// Like [`OnServer::writable_with`], with `files` written straight into
     /// the server's storage, as Radicale refuses a second resource holding
     /// one UID.
     fn writable_with_files(files: &[(&str, Vec<u8>)]) -> Self {
         Self::with_files(files).writable()
-    }
-
-    /// Like [`OnServer::writable_with`], reaching the server through
-    /// `proxy`.
-    fn through(proxy: &RewritingProxy, events: &[(&str, Vec<u8>)]) -> Self {
-        Self::arranged(
-            Radicale::shared().user(),
-            NewCalendar::default(),
-            Radicale::create_calendar,
-            Some(&proxy.url),
-            put_events(events),
-        )
-        .writable()
     }
 
     /// A second writable Calendar "Home" of the same Account, synced.
@@ -106,11 +84,6 @@ impl OnServer {
         self.radicale.get_event(&self.user, calendar, name)
     }
 
-    /// The text of the resource `name` of the Calendar "Work" on the server.
-    fn on_server(&self, name: &str) -> String {
-        self.radicale.get_event(&self.user, &self.url, name).1
-    }
-
     /// Runs the syncs FreeCal launches with, and forgets their Signals.
     fn launched(&self) {
         self.core.run_scheduled_syncs();
@@ -144,10 +117,7 @@ impl OnServer {
     /// What a second client shows of the Calendar at `url` after its First
     /// Sync, a whole listing of what the server holds.
     fn another_client_shows(&self, url: &str) -> Vec<(String, ShownTimes)> {
-        let harness = Harness::new();
-        let core = harness.open_without_starting_calendars();
-        let account = add_account(&core, self.radicale, &self.user);
-        let calendar = core.add_calendars(account, &[url.to_owned()]).unwrap()[0].id;
+        let (_harness, core, calendar) = self.another_client(url);
         shows(&core, calendar)
     }
 
@@ -250,7 +220,7 @@ fn an_edit_is_written_over_the_servers_version_keeping_what_freecal_doesnt_show(
 
     on_server.sync();
 
-    let text = on_server.on_server("standup");
+    let text = on_server.on_the_server("standup");
     assert!(text.contains("SUMMARY:Standup moved"), "{text}");
     assert!(text.contains("X-CUSTOM;X-PARAM=1:kept as it is"), "{text}");
     let held = on_server.held("Standup moved").unwrap();
@@ -319,7 +289,7 @@ fn an_edit_is_not_written_over_a_newer_server_version() {
 
     assert!(
         on_server
-            .on_server("standup")
+            .on_the_server("standup")
             .contains("SUMMARY:Standup on the server")
     );
 }
@@ -338,7 +308,7 @@ fn an_update_without_a_stored_etag_waits() {
 
     assert!(
         on_server
-            .on_server("standup")
+            .on_the_server("standup")
             .contains("SUMMARY:Standup\r\n")
     );
 }
@@ -356,7 +326,11 @@ fn a_delete_without_a_stored_etag_waits() {
 
     on_server.sync();
 
-    assert!(on_server.on_server("standup").contains("SUMMARY:Standup"));
+    assert!(
+        on_server
+            .on_the_server("standup")
+            .contains("SUMMARY:Standup")
+    );
 }
 
 /// RFC 4791 §5.3.4 lets a server that changed the text it stores answer
@@ -366,7 +340,7 @@ fn a_delete_without_a_stored_etag_waits() {
 fn a_write_answered_without_an_etag_leaves_the_incoming_sync_to_fetch_the_servers_version() {
     let proxy = RewritingProxy::passthrough(Radicale::shared());
     proxy.drop_etags_of_writes();
-    let on_server = OnServer::through(&proxy, &[]);
+    let on_server = OnServer::through(&proxy, &[]).writable();
     on_server
         .core
         .create_event(dentist(on_server.work))
@@ -475,7 +449,7 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
     assert_eq!(on_server.sync(), []);
     assert!(
         on_server
-            .on_server("standup")
+            .on_the_server("standup")
             .contains("SUMMARY:Standup moved")
     );
 
@@ -483,7 +457,7 @@ fn a_sent_edit_and_delete_are_in_the_calendar_history() {
     assert_eq!(on_server.sync(), []);
     assert!(
         on_server
-            .on_server("standup")
+            .on_the_server("standup")
             .contains("SUMMARY:Standup\r\n")
     );
 
@@ -535,12 +509,12 @@ fn a_delete_hands_its_uid_on_to_the_first_ignored_resource_holding_it() {
     );
     assert!(
         on_server
-            .on_server("b-standup")
+            .on_the_server("b-standup")
             .contains("SUMMARY:Standup B")
     );
     assert!(
         on_server
-            .on_server("c-standup")
+            .on_the_server("c-standup")
             .contains("SUMMARY:Standup C")
     );
     assert_eq!(on_server.unsent(on_server.work), 0);
@@ -650,7 +624,7 @@ mod sent_as_made {
     #[test]
     fn a_change_while_its_account_is_offline_waits_for_the_next_sync() {
         let proxy = RewritingProxy::passthrough(Radicale::shared());
-        let on_server = OnServer::through(&proxy, &[]);
+        let on_server = OnServer::through(&proxy, &[]).writable();
         on_server.launched();
         proxy.go_away();
         assert!(
@@ -792,7 +766,7 @@ mod recurrence {
         on_server.sync();
 
         assert_eq!(on_server.names(&on_server.url), name);
-        let text = on_server.on_server(&name[0]);
+        let text = on_server.on_the_server(&name[0]);
         assert!(text.contains("RECURRENCE-ID"), "{text}");
         assert!(text.contains("SUMMARY:Yoga outside"), "{text}");
         on_server.assert_read_back(on_server.work, &on_server.url);
@@ -832,7 +806,7 @@ mod recurrence {
         on_server.sync();
 
         assert_eq!(on_server.shows(on_server.work).len(), 2);
-        let text = on_server.on_server(&on_server.names(&on_server.url)[0]);
+        let text = on_server.on_the_server(&on_server.names(&on_server.url)[0]);
         assert!(!text.contains("Yoga outside"), "{text}");
         on_server.assert_read_back(on_server.work, &on_server.url);
     }
@@ -958,7 +932,7 @@ mod recurrence {
                 .read_local_store::<i64>("SELECT count(*) FROM unsent_change"),
             [1]
         );
-        assert!(!on_server.on_server("yoga").contains("Yoga late"));
+        assert!(!on_server.on_the_server("yoga").contains("Yoga late"));
     }
 
     /// The writer's own tests check the text; this, that it survives the
@@ -985,7 +959,7 @@ mod recurrence {
             "SUMMARY:Yoga in the park",
             "SUMMARY:Yoga late",
         ];
-        let text = on_server.on_server("yoga");
+        let text = on_server.on_the_server("yoga");
         for kept in kept {
             assert!(text.contains(kept), "{kept} in {text}");
         }
@@ -997,7 +971,7 @@ mod recurrence {
         // Undone, the Occurrences are an hour long again.
         support::ctrl_z(&on_server.core);
         on_server.sync();
-        let text = on_server.on_server("yoga");
+        let text = on_server.on_the_server("yoga");
         for kept in kept {
             assert!(text.contains(kept), "{kept} in {text}");
         }
@@ -1011,7 +985,7 @@ mod recurrence {
         let last = on_server.on("2026-10-26");
         on_server.core.delete_occurrence(&last.reference).unwrap();
         on_server.sync();
-        let text = on_server.on_server("yoga");
+        let text = on_server.on_the_server("yoga");
         for kept in &kept[..4] {
             assert!(text.contains(kept), "{kept} in {text}");
         }
@@ -1086,7 +1060,7 @@ mod undo {
         on_server.sync();
 
         assert_eq!(on_server.names(&on_server.url), ["standup"]);
-        let text = on_server.on_server("standup");
+        let text = on_server.on_the_server("standup");
         assert!(text.contains("UID:standup"), "{text}");
         assert!(text.contains("SUMMARY:Standup\r\n"), "{text}");
         on_server.assert_read_back(on_server.work, &on_server.url);
@@ -1122,7 +1096,7 @@ mod sent_in_the_pinned_zone {
 
         assert_eq!(on_server.unsent(on_server.work), 0);
         assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
-        on_server.on_server("daily")
+        on_server.on_the_server("daily")
     }
 
     #[test]
@@ -1195,7 +1169,7 @@ mod what_freecal_doesnt_show {
     #[test]
     fn stays_through_an_edit_which_drops_only_the_edited_propertys_parameters() {
         let on_server = OnServer::writable_with(&[("workshop", workshop(""))]);
-        let before = on_server.on_server("workshop");
+        let before = on_server.on_the_server("workshop");
         assert_has(&before, &UNSHOWN);
         assert_has(&before, &["SUMMARY;X-MOOD=good:Workshop"]);
 
@@ -1213,7 +1187,7 @@ mod what_freecal_doesnt_show {
             .unwrap();
         on_server.sync();
 
-        let after = on_server.on_server("workshop");
+        let after = on_server.on_the_server("workshop");
         assert_has(&after, &["SUMMARY:Workshop II"]);
         assert_eq!(but_title_and_stamps(&after), but_title_and_stamps(&before));
     }
@@ -1257,7 +1231,7 @@ mod what_freecal_doesnt_show {
         on_server.sync();
 
         assert_eq!(on_server.names(&on_server.url), ["workshop"]);
-        let text = on_server.on_server("workshop");
+        let text = on_server.on_the_server("workshop");
         assert_has(&text, &UNSHOWN);
         assert_has(&text, &["SUMMARY;X-MOOD=good:Workshop"]);
     }
@@ -1279,9 +1253,9 @@ mod what_freecal_doesnt_show {
         // All but the start, which the new Recurring Event has of its own.
         let (_, but_start) = UNSHOWN.split_last().unwrap();
         for name in names {
-            assert_has(&on_server.on_server(&name), but_start);
+            assert_has(&on_server.on_the_server(&name), but_start);
         }
-        assert_has(&on_server.on_server("workshop"), &UNSHOWN);
+        assert_has(&on_server.on_the_server("workshop"), &UNSHOWN);
     }
 }
 
@@ -1327,7 +1301,7 @@ mod floating_times {
         on_server.rename("2026-10-05", Scope::All, "Daily II");
         on_server.sync();
 
-        let text = on_server.on_server("daily");
+        let text = on_server.on_the_server("daily");
         for line in FLOATING {
             assert!(text.lines().any(|held| held == line), "{line} in {text}");
         }
@@ -1345,7 +1319,7 @@ mod floating_times {
         );
         on_server.sync();
 
-        let text = on_server.on_server("daily");
+        let text = on_server.on_the_server("daily");
         for line in [
             "DTSTART;TZID=Europe/Berlin:20261005T090000",
             "DTEND;TZID=Europe/Berlin:20261005T100000",

@@ -25,7 +25,7 @@ use crate::event::EventFields;
 use crate::event::rule::span;
 use crate::ical::write::read_back_differences;
 use crate::ical::{PropertyRule, managed_text};
-use crate::unimplemented::{ICAL, UnimplementedFields, UnimplementedValue};
+use crate::unimplemented::{UnimplementedFields, UnimplementedValue};
 use crate::{RecurrenceId, Result};
 
 /// An invariant: its name, the rule it states with its ADR, and the query
@@ -327,9 +327,7 @@ pub(super) fn check(sql: &Connection) -> Result<Vec<StoreCheckViolation>> {
         if occurrences.len() < versions.len() {
             continue;
         }
-        let events: Vec<_> = (versions.iter())
-            .map(|(_, content)| (&content.fields, &content.unimplemented))
-            .collect();
+        let events: Vec<_> = versions.iter().map(|(_, content)| content).collect();
         // Any instant does: the stamps it gives aren't read back.
         if let Some(difference) = read_back_differences(&uid, &events, DateTime::UNIX_EPOCH) {
             let ids: Vec<String> = versions.iter().map(|(id, _)| id.to_string()).collect();
@@ -408,7 +406,7 @@ fn misplaced(tree: &UnimplementedFields) -> Vec<((&'static str, &'static str), &
     (tree.fields().iter())
         .filter_map(|field| {
             // No failure: another format's names are for its own reader.
-            let name = field.name.strip_prefix(ICAL)?;
+            let name = field.ical_name()?;
             if name == "VCALENDAR" {
                 return Some((NO_CALENDAR_LEVEL, "ical:VCALENDAR"));
             }

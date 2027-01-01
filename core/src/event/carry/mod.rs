@@ -12,18 +12,16 @@
 //! too, as RFC 5545 wants them of the start's kind
 //! ([`UnimplementedFields::given_zone`]).
 
-use std::collections::HashSet;
-
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::NaiveDate;
 use chrono_tz::Tz;
 
 use super::{EventFields, EventSchedule, EventTimes, RecurrenceId, instant};
 use crate::comparison::EntryVersionContent;
 use crate::ical::read::reads_as_rule;
-use crate::ical::{Field, ManagedField, PropertyRule, tree_tzids, tzid_of_kept_zone};
+use crate::ical::{Field, ManagedField, PropertyRule, tzid_of_kept_zone, used_tzids, wall_time};
 use crate::logged::logged;
 use crate::unimplemented::{
-    ICAL, Parameter, Property, UnimplementedField, UnimplementedFields, UnimplementedValue,
+    Parameter, Property, UnimplementedField, UnimplementedFields, UnimplementedValue,
 };
 
 impl EntryVersionContent {
@@ -80,7 +78,7 @@ fn read_into(held: &UnimplementedField) -> Option<ManagedField> {
     if matches!(held.value, UnimplementedValue::Component(_)) {
         return None;
     }
-    let rule = PropertyRule::of_unimplemented_field(held.name.strip_prefix(ICAL)?)?;
+    let rule = PropertyRule::of_unimplemented_field(held.ical_name()?)?;
     match rule.field? {
         Field::Read(field) => Some(field),
         Field::KeptWith(_) => None,
@@ -142,9 +140,7 @@ impl UnimplementedFields {
 
     /// These without the `VTIMEZONE` of a time zone none of the others use.
     fn without_unused_zones(&self) -> Self {
-        let used: HashSet<String> = (tree_tzids(self.fields()).into_iter())
-            .map(|(tzid, _)| tzid)
-            .collect();
+        let used = used_tzids(self.fields());
         self.without(|field| tzid_of_kept_zone(field).is_some_and(|tzid| !used.contains(&tzid)))
     }
 
@@ -161,7 +157,7 @@ impl UnimplementedFields {
                             | ManagedField::ExcludedDates
                             | ManagedField::RecurrenceId
                     )
-                ) || field.name.strip_prefix(ICAL) == Some("RDATE")
+                ) || field.ical_name() == Some("RDATE")
             })
             .without_unused_zones()
         };
@@ -213,7 +209,7 @@ impl UnimplementedFields {
                 given.push(field.clone());
                 continue;
             };
-            let name = field.name.strip_prefix(ICAL).unwrap_or_default();
+            let name = field.ical_name().unwrap_or_default();
             let properties = match name {
                 "RDATE" | "EXDATE" => list_in_zone(parameters, value, zone),
                 "RRULE" => until_in_utc(value, zone).map(|value| vec![(parameters.clone(), value)]),
@@ -273,10 +269,6 @@ fn written(time: &str) -> Option<Written> {
     };
     // No failure: the caller logs a list with a time that doesn't read.
     wall_time(wall).map(|_| written)
-}
-
-fn wall_time(text: &str) -> Option<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(text, "%Y%m%dT%H%M%S").ok()
 }
 
 /// The `RDATE` or `EXDATE` with `parameters` and the list `value`, as the

@@ -7,6 +7,8 @@ pub(crate) mod server_texts;
 mod windows_zones;
 pub(crate) mod write;
 
+use std::collections::HashSet;
+
 use chrono::NaiveDateTime;
 
 use crate::unimplemented::{Component, Parameter, UnimplementedField, UnimplementedValue};
@@ -415,16 +417,35 @@ pub(crate) fn tree_tzids<'a>(
     }
     let mut tzids = Vec::new();
     for (parameters, value) in properties {
+        let mut named = parameters
+            .iter()
+            .filter(|p| p.name.eq_ignore_ascii_case("TZID"))
+            .flat_map(|p| &p.values)
+            .peekable();
+        if named.peek().is_none() {
+            continue;
+        }
         let times: Vec<NaiveDateTime> = value
             .split(',')
-            .filter_map(|time| NaiveDateTime::parse_from_str(time.trim(), "%Y%m%dT%H%M%S").ok())
+            .filter_map(|time| wall_time(time.trim()))
             .collect();
-        let named = parameters
-            .iter()
-            .filter(|p| p.name.eq_ignore_ascii_case("TZID"));
-        for tzid in named.flat_map(|p| &p.values) {
+        for tzid in named {
             tzids.push((read::unquoted(tzid).to_owned(), times.clone()));
         }
     }
     tzids
+}
+
+/// (new term, code only) Each `TZID` of [`tree_tzids`], once.
+pub(crate) fn used_tzids<'a>(
+    fields: impl IntoIterator<Item = &'a UnimplementedField>,
+) -> HashSet<String> {
+    (tree_tzids(fields).into_iter())
+        .map(|(tzid, _)| tzid)
+        .collect()
+}
+
+/// The wall time `text` names as iCalendar writes one, without a zone or `Z`.
+pub(crate) fn wall_time(text: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(text, "%Y%m%dT%H%M%S").ok()
 }

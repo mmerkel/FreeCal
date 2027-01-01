@@ -38,16 +38,28 @@ fn stored(text: &str) -> (String, Vec<(EventFields, UnimplementedFields)>) {
 /// What the writer makes of `events` of the UID `uid`, without its
 /// read-back, which panics on anything left out.
 fn unchecked_write(uid: &str, events: &[(&EventFields, &UnimplementedFields)]) -> Written {
-    let events = in_writer_order(events);
+    let events = contents(events.iter().copied());
+    let events = in_writer_order(&events.iter().collect::<Vec<_>>());
     write_without_read_back(uid, &events, now()).unwrap()
+}
+
+/// `events`, each as fields and tree, as the writer takes them.
+fn contents<'a>(
+    events: impl IntoIterator<Item = (&'a EventFields, &'a UnimplementedFields)>,
+) -> Vec<EntryVersionContent> {
+    (events.into_iter())
+        .map(|(fields, tree)| EntryVersionContent {
+            fields: fields.clone(),
+            unimplemented: tree.clone(),
+        })
+        .collect()
 }
 
 /// The resource of `uid` with `events`, each as fields and tree, of which
 /// nothing is left out.
 fn write(uid: &str, events: &[(EventFields, UnimplementedFields)]) -> String {
-    let pairs: Vec<(&EventFields, &UnimplementedFields)> =
-        events.iter().map(|(fields, tree)| (fields, tree)).collect();
-    let written = write_resource(uid, &pairs, now()).unwrap();
+    let events = contents(events.iter().map(|(fields, tree)| (fields, tree)));
+    let written = write_resource(uid, &events.iter().collect::<Vec<_>>(), now()).unwrap();
     assert_eq!(written.left_out, [], "{}", written.text);
     written.text
 }
@@ -880,9 +892,12 @@ fn an_unimplemented_field_holding_a_managed_property_whole_is_left_out() {
     should_panic(expected = "the writer left out what the Local Store holds: [Misplaced]")
 )]
 fn the_read_back_panics_on_anything_left_out() {
-    let tree = UnimplementedFields::new(vec![whole("ical:SUMMARY", Vec::new(), "Hidden")]);
+    let event = EntryVersionContent {
+        fields: fields(),
+        unimplemented: UnimplementedFields::new(vec![whole("ical:SUMMARY", Vec::new(), "Hidden")]),
+    };
 
-    let written = write_resource("a", &[(&fields(), &tree)], now()).unwrap();
+    let written = write_resource("a", &[&event], now()).unwrap();
 
     assert_eq!(written.left_out, [LeftOut::Misplaced]);
 }
@@ -890,13 +905,10 @@ fn the_read_back_panics_on_anything_left_out() {
 #[test]
 #[should_panic(expected = "the writer was given two Entry Versions of one Occurrence")]
 fn two_entry_versions_of_one_occurrence_are_refused() {
-    let tree = UnimplementedFields::default();
-    let later = exception("2026-10-13T09:00:00", "Later");
-    let recurring = fields().with_rule("FREQ=DAILY;COUNT=5");
+    let later = EntryVersionContent::of_fields(exception("2026-10-13T09:00:00", "Later"));
+    let recurring = EntryVersionContent::of_fields(fields().with_rule("FREQ=DAILY;COUNT=5"));
 
-    let events = [(&recurring, &tree), (&later, &tree), (&later, &tree)];
-
-    write_resource("a", &events, now()).unwrap();
+    write_resource("a", &[&recurring, &later, &later], now()).unwrap();
 }
 
 /// A `VEVENT` of UID `a` with the content lines `lines`.
@@ -1141,11 +1153,11 @@ fn whatever_doesnt_read_back_is_reported() {
                         false => UnimplementedFields::default(),
                     })
                     .collect();
-                let pairs: Vec<_> = events.iter().zip(&trees).collect();
-                let pairs = in_writer_order(&pairs);
-                let written = write_without_read_back("a", &pairs, now()).unwrap();
+                let contents = contents(events.iter().zip(&trees));
+                let contents = in_writer_order(&contents.iter().collect::<Vec<_>>());
+                let written = write_without_read_back("a", &contents, now()).unwrap();
                 if written.left_out.is_empty() {
-                    read_back("a", &pairs, &written);
+                    read_back("a", &contents, &written);
                 }
             }
         }
