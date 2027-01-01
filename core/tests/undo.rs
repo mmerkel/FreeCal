@@ -478,6 +478,8 @@ mod brings_back_the_same_event_entry {
 /// Exception deleted and made again is another Event Entry (ADR 0023), so an
 /// Undo leaves each Event Entry exactly as it was and never combines two.
 mod an_exceptions_event_entry {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
 
     /// "Yoga", weekly on Mondays at 18:00 in Berlin, with `rest` after its
@@ -779,13 +781,21 @@ mod an_exceptions_event_entry {
     /// Ticket 284: for every two states of a UID, Ctrl+Z after an import
     /// from the first to the second leaves the current Entry Versions as
     /// before it, and redo as after it. Every pair that fails is named, a
-    /// panic too, as the Store Check's when the Local Store is dropped.
+    /// panic too, as the Store Check's when the Local Store is dropped. The
+    /// pairs are shared among the processor's cores, as they take half a
+    /// minute on one.
     #[test]
     fn is_as_before_between_every_two_states() {
         let states = states();
-        let mut failures = Vec::new();
-        for (first_name, first) in &states {
-            for (second_name, second) in &states {
+        let pairs: Vec<_> = (states.iter())
+            .flat_map(|first| states.iter().map(move |second| (first, second)))
+            .collect();
+        let next = AtomicUsize::new(0);
+        let walk_pairs = || {
+            let mut failures = Vec::new();
+            while let Some(((first_name, first), (second_name, second))) =
+                pairs.get(next.fetch_add(1, Ordering::Relaxed))
+            {
                 let walked = std::panic::catch_unwind(|| undo_and_redo(first, second));
                 let failure = match walked {
                     Ok(Ok(())) => continue,
@@ -796,12 +806,20 @@ mod an_exceptions_event_entry {
                 };
                 failures.push(format!("{first_name} → {second_name}: {failure}"));
             }
-        }
+            failures
+        };
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let failures: Vec<String> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..cores).map(|_| scope.spawn(walk_pairs)).collect();
+            (threads.into_iter())
+                .flat_map(|thread| thread.join().unwrap())
+                .collect()
+        });
         assert!(
             failures.is_empty(),
             "{} of {} pairs fail:\n{}",
             failures.len(),
-            states.len() * states.len(),
+            pairs.len(),
             failures.join("\n")
         );
     }

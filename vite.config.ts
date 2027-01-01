@@ -21,6 +21,12 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Sets jsdom up in a fraction of the time the default pool needs, and
+    // still keeps the test files apart.
+    pool: 'vmThreads',
+    // In that pool, Node.js can't load what FullCalendar imports from
+    // preact, so Vite processes both.
+    server: { deps: { inline: [/fullcalendar/, /preact/] } },
     setupFiles: ['src/test/setup.ts'],
     // Agents' git worktrees hold copies of the tests, each with its own checks.
     exclude: [...configDefaults.exclude, '.claude/**'],
