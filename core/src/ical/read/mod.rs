@@ -832,22 +832,24 @@ impl Properties {
     }
 
     /// The tree: the Unimplemented Fields so far, then every property not
-    /// read, and every component of `vevent`, whole, but for a `VCALENDAR`,
-    /// a `VTIMEZONE` and those whose name isn't one.
+    /// read, whole but for the parameters
+    /// [`PropertyRule::drops_from_whole`] names, and every component of
+    /// `vevent`, whole, but for a `VCALENDAR`, a `VTIMEZONE` and those whose
+    /// name isn't one.
     fn into_tree(self, vevent: &Parsed<'_>) -> UnimplementedFields {
         let mut fields = self.tree;
-        fields.extend(
-            self.left
-                .into_iter()
-                .flatten()
-                .map(|property| UnimplementedField {
-                    name: format!("{ICAL}{}", property.name),
-                    value: UnimplementedValue::Property {
-                        parameters: property.parameters,
-                        value: property.value,
-                    },
-                }),
-        );
+        fields.extend(self.left.into_iter().flatten().map(|mut property| {
+            (property.parameters).retain(|parameter| {
+                !PropertyRule::drops_from_whole(&property.name, &parameter.name)
+            });
+            UnimplementedField {
+                name: format!("{ICAL}{}", property.name),
+                value: UnimplementedValue::Property {
+                    parameters: property.parameters,
+                    value: property.value,
+                },
+            }
+        }));
         fields.extend(
             vevent
                 .components

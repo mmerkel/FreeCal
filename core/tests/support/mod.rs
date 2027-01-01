@@ -101,7 +101,8 @@ impl Harness {
     /// `event_entry` and `snapshot`, which refuse a change to an Entry
     /// Version's content, a second current Exception, a change to a Version
     /// Span but its ending, or a change to an Event Entry or a Snapshot, as a
-    /// Local Store written by something else, or damaged, would be.
+    /// Local Store written by something else, or damaged, would be. A trigger
+    /// `stop` is a test's own, which `sql` may create and drop.
     #[allow(
         clippy::disallowed_methods,
         reason = "test code may read the Local Store directly"
@@ -112,7 +113,8 @@ impl Harness {
         let triggers: Vec<(String, String)> = conn
             .prepare(
                 "SELECT name, sql FROM sqlite_master \
-                 WHERE type = 'trigger' AND tbl_name IN ('entry_version', 'entry_version_span', 'event_entry', 'snapshot')",
+                 WHERE type = 'trigger' AND tbl_name IN ('entry_version', 'entry_version_span', 'event_entry', 'snapshot') \
+                 AND name != 'stop'",
             )
             .and_then(|mut statement| {
                 statement

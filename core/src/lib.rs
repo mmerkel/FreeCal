@@ -85,7 +85,7 @@ use event::{Edit, Handed, Opened};
 use history::{SnapshotRead, SnapshotWriter};
 use ical::read::PinningZones;
 use remote::Remote;
-use store::{CalendarToSync, DatabaseTransaction, Store};
+use store::{DatabaseTransaction, Store};
 pub use store::{EventEntryId, StoreCheckViolation, check_local_store};
 use sync_scheduler::SyncScheduler;
 use sync_status::{RunningSync, RunningSyncs, SyncStatusKeeper};
@@ -115,6 +115,8 @@ pub struct Core {
     /// The Running Syncs, which only the Sync Status Keeper locks (see
     /// [`Core::sync_status`]).
     running_syncs: RunningSyncs,
+    /// The Calendars whose sync activity runs now.
+    sync_activities: sync::SyncActivities,
     /// When to sync. Never locked together with the Store lock.
     scheduler: Mutex<SyncScheduler>,
     /// Wakes [`Core::wait_for_sync_request`] when a sync is asked for.
@@ -147,6 +149,7 @@ impl Core {
             keyring,
             date,
             running_syncs: RunningSyncs::default(),
+            sync_activities: sync::SyncActivities::default(),
             scheduler: Mutex::new(SyncScheduler::default()),
             sync_requested: Condvar::new(),
             syncs_ran: Condvar::new(),
@@ -327,9 +330,8 @@ impl Core {
         let calendars = added
             .calendars
             .iter()
-            .zip(urls)
             .zip(added.calendar_syncs)
-            .map(|((calendar, url), sync)| ((calendar.id, url.clone(), None), Some(sync)))
+            .map(|(calendar, sync)| (calendar.id, Some(sync)))
             .collect();
         // Adding them read their privileges already.
         self.sync_calendars(
@@ -353,7 +355,8 @@ impl Core {
     /// A Calendar whose First Sync is unfinished gets the rest of it: page
     /// by page while it holds
     /// nothing from its server yet, otherwise as one Incoming Sync. A
-    /// Calendar syncing now, or removed meanwhile, is left out.
+    /// Calendar syncing now is synced again once that sync ended; one removed
+    /// meanwhile is left out.
     ///
     /// The Account's Sync Status and each Calendar's say Syncing while they
     /// sync, started by `started_by`, and then how it ended, with "Sync status
@@ -401,7 +404,7 @@ impl Core {
                 remote.as_ref(),
                 calendars
                     .into_iter()
-                    .filter(|(calendar_id, ..)| only.is_none_or(|only| only.contains(calendar_id)))
+                    .filter(|calendar_id| only.is_none_or(|only| only.contains(calendar_id)))
                     .map(|calendar| (calendar, None))
                     .collect(),
             ),
@@ -414,35 +417,31 @@ impl Core {
     /// Syncs the Calendars `calendars` of a server Account, in order,
     /// through its server `remote`, in the Account's Running Sync
     /// `account_sync`, started by `started_by`, within the launch sync when
-    /// `at_launch`, and ends that. The Calendars
-    /// paired with a Running Sync are syncing already, as
-    /// [`Core::add_calendars`] starts them; any other syncing now is left
-    /// out. A failure about the whole Account stops it: the Calendars it
-    /// didn't reach keep their Sync Status as it was before, and the next
-    /// sync reaches them. Each Calendar's sync and the Account's end as
-    /// [`Core::sync_account`] says; the first error is returned.
+    /// `at_launch`, and ends that. The Calendars paired with a Running Sync
+    /// show as syncing already, as [`Core::add_calendars`] starts them; any
+    /// other syncing now is synced again once that sync ended. A failure about
+    /// the whole Account stops it: the Calendars it didn't reach keep their
+    /// Sync Status as it was before, and the next sync reaches them. Each
+    /// Calendar's sync and the Account's end as [`Core::sync_account`] says;
+    /// the first error is returned.
     fn sync_calendars(
         &self,
         account_sync: RunningSync,
         started_by: StartedBy,
         at_launch: bool,
         remote: &dyn Remote,
-        calendars: Vec<(CalendarToSync, Option<RunningSync>)>,
+        calendars: Vec<(CalendarId, Option<RunningSync>)>,
     ) -> Result<Vec<CalendarId>> {
         let mut synced = Vec::new();
         let mut failed = None;
         let mut about_account = None;
         // The Calendars it doesn't reach end as before the sync, as the
         // loop drops their Running Syncs.
-        for (calendar @ (calendar_id, ..), started) in calendars {
-            let calendar_sync = match started {
-                Some(calendar_sync) => calendar_sync,
-                None => match self.sync_status().start_calendar(calendar_id, started_by) {
-                    Some(calendar_sync) => calendar_sync,
-                    None => continue,
-                },
-            };
-            match calendar_sync.end(self.sync_calendar(remote, &calendar, started_by, at_launch)) {
+        for (calendar_id, started) in calendars {
+            let calendar_sync = started
+                .unwrap_or_else(|| self.sync_status().start_calendar(calendar_id, started_by));
+            match calendar_sync.end(self.sync_calendar(remote, calendar_id, started_by, at_launch))
+            {
                 Ok(changed) => synced.extend(changed),
                 Err(error) if sync_status::about_account(&error) => {
                     about_account = Some(error);
@@ -629,26 +628,29 @@ impl Core {
     /// a sync started by `started_by`, the launch sync when `at_launch`, as
     /// the Sync Engine decides ([`sync::sync_calendar`]), and sends
     /// "Calendars changed" when that changed its Server read-only, even when
-    /// the sync failed. Returns the Calendar, or how the sync failed.
+    /// the sync failed. Waits first for a sync of the Calendar that is running
+    /// ([`sync::SyncActivities`]). Returns the Calendar, or how the sync
+    /// failed.
     fn sync_calendar(
         &self,
         remote: &dyn Remote,
-        calendar: &CalendarToSync,
+        calendar_id: CalendarId,
         started_by: StartedBy,
         at_launch: bool,
     ) -> Result<CalendarId> {
-        // Sending makes no Snapshot, but it changes what the
+        let activity = self.sync_activities.begin(calendar_id);
+        // Sending itself makes no Snapshot, but it changes what the
         // window shows of the Events it sends: their Unsent Changes go, or
         // get a Send Failure. So does one the sync itself finds still to
         // be sent, as the server took what was sent before it.
-        let may_send = history::has_unsent_changes(&self.store(), calendar.0)?
-            || self.store().has_unanswered_sends(calendar.0)?;
+        let may_send = history::has_unsent_changes(&self.store(), calendar_id)?
+            || self.store().has_unanswered_sends(calendar_id)?;
         let record: sync::Recorder =
             &|origin, change| self.write_snapshot(origin, SnapshotRead::NothingReadBefore, change);
         let synced = sync::sync_calendar(
             remote,
             &self.store,
-            calendar,
+            &activity,
             started_by,
             at_launch,
             &*self.clock,
@@ -659,10 +661,10 @@ impl Core {
         }
         if may_send {
             self.signals.send(Signal::OccurrencesChanged {
-                calendar_ids: vec![calendar.0],
+                calendar_ids: vec![calendar_id],
             });
         }
-        synced.outcome.map(|()| calendar.0)
+        synced.outcome.map(|()| calendar_id)
     }
 
     /// Every Calendar a server Account's server offers now, added or not;

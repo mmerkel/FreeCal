@@ -354,17 +354,13 @@ impl<'a> SyncStatusKeeper<'a> {
     }
 
     /// Starts a sync of the server Calendar `id`, started by `started_by`,
-    /// and sends its Sync Status; none while one of it runs already.
-    pub fn start_calendar(&self, id: CalendarId, started_by: StartedBy) -> Option<RunningSync<'a>> {
-        {
-            let (_store, mut running) = self.lock();
-            if running.calendar(id).syncs > 0 {
-                return None;
-            }
-            running.start(Syncing::Calendar(id), started_by);
-        }
+    /// and sends its Sync Status. Where one of it runs already, this one counts
+    /// as running too while it waits for that (see
+    /// [`SyncActivities`](crate::sync::SyncActivities)).
+    pub fn start_calendar(&self, id: CalendarId, started_by: StartedBy) -> RunningSync<'a> {
+        self.lock().1.start(Syncing::Calendar(id), started_by);
         self.send(&[], &[id]);
-        Some(self.running_sync(Syncing::Calendar(id)))
+        self.running_sync(Syncing::Calendar(id))
     }
 
     /// Adds Calendars to the server Account `account` through `add`, and

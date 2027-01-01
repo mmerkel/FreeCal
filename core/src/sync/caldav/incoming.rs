@@ -151,8 +151,9 @@ impl Candidate<'_> {
 /// of its last readable version, an Ignored Resource its UID, and a new one
 /// becomes an Ignored Resource. A Server Object holds its whole UID, so its
 /// Exceptions take the form of the Recurring Event it holds, or none without
-/// one (ADR 0022).
-fn keep_and_take_in(
+/// one (ADR 0022). Called by the Incoming Sync, and by the Sender for its
+/// read-back.
+pub(super) fn keep_and_take_in(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     fetched: &[ServerObject],
@@ -169,9 +170,11 @@ fn keep_and_take_in(
         lost.extend(remove_at(snapshot_writer, calendar_id, href, |_| true)?);
     }
     // Each UID's floating times are read in its Pinned Zone, any other's in
-    // `zone` (ADR 0007). A UID with none now that was sent with one is read in
-    // that, so that the plan knows it as what was sent.
-    let mut pinned = (snapshot_writer.database_transaction()).sent_pinned_zones(calendar_id)?;
+    // `zone` (ADR 0007). A UID with none now that was sent with one, or that
+    // the server had with one, is read in that, so that the plan knows it as
+    // what was sent, or as unchanged on the server.
+    let mut pinned = (snapshot_writer.database_transaction()).server_pinned_zones(calendar_id)?;
+    pinned.extend((snapshot_writer.database_transaction()).sent_pinned_zones(calendar_id)?);
     pinned.extend((snapshot_writer.database_transaction()).pinned_zones(calendar_id)?);
     let pinning = PinningZones::new(pinned, zone);
     let read: Vec<(&ServerObject, Holds)> = fetched

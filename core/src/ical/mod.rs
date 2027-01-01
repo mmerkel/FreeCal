@@ -96,6 +96,14 @@ impl PropertyRule {
         Self::of(&format!("VEVENT.{name};{parameter}"))
     }
 
+    /// Whether the reader leaves the parameter `parameter` out of the property
+    /// `name` of a `VEVENT` also where it keeps the property whole. A time's
+    /// parameters stay there, as its value means nothing without them.
+    pub(crate) fn drops_from_whole(name: &str, parameter: &str) -> bool {
+        Self::of_parameter(name, parameter)
+            .is_some_and(|rule| rule.drops_all() && !rule.set_by_writer)
+    }
+
     /// The rule of the property `name` at the calendar level.
     pub(crate) fn of_calendar_property(name: &str) -> Option<&'static PropertyRule> {
         Self::of(&format!("VCALENDAR.{name}")).filter(|rule| !rule.component)
@@ -216,6 +224,16 @@ const fn time_parameter(path: &'static str) -> PropertyRule {
         path,
         set_by_writer: true,
         dropped: dropped(TIME_RULE),
+        ..ROW
+    }
+}
+
+/// (new term, code only) A parameter a server manages itself, so that a
+/// write it stored as sent reads back as sent (ADR 0017).
+const fn server_parameter(path: &'static str) -> PropertyRule {
+    PropertyRule {
+        path,
+        dropped: dropped("the server sets it itself, when it delivers an invitation (RFC 6638)"),
         ..ROW
     }
 }
@@ -349,6 +367,8 @@ pub(crate) const PROPERTIES: &[PropertyRule] = &[
     time_parameter("VEVENT.RECURRENCE-ID;VALUE"),
     time_parameter("VEVENT.EXDATE;TZID"),
     time_parameter("VEVENT.EXDATE;VALUE"),
+    server_parameter("VEVENT.ATTENDEE;SCHEDULE-STATUS"),
+    server_parameter("VEVENT.ORGANIZER;SCHEDULE-STATUS"),
 ];
 
 /// Whether `c` is a control character no content line holds, and no

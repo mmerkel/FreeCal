@@ -24,30 +24,40 @@
 //! may have reached the server and no answer says what became of it, or
 //! FreeCal stops before the closing Database Transaction, its Unanswered Send
 //! stays, by which the next Incoming Sync, which fetches what the server took
-//! as its ETag changed, tells it from a change on the server. The Sender
-//! makes no Snapshot: the Calendar History holds every change since it was
-//! made.
+//! as its ETag changed, tells it from a change on the server.
+//!
+//! A write answered with an ETag was stored unchanged (RFC 4791 §5.3.4). One
+//! answered without is read back after the requests, and its closing Database
+//! Transaction takes in what the server holds as an Incoming Sync does, once
+//! the server's marks are on what was sent (ADR 0019). So the Sender makes no
+//! Snapshot of its own, as the Calendar History holds every change since it was
+//! made, but an Incoming Sync Snapshot where the server stored another form,
+//! or someone else has changed the Event since.
 
 use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
 use sha2::{Digest, Sha256};
 
-use super::{ResourceVersion, deleted_by_sender, keep_object};
+use super::incoming::keep_and_take_in;
+use super::{ResourceVersion, deleted_by_sender, ignored_to_fetch, keep_object};
 use crate::event::Loaded;
-use crate::history::{events_to_send, server_took};
+use crate::history::{SnapshotOrigin, events_to_send, server_took};
 use crate::ical::write::{LeftOut, write_resource};
 use crate::logged::logged;
-use crate::remote::{Precondition, Remote, WriteOutcome};
+use crate::remote::{Precondition, Remote, ServerObject, WriteOutcome};
 use crate::store::{CalendarToSync, DatabaseTransaction, Store};
-use crate::sync::{SendFailure, WRITE_PERMISSION};
+use crate::sync::{Recorder, SendFailure, WRITE_PERMISSION};
 use crate::sync_status::about_account;
 use crate::{CalendarId, CoreError, Result};
 
 /// Sends the Unsent Changes of the CalDAV Calendar `calendar` through its
 /// Account's server `remote`, UID by UID, writing them with `now` as their
-/// time of revision, and then records what became of them all in one Database
-/// Transaction. The Calendar has no Unanswered Sends, as
+/// time of revision, reads back those the server took without an ETag
+/// ([`read_back`]), `display` the zone of floating times where the Calendar has
+/// none, and then records what became of them all in one Database Transaction,
+/// through `record`. The Calendar has no Unanswered Sends, as
 /// [`crate::sync::sync_calendar`] runs an Incoming Sync before where it had
 /// any; where a UID to send still has one, recording fails and nothing is sent.
 ///
@@ -62,6 +72,8 @@ pub(crate) fn send(
     store: &Mutex<Store>,
     &(calendar_id, ref url, _): &CalendarToSync,
     now: DateTime<Utc>,
+    display: Tz,
+    record: Recorder,
 ) -> Result<()> {
     let uids = ToSend::all_recorded(&store.lock().unwrap(), calendar_id, url)?;
     if uids.is_empty() {
@@ -91,12 +103,38 @@ pub(crate) fn send(
             }
         }
     }
-    let recorded = store.lock().unwrap().write(|database_transaction| {
+    let mut read = None;
+    // After a failure about the whole Account, the read-back is the next
+    // Incoming Sync's, as the resource is kept without an ETag.
+    if !failed.as_ref().is_some_and(about_account) {
+        match read_back(remote, store, calendar_id, url, &tried, display) {
+            Ok(objects) => read = objects,
+            Err(error) if about_account(&error) => {
+                if let Some(failed) = failed.replace(error) {
+                    log::warn!("Sending to Calendar {} failed: {failed}", calendar_id.0);
+                }
+            }
+            Err(error) => log::warn!(
+                "Reading back what was sent to Calendar {} failed, so the Incoming Sync \
+                 fetches it: {error}",
+                calendar_id.0
+            ),
+        }
+    }
+    let recorded = record(SnapshotOrigin::IncomingSync, &mut |snapshot_writer| {
+        let database_transaction = snapshot_writer.database_transaction();
         for untried in &uids[tried.len()..] {
             untried.remove_unanswered_send(database_transaction)?;
         }
         (uids.iter().zip(&tried))
-            .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))
+            .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))?;
+        // The server's marks are on what was sent now, the base of this.
+        match &read {
+            Some((objects, zone)) => {
+                keep_and_take_in(snapshot_writer, calendar_id, objects, &[], *zone)
+            }
+            None => Ok(()),
+        }
     });
     if let Err(error) = recorded {
         // One error is returned, so the send's own goes to the Log.
@@ -106,6 +144,34 @@ pub(crate) fn send(
         return Err(error);
     }
     failed.map_or(Ok(()), Err)
+}
+
+/// (new term, code only) Fetches the resources of the Calendar `calendar_id` at
+/// `url` that the server took without giving an ETag, by what became of the
+/// UIDs `tried`, with the zone of their floating times; none where it gave each
+/// one. The Ignored Resources a takeover may need come with them, as in an
+/// Incoming Sync ([`ignored_to_fetch`]). One gone meanwhile isn't among them:
+/// the next Incoming Sync finds that.
+fn read_back(
+    remote: &dyn Remote,
+    store: &Mutex<Store>,
+    calendar_id: CalendarId,
+    url: &str,
+    tried: &[Tried],
+    display: Tz,
+) -> Result<Option<(Vec<ServerObject>, Tz)>> {
+    let mut hrefs: Vec<String> = (tried.iter())
+        .filter_map(|became| match became {
+            Tried::Written(ResourceVersion { href, etag: None }) => Some(href.clone()),
+            _ => None,
+        })
+        .collect();
+    if hrefs.is_empty() {
+        return Ok(None);
+    }
+    let known = store.lock().unwrap().known_server_resources(calendar_id)?;
+    hrefs.extend(ignored_to_fetch(&known, &hrefs));
+    remote.fetch(url, &hrefs, display).map(Some)
 }
 
 /// Whether `error` is about more than the UID whose send met it: about the
@@ -276,12 +342,13 @@ impl<'a> ToSend<'a> {
     /// round; of any other why it wasn't sent, its Send Failure. The UID's
     /// Unanswered Send goes, unless it is [`Tried::Unanswered`]. A Server
     /// Object written without an ETag is fetched by the next Incoming Sync (ADR
-    /// 0015); so are the Ignored Resources holding the UID of a deleted one,
-    /// one of which takes it over ([`deleted_by_sender`]). A Server Object
-    /// created at the address where another UID's is still kept, which the
-    /// server must have deleted since, isn't recorded, as if FreeCal had
-    /// stopped here, so its Unanswered Send stays: the next Incoming Sync finds
-    /// its ETag changed and takes in both UIDs.
+    /// 0015), unless it was read back; so are the Ignored Resources holding the
+    /// UID of a deleted one, one of which takes it over
+    /// ([`deleted_by_sender`]). A Server Object created at the address where
+    /// another UID's is still kept, which the server must have deleted since,
+    /// isn't recorded, as if FreeCal had stopped here, so its Unanswered Send
+    /// stays: the next Incoming Sync finds its ETag changed and takes in both
+    /// UIDs.
     fn record(&self, database_transaction: &DatabaseTransaction, tried: &Tried) -> Result<()> {
         let (calendar_id, uid) = (self.calendar_id, self.events.uid());
         match tried {
@@ -531,6 +598,10 @@ mod tests {
             unreachable!()
         }
 
+        fn fetch(&self, _: &str, _: &[String], _: Tz) -> Result<(Vec<ServerObject>, Tz)> {
+            unreachable!()
+        }
+
         fn put(
             &self,
             calendar: &str,
@@ -586,6 +657,21 @@ mod tests {
         (directory, Mutex::new(store), calendar_id)
     }
 
+    /// Sends the Unsent Changes of `calendar` to `server`.
+    fn send_to(server: &Answering, store: &Mutex<Store>, calendar: &CalendarToSync) -> Result<()> {
+        send(
+            server,
+            store,
+            calendar,
+            Utc::now(),
+            Tz::UTC,
+            &|origin, change| {
+                let read = SnapshotRead::NothingReadBefore;
+                write_snapshot(&store.lock().unwrap(), origin, 0, read, change).map(|_| ())
+            },
+        )
+    }
+
     /// Makes the user's change `change` in `store`.
     fn change<T>(store: &Mutex<Store>, change: impl FnOnce(&mut SnapshotWriter) -> Result<T>) -> T {
         write_snapshot(
@@ -612,7 +698,7 @@ mod tests {
             "/user/work/".to_owned(),
             Some(SyncPoint { token: None }),
         );
-        let sent = send(server, store, &calendar, Utc::now());
+        let sent = send_to(server, store, &calendar);
         let store = store.lock().unwrap();
         let unsent = store.unsent_uids(calendar_id).unwrap();
         let failures = (unsent.iter())
@@ -928,7 +1014,7 @@ mod tests {
             Some(SyncPoint { token: None }),
         );
 
-        send(&server, &store, &calendar, Utc::now()).unwrap();
+        send_to(&server, &store, &calendar).unwrap();
 
         let puts = server.puts.borrow();
         assert_eq!(puts.len(), 1);

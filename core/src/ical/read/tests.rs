@@ -917,6 +917,28 @@ const MANAGED: &[&str] = &[
     "EXDATE",
 ];
 
+/// Ticket 193: a server sets it on an Event it stored as sent (RFC 6638).
+#[test]
+fn schedule_status_is_left_out_of_attendees_and_the_organizer() {
+    let read = |attendee: &str, organizer: &str| {
+        let event = one(&vevent(&format!(
+            "ATTENDEE;PARTSTAT=ACCEPTED{attendee}:mailto:a@example.org\r\n\
+             ORGANIZER;CN=Anna{organizer}:mailto:b@example.org\r\n"
+        )));
+        ["ical:ATTENDEE", "ical:ORGANIZER"].map(|name| {
+            (unimplemented_values(&event, name).into_iter())
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    };
+
+    assert_eq!(
+        read(";SCHEDULE-STATUS=1.1", ";schedule-status=\"1.2,2.0\""),
+        read("", "")
+    );
+    assert_ne!(read(";SCHEDULE-AGENT=CLIENT", ""), read("", ""));
+}
+
 #[test]
 fn the_server_texts_are_read_without_loss_but_what_dropped_lists() {
     let left_out: Vec<Vec<String>> = SERVER_TEXTS

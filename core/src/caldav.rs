@@ -495,6 +495,36 @@ impl Client {
         })
     }
 
+    /// The objects at `hrefs`, addresses as the server gave them, in the
+    /// Calendar at `calendar`, each with its address as in `hrefs`, those gone
+    /// left out, with the Calendar's `calendar-timezone`, otherwise `display`.
+    pub fn fetch(
+        &self,
+        calendar: &str,
+        hrefs: &[String],
+        display: Tz,
+    ) -> Result<(Vec<ServerObject>, Tz)> {
+        let calendar = stored_url(&self.url, calendar)?;
+        let (answer, calendar) = self.propfind(&calendar, Depth::Zero, &[CALENDAR_TIMEZONE])?;
+        let zone = calendar_zone(&answer, display)?;
+        // The server may spell an address another way than it did before.
+        let asked: HashMap<Url, &String> = (hrefs.iter())
+            .map(|href| Ok((member_url(&calendar, href)?, href)))
+            .collect::<Result<_>>()?;
+        let mut objects = Vec::new();
+        for hrefs in hrefs.chunks(FIRST_SYNC_PAGE) {
+            for object in self.multiget(&calendar, hrefs)? {
+                let href = (asked.get(&member_url(&calendar, &object.href)?))
+                    .ok_or(CoreError::NotCalDavServer)?;
+                objects.push(ServerObject {
+                    href: (*href).clone(),
+                    ..object
+                });
+            }
+        }
+        Ok((objects, zone))
+    }
+
     /// Writes `data` as the object at `href` in the Calendar at `calendar`
     /// with a conditional `PUT` (RFC 4791 §5.3.2): an address as the server
     /// gave it, or a name relative to the Calendar for a new object.

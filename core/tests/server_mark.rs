@@ -7,12 +7,13 @@
 mod support;
 
 use freecal_core::{
-    EventDraft, EventEntryId, ExistingEvents, ScopeChoice, SendFailure, Signal, StartedBy,
+    BlockedReason, EventDraft, EventEntryId, ExistingEvents, ScopeChoice, SendFailure, Signal,
+    StartedBy,
 };
 use support::radicale::{Radicale, RewritingProxy};
 use support::{
-    OnServer, ctrl_z, dentist, draft, ics, import, newest_snapshot, on, reference, reschedule_all,
-    timed,
+    OnServer, blocked, ctrl_z, dentist, draft, ics, import, newest_snapshot, on, reference,
+    reschedule_all, timed,
 };
 
 impl OnServer {
@@ -916,5 +917,260 @@ fn a_floating_event_changed_after_its_answer_was_lost_keeps_the_change() {
             on_server.sync_keeping(&["Sent"]);
             assert_eq!(on_server.event("Sent").shown_times, times);
         }
+    }
+}
+
+/// Ticket 193: a write answered without an ETag is read back, and what the
+/// server holds is taken in, compared with what was sent, in the closing
+/// Database Transaction.
+impl OnServer {
+    /// How many Entry Versions the Local Store holds.
+    fn entry_versions(&self) -> i64 {
+        (self.harness).read_local_store("SELECT COUNT(*) FROM entry_version")[0]
+    }
+
+    /// The origins of the Snapshots made after the Snapshot `before`.
+    fn origins_since(&self, before: freecal_core::SnapshotId) -> Vec<String> {
+        (self.harness).read_local_store(&format!(
+            "SELECT origin FROM snapshot WHERE id > {} ORDER BY id",
+            before.0
+        ))
+    }
+
+    /// Syncs while `meanwhile` runs between the server's taking of the write
+    /// holding `text` and its answer.
+    fn sync_meanwhile(&self, proxy: &RewritingProxy, text: &str, meanwhile: impl FnOnce()) {
+        let held = proxy.hold_answer(text);
+        std::thread::scope(|scope| {
+            let syncing = scope.spawn(|| self.sync());
+            held.wait();
+            meanwhile();
+            drop(held);
+            syncing.join().unwrap();
+        });
+    }
+}
+
+#[test]
+fn a_server_adding_only_what_it_manages_makes_no_snapshot_and_undo_works() {
+    for managed in [
+        ("DTSTAMP:20", "DTSTAMP:19"),
+        ("ORGANIZER:", "ORGANIZER;SCHEDULE-STATUS=1.2:"),
+        ("ATTENDEE:", "ATTENDEE;SCHEDULE-STATUS=1.1:"),
+    ] {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = OnServer::through(&proxy, &[]).writable();
+        // The user is the one attendee, so the Event has no Guests.
+        let user = &on_server.user.name;
+        on_server.put(
+            "standup",
+            ics(&format!(
+                "BEGIN:VEVENT\nUID:standup\nSUMMARY:Standup\nDTSTART:20261005T070000Z\n\
+                 DTEND:20261005T073000Z\nORGANIZER:/{user}/\nATTENDEE:/{user}/\nEND:VEVENT\n"
+            )),
+        );
+        on_server.sync();
+        proxy.store_another_form(managed.0, managed.1);
+        on_server.rename("Standup", "Sent");
+
+        on_server.sync_keeping(&["Sent"]);
+
+        let stored = on_server.on_the_server("standup");
+        assert!(stored.contains(managed.1), "{stored}");
+        ctrl_z(&on_server.core);
+        on_server.sync_keeping(&["Standup"]);
+    }
+}
+
+#[test]
+fn a_servers_form_that_differs_is_an_incoming_sync_snapshot() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    proxy.store_another_form("SUMMARY:Sent", "SUMMARY:Stored");
+    on_server.rename("Standup", "Sent");
+    let before = newest_snapshot(&on_server.harness);
+    let versions = on_server.entry_versions();
+
+    on_server.sync();
+
+    assert_eq!(on_server.origins_since(before), ["incoming_sync"]);
+    assert_eq!(on_server.entry_versions(), versions + 1);
+    on_server.assert_agreed_on(&["Stored"]);
+    let (etag, _) = (on_server.radicale).get_event(&on_server.user, &on_server.url, "standup");
+    assert_eq!(on_server.held("Stored").unwrap().etag, Some(etag));
+
+    let writes = proxy.requests_holding("BEGIN:VEVENT");
+    on_server.sync_keeping(&["Stored"]);
+    assert_eq!(proxy.requests_holding("BEGIN:VEVENT"), writes);
+}
+
+#[test]
+fn an_undo_after_a_servers_form_that_differs_is_blocked_and_writes_nothing() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    proxy.store_another_form("SUMMARY:Sent", "SUMMARY:Stored");
+    on_server.rename("Standup", "Sent");
+    on_server.sync();
+    let before = newest_snapshot(&on_server.harness);
+
+    let reason = blocked(on_server.core.ctrl_z().unwrap());
+
+    assert!(
+        matches!(reason, BlockedReason::ChangedOnServer { .. }),
+        "{reason:?}"
+    );
+    assert_eq!(newest_snapshot(&on_server.harness), before);
+    on_server.assert_agreed_on(&["Stored"]);
+}
+
+#[test]
+fn a_change_made_while_a_write_stored_unchanged_ran_is_sent_next() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    proxy.drop_etags_of_writes();
+    on_server.rename("Standup", "Sent");
+
+    on_server.sync_meanwhile(&proxy, "SUMMARY:Sent", || {
+        on_server.rename("Sent", "Meanwhile");
+    });
+
+    assert_eq!(on_server.titles(), ["Meanwhile"]);
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    on_server.assert_marked_as_on_the_server();
+    on_server.sync_keeping(&["Meanwhile"]);
+}
+
+#[test]
+fn a_change_made_while_a_write_the_server_rewrote_ran_is_replaced_by_its_form() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    proxy.store_another_form("SUMMARY:Sent", "SUMMARY:Stored");
+    on_server.rename("Standup", "Sent");
+
+    on_server.sync_meanwhile(&proxy, "SUMMARY:Sent", || {
+        on_server.rename("Sent", "Meanwhile");
+    });
+
+    on_server.assert_agreed_on(&["Stored"]);
+}
+
+#[test]
+fn someone_elses_change_in_the_read_back_is_in_the_same_snapshot() {
+    // After the other one, so that the titles have one order.
+    let review = |title| {
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:review\nSUMMARY:{title}\nDTSTART:20261005T080000Z\n\
+             DTEND:20261005T083000Z\nEND:VEVENT\n"
+        ))
+    };
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(
+        &proxy,
+        &[
+            ("standup", titled("standup", "Standup")),
+            ("review", review("Review")),
+        ],
+    )
+    .writable();
+    proxy.store_another_form("SUMMARY:First sent", "SUMMARY:First stored");
+    on_server.rename("Standup", "First sent");
+    on_server.rename("Review", "Second sent");
+    let before = newest_snapshot(&on_server.harness);
+
+    on_server.sync_meanwhile(&proxy, "SUMMARY:Second sent", || {
+        on_server.put("review", review("Someone else's"));
+    });
+
+    assert_eq!(on_server.origins_since(before), ["incoming_sync"]);
+    on_server.assert_agreed_on(&["First stored", "Someone else's"]);
+}
+
+/// The stop is at the Snapshot, after the marks and the ETag were written.
+#[test]
+fn a_stop_inside_the_closing_transaction_leaves_nothing_of_it() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    proxy.store_another_form("SUMMARY:Sent", "SUMMARY:Stored");
+    on_server.rename("Standup", "Sent");
+    let before = newest_snapshot(&on_server.harness);
+    let (held, marked) = (on_server.held("Sent").unwrap().etag, on_server.marked());
+    on_server.harness.arrange_local_store(
+        "CREATE TRIGGER stop BEFORE INSERT ON snapshot \
+         BEGIN SELECT RAISE(ABORT, 'FreeCal stops here'); END",
+    );
+
+    on_server.sync_failing();
+
+    on_server.harness.arrange_local_store("DROP TRIGGER stop");
+    assert!(on_server.on_the_server("standup").contains("Stored"));
+    assert_eq!(on_server.titles(), ["Sent"]);
+    assert_eq!(on_server.held("Sent").unwrap().etag, held);
+    assert_eq!(on_server.marked(), marked);
+    assert_eq!(on_server.unanswered_sends(), 1);
+
+    on_server.sync();
+
+    assert_eq!(on_server.origins_since(before), ["incoming_sync"]);
+    on_server.assert_agreed_on(&["Stored"]);
+}
+
+/// A floating Event is read back in the zone it was pinned to.
+#[test]
+fn a_floating_event_is_read_back_in_its_pinned_zone() {
+    let floating = ics("BEGIN:VEVENT\nUID:standup\nSUMMARY:Standup\n\
+         DTSTART:20261005T090000\nDTEND:20261005T093000\nEND:VEVENT\n");
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(&proxy, &[("standup", floating)]).writable();
+    on_server.harness.clock.set_time_zone("Asia/Tokyo");
+    proxy.drop_etags_of_writes();
+    on_server.rename("Standup", "Sent");
+    let before = newest_snapshot(&on_server.harness);
+
+    on_server.sync_meanwhile(&proxy, "SUMMARY:Sent", || on_server.delete("Sent"));
+
+    assert_eq!(on_server.titles(), [""; 0]);
+    on_server.sync();
+    assert_eq!(on_server.origins_since(before), ["user"]);
+    on_server.assert_agreed_on(&[]);
+}
+
+/// Whoever starts it, a sync of a Calendar waits for the one running: neither
+/// reads or writes the Calendar on the server meanwhile.
+#[test]
+fn an_incoming_and_an_outgoing_sync_of_a_calendar_never_overlap() {
+    const INCOMING: &str = "sync-collection";
+    const WRITE: &str = "BEGIN:VEVENT";
+    // (the request whose answer is held, what the other sync would do)
+    for (held_request, other) in [("SUMMARY:Sent", INCOMING), (INCOMING, WRITE)] {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = with_standup(&proxy);
+        if other == INCOMING {
+            on_server.rename("Standup", "Sent");
+        }
+        let held = proxy.hold_answer(held_request);
+
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| on_server.sync());
+            held.wait();
+            if other == WRITE {
+                on_server.rename("Standup", "Sent");
+            }
+            let before = proxy.requests_holding(other);
+            let second = scope.spawn(|| {
+                (on_server.core)
+                    .sync_account(on_server.account, StartedBy::User)
+                    .unwrap();
+            });
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            assert_eq!(proxy.requests_holding(other), before, "{other}");
+            assert!(!second.is_finished());
+            drop(held);
+            first.join().unwrap();
+            second.join().unwrap();
+            assert!(proxy.requests_holding(other) > before, "{other}");
+        });
+
+        assert_eq!(proxy.requests_holding(WRITE), 1);
+        on_server.assert_agreed_on(&["Sent"]);
     }
 }

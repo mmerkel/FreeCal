@@ -13,7 +13,7 @@
 
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
@@ -528,7 +528,8 @@ pub fn closed_port_url() -> String {
 /// closes the connection unanswered, as one that breaks once the server has
 /// written. After [`RewritingProxy::refuse_writes`] it refuses them itself.
 /// [`RewritingProxy::hold_answer`] has it keep one answer back, as a slow
-/// server's.
+/// server's. After [`RewritingProxy::store_another_form`] it changes the text
+/// of a `PUT`, as a server that stores another form of what it gets.
 pub struct RewritingProxy {
     pub url: String,
     bodies: Arc<Mutex<Vec<String>>>,
@@ -538,6 +539,7 @@ pub struct RewritingProxy {
     lost_answers: Arc<AtomicBool>,
     refused_writes: Arc<AtomicBool>,
     to_hold: Arc<Mutex<Option<ToHold>>>,
+    stored_form: Arc<Mutex<Option<(String, String)>>>,
 }
 
 /// The answer a [`RewritingProxy`] is to keep back: the next to a request
@@ -548,8 +550,8 @@ struct ToHold {
     released: mpsc::Receiver<()>,
 }
 
-/// An answer a [`RewritingProxy`] keeps back until this is dropped, and every
-/// later request with it.
+/// An answer a [`RewritingProxy`] keeps back until this is dropped, while it
+/// answers other requests.
 pub struct HeldAnswer {
     reached: mpsc::Receiver<()>,
     _release: mpsc::Sender<()>,
@@ -590,6 +592,8 @@ impl RewritingProxy {
         let refuses = refused_writes.clone();
         let to_hold = Arc::new(Mutex::new(None::<ToHold>));
         let holds = to_hold.clone();
+        let stored_form = Arc::new(Mutex::new(None::<(String, String)>));
+        let form = stored_form.clone();
         let (marker, replacement, proxy) = (marker.to_owned(), replacement.to_owned(), url.clone());
         std::thread::spawn(move || {
             // A fresh connection for each request: Radicale may close an
@@ -601,10 +605,9 @@ impl RewritingProxy {
                 .max_redirects(0)
                 .build()
                 .new_agent();
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
+            let answer = |mut stream: TcpStream| {
                 if gone.load(Ordering::SeqCst) {
-                    continue;
+                    return;
                 }
                 let (request_line, headers, body) = read_whole_request(&mut stream);
                 let text = String::from_utf8_lossy(&body).into_owned();
@@ -619,9 +622,16 @@ impl RewritingProxy {
                         b"HTTP/1.1 507 Insufficient Storage\r\n\
                           Content-Length: 0\r\nConnection: close\r\n\r\n",
                     );
-                    continue;
+                    return;
                 }
                 let drop_etag = method == "PUT" && without_etags.load(Ordering::SeqCst);
+                let stored = form.lock().unwrap().clone();
+                let body = match stored {
+                    Some((sent, stored)) if method == "PUT" => (String::from_utf8(body).unwrap())
+                        .replace(&sent, &stored)
+                        .into_bytes(),
+                    _ => body,
+                };
                 let mut request = ureq::http::Request::builder()
                     .method(ureq::http::Method::from_bytes(method.as_bytes()).unwrap())
                     .uri(format!("{}{}", target.trim_end_matches('/'), path));
@@ -634,7 +644,7 @@ impl RewritingProxy {
                 }
                 let mut response = agent.run(request.body(body).unwrap()).unwrap();
                 if writes && loses.load(Ordering::SeqCst) {
-                    continue;
+                    return;
                 }
                 let mut answer = response.body_mut().read_to_string().unwrap_or_default();
                 if rewrites.load(Ordering::SeqCst) {
@@ -662,7 +672,14 @@ impl RewritingProxy {
                 }
                 reply(&mut stream, head.as_bytes());
                 reply(&mut stream, answer.as_bytes());
-            }
+            };
+            // Each connection has its own thread, so that a held answer holds
+            // back no other.
+            std::thread::scope(|scope| {
+                for stream in listener.incoming().flatten() {
+                    scope.spawn(|| answer(stream));
+                }
+            });
         });
         Self {
             url,
@@ -673,6 +690,7 @@ impl RewritingProxy {
             lost_answers,
             refused_writes,
             to_hold,
+            stored_form,
         }
     }
 
@@ -694,6 +712,13 @@ impl RewritingProxy {
     /// Answers each `PUT` without its ETag from now on.
     pub fn drop_etags_of_writes(&self) {
         self.etagless_writes.store(true, Ordering::SeqCst);
+    }
+
+    /// Has each `PUT` store its text with every `sent` replaced by `stored` from
+    /// now on, and answers it without its ETag.
+    pub fn store_another_form(&self, sent: &str, stored: &str) {
+        *self.stored_form.lock().unwrap() = Some((sent.to_owned(), stored.to_owned()));
+        self.drop_etags_of_writes();
     }
 
     /// Closes each connection unanswered from now on.

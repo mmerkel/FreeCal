@@ -17,7 +17,8 @@ pub(crate) mod caldav;
 mod matching;
 pub(crate) mod plan;
 
-use std::sync::Mutex;
+use std::collections::HashSet;
+use std::sync::{Condvar, Mutex};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,50 @@ use plan::{IncomingSyncPlan, UidSides};
 pub(crate) type Recorder<'a> =
     &'a dyn Fn(SnapshotOrigin, &mut dyn FnMut(&mut SnapshotWriter) -> Result<()>) -> Result<()>;
 
+/// (new term, code only) Which Calendars have a sync activity now, each at
+/// most one: an Incoming Sync waits for a running Outgoing Sync of its
+/// Calendar, and the other way round, whoever starts them (ADR 0019, "An
+/// Outgoing Sync"). [`sync_calendar`] syncs only the Calendar of a
+/// [`SyncActivity`].
+#[derive(Debug, Default)]
+pub(crate) struct SyncActivities {
+    running: Mutex<HashSet<CalendarId>>,
+    ended: Condvar,
+}
+
+/// (new term, code only) The one sync activity of a Calendar, which ends when
+/// this is dropped.
+#[must_use = "a Sync Activity dropped at once holds back no other"]
+pub(crate) struct SyncActivity<'a> {
+    activities: &'a SyncActivities,
+    calendar_id: CalendarId,
+}
+
+impl SyncActivities {
+    /// Begins the sync activity of the Calendar `calendar_id`, once the one
+    /// running has ended. The caller holds no lock on the Local Store, which
+    /// that one needs to end.
+    pub(crate) fn begin(&self, calendar_id: CalendarId) -> SyncActivity<'_> {
+        let mut running = (self.ended)
+            .wait_while(self.running.lock().unwrap(), |running| {
+                running.contains(&calendar_id)
+            })
+            .unwrap();
+        running.insert(calendar_id);
+        SyncActivity {
+            activities: self,
+            calendar_id,
+        }
+    }
+}
+
+impl Drop for SyncActivity<'_> {
+    fn drop(&mut self) {
+        (self.activities.running.lock().unwrap()).remove(&self.calendar_id);
+        self.activities.ended.notify_all();
+    }
+}
+
 /// What syncing a Calendar both ways ([`sync_calendar`]) came to, from
 /// which the core sends its Signals (new term: Calendar Sync Result).
 /// Server read-only may have changed and the sync still failed, as when the
@@ -51,9 +96,9 @@ pub(crate) struct CalendarSyncResult {
     pub server_read_only_changed: bool,
 }
 
-/// Syncs `calendar` both ways through its Account's server `remote`, by the
-/// Sync Engine of the Account's Provider, in a sync started by `started_by`,
-/// the launch sync when `at_launch`. Snapshots are made through
+/// Syncs the Calendar of `activity` both ways through its Account's server
+/// `remote`, by the Sync Engine of the Account's Provider, in a sync started by
+/// `started_by`, the launch sync when `at_launch`. Snapshots are made through
 /// `record`; `clock` gives the time of revision of what the Outgoing Sync
 /// writes, and the Display Time Zone, where floating times without a zone
 /// of the Calendar's show.
@@ -63,15 +108,15 @@ pub(crate) struct CalendarSyncResult {
 /// Resources between a First Sync, page by page while the Calendar holds
 /// nothing from its server yet, its unfinished rest, and an incremental
 /// Incoming Sync. Sending first gets the user's changes to the server
-/// soonest, and the Incoming Sync right after fetches what the server
-/// stored of a write answered without an ETag, and finds what failed a
+/// soonest, and the Incoming Sync right after finds what failed a
 /// precondition. The price: a server change since the last sync makes a
 /// write fail its precondition, a request in vain, where an Incoming Sync
 /// first would have read the new version beforehand. A failure of the
 /// Outgoing Sync about the whole Account (see [`about_account`]) stops the
 /// sync; any other still lets the Incoming Sync run, and is the outcome
 /// once it ran, so that the Calendar shows a Sync Error. The Outgoing Sync
-/// makes no Snapshot.
+/// makes a Snapshot only where the server stored another form of what it was
+/// sent: an Incoming Sync Snapshot ([`caldav::sender`]).
 ///
 /// While the Calendar has Unanswered Sends, an Incoming Sync goes before the
 /// Outgoing Sync too, and nothing is sent if it fails: it finds whether the
@@ -102,7 +147,7 @@ pub(crate) struct CalendarSyncResult {
 pub(crate) fn sync_calendar(
     remote: &dyn Remote,
     store: &Mutex<Store>,
-    calendar: &CalendarToSync,
+    activity: &SyncActivity,
     started_by: StartedBy,
     at_launch: bool,
     clock: &dyn Clock,
@@ -112,7 +157,7 @@ pub(crate) fn sync_calendar(
     let outcome = sync_both_ways(
         remote,
         store,
-        calendar,
+        activity,
         at_launch || started_by == StartedBy::User,
         clock,
         record,
@@ -126,17 +171,21 @@ pub(crate) fn sync_calendar(
 
 /// The body of [`sync_calendar`], which looks for grants when
 /// `look_for_grants` and sets `server_read_only_changed` when a reading
-/// changed Server read-only, even when the sync then fails.
+/// changed Server read-only, even when the sync then fails. How far the
+/// Calendar is synced is read here, as the sync waited for may have moved it.
 fn sync_both_ways(
     remote: &dyn Remote,
     store: &Mutex<Store>,
-    calendar: &CalendarToSync,
+    activity: &SyncActivity,
     look_for_grants: bool,
     clock: &dyn Clock,
     record: Recorder,
     server_read_only_changed: &mut bool,
 ) -> Result<()> {
-    let (calendar_id, _, ref state) = *calendar;
+    let calendar_id = activity.calendar_id;
+    let calendar = &(store.lock().unwrap().calendar_to_sync(calendar_id)?)
+        .ok_or(CoreError::CalendarNotFound(calendar_id))?;
+    let (_, _, ref state) = *calendar;
     let mut server_read_only = store
         .lock()
         .unwrap()
@@ -166,7 +215,9 @@ fn sync_both_ways(
         let now = clock.now().with_timezone(&Utc);
         let sent = match remote.provider() {
             Provider::Local => unreachable!("the Local Provider has no server"),
-            Provider::CalDav => caldav::sender::send(remote, store, calendar, now),
+            Provider::CalDav => {
+                caldav::sender::send(remote, store, calendar, now, clock.time_zone(), record)
+            }
         };
         match sent {
             // Refused by the server: has a permission been revoked?

@@ -508,6 +508,11 @@ const SENT_ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid FRO
      JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
      JOIN entry_version ON entry_version.id = unanswered_send.entry_version)";
 
+/// (new term, code only) The Entry Versions with the server's Current-Version
+/// Mark, with their Event Entries' columns, as a query to read from.
+const SERVER_ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid FROM event_entry \
+     JOIN entry_version ON entry_version.id = event_entry.server_version)";
+
 /// Every Version Span, open and ended, with its own row ID as `rowid`, its
 /// `begin` and `end`, and its Entry Version's columns and Event Entry's
 /// Calendar and UID as if they were its own (ADR 0023, "Event Entries, Entry
@@ -826,15 +831,28 @@ impl Store {
         Ok(urls)
     }
 
-    /// Each Calendar of a server Account with its address on the server and
-    /// how far it is synced: none until its first sync finished.
-    pub fn server_calendars(&self, account_id: AccountId) -> Result<Vec<CalendarToSync>> {
+    /// Each Calendar of a server Account.
+    pub fn server_calendars(&self, account_id: AccountId) -> Result<Vec<CalendarId>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, url, synced, sync_token FROM calendar \
+            "SELECT id FROM calendar \
              WHERE account_id = ?1 AND url IS NOT NULL ORDER BY id",
         )?;
         let calendars = stmt
-            .query_map([account_id.0], |row| {
+            .query_map([account_id.0], |row| Ok(CalendarId(row_id(row, 0)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(calendars)
+    }
+
+    /// (new term, code only) The server Calendar `id` with its address on the
+    /// server and how far it is synced: none until its first sync finished.
+    /// None where it was removed.
+    pub(crate) fn calendar_to_sync(&self, id: CalendarId) -> Result<Option<CalendarToSync>> {
+        let calendar = (self.conn)
+            .prepare_cached(
+                "SELECT id, url, synced, sync_token FROM calendar \
+                 WHERE id = ?1 AND url IS NOT NULL",
+            )?
+            .query_row([id.0], |row| {
                 let id = row_id(row, 0)?;
                 let at = StoredRow::calendar(id);
                 let synced: bool = stored(row, 2, at);
@@ -845,9 +863,9 @@ impl Store {
                         token: stored(row, 3, at),
                     }),
                 ))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(calendars)
+            })
+            .optional()?;
+        Ok(calendar)
     }
 
     /// The Server Calendar State of each server Account's Calendar, in the
@@ -866,7 +884,7 @@ impl Store {
             .query_map([], |row| {
                 let id = row_id(row, 0)?;
                 let at = StoredRow::calendar(id);
-                // Read as `server_calendars` reads it, so that the Sync Status
+                // Read as `calendar_to_sync` reads it, so that the Sync Status
                 // and the next sync agree.
                 let synced: bool = stored(row, 6, at);
                 Ok(ServerCalendarState {
@@ -982,9 +1000,7 @@ impl Store {
         uid: &str,
     ) -> Result<Vec<UidEvent>> {
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {UID_EVENT}, {EVENT_FIELDS}, unimplemented FROM \
-               (SELECT entry_version.*, calendar_id, uid FROM event_entry \
-                JOIN entry_version ON entry_version.id = event_entry.server_version) \
+            "SELECT {UID_EVENT}, {EVENT_FIELDS}, unimplemented FROM {SERVER_ENTRY_VERSIONS} \
              WHERE calendar_id = ?1 AND uid = ?2 ORDER BY event_entry"
         ))?;
         let versions = stmt
@@ -1060,6 +1076,17 @@ impl Store {
     /// the Event since or given it times with a zone.
     pub(crate) fn sent_pinned_zones(&self, calendar_id: CalendarId) -> Result<HashMap<String, Tz>> {
         self.pinned_zones_in(calendar_id, SENT_ENTRY_VERSIONS)
+    }
+
+    /// (new term, code only) As [`Store::pinned_zones`], of the Entry Versions
+    /// with the server's mark: the zone the floating times the server had last
+    /// were pinned to, also where the user has deleted the Event since or given
+    /// it times with a zone.
+    pub(crate) fn server_pinned_zones(
+        &self,
+        calendar_id: CalendarId,
+    ) -> Result<HashMap<String, Tz>> {
+        self.pinned_zones_in(calendar_id, SERVER_ENTRY_VERSIONS)
     }
 
     /// The Pinned Zone of each UID of a Calendar that has one in the Entry
@@ -1718,7 +1745,7 @@ mod tests {
         );
         let stop = stop_of(|| drop(d.store.calendar_urls(AccountId(d.account))));
         assert_eq!(stop, malfunction_line(at(&d), "url"));
-        let stop = stop_of(|| drop(d.store.server_calendars(AccountId(d.account))));
+        let stop = stop_of(|| drop(d.store.calendar_to_sync(d.calendar)));
         assert_eq!(stop, malfunction_line(at(&d), "url"));
 
         let d = damaged("UPDATE caldav_server_object SET etag = CAST(X'FF' AS TEXT)");

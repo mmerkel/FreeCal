@@ -334,10 +334,10 @@ fn a_delete_without_a_stored_etag_waits() {
 }
 
 /// RFC 4791 §5.3.4 lets a server that changed the text it stores answer
-/// without an ETag; then the Incoming Sync fetches what it stored, in the
-/// same sync, as the Outgoing Sync runs first.
+/// without an ETag; then the Outgoing Sync reads back what it stored, and the
+/// Incoming Sync after it has nothing to fetch.
 #[test]
-fn a_write_answered_without_an_etag_leaves_the_incoming_sync_to_fetch_the_servers_version() {
+fn a_write_answered_without_an_etag_is_read_back() {
     let proxy = RewritingProxy::passthrough(Radicale::shared());
     proxy.drop_etags_of_writes();
     let on_server = OnServer::through(&proxy, &[]).writable();
@@ -345,9 +345,13 @@ fn a_write_answered_without_an_etag_leaves_the_incoming_sync_to_fetch_the_server
         .core
         .create_event(dentist(on_server.work))
         .unwrap();
+    let before = newest_snapshot(&on_server.harness);
+    let fetches = proxy.requests_holding("calendar-multiget");
 
     on_server.sync();
 
+    assert_eq!(newest_snapshot(&on_server.harness), before);
+    assert_eq!(proxy.requests_holding("calendar-multiget"), fetches + 1);
     let held = on_server.held("Dentist").unwrap();
     let (etag, _) = on_server.served(&on_server.url, &held.href);
     assert_eq!(held.etag, Some(etag));

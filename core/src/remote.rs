@@ -153,6 +153,17 @@ pub(crate) trait Remote {
         fetch_too: FetchToo,
     ) -> Result<Changes>;
 
+    /// Fetches the Server Objects at `hrefs` in the Calendar at `calendar`,
+    /// addresses as the server gave them, each returned with the address as in
+    /// `hrefs`; those gone are left out. With the zone their floating times are
+    /// pinned to, as [`Remote::all_events`] gives `page`.
+    fn fetch(
+        &self,
+        calendar: &str,
+        hrefs: &[String],
+        display: Tz,
+    ) -> Result<(Vec<ServerObject>, Tz)>;
+
     /// Writes `data` as the Server Object at `href` in the Calendar at
     /// `calendar`, an address as the server gave it, or a name for a new
     /// one, if `precondition` holds.
@@ -201,6 +212,15 @@ impl Remote for caldav::Client {
         fetch_too: FetchToo,
     ) -> Result<Changes> {
         caldav::Client::changes(self, url, token, known_server_resources, display, fetch_too)
+    }
+
+    fn fetch(
+        &self,
+        calendar: &str,
+        hrefs: &[String],
+        display: Tz,
+    ) -> Result<(Vec<ServerObject>, Tz)> {
+        caldav::Client::fetch(self, calendar, hrefs, display)
     }
 
     fn put(
