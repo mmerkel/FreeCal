@@ -13,7 +13,8 @@ use quick_xml::{NsReader, Writer};
 use url::Url;
 
 use crate::remote::{
-    Changes, FetchToo, Fetched, KnownVersions, Precondition, Put, ServerObject, WriteOutcome,
+    Changes, FetchToo, Fetched, KnownVersions, Precondition, Put, ServerObject, StillWanted,
+    WriteOutcome,
 };
 use crate::{AvailableCalendar, CalDavLogin, Colour, CoreError, Result};
 use authorized_agent::{AuthorizedAgent, check_address, has_login};
@@ -356,14 +357,15 @@ impl Client {
 
     /// What changed in the Calendar at `calendar` since `token`, asked with
     /// `sync-collection` (RFC 6578). Objects whose ETag FreeCal holds, by
-    /// `known_server_resources`, the Known Server Resources by their address
-    /// as the server gave it, are left out; the others, and every Known Server
+    /// `known_server_resources`, the Known Server Resources by their address as
+    /// the server gave it, are left out; the others, and every Known Server
     /// Resource without a stored ETag, listed or not, are fetched with
     /// `calendar-multiget` (RFC 4791), together with those `fetch_too` asks
-    /// for. Without a token, or when the server refuses it, a Full Fetch: the
-    /// whole Calendar is listed, every member is fetched whatever its ETag, and
-    /// a Known Server Resource not listed is gone. One the server then says it
-    /// doesn't hold is gone too.
+    /// for, as long as `still_wanted`. Without a token, when the server refuses
+    /// it, or when none of them has an ETag, a Full Fetch: the whole Calendar
+    /// is listed, every member is fetched whatever its ETag, and a Known Server
+    /// Resource not listed is gone. One the server then says it doesn't hold is
+    /// gone too.
     pub fn changes(
         &self,
         calendar: &str,
@@ -371,13 +373,17 @@ impl Client {
         known_server_resources: &KnownVersions,
         display: Tz,
         fetch_too: FetchToo,
+        still_wanted: StillWanted,
     ) -> Result<Changes> {
         let calendar = stored_url(&self.url, calendar)?;
-        let since = match token {
+        let without_etags = !known_server_resources.is_empty()
+            && known_server_resources.values().all(Option::is_none);
+        let since = match token.filter(|_| !without_etags) {
             // A server that refuses the token, as when it expired, or the
-            // report, gets a Full Fetch instead.
+            // report, gets a Full Fetch instead; one that can't answer now
+            // isn't asked for more.
             Some(token) => match self.sync_collection(&calendar, token) {
-                Err(CoreError::ServerRefused { .. }) => None,
+                Err(CoreError::ServerRefused { status, .. }) if !only_for_now(status) => None,
                 listed => Some(listed?),
             },
             None => None,
@@ -460,7 +466,7 @@ impl Client {
             Some(zone) => zone,
             None => self.zone_of(&listing.calendar, display)?.0,
         };
-        let (changed, gone) = self.multiget_all(&listing.calendar, &fetch)?;
+        let (changed, gone) = self.multiget_all(&listing.calendar, &fetch, still_wanted)?;
         // The server may not say again that one is gone, as when it came and
         // went since `token`.
         for gone in gone {
@@ -488,7 +494,7 @@ impl Client {
                 .map(|href| (*href).clone())
                 .ok_or(CoreError::NotCalDavServer)
         };
-        let (objects, gone) = self.multiget_all(&calendar, hrefs)?;
+        let (objects, gone) = self.multiget_all(&calendar, hrefs, &|| Ok(()))?;
         Ok(Fetched {
             objects: (objects.into_iter())
                 .map(|object| {
@@ -513,14 +519,16 @@ impl Client {
     }
 
     /// (new term, code only) [`Client::multiget`] of any number of `hrefs`,
-    /// asked for [`FETCH_PAGE`] at a time.
+    /// asked for [`FETCH_PAGE`] at a time, each page only if `still_wanted`.
     fn multiget_all(
         &self,
         calendar: &Url,
         hrefs: &[String],
+        still_wanted: StillWanted,
     ) -> Result<(Vec<ServerObject>, Vec<String>)> {
         let (mut objects, mut gone) = (Vec::new(), Vec::new());
         for hrefs in hrefs.chunks(FETCH_PAGE) {
+            still_wanted()?;
             let (held, missing) = self.multiget(calendar, hrefs)?;
             objects.extend(held);
             gone.extend(missing);
@@ -902,6 +910,14 @@ fn refusal(response: ureq::http::Response<ureq::Body>) -> CoreError {
             String::new()
         },
     }
+}
+
+/// (new term, code only) Whether a refusal with `status` says only that the
+/// server, or one before it, can't answer now: a timeout, too many requests,
+/// or overloaded (RFC 9110 §15, RFC 6585 §4). 500 isn't one, as a server may
+/// answer a sync token it doesn't know so, each time.
+fn only_for_now(status: u16) -> bool {
+    matches!(status, 408 | 429 | 502..=504)
 }
 
 /// The ETag an `ETag` header `value` gives, if it is strong. A weak one

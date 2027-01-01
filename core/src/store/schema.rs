@@ -92,8 +92,8 @@ const MIGRATIONS: &[&str] = &[
     // several, or a UID another already holds, isn't kept: a Calendar's
     // Events with one UID find their Corresponding Server Object by it. An
     // Ignored Resource is a CalDAV resource the Sync Engine fetched and
-    // doesn't keep, with the ETag it had, so that it isn't fetched again
-    // until it changes, and the UID that a kept resource already holds;
+    // doesn't keep, with the ETag it had, so that only a Full Fetch fetches
+    // it again before it changes, and the UID that a kept resource already holds;
     // none for one holding several UIDs or not read. An href is never both
     // kept and ignored, which the triggers enforce. A Server Object or
     // Ignored Resource without an ETag is fetched on every Incoming Sync:

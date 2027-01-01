@@ -1456,8 +1456,8 @@ pub struct CalendarToSync {
     /// What its server gave at its last Incoming Sync to ask for the changes
     /// since; with none, its next Incoming Sync is a Full Fetch.
     pub sync_token: Option<String>,
-    /// Whether a sync of it has succeeded, by its Sync Record: until then, its
-    /// sync is its First Sync.
+    /// (new term, code only) Whether a sync of it has succeeded, by its Sync
+    /// Record: until then, its sync is its First Sync.
     pub has_synced: bool,
 }
 

@@ -528,7 +528,8 @@ pub fn closed_port_url() -> String {
 /// closes the connection unanswered, as one that breaks once the server has
 /// written. After [`RewritingProxy::refuse_writes`] it refuses them itself.
 /// [`RewritingProxy::hold_answer`] has it keep one answer back, as a slow
-/// server's. After [`RewritingProxy::store_another_form`] it changes the text
+/// server's, and [`RewritingProxy::overload`] has it refuse some requests. After
+/// [`RewritingProxy::store_another_form`] it changes the text
 /// of a `PUT`, as a server that stores another form of what it gets.
 pub struct RewritingProxy {
     pub url: String,
@@ -538,6 +539,7 @@ pub struct RewritingProxy {
     etagless_writes: Arc<AtomicBool>,
     lost_answers: Arc<AtomicBool>,
     refused_writes: Arc<AtomicBool>,
+    overloaded: Arc<Mutex<Option<String>>>,
     to_hold: Arc<Mutex<Option<ToHold>>>,
     stored_form: Arc<Mutex<Option<(String, String)>>>,
 }
@@ -590,6 +592,8 @@ impl RewritingProxy {
         let loses = lost_answers.clone();
         let refused_writes = Arc::new(AtomicBool::new(false));
         let refuses = refused_writes.clone();
+        let overloaded = Arc::new(Mutex::new(None::<String>));
+        let overloads = overloaded.clone();
         let to_hold = Arc::new(Mutex::new(None::<ToHold>));
         let holds = to_hold.clone();
         let stored_form = Arc::new(Mutex::new(None::<(String, String)>));
@@ -612,7 +616,17 @@ impl RewritingProxy {
                 let (request_line, headers, body) = read_whole_request(&mut stream);
                 let text = String::from_utf8_lossy(&body).into_owned();
                 let held = (holds.lock().unwrap()).take_if(|held| text.contains(&held.text));
+                let overload = (overloads.lock().unwrap().as_ref())
+                    .is_some_and(|overloaded| text.contains(overloaded));
                 recorded.lock().unwrap().push(text);
+                if overload {
+                    reply(
+                        &mut stream,
+                        b"HTTP/1.1 503 Service Unavailable\r\n\
+                          Content-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    return;
+                }
                 let mut parts = request_line.split(' ');
                 let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
                 let writes = ["PUT", "DELETE"].contains(&method);
@@ -689,9 +703,16 @@ impl RewritingProxy {
             etagless_writes,
             lost_answers,
             refused_writes,
+            overloaded,
             to_hold,
             stored_form,
         }
+    }
+
+    /// Answers each request whose body holds `text` with 503 (Service
+    /// Unavailable) from now on, without passing it on.
+    pub fn overload(&self, text: &str) {
+        *self.overloaded.lock().unwrap() = Some(text.to_owned());
     }
 
     /// Keeps back the answer to the next request whose body holds `text`.

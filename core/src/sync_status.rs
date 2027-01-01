@@ -151,10 +151,10 @@ pub struct AccountSyncStatus {
 pub struct CalendarSyncStatus {
     pub calendar_id: CalendarId,
     pub report: SyncStatusReport,
-    /// Whether a sync of it has succeeded, whatever its Sync Status: until
-    /// then, its First Sync hasn't finished and the server's Events are
-    /// missing. Read from its Sync Record, so that it holds after a relaunch
-    /// too.
+    /// (new term, code only) Whether a sync of it has succeeded, whatever its
+    /// Sync Status: until then, its next sync is its First Sync. Read from its
+    /// Sync Record, as `CalendarToSync::has_synced` is, so that it holds after
+    /// a relaunch too.
     pub has_synced: bool,
 }
 
@@ -361,7 +361,8 @@ impl<'a> SyncStatusKeeper<'a> {
         self.running_sync(Syncing::Calendar(id))
     }
 
-    /// Sends the Sync Status of the server Calendars `ids`, just added.
+    /// (new term, code only) Sends the Sync Status of the server Calendars
+    /// `ids`, just added.
     pub fn calendars_added(&self, ids: &[CalendarId]) {
         self.send(&[], ids);
     }

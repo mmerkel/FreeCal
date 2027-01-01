@@ -93,7 +93,7 @@ impl DatabaseTransaction<'_> {
 
     /// Keeps the sync token a Calendar's server gave for its Incoming Sync, if
     /// any.
-    pub fn set_synced(&self, id: CalendarId, token: Option<&str>) -> Result<()> {
+    pub fn set_sync_token(&self, id: CalendarId, token: Option<&str>) -> Result<()> {
         self.update_calendar(
             "UPDATE calendar SET sync_token = ?2 WHERE id = ?1",
             id,

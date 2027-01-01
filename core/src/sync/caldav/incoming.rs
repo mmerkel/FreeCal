@@ -19,17 +19,17 @@ use super::{
 use crate::event;
 use crate::history::{SnapshotOrigin, SnapshotWriter};
 use crate::ical::read::PinningZones;
-use crate::remote::{Changes, KnownVersions, Remote, ServerObject};
+use crate::remote::{Changes, KnownVersions, Remote, ServerObject, StillWanted};
 use crate::store::{CalendarToSync, Store};
 use crate::sync::{self, Recorder, WRITE_PERMISSION};
-use crate::{CalendarId, ImportedEvent, Result};
+use crate::{CalendarId, CoreError, ImportedEvent, Result};
 
 /// Runs the CalDAV Incoming Sync of `calendar`, as
 /// [`crate::sync::sync_calendar`] says: gets what changed since its sync
 /// token, or everything in a Full Fetch where it has none ([`Remote::changes`]),
 /// and takes it in as one Snapshot, through `record`. A Calendar removed
-/// meanwhile ends it with
-/// [`CoreError::CalendarNotFound`](crate::CoreError::CalendarNotFound).
+/// meanwhile ends it, before its next page is fetched, with
+/// [`CoreError::CalendarNotFound`].
 pub(crate) fn sync(
     remote: &dyn Remote,
     store: &Mutex<Store>,
@@ -39,7 +39,11 @@ pub(crate) fn sync(
 ) -> Result<()> {
     let known = store.lock().unwrap().known_server_resources(calendar.id)?;
     let token = calendar.sync_token.as_deref();
-    let changes = changes(remote, &known, &calendar.url, token, display)?;
+    let still_wanted = || match store.lock().unwrap().calendar_to_sync(calendar.id)? {
+        Some(_) => Ok(()),
+        None => Err(CoreError::CalendarNotFound(calendar.id)),
+    };
+    let changes = changes(remote, &known, &calendar.url, token, display, &still_wanted)?;
     record(SnapshotOrigin::IncomingSync, &mut |snapshot_writer| {
         incoming_sync(snapshot_writer, calendar.id, &changes)
     })
@@ -48,22 +52,22 @@ pub(crate) fn sync(
 /// Asks `remote` what changed in the Calendar at `url` since `token`, given
 /// `known`, its Known Server Resources by address. The Ignored Resources that a
 /// takeover may need ([`ignored_to_fetch`]) are fetched in the same request as
-/// the rest. Runs before the Snapshot, as no network request runs inside a
-/// Database Transaction.
+/// the rest, as long as `still_wanted`. Runs before the Snapshot, as no network
+/// request runs inside a Database Transaction.
 fn changes(
     remote: &dyn Remote,
     known: &HashMap<String, KnownServerResource>,
     url: &str,
     token: Option<&str>,
     display: Tz,
+    still_wanted: StillWanted,
 ) -> Result<Changes> {
     let versions: KnownVersions = known
         .iter()
         .map(|(href, resource)| (href.clone(), resource.etag.clone()))
         .collect();
-    remote.changes(url, token, &versions, display, &|asked| {
-        ignored_to_fetch(known, asked)
-    })
+    let fetch_too = |asked: &[String]| ignored_to_fetch(known, asked);
+    remote.changes(url, token, &versions, display, &fetch_too, still_wanted)
 }
 
 /// Brings `changes` into the Calendar `calendar_id` in `snapshot_writer`,
@@ -84,7 +88,7 @@ fn incoming_sync(
     )?;
     (snapshot_writer.database_transaction())
         .delete_unanswered_sends(WRITE_PERMISSION, calendar_id)?;
-    snapshot_writer.synced(calendar_id, changes.sync_token.as_deref())
+    snapshot_writer.set_sync_token(calendar_id, changes.sync_token.as_deref())
 }
 
 /// A fetched CalDAV resource holding the Events `events` of one UID: a

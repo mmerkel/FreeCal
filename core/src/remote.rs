@@ -68,6 +68,10 @@ pub(crate) struct Changes {
 /// Resources to fetch with them, in the same request.
 pub(crate) type FetchToo<'a> = &'a dyn Fn(&[String]) -> Vec<String>;
 
+/// (new term, code only) Asked before each page of a fetch: an error ends the
+/// fetch with it, as once its Calendar is removed.
+pub(crate) type StillWanted<'a> = &'a dyn Fn() -> Result<()>;
+
 /// The condition a write of a Server Object holds on, so that it never
 /// writes over a version FreeCal hasn't read (ADR 0015).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,18 +129,18 @@ pub(crate) trait Remote {
 
     /// What changed in the Calendar at `url` since `token`, compared with
     /// `known_server_resources`, its Known Server Resources by address with
-    /// their versions. Without a token, or with one the server refuses, as
-    /// after a reset, it is a Full Fetch (ADR 0019): every resource of the
+    /// their versions. Without a token, with one the server refuses, as after a
+    /// reset, or where FreeCal holds no resource with an ETag, as on a server
+    /// that gives none, it is a Full Fetch (ADR 0019): every resource of the
     /// Calendar is fetched. Otherwise a resource whose ETag FreeCal holds
     /// already isn't fetched again; one FreeCal holds without an ETag is
-    /// fetched on every Incoming Sync, listed as changed or not, which is a
-    /// Full Fetch too where the server gives no ETags. A Known Server Resource
-    /// that is gone is among the removed. Those that `fetch_too` asks for are
-    /// fetched with the rest, changed or not. Floating times are pinned to the
-    /// zone in [`Changes`] (ADR 0007): the Calendar's own time zone if the
-    /// server gives one, otherwise `display`. The new token is as of before
-    /// anything was fetched, so that a change made meanwhile comes with the
-    /// next Incoming Sync.
+    /// fetched on every Incoming Sync, listed as changed or not. A Known Server
+    /// Resource that is gone is among the removed. Those that `fetch_too` asks
+    /// for are fetched with the rest, changed or not. `still_wanted` can end it
+    /// between two pages. Floating times are pinned to the zone in [`Changes`]
+    /// (ADR 0007): the Calendar's own time zone if the server gives one,
+    /// otherwise `display`. The new token is as of before anything was fetched,
+    /// so that a change made meanwhile comes with the next Incoming Sync.
     fn changes(
         &self,
         url: &str,
@@ -144,6 +148,7 @@ pub(crate) trait Remote {
         known_server_resources: &KnownVersions,
         display: Tz,
         fetch_too: FetchToo,
+        still_wanted: StillWanted,
     ) -> Result<Changes>;
 
     /// Fetches the Server Objects at `hrefs` in the Calendar at `calendar`,
@@ -188,8 +193,17 @@ impl Remote for caldav::Client {
         known_server_resources: &KnownVersions,
         display: Tz,
         fetch_too: FetchToo,
+        still_wanted: StillWanted,
     ) -> Result<Changes> {
-        caldav::Client::changes(self, url, token, known_server_resources, display, fetch_too)
+        caldav::Client::changes(
+            self,
+            url,
+            token,
+            known_server_resources,
+            display,
+            fetch_too,
+            still_wanted,
+        )
     }
 
     fn fetch(&self, calendar: &str, hrefs: &[String], display: Tz) -> Result<Fetched> {

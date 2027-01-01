@@ -95,6 +95,8 @@ pub(crate) struct CalendarSyncResult {
     /// Whether the Calendar's Server read-only changed, which "Calendars
     /// changed" tells.
     pub server_read_only_changed: bool,
+    /// Whether it was a First Sync, which sends nothing.
+    pub first_sync: bool,
 }
 
 /// Syncs the Calendar of `activity` both ways through its Account's server
@@ -128,9 +130,10 @@ pub(crate) struct CalendarSyncResult {
 /// Error, as the server would refuse them. The user's Read-only mark holds
 /// none back: it only stops new changes, so those made before it are sent
 /// (ticket 130). A First Sync, the sync of a Calendar that hasn't finished one
-/// yet, is the Incoming Sync alone: what the user changed meanwhile waits for
-/// the next sync, as FreeCal doesn't yet know the Calendar's Server Objects, so
-/// that a create could meet a UID the server holds.
+/// yet, is the Incoming Sync alone: what the user changed meanwhile goes with the
+/// sync the core asks for right after it, as FreeCal may not know the
+/// Calendar's Server Objects yet, so that a create could meet a UID the server
+/// holds.
 ///
 /// Whether the server lets the user change the Calendar, Server read-only,
 /// is read when it is added, and again only when FreeCal has a reason to
@@ -153,26 +156,28 @@ pub(crate) fn sync_calendar(
     clock: &dyn Clock,
     record: Recorder,
 ) -> CalendarSyncResult {
-    let mut server_read_only_changed = false;
-    let outcome = sync_both_ways(
+    let mut result = CalendarSyncResult {
+        outcome: Ok(()),
+        server_read_only_changed: false,
+        first_sync: false,
+    };
+    result.outcome = sync_both_ways(
         remote,
         store,
         activity,
         at_launch || started_by == StartedBy::User,
         clock,
         record,
-        &mut server_read_only_changed,
+        &mut result,
     );
-    CalendarSyncResult {
-        outcome,
-        server_read_only_changed,
-    }
+    result
 }
 
 /// The body of [`sync_calendar`], which looks for grants when
-/// `look_for_grants` and sets `server_read_only_changed` when a reading
-/// changed Server read-only, even when the sync then fails. How far the
-/// Calendar is synced is read here, as the sync waited for may have moved it.
+/// `look_for_grants` and returns the outcome. Sets the rest of `result`, even
+/// when the sync then fails: whether a reading changed Server read-only, and
+/// whether it is a First Sync. How far the Calendar is synced is read here, as
+/// the sync waited for may have moved it.
 fn sync_both_ways(
     remote: &dyn Remote,
     store: &Mutex<Store>,
@@ -180,11 +185,12 @@ fn sync_both_ways(
     look_for_grants: bool,
     clock: &dyn Clock,
     record: Recorder,
-    server_read_only_changed: &mut bool,
+    result: &mut CalendarSyncResult,
 ) -> Result<()> {
     let calendar_id = activity.calendar_id;
     let calendar = &(store.lock().unwrap().calendar_to_sync(calendar_id)?)
         .ok_or(CoreError::CalendarNotFound(calendar_id))?;
+    result.first_sync = !calendar.has_synced;
     let mut server_read_only = store
         .lock()
         .unwrap()
@@ -192,10 +198,14 @@ fn sync_both_ways(
         .server_read_only();
     // A First Sync sends nothing, so a grant changes nothing yet.
     if server_read_only && look_for_grants && calendar.has_synced {
-        server_read_only =
-            read_server_read_only(remote, store, calendar, server_read_only_changed)?;
+        server_read_only = read_server_read_only(
+            remote,
+            store,
+            calendar,
+            &mut result.server_read_only_changed,
+        )?;
     }
-    let sent = if !calendar.has_synced {
+    let sent = if result.first_sync {
         Ok(())
     } else if server_read_only {
         if has_unsent_changes(&store.lock().unwrap(), calendar_id)? {
@@ -217,9 +227,12 @@ fn sync_both_ways(
         match sent {
             // Refused by the server: has a permission been revoked?
             Err(CoreError::WritesRefused) => {
-                if let Err(error) =
-                    read_server_read_only(remote, store, calendar, server_read_only_changed)
-                {
+                if let Err(error) = read_server_read_only(
+                    remote,
+                    store,
+                    calendar,
+                    &mut result.server_read_only_changed,
+                ) {
                     if about_account(&error) {
                         return Err(error);
                     }

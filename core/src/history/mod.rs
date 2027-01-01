@@ -331,8 +331,12 @@ impl<'a> SnapshotWriter<'a> {
 
     /// Records, with the Snapshot, the sync token `token` that a
     /// Calendar's server gave for the Incoming Sync, if any.
-    pub(crate) fn synced(&self, calendar_id: CalendarId, token: Option<&str>) -> Result<()> {
-        self.database_transaction.set_synced(calendar_id, token)
+    pub(crate) fn set_sync_token(
+        &self,
+        calendar_id: CalendarId,
+        token: Option<&str>,
+    ) -> Result<()> {
+        self.database_transaction.set_sync_token(calendar_id, token)
     }
 
     /// Adds an Event with the UID `uid`. One that isn't an Exception is a

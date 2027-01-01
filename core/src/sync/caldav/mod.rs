@@ -161,12 +161,12 @@ impl Holds {
     }
 }
 
-/// What the CalDAV resource `object` holds, its Events read as the file
-/// import reads files ([`read_events`]), those that aren't Exceptions
-/// first, with floating times pinned by `pinning`. Writes to the Log what
-/// the reader reports, so it is called once per fetched resource; nothing of
-/// the version `held_etag` names, the one FreeCal holds already, as a Full
-/// Fetch fetches it again though its Log lines were written; and nothing of one
+/// What the CalDAV resource `object` holds, its Events read as the file import
+/// reads files ([`read_events`]), those that aren't Exceptions first, with
+/// floating times pinned by `pinning`. Writes to the Log what the reader
+/// reports, so it is called once per fetched resource; nothing of the version
+/// `held_etag` names, the one FreeCal holds already, as a Full Fetch fetches it
+/// again though it was read, or is what FreeCal sent; and nothing of one
 /// without Events, such as one holding only tasks: it gets no row in the CalDAV
 /// table ([`Holds::NoEvents`]), so FreeCal never writes it and nothing of it is
 /// lost, and a Full Fetch fetches it each time (ADR 0017).
@@ -304,15 +304,14 @@ fn deleted_by_sender(
     database_transaction.forget_etags_holding(WRITE_PERMISSION, calendar_id, uid)
 }
 
-/// Remembers `object`, a CalDAV resource of a Calendar that an Incoming
-/// Sync fetched and doesn't keep, as an Ignored Resource with its ETag,
-/// so that it isn't fetched again until it changes, and with the UID it
-/// holds that a Server Object keeps, so that it is fetched again when that
-/// one stops keeping it; none if it holds several or breaks a rule of its
-/// own. Writes to the Log that it is ignored, and `why`: RFC 4791 §4.1 or
-/// RFC 5545 forbids it. One fetched with an
-/// unchanged ETag, as for a takeover that didn't happen, writes no Log
-/// line. No Server Object is at its address any more.
+/// Remembers `object`, a CalDAV resource of a Calendar that an Incoming Sync
+/// fetched and doesn't keep, as an Ignored Resource with its ETag, so that only
+/// a Full Fetch fetches it again before it changes, and with the UID it holds
+/// that a Server Object keeps, so that it is fetched again when that one stops
+/// keeping it; none if it holds several or breaks a rule of its own. Writes to
+/// the Log that it is ignored, and `why`: RFC 4791 §4.1 or RFC 5545 forbids it.
+/// One fetched with an unchanged ETag, as for a takeover that didn't happen,
+/// writes no Log line. No Server Object is at its address any more.
 fn ignore(
     snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,

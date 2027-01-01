@@ -87,10 +87,10 @@ export type CalendarId = number & { readonly __brand: "CalendarId" };
 
 export type CalendarSyncStatus = { calendarId: CalendarId, report: SyncStatusReport,
 /**
- * Whether a sync of it has succeeded, whatever its Sync Status: until
- * then, its First Sync hasn't finished and the server's Events are
- * missing. Read from its Sync Record, so that it holds after a relaunch
- * too.
+ * (new term, code only) Whether a sync of it has succeeded, whatever its
+ * Sync Status: until then, its next sync is its First Sync. Read from its
+ * Sync Record, as `CalendarToSync::has_synced` is, so that it holds after
+ * a relaunch too.
  */
 hasSynced: boolean, };
 

@@ -1845,8 +1845,8 @@ mod server_objects {
 
 /// ADR 0015: a CalDAV resource holding several UIDs, which RFC 4791 §4.1
 /// forbids, is an Ignored Resource, written to the Log again and, but in a
-/// Full Fetch, fetched again only when it changes. Each fetch of it writes
-/// one Log line, which is how these tests count them. A resource FreeCal
+/// Full Fetch, fetched again only when it changes. Each version of it fetched
+/// writes one Log line. A resource FreeCal
 /// can't read is fetched on every Incoming Sync until it reads, with one Log
 /// line when it becomes unreadable.
 mod ignored_resources {

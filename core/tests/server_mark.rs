@@ -1145,16 +1145,19 @@ fn someone_elses_deletion_found_in_the_read_back_is_in_the_same_snapshot() {
 /// without an ETag is asked for at each Incoming Sync, which finds it gone.
 #[test]
 fn a_resource_without_an_etag_the_server_doesnt_hold_is_gone() {
-    let on_server = OnServer::with(&[("standup", titled("standup", "Standup"))]);
+    let on_server = OnServer::with(&[
+        ("standup", titled("standup", "Standup")),
+        ("review", titled("review", "Review")),
+    ]);
     on_server.harness.arrange_local_store(
         "UPDATE caldav_server_object SET etag = NULL, \
-         href = replace(href, 'standup', 'came-and-went')",
+         href = replace(href, 'standup', 'came-and-went') WHERE uid = 'standup'",
     );
 
     on_server.sync();
 
-    assert_eq!(on_server.titles(), [""; 0]);
-    assert_eq!(on_server.marked(), [""; 0]);
+    assert_eq!(on_server.titles(), ["Review"]);
+    assert_eq!(on_server.marked().len(), 1);
 }
 
 /// The resource is kept without an ETag, so the next Incoming Sync fetches it

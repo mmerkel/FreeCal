@@ -457,7 +457,7 @@ mod tests {
     use crate::event::{EventFields, EventSchedule, EventTimes, Source};
     use crate::history::{SnapshotOrigin, SnapshotRead, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
-    use crate::remote::{Changes, FetchToo, KnownVersions, Put};
+    use crate::remote::{Changes, FetchToo, KnownVersions, Put, StillWanted};
     use crate::store::StoredEvent;
     use crate::{AvailableCalendar, ErrorCode, Provider};
 
@@ -589,6 +589,7 @@ mod tests {
             _: &KnownVersions,
             _: Tz,
             _: FetchToo,
+            _: StillWanted,
         ) -> Result<Changes> {
             unreachable!()
         }

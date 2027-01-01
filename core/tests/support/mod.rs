@@ -866,7 +866,8 @@ impl OnServer {
         self
     }
 
-    /// It after quitting FreeCal and launching it again, its launch syncs due.
+    /// (new term, code only) It after quitting FreeCal and launching it again,
+    /// its launch syncs due.
     pub fn relaunched(self) -> Self {
         drop(self.core);
         let core = self.harness.open();

@@ -3,8 +3,8 @@ mod support;
 use std::thread;
 
 use freecal_core::{
-    AccountId, CalDavLogin, Calendar, CalendarId, Core, ErrorCode, FETCH_PAGE, Piece, Signal,
-    SnapshotId, StartedBy, SyncStatus, link_allowed,
+    AccountId, CalDavLogin, Calendar, CalendarId, Core, CoreError, ErrorCode, FETCH_PAGE, Piece,
+    Signal, SnapshotId, StartedBy, SyncStatus, link_allowed,
 };
 use support::radicale::{HeldAnswer, NewCalendar, Radicale, RewritingProxy, User};
 use support::{
@@ -330,6 +330,34 @@ fn an_event_created_while_its_calendar_loads_is_sent_after_the_first_sync() {
     assert_eq!(large.marked_as_current(), Large::EVENTS + 1);
 }
 
+/// Its own sync request and the First Sync's are one, which sends nothing.
+#[test]
+fn an_event_created_before_the_first_sync_begins_is_sent_right_after_it() {
+    let large = Large::new();
+    let work = large.add();
+    (large.core).set_calendar_read_only(work.id, false).unwrap();
+    large.core.create_event(dentist(work.id)).unwrap();
+    let on_server = || Radicale::shared().event_names(&large.url).len();
+
+    large.core.run_scheduled_syncs();
+    assert_eq!(on_server(), Large::EVENTS, "the First Sync sends nothing");
+
+    // Before the next Poll: the clock stands still.
+    large.core.run_scheduled_syncs();
+    assert_eq!(on_server(), Large::EVENTS + 1);
+}
+
+#[test]
+fn a_calendar_removed_during_its_first_sync_fetches_no_further_page() {
+    let large = Large::new();
+    let work = large.add();
+
+    large.sync_with_the_first_page_held(|_first| large.core.remove_calendar(work.id).unwrap());
+
+    assert_eq!(large.proxy.requests_holding("calendar-multiget"), 1);
+    assert_eq!(large.entry_versions(), [0]);
+}
+
 #[test]
 fn a_calendar_removed_during_its_first_sync_stops_it() {
     let large = Large::new();
@@ -397,6 +425,51 @@ fn a_reset_sync_token_and_a_server_without_etags_make_a_sync_a_full_fetch() {
         assert_eq!(newest_snapshot(&on_server.harness), before, "{form}");
         assert_eq!(on_server.titles(), ["standup"]);
     }
+}
+
+/// It gives a sync token, which FreeCal doesn't rely on.
+#[test]
+fn a_server_without_etags_is_asked_for_its_whole_calendar() {
+    let standup = event(
+        "standup",
+        "DTSTART:20261005T070000Z",
+        "DTEND:20261005T073000Z",
+    );
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(&proxy, &[("standup", ics(&standup))]);
+    on_server
+        .harness
+        .arrange_local_store("UPDATE caldav_server_object SET etag = NULL");
+
+    on_server
+        .core
+        .sync_account(on_server.account, StartedBy::FreeCal)
+        .unwrap();
+
+    assert_eq!(proxy.requests_holding("sync-collection"), 0);
+}
+
+#[test]
+fn an_overloaded_server_isnt_asked_for_a_full_fetch() {
+    let standup = event(
+        "standup",
+        "DTSTART:20261005T070000Z",
+        "DTEND:20261005T073000Z",
+    );
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(&proxy, &[("standup", ics(&standup))]);
+    let fetched = proxy.requests_holding("calendar-multiget");
+    proxy.overload("sync-collection");
+
+    let synced = on_server
+        .core
+        .sync_account(on_server.account, StartedBy::FreeCal);
+
+    assert!(
+        matches!(synced, Err(CoreError::ServerRefused { status: 503, .. })),
+        "{synced:?}"
+    );
+    assert_eq!(proxy.requests_holding("calendar-multiget"), fetched);
 }
 
 #[test]

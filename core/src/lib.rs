@@ -382,6 +382,7 @@ impl Core {
         });
         match to_sync {
             Ok(Some((remote, calendars))) => self.sync_calendars(
+                id,
                 account_sync,
                 started_by,
                 at_launch,
@@ -397,7 +398,7 @@ impl Core {
         }
     }
 
-    /// Syncs the Calendars `calendars` of a server Account, in order,
+    /// Syncs the Calendars `calendars` of the server Account `id`, in order,
     /// through its server `remote`, in the Account's Running Sync
     /// `account_sync`, started by `started_by`, within the launch sync when
     /// `at_launch`, and ends that. A Calendar syncing now is synced again once
@@ -408,6 +409,7 @@ impl Core {
     /// the first error is returned.
     fn sync_calendars(
         &self,
+        id: AccountId,
         account_sync: RunningSync,
         started_by: StartedBy,
         at_launch: bool,
@@ -419,8 +421,8 @@ impl Core {
         let mut about_account = None;
         for calendar_id in calendars {
             let calendar_sync = self.sync_status().start_calendar(calendar_id, started_by);
-            match calendar_sync.end(self.sync_calendar(remote, calendar_id, started_by, at_launch))
-            {
+            let synced_now = self.sync_calendar(id, remote, calendar_id, started_by, at_launch);
+            match calendar_sync.end(synced_now) {
                 Ok(changed) => synced.extend(changed),
                 Err(error) if sync_status::about_account(&error) => {
                     about_account = Some(error);
@@ -607,15 +609,17 @@ impl Core {
         }
     }
 
-    /// Syncs `calendar` both ways through its Account's server `remote`, in
-    /// a sync started by `started_by`, the launch sync when `at_launch`, as
-    /// the Sync Engine decides ([`sync::sync_calendar`]), and sends
+    /// Syncs `calendar` both ways through the server `remote` of its Account
+    /// `id`, in a sync started by `started_by`, the launch sync when
+    /// `at_launch`, as the Sync Engine decides ([`sync::sync_calendar`]), and sends
     /// "Calendars changed" when that changed its Server read-only, even when
-    /// the sync failed. Waits first for a sync of the Calendar that is running
-    /// ([`sync::SyncActivities`]). Returns the Calendar, or how the sync
-    /// failed.
+    /// the sync failed. After a First Sync, which sends nothing, it asks for
+    /// another sync if the Calendar has Unsent Changes. Waits first for a sync
+    /// of the Calendar that is running ([`sync::SyncActivities`]). Returns the
+    /// Calendar, or how the sync failed.
     fn sync_calendar(
         &self,
+        id: AccountId,
         remote: &dyn Remote,
         calendar_id: CalendarId,
         started_by: StartedBy,
@@ -647,7 +651,13 @@ impl Core {
                 calendar_ids: vec![calendar_id],
             });
         }
-        synced.outcome.map(|()| calendar_id)
+        synced.outcome?;
+        if synced.first_sync && history::has_unsent_changes(&self.store(), calendar_id)? {
+            self.ask_for_sync(|scheduler| {
+                scheduler.ask_calendar(id, calendar_id, StartedBy::FreeCal);
+            });
+        }
+        Ok(calendar_id)
     }
 
     /// Every Calendar a server Account's server offers now, added or not;

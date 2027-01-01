@@ -347,7 +347,7 @@ What an iCalendar text holds outside its Events, directly in its `VCALENDAR`, su
 _Avoid_: Calendar properties, header
 
 **Ignored Resource**:
-A CalDAV resource the Sync Engine fetched but doesn't keep in the CalDAV table, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It has no Events and no Entry Versions.
+A CalDAV resource the Sync Engine fetched but doesn't keep in the CalDAV table, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that only a Full Fetch fetches it again before it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It has no Events and no Entry Versions.
 _Avoid_: Skipped object, rejected resource
 
 **Forget an Ignored Resource**:
@@ -367,7 +367,7 @@ The part of the Calendar History that writes an Incoming Sync Plan: the Entry Ve
 _Avoid_: Importer, Snapshot Writer (which makes any Snapshot)
 
 **Known Server Resources**:
-The resources the CalDAV table keeps and the Ignored Resources of a Calendar, by address, with their ETags: what an Incoming Sync compares the server's listing with, so that it fetches only what changed and finds what went.
+The resources the CalDAV table keeps and the Ignored Resources of a Calendar, by address, with their ETags: what an Incoming Sync compares the server's listing with, so that it fetches only what changed, unless it is a Full Fetch, and finds what went.
 _Avoid_: Known set, known objects
 
 **Combined Event Key**:
@@ -425,7 +425,7 @@ The code that sends the Unsent Changes, deciding between create, update and dele
 _Avoid_: Uploader, pusher, outbox
 
 **Sync Scheduler**:
-The code that decides when FreeCal syncs: Polls, syncs on window focus, on waking from sleep and after local edits, sync now, and the system's network status. It only decides; the syncs run one Account after another on one thread.
+The code that decides when FreeCal syncs: Polls, syncs on window focus, on waking from sleep, after local edits and when Calendars are added, sync now, and the system's network status. It only decides; the syncs run one Account after another on one thread.
 _Avoid_: Sync timer, sync loop, syncer
 
 **Poll**:
