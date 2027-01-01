@@ -25,8 +25,8 @@ use crate::{
     SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View, WiderChoice,
 };
 use crate::{
-    AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus,
-    ServerChanges, SyncOutcome, SyncStatus, SyncStatusReport, SyncStatuses,
+    AccountSyncStatus, CalendarSyncStatus, ChangesToServer, FinishedSync, OverallState,
+    OverallStatus, SyncOutcome, SyncStatus, SyncStatusReport, SyncStatuses,
 };
 use crate::{BlockedReason, ChangedIn, NamedChange, UndoReply};
 use crate::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown, ShownGroup};
@@ -143,7 +143,7 @@ fn samples_file() -> (String, Vec<String>) {
         at: date(5).and_hms_opt(7, 30, 0).unwrap().and_utc(),
         outcome: SyncOutcome::Synced,
     };
-    let held_back = ServerChanges {
+    let held_back = ChangesToServer {
         to_change: 30,
         to_delete: 120,
     };

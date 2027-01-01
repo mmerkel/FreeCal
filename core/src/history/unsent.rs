@@ -14,7 +14,7 @@ use std::collections::hash_map::Entry;
 
 use crate::event::{Loaded, UnsentChange};
 use crate::history::SnapshotOrigin;
-use crate::mass_change_guard::ServerChanges;
+use crate::mass_change_guard::ChangesToServer;
 use crate::store::{EventEntryId, Store};
 use crate::{CalendarId, Result};
 
@@ -38,13 +38,14 @@ pub(crate) fn has_something_to_send(store: &Store, calendar_id: CalendarId) -> R
 /// (new term, code only) What the Mass-Change Guard counts of the Calendar
 /// `calendar_id`, and how many Event Entries the server holds of it. The one
 /// place where sync reads the origins of Snapshots: an import's preview was the
-/// user's approval of what it changed or deleted (ADR 0019), and so will a
-/// Backup restore's confirmation be (until ticket 11).
-pub(crate) fn server_changes(
+/// user's approval of what it changed, but not of what it deleted, which it
+/// doesn't name (ADR 0019). A Backup restore's confirmation will be one of both
+/// (until ticket 11).
+pub(crate) fn changes_to_server(
     store: &Store,
     calendar_id: CalendarId,
-) -> Result<(ServerChanges, u32)> {
-    store.server_changes(calendar_id, SnapshotOrigin::Import)
+) -> Result<(ChangesToServer, u32)> {
+    store.changes_to_server(calendar_id, SnapshotOrigin::Import)
 }
 
 /// (new term, code only) The Unsent Changes of the Events one read shows,

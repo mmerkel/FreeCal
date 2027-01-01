@@ -21,12 +21,12 @@ use std::time::Duration;
 use app_id::AppId;
 use chrono::NaiveDate;
 use freecal_core::{
-    Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId, Colour,
-    Core, ErrorCode, EventDraft, EventEntryId, EventHistoryLine, ExceptionCounts, ExistingEvents,
-    ImportFile, ImportOutcome, ImportPreview, ImportSummary, Occurrence, OccurrenceDetails,
-    OccurrenceIdentity, OccurrenceReference, ScopeChoice, Settings, SettingsUpdate, ShownTimes,
-    SidebarState, Signal, SignalSink, SyncStatuses, SyncTrigger, SystemClock, UndoReply, View,
-    link_allowed,
+    Account, AccountId, AddedAccount, AvailableCalendar, CalDavLogin, Calendar, CalendarId,
+    ChangesToServer, Colour, Core, ErrorCode, EventDraft, EventEntryId, EventHistoryLine,
+    ExceptionCounts, ExistingEvents, ImportFile, ImportOutcome, ImportPreview, ImportSummary,
+    Occurrence, OccurrenceDetails, OccurrenceIdentity, OccurrenceReference, ScopeChoice, Settings,
+    SettingsUpdate, ShownTimes, SidebarState, Signal, SignalSink, SyncStatuses, SyncTrigger,
+    SystemClock, UndoReply, View, link_allowed,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -309,10 +309,15 @@ fn sync_now(core: State<Core>, account_id: Option<i64>) {
     core.sync_now(account_id.map(AccountId));
 }
 
-/// "Send" on the paused Calendar `id` (see [`Core::send_paused`]).
+/// "Send" on the paused Calendar `id`, for the numbers `shown` (see
+/// [`Core::send_paused`]).
 #[tauri::command]
-async fn send_paused(app: AppHandle, id: i64) -> CommandResult<()> {
-    off_the_ui_thread(app, move |core| core.send_paused(CalendarId(id))).await
+async fn send_paused(
+    app: AppHandle,
+    id: i64,
+    shown: ChangesToServer,
+) -> CommandResult<Option<ChangesToServer>> {
+    off_the_ui_thread(app, move |core| core.send_paused(CalendarId(id), shown)).await
 }
 
 #[tauri::command]

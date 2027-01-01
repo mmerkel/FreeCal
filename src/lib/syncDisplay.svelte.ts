@@ -1,7 +1,7 @@
 import type {
   OverallState,
   OverallStatus,
-  ServerChanges,
+  ChangesToServer,
   SyncStatus,
   SyncStatusReport,
   SyncStatuses,
@@ -93,7 +93,7 @@ export class SyncingDelay {
  * and where its sync then failed, that is what the last sync found, so that the
  * pause mark stays.
  */
-export function heldBack(report: SyncStatusReport | undefined): ServerChanges | undefined {
+export function heldBack(report: SyncStatusReport | undefined): ChangesToServer | undefined {
   if (report?.status.kind === 'paused') return report.status.changes;
   if (report?.status.kind !== 'syncing' && report?.status.kind !== 'syncError') return undefined;
   const outcome = report.lastSync?.outcome;
@@ -102,7 +102,7 @@ export function heldBack(report: SyncStatusReport | undefined): ServerChanges | 
 }
 
 /** What the Mass-Change Guard holds back, `changes`, in a sentence. */
-export function pausedText({ toChange, toDelete }: ServerChanges): string {
+export function pausedText({ toChange, toDelete }: ChangesToServer): string {
   if (toChange === 0) return tCount('paused.toDelete', toDelete);
   if (toDelete === 0) return tCount('paused.toChange', toChange);
   return tCount('paused.both', toChange, { deleted: String(toDelete) });

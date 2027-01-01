@@ -295,7 +295,7 @@
       {changes}
       now={model.heldBackIn(calendar.id)}
       oncancel={() => dialogs.close()}
-      onsend={() => void dialogs.sendPaused()}
+      onsend={(shown) => void dialogs.sendPaused(shown)}
     />
   {:else if dialogs.open?.kind === 'notice'}
     <Dialog title={dialogs.open.title} onclose={() => dialogs.close()}>

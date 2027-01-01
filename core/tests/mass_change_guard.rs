@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use freecal_core::{
-    CoreError, EventDraft, ExistingEvents, OverallState, ServerChanges, Signal, StartedBy,
+    ChangesToServer, CoreError, EventDraft, ExistingEvents, OverallState, Signal, StartedBy,
     SyncOutcome, SyncStatus, SyncStatuses,
 };
 use support::radicale::{Radicale, RewritingProxy};
@@ -47,7 +47,7 @@ fn file(count: usize, ending: &str) -> Vec<u8> {
 
 fn paused(to_change: u32, to_delete: u32) -> SyncStatus {
     SyncStatus::Paused {
-        changes: ServerChanges {
+        changes: ChangesToServer {
             to_change,
             to_delete,
         },
@@ -85,7 +85,7 @@ impl OnServer {
 
     /// What the Mass-Change Guard holds back, as the Calendar's last sync says,
     /// which ended with a Sync Error.
-    fn held_back_by_a_failed_sync(&self) -> Option<ServerChanges> {
+    fn held_back_by_a_failed_sync(&self) -> Option<ChangesToServer> {
         let report = calendar_sync_status(&self.core, self.work).report;
         assert!(
             matches!(report.status, SyncStatus::SyncError { .. }),
@@ -128,6 +128,15 @@ impl OnServer {
             .sync_account(self.account, StartedBy::FreeCal)
             .unwrap();
         self.status(self.work)
+    }
+
+    /// "Send" in the dialog showing these numbers.
+    fn send(&self, to_change: u32, to_delete: u32) -> Result<Option<ChangesToServer>, CoreError> {
+        let shown = ChangesToServer {
+            to_change,
+            to_delete,
+        };
+        self.core.send_paused(self.work, shown)
     }
 
     /// How many Events on the server have a title ending in `ending`.
@@ -236,7 +245,7 @@ fn an_import_is_sent_without_a_pause_and_its_undo_and_redo_arent() {
 
     ctrl_z(&on_server.core);
     assert_eq!(on_server.synced(), paused(12, 0));
-    on_server.core.send_paused(on_server.work).unwrap();
+    on_server.send(12, 0).unwrap();
     assert_eq!(on_server.served(" imported"), 0);
 
     redo(&on_server.core);
@@ -244,19 +253,26 @@ fn an_import_is_sent_without_a_pause_and_its_undo_and_redo_arent() {
 }
 
 #[test]
-fn what_an_import_deleted_doesnt_count() {
-    let on_server = OnServer::writable_with(&[("daily", daily(12))]);
+fn what_an_import_deleted_counts_and_what_it_changed_doesnt() {
+    let on_server = OnServer::writable_with(&[("daily", daily(11))]);
+    let without_exceptions = String::from_utf8(daily(0)).unwrap();
 
     import(
         &on_server.core,
         on_server.work,
-        daily(0),
+        without_exceptions
+            .replace("SUMMARY:Daily", "SUMMARY:Imported")
+            .into_bytes(),
         ExistingEvents::Update,
     );
     assert_eq!(on_server.unsent(on_server.work), 12);
 
-    assert_eq!(on_server.synced(), SyncStatus::Synced);
-    assert!(!on_server.on_the_server("daily").contains("Moved"));
+    assert_eq!(on_server.synced(), paused(0, 11));
+    assert!(on_server.on_the_server("daily").contains("Moved"));
+
+    assert_eq!(on_server.send(0, 11).unwrap(), None);
+    let sent = on_server.on_the_server("daily");
+    assert!(sent.contains("SUMMARY:Imported") && !sent.contains("Moved"));
 }
 
 #[test]
@@ -292,19 +308,60 @@ fn an_import_edited_since_counts_whether_it_was_sent_or_not() {
 
 #[test]
 fn send_sends_once_and_the_next_outgoing_sync_is_checked_again() {
-    let on_server = OnServer::holding(12);
+    let on_server = OnServer::holding(11);
     on_server.rename_all(0..11);
     assert_eq!(on_server.synced(), paused(11, 0));
-    on_server.rename(11, " here");
 
-    on_server.core.send_paused(on_server.work).unwrap();
+    assert_eq!(on_server.send(11, 0).unwrap(), None);
 
     assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
-    assert_eq!(on_server.served(" here"), 12);
+    assert_eq!(on_server.served(" here"), 11);
     for number in 0..11 {
         on_server.delete(&format!("{} here", title(number)));
     }
     assert_eq!(on_server.synced(), paused(0, 11));
+}
+
+#[test]
+fn send_approves_only_the_numbers_shown() {
+    let on_server = OnServer::holding(13);
+    on_server.rename_all(0..11);
+    assert_eq!(on_server.synced(), paused(11, 0));
+
+    // More to change than shown, then more to delete, though fewer to change.
+    on_server.rename(11, " here");
+    let held_back = on_server.send(11, 0).unwrap();
+    assert_eq!(
+        held_back.map(|changes| SyncStatus::Paused { changes }),
+        Some(paused(12, 0))
+    );
+    assert_eq!(on_server.status(on_server.work), paused(12, 0));
+    on_server.delete("e011 here");
+    assert!(on_server.send(12, 0).unwrap().is_some());
+    assert_eq!(on_server.status(on_server.work), paused(11, 1));
+    assert_eq!(on_server.served(" here"), 0);
+    assert_eq!(on_server.radicale.event_names(&on_server.url).len(), 13);
+
+    // Fewer than shown.
+    ctrl_z(&on_server.core);
+    ctrl_z(&on_server.core);
+    assert_eq!(on_server.send(12, 1).unwrap(), None);
+    assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
+    assert_eq!(on_server.served(" here"), 11);
+}
+
+#[test]
+fn send_sends_what_is_under_the_thresholds_whatever_was_shown() {
+    let on_server = OnServer::holding(11);
+    on_server.rename_all(0..11);
+    assert_eq!(on_server.synced(), paused(11, 0));
+    ctrl_z(&on_server.core);
+    on_server.delete("e009 here");
+
+    assert_eq!(on_server.send(11, 0).unwrap(), None);
+
+    assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
+    assert_eq!(on_server.served(" here"), 9);
 }
 
 #[test]
@@ -316,7 +373,11 @@ fn send_is_refused_on_a_calendar_that_isnt_paused() {
     on_server.harness.signals.clear();
 
     for id in [on_server.work, home] {
-        let refused = on_server.core.send_paused(id);
+        let shown = ChangesToServer {
+            to_change: 1,
+            to_delete: 0,
+        };
+        let refused = on_server.core.send_paused(id, shown);
         assert!(matches!(refused, Err(CoreError::CalendarNotPaused)));
     }
 
@@ -333,9 +394,9 @@ fn a_second_send_that_waited_for_the_first_is_refused() {
     let first_answer = proxy.hold_answer("SUMMARY:e000 here");
 
     std::thread::scope(|scope| {
-        let first = scope.spawn(|| on_server.core.send_paused(on_server.work));
+        let first = scope.spawn(|| on_server.send(11, 0));
         first_answer.wait();
-        let second = scope.spawn(|| on_server.core.send_paused(on_server.work));
+        let second = scope.spawn(|| on_server.send(11, 0));
         // The first's start says Syncing, then the second's, which waits.
         let calendar_signals = || {
             (on_server.harness.signals.received().iter())
@@ -377,7 +438,7 @@ fn a_refused_send_that_waited_leaves_the_accounts_sync_status() {
         }
     });
 
-    let refused = on_server.core.send_paused(on_server.work);
+    let refused = on_server.send(11, 0);
 
     assert!(matches!(refused, Err(CoreError::CalendarNotPaused)));
     let account = |statuses: &SyncStatuses| {
@@ -407,7 +468,7 @@ fn a_paused_calendar_whose_incoming_sync_fails_says_both_and_can_still_be_sent()
         failed,
         Err(CoreError::ServerRefused { status: 503, .. })
     ));
-    let held_back = Some(ServerChanges {
+    let held_back = Some(ChangesToServer {
         to_change: 10,
         to_delete: 1,
     });
@@ -417,7 +478,7 @@ fn a_paused_calendar_whose_incoming_sync_fails_says_both_and_can_still_be_sent()
     let on_server = on_server.relaunched();
     assert_eq!(on_server.held_back_by_a_failed_sync(), held_back);
 
-    let sent = on_server.core.send_paused(on_server.work);
+    let sent = on_server.send(10, 1);
 
     assert!(matches!(
         sent,
@@ -433,17 +494,17 @@ fn a_send_the_server_fails_leaves_the_calendar_to_be_sent_again() {
     let on_server = OnServer::paused_through(&proxy);
     proxy.overload("SUMMARY:");
 
-    assert!(on_server.core.send_paused(on_server.work).is_err());
+    assert!(on_server.send(11, 0).is_err());
 
     assert_eq!(
         on_server.held_back_by_a_failed_sync(),
-        Some(ServerChanges {
+        Some(ChangesToServer {
             to_change: 11,
             to_delete: 0
         })
     );
     proxy.come_back();
-    on_server.core.send_paused(on_server.work).unwrap();
+    on_server.send(11, 0).unwrap();
     assert_eq!(on_server.served(" here"), 11);
     assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
 }
@@ -497,7 +558,7 @@ fn a_paused_calendar_says_so_overall_while_it_syncs_and_after_a_relaunch() {
     assert!(matches!(
         while_syncing.last_sync.unwrap().outcome,
         SyncOutcome::Paused {
-            changes: ServerChanges {
+            changes: ChangesToServer {
                 to_change: 11,
                 to_delete: 0
             }

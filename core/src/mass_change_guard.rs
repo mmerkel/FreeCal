@@ -6,29 +6,43 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::history::server_changes;
+use crate::history::changes_to_server;
 use crate::store::Store;
 use crate::{CalendarId, Result};
 
 /// (new term, code only) What an Outgoing Sync would change and delete of what
 /// the server holds of a Calendar, as the Mass-Change Guard counts it: each
 /// Event Entry as one, a Recurring Event and each of its Exceptions on its own.
-/// What it would create, and what an import changed or deleted last, isn't
-/// counted.
+/// What it would create, and what an import changed last, isn't counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct ServerChanges {
+pub struct ChangesToServer {
     pub to_change: u32,
     pub to_delete: u32,
 }
 
+impl ChangesToServer {
+    /// (new term, code only) Whether these change no more and delete no more
+    /// than `approved`, each number on its own.
+    fn within(self, approved: Self) -> bool {
+        self.to_change <= approved.to_change && self.to_delete <= approved.to_delete
+    }
+}
+
 /// What an Outgoing Sync of the Calendar `calendar_id` would change and delete
-/// on the server, when that is past the thresholds; none when it may send.
-pub(crate) fn check(store: &Store, calendar_id: CalendarId) -> Result<Option<ServerChanges>> {
-    let (changes, on_server) = server_changes(store, calendar_id)?;
+/// on the server, when that is past the thresholds and more than the user
+/// `approved` with "Send", if they did; none when it may send.
+pub(crate) fn check(
+    store: &Store,
+    calendar_id: CalendarId,
+    approved: Option<ChangesToServer>,
+) -> Result<Option<ChangesToServer>> {
+    let (changes, on_server) = changes_to_server(store, calendar_id)?;
     let counted = changes.to_change as usize + changes.to_delete as usize;
-    Ok(exceeded(counted, on_server as usize).then_some(changes))
+    let held_back = exceeded(counted, on_server as usize)
+        && !approved.is_some_and(|approved| changes.within(approved));
+    Ok(held_back.then_some(changes))
 }
 
 /// More changed and deleted Event Entries than this can be unusually many.

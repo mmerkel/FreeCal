@@ -5,6 +5,7 @@ import type {
   AvailableCalendar,
   Calendar,
   CalendarId,
+  ChangesToServer,
   EventEntryId,
   EventHistoryLine,
   ErrorCode,
@@ -89,12 +90,14 @@ export interface CoreApi {
    */
   syncNow(accountId: AccountId | null): Promise<void>;
   /**
-   * "Send" on the paused Calendar `id`: syncs it, as started by the user,
-   * without asking the Mass-Change Guard, and resolves once that ended. Rejects
-   * with `calendarNotPaused` where it isn't paused any more, and with the
+   * "Send" on the paused Calendar `id`, in the dialog that showed the numbers
+   * `shown`: syncs it, as started by the user, and resolves once that ended.
+   * Where it would now change or delete more on the server than `shown` says,
+   * it sends nothing, the Calendar stays Paused, and this resolves to its new
+   * numbers; to `null` where nothing is held back any more. Rejects with `calendarNotPaused` where it isn't paused any more, and with the
    * failure of the sync, which "Sync status changed" tells too.
    */
-  sendPaused(id: CalendarId): Promise<void>;
+  sendPaused(id: CalendarId, shown: ChangesToServer): Promise<ChangesToServer | null>;
   /**
    * Tries to send every Unsent Change before quitting, for at most a few
    * seconds, and resolves to the Sync Statuses then: their Unsent Changes

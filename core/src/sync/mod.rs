@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::comparison::EntryVersionContent;
 use crate::event::Source;
 use crate::history::{IncomingSyncWriter, SnapshotOrigin, SnapshotWriter, has_something_to_send};
-use crate::mass_change_guard::{self, ServerChanges};
+use crate::mass_change_guard::{self, ChangesToServer};
 use crate::remote::Remote;
 use crate::store::{CalendarToSync, Store};
 use crate::sync_status::{StartedBy, about_account};
@@ -86,16 +86,17 @@ impl Drop for SyncActivity<'_> {
 }
 
 /// (new term, code only) How a sync came to be started, which decides what it
-/// does beside syncing and whether the Mass-Change Guard checks it.
+/// does beside syncing and what the Mass-Change Guard lets it send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SyncStart {
     pub started_by: StartedBy,
     /// Whether it is the launch sync.
     pub at_launch: bool,
-    /// Whether the user chose "Send" on the paused Calendar it syncs, so that
-    /// its one Outgoing Sync isn't checked by the Mass-Change Guard. Nothing
-    /// stores it, so the next one is checked again (ADR 0019).
-    pub approved: bool,
+    /// The numbers the user was shown when they chose "Send" on the paused
+    /// Calendar it syncs, up to which the Mass-Change Guard lets its one
+    /// Outgoing Sync send; none in every other sync. Nothing stores them, so
+    /// the next one is checked afresh (ADR 0019).
+    pub approved: Option<ChangesToServer>,
 }
 
 impl SyncStart {
@@ -115,7 +116,7 @@ pub(crate) struct CalendarSyncResult {
     /// back but the Incoming Sync ran, its Snapshot is committed but the failure
     /// or what was held back is returned. A failure doesn't say what was held
     /// back: that is counted anew as the Running Sync ends.
-    pub outcome: Result<Option<ServerChanges>>,
+    pub outcome: Result<Option<ChangesToServer>>,
     /// Whether the Calendar's Server read-only changed, which "Calendars
     /// changed" tells.
     pub server_read_only_changed: bool,
@@ -147,8 +148,8 @@ pub(crate) struct CalendarSyncResult {
 /// sent: an Incoming Sync Snapshot ([`caldav::sender`]).
 ///
 /// Past the Mass-Change Guard's thresholds the Outgoing Sync sends nothing,
-/// unless `start` says the user chose "Send"; the Incoming Sync runs as ever,
-/// unchecked (ADR 0019).
+/// unless it is no more than the numbers the user chose "Send" for, as `start`
+/// says; the Incoming Sync runs as ever, unchecked (ADR 0019).
 ///
 /// While the Calendar has Unconfirmed Sent Changes, an Incoming Sync goes before
 /// the Outgoing Sync too, and nothing is sent if it fails: it finds whether the
@@ -208,7 +209,7 @@ fn sync_both_ways(
     clock: &dyn Clock,
     record: Recorder,
     result: &mut CalendarSyncResult,
-) -> Result<Option<ServerChanges>> {
+) -> Result<Option<ChangesToServer>> {
     let calendar_id = activity.calendar_id;
     let calendar = &(store.lock().unwrap().calendar_to_sync(calendar_id)?)
         .ok_or(CoreError::CalendarNotFound(calendar_id))?;
@@ -289,7 +290,7 @@ fn sync_both_ways(
     }
     if let Ok(Some(_)) = sent {
         // What the server's versions replaced isn't held back any more.
-        let held_back = mass_change_guard::check(&store.lock().unwrap(), calendar_id)?;
+        let held_back = mass_change_guard::check(&store.lock().unwrap(), calendar_id, None)?;
         result.send_next = held_back.is_none();
         return Ok(held_back);
     }

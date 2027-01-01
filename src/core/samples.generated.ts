@@ -619,7 +619,7 @@ export const samples = {
       "hasSynced": false
     }
   ],
-  ServerChanges: [
+  ChangesToServer: [
     {
       "toChange": 30,
       "toDelete": 120
@@ -1376,7 +1376,7 @@ type Samples = {
   StructuredText: Unbranded<T.StructuredText>[];
   Piece: Unbranded<T.Piece>[];
   Signal: Unbranded<T.Signal>[];
-  ServerChanges: Unbranded<T.ServerChanges>[];
+  ChangesToServer: Unbranded<T.ChangesToServer>[];
   SyncStatus: Unbranded<T.SyncStatus>[];
   SyncOutcome: Unbranded<T.SyncOutcome>[];
   FinishedSync: Unbranded<T.FinishedSync>[];

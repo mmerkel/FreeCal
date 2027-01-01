@@ -12,7 +12,8 @@
 //! nothing being at its address.
 //!
 //! Past the Mass-Change Guard's thresholds it sends nothing, and the Calendar
-//! is Paused, unless the user chose "Send" ([`mass_change_guard::check`]).
+//! is Paused, unless the user chose "Send" for numbers that cover it
+//! ([`mass_change_guard::check`]).
 //! What to send is read once, at the start, and recorded as the UIDs'
 //! Unconfirmed Sent Changes; the requests run while the Local Store is free;
 //! and one closing Database Transaction records what became of them all. A UID
@@ -46,7 +47,7 @@ use crate::event::Loaded;
 use crate::history::{SnapshotOrigin, events_to_send, server_took};
 use crate::ical::write::{LeftOut, write_resource};
 use crate::logged::logged;
-use crate::mass_change_guard::{self, ServerChanges};
+use crate::mass_change_guard::{self, ChangesToServer};
 use crate::remote::{Fetched, Precondition, Remote, WriteOutcome};
 use crate::store::{CalendarToSync, DatabaseTransaction, Store};
 use crate::sync::{Recorder, SendFailure, WRITE_PERMISSION};
@@ -62,10 +63,10 @@ use crate::{CalendarId, CoreError, Result};
 /// [`crate::sync::sync_calendar`] runs an Incoming Sync before where it had
 /// any; where a UID to send still has one, recording fails and nothing is sent.
 ///
-/// Unless `approved`, as the user chose "Send", the Mass-Change Guard is asked
-/// first, in one hold of the Local Store with reading what to send: past its
-/// thresholds nothing is recorded or sent, and what it held back is returned;
-/// none otherwise.
+/// The Mass-Change Guard is asked first, in one hold of the Local Store with
+/// reading what to send: past its thresholds, and past the numbers `approved`
+/// where the user chose "Send", nothing is recorded or sent, and what it held
+/// back is returned; none otherwise.
 ///
 /// Neither a Calendar that hasn't finished a sync nor a Server read-only
 /// one gets here: [`crate::sync::sync_calendar`] sends nothing of them. A
@@ -84,11 +85,11 @@ pub(crate) fn send(
     now: DateTime<Utc>,
     display: Tz,
     record: Recorder,
-    approved: bool,
-) -> Result<Option<ServerChanges>> {
+    approved: Option<ChangesToServer>,
+) -> Result<Option<ChangesToServer>> {
     let uids = {
         let store = store.lock().unwrap();
-        if !approved && let Some(held_back) = mass_change_guard::check(&store, calendar_id)? {
+        if let Some(held_back) = mass_change_guard::check(&store, calendar_id, approved)? {
             return Ok(Some(held_back));
         }
         ToSend::all_recorded(&store, calendar_id, url)?
@@ -683,7 +684,7 @@ mod tests {
                 let read = SnapshotRead::NothingReadBefore;
                 write_snapshot(&store.lock().unwrap(), origin, 0, read, change).map(|_| ())
             },
-            false,
+            None,
         )
         .map(|held_back| assert_eq!(held_back, None))
     }

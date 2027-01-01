@@ -14,7 +14,7 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 
 **Blocked by:** 192
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -24,11 +24,11 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 - [x] Changes and deletes on the server count; creations don't; an Event last changed by an import the server's side hasn't reached doesn't, nor one a Backup restore changed or deleted (once 11 makes restores)
 - [x] Past the thresholds nothing is sent and the Calendar's Sync Status is Paused, with the numbers; the overall status is Paused unless there is a Sync Error; an unsent Event's reason says paused
 - [x] A paused Calendar takes in Incoming Syncs and is sent again by itself once under the thresholds
-- [x] "Send" runs one Outgoing Sync unchecked, stores nothing, and is refused on a Calendar that isn't paused
+- [x] "Send" runs one Outgoing Sync (unchecked until the box below on the numbers shown), stores nothing, and is refused on a Calendar that isn't paused
 - [x] Tests through the core interface against Radicale, test-first: the exact boundaries of both thresholds; changes and deletes counted, creations not; an import past the thresholds sent without a pause; its Undo paused; a redo of that Undo paused; an import the server's side has reached, then edited, counts; "Send" sends and the next Outgoing Sync is checked again; a pause ended because the user undid enough; an Incoming Sync taken in while paused; a large Incoming Sync not checked; a Server Event Replacement isn't counted (old 152's test, moved here)
-- [ ] "Send" approves only the numbers shown: where the number to change or the number to delete has grown since, nothing is sent and the Calendar stays Paused with the new numbers, which the window's dialog shows; where they are the same or smaller, it sends. Tests through the core interface and of the component
-- [ ] Event Entries an import deleted count (the Exceptions its version of a Recurring Event lacks); what an import changed still doesn't. Tested both ways; ADR 0019 ("The Mass-Change Guard") and the spec say it
-- [ ] `ServerChanges` is renamed to `ChangesToServer` (code only), in the generated TypeScript types too: the changes an Outgoing Sync would make on the server, not changes found there
+- [x] "Send" approves only the numbers shown: where the number to change or the number to delete has grown since, nothing is sent and the Calendar stays Paused with the new numbers, which the window's dialog shows; where they are the same or smaller, it sends. Tests through the core interface and of the component
+- [x] Event Entries an import deleted count (the Exceptions its version of a Recurring Event lacks); what an import changed still doesn't. Tested both ways; ADR 0019 ("The Mass-Change Guard") and the spec say it
+- [x] `ServerChanges` is renamed to `ChangesToServer` (code only), in the generated TypeScript types too: the changes an Outgoing Sync would make on the server, not changes found there
 
 ## Comments
 
@@ -76,3 +76,16 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 - 2027-01-01, the user, on decision 6: what an import deleted counts, as recommended (new box). Alternatives: not counted, as built; or named in the import preview. Strongest con, accepted: a large import that was meant may pause the Calendar.
 - 2027-01-01, the user, on the new terms: "pause mark" is approved for the glossary.
 - 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included. `ServerChanges` becomes `ChangesToServer` (new box).
+- 2027-01-01 (second build, for the three boxes opened again, in the run of part B, 192 to 18): Started from commit 908aeed.
+  - **Decisions, for review** (the user was away; the numbers start anew):
+    1. The dialog closes at "Send", as before; where the numbers have grown it opens again with the new ones, unless the user has opened something else meanwhile: then only the pause mark has them. It says nothing more, as no text was agreed. Alternatives: keep it open until the sync ends; or a sentence such as "More has changed since.". Strongest con: who doesn't compare the numbers may think that "Send" did nothing.
+    2. Where what is left is under the thresholds, "Send" sends it even if one number has grown, as any Outgoing Sync would (11 to change shown, now 9 to change and 1 to delete). Alternative: hold it back. Strongest con: that one deletion wasn't in the numbers shown.
+    3. The numbers approved are those the dialog shows at the click, which a sync may have brought up to date while it was open. Alternative: those it opened with. Strongest con: numbers that change right before the click are approved unread.
+    4. The new numbers are the answer of the "Send" call, no error, as a pause is no failure. Alternative: an error beside `CalendarNotPaused`. Strongest con: a caller has to look at the answer to see that nothing was sent.
+  - **Where the changed rules apply:** the approval: the Sender's question (`check`), which alone gets the numbers; the count after the Incoming Sync and the one after a failed sync get none, so a pause is never ended by an approval already used. What an import deleted: the one query, `changes_to_server`; for a Backup restore 11 adds it (comment there). ADR 0019, the spec (US-98, "Core application interface", "Sync engine"), the layout plan and 203 say both.
+  - **Builds on:** 201, decisions 1 (as reviewed), 4 and 5; 203, decision 3; all accepted by the user.
+  - **Near misses:** none seen.
+  - **New terms, code only:** `ChangesToServer` (named by the user), with `changes_to_server` for the functions that count them; `within`, whether the changes are no more than those approved; `held_back_in`, what the guard holds back of a Calendar as its last sync found. `approved` of `SyncStart` now holds the numbers.
+  - **Layout plan, changed:** 201's line.
+  - **Conformance Breaches:** none
+  - Switched-off tests: none. Follow-up tickets: none; comments on 11 and 203.

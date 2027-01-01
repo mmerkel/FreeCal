@@ -18,6 +18,7 @@
   | Event details | Not yet synced: its calendar is paused |
 
 - **Refused:** A refused "Send" (the Calendar is no longer paused) reads the Sync Status again and shows nothing more.
+- **More than shown** (decided 2027-01-01, built with 201): "Send" approves the numbers the dialog shows. Where it would change more or delete more by then, nothing is sent, and the dialog opens again with the new numbers.
 - **Through the Window Dialogs** (`src/lib/windowDialogs.svelte.ts`); all text in `src/i18n/en.ts`; Calendar names are untrusted text, shown as text only. The fallback text of 201 goes.
 
 Spec: US-98; the status indicator under the frontend; "Untrusted content". ADR 0019 ("The Mass-Change Guard"). Layout: "By ticket", 201.
@@ -68,3 +69,4 @@ Spec: US-98; the status indicator under the frontend; "Untrusted content". ADR 0
   - **Conformance Breaches:** none
   - Follow-up tickets: none. 227, decision 3, is of the same kind and still for review: a "Sync now" that fails to start is only a Log line.
 - 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included.
+- 2027-01-01 (from ticket 201, opened again): "Send" passes the numbers the dialog shows; where they have grown, the dialog opens again with the new ones (201's last build comment, decision 1).

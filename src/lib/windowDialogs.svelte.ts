@@ -3,7 +3,7 @@ import {
   isErrorCode,
   type Calendar,
   type CalendarId,
-  type ServerChanges,
+  type ChangesToServer,
   type EventDraft,
   type ExceptionCounts,
   type ScopeChoice,
@@ -53,7 +53,7 @@ type Open =
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
   /** Asks whether to send what the Mass-Change Guard held back in `calendar`, `changes` on opening. */
-  | { kind: 'reviewingPaused'; calendar: Calendar; changes: ServerChanges }
+  | { kind: 'reviewingPaused'; calendar: Calendar; changes: ChangesToServer }
   | { kind: 'notice'; title: string; body: string }
   | { kind: 'settings' }
   | { kind: 'about' };
@@ -674,17 +674,22 @@ export class WindowDialogs {
   }
 
   /**
-   * "Send" in the dialog of a paused Calendar: closes it and sends what the
-   * Calendar holds back. A refusal, the Calendar being no longer paused, only
+   * "Send" in the dialog of a paused Calendar, for the numbers `shown` there:
+   * closes it and sends what the Calendar holds back. Where that is more by
+   * then, nothing was sent, and the dialog opens again with the new numbers,
+   * unless something else is open: the pause mark has them too. A refusal, the Calendar being no longer paused, only
    * reads the Sync Status again; any other failure the toast says too, as one
    * that kept the sync from starting is in no Sync Status (ADR 0021).
    */
-  async sendPaused() {
+  async sendPaused(shown: ChangesToServer) {
     const open = this.#open;
     if (open?.kind !== 'reviewingPaused') return;
     this.close();
     try {
-      await this.#core.sendPaused(open.calendar.id);
+      const heldBack = await this.#core.sendPaused(open.calendar.id, shown);
+      if (!heldBack) return;
+      await this.#model.rereadSyncStatuses();
+      if (!this.#open) this.reviewPaused(open.calendar);
     } catch (error) {
       if (!isErrorCode(error, 'calendarNotPaused')) {
         this.#showProblem(t('paused.sendFailed', { error: errorText(error) }));

@@ -19,7 +19,7 @@ use std::sync::{Mutex, MutexGuard};
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::mass_change_guard::{self, ServerChanges};
+use crate::mass_change_guard::{self, ChangesToServer};
 use crate::store::{ServerCalendarState, Store};
 use crate::{AccountId, CalendarId, Clock, CoreError, ErrorCode, Result, Signal, SignalSink};
 
@@ -53,7 +53,7 @@ pub enum SyncStatus {
     /// `changes`, until the user chooses "Send" or undoes enough of it. Only a
     /// Calendar is Paused. While it syncs, its last sync says so still.
     Paused {
-        changes: ServerChanges,
+        changes: ChangesToServer,
     },
     /// A problem stopped it from syncing; `error` says which, for the
     /// frontend to put into words.
@@ -71,7 +71,7 @@ pub enum SyncOutcome {
     Offline,
     /// The Mass-Change Guard held back `changes`, and the Incoming Sync ran.
     Paused {
-        changes: ServerChanges,
+        changes: ChangesToServer,
     },
     /// A problem stopped it, `error`. Of a Calendar, `held_back` is what the
     /// Mass-Change Guard holds back beside that, so that the user can still
@@ -79,7 +79,7 @@ pub enum SyncOutcome {
     #[serde(rename_all = "camelCase")]
     SyncError {
         error: ErrorCode,
-        held_back: Option<ServerChanges>,
+        held_back: Option<ChangesToServer>,
     },
 }
 
@@ -115,7 +115,7 @@ impl SyncOutcome {
     /// How a sync that failed with `error` ended: Offline when its server
     /// couldn't be reached at the network level, a Sync Error otherwise, beside
     /// which the Mass-Change Guard holds back `held_back`.
-    fn of_failure(error: &CoreError, held_back: Option<ServerChanges>) -> Self {
+    fn of_failure(error: &CoreError, held_back: Option<ChangesToServer>) -> Self {
         match error {
             CoreError::ServerUnreachable { .. } => SyncOutcome::Offline,
             error => SyncOutcome::SyncError {
@@ -127,7 +127,7 @@ impl SyncOutcome {
 
     /// (new term, code only) What the Mass-Change Guard holds back of the
     /// Calendar whose sync ended so, or none.
-    fn held_back(&self) -> Option<ServerChanges> {
+    fn held_back(&self) -> Option<ChangesToServer> {
         match self {
             SyncOutcome::Paused { changes } => Some(*changes),
             SyncOutcome::SyncError { held_back, .. } => *held_back,
@@ -146,10 +146,9 @@ pub(crate) struct SyncRecord {
 }
 
 impl SyncRecord {
-    /// Whether the Mass-Change Guard holds back something, as the last sync
-    /// found.
-    fn holds_back(&self) -> bool {
-        (self.last.as_ref()).is_some_and(|(_, outcome)| outcome.held_back().is_some())
+    /// What the Mass-Change Guard holds back, as the last sync found, or none.
+    fn held_back(&self) -> Option<ChangesToServer> {
+        (self.last.as_ref()).and_then(|(_, outcome)| outcome.held_back())
     }
 }
 
@@ -344,7 +343,7 @@ impl SyncState<'_> {
     /// Whether it is Paused, or still taken as Paused while FreeCal syncs it by
     /// itself, as [`Self::offline`] does.
     fn paused(&self) -> bool {
-        self.record.holds_back() && (self.running.syncs == 0 || !self.running.by_user)
+        self.record.held_back().is_some() && (self.running.syncs == 0 || !self.running.by_user)
     }
 
     fn status(&self) -> SyncStatus {
@@ -484,9 +483,18 @@ impl<'a> SyncStatusKeeper<'a> {
     pub fn account_of_paused(&self, id: CalendarId) -> Result<AccountId> {
         let states = self.store.lock().unwrap().server_calendar_states()?;
         (states.into_iter())
-            .find(|calendar| calendar.calendar_id == id && calendar.record.holds_back())
+            .find(|calendar| calendar.calendar_id == id && calendar.record.held_back().is_some())
             .map(|calendar| calendar.account_id)
             .ok_or(CoreError::CalendarNotPaused)
+    }
+
+    /// (new term, code only) What the Mass-Change Guard holds back of the
+    /// Calendar `id`, as its last sync found; none where it isn't paused.
+    pub fn held_back_in(&self, id: CalendarId) -> Result<Option<ChangesToServer>> {
+        let states = self.store.lock().unwrap().server_calendar_states()?;
+        Ok((states.iter())
+            .find(|calendar| calendar.calendar_id == id)
+            .and_then(|calendar| calendar.record.held_back()))
     }
 
     /// The Sync Status of every server Account and Calendar, with the
@@ -696,7 +704,7 @@ impl RunningSync<'_> {
     /// gives false.
     /// Failing to keep the Sync Record of a sync that succeeded is
     /// returned. One removed meanwhile keeps nothing and sends nothing.
-    pub fn end(mut self, result: Result<Option<ServerChanges>>) -> Result<bool> {
+    pub fn end(mut self, result: Result<Option<ChangesToServer>>) -> Result<bool> {
         self.ended = true;
         let syncing = self.syncing;
         let (outcome, result) = match (syncing, result) {
@@ -727,7 +735,11 @@ impl RunningSync<'_> {
     /// Calendar `id` after its sync failed with `error`; none where the server
     /// takes no writes, as the user's "Send" couldn't send it, or where the
     /// Calendar was removed meanwhile.
-    fn still_held_back(&self, id: CalendarId, error: &CoreError) -> Result<Option<ServerChanges>> {
+    fn still_held_back(
+        &self,
+        id: CalendarId,
+        error: &CoreError,
+    ) -> Result<Option<ChangesToServer>> {
         let store = self.keeper.store.lock().unwrap();
         let server_read_only = match store.read_only(id) {
             Ok(read_only) => read_only.server_read_only(),
@@ -737,7 +749,7 @@ impl RunningSync<'_> {
         if server_read_only || matches!(error, CoreError::WritesRefused) {
             return Ok(None);
         }
-        mass_change_guard::check(&store, id)
+        mass_change_guard::check(&store, id, None)
     }
 
     /// Ends one of the running syncs, with `outcome`, or as before the sync

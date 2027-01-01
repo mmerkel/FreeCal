@@ -67,7 +67,7 @@ pub use import::{
 pub use keyring::{Keyring, KeyringError};
 use logged::WindowLogLines;
 pub use logged::{panic_line, panic_text};
-pub use mass_change_guard::ServerChanges;
+pub use mass_change_guard::ChangesToServer;
 pub use settings::{Appearance, Settings, SettingsUpdate};
 pub use sidebar::SidebarState;
 pub use signal::{Signal, SignalSink};
@@ -362,28 +362,35 @@ impl Core {
         let start = SyncStart {
             started_by,
             at_launch: false,
-            approved: false,
+            approved: None,
         };
         self.sync_account_calendars(id, None, start)
     }
 
-    /// "Send" on the Calendar `id`, which the Mass-Change Guard pauses: syncs
-    /// it, started by the user, with its one Outgoing Sync unchecked, which
-    /// sends what differs at that moment, and returns once it ended. The next
-    /// Outgoing Sync is checked again, as nothing stores the user's choice. A
-    /// failure of the sync is its Sync Status too, as [`Core::sync_account`]
-    /// says. Refused with [`CoreError::CalendarNotPaused`] on a Calendar that
-    /// isn't paused, or no longer once the syncs running before it ended, and
-    /// then sends nothing.
-    pub fn send_paused(&self, id: CalendarId) -> Result<()> {
+    /// "Send" on the Calendar `id`, which the Mass-Change Guard pauses, in the
+    /// dialog that showed the user the numbers `shown`: syncs it, started by
+    /// the user, and returns once that ended. Its one Outgoing Sync sends what
+    /// differs at that moment, unless that is past the thresholds and would
+    /// change or delete more on the server than `shown` says: then it sends
+    /// nothing and the Calendar stays Paused, with its new numbers returned.
+    /// None is returned where nothing is held back any more. The next Outgoing
+    /// Sync is checked again, as nothing stores the user's choice. A failure of
+    /// the sync is its Sync Status too, as [`Core::sync_account`] says. Refused
+    /// with [`CoreError::CalendarNotPaused`] on a Calendar that isn't paused, or
+    /// no longer once the syncs running before it ended, and then sends nothing.
+    pub fn send_paused(
+        &self,
+        id: CalendarId,
+        shown: ChangesToServer,
+    ) -> Result<Option<ChangesToServer>> {
         let account_id = self.sync_status().account_of_paused(id)?;
         let start = SyncStart {
             started_by: StartedBy::User,
             at_launch: false,
-            approved: true,
+            approved: Some(shown),
         };
-        self.sync_account_calendars(account_id, Some(&BTreeSet::from([id])), start)
-            .map(drop)
+        self.sync_account_calendars(account_id, Some(&BTreeSet::from([id])), start)?;
+        self.sync_status().held_back_in(id)
     }
 
     /// [`Core::sync_account`] for only the Calendars `only` of the Account, or
@@ -512,7 +519,7 @@ impl Core {
                 SyncStart {
                     started_by: due.started_by(id),
                     at_launch: due.at_launch(),
-                    approved: false,
+                    approved: None,
                 },
             );
             match synced {
@@ -663,8 +670,8 @@ impl Core {
         calendar_id: CalendarId,
         activity: &SyncActivity,
         start: SyncStart,
-    ) -> Result<Option<ServerChanges>> {
-        if start.approved {
+    ) -> Result<Option<ChangesToServer>> {
+        if start.approved.is_some() {
             self.sync_status().account_of_paused(calendar_id)?;
         }
         // Sending itself makes no Snapshot, but it changes what the

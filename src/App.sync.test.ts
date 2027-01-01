@@ -418,7 +418,7 @@ test('the pause mark and its “Send” stay beside a Sync Error of the paused C
   await user.click(pauseMark()!);
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await settled();
-  expect(core.callsOf('sendPaused')).toEqual([[id]]);
+  expect(core.callsOf('sendPaused')).toEqual([[id, heldBack]]);
 
   reportCalendar(id, {
     status: { kind: 'syncError', error },
@@ -466,8 +466,61 @@ test('“Send” sends the changes of that Calendar and closes the dialog', asyn
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await settled();
 
-  expect(core.callsOf('sendPaused')).toEqual([[id]]);
+  expect(core.callsOf('sendPaused')).toEqual([[id, heldBack]]);
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
+test('where more would change than the dialog showed, “Send” opens it again with the new numbers, for the next one', async () => {
+  const user = userEvent.setup();
+  const { core, team: id, reportCalendar } = await withPausedCalendar();
+  const grown = { toChange: 0, toDelete: 121 };
+  const evenMore = { toChange: 0, toDelete: 122 };
+  await user.click(pauseMark()!);
+
+  const sending = core.pending('sendPaused');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  reportCalendar(id, report({ kind: 'paused', changes: grown }, 121));
+  sending.resolve(grown);
+  await settled();
+
+  const dialog = screen.getByRole('alertdialog');
+  expect(dialog).toHaveTextContent('Paused: 121 events would be deleted on the server.');
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+  // "Send" means the numbers that show then, not those the dialog opened with.
+  reportCalendar(id, report({ kind: 'paused', changes: evenMore }, 122));
+  await vi.waitFor(() =>
+    expect(dialog).toHaveTextContent('Paused: 122 events would be deleted on the server.'),
+  );
+  core.answer('sendPaused', null);
+  await user.click(within(dialog).getByRole('button', { name: 'Send' }));
+  await settled();
+
+  expect(core.callsOf('sendPaused')).toEqual([
+    [id, heldBack],
+    [id, evenMore],
+  ]);
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
+test('what the user opened while “Send” ran stays open where the Calendar holds back more by then', async () => {
+  const user = userEvent.setup();
+  const { core, team: id, reportCalendar } = await withPausedCalendar();
+  const grown = { toChange: 31, toDelete: 120 };
+  await user.click(pauseMark()!);
+  const sending = core.pending('sendPaused');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await user.click(screen.getByRole('button', { name: 'Main menu' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Settings…' }));
+
+  reportCalendar(id, report({ kind: 'paused', changes: grown }, 151));
+  sending.resolve(grown);
+  await settled();
+
+  expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(pauseMark()).toHaveAccessibleName(/31 events would be changed/);
 });
 
 test.each([

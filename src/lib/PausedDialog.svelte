@@ -4,7 +4,7 @@
   back. "Cancel", which Escape also means, has the focus; "Send" sends them.
 -->
 <script lang="ts">
-  import type { ServerChanges } from '../core/types';
+  import type { ChangesToServer } from '../core/types';
   import { t } from '../i18n';
   import Dialog from './Dialog.svelte';
   import { pausedText } from './syncDisplay.svelte';
@@ -13,16 +13,17 @@
     /** The Calendar's name. */
     name: string;
     /** What it held back as the dialog opened. */
-    changes: ServerChanges;
+    changes: ChangesToServer;
     /** What it holds back now, undefined once it isn't paused: the last numbers stay. */
-    now: ServerChanges | undefined;
+    now: ChangesToServer | undefined;
     oncancel: () => void;
-    onsend: () => void;
+    /** "Send", for the numbers `shown` at that moment. */
+    onsend: (shown: ChangesToServer) => void;
   }
 
   let { name, changes, now, oncancel, onsend }: Props = $props();
 
-  let last: ServerChanges | undefined;
+  let last: ChangesToServer | undefined;
   const shown = $derived((last = now ?? last ?? changes));
 </script>
 
@@ -33,6 +34,8 @@
     <button type="button" class="button outline" data-initial-focus onclick={oncancel}>
       {t('common.cancel')}
     </button>
-    <button type="button" class="button solid" onclick={onsend}>{t('paused.send')}</button>
+    <button type="button" class="button solid" onclick={() => onsend(shown)}
+      >{t('paused.send')}</button
+    >
   {/snippet}
 </Dialog>

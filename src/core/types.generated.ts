@@ -101,6 +101,14 @@ hasSynced: boolean, };
 export type ChangedIn = { calendar: CalendarId, events: number, };
 
 /**
+ * (new term, code only) What an Outgoing Sync would change and delete of what
+ * the server holds of a Calendar, as the Mass-Change Guard counts it: each
+ * Event Entry as one, a Recurring Event and each of its Exceptions on its own.
+ * What it would create, and what an import changed last, isn't counted.
+ */
+export type ChangesToServer = { toChange: number, toDelete: number, };
+
+/**
  * A Calendar's colour, always `#rrggbb` in lower case, so that it can only
  * ever be a colour wherever it is used.
  */
@@ -529,15 +537,6 @@ export type ScopeExceptions = { stay: number, dropped: number, cancelledBack: nu
 export type SendFailure = { "kind": "serverChanged" } | { "kind": "addressTaken" } | { "kind": "waitingForServerVersion" } | { "kind": "unbuildable" } | { "kind": "failed", error: ErrorCode, };
 
 /**
- * (new term, code only) What an Outgoing Sync would change and delete of what
- * the server holds of a Calendar, as the Mass-Change Guard counts it: each
- * Event Entry as one, a Recurring Event and each of its Exceptions on its own.
- * What it would create, and what an import changed or deleted last, isn't
- * counted.
- */
-export type ServerChanges = { toChange: number, toDelete: number, };
-
-/**
  * A server Account's server and the username it logs in with. Its
  * password lives in the keyring.
  */
@@ -624,12 +623,12 @@ text: string, };
 /**
  * How a sync ended. The Local Store keeps it as its JSON.
  */
-export type SyncOutcome = { "kind": "synced" } | { "kind": "offline" } | { "kind": "paused", changes: ServerChanges, } | { "kind": "syncError", error: ErrorCode, heldBack: ServerChanges | null, };
+export type SyncOutcome = { "kind": "synced" } | { "kind": "offline" } | { "kind": "paused", changes: ChangesToServer, } | { "kind": "syncError", error: ErrorCode, heldBack: ChangesToServer | null, };
 
 /**
  * The Sync Status of one server Account or Calendar.
  */
-export type SyncStatus = { "kind": "syncing", byUser: boolean, } | { "kind": "synced" } | { "kind": "offline" } | { "kind": "paused", changes: ServerChanges, } | { "kind": "syncError", error: ErrorCode, };
+export type SyncStatus = { "kind": "syncing", byUser: boolean, } | { "kind": "synced" } | { "kind": "offline" } | { "kind": "paused", changes: ChangesToServer, } | { "kind": "syncError", error: ErrorCode, };
 
 /**
  * What "Sync status changed" says about one server Account or Calendar

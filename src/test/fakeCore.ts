@@ -108,7 +108,7 @@ export class FakeCore {
     listCalendars: () => every(samples.Calendar),
     syncStatuses: () => first(samples.SyncStatuses),
     syncNow: () => undefined,
-    sendPaused: () => undefined,
+    sendPaused: () => null,
     sendBeforeQuit: () => first(samples.SyncStatuses),
     onQuitAsked: (onAsked) => {
       this.quitAsked.add(onAsked);

@@ -14,7 +14,7 @@ import type {
   SettingsUpdate,
   SidebarState,
   Signal,
-  ServerChanges,
+  ChangesToServer,
   SyncStatuses,
 } from '../core/types';
 import { errorText, startupText, t } from '../i18n';
@@ -446,7 +446,7 @@ export class WindowModel {
    * What the Mass-Change Guard holds back in the Calendar `id`, undefined when
    * it isn't paused (see {@link heldBack}).
    */
-  heldBackIn(id: CalendarId): ServerChanges | undefined {
+  heldBackIn(id: CalendarId): ChangesToServer | undefined {
     const calendar = this.#syncStatuses?.calendars.find((status) => status.calendarId === id);
     return heldBack(calendar?.report);
   }
