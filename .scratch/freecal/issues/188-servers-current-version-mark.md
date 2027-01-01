@@ -59,3 +59,4 @@ Spec: US-81; "Calendar History"; "Sync engine". ADRs 0023 ("Event Entries, Entry
   - Decision 2: no `Stop:` and no `Near miss:`, as 189 replaces it.
   - **New terms** (code only), for approval: `server_holds_current`, `server_took`, `move_server_marks`, `server_object_has_server_marks`, `server_marks_have_a_server_object`, `what_differs_is_unsent`.
   - **Follow-up tickets:** none. **Switched-off tests:** none. **Conformance Breaches:** none added or ended.
+- 2027-01-01, the user, on decision 1: the Store Check should be more robust here and check all Event Entries of a UID, but FreeCal stores nothing in addition for it. Met by the review's `what_differs_is_unsent`, which checks every Event Entry of a server Calendar from what is stored. The remaining gap, a wrong mark on an Event Entry that is an Unsent Change, follows from storing nothing more. Still open: the sentence of ADR 0023, and decision 2.
