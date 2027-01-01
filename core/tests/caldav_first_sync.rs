@@ -511,9 +511,10 @@ fn a_server_without_sync_tokens_is_asked_only_for_what_its_etags_say_changed() {
     sync();
 
     assert_eq!(fetches(), [1, 2, 1, 1]);
-    let mut titles = on_server.titles();
-    titles.sort();
-    assert_eq!(titles, ["Dentist", "Review moved", "Standup"]);
+    assert_eq!(
+        on_server.sorted_titles(),
+        ["Dentist", "Review moved", "Standup"]
+    );
     assert_eq!(
         newest_snapshot(&on_server.harness),
         SnapshotId(before.0 + 1),

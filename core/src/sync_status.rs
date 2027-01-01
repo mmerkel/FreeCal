@@ -146,9 +146,10 @@ pub(crate) struct SyncRecord {
 }
 
 impl SyncRecord {
-    /// What the Mass-Change Guard holds back, as the last sync found, or none.
-    fn held_back(&self) -> Option<ChangesToServer> {
-        (self.last.as_ref()).and_then(|(_, outcome)| outcome.held_back())
+    /// Whether the Mass-Change Guard holds back something, as the last sync
+    /// found.
+    fn holds_back(&self) -> bool {
+        (self.last.as_ref()).is_some_and(|(_, outcome)| outcome.held_back().is_some())
     }
 }
 
@@ -343,7 +344,7 @@ impl SyncState<'_> {
     /// Whether it is Paused, or still taken as Paused while FreeCal syncs it by
     /// itself, as [`Self::offline`] does.
     fn paused(&self) -> bool {
-        self.record.held_back().is_some() && (self.running.syncs == 0 || !self.running.by_user)
+        self.record.holds_back() && (self.running.syncs == 0 || !self.running.by_user)
     }
 
     fn status(&self) -> SyncStatus {
@@ -483,7 +484,7 @@ impl<'a> SyncStatusKeeper<'a> {
     pub fn account_of_paused(&self, id: CalendarId) -> Result<AccountId> {
         let states = self.store.lock().unwrap().server_calendar_states()?;
         (states.into_iter())
-            .find(|calendar| calendar.calendar_id == id && calendar.record.held_back().is_some())
+            .find(|calendar| calendar.calendar_id == id && calendar.record.holds_back())
             .map(|calendar| calendar.account_id)
             .ok_or(CoreError::CalendarNotPaused)
     }

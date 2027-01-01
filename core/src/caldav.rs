@@ -651,8 +651,8 @@ impl Client {
             let Some(path) = member(&calendar, response)? else {
                 continue;
             };
-            match response.child(DAV, "status") {
-                Some(status) if status_code(status) == Some("404") => removed.push(path),
+            match response.status_code() {
+                Some("404") => removed.push(path),
                 _ => members.push((path, etag(response))),
             }
         }
@@ -834,10 +834,7 @@ fn fetched(calendar: &Url, response: &Element) -> Result<Option<ServerObject>> {
             data: data.text.clone(),
         }));
     }
-    let status = (response.child(DAV, "status"))
-        .and_then(status_code)
-        .and_then(|code| code.parse().ok());
-    match status {
+    match (response.status_code()).and_then(|code| code.parse().ok()) {
         Some(404) => Ok(None),
         Some(status @ 400..=599) => Err(CoreError::ServerRefused {
             status,
@@ -914,11 +911,6 @@ fn etag(response: &Element) -> Option<String> {
 /// A `sync-token` element's token.
 fn token_text(token: &Element) -> String {
     token.text.trim().to_owned()
-}
-
-/// The code of a WebDAV `status`, such as `404` in `HTTP/1.1 404 Not Found`.
-fn status_code(status: &Element) -> Option<&str> {
-    status.text.split_whitespace().nth(1)
 }
 
 /// Reads an answer to a `PROPFIND`: its `multistatus`, or why there is none.
@@ -1107,10 +1099,8 @@ fn may_change_events(privileges: &Element) -> bool {
 /// which every such answer holds (RFC 4918 §9.1). That one leaves out a member
 /// and says nothing of it can't be told.
 fn check_whole(answer: &Element) -> Result<()> {
-    let cut_short = answer.children(DAV, "response").any(|response| {
-        (response.child(DAV, "status")).is_some_and(|status| status_code(status) == Some("507"))
-    });
-    if cut_short {
+    let mut responses = answer.children(DAV, "response");
+    if responses.any(|response| response.status_code() == Some("507")) {
         return Err(CoreError::ServerRefused {
             status: 507,
             message: String::new(),
@@ -1118,10 +1108,10 @@ fn check_whole(answer: &Element) -> Result<()> {
     }
     // By its type, as `available_calendar` found it: the server may spell its
     // address another way, and no Calendar holds another (RFC 4791 §4.2).
-    let holds_calendar = (answer.children(DAV, "response")).any(is_calendar);
-    holds_calendar
-        .then_some(())
-        .ok_or(CoreError::NotCalDavServer)
+    if !answer.children(DAV, "response").any(is_calendar) {
+        return Err(CoreError::NotCalDavServer);
+    }
+    Ok(())
 }
 
 /// (new term, code only) Whether a `response` describes a Calendar.
@@ -1437,15 +1427,17 @@ impl Element {
             .find_map(|response| response.found(property))
     }
 
+    /// In a `response` or `propstat`, the code of its own `status`, such as
+    /// `404` in `HTTP/1.1 404 Not Found`.
+    fn status_code(&self) -> Option<&str> {
+        (self.child(DAV, "status")).and_then(|status| status.text.split_whitespace().nth(1))
+    }
+
     /// In a `response`, the value of `property` if the server found it
     /// (status 200).
     fn found(&self, property: Property) -> Option<&Element> {
         self.children(DAV, "propstat")
-            .filter(|propstat| {
-                propstat
-                    .child(DAV, "status")
-                    .is_some_and(|status| status_code(status) == Some("200"))
-            })
+            .filter(|propstat| propstat.status_code() == Some("200"))
             .filter_map(|propstat| propstat.child(DAV, "prop"))
             .find_map(|prop| prop.child(property.namespace, property.name))
     }

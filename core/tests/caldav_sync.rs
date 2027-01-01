@@ -1657,8 +1657,7 @@ mod server_objects {
 
     /// ADR 0015: the Ignored Resource holding the UID of a removed Server
     /// Object is fetched again in the same Incoming Sync and takes over,
-    /// whatever tells of the change; the Event stays shown,
-    /// with its content.
+    /// whatever tells of the change; the Event stays shown, with its content.
     #[test]
     fn an_ignored_object_takes_over_when_the_kept_one_goes() {
         for told_by in ToldBy::ALL {
@@ -2300,8 +2299,8 @@ mod ignored_resources {
         (synced, proxy)
     }
 
-    /// Syncs, told by `told_by` what changed, and returns how many
-    /// times it fetched the resource `name` and how many Log lines
+    /// Syncs, told by `told_by` what changed, and returns how many times it
+    /// fetched the resource `name` and how many Log lines
     /// [`resource_log_lines`] counts it wrote.
     fn sync_and_count(
         synced: &OnServer,

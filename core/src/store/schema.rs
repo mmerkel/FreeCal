@@ -95,15 +95,15 @@ const MIGRATIONS: &[&str] = &[
     // doesn't keep, with the ETag it had, so that only a Full Fetch fetches
     // it again before it changes, and the UID that a kept resource already
     // holds; none for one holding several UIDs, no Events, or not read. An
-    // href is never both kept and ignored, which the triggers enforce. A Server Object or
-    // Ignored Resource without an ETag is fetched on every Incoming Sync:
-    // FreeCal couldn't read the server's version, so that the Server
-    // Object's Events are those of the last one it could, or the server gave
-    // none. `round_trip_loss` is the mark of a Round-Trip Loss in the version
-    // whose Events FreeCal has, written with the ETag. It changes what the
-    // details show and what goes to the Log, not what is done. Recurrence
-    // IDs are stored in their one form, given when they come in, and compared
-    // as text, in SQL as in Rust (ADR 0022).
+    // href is never both kept and ignored, which the triggers enforce. A
+    // Server Object or Ignored Resource without an ETag is fetched on every
+    // Incoming Sync: FreeCal couldn't read the server's version, so that the
+    // Server Object's Events are those of the last one it could, or the
+    // server gave none. `round_trip_loss` is the mark of a Round-Trip Loss in
+    // the version whose Events FreeCal has, written with the ETag. It changes
+    // what the details show and what goes to the Log, not what is done.
+    // Recurrence IDs are stored in their one form, given when they come in,
+    // and compared as text, in SQL as in Rust (ADR 0022).
     //
     // No table holds the Unsent Changes: one is a row of the view
     // `unsent_event_entry`, an Event Entry of a server Calendar whose two

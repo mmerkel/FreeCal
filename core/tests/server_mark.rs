@@ -482,9 +482,7 @@ fn a_create_at_the_address_of_an_event_gone_from_the_server_is_taken_in_by_the_i
 
     on_server.sync();
 
-    let mut titles = on_server.titles();
-    titles.sort();
-    assert_eq!(titles, ["New", "Standup moved"]);
+    assert_eq!(on_server.sorted_titles(), ["New", "Standup moved"]);
     assert_eq!(on_server.differing(), [""; 0]);
     on_server.assert_marked_as_on_the_server();
 }
@@ -967,16 +965,12 @@ fn a_resource_without_an_etag_on_a_server_without_sync_tokens_is_fetched_or_gone
         ["standup", "review"].map(fetches),
         [before[0] + 1, before[1]]
     );
-    let mut titles = on_server.titles();
-    titles.sort();
-    assert_eq!(titles, ["Edited", "Review"]);
+    assert_eq!(on_server.sorted_titles(), ["Edited", "Review"]);
     assert_eq!(on_server.unsent(on_server.work), 1, "it waited");
 
     on_server.sync();
 
-    let mut titles = on_server.titles();
-    titles.sort();
-    assert_eq!(titles, ["Edited", "Review"]);
+    assert_eq!(on_server.sorted_titles(), ["Edited", "Review"]);
     assert_eq!(on_server.unsent(on_server.work), 0);
     assert!(on_server.on_the_server("standup").contains("Edited"));
     on_server.assert_marked_as_on_the_server();
