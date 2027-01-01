@@ -632,10 +632,13 @@ fn hostile_managed_and_unimplemented_fields_cant_change_the_structure() {
         "every kind is reported"
     );
     assert_well_formed(&sent);
-    assert_eq!(guests::attendees(&sent), Some(Vec::new()), "{sent}");
     assert!(!sent.contains("injected"));
     let read = events_of(&sent);
     assert_eq!(read.len(), 1, "{sent}");
+    assert!(
+        !guests::has_guests(&read[0].unimplemented, &[]),
+        "no attendee: {sent}"
+    );
     assert_eq!(read[0].uid, uid.replace("\r\n", "\n"));
     assert_eq!(read[0].title, text("title").replace("\r\n", "\n"));
     assert_eq!(read[0].location, text("location"));
@@ -894,6 +897,133 @@ fn two_entry_versions_of_one_occurrence_are_refused() {
     let events = [(&recurring, &tree), (&later, &tree), (&later, &tree)];
 
     write_resource("a", &events, now()).unwrap();
+}
+
+/// A `VEVENT` of UID `a` with the content lines `lines`.
+fn bare_vevent(lines: &str) -> String {
+    format!("BEGIN:VEVENT\r\nUID:a\r\nDTSTAMP:20261001T000000Z\r\n{lines}END:VEVENT\r\n")
+}
+
+/// The text of one `VTIMEZONE` as the writer writes it.
+fn vtimezone_text(tzid: &str, zone: Tz, from: NaiveDateTime) -> String {
+    let mut out = Lines::default();
+    vtimezone(tzid, zone, from, &mut out);
+    out.text
+}
+
+/// The Events of `text`, of one UID, read in Berlin, so pinned to it where
+/// they float, and written: the text, which the writer's read-back checks.
+fn pinned_in_berlin(text: &str) -> String {
+    let berlin = PinningZones::to("Europe/Berlin".parse().unwrap());
+    let read = read_events("test.ics", text.as_bytes(), &berlin).unwrap();
+    let events: Vec<_> = (read.events.iter().chain(&read.exceptions))
+        .map(|event| (EventFields::from(event), event.unimplemented.clone()))
+        .collect();
+    write("a", &events)
+}
+
+/// The content lines of the times of `text`, without its `VTIMEZONE`s.
+fn time_lines(text: &str) -> Vec<String> {
+    let times = ["DTSTART", "DTEND", "RRULE", "EXDATE", "RDATE", "RECURRENCE"];
+    (content_lines(text).into_iter())
+        .skip_while(|line| line != "BEGIN:VEVENT")
+        .filter(|line| times.iter().any(|name| line.starts_with(name)))
+        .collect()
+}
+
+/// ADR 0007, rule 4: with nothing that needs a `VTIMEZONE`.
+#[test]
+fn a_pinned_event_is_written_floating_as_received() {
+    let text = pinned_in_berlin(&format!(
+        "BEGIN:VCALENDAR\r\n{}{}END:VCALENDAR\r\n",
+        bare_vevent(
+            "DTSTART:20261012T090000\r\nDTEND:20261012T100000\r\n\
+             RRULE:FREQ=WEEKLY;UNTIL=20261221T090000\r\n\
+             EXDATE:20261019T090000,20261102T090000\r\nRDATE:20261014T090000\r\n"
+        ),
+        bare_vevent(
+            "RECURRENCE-ID:20261026T090000\r\nDTSTART:20261027T090000\r\n\
+             DTEND:20261027T100000\r\n"
+        ),
+    ));
+    assert_eq!(
+        time_lines(&text),
+        [
+            "DTSTART:20261012T090000",
+            "DTEND:20261012T100000",
+            "RRULE:FREQ=WEEKLY;UNTIL=20261221T090000",
+            "EXDATE:20261019T090000,20261102T090000",
+            "RDATE:20261014T090000",
+            "RECURRENCE-ID:20261026T090000",
+            "DTSTART:20261027T090000",
+            "DTEND:20261027T100000",
+        ]
+    );
+    assert!(!text.contains("VTIMEZONE"), "{text}");
+}
+
+/// An Exception with a zone beside a pinned Recurring Event floats only in
+/// its recurrence ID, and a pinned one beside a Recurring Event with a zone
+/// in all but it.
+#[test]
+fn a_pinned_event_floats_beside_one_that_has_a_zone() {
+    let uid = |recurring: &str, exception: &str| {
+        let text = pinned_in_berlin(&format!(
+            "BEGIN:VCALENDAR\r\n{}{}END:VCALENDAR\r\n",
+            bare_vevent(&format!("{recurring}RRULE:FREQ=DAILY;COUNT=9\r\n")),
+            bare_vevent(exception),
+        ));
+        let times = time_lines(&text).into_iter();
+        times
+            .filter(|line| !line.starts_with("RRULE"))
+            .collect::<Vec<_>>()
+    };
+    let berlin = "DTSTART;TZID=Europe/Berlin:20261012T090000";
+    assert_eq!(
+        uid(
+            "DTSTART:20261012T090000\r\n",
+            "RECURRENCE-ID:20261013T090000\r\nDTSTART;TZID=Europe/Paris:20261013T110000\r\n",
+        ),
+        [
+            "DTSTART:20261012T090000",
+            "DTEND:20261012T090000",
+            "RECURRENCE-ID:20261013T090000",
+            "DTSTART;TZID=Europe/Paris:20261013T110000",
+            "DTEND;TZID=Europe/Paris:20261013T110000",
+        ]
+    );
+    assert_eq!(
+        uid(
+            &format!("{berlin}\r\n"),
+            "RECURRENCE-ID;TZID=Europe/Berlin:20261013T090000\r\nDTSTART:20261013T110000\r\n",
+        ),
+        [
+            berlin,
+            "DTEND;TZID=Europe/Berlin:20261012T090000",
+            "RECURRENCE-ID;TZID=Europe/Berlin:20261013T090000",
+            "DTSTART:20261013T110000",
+            "DTEND:20261013T110000",
+        ]
+    );
+}
+
+/// With one end floating, an Event is pinned to the zone of the other
+/// (ADR 0007, rule 3), which a floating time of the UID wouldn't read in.
+#[test]
+fn an_event_pinned_to_another_zone_than_the_uids_is_written_in_its_zone() {
+    let text = pinned_in_berlin(&format!(
+        "BEGIN:VCALENDAR\r\n{}{}END:VCALENDAR\r\n",
+        bare_vevent("DTSTART:20261012T090000\r\nRRULE:FREQ=DAILY;COUNT=9\r\n"),
+        bare_vevent(
+            "RECURRENCE-ID:20261013T090000\r\nDTSTART:20261013T110000\r\n\
+             DTEND;TZID=Asia/Tokyo:20261013T120000\r\n"
+        ),
+    ));
+    let lines = time_lines(&text);
+    assert!(
+        lines.contains(&"DTSTART;TZID=Asia/Tokyo:20261013T110000".to_owned()),
+        "{lines:?}"
+    );
 }
 
 /// The single Events of a UID that the enumeration places Unimplemented

@@ -1,17 +1,10 @@
 mod support;
 
-use support::reference;
-
 use std::sync::{Arc, Mutex, Weak};
 
-use freecal_core::{
-    CalendarId, Colour, Core, EventEntryId, FIRST_SYNC_PAGE, Piece, Signal, SyncStatus,
-    link_allowed,
-};
+use freecal_core::{CalendarId, Core, FIRST_SYNC_PAGE, Piece, Signal, SyncStatus, link_allowed};
 use support::radicale::{NewCalendar, Radicale, User};
-use support::{
-    Harness, add_account, all_day, ctrl_z, date, details, draft, event, ics, timed, titles,
-};
+use support::{Harness, add_account, all_day, date, details, event, ics, timed, titles};
 
 fn server_calendar(radicale: &Radicale, user: &User) -> String {
     radicale.create_calendar(
@@ -112,126 +105,15 @@ fn a_recurring_event_comes_with_its_exceptions() {
     let occurrences = core
         .occurrences(date("2026-10-01"), date("2026-11-01"))
         .unwrap();
-    let (_, served) = radicale.get_event(&user, &work, "weekly");
+    let (etag, _) = radicale.get_event(&user, &work, "weekly");
     let held = |occurrence: usize| {
-        core.original_server_data(occurrences[occurrence].reference.identity.event)
-            .unwrap()
-            .map(|server| server.data)
+        harness
+            .held_object(occurrences[occurrence].reference.identity.event)
+            .expect("a Server Object")
     };
-    assert_eq!(held(0), Some(served.clone()));
-    assert_eq!(held(1), Some(served));
-}
-
-/// A pulled Event, in a Calendar of a new Core, and the Core's Local
-/// Calendar "Home".
-fn pulled_standup() -> (Harness, Core, CalendarId, CalendarId) {
-    let radicale = Radicale::shared();
-    let user = radicale.user();
-    let work = server_calendar(radicale, &user);
-    radicale.put_event(
-        &user,
-        &work,
-        "standup",
-        ics(&event(
-            "standup",
-            "DTSTART:20261005T070000Z",
-            "DTEND:20261005T073000Z",
-        )),
-    );
-    let harness = Harness::new();
-    let core = harness.open_without_starting_calendars();
-    let account = add_account(&core, radicale, &user);
-    let work = core.add_calendars(account, &[work]).unwrap()[0].id;
-    core.set_calendar_read_only(work, false).unwrap();
-    let local = core.list_accounts().unwrap()[0].id;
-    let home = core
-        .create_calendar(local, "Home", Colour::parse("#3366cc").unwrap())
-        .unwrap()
-        .id;
-    (harness, core, work, home)
-}
-
-mod original_server_data {
-    use super::*;
-
-    fn standup(core: &Core) -> EventEntryId {
-        core.occurrences(date("2026-10-05"), date("2026-10-06"))
-            .unwrap()[0]
-            .reference
-            .identity
-            .event
-    }
-
-    #[test]
-    fn an_event_freecal_makes_has_none() {
-        let (_harness, core, work, home) = pulled_standup();
-
-        for calendar_id in [work, home] {
-            let made = core
-                .create_event(draft(
-                    calendar_id,
-                    "Lunch",
-                    timed("2026-10-06T12:00:00", "2026-10-06T13:00:00"),
-                ))
-                .unwrap();
-            assert_eq!(core.original_server_data(made).unwrap(), None);
-        }
-    }
-
-    #[test]
-    fn stays_through_an_edit() {
-        let (_harness, core, work, _) = pulled_standup();
-        let id = standup(&core);
-        let pulled = core.original_server_data(id).unwrap();
-
-        core.edit_event(
-            &reference(&core, id),
-            draft(
-                work,
-                "Standup, longer",
-                timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
-            ),
-        )
-        .unwrap();
-
-        assert!(pulled.is_some());
-        assert_eq!(core.original_server_data(id).unwrap(), pulled);
-    }
-
-    #[test]
-    fn goes_with_a_move_to_another_calendar_and_comes_back_with_its_undo() {
-        let (_harness, core, _, home) = pulled_standup();
-        let id = standup(&core);
-        let pulled = core.original_server_data(id).unwrap();
-
-        core.edit_event(
-            &reference(&core, id),
-            draft(
-                home,
-                "standup",
-                timed("2026-10-05T09:00:00", "2026-10-05T09:30:00"),
-            ),
-        )
-        .unwrap();
-        assert_eq!(core.original_server_data(standup(&core)).unwrap(), None);
-        ctrl_z(&core);
-
-        assert!(pulled.is_some());
-        assert_eq!(core.original_server_data(standup(&core)).unwrap(), pulled);
-    }
-
-    #[test]
-    fn comes_back_with_the_undo_of_a_delete() {
-        let (_harness, core, _, _) = pulled_standup();
-        let id = standup(&core);
-        let pulled = core.original_server_data(id).unwrap();
-
-        core.delete_event(&reference(&core, id)).unwrap();
-        ctrl_z(&core);
-
-        assert!(pulled.is_some());
-        assert_eq!(core.original_server_data(standup(&core)).unwrap(), pulled);
-    }
+    assert!(held(0).href.ends_with("/weekly.ics"));
+    assert_eq!(held(0).etag, Some(etag));
+    assert_eq!(held(1), held(0));
 }
 
 #[test]
@@ -563,7 +445,7 @@ mod hostile {
     }
 
     #[test]
-    fn its_server_data_is_stored_as_the_server_serves_it() {
+    fn its_server_object_is_kept_with_its_href_and_etag() {
         let radicale = Radicale::shared();
         let (user, work) = on_radicale();
         let harness = Harness::new();
@@ -576,12 +458,10 @@ mod hostile {
         let occurrences = core
             .occurrences(date("2026-10-05"), date("2026-10-06"))
             .unwrap();
-        let stored = core
-            .original_server_data(occurrences[0].reference.identity.event)
-            .unwrap()
+        let stored = harness
+            .held_object(occurrences[0].reference.identity.event)
             .unwrap();
-        let (etag, served) = radicale.get_event(&user, &work, "hostile");
-        assert_eq!(stored.data, served);
+        let (etag, _) = radicale.get_event(&user, &work, "hostile");
         assert_eq!(stored.etag, Some(etag));
         assert!(stored.href.ends_with("/hostile.ics"), "{}", stored.href);
     }

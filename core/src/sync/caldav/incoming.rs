@@ -1,6 +1,6 @@
 //! The CalDAV Incoming Sync: what changed in a Calendar on its server,
 //! asked for before its Snapshot is begun ([`changes`]), then brought
-//! into its local copy as one Snapshot, with its Mirror writes
+//! into its local copy as one Snapshot, with its writes of the CalDAV table
 //! in the same Database Transaction. Fetched resources are matched with the
 //! Known Server Resources by address, and a CalDAV Server Object is its
 //! Calendar and UID: an Ambiguous UID is kept by one at a time (ADR 0015).
@@ -11,14 +11,15 @@ use std::sync::Mutex;
 use chrono_tz::Tz;
 
 use super::{
-    Holds, Ignored, KnownServerResource, delete_if_unkept, fixed_order, forget_ignored, ignore,
-    ignored_to_fetch, mirror, read_caldav_resource, remove_object, unreadable,
+    Holds, Ignored, KnownServerResource, ResourceVersion, delete_if_unkept, fixed_order,
+    forget_ignored, ignore, ignored_to_fetch, keep_object, read_caldav_resource, remove_object,
+    unreadable,
 };
-use crate::event::{self, ServerObject};
+use crate::event::{self, Loaded};
 use crate::history::SnapshotOrigin;
 use crate::history::SnapshotWriter;
-use crate::ical::read::{PinningZones, read_events};
-use crate::remote::{Changes, KnownVersions, Remote};
+use crate::ical::read::PinningZones;
+use crate::remote::{Changes, KnownVersions, Remote, ServerObject};
 use crate::store::{CalendarToSync, Store};
 use crate::sync::Recorder;
 use crate::{CalendarId, ImportedEvent, Result};
@@ -68,7 +69,7 @@ fn first_sync(
 ) -> Result<()> {
     let state = remote.all_events(url, display, &mut |fetched, zone| {
         record(SnapshotOrigin::FirstSync, &mut |snapshot_writer| {
-            mirror_and_propagate(snapshot_writer, calendar_id, &fetched, &[], zone)
+            keep_and_propagate(snapshot_writer, calendar_id, &fetched, &[], zone)
         })
     })?;
     store.lock().unwrap().write(|database_transaction| {
@@ -98,14 +99,14 @@ fn changes(
 }
 
 /// Brings `changes` into the Calendar `calendar_id` in `snapshot_writer`,
-/// as [`mirror_and_propagate`] does it, and records its new sync state with
+/// as [`keep_and_propagate`] does it, and records its new sync state with
 /// them.
 fn incoming_sync(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     changes: &Changes,
 ) -> Result<()> {
-    mirror_and_propagate(
+    keep_and_propagate(
         snapshot_writer,
         calendar_id,
         &changes.changed,
@@ -125,30 +126,31 @@ struct Candidate<'a> {
 
 impl Candidate<'_> {
     fn fixed_order(&self) -> (bool, &str) {
-        fixed_order(&self.object.href, self.events)
+        let only_exceptions = (self.events.iter()).all(|event| event.recurrence_id.is_some());
+        fixed_order(&self.object.href, only_exceptions)
     }
 }
 
-/// Mirrors and propagates the resources `fetched` into the Calendar
+/// Keeps and propagates the resources `fetched` into the Calendar
 /// `calendar_id` in `snapshot_writer`, their floating times pinned to
 /// `zone`, and removes those at the addresses `removed`. A removed Server
 /// Object, or one that no longer holds the UID it kept, goes from the
-/// Mirror first, and the UID's Events with it unless a resource takes
+/// CalDAV table first, and the UID's Events with it unless a resource takes
 /// over. The resources holding one UID, an Ambiguous UID when there are
 /// several, compete to keep it as [`keep`] decides; the one keeping it is
-/// mirrored, and propagated to the UID's Events as
+/// the UID's Server Object, and propagated to the UID's Events as
 /// [`event::propagate_to_events`] writes them, and the others are
 /// Ignored Resources. A resource holding nothing FreeCal keeps isn't
-/// mirrored; one holding several UIDs, which RFC 4791 §4.1 forbids, or an
+/// kept; one holding several UIDs, which RFC 4791 §4.1 forbids, or an
 /// Event that doesn't repeat with Exceptions, which RFC 5545 forbids, is an
 /// Ignored Resource ([`ignore`]), and an Ignored Resource that now holds
 /// nothing, or is removed, is forgotten. One FreeCal can't read loses its
 /// ETag, so that it is fetched again ([`unreadable`]): a Server Object
-/// keeps its last readable version, UID and Events, an Ignored Resource
+/// keeps its UID and the Events of its last readable version, an Ignored Resource
 /// its UID, and a new one becomes an Ignored Resource. A Server Object
 /// holds its whole UID, so its Exceptions take the form of the Recurring
 /// Event it holds, or none without one (ADR 0022).
-fn mirror_and_propagate(
+fn keep_and_propagate(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     fetched: &[ServerObject],
@@ -157,7 +159,7 @@ fn mirror_and_propagate(
 ) -> Result<()> {
     snapshot_writer.writable(calendar_id)?;
     // First every Server Object that goes or stops keeping its UID goes, so
-    // that the UID is free for another before any is mirrored, and its
+    // that the UID is free for another before any is kept, and its
     // address for another UID.
     let mut lost = Vec::new();
     for href in removed {
@@ -187,7 +189,7 @@ fn mirror_and_propagate(
                 ignore(
                     snapshot_writer,
                     calendar_id,
-                    object,
+                    &ResourceVersion::of(object),
                     Ignored::SeveralUids(uids),
                 )?;
             }
@@ -195,7 +197,7 @@ fn mirror_and_propagate(
                 ignore(
                     snapshot_writer,
                     calendar_id,
-                    object,
+                    &ResourceVersion::of(object),
                     Ignored::ExceptionsOfASingleEvent { uid },
                 )?;
             }
@@ -209,7 +211,7 @@ fn mirror_and_propagate(
         }
     }
     for (uid, candidates) in by_uid {
-        keep(snapshot_writer, calendar_id, uid, &candidates, &pinning)?;
+        keep(snapshot_writer, calendar_id, uid, &candidates)?;
     }
     for uid in lost {
         delete_if_unkept(snapshot_writer, calendar_id, &uid)?;
@@ -218,7 +220,7 @@ fn mirror_and_propagate(
 }
 
 /// Removes the Server Object at `href` in the Calendar `calendar_id` from
-/// the Mirror if `goes` says so of the UID it keeps, and returns that UID.
+/// the CalDAV table if `goes` says so of the UID it keeps, and returns that UID.
 fn remove_at(
     snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,
@@ -237,7 +239,7 @@ fn remove_at(
 
 /// Decides which of `candidates`, the fetched resources holding `uid` in
 /// the Calendar `calendar_id`, keeps the UID, an Ambiguous UID when they
-/// are several or a Server Object holds it already, mirrors it and
+/// are several or a Server Object holds it already, keeps it and
 /// propagates it to the UID's Events, and makes the others Ignored
 /// Resources holding `uid` (ADR 0015). The Server Object keeping `uid`
 /// keeps it as long as it holds it: when it is a candidate, it keeps it,
@@ -245,15 +247,16 @@ fn remove_at(
 /// keeping `uid`, as when it went in this Incoming Sync, removed, moved to
 /// another address or holding something else now, the first candidate by
 /// the [`fixed_order`] keeps it. In a First Sync, every Server Object was
-/// mirrored in the same Incoming Sync, so the one keeping `uid` competes
+/// fetched in the same Incoming Sync, so the one keeping `uid` competes
 /// with the candidates by the fixed order, and becomes an Ignored Resource
-/// if one comes first.
+/// if one comes first. Whether it holds only Exceptions is told by the
+/// UID's current Events, as its text isn't kept: a user's change made in the
+/// middle of the First Sync counts too.
 fn keep(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     uid: &str,
     candidates: &[Candidate],
-    pinning: &PinningZones,
 ) -> Result<()> {
     let first = candidates
         .iter()
@@ -272,10 +275,10 @@ fn keep(
             {
                 Some(index)
             } else if snapshot_writer.origin() == SnapshotOrigin::FirstSync
-                && let Ok(read) = read_events(&held.href, held.data.as_bytes(), pinning)
-                && let Holds::OneUid { events, .. } = Holds::of(read)
+                && let only_exceptions =
+                    Loaded::of_uid(snapshot_writer, calendar_id, uid)?.only_exceptions()
                 && let Some(index) = first.filter(|&index| {
-                    candidates[index].fixed_order() < fixed_order(&held.href, &events)
+                    candidates[index].fixed_order() < fixed_order(&held.href, only_exceptions)
                 })
             {
                 remove_object(snapshot_writer.database_transaction(), calendar_id, uid)?;
@@ -297,10 +300,10 @@ fn keep(
         return Ok(());
     };
     let Candidate { object, events } = candidates[index];
-    mirror(
+    keep_object(
         snapshot_writer.database_transaction(),
         calendar_id,
-        object,
+        &ResourceVersion::of(object),
         uid,
     )?;
     event::propagate_to_events(snapshot_writer, calendar_id, uid, events)?;
@@ -321,7 +324,7 @@ fn ignore_others(
             ignore(
                 snapshot_writer,
                 calendar_id,
-                candidate.object,
+                &ResourceVersion::of(candidate.object),
                 Ignored::UidKept { uid, kept_by },
             )?;
         }

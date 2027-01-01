@@ -1,12 +1,13 @@
 //! Who counts as a Guest (new term: an attendee of an Event who isn't the
-//! user, spec: "Attendees"). An Event has guests when the Corresponding
-//! Server Object of its UID names a Guest in an `ATTENDEE` of any of its
-//! Events. It is then read-only, as an Event of a Read-only Calendar is
-//! (US-46): the Snapshot Writer refuses every change to it but an Incoming
-//! Sync's, an Undo's and a redo's. That holds for the whole Recurring Event,
-//! as FreeCal writes a UID's Server Object as one piece: an Exception with a
-//! Guest makes all of it read-only. An Event that no Server Object holds, such
-//! as one of a Local Calendar, has none.
+//! user, spec: "Attendees"). An Event has guests when its UID has a
+//! Corresponding Server Object and the Unimplemented Fields of any of the
+//! UID's Events name a Guest in an `ATTENDEE`. It is then read-only, as an
+//! Event of a Read-only Calendar is (US-46): the Snapshot Writer refuses
+//! every change to it but an Incoming Sync's, an Undo's and a redo's. That
+//! holds for the whole Recurring Event, as FreeCal writes a UID's Server
+//! Object as one piece: an Exception with a Guest makes all of it
+//! read-only. An Event that no Server Object holds, such as one of a Local
+//! Calendar or one imported and not sent yet, has none.
 //!
 //! How the core knows the user: by an Account's Own Addresses (new term:
 //! the calendar user addresses that name the user on its server), read
@@ -22,7 +23,11 @@
 //! Addresses compare in one form ([`compared`]): without `mailto:` and in
 //! lower case, as servers and clients write the same address in either.
 
-use crate::ical::read::read_vcalendars;
+use crate::unimplemented::{UnimplementedFields, UnimplementedValue};
+
+/// The Unimplemented Field an attendee of an Event is kept in. Those of an
+/// alarm, which get its emails, are inside the alarm's.
+const ATTENDEE: &str = "ical:ATTENDEE";
 
 /// An address in the form addresses compare in: trimmed, without
 /// surrounding quotes and a `mailto:`, in lower case.
@@ -42,27 +47,6 @@ fn add_compared(addresses: &mut Vec<String>, address: &str) {
     if !address.is_empty() && !addresses.contains(&address) {
         addresses.push(address);
     }
-}
-
-/// The `ATTENDEE`s of every Event of the iCalendar text `text`, each once,
-/// in the form addresses compare in; `None` for text FreeCal can't read.
-/// The attendees of an alarm get its emails and aren't the Event's.
-pub(crate) fn attendees(text: &str) -> Option<Vec<String>> {
-    read_vcalendars(text, |roots| {
-        let mut attendees = Vec::new();
-        for event in roots
-            .iter()
-            .flat_map(|root| &root.components)
-            .filter(|component| component.name.as_str().eq_ignore_ascii_case("VEVENT"))
-        {
-            for property in &event.properties {
-                if property.name.as_str().eq_ignore_ascii_case("ATTENDEE") {
-                    add_compared(&mut attendees, property.val.as_str());
-                }
-            }
-        }
-        attendees
-    })
 }
 
 /// A CalDAV Account's Own Addresses: the addresses its server gives for the
@@ -89,43 +73,28 @@ pub(crate) fn read_stored(text: &str) -> Option<Vec<String>> {
     serde_json::from_str(text).ok()
 }
 
-/// Whether an Event has guests, from the attendees of its Corresponding
-/// Server Object and its Account's Own Addresses: an attendee that isn't
-/// one of them is a Guest.
-pub(crate) fn has_guests(attendees: &[String], own_addresses: &[String]) -> bool {
-    attendees
-        .iter()
-        .any(|attendee| !own_addresses.contains(attendee))
+/// Whether an Event with the Unimplemented Fields `unimplemented` names a
+/// Guest: an attendee that isn't one of its Account's Own Addresses
+/// `own_addresses`. One without an address names nobody.
+pub(crate) fn has_guests(unimplemented: &UnimplementedFields, own_addresses: &[String]) -> bool {
+    unimplemented.fields().iter().any(|field| {
+        let UnimplementedValue::Property { value, .. } = &field.value else {
+            return false;
+        };
+        let address = compared(value);
+        field.name == ATTENDEE && !address.is_empty() && !own_addresses.contains(&address)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ical::read::tests::{read, vevent};
 
-    fn object(events: &str) -> String {
-        format!("BEGIN:VCALENDAR\nVERSION:2.0\n{events}END:VCALENDAR\n").replace('\n', "\r\n")
-    }
-
-    #[test]
-    fn the_attendees_of_every_event_count_in_one_form_and_not_those_of_alarms() {
-        let text = object(
-            "BEGIN:VEVENT\nUID:a\nATTENDEE;CN=Bob:MAILTO:Bob@Example.com\n\
-             ATTENDEE:\"mailto:carol@example.com\"\n\
-             BEGIN:VALARM\nACTION:EMAIL\nATTENDEE:mailto:alarm@example.com\nEND:VALARM\n\
-             END:VEVENT\n\
-             BEGIN:VEVENT\nUID:a\nRECURRENCE-ID:20261012T090000Z\n\
-             ATTENDEE:mailto:bob@example.com\nATTENDEE;CUTYPE=ROOM:urn:uuid:Room-1\n\
-             END:VEVENT\n",
-        );
-        assert_eq!(
-            attendees(&text).unwrap(),
-            ["bob@example.com", "carol@example.com", "urn:uuid:room-1"]
-        );
-    }
-
-    #[test]
-    fn text_freecal_can_t_read_has_no_attendees() {
-        assert_eq!(attendees("ATTENDEE:mailto:bob@example.com"), None);
+    /// The Unimplemented Fields of an Event with the property lines
+    /// `lines`, as the reader keeps them.
+    fn unimplemented(lines: &str) -> UnimplementedFields {
+        read(&vevent(lines)).events.remove(0).unimplemented
     }
 
     #[test]
@@ -142,13 +111,22 @@ mod tests {
     }
 
     #[test]
-    fn a_guest_is_an_attendee_without_an_own_address() {
+    fn a_guest_is_an_attendee_of_the_event_without_an_own_address() {
         let own = ["anna@example.com".to_owned()];
-        let with_bob = ["anna@example.com".to_owned(), "bob@example.com".to_owned()];
-        assert!(!has_guests(&[], &own));
-        assert!(!has_guests(&own, &own));
-        assert!(has_guests(&with_bob, &own));
-        assert!(has_guests(&own, &[]));
+        let anna = "ATTENDEE;CN=Anna:MAILTO:Anna@Example.com\r\n";
+        let bob = "ATTENDEE:mailto:bob@example.com\r\n";
+        let none = |lines: &str| !has_guests(&unimplemented(lines), &own);
+        assert!(none(""));
+        assert!(none(anna));
+        assert!(none("ATTENDEE:mailto:\r\n"));
+        assert!(none(&format!(
+            "BEGIN:VALARM\r\nACTION:EMAIL\r\n{bob}END:VALARM\r\n"
+        )));
+        assert!(none("ORGANIZER:mailto:bob@example.com\r\n"));
+        assert!(!none(bob));
+        assert!(!none(&format!("{anna}{bob}")));
+        assert!(!none("attendee;CUTYPE=ROOM:urn:uuid:Room-1\r\n"));
+        assert!(has_guests(&unimplemented(anna), &[]));
     }
 
     #[test]

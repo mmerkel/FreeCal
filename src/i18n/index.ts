@@ -50,7 +50,6 @@ const errorMessages: Record<WordedCode, MessageKey> = {
   invalidRepeat: 'error.invalidRepeat',
   occurrenceNotFound: 'error.occurrenceNotFound',
   dayOnlyFromFirst: 'error.dayOnlyFromFirst',
-  unreadableServerObject: 'error.unreadableServerObject',
   emptyCalendarName: 'error.emptyCalendarName',
   invalidColour: 'error.invalidColour',
   localAccountCannotBeRemoved: 'error.localAccountCannotBeRemoved',

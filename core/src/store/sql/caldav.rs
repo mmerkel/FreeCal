@@ -1,25 +1,21 @@
-//! The Sync Engine's writes of CalDAV's Mirror table, `caldav_server_object`
-//! (ADR 0015): a CalDAV Server Object's iCalendar text as
-//! received, with the one UID it holds, which no other in its Calendar
-//! holds; and of the Ignored Resources,
-//! `caldav_ignored_resource`, which aren't part of the Mirror. Each takes a
+//! The CalDAV table, `caldav_server_object` (ADR 0019): where each CalDAV
+//! Server Object is and its ETag, with the one UID it holds, which no other
+//! in its Calendar holds; and the Ignored Resources,
+//! `caldav_ignored_resource`. The Sync Engine alone writes and reads them,
+//! but for [`Store::has_guests`]: each write takes a
 //! [`SyncEngineWritePermission`], which only [`crate::sync`] can make, and is
-//! a method of a [`DatabaseTransaction`]. The CalDAV Sender's writes of the
-//! Unsent Changes sit here too until ticket 192. The CalDAV Sync Engine's
-//! reads of those tables sit here too, methods of [`Store`]. The Corresponding Server
-//! Object, which the Provider-neutral Sender and Conflicts read (ADR 0014),
-//! stays with the shared readers.
+//! a method of a [`DatabaseTransaction`], and the reads are methods of
+//! [`Store`]. The CalDAV Sender's writes of the Unsent Changes sit here too
+//! until ticket 192.
 
 use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, params};
 
-use super::super::{StoredRow, computed, row_id, stored};
-use crate::event::ServerObject;
-use crate::guests;
+use super::{StoredRow, computed, row_id, stored};
 use crate::store::{DatabaseTransaction, Store};
 use crate::sync::SyncEngineWritePermission;
-use crate::sync::caldav::KnownServerResource;
+use crate::sync::caldav::{KnownServerResource, ResourceVersion};
 use crate::{CalendarId, Result};
 
 impl Store {
@@ -80,6 +76,37 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Where the Corresponding Server Object of the UID `uid` in a Calendar
+    /// is, and its ETag: the one CalDAV Server Object holding it, as the
+    /// Local Store keeps a UID to one (ADR 0019); none when none holds it.
+    pub fn server_object(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+    ) -> Result<Option<ResourceVersion>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT href, etag, id FROM caldav_server_object \
+                 WHERE calendar_id = ?1 AND uid = ?2",
+                params![calendar_id.0, uid],
+                |row| {
+                    let at = StoredRow::in_calendar(
+                        "caldav_server_object",
+                        row_id(row, 2)?,
+                        calendar_id.0,
+                    );
+                    Ok(ResourceVersion {
+                        href: stored(row, 0, at),
+                        etag: stored(row, 1, at),
+                    })
+                },
+            )
+            .optional()?)
+    }
+}
+
 impl DatabaseTransaction<'_> {
     /// Removes the Unsent Changes of the UID `uid` in a Calendar, whatever
     /// their recurrence IDs, as they were sent.
@@ -115,38 +142,25 @@ impl DatabaseTransaction<'_> {
         Ok(())
     }
 
-    /// Writes `object` as the CalDAV Server Object of a Calendar and the
-    /// UID `uid`, address included, over the one there is (ADR 0015), with
-    /// the attendees of its text (see [`guests`]), so that they always
-    /// match it. It fails if another Server Object of the Calendar is at
-    /// its address. An Ignored Resource at its address leaves
-    /// `caldav_ignored_resource`, as an href is never both mirrored and
-    /// ignored.
+    /// Writes that the CalDAV Server Object of a Calendar and the UID `uid`
+    /// is at `object`'s address with its ETag, over the one there is (ADR
+    /// 0019). It fails if another Server Object of the Calendar is at its
+    /// address. An Ignored Resource at its address leaves
+    /// `caldav_ignored_resource`, as an href is never both kept and ignored.
     pub(crate) fn write_object(
         &self,
         permission: &SyncEngineWritePermission,
         calendar_id: CalendarId,
-        object: &ServerObject,
+        object: &ResourceVersion,
         uid: &str,
     ) -> Result<()> {
         self.forget_ignored_resource(permission, calendar_id, &object.href)?;
         self.tx.execute(
-            "INSERT INTO caldav_server_object (calendar_id, uid, href, etag, data, attendees) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+            "INSERT INTO caldav_server_object (calendar_id, uid, href, etag) \
+             VALUES (?1, ?2, ?3, ?4) \
              ON CONFLICT (calendar_id, uid) DO UPDATE \
-             SET href = excluded.href, etag = excluded.etag, data = excluded.data, \
-             attendees = excluded.attendees",
-            params![
-                calendar_id.0,
-                uid,
-                object.href,
-                object.etag,
-                object.data,
-                guests::stored(
-                    &guests::attendees(&object.data)
-                        .expect("a Server Object is mirrored once read, or as FreeCal wrote it")
-                )
-            ],
+             SET href = excluded.href, etag = excluded.etag",
+            params![calendar_id.0, uid, object.href, object.etag],
         )?;
         Ok(())
     }
@@ -179,7 +193,7 @@ impl DatabaseTransaction<'_> {
     /// Forgets the ETag of the Known Server Resource at `href` in a
     /// Calendar, as FreeCal can't read what the server holds there, so that
     /// it is fetched on every Incoming Sync until it reads (ADR 0015). A
-    /// CalDAV Server Object keeps its text and UID, and an Ignored Resource
+    /// CalDAV Server Object keeps its UID, and an Ignored Resource
     /// its UID; a resource FreeCal doesn't know yet becomes an Ignored
     /// Resource with neither ETag nor UID. Returns whether it became
     /// unreadable: it is new, or its ETag was known.
@@ -241,14 +255,14 @@ impl DatabaseTransaction<'_> {
     /// Remembers the CalDAV resource `object` of a Calendar as an Ignored
     /// Resource with its ETag and `uid`, the UID it holds that a Server
     /// Object keeps, none if it holds several, or updates both of the one
-    /// at its address. The Mirror must hold nothing at its address. Returns
+    /// at its address. No Server Object may be at its address. Returns
     /// whether it changed: it is new, or was remembered with another ETag
     /// or none.
     pub(crate) fn ignore_resource(
         &self,
         _: &SyncEngineWritePermission,
         calendar_id: CalendarId,
-        object: &ServerObject,
+        object: &ResourceVersion,
         uid: Option<&str>,
     ) -> Result<bool> {
         let remembered = self.etag_at("caldav_ignored_resource", calendar_id, &object.href)?;
@@ -282,14 +296,14 @@ impl DatabaseTransaction<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::StoredRow;
-    use super::super::super::malfunction_line;
-    use super::super::super::tests::{damaged, stop_of};
+    use super::super::StoredRow;
+    use super::super::malfunction_line;
+    use super::super::tests::{damaged, stop_of};
 
     /// The ETag reader stops FreeCal on an ETag that doesn't read.
     #[test]
     fn a_stored_etag_that_doesnt_read_stops_freecal() {
-        let d = damaged("UPDATE caldav_server_object SET etag = X'00'");
+        let d = damaged("UPDATE caldav_server_object SET etag = CAST(X'FF' AS TEXT)");
         let id = d
             .store
             .connection()

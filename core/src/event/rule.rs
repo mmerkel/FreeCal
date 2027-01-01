@@ -603,6 +603,23 @@ impl RepeatRule {
         &self.text
     }
 
+    /// (new term, code only) The rule as the writers send it for a pinned
+    /// Event at `times` (ADR 0007, rule 4): the text as stored, but with the
+    /// `UNTIL` as the floating wall time in the Pinned Zone it was read from.
+    pub(crate) fn text_floating(&self, times: &EventTimes) -> String {
+        let parts = self.text.split(';').map(|part| {
+            let (Some((name, _)), Some(wall)) = (part.split_once('='), self.rule.until_wall(times))
+            else {
+                return part.to_owned();
+            };
+            match name.eq_ignore_ascii_case("UNTIL") {
+                true => format!("{name}={}", wall.format("%Y%m%dT%H%M%S")),
+                false => part.to_owned(),
+            }
+        });
+        parts.collect::<Vec<_>>().join(";")
+    }
+
     /// The starts the rule gives its Event, in order, as wall times in its
     /// start's zone. Cancelled ones are among them.
     fn starts(&self) -> impl Iterator<Item = NaiveDateTime> + '_ {

@@ -36,6 +36,7 @@ use crate::store::{
     StoredEvent, UidEvent, WriteOrder,
 };
 use crate::sync::SendFailure;
+use crate::unimplemented::UnimplementedFields;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
 
 pub use recurrence_id::RecurrenceId;
@@ -45,7 +46,7 @@ pub(crate) use schedule::EventSchedule;
 pub(crate) use scope::{Edit, edit_event, edit_occurrence, exception_counts};
 pub use scope::{ExceptionCounts, Scope, ScopeChoice, ScopeExceptions, TakenFields, WiderChoice};
 pub(crate) use times::{EventFields, EventTimesText, StoredRange, instant};
-pub use times::{EventTimes, ServerObject, ShownTimes};
+pub use times::{EventTimes, ShownTimes};
 
 /// What the user gives an Event when creating or editing it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -414,6 +415,21 @@ impl Loaded {
         Ok(Self::sorted(calendar_id, uid.to_owned(), events))
     }
 
+    /// Whether none of the Events isn't an Exception, also when there are
+    /// none.
+    pub fn only_exceptions(&self) -> bool {
+        self.event.is_none()
+    }
+
+    /// The Managed Fields and Unimplemented Fields of each of the Events.
+    pub fn contents(&self) -> Vec<(&EventFields, &UnimplementedFields)> {
+        let event = self.event.iter().map(|(_, content)| content);
+        let exceptions = self.exceptions.iter().map(|exception| &exception.content);
+        (event.chain(exceptions))
+            .map(|content| (&content.fields, &content.unimplemented))
+            .collect()
+    }
+
     /// `events`, those of a Calendar with one UID, sorted.
     fn sorted(calendar_id: CalendarId, uid: String, events: Vec<UidEvent>) -> Self {
         let versions = CurrentVersions::of(&events);
@@ -486,21 +502,6 @@ impl Loaded {
     /// its Recurring Event too.
     pub fn exists(&self) -> bool {
         self.event.is_some() || !self.exceptions.is_empty()
-    }
-
-    /// The zone a new version's floating times are read in (ADR 0007,
-    /// rule 2): the Pinned Zone of the Event that isn't an Exception if it
-    /// has one, otherwise of the first Exception by ID that has one; the
-    /// order of [`Store::pinned_zones`].
-    ///
-    /// [`Store::pinned_zones`]: crate::store::Store::pinned_zones
-    pub fn pinned_zone(&self) -> Option<Tz> {
-        let event = self.event_fields().into_iter();
-        let exceptions = self
-            .exceptions
-            .iter()
-            .map(|exception| &exception.content.fields);
-        event.chain(exceptions).find_map(EventFields::pinned_zone)
     }
 
     /// The Recurring Event, none when the Event doesn't repeat or is gone.
@@ -830,65 +831,6 @@ impl Loaded {
         }
         Ok(())
     }
-
-    /// The UID these Events share.
-    pub fn uid(&self) -> &str {
-        &self.uid
-    }
-
-    /// Pairs `server`, the Events of the UID's Server Object as read, with
-    /// these Events by Occurrence ([`Loaded::pair`]), their recurrence IDs
-    /// in the form the Recurring Event among these gives them,
-    /// or else the one `server` holds (ADR 0022), as the CalDAV resource to
-    /// send is built from them. An Exception keeps its original start when
-    /// its Recurring Event's timing changes (ticket 259), so `server`'s
-    /// pair by it in that form, as a change in a scope conforms these
-    /// Events', and their `VEVENT`s keep what FreeCal doesn't show. With no
-    /// Server Object, `server` is empty and each of these Events is left.
-    pub fn pair_with_server<'a>(&'a self, server: &[ImportedEvent]) -> Result<ServerPairing<'a>> {
-        let held = server
-            .iter()
-            .find(|event| event.recurrence_id.is_none() && event.rule().is_some())
-            .map(|event| &event.schedule);
-        let recurring = self.recurring().map(|fields| &fields.schedule).or(held);
-        let pairing = self.pair(server, recurring);
-        let mut paired = vec![None; server.len()];
-        for (incoming, _, stored) in pairing.paired {
-            let index = server
-                .iter()
-                .position(|event| std::ptr::eq(event, incoming));
-            if let (Some(index), Some((_, fields))) = (index, stored) {
-                paired[index] = Some(fields);
-            }
-        }
-        let event_left = pairing.event_left.map(|(_, fields)| fields);
-        let exceptions_left = pairing
-            .exceptions_left
-            .into_iter()
-            .map(|(_, left)| &left.content.fields);
-        Ok(ServerPairing {
-            paired,
-            left: event_left.into_iter().chain(exceptions_left).collect(),
-            recurring: recurring.map(|schedule| *schedule.times()),
-        })
-    }
-}
-
-/// The Events of a UID's Server Object paired with its stored Events by
-/// Occurrence ([`Loaded::pair_with_server`]).
-pub(crate) struct ServerPairing<'a> {
-    /// For each Event of the Server Object, in its order, the stored Event
-    /// for its Occurrence; none when the UID holds none, or when another
-    /// Event of the Server Object, a later revision of the same Occurrence
-    /// ([`latest`]), took it.
-    pub paired: Vec<Option<&'a EventFields>>,
-    /// The stored Events no Event of the Server Object paired with: the one
-    /// that isn't an Exception first, then the Exceptions in the order they
-    /// were added.
-    pub left: Vec<&'a EventFields>,
-    /// The time of the Recurring Event they were paired against, none when
-    /// neither holds one.
-    pub recurring: Option<EventTimes>,
 }
 
 /// An Occurrence as a change or a count is handed it, by the Occurrence
@@ -1261,16 +1203,6 @@ impl Opened {
         } else {
             Some(Apart::NamesNoOccurrence)
         }
-    }
-
-    /// Its Calendar.
-    pub fn calendar_id(&self) -> CalendarId {
-        self.loaded.calendar_id
-    }
-
-    /// Its UID, which the Server Object it belongs to holds (ADR 0015).
-    pub fn uid(&self) -> &str {
-        self.loaded.uid()
     }
 
     /// Its Event Entry, the ID the window names it by and the core reads its

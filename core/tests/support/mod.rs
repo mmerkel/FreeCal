@@ -17,8 +17,8 @@ use freecal_core::{
     AccountId, AccountSyncStatus, CalDavLogin, Calendar, CalendarId, CalendarSyncStatus, Clock,
     Colour, Core, CoreError, EventDraft, EventEntryId, ExistingEvents, Frequency, ImportFile,
     ImportOutcome, Keyring, KeyringError, Occurrence, OccurrenceDetails, OccurrenceIdentity,
-    OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ServerObject,
-    ShownTimes, Signal, SignalSink, SnapshotId, SyncStatus, WiderChoice,
+    OccurrenceReference, RecurrenceId, Repeat, RepeatEnd, Scope, ScopeChoice, ShownTimes, Signal,
+    SignalSink, SnapshotId, SyncStatus, WiderChoice,
 };
 use freecal_core::{BlockedReason, UndoReply, Undone};
 use tempfile::TempDir;
@@ -171,6 +171,24 @@ impl Harness {
         (!stored.is_empty()).then(|| recurrence_id(stored))
     }
 
+    /// What the Local Store keeps of the Corresponding Server Object of the
+    /// Event `id` names. The core interface doesn't show it, so it is read
+    /// from the Local Store.
+    pub fn held_object(&self, id: EventEntryId) -> Option<HeldObject> {
+        let column = |column: &str| {
+            self.read_local_store::<Option<String>>(&format!(
+                "SELECT object.{column} FROM caldav_server_object AS object \
+                 JOIN event_entry AS entry USING (calendar_id, uid) WHERE entry.id = {}",
+                number(id)
+            ))
+            .pop()
+        };
+        Some(HeldObject {
+            href: column("href")?.expect("an href"),
+            etag: column("etag")?,
+        })
+    }
+
     /// The recurrence ID of `occurrence`: its Occurrence Identity's, or else the
     /// one its Event stores, an Exception's.
     pub fn recurrence_id_of(&self, occurrence: &Occurrence) -> Option<RecurrenceId> {
@@ -209,6 +227,14 @@ impl Harness {
         let path = self.data_dir.path().join("freecal.sqlite3");
         rusqlite::Connection::open(path).and_then(|conn| conn.execute_batch(sql))
     }
+}
+
+/// Where a Server Object is on the server, and the version of it FreeCal
+/// has read or sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldObject {
+    pub href: String,
+    pub etag: Option<String>,
 }
 
 impl Drop for Harness {
@@ -791,11 +817,11 @@ impl OnServer {
         details(&self.core, occurrence.reference.identity.event)
     }
 
-    /// The Server Object the Event titled `title` is in, as FreeCal holds it.
-    pub fn held(&self, title: &str) -> Option<ServerObject> {
-        self.core
-            .original_server_data(self.event(title).reference.identity.event)
-            .unwrap()
+    /// What FreeCal keeps of the Server Object the Event titled `title` is
+    /// in.
+    pub fn held(&self, title: &str) -> Option<HeldObject> {
+        self.harness
+            .held_object(self.event(title).reference.identity.event)
     }
 
     /// The titles of the Calendar's Occurrences in October 2026, in order.

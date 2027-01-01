@@ -153,7 +153,6 @@ A test that can't pass until a later ticket is switched off, naming that ticket,
 
 | Tests | Off | Until |
 |---|---|---|
-| `core/src/sync/caldav/resource/tests.rs`: six on recurrence IDs kept as received | now | 187, which deletes the file |
 | `src-tauri/src/keyring.rs`: the one that needs a desktop session's keyring | now | 28 |
 | `core/tests/caldav_send.rs`: `an_edit_is_not_written_over_a_newer_*`, `an_update…`, `a_delete_without_a_stored_etag_waits` | from 189 | 192 |
 | `core/tests/caldav_send.rs`: `a_write_answered_without_an_etag_*` | from 189 | 193 |

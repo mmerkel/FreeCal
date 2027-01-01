@@ -1,7 +1,7 @@
-//! Events with guests (spec: "Attendees", US-46): an Event whose
-//! Corresponding Server Object has an attendee other than the user is
-//! read-only, as an Event of a Read-only Calendar is, whatever the
-//! Snapshot's origin but an Incoming Sync, an Undo and a redo.
+//! Events with guests (spec: "Attendees", US-46): an Event on a server whose
+//! UID has an attendee other than the user is read-only, as an Event of a
+//! Read-only Calendar is, whatever the Snapshot's origin but an Incoming
+//! Sync, an Undo and a redo.
 
 mod support;
 
@@ -9,7 +9,7 @@ use support::reference;
 
 use freecal_core::{Colour, CoreError, ExistingEvents, ImportFile, ScopeChoice, StartedBy};
 use support::radicale::{NewCalendar, Radicale, User};
-use support::{OnServer, date, details, draft, ics, on, put_events, timed};
+use support::{OnServer, ctrl_z, date, details, draft, ics, on, put_events, timed};
 
 /// An attendee who isn't the user.
 const GUEST: &str = "ATTENDEE;CN=Bob;PARTSTAT=ACCEPTED:mailto:bob@example.com\n";
@@ -123,6 +123,30 @@ fn an_import_doesn_t_update_an_event_with_guests() {
     let preview = server.core.preview_import(&file, server.work).unwrap();
     refused_for_guests(server.core.run_import(&preview, ExistingEvents::Update));
     assert_eq!(on(&server.core, "2026-10-12").title, "meeting");
+}
+
+/// ADR 0020, "Events with guests": an Undo takes back the import that
+/// brought the Event, which the user can't delete.
+#[test]
+fn an_undo_takes_back_the_import_of_an_event_with_guests_once_it_was_sent() {
+    let server = OnServer::writable_with(&[]);
+    let file = ImportFile::new("meeting.ics", meeting("meeting", GUEST));
+    let preview = server.core.preview_import(&file, server.work).unwrap();
+    (server.core)
+        .run_import(&preview, ExistingEvents::Update)
+        .unwrap();
+    server.sync();
+    assert_eq!(server.radicale.event_names(&server.url), ["meeting"]);
+    assert!(server.has_guests("meeting"));
+    let id = server.event("meeting").reference.identity.event;
+    refused_for_guests(server.core.delete_event(&reference(&server.core, id)));
+
+    ctrl_z(&server.core);
+    server.sync();
+
+    assert_eq!(server.titles(), Vec::<String>::new());
+    let on_server = server.radicale.event_names(&server.url);
+    assert_eq!(on_server, Vec::<String>::new());
 }
 
 #[test]

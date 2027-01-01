@@ -6,7 +6,7 @@
 mod support;
 
 use freecal_core::{
-    CalendarId, Core, EventDraft, EventEntryId, EventHistoryChange, ExistingEvents,
+    CalendarId, Colour, Core, EventDraft, EventEntryId, EventHistoryChange, ExistingEvents,
     FieldGroupChange, Scope, SnapshotOrigin,
 };
 use support::radicale::{NewCalendar, Radicale};
@@ -174,6 +174,53 @@ fn an_edit_of_a_pinned_events_time_gives_their_floating_times_its_zone() {
             "ical:RRULE=FREQ=FORTNIGHTLY;UNTIL=20261201T080000Z",
         ]
     );
+}
+
+/// ADR 0007, rule 4: a move writes them in the Pinned Zone, 9:00 in Berlin,
+/// of the Exceptions too.
+#[test]
+fn a_move_of_a_pinned_event_gives_it_and_its_floating_times_its_zone() {
+    let (harness, core, home) = imported(ics(
+        "BEGIN:VEVENT\nUID:standup\nDTSTAMP:20260101T000000Z\nSUMMARY:Standup\n\
+         DTSTART:20261005T090000\nDTEND:20261005T093000\n\
+         RRULE:FREQ=WEEKLY;COUNT=6\nRDATE:20261007T090000\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:standup\nDTSTAMP:20260101T000000Z\nSUMMARY:Retro\n\
+         RECURRENCE-ID:20261012T090000\nDTSTART:20261012T140000\nDTEND:20261012T150000\n\
+         RDATE:20261014T090000\nEND:VEVENT\n",
+    ));
+    let other = core
+        .create_calendar(
+            core.list_accounts().unwrap()[0].id,
+            "Work",
+            Colour::parse("#112233").unwrap(),
+        )
+        .unwrap();
+    let occurrence = on(&core, "2026-10-05");
+    let pinned = |day: &str| details(&core, id_on(&core, day)).pinned_zone;
+    assert_eq!(pinned("2026-10-05").as_deref(), Some("Europe/Berlin"));
+    assert_eq!(pinned("2026-10-12").as_deref(), Some("Europe/Berlin"));
+
+    let read = details(&core, occurrence.reference.identity.event);
+    let scope = choice(&core, &occurrence.reference.identity, Scope::All, false);
+    core.edit_occurrence(
+        &occurrence.reference,
+        scope,
+        EventDraft {
+            calendar_id: other.id,
+            repeat: read.repeat,
+            ..draft(home, "Standup", read.shown_times)
+        },
+    )
+    .unwrap();
+
+    for (day, rdate) in [("2026-10-05", "20261007"), ("2026-10-12", "20261014")] {
+        assert_eq!(pinned(day), None, "{day}");
+        assert_eq!(
+            tree(&harness, id_on(&core, day)),
+            [format!("ical:RDATE;TZID=Europe/Berlin={rdate}T090000")],
+            "{day}"
+        );
+    }
 }
 
 #[test]

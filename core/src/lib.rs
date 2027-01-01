@@ -55,8 +55,7 @@ pub use error::{CoreError, ErrorCode, Meanwhile};
 pub use event::{
     Apart, EventDraft, EventTimes, ExceptionCounts, Frequency, Occurrence, OccurrenceDetails,
     OccurrenceIdentity, OccurrenceKind, OccurrenceReference, RecurrenceId, Repeat, RepeatEnd,
-    Scope, ScopeChoice, ScopeExceptions, ServerObject, ShownTimes, TakenFields, UnsentChange,
-    WiderChoice,
+    Scope, ScopeChoice, ScopeExceptions, ShownTimes, TakenFields, UnsentChange, WiderChoice,
 };
 pub use history::{
     BlockedReason, ChangedIn, EventHistoryChange, EventHistoryLine, FieldGroupChange, NamedChange,
@@ -843,16 +842,6 @@ impl Core {
     /// Database Transaction, whose Snapshot its Occurrence Reference names.
     pub fn occurrence_details(&self, identity: &OccurrenceIdentity) -> Result<OccurrenceDetails> {
         self.in_one_read(|read| Opened::load_details(read, self.clock.time_zone(), identity))
-    }
-
-    /// The Server Object an Event belongs to (ADR 0015), as the server last
-    /// gave it: the object holding its UID in its Calendar, for an
-    /// Exception too. None for an Event no object holds, such as one not on
-    /// a server yet.
-    pub fn original_server_data(&self, id: EventEntryId) -> Result<Option<ServerObject>> {
-        let store = self.store();
-        let opened = Opened::load(&*store, id)?;
-        store.server_object(opened.calendar_id(), opened.uid())
     }
 
     /// An Event's History (ADR 0023, "An Event's History"): one line per

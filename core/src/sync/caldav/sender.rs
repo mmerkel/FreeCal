@@ -1,14 +1,18 @@
 //! The CalDAV Sender: the Outgoing Sync of a CalDAV Calendar, which sends
 //! its Unsent Changes (ADR 0015). CalDAV sends one resource per
 //! UID (RFC 4791 §4.1), so Unsent Changes are merged per UID, whatever
-//! their recurrence IDs (ADR 0022). For each UID, the Sender compares its
-//! Events with its CalDAV Server Object, found by Calendar and UID:
+//! their recurrence IDs (ADR 0022). For each UID, the Sender asks whether it
+//! has Events and a CalDAV Server Object, found by Calendar and UID:
 //! Events and a Server Object are an update, Events alone a create,
-//! a Server Object alone a delete, and neither leaves nothing to send. Each
+//! a Server Object alone a delete, and neither leaves nothing to send. What
+//! it sends is written from the Events' Entry Versions alone, their Managed
+//! Fields and Unimplemented Fields (ADR 0017), whether the resource exists
+//! on the server or not; a UID with an Unsent Change is always sent, even
+//! one changed back to what the server holds, until ticket 192. Each
 //! write is conditional, so that it never writes over a version FreeCal
-//! hasn't read: an update or a delete on the ETag the Mirror holds, and a
-//! create on nothing being at its address. A success updates the Mirror and
-//! removes the UID's Unsent Changes; a server change met while sending
+//! hasn't read: an update or a delete on the ETag the CalDAV table holds,
+//! and a create on nothing being at its address. A success updates the table
+//! and removes the UID's Unsent Changes; a server change met while sending
 //! leaves them in place, for the Incoming Sync to find (ADR 0014). The
 //! Sender makes no Snapshot: the Calendar History holds every change since
 //! it was made.
@@ -18,9 +22,9 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 
-use super::resource::resource_to_send;
-use super::{deleted_by_sender, mirror};
-use crate::event::{Loaded, ServerObject};
+use super::{ResourceVersion, deleted_by_sender, keep_object};
+use crate::event::Loaded;
+use crate::ical::write::{LeftOut, write_resource};
 use crate::logged::logged;
 use crate::remote::{Precondition, Remote, WriteOutcome};
 use crate::store::{CalendarToSync, CurrentVersions, DatabaseTransaction, Store};
@@ -30,7 +34,7 @@ use crate::{CalendarId, CoreError, Result};
 
 /// Sends the Unsent Changes of the CalDAV Calendar `calendar` through its
 /// Account's server `remote`, UID by UID, in the order they were first
-/// changed, building new `VEVENT`s with `now` as their time of revision.
+/// changed, writing them with `now` as their time of revision.
 /// Neither a Calendar whose First Sync is unfinished nor a Server read-only
 /// one gets here: [`crate::sync::sync_calendar`] sends nothing of them. A
 /// failure about the whole Account stops it, and so does the server
@@ -73,14 +77,15 @@ struct ToSend<'a> {
     uid: &'a str,
 }
 
-/// What the Mirror takes once the server took a write.
-enum Mirrored {
-    /// Nothing was sent, as there was nothing to send: the server's
-    /// version stays as the Mirror holds it.
+/// (new term, code only) What the server holds of a UID once it took the
+/// Sender's write.
+enum Taken {
+    /// Nothing was sent, as there was nothing to send: the server holds
+    /// nothing of the UID.
     NothingSent,
-    /// The server holds this Server Object now.
-    Written(ServerObject),
-    /// The server holds no Server Object of the UID now.
+    /// This version of its Server Object.
+    Written(ResourceVersion),
+    /// No Server Object of the UID.
     Deleted,
 }
 
@@ -118,17 +123,15 @@ impl ToSend<'_> {
         Ok(failed)
     }
 
-    /// Sends the UID's Events as one CalDAV resource, built on its
-    /// Server Object's text ([`resource_to_send`]), or deletes the Server
-    /// Object when it has no Events. With neither, its Unsent Changes
-    /// are about Events gone before they were sent, or about a Combined
-    /// Event Key no Event holds any more, and are dropped; so are those
-    /// of Events that build the Server Object's text unchanged. An
-    /// update or a delete waits while the Mirror holds no ETag of the Server
-    /// Object (ADR 0015's amendment), and so does a UID whose resource can't
-    /// be built, a problem of its Events, written to the Log. No network
-    /// request runs while the Local Store is locked. Returns why they
-    /// weren't sent, none once they are.
+    /// Sends the UID's Events as one CalDAV resource, written from their
+    /// Entry Versions ([`write_resource`]), or deletes the Server Object when
+    /// it has no Events. With neither, its Unsent Changes are about Events
+    /// gone before they were sent, or about a Combined Event Key no Event
+    /// holds any more, and are dropped. An update or a delete waits while
+    /// FreeCal holds no ETag of the Server Object (ADR 0015's amendment),
+    /// and so does a UID whose resource can't be written, a problem of its
+    /// Events, written to the Log. No network request runs while the Local
+    /// Store is locked. Returns why they weren't sent, none once they are.
     fn try_send(
         &self,
         remote: &dyn Remote,
@@ -142,79 +145,80 @@ impl ToSend<'_> {
             let sending = sending(&store, self.calendar_id, self.uid)?;
             (loaded, held, sending)
         };
-        let built = resource_to_send(&loaded, held.as_ref().map(|held| held.data.as_str()), now);
-        let built = match built {
-            Ok(built) => built,
-            Err(error) => {
-                log::warn!("{}", self.unbuilt_line(&error.to_string()));
-                return Ok(Some(SendFailure::Unbuildable));
+        let contents = loaded.contents();
+        let written = if contents.is_empty() {
+            None
+        } else {
+            match write_resource(self.uid, &contents, now) {
+                Ok(written) => Some(written),
+                Err(error) => {
+                    log::warn!("{}", self.unbuilt_line(&error.to_string()));
+                    return Ok(Some(SendFailure::Unbuildable));
+                }
             }
         };
         let creating = held.is_none();
-        let outcome = match (built, held) {
-            (None, None) => WriteOutcome::Done(Mirrored::NothingSent),
-            (Some(text), Some(held)) if text == held.data => {
-                WriteOutcome::Done(Mirrored::NothingSent)
-            }
-            (Some(text), None) => {
+        let outcome = match (&written, held) {
+            (None, None) => WriteOutcome::Done(Taken::NothingSent),
+            (Some(written), None) => {
                 let name = new_resource_name(self.uid);
                 remote
-                    .put(self.url, &name, &text, Precondition::Absent)?
+                    .put(self.url, &name, &written.text, Precondition::Absent)?
                     .map(|put| {
-                        Mirrored::Written(ServerObject {
+                        Taken::Written(ResourceVersion {
                             href: put.href,
                             etag: put.etag,
-                            data: text,
                         })
                     })
             }
-            (built, Some(held)) => {
-                let Some(etag) = &held.etag else {
+            (written, Some(ResourceVersion { href, etag })) => {
+                let Some(etag) = &etag else {
                     return Ok(Some(SendFailure::WaitingForServerVersion));
                 };
-                match built {
-                    Some(text) => remote
-                        .put(self.url, &held.href, &text, Precondition::Matches(etag))?
+                match written {
+                    Some(written) => remote
+                        .put(self.url, &href, &written.text, Precondition::Matches(etag))?
                         .map(|put| {
-                            Mirrored::Written(ServerObject {
-                                href: held.href,
+                            Taken::Written(ResourceVersion {
+                                href,
                                 etag: put.etag,
-                                data: text,
                             })
                         }),
                     None => remote
-                        .delete(self.url, &held.href, etag)?
-                        .map(|()| Mirrored::Deleted),
+                        .delete(self.url, &href, etag)?
+                        .map(|()| Taken::Deleted),
                 }
             }
         };
         match outcome {
-            WriteOutcome::Done(mirrored) => self.sent(store, &mirrored, &sending).map(|()| None),
+            WriteOutcome::Done(taken) => {
+                if let (Some(written), Taken::Written(object)) = (&written, &taken)
+                    && !written.left_out.is_empty()
+                {
+                    log::warn!("{}", left_out_line(&object.href, &written.left_out));
+                }
+                self.sent(store, &taken, &sending).map(|()| None)
+            }
             WriteOutcome::ServerChanged if creating => Ok(Some(SendFailure::AddressTaken)),
             WriteOutcome::ServerChanged => Ok(Some(SendFailure::ServerChanged)),
         }
     }
 
-    /// Writes `mirrored` to the Mirror and records that `sending` was sent,
-    /// in one Database Transaction, so that the Mirror never holds a
-    /// version whose Unsent Changes are still there to send, or the other
-    /// way round. A Server Object written without an ETag is fetched by the
-    /// next Incoming Sync (ADR 0015); so are the Ignored Resources holding
-    /// the UID of a deleted one, one of which takes it over
-    /// ([`deleted_by_sender`]).
-    fn sent(
-        &self,
-        store: &Mutex<Store>,
-        mirrored: &Mirrored,
-        sending: &SentEventRows,
-    ) -> Result<()> {
+    /// Writes `taken` to the CalDAV table and records that `sending` was
+    /// sent, in one Database Transaction, so that the table never holds the
+    /// ETag of a version whose Unsent Changes are still there to send, or
+    /// the other way round. A Server Object written without an ETag is
+    /// fetched by the next Incoming Sync (ADR 0015); so are the Ignored
+    /// Resources holding the UID of a deleted one, one of which takes it
+    /// over ([`deleted_by_sender`]).
+    fn sent(&self, store: &Mutex<Store>, taken: &Taken, sending: &SentEventRows) -> Result<()> {
         store.lock().unwrap().write(|database_transaction| {
-            match mirrored {
-                Mirrored::NothingSent => {}
-                Mirrored::Written(object) => {
-                    mirror(database_transaction, self.calendar_id, object, self.uid)?;
+            match taken {
+                Taken::NothingSent => {}
+                Taken::Written(object) => {
+                    keep_object(database_transaction, self.calendar_id, object, self.uid)?;
                 }
-                Mirrored::Deleted => {
+                Taken::Deleted => {
                     deleted_by_sender(database_transaction, self.calendar_id, self.uid)?
                 }
             }
@@ -236,6 +240,25 @@ impl ToSend<'_> {
     }
 }
 
+/// The Log line for what the writer left out of the resource at `href` the
+/// server took (ADR 0021, case 2), each distinct one of `left_out` once. The
+/// address is untrusted, so it is [`logged`]; a [`LeftOut`] names nothing of
+/// the content.
+fn left_out_line(href: &str, left_out: &[LeftOut]) -> String {
+    let mut distinct: Vec<String> = Vec::new();
+    for left_out in left_out {
+        let left_out = left_out.to_string();
+        if !distinct.contains(&left_out) {
+            distinct.push(left_out);
+        }
+    }
+    format!(
+        "Sent the CalDAV resource {} without what iCalendar can't hold: {}",
+        logged(href),
+        distinct.join("; ")
+    )
+}
+
 /// The most characters of a UID that [`new_resource_name`] takes as it is.
 const NAMED_UID_LENGTH: usize = 100;
 
@@ -246,7 +269,7 @@ const NAMED_UID_LENGTH: usize = 100;
 /// address of its own. Either way with `.ics`. One UID always gets the same
 /// name, so that a create sent again, as after FreeCal stopped before
 /// storing its success, fails its precondition rather than making a second
-/// resource, and the Incoming Sync mirrors the first.
+/// resource, and the Incoming Sync keeps the first.
 fn new_resource_name(uid: &str) -> String {
     let plain = !uid.is_empty()
         && uid.len() <= NAMED_UID_LENGTH
@@ -284,7 +307,7 @@ fn sending(store: &Store, calendar_id: CalendarId, uid: &str) -> Result<SentEven
     })
 }
 
-/// Records that the Sender sent `sent`, with the Mirror's writes in the
+/// Records that the Sender sent `sent`, with the writes of the CalDAV table in the
 /// Database Transaction `database_transaction`: the Unsent Changes of its
 /// Calendar and UID go, whatever their recurrence IDs, unless its current
 /// Entry Versions changed since they were read, as a change made while they
@@ -326,7 +349,7 @@ mod tests {
     use crate::event::{EventFields, EventSchedule, EventTimes};
     use crate::history::{SnapshotOrigin, SnapshotRead, SnapshotWriter, write_snapshot};
     use crate::logged::LOGGED_LENGTH;
-    use crate::remote::{Changes, FetchToo, KnownVersions, Put, SyncPoint};
+    use crate::remote::{Changes, FetchToo, KnownVersions, Put, ServerObject, SyncPoint};
     use crate::store::StoredEvent;
     use crate::{AvailableCalendar, ErrorCode, Provider};
 
@@ -376,6 +399,21 @@ mod tests {
         assert!(!line.contains('\n'));
     }
 
+    #[test]
+    fn the_log_line_of_what_was_left_out_names_each_once_and_escapes_the_address() {
+        let line = left_out_line(
+            "/cal/a\n.ics",
+            &[LeftOut::Quote, LeftOut::NotAName, LeftOut::Quote],
+        );
+
+        assert_eq!(
+            line,
+            "Sent the CalDAV resource \"/cal/a\\n.ics\" without what iCalendar can't hold: \
+             quotes in a parameter value; \
+             a name with characters other than letters, digits and dashes"
+        );
+    }
+
     fn dentist(calendar_id: CalendarId, title: &str) -> StoredEvent {
         StoredEvent {
             calendar_id,
@@ -402,6 +440,8 @@ mod tests {
     struct Answering<'a> {
         answer: fn() -> Result<WriteOutcome<()>>,
         meanwhile: RefCell<Option<Box<dyn FnOnce() + 'a>>>,
+        /// The texts it was sent, in order.
+        puts: RefCell<Vec<String>>,
     }
 
     impl Answering<'_> {
@@ -409,6 +449,7 @@ mod tests {
             Self {
                 answer,
                 meanwhile: RefCell::new(None),
+                puts: RefCell::default(),
             }
         }
 
@@ -457,9 +498,10 @@ mod tests {
             &self,
             calendar: &str,
             href: &str,
-            _: &str,
+            text: &str,
             precondition: Precondition,
         ) -> Result<WriteOutcome<Put>> {
+            self.puts.borrow_mut().push(text.to_owned());
             let href = match precondition {
                 Precondition::Absent => format!("{calendar}{href}"),
                 Precondition::Matches(_) => href.to_owned(),
@@ -476,7 +518,7 @@ mod tests {
     }
 
     /// A Local Store with a writable CalDAV Calendar holding "Dentist" as
-    /// an Unsent Change. With `held`, the Mirror holds a Server Object of
+    /// an Unsent Change. With `held`, the CalDAV table holds a Server Object of
     /// its UID with that ETag, if any, which makes the send an update.
     fn with_dentist(held: Option<Option<&str>>) -> (tempfile::TempDir, Mutex<Store>, CalendarId) {
         let directory = tempfile::TempDir::new().unwrap();
@@ -494,18 +536,13 @@ mod tests {
         )
         .unwrap();
         if let Some(etag) = held {
-            let object = ServerObject {
+            let object = ResourceVersion {
                 href: "/user/work/dentist.ics".to_owned(),
                 etag: etag.map(str::to_owned),
-                data: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Other//EN\r\n\
-                       BEGIN:VEVENT\r\nUID:dentist\r\nDTSTAMP:20261001T000000Z\r\n\
-                       SUMMARY:Dentist on the server\r\nDTSTART:20261005T070000Z\r\n\
-                       DTEND:20261005T080000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-                    .to_owned(),
             };
             store
                 .write(|database_transaction| {
-                    mirror(database_transaction, calendar_id, &object, "dentist")
+                    keep_object(database_transaction, calendar_id, &object, "dentist")
                 })
                 .unwrap();
         }
@@ -703,6 +740,7 @@ mod tests {
                         .map(drop)
                 });
             }))),
+            puts: RefCell::default(),
         };
         let calendar = (
             calendar_id,
@@ -712,13 +750,15 @@ mod tests {
 
         send(&server, &store, &calendar, Utc::now()).unwrap();
 
+        let puts = server.puts.borrow();
+        assert_eq!(puts.len(), 1);
+        assert!(puts[0].contains("SUMMARY:Dentist\r\n"));
         let store = store.lock().unwrap();
         let held = store
             .server_object(calendar_id, "dentist")
             .unwrap()
             .unwrap();
         assert_eq!(held.href, "/user/work/dentist.ics");
-        assert!(held.data.contains("SUMMARY:Dentist\r\n"));
         assert_eq!(store.unsent_uids(calendar_id).unwrap(), ["dentist"]);
     }
 }

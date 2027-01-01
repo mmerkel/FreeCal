@@ -321,7 +321,7 @@ impl<'a> SnapshotWriter<'a> {
 
     /// The Database Transaction it writes in, for reads that see its writes
     /// and for writes outside the Calendar History that commit with it, such
-    /// as an Incoming Sync's to the Mirror.
+    /// as an Incoming Sync's of the Server Objects.
     pub(crate) fn database_transaction(&self) -> &DatabaseTransaction<'a> {
         &self.database_transaction
     }

@@ -1,10 +1,10 @@
 //! Every query and write of the Local Store, but its schema: the SQL lives
 //! here and nowhere else. This file holds the readers, methods of
-//! [`Store`], but those of a Provider's own Mirror tables, which sit in
-//! [`mirror`] beside its writes. Every write is a method of a
+//! [`Store`], but those of a Provider's own tables, which sit in
+//! [`caldav`] beside its writes. Every write is a method of a
 //! [`DatabaseTransaction`](super::DatabaseTransaction), and sits in the file
 //! of the Guard whose Write Permission it takes (ADR 0015): [`history`] for
-//! the Calendar History's beside its Entry Versions, [`mirror`] for the
+//! the Calendar History's beside its Entry Versions, [`caldav`] for the
 //! Sync Engine's, and [`unguarded`] for the Unguarded Writes.
 //!
 //! Writing the tables a Guard holds, `entry_version`, `snapshot`,
@@ -17,12 +17,8 @@
 //! [`HistoryWritePermission`]: crate::history::HistoryWritePermission
 //! [`SyncEngineWritePermission`]: crate::sync::SyncEngineWritePermission
 
+mod caldav;
 mod history;
-/// The Sync Engine's writes of the Mirror, one file per Provider (ADR 0015),
-/// with the reads of the Provider's own Mirror tables.
-mod mirror {
-    mod caldav;
-}
 mod unguarded;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -38,7 +34,7 @@ use super::{
 };
 use crate::comparison::EntryVersionContent;
 use crate::event::{
-    EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, ServerObject, StoredRange,
+    EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, StoredRange,
 };
 use crate::guests;
 use crate::history::{SnapshotId, SnapshotOrigin};
@@ -140,12 +136,6 @@ const EVENT_FIELDS: &str = "title, all_day, start_at, end_at, start_zone, end_zo
 /// How many columns [`EVENT_FIELDS`] names.
 const EVENT_FIELDS_COUNT: usize = 13;
 
-/// What tells whether a UID's Events have guests ([`guests::has_guests`]):
-/// the attendees of its Corresponding Server Object and the Own Addresses
-/// of its Account, each after its row ID, in a query joining both.
-const GUESTS_COLUMNS: &str = "caldav_server_object.id, caldav_server_object.attendees, \
-     account.id, account.own_addresses";
-
 /// Addresses as the Local Store keeps them ([`guests::stored`]).
 struct Addresses(Vec<String>);
 
@@ -153,25 +143,6 @@ impl FromSql for Addresses {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
         read_text(value, guests::read_stored).map(Addresses)
     }
-}
-
-/// Whether the UID's Events in the Calendar `calendar_id` have guests, from
-/// [`GUESTS_COLUMNS`] at `first` in `row`: none for a UID without a Server
-/// Object, whose row ID is NULL as the join found none. A Server Object is
-/// a CalDAV Account's, which always has Own Addresses: one stored without
-/// doesn't read.
-fn has_guests(row: &Row, first: usize, calendar_id: i64) -> rusqlite::Result<bool> {
-    let Some(object) = row_id(row, first)? else {
-        return Ok(false);
-    };
-    let at = StoredRow::in_calendar("caldav_server_object", object, calendar_id);
-    let Addresses(attendees) = stored(row, first + 1, at);
-    let Addresses(own) = stored(
-        row,
-        first + 3,
-        StoredRow::of("account", row_id(row, first + 2)?),
-    );
-    Ok(guests::has_guests(&attendees, &own))
 }
 
 /// A Stored Row, named when one of its values doesn't read: its table, its
@@ -924,56 +895,25 @@ impl Store {
         Ok(records)
     }
 
-    /// The Corresponding Server Object of the UID `uid` in a Calendar, the
-    /// one the Calendar's Events with the UID belong to, as the server
-    /// last gave it: the one CalDAV Server Object holding it, as the Local
-    /// Store keeps a UID to one (ADR 0015); none when none holds it.
-    pub fn server_object(
-        &self,
-        calendar_id: CalendarId,
-        uid: &str,
-    ) -> Result<Option<ServerObject>> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT href, etag, data, id FROM caldav_server_object \
-                 WHERE calendar_id = ?1 AND uid = ?2",
-                params![calendar_id.0, uid],
-                |row| {
-                    let at = StoredRow::in_calendar(
-                        "caldav_server_object",
-                        row_id(row, 3)?,
-                        calendar_id.0,
-                    );
-                    Ok(ServerObject {
-                        href: stored(row, 0, at),
-                        etag: stored(row, 1, at),
-                        data: stored(row, 2, at),
-                    })
-                },
-            )
-            .optional()?)
-    }
-
-    /// Whether the Events of the UID `uid` in a Calendar have guests: their
-    /// Corresponding Server Object names an attendee other than the user
-    /// (see [`guests`]).
+    /// Whether the Events of the UID `uid` in a Calendar have guests: a
+    /// CalDAV Server Object holds them, and the Unimplemented Fields of one
+    /// name an attendee other than the user (see [`guests`]). Its Account
+    /// is a CalDAV Account, which always has Own Addresses: one stored
+    /// without doesn't read.
     pub fn has_guests(&self, calendar_id: CalendarId, uid: &str) -> Result<bool> {
-        let has: Option<bool> = self
-            .conn
-            .query_row(
-                &format!(
-                    "SELECT {GUESTS_COLUMNS} FROM caldav_server_object \
-                     JOIN calendar ON calendar.id = caldav_server_object.calendar_id \
-                     JOIN account ON account.id = calendar.account_id \
-                     WHERE caldav_server_object.calendar_id = ?1 \
-                     AND caldav_server_object.uid = ?2"
-                ),
-                params![calendar_id.0, uid],
-                |row| has_guests(row, 0, calendar_id.0),
-            )
-            .optional()?;
-        Ok(has.unwrap_or(false))
+        // Prepared once, as the grid asks for every UID it shows.
+        let mut stmt = self.conn.prepare_cached(HAS_GUESTS_SQL)?;
+        let mut rows = stmt.query(params![calendar_id.0, uid])?;
+        while let Some(row) = rows.next()? {
+            let account = StoredRow::of("account", row_id(row, 0)?);
+            let Addresses(own) = stored(row, 1, account);
+            let at = StoredRow::in_calendar("entry_version", row_id(row, 2)?, calendar_id.0);
+            let unimplemented: UnimplementedFields = stored(row, 3, at);
+            if guests::has_guests(&unimplemented, &own) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// What decides whether the Calendar `id`'s Events may be edited, from
@@ -1044,12 +984,10 @@ impl Store {
 
     /// The Pinned Zone of each UID of a Calendar whose Events have one: of
     /// the Event that isn't an Exception if it is pinned, otherwise of the
-    /// first pinned Exception by ID, the order of [`Loaded::pinned_zone`].
+    /// first pinned Exception by ID.
     /// Each pinned Event's Pinned Zone is [`EventFields::pinned_zone`] of
     /// its fields, read as every Event's are ([`event_fields`]); the flag
     /// alone picks the rows, since the table's check keeps it readable.
-    ///
-    /// [`Loaded::pinned_zone`]: crate::event::Loaded::pinned_zone
     pub fn pinned_zones(&self, calendar_id: CalendarId) -> Result<HashMap<String, Tz>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT id, event_entry, uid, {EVENT_FIELDS} FROM current_entry_version \
@@ -1076,7 +1014,7 @@ impl Store {
     /// gives the order their Entry Versions were written.
     pub fn shown_events_in(&self, range: &StoredRange) -> Result<Vec<RangeEvent>> {
         let mut stmt = self.conn.prepare(&shown_events_sql())?;
-        let events = stmt
+        let mut events = stmt
             .query_map(
                 params![
                     range.from_day_seconds,
@@ -1094,14 +1032,18 @@ impl Store {
                         write_order: WriteOrder(EntryVersionId(rows.version.id)),
                         event_entry: EventEntryId(event_entry),
                         start_utc: stored(row, 4, at),
-                        has_guests: has_guests(row, 5, calendar_id.0)?,
+                        // Read below, by UID.
+                        has_guests: false,
                         calendar_id,
                         uid,
-                        fields: event_fields(row, 9, rows.in_calendar(calendar_id.0).version),
+                        fields: event_fields(row, 5, rows.in_calendar(calendar_id.0).version),
                     })
                 },
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        for event in &mut events {
+            event.has_guests = self.has_guests(event.calendar_id, &event.uid)?;
+        }
         Ok(events)
     }
 
@@ -1416,6 +1358,17 @@ fn event_fields_of(table: &str) -> String {
         .join(", ")
 }
 
+/// The query of [`Store::has_guests`], given the Calendar `?1` and the UID
+/// `?2`: nothing for a UID that no Server Object holds.
+const HAS_GUESTS_SQL: &str = "SELECT account.id, account.own_addresses, version.id, \
+     version.unimplemented \
+     FROM caldav_server_object AS object \
+     JOIN calendar ON calendar.id = object.calendar_id \
+     JOIN account ON account.id = calendar.account_id \
+     JOIN current_entry_version AS version \
+       ON version.calendar_id = object.calendar_id AND version.uid = object.uid \
+     WHERE object.calendar_id = ?1 AND object.uid = ?2";
+
 /// The query of [`Store::shown_events_in`], given the range's day seconds
 /// `?1` and `?2` and instants `?3` and `?4`. Its condition on the times
 /// reads only `derived_utc_instants`, which holds `all_day` for it.
@@ -1424,13 +1377,9 @@ fn event_fields_of(table: &str) -> String {
 fn shown_events_sql() -> String {
     format!(
         "SELECT version.id, version.event_entry, version.calendar_id, version.uid, \
-         instants.start_utc, {GUESTS_COLUMNS}, {} \
+         instants.start_utc, {} \
          FROM {INSTANTS_OF_THE_CURRENT_VERSION} \
          JOIN calendar ON calendar.id = version.calendar_id \
-         JOIN account ON account.id = calendar.account_id \
-         LEFT JOIN caldav_server_object \
-           ON caldav_server_object.calendar_id = version.calendar_id \
-           AND caldav_server_object.uid = version.uid \
          WHERE calendar.shown AND CASE instants.all_day \
            WHEN 1 THEN instants.start_utc < ?2 AND instants.end_utc > ?1 \
            ELSE instants.start_utc < ?4 AND (instants.end_utc > ?3 \
@@ -1445,8 +1394,8 @@ mod tests {
     use rusqlite::Connection;
 
     use super::{
-        StoredRow, current_entry_versions_by_uid, current_version_of_sql, malfunction_line,
-        shown_events_sql,
+        HAS_GUESTS_SQL, StoredRow, current_entry_versions_by_uid, current_version_of_sql,
+        malfunction_line, shown_events_sql,
     };
     use crate::store::EventEntryId;
     use crate::store::Store;
@@ -1534,6 +1483,21 @@ mod tests {
         );
     }
 
+    /// The grid asks for every UID it shows whether it has guests, so the
+    /// answer costs a few lookups, not a scan.
+    #[test]
+    fn whether_a_uid_has_guests_is_read_through_the_indexes() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let plan = query_plan(&conn, HAS_GUESTS_SQL, rusqlite::params![0, ""]);
+
+        assert!(
+            !plan.iter().any(|step| step.starts_with("SCAN")),
+            "{plan:#?}"
+        );
+    }
+
     /// The readers of the past (An Event's History, the details' `made_by`)
     /// find an Event Entry's Version Spans through its index, not a scan of
     /// every Version Span: the join names the Event Entry on both sides, as
@@ -1572,8 +1536,8 @@ mod tests {
         let calendar = store.writable_server_calendar();
         let conn = store.connection();
         conn.execute(
-            "INSERT INTO caldav_server_object (calendar_id, href, etag, data, uid) \
-             VALUES (?1, '/cal/u.ics', '\"1\"', '', 'u')",
+            "INSERT INTO caldav_server_object (calendar_id, href, etag, uid) \
+             VALUES (?1, '/cal/u.ics', '\"1\"', 'u')",
             [calendar.0],
         )
         .unwrap();
@@ -1624,17 +1588,13 @@ mod tests {
         let stop = stop_of(|| drop(d.store.server_calendars(AccountId(d.account))));
         assert_eq!(stop, malfunction_line(at(&d), "url"));
 
-        let d = damaged("UPDATE caldav_server_object SET etag = X'00'");
+        let d = damaged("UPDATE caldav_server_object SET etag = CAST(X'FF' AS TEXT)");
         let stop = stop_of(|| drop(d.store.known_server_resources(d.calendar)));
         assert_eq!(stop, malfunction_line(object(&d), "etag"));
 
-        let d = damaged("UPDATE caldav_server_object SET uid = X'00'");
+        let d = damaged("UPDATE caldav_server_object SET uid = CAST(X'FF' AS TEXT)");
         let stop = stop_of(|| drop(d.store.uid_at(d.calendar, "/cal/u.ics")));
         assert_eq!(stop, malfunction_line(object(&d), "uid"));
-
-        let d = damaged("UPDATE caldav_server_object SET attendees = 'not a list'");
-        let stop = stop_of(|| drop(d.store.has_guests(d.calendar, "u")));
-        assert_eq!(stop, malfunction_line(object(&d), "attendees"));
     }
 
     /// `STRICT` keeps a UID text, not UTF-8: one that isn't UTF-8 stops each
@@ -1765,7 +1725,17 @@ mod tests {
     /// as the Local Account's none, so every attendee counted as a guest.
     #[test]
     fn a_caldav_account_without_own_addresses_stops_freecal() {
-        let d = damaged("UPDATE account SET own_addresses = NULL WHERE provider != 'local'");
+        let d = damaged(
+            "UPDATE account SET own_addresses = NULL WHERE provider != 'local'; \
+             INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
+             INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
+             SELECT 3, MAX(id), 'u', 0 FROM calendar; \
+             INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
+                 location, description, unimplemented) \
+             VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', '', '', '[]'); \
+             INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
+             VALUES (7, 3, 1)",
+        );
         let stop = stop_of(|| drop(d.store.has_guests(d.calendar, "u")));
         assert_eq!(
             stop,

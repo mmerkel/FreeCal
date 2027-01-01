@@ -354,7 +354,7 @@ fn a_delete_without_a_stored_etag_waits() {
 /// without an ETag; then the Incoming Sync fetches what it stored, in the
 /// same sync, as the Outgoing Sync runs first.
 #[test]
-fn a_write_answered_without_an_etag_leaves_the_incoming_sync_to_fetch_the_servers_text() {
+fn a_write_answered_without_an_etag_leaves_the_incoming_sync_to_fetch_the_servers_version() {
     let proxy = RewritingProxy::passthrough(Radicale::shared());
     proxy.drop_etags_of_writes();
     let on_server = OnServer::through(&proxy, &[]);
@@ -366,9 +366,8 @@ fn a_write_answered_without_an_etag_leaves_the_incoming_sync_to_fetch_the_server
     on_server.sync();
 
     let held = on_server.held("Dentist").unwrap();
-    let (etag, text) = on_server.served(&on_server.url, &held.href);
+    let (etag, _) = on_server.served(&on_server.url, &held.href);
     assert_eq!(held.etag, Some(etag));
-    assert_eq!(held.data, text, "the text as the server stored it");
     assert_eq!(on_server.unsent(on_server.work), 0);
 }
 
@@ -953,7 +952,8 @@ mod recurrence {
         assert!(!on_server.on_server("yoga").contains("Yoga late"));
     }
 
-    /// Ticket 122 tests the text; this, that it survives the round trip.
+    /// The writer's own tests check the text; this, that it survives the
+    /// round trip.
     #[test]
     fn unknown_fields_survive_scope_edits_on_the_server() {
         let on_server = OnServer::writable_with(&[("yoga", server_yoga())]);
@@ -1061,10 +1061,8 @@ mod undo {
     }
 
     /// A server Event at a name that isn't its UID's. Once the DELETE is
-    /// sent, the Mirror holds neither its href nor its text, so the undo
-    /// creates it anew, at the name FreeCal gives the UID, from its
-    /// stored Events alone; keeping its href and what FreeCal doesn't show is
-    /// ticket 129.
+    /// sent, its href is no longer kept, so the undo creates it anew,
+    /// at the name FreeCal gives the UID (ADR 0019).
     #[test]
     fn undoing_a_sent_delete_puts_the_event_back_under_its_uid() {
         let on_server = OnServer::writable_with(&[("from-elsewhere", standup("Standup"))]);
@@ -1134,10 +1132,229 @@ mod sent_in_the_pinned_zone {
                 .any(|line| line.trim_end() == "RRULE:FREQ=DAILY;UNTIL=20261007T090000"),
             "{sent}"
         );
-        assert!(
-            sent.contains("RECURRENCE-ID;TZID=America/New_York:20261007T090000"),
-            "{sent}"
-        );
+        assert!(sent.contains("RECURRENCE-ID:20261007T090000"), "{sent}");
         assert!(sent.contains("SUMMARY:Daily renamed"), "{sent}");
+    }
+}
+
+/// Ticket 187: every resource is built from the UID's Entry Versions and
+/// their Unimplemented Fields alone, as no text received is kept (ADR 0017).
+/// Each test reads the resource back from Radicale.
+mod what_freecal_doesnt_show {
+    use super::*;
+
+    /// What FreeCal doesn't show of [`workshop`]: an alarm, a custom
+    /// property and unknown parameters.
+    const UNSHOWN: [&str; 7] = [
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        "TRIGGER;X-SNOOZE=5:-PT15M",
+        "END:VALARM",
+        "X-CUSTOM;X-PARAM=1:kept as it is",
+        "LOCATION;X-ROOM=7:Library",
+        "DTSTART;X-ORIGIN=phone:20261005T070000Z",
+    ];
+
+    /// An Event of the lines `more`, whose title is "Workshop".
+    fn workshop(more: &str) -> Vec<u8> {
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:workshop\nSUMMARY;X-MOOD=good:Workshop\n\
+             DTSTART;X-ORIGIN=phone:20261005T070000Z\nDTEND:20261005T080000Z\n{more}\
+             LOCATION;X-ROOM=7:Library\nX-CUSTOM;X-PARAM=1:kept as it is\n\
+             BEGIN:VALARM\nACTION:DISPLAY\nDESCRIPTION:Soon\n\
+             TRIGGER;X-SNOOZE=5:-PT15M\nEND:VALARM\nEND:VEVENT\n"
+        ))
+    }
+
+    /// The text of the one resource of the Calendar at `url`.
+    fn only(on_server: &OnServer, url: &str) -> String {
+        let names = on_server.names(url);
+        let [name] = &names[..] else {
+            panic!("one resource: {names:?}")
+        };
+        on_server.radicale.get_event(&on_server.user, url, name).1
+    }
+
+    fn assert_has(text: &str, lines: &[&str]) {
+        for line in lines {
+            assert!(text.lines().any(|held| held == *line), "{line} in {text}");
+        }
+    }
+
+    /// The lines of `text` but the title's and the ones each write sets,
+    /// sorted, as their order means nothing here.
+    fn but_title_and_stamps(text: &str) -> Vec<&str> {
+        let set = ["SUMMARY", "DTSTAMP", "LAST-MODIFIED", "PRODID"];
+        let mut lines: Vec<&str> = (text.lines())
+            .filter(|line| !set.iter().any(|name| line.starts_with(name)))
+            .collect();
+        lines.sort_unstable();
+        lines
+    }
+
+    #[test]
+    fn stays_through_an_edit_which_drops_only_the_edited_propertys_parameters() {
+        let on_server = OnServer::writable_with(&[("workshop", workshop(""))]);
+        let before = on_server.on_server("workshop");
+        assert_has(&before, &UNSHOWN);
+        assert_has(&before, &["SUMMARY;X-MOOD=good:Workshop"]);
+
+        let event = on_server.event("Workshop");
+        on_server
+            .core
+            .edit_event(
+                &event.reference,
+                EventDraft {
+                    title: "Workshop II".to_owned(),
+                    location: "Library".to_owned(),
+                    ..draft(on_server.work, "", event.shown_times)
+                },
+            )
+            .unwrap();
+        on_server.sync();
+
+        let after = on_server.on_server("workshop");
+        assert_has(&after, &["SUMMARY:Workshop II"]);
+        assert_eq!(but_title_and_stamps(&after), but_title_and_stamps(&before));
+    }
+
+    #[test]
+    fn moves_with_its_event_to_another_calendar() {
+        let on_server = OnServer::writable_with(&[("workshop", workshop(""))]);
+        let (home, home_url) = on_server.add_home();
+
+        let event = on_server.event("Workshop");
+        on_server
+            .core
+            .edit_event(
+                &event.reference,
+                EventDraft {
+                    location: "Library".to_owned(),
+                    ..draft(home, "Workshop", event.shown_times)
+                },
+            )
+            .unwrap();
+        on_server.sync();
+
+        assert_eq!(on_server.names(&on_server.url), Vec::<String>::new());
+        let text = only(&on_server, &home_url);
+        assert_has(&text, &UNSHOWN);
+        assert_has(&text, &["SUMMARY;X-MOOD=good:Workshop"]);
+    }
+
+    /// ADR 0019: a resource created again gets an href of its own.
+    #[test]
+    fn comes_back_with_the_undo_of_a_sent_delete_under_a_new_href() {
+        let on_server = OnServer::writable_with(&[("from-elsewhere", workshop(""))]);
+        on_server
+            .core
+            .delete_event(&on_server.event("Workshop").reference)
+            .unwrap();
+        on_server.sync();
+        assert_eq!(on_server.names(&on_server.url), Vec::<String>::new());
+
+        support::ctrl_z(&on_server.core);
+        on_server.sync();
+
+        assert_eq!(on_server.names(&on_server.url), ["workshop"]);
+        let text = on_server.on_server("workshop");
+        assert_has(&text, &UNSHOWN);
+        assert_has(&text, &["SUMMARY;X-MOOD=good:Workshop"]);
+    }
+
+    #[test]
+    fn is_on_both_recurring_events_after_this_and_following_events() {
+        let weekly = workshop("RRULE:FREQ=WEEKLY;COUNT=4\n");
+        let on_server = OnServer::writable_with(&[("workshop", weekly)]);
+
+        on_server.reschedule(
+            "2026-10-19",
+            Scope::ThisAndFollowing,
+            timed("2026-10-20T09:00:00", "2026-10-20T10:00:00"),
+        );
+        on_server.sync();
+
+        let names = on_server.names(&on_server.url);
+        assert_eq!(names.len(), 2);
+        // All but the start, which the new Recurring Event has of its own.
+        let (_, but_start) = UNSHOWN.split_last().unwrap();
+        for name in names {
+            assert_has(&on_server.on_server(&name), but_start);
+        }
+        assert_has(&on_server.on_server("workshop"), &UNSHOWN);
+    }
+}
+
+/// ADR 0007: a floating Event goes out floating for as long as the user
+/// changes no time of it, and with its Pinned Zone once they move it.
+mod floating_times {
+    use super::*;
+
+    /// A floating daily Event with an Excluded Date and an Exception,
+    /// whose lines of times are [`FLOATING`].
+    fn daily() -> OnServer {
+        OnServer::writable_with(&[(
+            "daily",
+            ics(
+                "BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily\nDTSTART:20261005T090000\n\
+                 DTEND:20261005T093000\nRRULE:FREQ=DAILY;UNTIL=20261009T090000\n\
+                 EXDATE:20261006T090000\nEND:VEVENT\n\
+                 BEGIN:VEVENT\nUID:daily\nSUMMARY:Daily late\n\
+                 RECURRENCE-ID:20261007T090000\nDTSTART:20261007T140000\n\
+                 DTEND:20261007T143000\nEND:VEVENT\n",
+            ),
+        )])
+    }
+
+    const FLOATING: [&str; 8] = [
+        "DTSTART:20261005T090000",
+        "DTEND:20261005T093000",
+        "RRULE:FREQ=DAILY;UNTIL=20261009T090000",
+        "EXDATE:20261006T090000",
+        "RECURRENCE-ID:20261007T090000",
+        "DTSTART:20261007T140000",
+        "DTEND:20261007T143000",
+        "SUMMARY:Daily II",
+    ];
+
+    #[test]
+    fn go_out_as_received_when_the_user_changes_no_time() {
+        let on_server = daily();
+        // Elsewhere, they still mean the Pinned Zone's wall time.
+        on_server.harness.clock.set_time_zone("America/New_York");
+
+        on_server.rename("2026-10-05", Scope::All, "Daily II");
+        on_server.sync();
+
+        let text = on_server.on_server("daily");
+        for line in FLOATING {
+            assert!(text.lines().any(|held| held == line), "{line} in {text}");
+        }
+        assert!(!text.contains("TZID"), "{text}");
+    }
+
+    #[test]
+    fn go_out_in_the_pinned_zone_after_a_move() {
+        let on_server = daily();
+
+        on_server.reschedule(
+            "2026-10-05",
+            Scope::All,
+            timed("2026-10-05T09:00:00", "2026-10-05T10:00:00"),
+        );
+        on_server.sync();
+
+        let text = on_server.on_server("daily");
+        for line in [
+            "DTSTART;TZID=Europe/Berlin:20261005T090000",
+            "DTEND;TZID=Europe/Berlin:20261005T100000",
+            "RRULE:FREQ=DAILY;UNTIL=20261009T070000Z",
+            "EXDATE;TZID=Europe/Berlin:20261006T090000",
+            "RECURRENCE-ID;TZID=Europe/Berlin:20261007T090000",
+        ] {
+            assert!(text.lines().any(|held| held == line), "{line} in {text}");
+        }
+        assert!(text.contains("BEGIN:VTIMEZONE"), "{text}");
+        on_server.assert_read_back(on_server.work, &on_server.url);
     }
 }

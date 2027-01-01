@@ -64,10 +64,6 @@ pub enum CoreError {
     /// Occurrence other than the first (ticket 259).
     #[error("only the first Occurrence can move all events to another day")]
     DayOnlyFromFirst,
-    /// The stored text of a Server Object, which was readable when it was
-    /// mirrored (ADR 0015), can't be read as iCalendar any more.
-    #[error("the Local Store has a Server Object FreeCal can't read")]
-    UnreadableServerObject,
     #[error("a Calendar needs a name")]
     EmptyCalendarName,
     #[error("{0:?} is not a colour of the form #rrggbb")]
@@ -166,7 +162,6 @@ impl CoreError {
             CoreError::InvalidRepeat => ErrorCode::InvalidRepeat,
             CoreError::OccurrenceNotFound => ErrorCode::OccurrenceNotFound,
             CoreError::DayOnlyFromFirst => ErrorCode::DayOnlyFromFirst,
-            CoreError::UnreadableServerObject => ErrorCode::UnreadableServerObject,
             CoreError::EmptyCalendarName => ErrorCode::EmptyCalendarName,
             CoreError::InvalidColour(_) => ErrorCode::InvalidColour,
             CoreError::LocalAccountCannotBeRemoved => ErrorCode::LocalAccountCannotBeRemoved,
@@ -232,7 +227,6 @@ pub enum ErrorCode {
     InvalidRepeat,
     OccurrenceNotFound,
     DayOnlyFromFirst,
-    UnreadableServerObject,
     EmptyCalendarName,
     InvalidColour,
     LocalAccountCannotBeRemoved,
@@ -369,7 +363,6 @@ impl ErrorCode {
             ErrorCode::InvalidRepeat,
             ErrorCode::OccurrenceNotFound,
             ErrorCode::DayOnlyFromFirst,
-            ErrorCode::UnreadableServerObject,
             ErrorCode::EmptyCalendarName,
             ErrorCode::InvalidColour,
             ErrorCode::LocalAccountCannotBeRemoved,

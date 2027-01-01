@@ -198,7 +198,6 @@ fn the_id_of_a_deleted_event_reads_as_not_found_and_changes_as_deleted() {
         core.occurrence_details(&OccurrenceIdentity::of_event(gone))
             .map(drop)
     ));
-    assert!(not_found(core.original_server_data(gone).map(drop)));
     let deleted = |result: Result<(), CoreError>| {
         matches!(result, Err(CoreError::ChangedSinceRead(Meanwhile::Deleted)))
     };

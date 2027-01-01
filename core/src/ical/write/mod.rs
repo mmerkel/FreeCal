@@ -7,6 +7,8 @@
 //! - **Managed properties** are written from the Managed Fields, each with
 //!   the unknown parameters the tree holds under its name. The end is
 //!   always a `DTEND`, also one read from `DURATION`.
+//! - **The times of a pinned Event** are written floating, as they were
+//!   received, in all its properties (ADR 0007, rule 4): see [`Floating`].
 //! - **The Unimplemented Fields** go back as properties and components after
 //!   the managed properties, in the tree's order. One without the `ical:`
 //!   prefix isn't written, as a Calendar of another Provider holds it. What
@@ -63,7 +65,6 @@ const PRODID: &str = "-//FreeCal//FreeCal//EN";
 /// and last modified `now`. `events` are what the Local Store holds, one
 /// Entry Version per Occurrence: two of one Occurrence are a caller's bug,
 /// and panic.
-#[allow(dead_code, reason = "until ticket 187 sends through it")]
 pub(crate) fn write_resource(
     uid: &str,
     events: &[(&EventFields, &UnimplementedFields)],
@@ -71,8 +72,8 @@ pub(crate) fn write_resource(
 ) -> Result<Written> {
     let events = in_writer_order(events);
     let written = write_without_read_back(uid, &events, now)?;
-    // A release build returns what was left out, which the sender reports
-    // as a bug (ticket 187, ADR 0021).
+    // A release build returns what was left out, which the sender writes to
+    // the Log (ADR 0021).
     if cfg!(debug_assertions) {
         read_back(uid, &events, &written);
     }
@@ -108,6 +109,56 @@ fn schedule_of<'a>(
     }
 }
 
+/// (new term, code only) Which Events of a UID are written with floating
+/// times (ADR 0007, rule 4): those pinned to the zone that the UID's
+/// floating times are read in again.
+struct Floating {
+    /// The Pinned Zone of the Event that isn't an Exception, otherwise the
+    /// one all pinned Exceptions have; none where there is none, or they
+    /// have several, as the text then can't tell them apart.
+    zone: Option<Tz>,
+    /// Whether the Event that isn't an Exception is one of them.
+    recurring: bool,
+}
+
+impl Floating {
+    /// Those of `events`, in the writer's order.
+    fn of(events: &[(&EventFields, &UnimplementedFields)]) -> Self {
+        let pinned = |(fields, _): &(&EventFields, _)| fields.pinned_zone();
+        let recurring = (events.first())
+            .filter(|(fields, _)| fields.recurrence_id.is_none())
+            .and_then(pinned);
+        let mut zones = events.iter().filter_map(pinned);
+        let first = zones.next();
+        let zone = recurring.or(first.filter(|first| zones.all(|zone| zone == *first)));
+        Self {
+            zone,
+            recurring: recurring.is_some(),
+        }
+    }
+
+    /// Whether the start and end of `fields` float. Those of an Event
+    /// pinned to another zone than the UID's are written in theirs, as they
+    /// would read in the UID's.
+    fn holds(&self, fields: &EventFields) -> bool {
+        fields.pinned_zone().is_some_and(|zone| {
+            let ends = match *fields.times() {
+                EventTimes::Timed { end_zone, .. } => end_zone == zone,
+                EventTimes::AllDay { .. } => false,
+            };
+            ends && self.zone == Some(zone)
+        })
+    }
+}
+
+/// `time` without its zone.
+fn floated(time: Time) -> Time {
+    match time {
+        Time::Wall(wall, _) => Time::Wall(wall, None),
+        date @ Time::Date(_) => date,
+    }
+}
+
 /// The text of `events`, in the writer's order ([`in_writer_order`]),
 /// without the read-back.
 fn write_without_read_back(
@@ -116,9 +167,10 @@ fn write_without_read_back(
     now: DateTime<Utc>,
 ) -> Result<Written> {
     let recurring = schedule_of(events);
+    let floating = Floating::of(events);
     let mut vevents = Lines::default();
     for (fields, tree) in events {
-        vevent(uid, fields, tree, recurring, now, &mut vevents)?;
+        vevent(uid, fields, tree, recurring, &floating, now, &mut vevents)?;
     }
     let mut out = Lines::default();
     out.begin("VCALENDAR");
@@ -188,7 +240,7 @@ fn first_difference(
     let Ok(read) = read_events(
         "the written resource",
         written.text.as_bytes(),
-        &PinningZones::to(Tz::UTC),
+        &PinningZones::to(Floating::of(events).zone.unwrap_or(Tz::UTC)),
     ) else {
         return Some("the writer's text doesn't read".to_owned());
     };
@@ -264,14 +316,10 @@ pub(super) fn parts<'e>(
 }
 
 /// The text of a resource, and what of its fields and trees isn't in it.
-#[allow(
-    dead_code,
-    reason = "until ticket 187 sends the text and logs the rest"
-)]
 pub(crate) struct Written {
     pub(crate) text: String,
-    /// None unless the Local Store holds what the reader never makes, a bug
-    /// the sender reports to the user and in the Log (ticket 187).
+    /// What the writer can't write of what it was given, each kind once,
+    /// which the sender writes to the Log (ADR 0021, case 2).
     pub(crate) left_out: Vec<LeftOut>,
 }
 
@@ -365,12 +413,13 @@ fn kept_vtimezones(
 
 /// Writes the `VEVENT` of `fields` and `tree`, a single Event of the UID
 /// `uid` and of the Recurring Event with the Event Schedule `recurring`,
-/// if it has one.
+/// if it has one; its times as `floating` says.
 fn vevent(
     uid: &str,
     fields: &EventFields,
     tree: &UnimplementedFields,
     recurring: Option<&EventSchedule>,
+    floating: &Floating,
     now: DateTime<Utc>,
     out: &mut Lines,
 ) -> Result<()> {
@@ -394,11 +443,15 @@ fn vevent(
         // which a valid Local Store already holds: the read-back finds
         // another.
         let conforming = recurrence_id.conforming_to(recurring);
-        let original = conforming.original().clone();
+        let mut original = conforming.original().clone();
+        if floating.recurring {
+            original = floated(original);
+        }
         out.times("RECURRENCE-ID", &unknown("RECURRENCE-ID"), &[original]);
         managed.push("RECURRENCE-ID");
     }
     let times = *fields.times();
+    let floats = floating.holds(fields);
     let (start, end) = match times {
         EventTimes::AllDay { start, end } => (Time::Date(start), Time::Date(end)),
         EventTimes::Timed {
@@ -411,12 +464,19 @@ fn vevent(
             Time::Wall(end, Some(end_zone)),
         ),
     };
-    out.times("DTSTART", &unknown("DTSTART"), &[start]);
-    out.times("DTEND", &unknown("DTEND"), &[end]);
+    let as_held = |time: Time| if floats { floated(time) } else { time };
+    out.times("DTSTART", &unknown("DTSTART"), &[as_held(start)]);
+    out.times("DTEND", &unknown("DTEND"), &[as_held(end)]);
     if let Some(rule) = fields.rule() {
-        out.line("RRULE", &unknown("RRULE"), rule.text());
+        let text = match floats {
+            true => rule.text_floating(&times),
+            false => rule.text().to_owned(),
+        };
+        out.line("RRULE", &unknown("RRULE"), &text);
         managed.push("RRULE");
-        let cancelled = fields.schedule.excluded_originals();
+        let cancelled: Vec<Time> = (fields.schedule.excluded_originals().into_iter())
+            .map(as_held)
+            .collect();
         if !cancelled.is_empty() {
             out.times("EXDATE", &unknown("EXDATE"), &cancelled);
             managed.push("EXDATE");
@@ -719,7 +779,6 @@ impl Lines {
     }
 }
 
-/// `value` without the control characters a content line can't hold.
 /// The property `name` with `parameters` and `value` as the writer writes
 /// it, and what it leaves out: a parameter whose name isn't one, the quotes
 /// of a parameter value, and the control characters a content line can't
@@ -779,15 +838,6 @@ fn escaped(text: &str) -> String {
 /// The last year a `VTIMEZONE` covers: the time zone rules FreeCal is built
 /// with give no changes after it.
 const LAST_COVERED_YEAR: i32 = 2099;
-
-/// The text of the `VTIMEZONE` of `zone`, named `tzid`, as
-/// [`write_resource`] writes it, for the patching writer until ticket 187
-/// removes it.
-pub(crate) fn vtimezone_text(tzid: &str, zone: Tz, from: NaiveDateTime) -> String {
-    let mut out = Lines::default();
-    vtimezone(tzid, zone, from, &mut out);
-    out.text
-}
 
 /// The `VTIMEZONE` texts built so far, by name, zone and first year: one
 /// takes milliseconds to build, and the Store Check writes every UID.

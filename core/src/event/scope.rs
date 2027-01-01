@@ -25,7 +25,7 @@ use super::{
 use crate::comparison::EntryVersionContent;
 use crate::history::{SnapshotId, SnapshotWriter};
 use crate::history::{SnapshotOrigin, UserAction};
-use crate::ical::read::looks_like_html;
+use crate::ical::read::{Time, looks_like_html};
 use crate::store::{CurrentVersions, DatabaseTransaction, EventEntryId, StoredEvent};
 use crate::{CalendarId, CoreError, Repeat, Result, ShownTimes};
 
@@ -653,8 +653,8 @@ impl Loaded {
         let mut times = *first;
         if let Some((from, to)) = &changes.times {
             times = rule::shifted(first, from, to)?;
-            new.zone_pinned = false;
         }
+        new.zone_pinned &= !changes.give_zone();
         // The days the rule names move with its first Occurrence.
         let moved = |rule: Option<&str>| {
             rule.map(|text| rule::schedule_moved(text, first, &times, changes.end_date))
@@ -797,6 +797,7 @@ impl Loaded {
                             &self.uid,
                             EventFields {
                                 recurrence_id: None,
+                                zone_pinned: fields.zone_pinned && !changes.moves(),
                                 ..fields.clone()
                             },
                         ),
@@ -828,6 +829,7 @@ impl Loaded {
                     // Event's is (ADR 0007, rule 4).
                     exception.zone_pinned &= *at == slot;
                 }
+                exception.zone_pinned &= !changes.moves();
                 exception
             };
             exception.recurrence_id = Some(recurrence_id);
@@ -1095,6 +1097,19 @@ impl Changes {
         (self.times.as_ref()).is_some_and(|(from, to)| from.is_all_day() != to.is_all_day())
     }
 
+    /// (new term, code only) Whether they move the Events to another
+    /// Calendar.
+    fn moves(&self) -> bool {
+        self.calendar_id.is_some()
+    }
+
+    /// (new term, code only) Whether they give a pinned Event its Pinned
+    /// Zone for good (ADR 0007, rule 4): a time the user changed is theirs,
+    /// and a move writes the time with its zone.
+    fn give_zone(&self) -> bool {
+        self.times.is_some() || self.moves()
+    }
+
     fn is_empty(&self) -> bool {
         self.title.is_none()
             && self.location.is_none()
@@ -1134,9 +1149,8 @@ impl Changes {
         self.follow(&mut fields, changing);
         if let Some((_, times)) = &self.times {
             fields.set_times(*times)?;
-            // A time the user changed is theirs, no longer a pinned one.
-            fields.zone_pinned = false;
         }
+        fields.zone_pinned &= !self.give_zone();
         Ok(fields)
     }
 }
@@ -1199,6 +1213,15 @@ fn alone(
             .event_entry()
             .expect("a Recurring Event gives the Occurrence")),
         (_, target) => {
+            // An Exception whose Recurring Event is gone keeps its original
+            // start, floating as its time was, in the Pinned Zone.
+            if let (Some(_), Some(zone), Some(id)) =
+                (target, was.pinned_zone(), &fields.recurrence_id)
+                && let Time::Wall(wall, None) = *id.original()
+            {
+                let original = Time::Wall(wall, Some(zone));
+                fields.recurrence_id = Some(RecurrenceId::of_original(original, None));
+            }
             let event = StoredEvent {
                 calendar_id: target.unwrap_or(calendar_id),
                 content: changing.content.edited(&loaded.uid, fields),

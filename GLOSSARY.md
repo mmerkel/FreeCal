@@ -331,31 +331,27 @@ What a server stores as one piece and FreeCal writes back: one CalDAV resource a
 _Avoid_: Resource (on its own), remote event, original server data
 
 **CalDAV Server Object**:
-A Server Object of a CalDAV Calendar: one resource, holding the components of exactly one UID, kept as the iCalendar text received. It is the Server Object of its Calendar and UID, whichever href holds it, so a move to another href doesn't make it another one. Until the code follows ADR 0017; then it is kept as the Entry Versions read from it, with no text.
+A Server Object of a CalDAV Calendar: one resource, holding the components of exactly one UID, kept as the Entry Versions read from it, with no text; the CalDAV table holds where it is and its ETag. It is the Server Object of its Calendar and UID, whichever href holds it, so a move to another href doesn't make it another one.
 _Avoid_: Calendar object resource, CalDAV event
 
 **Google Server Object**:
 A Server Object of a Google Calendar: one Google event resource, a single Event, a Recurring Event or one Exception, kept as the JSON received. Until the code follows ADR 0017; then it is kept as the Entry Versions read from it, with no JSON.
 _Avoid_: Google event (on its own)
 
-**Mirror**:
-FreeCal's copy of every Server Object as the server last had it, in tables of its Provider. Only the Sync Engine writes it, and it goes with its Calendar. Until the code follows ADRs 0017 and 0019; then the server's content is held as the Entry Versions with the server's Current-Version Mark, and the CalDAV table keeps only each resource's href and ETag.
-_Avoid_: Cache, server copy
-
 **Ignored Resource**:
-A CalDAV resource the Sync Engine fetched but doesn't mirror, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It is not part of the Mirror and has no Events. Until the code follows ADR 0019; then "mirror" reads "keep in the CalDAV table", and it has no Entry Versions.
+A CalDAV resource the Sync Engine fetched but doesn't keep in the CalDAV table, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It has no Events and no Entry Versions.
 _Avoid_: Skipped object, rejected resource
 
 **Forget an Ignored Resource**:
-Remove an Ignored Resource from the Sync Engine's memory, as an Incoming Sync finds it gone from the server, mirrored now, or holding nothing FreeCal keeps.
+Remove an Ignored Resource from the Sync Engine's memory, as an Incoming Sync finds it gone from the server, kept in the CalDAV table now, or holding nothing FreeCal keeps.
 _Avoid_: Unignore, release
 
 **Ambiguous UID**:
-A UID that more than one CalDAV resource of a Calendar holds, which RFC 4791 §4.1 forbids. One of them keeps the UID: it is mirrored, as the UID's Corresponding Server Object, and the others are Ignored Resources. The first by a fixed order keeps it among new ones; once mirrored, it keeps it for as long as it holds it, and when it stops, an Ignored Resource holding the UID takes over (ADR 0015). A resource holding several UIDs makes none of them ambiguous, as it is ignored for that.
+A UID that more than one CalDAV resource of a Calendar holds, which RFC 4791 §4.1 forbids. One of them keeps the UID: it is kept in the CalDAV table, as the UID's Corresponding Server Object, and the others are Ignored Resources. The first by a fixed order keeps it among new ones; once kept, it keeps it for as long as it holds it, and when it stops, an Ignored Resource holding the UID takes over (ADR 0015). A resource holding several UIDs makes none of them ambiguous, as it is ignored for that.
 _Avoid_: Duplicate UID, shared UID
 
 **Known Server Resources**:
-The Server Objects FreeCal holds and the Ignored Resources it remembers in a Calendar, by address, with their versions: what an Incoming Sync compares the server's listing with, so that it fetches only what changed and finds what went. Until the code follows ADR 0019; then the resources the CalDAV table keeps and the Ignored Resources.
+The resources the CalDAV table keeps and the Ignored Resources of a Calendar, by address, with their ETags: what an Incoming Sync compares the server's listing with, so that it fetches only what changed and finds what went.
 _Avoid_: Known set, known objects
 
 **Combined Event Key**:
@@ -385,11 +381,11 @@ Bring what a Server Object holds into the Events of its UID, as part of its Serv
 _Avoid_: Take, apply, reconcile, rewrite Combined Event Keys
 
 **Database Transaction**:
-One SQLite transaction on the Local Store, committed all or nothing. Every write takes one; a Snapshot is made inside one, and so are the Mirror's writes of an Incoming Sync.
+One SQLite transaction on the Local Store, committed all or nothing. Every write takes one; a Snapshot is made inside one, and so are an Incoming Sync's writes of the Server Objects.
 _Avoid_: Transaction (on its own), db transaction
 
 **Write Permission**:
-A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Entry Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Mirror and the Ignored Resources. Goes when the code follows ADR 0023.
+A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Entry Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Server Objects and the Ignored Resources. Goes when the code follows ADR 0023.
 _Avoid_: Token, Journaled, owner
 
 **Guard**:
@@ -401,7 +397,7 @@ A write to the Local Store that no Guard's Write Permission covers, such as to a
 _Avoid_: Free write, open write
 
 **Sync Engine**:
-The code that exchanges a Calendar's changes with its server, by Incoming Syncs and Outgoing Syncs. It is the only code that writes the Mirror.
+The code that exchanges a Calendar's changes with its server, by Incoming Syncs and Outgoing Syncs. It is the only code that writes the Server Objects and the Ignored Resources.
 _Avoid_: Syncer, sync module, server code
 
 **Incoming Sync**:
@@ -409,11 +405,11 @@ The Sync Engine bringing in what the server changed in one Calendar. A First Syn
 _Avoid_: Sync (on its own, for this direction), pull, fetch
 
 **Outgoing Sync**:
-The Sync Engine sending a Calendar's Unsent Changes through its Sender; each one that succeeds changes the Mirror.
+The Sync Engine sending a Calendar's Unsent Changes through its Sender; each one that succeeds changes the Server Object's stored ETag, or adds or removes the Server Object.
 _Avoid_: Send (on its own), push, upload
 
 **Sender**:
-The code that sends the Unsent Changes, comparing the Events they are about with their Corresponding Server Object to decide between create, update and delete. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs. Until the code follows ADR 0019; then it sends the Events whose user's current version differs from the one with the server's mark, built from the user's Entry Versions alone, and reads no Unsent Changes.
+The code that sends the Unsent Changes, deciding between create, update and delete by whether the UID they are about has Events and a Corresponding Server Object. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs, built from the user's Entry Versions alone. Until the code follows ADR 0019; then it sends the Events whose user's current version differs from the one with the server's mark, and reads no Unsent Changes.
 _Avoid_: Uploader, pusher, outbox
 
 **Sent Event Rows**:
@@ -469,7 +465,7 @@ An Occurrence that no Exception changed, as its Recurring Event's Repeat Rule gi
 _Avoid_: Plain occurrence, unchanged occurrence
 
 **Occurrence Reference**:
-An Occurrence Identity with the Snapshot it was read at and its Occurrence Kind. Every Occurrence and every Occurrence's details carry one, the core copying the Snapshot from the read's Database Transaction, so all the references one read answers name the same Snapshot. Every change to an Occurrence, and every count before one, hands it back; the core judges it at its Snapshot, kind included, and stops as for a bug at one no read gave: one whose identity names no Occurrence of that kind then, or of a kind the change doesn't take (ADR 0021, "A call the window never makes"). It treats one whose Snapshot is no longer current for the Event as a Stale Edit, and refuses one at a Snapshot it can't tell the Event at: older than the History Horizon, or newer than the newest made. The window holds it opaque, as the only way it names an Occurrence: it reads only the kind, and compares two only whole and only from one answer of the core (ADR 0025; planned, ticket 323). An Event's History and Server Object it names by the Event Entry's ID.
+An Occurrence Identity with the Snapshot it was read at and its Occurrence Kind. Every Occurrence and every Occurrence's details carry one, the core copying the Snapshot from the read's Database Transaction, so all the references one read answers name the same Snapshot. Every change to an Occurrence, and every count before one, hands it back; the core judges it at its Snapshot, kind included, and stops as for a bug at one no read gave: one whose identity names no Occurrence of that kind then, or of a kind the change doesn't take (ADR 0021, "A call the window never makes"). It treats one whose Snapshot is no longer current for the Event as a Stale Edit, and refuses one at a Snapshot it can't tell the Event at: older than the History Horizon, or newer than the newest made. The window holds it opaque, as the only way it names an Occurrence: it reads only the kind, and compares two only whole and only from one answer of the core (ADR 0025; planned, ticket 323). An Event's History it names by the Event Entry's ID.
 _Avoid_: Occurrence handle, read token, Occurrence Version
 
 **Following an Occurrence**:

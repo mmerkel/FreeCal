@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use chrono_tz::Tz;
 
-use crate::{AvailableCalendar, CalDavLogin, Provider, Result, ServerLogin, ServerObject, caldav};
+use crate::{AvailableCalendar, CalDavLogin, Provider, Result, ServerLogin, caldav};
 
 /// The most Events a page of a Calendar's First Sync holds. Each page is
 /// committed on its own, so that Events appear as they load.
@@ -29,6 +29,21 @@ pub(crate) struct SyncPoint {
 /// read the server's version, so that it is fetched on every Incoming Sync
 /// (ADR 0015).
 pub(crate) type KnownVersions = HashMap<String, Option<String>>;
+
+/// A Server Object (ADR 0015) as fetched: what a server stores as one piece
+/// and FreeCal writes back, one CalDAV resource at its href. FreeCal reads
+/// its Events from it and keeps nothing of its text. A read-only feed has no
+/// Server Objects, because FreeCal never writes to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ServerObject {
+    /// The object's address on the server, as the server gave it.
+    pub href: String,
+    /// The object's ETag, which names its version; none if the server gave
+    /// none.
+    pub etag: Option<String>,
+    /// The object as received, such as a CalDAV iCalendar object.
+    pub data: String,
+}
 
 /// What changed in a Calendar on its server.
 #[derive(Debug, Clone)]
@@ -57,7 +72,7 @@ pub(crate) type FetchToo<'a> = &'a dyn Fn(&[String]) -> Vec<String>;
 pub(crate) enum Precondition<'a> {
     /// Nothing is at its address yet: a create (`If-None-Match: *`).
     Absent,
-    /// The server holds the version with this ETag, the one the Mirror
+    /// The server holds the version with this ETag, the one the CalDAV table
     /// holds (`If-Match`).
     Matches(&'a str),
 }

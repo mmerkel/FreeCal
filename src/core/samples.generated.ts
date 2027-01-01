@@ -1203,9 +1203,6 @@ export const samples = {
       "code": "dayOnlyFromFirst"
     },
     {
-      "code": "unreadableServerObject"
-    },
-    {
       "code": "emptyCalendarName"
     },
     {

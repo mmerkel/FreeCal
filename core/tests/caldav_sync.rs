@@ -185,7 +185,7 @@ fn a_sync_pulls_an_event_created_on_the_server() {
 }
 
 #[test]
-fn a_sync_pulls_an_event_changed_on_the_server_with_its_new_server_data() {
+fn a_sync_pulls_an_event_changed_on_the_server_with_its_new_etag() {
     let synced = OnServer::with(&[("standup", standup("Standup"))]);
     synced.put("standup", standup("Standup moved"));
 
@@ -787,7 +787,7 @@ mod undo {
         support::ctrl_z(&synced.core);
 
         let id = synced.event("Standup").reference.identity.event;
-        assert_eq!(synced.core.original_server_data(id).unwrap(), None);
+        assert_eq!(synced.harness.held_object(id), None);
     }
 }
 
@@ -1066,7 +1066,7 @@ fn an_event_whose_object_moved_to_another_address_stays_the_same_event() {
 
     let moved = synced.event("Standup moved");
     assert_eq!(moved.reference.identity.event, id);
-    let server = synced.core.original_server_data(id).unwrap().unwrap();
+    let server = synced.harness.held_object(id).unwrap();
     assert!(
         server.href.ends_with("/standup-moved.ics"),
         "{}",
@@ -1566,10 +1566,7 @@ mod server_objects {
             moved.reference.identity.event, second.reference.identity.event,
             "an Exception"
         );
-        let held = synced
-            .core
-            .original_server_data(moved.reference.identity.event)
-            .unwrap();
+        let held = (synced.harness).held_object(moved.reference.identity.event);
         assert!(held.is_some());
         assert_eq!(held, synced.held("Weekly"));
     }
@@ -1590,9 +1587,9 @@ mod server_objects {
 
         assert_eq!(synced.titles(), ["Standup"]);
         let id = synced.event("Standup").reference.identity.event;
-        let kept = synced.core.original_server_data(id).unwrap().unwrap();
+        let kept = synced.harness.held_object(id).unwrap();
         let held = held.unwrap();
-        assert_eq!((kept.href, kept.data), (held.href, held.data));
+        assert_eq!(kept.href, held.href);
         assert_eq!(kept.etag, None, "fetched again");
         synced.put("standup", standup("Standup moved"));
         synced.sync();
@@ -1916,7 +1913,7 @@ mod ignored_resources {
     }
 
     #[test]
-    fn is_fetched_and_logged_once_until_it_changes_and_mirrored_once_it_holds_one_uid() {
+    fn is_fetched_and_logged_once_until_it_changes_and_kept_once_it_holds_one_uid() {
         for tokens in [false, true] {
             let (synced, proxy) = through_proxy();
             let sync = || sync_and_count(&synced, &proxy, "two", tokens);
@@ -1938,7 +1935,7 @@ mod ignored_resources {
 
             synced.put("two", two_uids("A again"));
             assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-            assert_eq!(synced.titles(), ["Standup"], "it leaves the Mirror");
+            assert_eq!(synced.titles(), ["Standup"], "its Event goes");
         }
     }
 
@@ -1978,7 +1975,7 @@ mod ignored_resources {
 
             synced.put("once", once(Some("Moved")));
             assert_eq!(sync(), (1, 1), "tokens: {tokens}");
-            assert_eq!(synced.titles(), ["Standup"], "it leaves the Mirror");
+            assert_eq!(synced.titles(), ["Standup"], "its Event goes");
             assert_eq!(synced.unsent(synced.work), 0, "tokens: {tokens}");
         }
     }
@@ -2143,21 +2140,19 @@ mod ignored_resources {
         }
 
         #[test]
-        fn a_server_object_keeps_its_text_uid_and_events_and_is_fetched_until_it_reads() {
+        fn a_server_object_keeps_its_uid_and_events_and_is_fetched_until_it_reads() {
             for tokens in [false, true] {
                 let (synced, proxy) = through_proxy();
                 let sync = || sync_and_count(&synced, &proxy, "late", tokens);
                 synced.put("late", titled("late", "Late", "20261007"));
                 assert_eq!(sync(), (1, 0), "tokens: {tokens}");
                 let id = synced.event("Late").reference.identity.event;
-                let text = synced.held("Late").unwrap().data;
 
                 synced.put("late", late("late", "Late moved"));
                 assert_eq!(sync(), (1, 1), "tokens: {tokens}");
                 assert_eq!(sync(), (1, 0), "tokens: {tokens}");
                 assert_eq!(synced.titles(), ["Standup", "Late"]);
                 assert_eq!(synced.event("Late").reference.identity.event, id);
-                assert_eq!(synced.held("Late").unwrap().data, text);
 
                 proxy.stop_rewriting();
                 assert_eq!(sync(), (1, 0), "tokens: {tokens}");

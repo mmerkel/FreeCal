@@ -1,8 +1,8 @@
 //! The Sync Engine: it exchanges a Calendar's changes with its server, by
-//! Incoming Syncs and Outgoing Syncs, and is the only code that changes the
-//! Mirror's server data: it is a Guard, and the Local Store's writes of the
-//! Mirror take a [`SyncEngineWritePermission`], which only this module can
-//! make. Each Provider's part lives in a module of its own, CalDAV's in
+//! Incoming Syncs and Outgoing Syncs, and is the only code that writes
+//! the Server Objects and Ignored Resources: it is a Guard, and the Local
+//! Store's writes of them take a [`SyncEngineWritePermission`], which only
+//! this module can make. Each Provider's part lives in a module of its own, CalDAV's in
 //! [`caldav`] (ADR 0015); this module holds what every Provider and both
 //! directions share: the entry that syncs a Calendar both ways and picks the
 //! Provider's Sync Engine ([`sync_calendar`]), the [`Recorder`] it makes
@@ -71,7 +71,7 @@ pub(crate) struct CalendarSyncResult {
 /// Error, as the server would refuse them. The user's Read-only mark holds
 /// none back: it only stops new changes, so those made before it are sent
 /// (ticket 130). Those of a Calendar whose First Sync is unfinished wait,
-/// as the Mirror doesn't yet hold every Server Object.
+/// as FreeCal doesn't yet know every Server Object.
 ///
 /// Whether the server lets the user change the Calendar, Server read-only,
 /// is read when it is added, and again only when FreeCal has a reason to
@@ -136,8 +136,8 @@ fn sync_both_ways(
             read_server_read_only(remote, store, calendar, server_read_only_changed)?;
     }
     let sent = if state.is_none() {
-        // Its First Sync is unfinished: its Unsent Changes wait, as the
-        // Mirror doesn't yet hold every Server Object, so a create could
+        // Its First Sync is unfinished: its Unsent Changes wait, as
+        // FreeCal doesn't yet know every Server Object, so a create could
         // meet a UID the server holds.
         Ok(())
     } else if server_read_only {
@@ -222,7 +222,7 @@ pub enum SendFailure {
     /// address of the new resource, maybe holding another UID.
     AddressTaken,
     /// An update or a delete waits until the server's version reads, as
-    /// the Mirror holds no ETag to make it conditional on (ADR 0015's
+    /// FreeCal holds no ETag to make it conditional on (ADR 0015's
     /// amendment).
     WaitingForServerVersion,
     /// The resource to send can't be built from the UID's Events, as
@@ -252,7 +252,7 @@ impl SendFailure {
 }
 
 /// The Sync Engine's Write Permission (ADR 0015), which the writes of the
-/// Mirror's server data and of the Ignored Resources take. Its field is
+/// Server Objects and of the Ignored Resources take. Its field is
 /// private to this module, so that nothing else can make one.
 pub(crate) struct SyncEngineWritePermission(());
 

@@ -48,8 +48,7 @@ const MIGRATIONS: &[&str] = &[
     // (ADR 0007). AUTOINCREMENT keeps a row ID from being given out again.
     //
     // Every table is `STRICT`, so a value of the wrong type is refused when
-    // written, but until tickets 187 and 192 replace them
-    // `caldav_server_object`, `caldav_ignored_resource` and `unsent_change`.
+    // written, but until ticket 192 replaces it `unsent_change`.
     // The flags of `calendar`, `event_entry`, `entry_version`,
     // `derived_utc_instants` and `app_state` are 0 or 1 and an Account's
     // `provider` is one FreeCal has (`Provider`), by their `CHECK`s (all
@@ -83,21 +82,21 @@ const MIGRATIONS: &[&str] = &[
     // `current_entry_version` shows the user's current Entry Versions, those
     // of the open Version Spans.
     //
-    // Each Provider has Mirror tables of its own (ADR 0015). A CalDAV
-    // Server Object mirrors one resource, the only one at its href in its
-    // Calendar, with its iCalendar text as received. It holds one UID, the
-    // only one holding it in its Calendar, as a resource holding several,
-    // or a UID another already holds, isn't mirrored (ADR 0015): a
-    // Calendar's Events with one UID find their Corresponding Server
-    // Object by it. An Ignored Resource is a CalDAV resource the Sync
-    // Engine fetched and doesn't mirror, with the ETag it had, so that it
-    // isn't fetched again until it changes, and the UID that a mirrored
-    // resource already holds; none for one holding several UIDs or not
-    // read (ADR 0015). It isn't part of the Mirror, and an href is never
-    // both mirrored and ignored, which the triggers enforce. A Server
-    // Object or Ignored Resource without an ETag is fetched on every
-    // Incoming Sync: FreeCal couldn't read the server's version, so that a
-    // Server Object holds the last one it could, or the server gave none.
+    // The CalDAV table, `caldav_server_object`, holds where a CalDAV
+    // Calendar's Server Objects are (ADR 0019): one resource each, the only
+    // one at its href in its Calendar, and nothing of its text. It holds one
+    // UID, the only one holding it in its Calendar, as a resource holding
+    // several, or a UID another already holds, isn't kept: a Calendar's
+    // Events with one UID find their Corresponding Server Object by it. An
+    // Ignored Resource is a CalDAV resource the Sync Engine fetched and
+    // doesn't keep, with the ETag it had, so that it isn't fetched again
+    // until it changes, and the UID that a kept resource already holds;
+    // none for one holding several UIDs or not read. An href is never both
+    // kept and ignored, which the triggers enforce. A Server Object or
+    // Ignored Resource without an ETag is fetched on every Incoming Sync:
+    // FreeCal couldn't read the server's version, so that the Server
+    // Object's Events are those of the last one it could, or the server gave
+    // none.
     // Recurrence IDs
     // are stored in their one form, given when they come in, and compared
     // as text, in SQL as in Rust (ADR 0022).
@@ -114,9 +113,8 @@ const MIGRATIONS: &[&str] = &[
     //
     // Ticket 121: who counts as a Guest (see `guests.rs`). A server
     // Account's Own Addresses, as a JSON array of addresses in the form
-    // they are compared in; none for the Local Account. A CalDAV Server
-    // Object's attendees, derived from its text and written with it, in the
-    // same form. Both untrusted when read.
+    // they are compared in; none for the Local Account. Untrusted when
+    // read.
     //
     // Ticket 124: an Unsent Change's Send Failure, why the Sender's last
     // try didn't send it, as the JSON of `SendFailure`; none before a try,
@@ -162,10 +160,10 @@ const MIGRATIONS: &[&str] = &[
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
         href TEXT NOT NULL,
         etag TEXT,
-        data TEXT NOT NULL,
-        uid TEXT NOT NULL,
-        attendees TEXT NOT NULL DEFAULT '[]'
-    );
+        uid TEXT NOT NULL
+    ) STRICT;
+    -- ADR 0019, \"One CalDAV resource per href and per UID\": a Calendar
+    -- holds each href once, and each UID.
     CREATE UNIQUE INDEX caldav_server_object_calendar_href ON caldav_server_object (calendar_id, href);
     CREATE UNIQUE INDEX caldav_server_object_calendar_uid ON caldav_server_object (calendar_id, uid);
     CREATE TABLE caldav_ignored_resource (
@@ -173,24 +171,27 @@ const MIGRATIONS: &[&str] = &[
         href TEXT NOT NULL,
         etag TEXT,
         uid TEXT
-    );
+    ) STRICT;
+    -- ADR 0019: one Ignored Resource per href.
     CREATE UNIQUE INDEX caldav_ignored_resource_calendar_href
         ON caldav_ignored_resource (calendar_id, href);
-    CREATE TRIGGER caldav_ignored_resource_not_mirrored
+    -- ADR 0019: an href is never both kept and ignored, whichever comes
+    -- second.
+    CREATE TRIGGER caldav_ignored_resource_not_kept
         BEFORE INSERT ON caldav_ignored_resource
         WHEN EXISTS (SELECT 1 FROM caldav_server_object
             WHERE calendar_id = NEW.calendar_id AND href = NEW.href)
-        BEGIN SELECT RAISE(ABORT, 'an href is mirrored and ignored'); END;
+        BEGIN SELECT RAISE(ABORT, 'an href is kept and ignored'); END;
     CREATE TRIGGER caldav_server_object_not_ignored
         BEFORE INSERT ON caldav_server_object
         WHEN EXISTS (SELECT 1 FROM caldav_ignored_resource
             WHERE calendar_id = NEW.calendar_id AND href = NEW.href)
-        BEGIN SELECT RAISE(ABORT, 'an href is mirrored and ignored'); END;
+        BEGIN SELECT RAISE(ABORT, 'an href is kept and ignored'); END;
     CREATE TRIGGER caldav_server_object_moved_not_ignored
         BEFORE UPDATE OF href ON caldav_server_object
         WHEN EXISTS (SELECT 1 FROM caldav_ignored_resource
             WHERE calendar_id = NEW.calendar_id AND href = NEW.href)
-        BEGIN SELECT RAISE(ABORT, 'an href is mirrored and ignored'); END;
+        BEGIN SELECT RAISE(ABORT, 'an href is kept and ignored'); END;
     CREATE TABLE unsent_change (
         event_entry INTEGER NOT NULL UNIQUE REFERENCES event_entry (id) ON DELETE CASCADE,
         since INTEGER NOT NULL,
@@ -511,30 +512,30 @@ mod tests {
     use super::*;
     use crate::account::Provider;
 
-    /// ADR 0015: the Local Store refuses an href both mirrored and ignored,
+    /// ADR 0019: the Local Store refuses an href both kept and ignored,
     /// whether the Ignored Resource or the Server Object comes second, or
     /// a Server Object moves to it.
     #[test]
-    fn an_href_is_never_both_mirrored_and_ignored() {
+    fn an_href_is_never_both_kept_and_ignored() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         conn.execute_batch(
-            "INSERT INTO caldav_server_object (calendar_id, href, data, uid) \
-             VALUES (1, '/mirrored.ics', '', 'mirrored');
+            "INSERT INTO caldav_server_object (calendar_id, href, uid) \
+             VALUES (1, '/kept.ics', 'kept');
              INSERT INTO caldav_ignored_resource (calendar_id, href) VALUES (1, '/ignored.ics');",
         )
         .unwrap();
 
         for refused in [
-            "INSERT INTO caldav_ignored_resource (calendar_id, href) VALUES (1, '/mirrored.ics')",
-            "INSERT INTO caldav_server_object (calendar_id, href, data, uid) \
-             VALUES (1, '/ignored.ics', '', 'ignored')",
+            "INSERT INTO caldav_ignored_resource (calendar_id, href) VALUES (1, '/kept.ics')",
+            "INSERT INTO caldav_server_object (calendar_id, href, uid) \
+             VALUES (1, '/ignored.ics', 'ignored')",
             "UPDATE caldav_server_object SET href = '/ignored.ics'",
         ] {
             assert!(conn.execute(refused, []).is_err(), "{refused}");
         }
         conn.execute(
-            "INSERT INTO caldav_ignored_resource (calendar_id, href) VALUES (2, '/mirrored.ics')",
+            "INSERT INTO caldav_ignored_resource (calendar_id, href) VALUES (2, '/kept.ics')",
             [],
         )
         .unwrap();

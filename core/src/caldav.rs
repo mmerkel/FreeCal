@@ -13,9 +13,10 @@ use quick_xml::{NsReader, Writer};
 use url::Url;
 
 use crate::remote::{
-    Changes, FIRST_SYNC_PAGE, FetchToo, KnownVersions, Precondition, Put, SyncPoint, WriteOutcome,
+    Changes, FIRST_SYNC_PAGE, FetchToo, KnownVersions, Precondition, Put, ServerObject, SyncPoint,
+    WriteOutcome,
 };
-use crate::{AvailableCalendar, CalDavLogin, Colour, CoreError, Result, ServerObject};
+use crate::{AvailableCalendar, CalDavLogin, Colour, CoreError, Result};
 use authorized_agent::{AuthorizedAgent, check_address, has_login};
 
 const DAV: &str = "DAV:";
@@ -1639,8 +1640,8 @@ mod tests {
         assert_eq!(last_segment(&url("https://x.org/")), "https://x.org/");
     }
 
-    /// An Event's original server data is kept as received (ADR 0004),
-    /// line breaks included.
+    /// A Server Object's text is read as the server sent it, line breaks
+    /// included.
     #[test]
     fn calendar_data_keeps_its_line_breaks_and_references() {
         let answer = parse(

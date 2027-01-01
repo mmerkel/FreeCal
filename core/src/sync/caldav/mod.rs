@@ -1,30 +1,51 @@
 //! The CalDAV part of the Sync Engine (ADR 0015): CalDAV's Incoming Sync
-//! ([`incoming`]), its Outgoing Sync, the Sender ([`sender`]), with the
-//! resource it sends for a UID ([`resource`]), its writes of the Mirror, by
-//! Calendar and UID, its rules
-//! for which resource keeps a UID: the fixed order among resources holding
-//! one UID ([`fixed_order`]), whether a Server Object still keeps its UID
+//! ([`incoming`]), its Outgoing Sync, the Sender ([`sender`]), its writes of
+//! the CalDAV table, by Calendar and UID, its rules for which resource keeps
+//! a UID: the fixed order among resources holding one UID
+//! ([`fixed_order`]), whether a Server Object still keeps its UID
 //! ([`Holds::keeps`]) and the Ignored Resources fetched again for a
-//! takeover ([`ignored_to_fetch`]), the CalDAV resources it doesn't mirror,
+//! takeover ([`ignored_to_fetch`]), the CalDAV resources it doesn't keep,
 //! the Ignored Resources: remembering them and their Log lines
 //! ([`ignore`]), and the resources it can't read ([`unreadable`]).
 
 pub(crate) mod incoming;
-pub(crate) mod resource;
 pub(crate) mod sender;
 
 use std::collections::{HashMap, HashSet};
 
 use super::WRITE_PERMISSION;
 
-use crate::event::{Loaded, ServerObject};
+use crate::event::Loaded;
 use crate::history::SnapshotWriter;
 use crate::ical::read::{
     PinningZones, ReadFile, log_left_out_of_calendar_level, log_violations, read_events,
 };
 use crate::logged::{logged, logged_list};
+use crate::remote::ServerObject;
 use crate::store::DatabaseTransaction;
 use crate::{CalendarId, ImportedEvent, Result};
+
+/// (new term, code only) Which version of a CalDAV resource the server holds,
+/// as FreeCal last knew it: all that the Local Store keeps of the resource
+/// but its UID (ADR 0019).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResourceVersion {
+    /// The resource's address on the server, as the server gave it.
+    pub href: String,
+    /// The ETag of the version; none if the server gave none, or FreeCal
+    /// couldn't read the one it holds now.
+    pub etag: Option<String>,
+}
+
+impl ResourceVersion {
+    /// That of `object`, a resource as fetched.
+    fn of(object: &ServerObject) -> Self {
+        Self {
+            href: object.href.clone(),
+            etag: object.etag.clone(),
+        }
+    }
+}
 
 /// A Known Server Resource of a CalDAV Calendar as the CalDAV Sync Engine
 /// keeps it: a Server Object or an Ignored Resource, at an address.
@@ -76,13 +97,12 @@ fn ignored_to_fetch(known: &HashMap<String, KnownServerResource>, asked: &[Strin
     hrefs
 }
 
-/// Where a CalDAV resource holding `events`, the Events of one UID, stands
-/// in the fixed order among the resources of one Incoming Sync holding
-/// that UID (ADR 0015): the one holding the single Event or the Recurring
-/// Event first, then the lowest href, `href`, by byte comparison. The
-/// lowest key comes first.
-fn fixed_order<'a>(href: &'a str, events: &[ImportedEvent]) -> (bool, &'a str) {
-    let only_exceptions = events.iter().all(|event| event.recurrence_id.is_some());
+/// Where the CalDAV resource at `href`, holding Events of one UID, stands in
+/// the fixed order among the resources of one Incoming Sync holding that
+/// UID (ADR 0019): one holding the single Event or the Recurring Event
+/// before those holding only Exceptions, as `only_exceptions` says, then the
+/// lowest href, by byte comparison. The lowest key comes first.
+fn fixed_order(href: &str, only_exceptions: bool) -> (bool, &str) {
     (only_exceptions, href)
 }
 
@@ -145,8 +165,7 @@ impl Holds {
 /// What the CalDAV resource `object` holds, its Events read as the file
 /// import reads files ([`read_events`]), those that aren't Exceptions
 /// first, with floating times pinned by `pinning`. Writes to the Log what
-/// the reader reports, so it is called once per fetched resource; one read
-/// again is read with [`Holds::of`].
+/// the reader reports, so it is called once per fetched resource.
 fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds {
     let Ok(read) = read_events(&object.href, object.data.as_bytes(), pinning) else {
         return Holds::Unreadable;
@@ -218,15 +237,15 @@ fn ignored_line(calendar_id: CalendarId, href: &str, why: Ignored) -> String {
     )
 }
 
-/// Makes `object`, as the server holds it now, the Mirror's version of the
-/// CalDAV Server Object of a Calendar and the UID `uid`, address included
-/// (ADR 0015), in `database_transaction`: an Incoming Sync's, or the
-/// Sender's after the server took a write. An Ignored Resource at its
-/// address is forgotten in the same Database Transaction.
-fn mirror(
+/// (new term, code only) Keeps `object`, which the server holds now, as the
+/// version of the CalDAV Server Object of a Calendar and the UID `uid`,
+/// address included (ADR 0019), in `database_transaction`: an Incoming
+/// Sync's, or the Sender's after the server took a write. An Ignored
+/// Resource at its address is forgotten in the same Database Transaction.
+fn keep_object(
     database_transaction: &DatabaseTransaction,
     calendar_id: CalendarId,
-    object: &ServerObject,
+    object: &ResourceVersion,
     uid: &str,
 ) -> Result<()> {
     database_transaction.write_object(WRITE_PERMISSION, calendar_id, object, uid)
@@ -234,8 +253,8 @@ fn mirror(
 
 /// Records that FreeCal couldn't read what the server holds now at `href` in
 /// a Calendar by forgetting its ETag, so that it is fetched on every
-/// Incoming Sync until it reads (ADR 0015). A Server Object there keeps the
-/// last version it could read, its UID and its Events; an Ignored
+/// Incoming Sync until it reads (ADR 0015). A Server Object there keeps its
+/// UID and the Events of the last version it could read; an Ignored
 /// Resource keeps its UID; a new resource becomes an Ignored Resource
 /// holding no UID. Writes to the Log when it becomes unreadable, not on
 /// each fetch while it stays so.
@@ -261,7 +280,7 @@ fn unreadable_line(calendar_id: CalendarId, href: &str) -> String {
 }
 
 /// Removes the Server Object of a Calendar and the UID `uid` from the
-/// Mirror, in `database_transaction`, as an Incoming Sync finds it gone
+/// CalDAV table, in `database_transaction`, as an Incoming Sync finds it gone
 /// from the server or no longer keeping its UID, or the Sender deleted it
 /// ([`deleted_by_sender`]). The Events of its UID stay, for the Incoming
 /// Sync to propagate the Server Object taking over to, or delete ([`delete_if_unkept`]).
@@ -274,7 +293,7 @@ fn remove_object(
 }
 
 /// Removes the CalDAV Server Object of a Calendar and the UID `uid` from
-/// the Mirror once the Sender deleted it on the server, and hands the UID on
+/// the CalDAV table once the Sender deleted it on the server, and hands the UID on
 /// to the Ignored Resources holding it, in `database_transaction`: their
 /// ETags are forgotten, so that the next Incoming Sync fetches them, and the
 /// first by the [`fixed_order`] takes over, as after a removal that Incoming
@@ -293,18 +312,18 @@ fn deleted_by_sender(
 }
 
 /// Remembers `object`, a CalDAV resource of a Calendar that an Incoming
-/// Sync fetched and doesn't mirror, as an Ignored Resource with its ETag,
+/// Sync fetched and doesn't keep, as an Ignored Resource with its ETag,
 /// so that it isn't fetched again until it changes, and with the UID it
 /// holds that a Server Object keeps, so that it is fetched again when that
 /// one stops keeping it; none if it holds several or breaks a rule of its
 /// own. Writes to the Log that it is ignored, and `why`: RFC 4791 §4.1 or
 /// RFC 5545 forbids it. One fetched with an
 /// unchanged ETag, as for a takeover that didn't happen, writes no Log
-/// line. The Mirror holds nothing at its address any more.
+/// line. No Server Object is at its address any more.
 fn ignore(
     snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,
-    object: &ServerObject,
+    object: &ResourceVersion,
     why: Ignored,
 ) -> Result<()> {
     // One that breaks a rule of its own isn't fetched again when another
@@ -326,7 +345,7 @@ fn ignore(
 
 /// Forgets the Ignored Resource at `href` in a Calendar, if there is one,
 /// as an Incoming Sync finds it gone from the server or no longer breaking
-/// a rule. Mirroring a resource forgets it too ([`mirror`]).
+/// a rule. Keeping a resource forgets it too ([`keep_object`]).
 fn forget_ignored(
     snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,
@@ -397,10 +416,9 @@ mod tests {
         let directory = tempfile::TempDir::new().unwrap();
         let store = Store::open(&directory.path().join("freecal.sqlite3")).unwrap();
         let calendar_id = store.writable_server_calendar();
-        let object = ServerObject {
+        let object = ResourceVersion {
             href: "/two.ics".to_owned(),
             etag: Some("1".to_owned()),
-            data: String::new(),
         };
         let uids = ["a".to_owned(), "b".to_owned()];
         write_snapshot(

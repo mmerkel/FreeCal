@@ -39,7 +39,7 @@ core/src/
                             Engine only (187)
     sql/unguarded.rs        set_synced stores the sync token only (194); finish_account_sync and
                             finish_calendar_sync stay, as they write the Sync Record
-  event/                    Propagate goes: pair_with_server, ServerPairing, propagate_to_events (189)
+  event/                    Propagate goes: propagate_to_events (189); pair_with_server, ServerPairing went in 187
   sync/
     mod.rs                  one sync activity per Calendar (193)
     matching.rs             which Event Entry an incoming Exception is, pure (282)
@@ -119,10 +119,10 @@ In working order (`release-0.1.md`). Only what the ticket itself doesn't say abo
 - **243.** `store/schema.rs` alone; `stored` (`store/sql/mod.rs`) reads the values as before.
 - **242.** `ical/read/mod.rs` and `ical/write/mod.rs`; `calendar_level_holders` and `calendar_level` go. (changed in ticket 242: also `ical/mod.rs`, whose Property Rules keep a `VCALENDAR` or `VTIMEZONE` inside a `VEVENT` out of the tree, so that the writer's `LeftOut::Misplaced` holds; and `logged_list` in `logged.rs`, the one way a Log line lists untrusted names.)
 - **186.** The tree goes from the reader through `event/` and the `SnapshotWriter`, which stores the whole Entry Version Content. The scope edits (`event/scope.rs`) carry it. The rule which prefixes a Provider holds is one function beside `UnimplementedFields` (`unimplemented.rs`). (changed in ticket 186: what an edit carries, drops or rewrites in the Pinned Zone is a module of its own, `event/carry/`, as single edits and scope edits both use it; `SnapshotWriter::create` asks the prefix rule for every Event new to a Calendar.)
-- **187.** `sync/caldav/sender.rs` calls `write_resource` (`ical/write/mod.rs`) and logs what it left out. `mirror` and `read_caldav_resource` (`sync/caldav/mod.rs`) keep no text; Propagate reads the fetched `ImportedEvent`s, until 189. `Core::original_server_data` goes with the window's view of it.
+- **187.** `sync/caldav/sender.rs` calls `write_resource` (`ical/write/mod.rs`) and logs what it left out. `mirror` and `read_caldav_resource` (`sync/caldav/mod.rs`) keep no text; Propagate reads the fetched `ImportedEvent`s, until 189. `Core::original_server_data` goes with the window's view of it. (changed in ticket 187: `mirror` is now `keep_object` and `mirror_and_propagate` `keep_and_propagate`, as the Mirror is gone; `pair_with_server` and `ServerPairing` went already, as only the patching writer used them; the table's reader returns where a Server Object is and its ETag (`ResourceVersion`), and `ServerObject`, with the text, is only what a fetch answers (`remote.rs`).)
 - **188.** The mark is set by the Incoming Sync's write and by the Sender's success (`sent`, `sync/caldav/sender.rs`), both through `history/`. Both are glue: 189 replaces the first, 192 the second.
-- **282.** `sync/matching.rs`, called by today's `mirror_and_propagate` first, by the plan from 189 on.
-- **189.** `mirror_and_propagate` (`sync/caldav/incoming.rs`) becomes fetch → plan → write. The First Sync goes the same way with an empty `Base` until 194.
+- **282.** `sync/matching.rs`, called by today's `keep_and_propagate` first, by the plan from 189 on.
+- **189.** `keep_and_propagate` (`sync/caldav/incoming.rs`) becomes fetch → plan → write. The First Sync goes the same way with an empty `Base` until 194.
 - **192.** `history/unsent.rs` is the one reader of what differs; the Sender, the Unsent Mark, the quit warning and the check of a Server read-only Calendar all use it. The Sender's `sending`, `sent` and `not_sent` go with the Sent Event Rows and `add_unsent_change`.
 - **193.** The lock per Calendar is around `sync_both_ways` (`sync/mod.rs`). The read-back calls 189's plan and writer with the sent versions as `Base`, after the marks have moved to them. The server's version wins there too: an edit made during the send is replaced where the server rewrote the Event.
 - **194.** `first_sync` goes; a missing sync token means a Full Fetch. No time of the last Full Fetch is stored (195).
