@@ -350,6 +350,12 @@ apart: Apart | null,
  */
 hasGuests: boolean,
 /**
+ * Whether FreeCal wouldn't write back everything that its CalDAV resource
+ * holds (Round-Trip Loss), which its details say; it decides nothing. For an
+ * Exception, whether its Recurring Event has, as they are one resource.
+ */
+roundTripLoss: boolean,
+/**
  * Its Unsent Change, for "Not yet synced: …" with its reason (spec: "Event
  * details"); none when it has none.
  */

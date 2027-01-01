@@ -297,6 +297,32 @@ test('an Event with guests can’t be edited or deleted, has its History, and sa
   expect(within(details).queryByText(/calendar is read-only/)).toBeNull();
 });
 
+test('an Event with a Round-Trip Loss says what a change may remove, and can be edited and deleted', async () => {
+  const user = userEvent.setup();
+  const lossy = event({
+    calendarId: home.id,
+    title: 'Lossy',
+    shownTimes: monday,
+    roundTripLoss: true,
+  });
+  const whole = event({ calendarId: home.id, title: 'Whole', shownTimes: later });
+  const core = firstLaunch({ calendars: [home], events: [lossy, whole] });
+  await showApp(core);
+
+  const details = await openOccurrence(user, core, lossy);
+
+  expect(
+    within(details).getByText(
+      'FreeCal couldn’t read everything in this event. Changing it here may remove data that other apps stored in it.',
+    ),
+  ).toBeVisible();
+  expect(within(details).getByRole('button', { name: 'Edit' })).toBeEnabled();
+  expect(within(details).getByRole('button', { name: 'Delete' })).toBeEnabled();
+  await user.click(within(details).getByRole('button', { name: 'Close' }));
+
+  expect(await openOccurrence(user, core, whole)).not.toHaveTextContent('couldn’t read everything');
+});
+
 test('the details offer History, Edit, Delete and Close as icons with tooltips, ✕ focused', async () => {
   const user = userEvent.setup();
   const dentist = event({ calendarId: home.id, title: 'Dentist', shownTimes: monday });

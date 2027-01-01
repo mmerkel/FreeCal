@@ -25,6 +25,7 @@
   import Repeat from '@lucide/svelte/icons/repeat';
   import Text from '@lucide/svelte/icons/text';
   import Trash from '@lucide/svelte/icons/trash-2';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Users from '@lucide/svelte/icons/users';
   import type {
     Calendar as CalendarType,
@@ -223,6 +224,12 @@
       <div class="row">
         <dt><Users size={14} aria-label={t('event.readOnly')} /></dt>
         <dd>{t('event.hasGuests')}</dd>
+      </div>
+    {/if}
+    {#if event.roundTripLoss}
+      <div class="row">
+        <dt><TriangleAlert size={14} aria-label={t('event.warning')} /></dt>
+        <dd>{t('event.roundTripLoss')}</dd>
       </div>
     {/if}
     {#if event.unsentChange}

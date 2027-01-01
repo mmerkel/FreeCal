@@ -99,7 +99,9 @@ const MIGRATIONS: &[&str] = &[
     // Ignored Resource without an ETag is fetched on every Incoming Sync:
     // FreeCal couldn't read the server's version, so that the Server
     // Object's Events are those of the last one it could, or the server gave
-    // none.
+    // none. `round_trip_loss` is the mark of a Round-Trip Loss in the version
+    // whose Events FreeCal has, written with the ETag; only the details read
+    // it.
     // Recurrence IDs
     // are stored in their one form, given when they come in, and compared
     // as text, in SQL as in Rust (ADR 0022).
@@ -171,7 +173,8 @@ const MIGRATIONS: &[&str] = &[
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
         href TEXT NOT NULL,
         etag TEXT,
-        uid TEXT NOT NULL
+        uid TEXT NOT NULL,
+        round_trip_loss INTEGER NOT NULL DEFAULT 0 CHECK (round_trip_loss IN (0, 1))
     ) STRICT;
     -- ADR 0019, \"One CalDAV resource per href and per UID\": a Calendar
     -- holds each href once, and each UID.

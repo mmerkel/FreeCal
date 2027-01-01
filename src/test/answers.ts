@@ -131,6 +131,7 @@ export function event(
     repeatEditable: true,
     apart: null,
     hasGuests: false,
+    roundTripLoss: false,
     unsentChange: null,
     madeBy: snapshotId(1),
     ...rest,

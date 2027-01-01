@@ -210,6 +210,7 @@ fn samples_file() -> (String, Vec<String>) {
         repeat_editable: true,
         apart: None,
         has_guests: false,
+        round_trip_loss: true,
         unsent_change: None,
         made_by: Some(SnapshotId(6)),
     };

@@ -46,7 +46,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::read::{
-    PinningZones, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule,
+    PinningZones, ReadFile, Time, iana_zone, read_events, reads_as_excluded_dates, reads_as_rule,
 };
 use super::{
     Field, ManagedField, PropertyRule, is_name, managed_text, tree_tzids, tzid_of_kept_zone,
@@ -195,6 +195,32 @@ fn write_without_read_back(
     })
 }
 
+/// (new term, code only) What the reader reads from `written`, the text of
+/// `events`, in the writer's order, their floating times in the zone they
+/// were written floating from ([`Floating`]).
+fn read_written(events: &[&EntryVersionContent], written: &Written) -> Result<ReadFile> {
+    read_events(
+        "the written resource",
+        written.text.as_bytes(),
+        &PinningZones::to(Floating::of(events).zone.unwrap_or(Tz::UTC)),
+    )
+}
+
+/// (new term, code only) The text of `events` of the UID `uid`, one per
+/// Occurrence, as [`write_resource`] writes it at `now`, and what the reader
+/// reads from it, for the round-trip check ([`super::roundtrip`]), which
+/// reports a difference where the read-back panics on it.
+pub(super) fn write_and_read(
+    uid: &str,
+    events: &[EntryVersionContent],
+    now: DateTime<Utc>,
+) -> Result<(String, ReadFile)> {
+    let events = in_writer_order(&events.iter().collect::<Vec<_>>());
+    let written = write_without_read_back(uid, &events, now)?;
+    let read = read_written(&events, &written)?;
+    Ok((written.text, read))
+}
+
 /// Reads `written`, the text of `events` of the UID `uid`, back with the
 /// reader, as tests and debug builds do after every write: panics on
 /// anything that [`first_difference`] finds.
@@ -239,11 +265,7 @@ fn first_difference(
             written.left_out
         ));
     }
-    let Ok(read) = read_events(
-        "the written resource",
-        written.text.as_bytes(),
-        &PinningZones::to(Floating::of(events).zone.unwrap_or(Tz::UTC)),
-    ) else {
+    let Ok(read) = read_written(events, written) else {
         return Some("the writer's text doesn't read".to_owned());
     };
     if !read.violations.is_empty() {

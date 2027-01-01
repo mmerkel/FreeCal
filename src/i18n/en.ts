@@ -185,6 +185,9 @@ export const en = {
     '“\u2068{title}\u2069” has guests, so it can’t be changed in FreeCal. Edit it in Google or on its server for now.',
   'event.readOnlyDrag':
     '“\u2068{title}\u2069” can’t be changed: its calendar “\u2068{calendar}\u2069” is read-only.',
+  'event.warning': 'Warning',
+  'event.roundTripLoss':
+    'FreeCal couldn’t read everything in this event. Changing it here may remove data that other apps stored in it.',
   'event.pinnedZone': 'The original has no time zone, so FreeCal uses {zone}.',
   'event.apart.ofItsOwn':
     'Changed from a repeating event that FreeCal doesn’t have or can’t read, so it stands on its own.',

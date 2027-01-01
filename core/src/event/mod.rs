@@ -126,6 +126,10 @@ pub struct OccurrenceDetails {
     /// it read-only (spec: "Attendees"). For an Exception, whether its
     /// Recurring Event has, as they are one Event on the server.
     pub has_guests: bool,
+    /// Whether FreeCal wouldn't write back everything that its CalDAV resource
+    /// holds (Round-Trip Loss), which its details say; it decides nothing. For an
+    /// Exception, whether its Recurring Event has, as they are one resource.
+    pub round_trip_loss: bool,
     /// Its Unsent Change, for "Not yet synced: …" with its reason (spec: "Event
     /// details"); none when it has none.
     pub unsent_change: Option<UnsentChange>,
@@ -1244,6 +1248,7 @@ impl Opened {
             repeat_editable: !self.is_exception() || kind == OccurrenceKind::Exception,
             apart: self.apart(kind),
             has_guests: store.has_guests(self.loaded.calendar_id, &self.loaded.uid)?,
+            round_trip_loss: store.round_trip_loss(self.loaded.calendar_id, &self.loaded.uid)?,
             unsent_change: self.unsent_change(store)?,
             made_by: store.made_by(self.event_entry())?,
         })

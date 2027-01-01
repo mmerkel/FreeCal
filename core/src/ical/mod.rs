@@ -1,7 +1,8 @@
 //! iCalendar text: the reader and the writer of one CalDAV resource
-//! (ADR 0017).
+//! (ADR 0017), and the round-trip check, which compares the two.
 
 pub(crate) mod read;
+pub(crate) mod roundtrip;
 #[cfg(test)]
 pub(crate) mod server_texts;
 mod windows_zones;
@@ -400,7 +401,8 @@ pub(crate) fn is_name(name: &str) -> bool {
 }
 
 /// The `TZID` of the time zone the Unimplemented Field `field` holds, where
-/// it is a `VTIMEZONE` with one, unquoted.
+/// it is a `VTIMEZONE` with one, unescaped and unquoted, as the properties
+/// that use it give it.
 pub(crate) fn tzid_of_kept_zone(field: &UnimplementedField) -> Option<String> {
     let UnimplementedValue::Component(zone) = &field.value else {
         return None;
@@ -409,7 +411,7 @@ pub(crate) fn tzid_of_kept_zone(field: &UnimplementedField) -> Option<String> {
         .then(|| {
             (zone.properties.iter())
                 .find(|property| property.name.eq_ignore_ascii_case("TZID"))
-                .map(|property| read::unquoted(&property.value).to_owned())
+                .map(|property| read::unquoted(&read::unescaped(&property.value)).to_owned())
         })
         .flatten()
 }

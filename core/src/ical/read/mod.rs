@@ -64,8 +64,15 @@ use crate::{CoreError, Result};
 /// whole, one of which that doesn't read it leaves out
 /// ([`UNREADABLE_RULE`]). Each breaks an RFC FreeCal writes to or is from
 /// the calendar level; what the writer sets fresh is replaced, not
-/// dropped. The round-trip check (ticket 197) accepts these as missing.
-#[allow(dead_code, reason = "until ticket 197's round-trip check reads it")]
+/// dropped. The round-trip check ([`super::roundtrip`]) accepts these as
+/// missing, by the same rules; the tests read the list.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the list for a reader of the code, held by the tests"
+    )
+)]
 pub(crate) static DROPPED: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
     PROPERTIES
         .iter()
@@ -354,12 +361,15 @@ fn names_in_lower_case(unfolded: &str) -> String {
 
 /// The value `value` of a text property, as written, unescaped (RFC 5545,
 /// 3.3.11).
-fn unescaped(value: &str) -> String {
+pub(super) fn unescaped(value: &str) -> String {
     ParseString::from(value).unescape_text().into_owned().into()
 }
 
 /// The first property `name` of `component`, whatever the case of names.
-fn first_named<'c>(component: &'c Parsed<'_>, name: &str) -> Option<&'c ParsedProperty<'c>> {
+pub(super) fn first_named<'c>(
+    component: &'c Parsed<'_>,
+    name: &str,
+) -> Option<&'c ParsedProperty<'c>> {
     component
         .properties
         .iter()
@@ -869,7 +879,7 @@ impl Properties {
 }
 
 /// Whether the name `name` of a component is `expected`, whatever its case.
-fn is(name: &impl AsRef<str>, expected: &str) -> bool {
+pub(super) fn is(name: &impl AsRef<str>, expected: &str) -> bool {
     name.as_ref().eq_ignore_ascii_case(expected)
 }
 
@@ -979,6 +989,12 @@ pub(crate) fn reads_as_excluded_dates(property: &Property) -> bool {
     excluded_times(&ical_property(property)).is_some()
 }
 
+/// (new term, code only) Whether the reader reads the value of `property`, a
+/// `DTSTART`, `DTEND` or `RECURRENCE-ID`, as a time.
+pub(crate) fn reads_as_time(property: &Property) -> bool {
+    DatePerhapsTime::from_property(&ical_property(property)).is_some()
+}
+
 /// The Event Times of a `VEVENT`, as [`Zones::times`] reads them.
 struct ReadTimes {
     times: EventTimes,
@@ -1016,7 +1032,7 @@ pub(crate) enum Time {
 }
 
 /// How one `VCALENDAR` names its time zones.
-struct Zones {
+pub(super) struct Zones {
     /// Its `X-WR-TIMEZONE`, which Google writes for the Calendar.
     calendar: Option<Tz>,
     /// Each `VTIMEZONE`'s `TZID` with its `X-LIC-LOCATION`.
@@ -1024,7 +1040,7 @@ struct Zones {
 }
 
 impl Zones {
-    fn of(calendar: &Parsed<'_>) -> Self {
+    pub(super) fn of(calendar: &Parsed<'_>) -> Self {
         let locations = calendar
             .components
             .iter()
@@ -1052,7 +1068,7 @@ impl Zones {
     }
 
     /// The IANA time zone `tzid` stands for, if FreeCal can tell.
-    fn zone(&self, tzid: &str) -> Option<Tz> {
+    pub(super) fn zone(&self, tzid: &str) -> Option<Tz> {
         let tzid = unquoted(tzid);
         iana_zone(tzid).or_else(|| {
             self.locations

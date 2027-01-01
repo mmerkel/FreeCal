@@ -210,6 +210,7 @@ export const samples = {
       "repeatEditable": true,
       "apart": null,
       "hasGuests": false,
+      "roundTripLoss": true,
       "unsentChange": null,
       "madeBy": 6
     },
@@ -268,6 +269,7 @@ export const samples = {
       "repeatEditable": true,
       "apart": null,
       "hasGuests": true,
+      "roundTripLoss": true,
       "unsentChange": {
         "since": "2026-10-05T07:45:00Z",
         "sendFailure": {
@@ -324,6 +326,7 @@ export const samples = {
       "repeatEditable": false,
       "apart": "namesNoOccurrence",
       "hasGuests": false,
+      "roundTripLoss": true,
       "unsentChange": null,
       "madeBy": 6
     }

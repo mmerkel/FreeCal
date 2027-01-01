@@ -379,7 +379,7 @@ impl<'a> ToSend<'a> {
                 if kept.is_some_and(|kept| kept != uid) {
                     return Ok(());
                 }
-                keep_object(database_transaction, calendar_id, object, uid)?;
+                keep_object(database_transaction, calendar_id, object, uid, false)?;
             }
             Tried::Deleted => deleted_by_sender(database_transaction, calendar_id, uid)?,
             Tried::NotSent(send_failure) => {
@@ -664,7 +664,7 @@ mod tests {
             };
             store
                 .write(|database_transaction| {
-                    keep_object(database_transaction, calendar_id, &object, "dentist")
+                    keep_object(database_transaction, calendar_id, &object, "dentist", false)
                 })
                 .unwrap();
         }

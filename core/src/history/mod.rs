@@ -229,14 +229,14 @@ pub(crate) struct SnapshotWriter<'a> {
     /// The Snapshot its caller read at ([`SnapshotRead`]).
     read: SnapshotId,
     snapshot: Option<SnapshotId>,
-    /// The Calendars whose Events it changed, in the order they were first
-    /// changed.
+    /// The Calendars of which it changed what the window shows
+    /// ([`Self::calendar_changed`]), in the order they were first changed.
     calendars: Vec<CalendarId>,
 }
 
-/// What [`write_snapshot`] did (new term: Written): the Calendars whose
-/// Events changed, in the order they were first changed, and the step's
-/// value.
+/// What [`write_snapshot`] did (new term: Written): the Calendars of
+/// which it changed what the window shows, in the order they were first
+/// changed, and the step's value.
 pub(crate) struct Written<T> {
     pub calendars: Vec<CalendarId>,
     pub value: T,
@@ -549,7 +549,7 @@ impl<'a> SnapshotWriter<'a> {
 
     /// (new term, code only) Notes that what the window shows of the Calendar
     /// `calendar_id` changed, so that the Signal for it is sent.
-    fn calendar_changed(&mut self, calendar_id: CalendarId) {
+    pub(crate) fn calendar_changed(&mut self, calendar_id: CalendarId) {
         if !self.calendars.contains(&calendar_id) {
             self.calendars.push(calendar_id);
         }

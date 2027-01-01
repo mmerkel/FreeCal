@@ -92,12 +92,13 @@ fn incoming_sync(
     snapshot_writer.set_sync_token(calendar_id, changes.sync_token.as_deref())
 }
 
-/// A fetched CalDAV resource holding the Events `events` of one UID: a
-/// candidate to keep it.
+/// A fetched CalDAV resource holding the Events `events` of one UID, and
+/// whether it has a Round-Trip Loss: a candidate to keep it.
 #[derive(Clone, Copy)]
 struct Candidate<'a> {
     object: &'a ServerObject,
     events: &'a [ImportedEvent],
+    round_trip_loss: bool,
 }
 
 impl Candidate<'_> {
@@ -125,8 +126,9 @@ impl Candidate<'_> {
 /// of its last readable version, an Ignored Resource its UID, and a new one
 /// becomes an Ignored Resource. A Server Object holds its whole UID, so its
 /// Exceptions take the form of the Recurring Event it holds, or none without
-/// one (ADR 0022). Called by the Incoming Sync, and by the Sender for its
-/// read-back.
+/// one (ADR 0022). A Calendar whose Round-Trip Losses changed counts as
+/// changed, with or without a change of its Events, as the details show them.
+/// Called by the Incoming Sync, and by the Sender for its read-back.
 pub(super) fn keep_and_take_in(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
@@ -137,6 +139,8 @@ pub(super) fn keep_and_take_in(
     snapshot_writer.writable(calendar_id)?;
     // As before these changes, to tell a version held already.
     let known = (snapshot_writer.database_transaction()).known_server_resources(calendar_id)?;
+    let losses_before =
+        (snapshot_writer.database_transaction()).uids_with_round_trip_loss(calendar_id)?;
     // First every Server Object that goes or stops keeping its UID goes, so
     // that the UID is free for another before any is kept, and its
     // address for another UID.
@@ -159,7 +163,10 @@ pub(super) fn keep_and_take_in(
             let held_etag = known
                 .get(&object.href)
                 .and_then(|held| held.etag.as_deref());
-            (object, read_caldav_resource(object, held_etag, &pinning))
+            (
+                object,
+                read_caldav_resource(calendar_id, object, held_etag, &pinning),
+            )
         })
         .collect();
     let mut by_uid: Vec<(&str, Vec<Candidate>)> = Vec::new();
@@ -188,8 +195,16 @@ pub(super) fn keep_and_take_in(
                     Ignored::ExceptionsOfASingleEvent { uid },
                 )?;
             }
-            Holds::OneUid { uid, events } => {
-                let candidate = Candidate { object, events };
+            Holds::OneUid {
+                uid,
+                events,
+                round_trip_loss,
+            } => {
+                let candidate = Candidate {
+                    object,
+                    events,
+                    round_trip_loss: *round_trip_loss,
+                };
                 let place = *place_of_uid.entry(uid).or_insert_with(|| {
                     by_uid.push((uid, Vec::new()));
                     by_uid.len() - 1
@@ -209,6 +224,10 @@ pub(super) fn keep_and_take_in(
         if (database_transaction.server_object(calendar_id, &uid)?).is_none() {
             held.push((uid, Vec::new()));
         }
+    }
+    let losses = (snapshot_writer.database_transaction()).uids_with_round_trip_loss(calendar_id)?;
+    if losses != losses_before {
+        snapshot_writer.calendar_changed(calendar_id);
     }
     sync::take_in(snapshot_writer, calendar_id, held)
 }
@@ -266,7 +285,12 @@ fn keep<'a>(
             }
         }
     };
-    let Some(&Candidate { object, events }) = keeper else {
+    let Some(&Candidate {
+        object,
+        events,
+        round_trip_loss,
+    }) = keeper
+    else {
         return Ok(None);
     };
     keep_object(
@@ -274,6 +298,7 @@ fn keep<'a>(
         calendar_id,
         &ResourceVersion::of(object),
         uid,
+        round_trip_loss,
     )?;
     ignore_others(snapshot_writer, calendar_id, uid, candidates, &object.href)?;
     Ok(Some(events))

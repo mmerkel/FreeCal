@@ -3,12 +3,12 @@ mod support;
 use support::reference;
 
 use freecal_core::{
-    Apart, CalendarId, ErrorCode, ExistingEvents, OccurrenceKind, Signal, SnapshotId, StartedBy,
-    SyncStatus,
+    Apart, CalendarId, ErrorCode, EventDraft, ExistingEvents, OccurrenceKind, Signal, SnapshotId,
+    StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    Harness, OnServer, add_loaded_calendars, captured_log, date, details, event, ics,
+    Harness, OnServer, add_loaded_calendars, captured_log, date, details, draft, event, ics,
     newest_snapshot, recurrence_id, write_files,
 };
 
@@ -977,6 +977,166 @@ fn a_sync_token_the_server_refuses_makes_the_sync_a_full_fetch() {
 
     assert!(snapshot.is_some());
     assert_eq!(synced.titles(), ["review moved"]);
+}
+
+/// The round-trip check at fetch (ADR 0017, ticket 197): what of a CalDAV
+/// resource FreeCal wouldn't write back is named in the Log, and its Event's
+/// details say so.
+mod round_trip {
+    use super::*;
+
+    /// An Event titled `title` whose start and end are `start` and `end`, as
+    /// property lines.
+    fn with_times(title: &str, start: &str, end: &str) -> Vec<u8> {
+        ics(&format!(
+            "BEGIN:VEVENT\nUID:a\nSUMMARY:{title}\n{start}\n{end}\nEND:VEVENT\n"
+        ))
+    }
+
+    /// One whose zone FreeCal doesn't know.
+    fn in_an_unknown_zone(title: &str) -> Vec<u8> {
+        with_times(
+            title,
+            "DTSTART;TZID=Nowhere Secret:20261005T090000",
+            "DTEND;TZID=Nowhere Secret:20261005T100000",
+        )
+    }
+
+    fn whole(title: &str) -> Vec<u8> {
+        with_times(
+            title,
+            "DTSTART;TZID=Europe/Berlin:20261005T090000",
+            "DTEND;TZID=Europe/Berlin:20261005T100000",
+        )
+    }
+
+    fn loss_lines() -> Vec<(log::Level, String)> {
+        captured_log::lines_starting(&["FreeCal wouldn't write back"])
+    }
+
+    /// The Log line names the Calendar, the resource and the parts, and holds no
+    /// value.
+    #[test]
+    fn a_lost_time_zone_is_one_log_line_and_marks_the_event() {
+        let lost = [
+            (
+                in_an_unknown_zone("Lossy"),
+                r#""VEVENT.DTEND;TZID", "VEVENT.DTSTART;TZID""#,
+            ),
+            (
+                with_times(
+                    "Lossy",
+                    "DTSTART:20261005T090000",
+                    "DTEND;TZID=Europe/Berlin:20261005T100000",
+                ),
+                r#""VEVENT.DTEND;TZID""#,
+            ),
+        ];
+        for (file, names) in lost {
+            let synced = OnServer::with_files(&[("plain", titled("b", "Plain", "20261006"))]);
+            synced.write("lossy", file);
+            captured_log::start();
+
+            synced.sync();
+
+            assert!(synced.event("Lossy").round_trip_loss);
+            assert!(!synced.event("Plain").round_trip_loss);
+            let lines = loss_lines();
+            let [(log::Level::Warn, line)] = &lines[..] else {
+                panic!("{lines:?}");
+            };
+            let calendar = synced.url.strip_prefix(&synced.radicale.url()).unwrap();
+            let expected = format!(
+                "FreeCal wouldn't write back everything that the CalDAV resource \
+                 \"/{calendar}lossy.ics\" of Calendar {} holds: {names}",
+                synced.work.0
+            );
+            assert_eq!(*line, expected);
+        }
+    }
+
+    #[test]
+    fn a_resource_written_back_whole_has_no_log_line_and_no_mark() {
+        captured_log::start();
+
+        let synced = OnServer::with(&[("whole", whole("Whole"))]);
+
+        assert!(!synced.event("Whole").round_trip_loss);
+        assert_eq!(loss_lines(), []);
+    }
+
+    /// A Full Fetch reads the version FreeCal holds again: the mark stays, and
+    /// the Log line was written before.
+    #[test]
+    fn a_held_resource_read_again_keeps_the_mark_without_a_second_log_line() {
+        let synced = OnServer::with_files(&[("a", in_an_unknown_zone("Lossy"))]);
+        synced.without_sync_tokens();
+        captured_log::start();
+
+        assert_eq!(synced.sync(), None);
+
+        assert!(synced.event("Lossy").round_trip_loss);
+        assert_eq!(loss_lines(), []);
+    }
+
+    /// Only the mark changes, which the details show, so the window hears of it
+    /// though no Snapshot is made.
+    #[test]
+    fn a_later_version_written_back_whole_clears_the_mark_and_the_window_hears_of_it() {
+        // FreeCal pins the unknown zone to the system's, so that the same
+        // times in that are the same Event.
+        let synced = OnServer::with_files(&[("a", in_an_unknown_zone("Standup"))]);
+        let pinned = synced.event("Standup").pinned_zone.expect("a Pinned Zone");
+        assert!(synced.event("Standup").round_trip_loss);
+        synced.write(
+            "a",
+            with_times(
+                "Standup",
+                "DTSTART:20261005T090000",
+                "DTEND:20261005T100000",
+            ),
+        );
+
+        assert_eq!(synced.sync(), None, "the Event is the same");
+
+        assert_eq!(synced.event("Standup").pinned_zone, Some(pinned));
+        assert!(!synced.event("Standup").round_trip_loss);
+        assert_eq!(
+            synced.harness.signals.received_but_sync_status(),
+            synced.changed_signals()
+        );
+    }
+
+    /// After FreeCal sent its own text, the server holds nothing FreeCal
+    /// wouldn't write.
+    #[test]
+    fn a_marked_event_can_be_edited_and_deleted() {
+        let synced = OnServer::with_files(&[("a", in_an_unknown_zone("Lossy"))]).writable();
+        let lossy = synced.event("Lossy");
+        assert!(lossy.round_trip_loss);
+
+        let edited = EventDraft {
+            title: "Edited".to_owned(),
+            ..draft(synced.work, "", lossy.shown_times)
+        };
+        synced.core.edit_event(&lossy.reference, edited).unwrap();
+        assert!(synced.event("Edited").round_trip_loss, "until it is sent");
+        synced.sync();
+
+        assert!(synced.on_the_server("a").contains("SUMMARY:Edited"));
+        assert!(!synced.event("Edited").round_trip_loss);
+
+        synced.write("a", in_an_unknown_zone("Lossy"));
+        synced.sync();
+        let lossy = synced.event("Lossy");
+        assert!(lossy.round_trip_loss);
+        synced.core.delete_event(&lossy.reference).unwrap();
+        synced.sync();
+
+        assert_eq!(synced.titles(), Vec::<String>::new());
+        let (_harness, other, calendar) = synced.another_client(&synced.url);
+        assert_eq!(support::titles(&other, calendar), Vec::<String>::new());
+    }
 }
 
 #[test]

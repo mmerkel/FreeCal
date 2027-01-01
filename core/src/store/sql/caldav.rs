@@ -1,14 +1,14 @@
 //! The CalDAV table, `caldav_server_object` (ADR 0019): where each CalDAV
 //! Server Object is and its ETag, with the one UID it holds, which no other
-//! in its Calendar holds; and the Ignored Resources,
-//! `caldav_ignored_resource`. The Sync Engine alone writes and reads them,
-//! but for [`Store::has_guests`]: each write takes a
-//! [`SyncEngineWritePermission`], which only [`crate::sync`] can make, and is
-//! a method of a [`DatabaseTransaction`], and the reads are methods of
-//! [`Store`]. The writes of a Send Failure and of the Unconfirmed Sent Changes
-//! sit here too.
+//! in its Calendar holds, and the mark of its Round-Trip Loss; and the Ignored
+//! Resources, `caldav_ignored_resource`. The Sync Engine alone writes and
+//! reads them, but for [`Store::has_guests`] and [`Store::round_trip_loss`]:
+//! each write takes a [`SyncEngineWritePermission`], which only
+//! [`crate::sync`] can make, and is a method of a [`DatabaseTransaction`], and
+//! the reads are methods of [`Store`]. The writes of a Send Failure and of the
+//! Unconfirmed Sent Changes sit here too.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use rusqlite::{OptionalExtension, params};
 
@@ -96,6 +96,41 @@ impl Store {
                 })
             })
             .optional()?)
+    }
+
+    /// Whether the CalDAV Server Object of the UID `uid` in a Calendar has
+    /// the mark of a Round-Trip Loss; not without a Server Object.
+    pub fn round_trip_loss(&self, calendar_id: CalendarId, uid: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT round_trip_loss, id FROM caldav_server_object \
+                 WHERE calendar_id = ?1 AND uid = ?2",
+            )?
+            .query_row(params![calendar_id.0, uid], |row| {
+                let at =
+                    StoredRow::in_calendar("caldav_server_object", row_id(row, 1)?, calendar_id.0);
+                Ok(stored(row, 0, at))
+            })
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    /// (new term, code only) The UIDs of a Calendar whose CalDAV Server
+    /// Object has the mark of a Round-Trip Loss.
+    pub fn uids_with_round_trip_loss(&self, calendar_id: CalendarId) -> Result<BTreeSet<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT uid, id FROM caldav_server_object \
+             WHERE calendar_id = ?1 AND round_trip_loss",
+        )?;
+        let uids = stmt
+            .query_map([calendar_id.0], |row| {
+                let at =
+                    StoredRow::in_calendar("caldav_server_object", row_id(row, 1)?, calendar_id.0);
+                Ok(stored(row, 0, at))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(uids)
     }
 }
 
@@ -186,26 +221,35 @@ impl DatabaseTransaction<'_> {
     }
 
     /// Writes that the CalDAV Server Object of a Calendar and the UID `uid`
-    /// is at `object`'s address with its ETag, over the one there is (ADR
-    /// 0019). It fails if another Server Object of the Calendar is at its
-    /// address. An Ignored Resource at its address leaves
-    /// `caldav_ignored_resource`, as an href is never both kept and ignored.
+    /// is at `object`'s address with its ETag, and whether that version has a
+    /// Round-Trip Loss, over the one there is (ADR 0019). It fails if another
+    /// Server Object of the Calendar is at its address. An Ignored Resource at
+    /// its address leaves `caldav_ignored_resource`, as an href is never both
+    /// kept and ignored.
     pub(crate) fn write_object(
         &self,
         permission: &SyncEngineWritePermission,
         calendar_id: CalendarId,
         object: &ResourceVersion,
         uid: &str,
+        round_trip_loss: bool,
     ) -> Result<()> {
         self.forget_ignored_resource(permission, calendar_id, &object.href)?;
         self.tx
             .prepare_cached(
-                "INSERT INTO caldav_server_object (calendar_id, uid, href, etag) \
-                 VALUES (?1, ?2, ?3, ?4) \
+                "INSERT INTO caldav_server_object (calendar_id, uid, href, etag, round_trip_loss) \
+                 VALUES (?1, ?2, ?3, ?4, ?5) \
                  ON CONFLICT (calendar_id, uid) DO UPDATE \
-                 SET href = excluded.href, etag = excluded.etag",
+                 SET href = excluded.href, etag = excluded.etag, \
+                   round_trip_loss = excluded.round_trip_loss",
             )?
-            .execute(params![calendar_id.0, uid, object.href, object.etag])?;
+            .execute(params![
+                calendar_id.0,
+                uid,
+                object.href,
+                object.etag,
+                round_trip_loss
+            ])?;
         Ok(())
     }
 
@@ -236,9 +280,10 @@ impl DatabaseTransaction<'_> {
     /// Forgets the ETag of the Known Server Resource at `href` in a
     /// Calendar, as FreeCal can't read what the server holds there, so that
     /// it is fetched on every Incoming Sync until it reads (ADR 0015). A
-    /// CalDAV Server Object keeps its UID, and an Ignored Resource
-    /// its UID; a resource FreeCal doesn't know yet becomes an Ignored
-    /// Resource with neither ETag nor UID. Returns whether it became
+    /// CalDAV Server Object keeps its UID and its mark of a Round-Trip Loss,
+    /// which tells of the version whose Events FreeCal has, and an Ignored
+    /// Resource its UID; a resource FreeCal doesn't know yet becomes an
+    /// Ignored Resource with neither ETag nor UID. Returns whether it became
     /// unreadable: it is new, or its ETag was known.
     pub(crate) fn forget_etag(
         &self,
