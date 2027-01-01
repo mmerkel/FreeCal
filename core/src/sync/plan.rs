@@ -1,7 +1,7 @@
 //! What an Incoming Sync will write, decided before anything is written
 //! (ADR 0019, "An Incoming Sync"): the UIDs it fetched, compared with the
-//! user's current versions and the server's marks, or what an Unanswered Send
-//! sent, by [`compare_event`], and
+//! user's current versions and the server's marks, or what an
+//! Unconfirmed Sent Change names, by [`compare_event`], and
 //! in 0.1 the server's version wins where both sides changed an Event
 //! differently (ADR 0027). Pure: it reads and writes nothing; the
 //! [`IncomingSyncWriter`](crate::history::IncomingSyncWriter) writes it.
@@ -21,7 +21,7 @@ use crate::store::{EventEntryId, UidEvent};
 pub(crate) struct UidSides {
     pub(crate) uid: String,
     /// The versions last sent, where FreeCal doesn't know whether the server
-    /// took them: the UID's Unanswered Send.
+    /// took them: the UID's Unconfirmed Sent Change.
     pub(crate) sent: Option<Vec<UidEvent>>,
     /// The versions with the server's Current-Version Mark.
     pub(crate) base: Vec<UidEvent>,
@@ -79,8 +79,8 @@ impl<'a> UidPlan<'a> {
     /// replaced (ADR 0027). So it does where an Event Entry would be needed
     /// for two Occurrences, one the user's and one the server's.
     ///
-    /// Where the server holds what an Unanswered Send sent, the server took
-    /// it, and the versions sent are the base: what the user changed since is
+    /// Where the server holds what an Unconfirmed Sent Change names, the server
+    /// took it, and the versions sent are the base: what the user changed since is
     /// then the only change (ADR 0019, "An Outgoing Sync").
     fn new(sides: &'a UidSides) -> Self {
         let sides = (sides.sent.as_deref())
@@ -496,8 +496,8 @@ mod tests {
         }
     }
 
-    /// The plan where an Unanswered Send sent `sent`, whose version IDs are
-    /// those of [`sent_version`].
+    /// The plan where an Unconfirmed Sent Change names `sent`, whose version IDs
+    /// are those of [`sent_version`].
     fn planned_after_sending(
         sent: Side,
         base: Side,
@@ -549,7 +549,7 @@ mod tests {
     /// Ticket 349: where the server holds anything else, an Exception more or
     /// less too, what was sent says nothing.
     #[test]
-    fn an_unanswered_send_the_server_doesnt_hold_says_nothing() {
+    fn an_unconfirmed_sent_change_the_server_doesnt_hold_says_nothing() {
         let others = vec![
             (lunch_as("Sent"), vec![single("Theirs")]),
             (lunch_as("Sent"), vec![]),

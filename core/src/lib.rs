@@ -631,7 +631,7 @@ impl Core {
         // get a Send Failure. So does one the sync itself finds still to
         // be sent, as the server took what was sent before it.
         let may_send = history::has_unsent_changes(&self.store(), calendar_id)?
-            || self.store().has_unanswered_sends(calendar_id)?;
+            || self.store().has_unconfirmed_sent_changes(calendar_id)?;
         let record: sync::Recorder =
             &|origin, change| self.write_snapshot(origin, SnapshotRead::NothingReadBefore, change);
         let synced = sync::sync_calendar(

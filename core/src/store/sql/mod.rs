@@ -501,11 +501,12 @@ fn malfunction_line(at: StoredRow, field: &str) -> String {
 /// The columns every query of Events starts with, read by [`uid_event`].
 const UID_EVENT: &str = "id, event_entry, calendar_id, uid";
 
-/// (new term, code only) The Entry Versions the Unanswered Sends sent, with
-/// their Event Entries' columns, as a query to read from.
-const SENT_ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid FROM unanswered_send \
-     JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
-     JOIN entry_version ON entry_version.id = unanswered_send.entry_version)";
+/// (new term, code only) The Entry Versions the Unconfirmed Sent Changes
+/// name, with their Event Entries' columns, as a query to read from.
+const SENT_ENTRY_VERSIONS: &str = "(SELECT entry_version.*, calendar_id, uid \
+     FROM unconfirmed_sent_change \
+     JOIN event_entry ON event_entry.id = unconfirmed_sent_change.event_entry \
+     JOIN entry_version ON entry_version.id = unconfirmed_sent_change.entry_version)";
 
 /// (new term, code only) The Entry Versions with the server's Current-Version
 /// Mark, with their Event Entries' columns, as a query to read from.
@@ -1001,19 +1002,19 @@ impl Store {
         Ok(versions)
     }
 
-    /// (new term, code only) The Unanswered Send of the UID `uid` in the
-    /// Calendar `calendar_id`: the Entry Versions sent, in the order of their
+    /// The Unconfirmed Sent Change of the UID `uid` in the Calendar
+    /// `calendar_id`: the Entry Versions sent, in the order of their
     /// Event Entries, an empty list where its deletion was; none where every
     /// send of it was answered.
-    pub(crate) fn unanswered_send(
+    pub(crate) fn unconfirmed_sent_change(
         &self,
         calendar_id: CalendarId,
         uid: &str,
     ) -> Result<Option<Vec<UidEvent>>> {
         let sent: bool = (self.conn)
             .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM unanswered_send \
-                   JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
+                "SELECT EXISTS (SELECT 1 FROM unconfirmed_sent_change \
+                   JOIN event_entry ON event_entry.id = unconfirmed_sent_change.event_entry \
                  WHERE calendar_id = ?1 AND uid = ?2)",
             )?
             .query_row(params![calendar_id.0, uid], |row| computed(row, 0))?;
@@ -1030,11 +1031,11 @@ impl Store {
         Ok(Some(versions))
     }
 
-    /// (new term, code only) Whether a Calendar has an Unanswered Send.
-    pub(crate) fn has_unanswered_sends(&self, calendar_id: CalendarId) -> Result<bool> {
+    /// Whether a Calendar has an Unconfirmed Sent Change.
+    pub(crate) fn has_unconfirmed_sent_changes(&self, calendar_id: CalendarId) -> Result<bool> {
         Ok(self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM unanswered_send \
-               JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
+            "SELECT EXISTS (SELECT 1 FROM unconfirmed_sent_change \
+               JOIN event_entry ON event_entry.id = unconfirmed_sent_change.event_entry \
              WHERE calendar_id = ?1)",
             [calendar_id.0],
             |row| computed(row, 0),
@@ -1063,9 +1064,9 @@ impl Store {
     }
 
     /// (new term, code only) As [`Store::pinned_zones`], of the Entry Versions
-    /// the Calendar's Unanswered Sends sent: the zone the floating times the
-    /// server may have taken were pinned to, also where the user has deleted
-    /// the Event since or given it times with a zone.
+    /// the Calendar's Unconfirmed Sent Changes name: the zone the floating
+    /// times the server may have taken were pinned to, also where the user has
+    /// deleted the Event since or given it times with a zone.
     pub(crate) fn sent_pinned_zones(&self, calendar_id: CalendarId) -> Result<HashMap<String, Tz>> {
         self.pinned_zones_in(calendar_id, SENT_ENTRY_VERSIONS)
     }

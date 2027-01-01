@@ -14,17 +14,17 @@
 //! and a create on nothing being at its address.
 //!
 //! What to send is read once, at the start, and recorded as the UIDs'
-//! Unanswered Sends; the requests run while the Local Store is free; and one
-//! closing Database Transaction records what became of them all. A
-//! UID the server took gets its new ETag and the server's Current-Version
-//! Marks on the Entry Versions sent, so a change the user made meanwhile
-//! differs still, and is sent by the next Outgoing Sync. One it didn't take
-//! differs as before, and the Incoming Sync compares it with what the
-//! server holds, which may replace it (ADRs 0019 and 0027). Where a request
-//! may have reached the server and no answer says what became of it, or
-//! FreeCal stops before the closing Database Transaction, its Unanswered Send
-//! stays, by which the next Incoming Sync, which fetches what the server took
-//! as its ETag changed, tells it from a change on the server.
+//! Unconfirmed Sent Changes; the requests run while the Local Store is free;
+//! and one closing Database Transaction records what became of them all. A UID
+//! the server took gets its new ETag and the server's Current-Version Marks on
+//! the Entry Versions sent, so a change the user made meanwhile differs still,
+//! and is sent by the next Outgoing Sync. One it didn't take differs as before,
+//! and the Incoming Sync compares it with what the server holds, which may
+//! replace it (ADRs 0019 and 0027). Where a request may have reached the server
+//! and no answer says what became of it, or FreeCal stops before the closing
+//! Database Transaction, its Unconfirmed Sent Change stays, by which the next
+//! Incoming Sync, which fetches what the server took as its ETag changed, tells
+//! it from a change on the server.
 //!
 //! A write answered with an ETag was stored unchanged (RFC 4791 §5.3.4). One
 //! answered without is read back after the requests, and its closing Database
@@ -57,7 +57,7 @@ use crate::{CalendarId, CoreError, Result};
 /// time of revision, reads back those the server took without an ETag
 /// ([`read_back`]), `display` the zone of floating times where the Calendar has
 /// none, and then records what became of them all in one Database Transaction,
-/// through `record`. The Calendar has no Unanswered Sends, as
+/// through `record`. The Calendar has no Unconfirmed Sent Changes, as
 /// [`crate::sync::sync_calendar`] runs an Incoming Sync before where it had
 /// any; where a UID to send still has one, recording fails and nothing is sent.
 ///
@@ -97,7 +97,7 @@ pub(crate) fn send(
                 tried.push(if surely_not_taken(&error) {
                     Tried::NotSent(send_failure)
                 } else {
-                    Tried::Unanswered(send_failure)
+                    Tried::Unconfirmed(send_failure)
                 });
                 if stops {
                     failed = Some(error);
@@ -128,7 +128,7 @@ pub(crate) fn send(
     let recorded = record(SnapshotOrigin::IncomingSync, &mut |snapshot_writer| {
         let database_transaction = snapshot_writer.database_transaction();
         for untried in &uids[tried.len()..] {
-            untried.remove_unanswered_send(database_transaction)?;
+            untried.remove_unconfirmed_sent_change(database_transaction)?;
         }
         (uids.iter().zip(&tried))
             .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))?;
@@ -225,12 +225,12 @@ enum Tried {
     /// (new term, code only) The request failed without telling whether the
     /// server took it ([`surely_not_taken`]), as when only its answer was
     /// lost; the Send Failure as in [`Tried::NotSent`].
-    Unanswered(Option<SendFailure>),
+    Unconfirmed(Option<SendFailure>),
 }
 
 impl<'a> ToSend<'a> {
     /// (new term, code only) Each UID with Unsent Changes of the Calendar
-    /// `calendar_id` at `url`, recorded as its Unanswered Send.
+    /// `calendar_id` at `url`, recorded as its Unconfirmed Sent Change.
     fn all_recorded(store: &Store, calendar_id: CalendarId, url: &'a str) -> Result<Vec<Self>> {
         let uids: Vec<Self> = (events_to_send(store, calendar_id)?.into_iter())
             .map(|events| {
@@ -246,7 +246,7 @@ impl<'a> ToSend<'a> {
         if !uids.is_empty() {
             store.write(|database_transaction| {
                 uids.iter().try_for_each(|to_send| {
-                    database_transaction.set_unanswered_send(
+                    database_transaction.set_unconfirmed_sent_change(
                         WRITE_PERMISSION,
                         calendar_id,
                         to_send.events.uid(),
@@ -258,10 +258,13 @@ impl<'a> ToSend<'a> {
         Ok(uids)
     }
 
-    /// (new term, code only) Removes the UID's Unanswered Send: whether the
-    /// server took it is known.
-    fn remove_unanswered_send(&self, database_transaction: &DatabaseTransaction) -> Result<()> {
-        database_transaction.delete_unanswered_send(
+    /// Removes the UID's Unconfirmed Sent Change: whether the server took it is
+    /// known.
+    fn remove_unconfirmed_sent_change(
+        &self,
+        database_transaction: &DatabaseTransaction,
+    ) -> Result<()> {
+        database_transaction.delete_unconfirmed_sent_change(
             WRITE_PERMISSION,
             self.calendar_id,
             self.events.uid(),
@@ -344,15 +347,15 @@ impl<'a> ToSend<'a> {
     /// row and the server's Current-Version Marks together, so that the table
     /// never holds the ETag of a version without those marks, or the other way
     /// round; of any other why it wasn't sent, its Send Failure. The UID's
-    /// Unanswered Send goes, unless it is [`Tried::Unanswered`]. A Server
+    /// Unconfirmed Sent Change goes, unless it is [`Tried::Unconfirmed`]. A Server
     /// Object written without an ETag is fetched by the next Incoming Sync (ADR
     /// 0015), unless it was read back; so are the Ignored Resources holding the
     /// UID of a deleted one, one of which takes it over
     /// ([`deleted_by_sender`]). A Server Object created at the address where
     /// another UID's is still kept, which the server must have deleted since,
-    /// isn't recorded, as if FreeCal had stopped here, so its Unanswered Send
-    /// stays: the next Incoming Sync finds its ETag changed and takes in both
-    /// UIDs.
+    /// isn't recorded, as if FreeCal had stopped here, so its Unconfirmed Sent
+    /// Change stays: the next Incoming Sync finds its ETag changed and takes in
+    /// both UIDs.
     fn record(&self, database_transaction: &DatabaseTransaction, tried: &Tried) -> Result<()> {
         let (calendar_id, uid) = (self.calendar_id, self.events.uid());
         match tried {
@@ -365,16 +368,16 @@ impl<'a> ToSend<'a> {
             }
             Tried::Deleted => deleted_by_sender(database_transaction, calendar_id, uid)?,
             Tried::NotSent(send_failure) => {
-                self.remove_unanswered_send(database_transaction)?;
+                self.remove_unconfirmed_sent_change(database_transaction)?;
                 return (send_failure.iter())
                     .try_for_each(|why| self.record_send_failure(database_transaction, why));
             }
-            Tried::Unanswered(send_failure) => {
+            Tried::Unconfirmed(send_failure) => {
                 return (send_failure.iter())
                     .try_for_each(|why| self.record_send_failure(database_transaction, why));
             }
         }
-        self.remove_unanswered_send(database_transaction)?;
+        self.remove_unconfirmed_sent_change(database_transaction)?;
         let sent = self.events.current_versions();
         server_took(database_transaction, calendar_id, uid, sent)
     }
@@ -804,7 +807,7 @@ mod tests {
     /// and undone, and later made by someone else, would look like the user's
     /// own, and the Event would be made on the server again.
     #[test]
-    fn only_a_write_the_server_may_have_taken_stays_unanswered() {
+    fn only_a_write_the_server_may_have_taken_stays_unconfirmed() {
         let refused = |status| CoreError::ServerRefused {
             status,
             message: String::new(),
@@ -816,7 +819,7 @@ mod tests {
             store
                 .lock()
                 .unwrap()
-                .has_unanswered_sends(calendar_id)
+                .has_unconfirmed_sent_changes(calendar_id)
                 .unwrap()
         };
 
@@ -889,9 +892,14 @@ mod tests {
         let held = store.server_object(calendar_id, "dentist").unwrap();
         assert!(held.is_some());
         // Ticket 349: only of the one it met isn't it known what became of it.
-        let unanswered = |uid| store.unanswered_send(calendar_id, uid).unwrap().is_some();
+        let unconfirmed = |uid| {
+            store
+                .unconfirmed_sent_change(calendar_id, uid)
+                .unwrap()
+                .is_some()
+        };
         assert_eq!(
-            ["dentist", "lunch", "yoga"].map(unanswered),
+            ["dentist", "lunch", "yoga"].map(unconfirmed),
             [false, true, false]
         );
     }

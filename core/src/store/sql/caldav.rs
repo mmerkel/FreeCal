@@ -5,8 +5,8 @@
 //! but for [`Store::has_guests`]: each write takes a
 //! [`SyncEngineWritePermission`], which only [`crate::sync`] can make, and is
 //! a method of a [`DatabaseTransaction`], and the reads are methods of
-//! [`Store`]. The writes of a Send Failure and of the Unanswered Sends sit here
-//! too.
+//! [`Store`]. The writes of a Send Failure and of the Unconfirmed Sent Changes
+//! sit here too.
 
 use std::collections::HashMap;
 
@@ -122,12 +122,12 @@ impl DatabaseTransaction<'_> {
         Ok(())
     }
 
-    /// (new term, code only) Records the Unanswered Send of the UID `uid` in
-    /// the Calendar `calendar_id`: `sent`, all its current Entry Versions, and
+    /// Records the Unconfirmed Sent Change of the UID `uid` in the
+    /// Calendar `calendar_id`: `sent`, all its current Entry Versions, and
     /// as sent without one each Event Entry the server holds and the user has
     /// deleted. It fails where an Event Entry still has one, which an Incoming
     /// Sync has to compare with first, so none is overwritten.
-    pub(crate) fn set_unanswered_send(
+    pub(crate) fn set_unconfirmed_sent_change(
         &self,
         _: &SyncEngineWritePermission,
         calendar_id: CalendarId,
@@ -135,14 +135,14 @@ impl DatabaseTransaction<'_> {
         sent: &CurrentVersions,
     ) -> Result<()> {
         let mut insert = (self.tx).prepare_cached(
-            "INSERT INTO unanswered_send (event_entry, entry_version) VALUES (?1, ?2)",
+            "INSERT INTO unconfirmed_sent_change (event_entry, entry_version) VALUES (?1, ?2)",
         )?;
         for (event_entry, version) in sent.iter() {
             insert.execute(params![event_entry.0, version.0])?;
         }
         self.tx
             .prepare_cached(
-                "INSERT INTO unanswered_send (event_entry) SELECT id FROM event_entry \
+                "INSERT INTO unconfirmed_sent_change (event_entry) SELECT id FROM event_entry \
                  WHERE calendar_id = ?1 AND uid = ?2 AND server_version IS NOT NULL \
                    AND NOT EXISTS (SELECT 1 FROM entry_version_span \
                      WHERE entry_version_span.event_entry = event_entry.id \
@@ -152,9 +152,9 @@ impl DatabaseTransaction<'_> {
         Ok(())
     }
 
-    /// (new term, code only) Removes the Unanswered Send of the UID `uid` in
-    /// the Calendar `calendar_id`, if it has one.
-    pub(crate) fn delete_unanswered_send(
+    /// Removes the Unconfirmed Sent Change of the UID `uid` in the
+    /// Calendar `calendar_id`, if it has one.
+    pub(crate) fn delete_unconfirmed_sent_change(
         &self,
         _: &SyncEngineWritePermission,
         calendar_id: CalendarId,
@@ -162,24 +162,24 @@ impl DatabaseTransaction<'_> {
     ) -> Result<()> {
         self.tx
             .prepare_cached(
-                "DELETE FROM unanswered_send WHERE event_entry IN \
+                "DELETE FROM unconfirmed_sent_change WHERE event_entry IN \
                  (SELECT id FROM event_entry WHERE calendar_id = ?1 AND uid = ?2)",
             )?
             .execute(params![calendar_id.0, uid])?;
         Ok(())
     }
 
-    /// (new term, code only) Removes every Unanswered Send of the Calendar
+    /// Removes every Unconfirmed Sent Change of the Calendar
     /// `calendar_id`.
-    pub(crate) fn delete_unanswered_sends(
+    pub(crate) fn delete_unconfirmed_sent_changes(
         &self,
         _: &SyncEngineWritePermission,
         calendar_id: CalendarId,
     ) -> Result<()> {
         self.tx.execute(
-            "DELETE FROM unanswered_send WHERE event_entry IN \
-             (SELECT event_entry.id FROM unanswered_send \
-              JOIN event_entry ON event_entry.id = unanswered_send.event_entry \
+            "DELETE FROM unconfirmed_sent_change WHERE event_entry IN \
+             (SELECT event_entry.id FROM unconfirmed_sent_change \
+              JOIN event_entry ON event_entry.id = unconfirmed_sent_change.event_entry \
               WHERE calendar_id = ?1)",
             [calendar_id.0],
         )?;

@@ -72,8 +72,8 @@ fn changes(
 
 /// Brings `changes` into the Calendar `calendar_id` in `snapshot_writer`,
 /// as [`keep_and_take_in`] does it, and records its new sync token with
-/// them. The Calendar's Unanswered Sends go: the server holds what was sent, as
-/// the plan of each UID fetched found, or something else, which is now known.
+/// them. The Calendar's Unconfirmed Sent Changes go: the server holds what was
+/// sent, as the plan of each UID fetched found, or something else, which is now known.
 fn incoming_sync(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
@@ -87,7 +87,7 @@ fn incoming_sync(
         changes.zone,
     )?;
     (snapshot_writer.database_transaction())
-        .delete_unanswered_sends(WRITE_PERMISSION, calendar_id)?;
+        .delete_unconfirmed_sent_changes(WRITE_PERMISSION, calendar_id)?;
     snapshot_writer.set_sync_token(calendar_id, changes.sync_token.as_deref())
 }
 

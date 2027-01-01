@@ -490,7 +490,7 @@ fn a_create_at_the_address_of_an_event_gone_from_the_server_is_taken_in_by_the_i
 }
 
 /// The review of ticket 193: as above, and the user edits the new Event while
-/// its create runs. Its Unanswered Send, which stays as the create isn't
+/// its create runs. Its Unconfirmed Sent Change, which stays as the create isn't
 /// recorded, tells the Incoming Sync and the read-back what was sent, so the
 /// edit isn't replaced but sent next.
 #[test]
@@ -515,7 +515,7 @@ fn an_edit_made_while_a_create_at_a_kept_address_ran_is_sent_next() {
 
         assert_eq!(on_server.titles(), ["Meanwhile"], "ETags: {with_etags}");
         assert_eq!(on_server.unsent(on_server.work), 1);
-        assert_eq!(on_server.unanswered_sends(), 0);
+        assert_eq!(on_server.unconfirmed_sent_changes(), 0);
         on_server.assert_marked_as_on_the_server();
         on_server.sync_keeping(&["Meanwhile"]);
     }
@@ -724,16 +724,16 @@ impl OnServer {
     /// Database Transaction.
     fn sync_stopping_before_the_closing_transaction(&self) {
         self.harness.arrange_local_store(
-            "CREATE TRIGGER stop BEFORE DELETE ON unanswered_send \
+            "CREATE TRIGGER stop BEFORE DELETE ON unconfirmed_sent_change \
              BEGIN SELECT RAISE(ABORT, 'FreeCal stops here'); END",
         );
         self.sync_failing();
         self.harness.arrange_local_store("DROP TRIGGER stop");
-        assert!(self.unanswered_sends() > 0);
+        assert!(self.unconfirmed_sent_changes() > 0);
     }
 
-    fn unanswered_sends(&self) -> i64 {
-        (self.harness).read_local_store("SELECT COUNT(*) FROM unanswered_send")[0]
+    fn unconfirmed_sent_changes(&self) -> i64 {
+        (self.harness).read_local_store("SELECT COUNT(*) FROM unconfirmed_sent_change")[0]
     }
 
     /// Syncs, and checks that both sides agree on `titles` and that the sync
@@ -749,7 +749,7 @@ impl OnServer {
         assert_eq!(self.titles(), titles);
         let (_harness, other, calendar) = self.another_client(&self.url);
         assert_eq!(support::titles(&other, calendar), titles);
-        assert_eq!(self.unanswered_sends(), 0);
+        assert_eq!(self.unconfirmed_sent_changes(), 0);
         assert_eq!(self.unsent(self.work), 0);
         assert_eq!(self.differing(), [""; 0]);
         self.assert_marked_as_on_the_server();
@@ -852,7 +852,7 @@ fn an_edit_unchanged_since_its_answer_was_lost_is_agreed_without_a_snapshot() {
 /// The Incoming Sync that ends the same sync removes the record of a write
 /// that failed with a 5xx, so the next sync starts as always.
 #[test]
-fn a_refused_send_is_no_unanswered_one_after_its_sync() {
+fn a_refused_send_leaves_no_unconfirmed_sent_change() {
     let proxy = RewritingProxy::passthrough(Radicale::shared());
     let on_server = with_standup(&proxy);
     on_server.rename("Standup", "Refused");
@@ -860,7 +860,7 @@ fn a_refused_send_is_no_unanswered_one_after_its_sync() {
 
     on_server.sync_failing();
 
-    assert_eq!(on_server.unanswered_sends(), 0);
+    assert_eq!(on_server.unconfirmed_sent_changes(), 0);
     assert_eq!(on_server.unsent(on_server.work), 1);
     assert_eq!(on_server.titles(), ["Refused"]);
 }
@@ -898,7 +898,7 @@ fn a_failed_incoming_sync_keeps_what_was_sent_known_as_the_users() {
 
     on_server.sync_failing();
 
-    assert_eq!(on_server.unanswered_sends(), 1);
+    assert_eq!(on_server.unconfirmed_sent_changes(), 1);
     assert_eq!(proxy.requests_holding("SUMMARY:Standup"), 0, "held back");
     proxy.come_back();
     on_server.sync_keeping(&["Standup"]);
@@ -1243,7 +1243,7 @@ fn a_stop_inside_the_closing_transaction_leaves_nothing_of_it() {
     assert_eq!(on_server.titles(), ["Sent"]);
     assert_eq!(on_server.held("Sent").unwrap().etag, held);
     assert_eq!(on_server.marked(), marked);
-    assert_eq!(on_server.unanswered_sends(), 1);
+    assert_eq!(on_server.unconfirmed_sent_changes(), 1);
 
     on_server.sync();
 

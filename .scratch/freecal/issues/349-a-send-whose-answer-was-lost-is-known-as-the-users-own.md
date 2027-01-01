@@ -15,7 +15,7 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
 
 **Blocked by:** 192
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -26,7 +26,7 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
 - [x] Someone else's change after the lost answer: the server's version wins as today
 - [x] An edit whose answer was lost, with no change since: the sides agree, and no Snapshot is made
 - [x] The Store Check passes after every scenario, a stop between the request and the closing Database Transaction included
-- [ ] "Unanswered Send" is renamed to **Unconfirmed Sent Change** in the code, the schema and every document that uses it but older ticket comments, and `GLOSSARY.md` has the term, with a line in "Outgoing Sync"
+- [x] "Unanswered Send" is renamed to **Unconfirmed Sent Change** in the code, the schema and every document that uses it but older ticket comments, and `GLOSSARY.md` has the term, with a line in "Outgoing Sync"
 
 ## Comments
 
@@ -69,3 +69,11 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
 - 2027-01-01, the user, on the new term: **Unconfirmed Sent Change** (glossary) instead of Unanswered Send, as the pairing with Unsent Change matters most. Strongest con: the record covers all that was sent of a UID, unchanged Exceptions and deletions too, and the write may never have arrived. Code names follow it (`unconfirmed_sent_change`). To build after 194, whose build was under way.
 - 2027-01-01, the user, on decision 7: the quit flow counts it, and so do the Unsent Mark and the sidebar's count (18), removing a Calendar or an Account (209) and setting the read-only mark (200). What to send and the Mass-Change Guard (201) stay as they are, as an Incoming Sync goes first.
 - 2027-01-01, decision 4 (late writes) is being discussed with the user.
+- 2027-01-01: Started from commit 99208d4.
+- 2027-01-01 (build of the rename): the last box. Names, comments and documents only; no behaviour changed, decision 4 (late writes) untouched and still open. The names in the comments above are the old ones, as history, also in 18, 185 and 193.
+  - **Glossary:** Unconfirmed Sent Change is in `GLOSSARY.md`, "Internals", after "Outgoing Sync", whose entry says when the record is made. The "(new term)" marks are gone from it in ADR 0019 and from the names that only follow it.
+  - **Names:** the table `unanswered_send` is `unconfirmed_sent_change`, changed in place, as no old Local Stores exist. So are `Store::unconfirmed_sent_change`, `has_unconfirmed_sent_changes`, `set_unconfirmed_sent_change`, `delete_unconfirmed_sent_change`, `delete_unconfirmed_sent_changes`, `remove_unconfirmed_sent_change` and `Tried::Unconfirmed`, and the tests' names.
+  - **Decision, for review:** the glossary says the record is one per Calendar and UID, as the code has it, while 18 counts per Event Entry. Alternative: one per Event Entry, as the table's rows. Strongest con: a reader of 18 has to keep "one record" and "what it counts as" apart.
+  - **Still marked (new term, code only):** `all_recorded`, `SENT_ENTRY_VERSIONS`, `sent_pinned_zones`, `Tried::Unconfirmed` and the others of the two comments above that don't carry the term.
+  - Builds on: none. Switched-off tests: none. Follow-up tickets: none.
+  - Conformance Breaches: none

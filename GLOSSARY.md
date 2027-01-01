@@ -417,8 +417,12 @@ The Sync Engine bringing in what the server changed in one Calendar: it compares
 _Avoid_: Sync (on its own, for this direction), pull, fetch
 
 **Outgoing Sync**:
-The Sync Engine sending a Calendar's Unsent Changes, as they are when it begins, through its Sender. Once the requests are done, one Database Transaction records what the server took: the Server Objects' new ETags, and the server's Current-Version Marks on the Entry Versions sent. It makes no Snapshot, but for an Incoming Sync Snapshot where the server stored another form of an Event than it was sent, or someone else has changed it since.
+The Sync Engine sending a Calendar's Unsent Changes, as they are when it begins, through its Sender. Once the requests are done, one Database Transaction records what the server took: the Server Objects' new ETags, and the server's Current-Version Marks on the Entry Versions sent. It makes no Snapshot, but for an Incoming Sync Snapshot where the server stored another form of an Event than it was sent, or someone else has changed it since. Before its requests it records what it is about to send as Unconfirmed Sent Changes.
 _Avoid_: Send (on its own), push, upload
+
+**Unconfirmed Sent Change**:
+The record, for one Calendar and UID, of the Entry Versions an Outgoing Sync sends, unchanged Exceptions sent along included, and of the Event Entries it deletes on the server. It is made before the requests and goes once FreeCal knows whether the server took them; where an answer was lost or doesn't tell, or FreeCal stopped, it stays until the next Incoming Sync of the Calendar. If the server then holds what was sent, that Incoming Sync compares with the versions sent instead of those with the server's mark, so the user's own sent version isn't taken for a change on the server (ADR 0019). Table `unconfirmed_sent_change`, normally empty.
+_Avoid_: Unanswered Send, pending send, outbox entry
 
 **Sender**:
 The code that sends the Unsent Changes, deciding between create, update and delete by whether the UID they are about has Events and a Corresponding Server Object. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs, built from the user's Entry Versions alone.
