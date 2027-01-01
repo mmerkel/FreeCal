@@ -126,11 +126,12 @@ const MIGRATIONS: &[&str] = &[
     // (`send_failure_is_of_what_differs`).
     //
     // A row of `unconfirmed_sent_change` is an Event Entry an Outgoing Sync
-    // is about to send, or sent without learning what became of it, with the Entry
-    // Version sent, none where the server is to hold none of it any more (ADR
-    // 0019, "An Outgoing Sync"). The Outgoing Sync's closing Database
-    // Transaction removes the answered ones, and the next Incoming Sync the
-    // rest, so the table is empty but between the two.
+    // is about to send, or sent without learning what became of it, with the
+    // Entry Version sent, none where the server is to hold none of it any more
+    // (ADR 0019, "An Outgoing Sync"). The Outgoing Sync's closing Database
+    // Transaction removes those of which it knows whether the server took
+    // them, and the next Incoming Sync the rest, so the table is empty but
+    // between the two.
     //
     // Ticket 13: whether closing the window keeps FreeCal running in the
     // background where a tray exists, and whether it starts at login. Both

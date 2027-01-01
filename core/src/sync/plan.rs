@@ -1,9 +1,9 @@
 //! What an Incoming Sync will write, decided before anything is written
 //! (ADR 0019, "An Incoming Sync"): the UIDs it fetched, compared with the
-//! user's current versions and the server's marks, or what an
-//! Unconfirmed Sent Change names, by [`compare_event`], and
-//! in 0.1 the server's version wins where both sides changed an Event
-//! differently (ADR 0027). Pure: it reads and writes nothing; the
+//! user's current versions and the server's marks, or what an Unconfirmed Sent
+//! Change names, by [`compare_event`], and in 0.1 the server's version wins
+//! where both sides changed an Event differently (ADR 0027). Pure: it reads and
+//! writes nothing; the
 //! [`IncomingSyncWriter`](crate::history::IncomingSyncWriter) writes it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,8 +80,8 @@ impl<'a> UidPlan<'a> {
     /// for two Occurrences, one the user's and one the server's.
     ///
     /// Where the server holds what an Unconfirmed Sent Change names, the server
-    /// took it, and the versions sent are the base: what the user changed since is
-    /// then the only change (ADR 0019, "An Outgoing Sync").
+    /// took it, and the versions sent are the base: what the user changed since
+    /// is then the only change (ADR 0019, "An Outgoing Sync").
     fn new(sides: &'a UidSides) -> Self {
         let sides = (sides.sent.as_deref())
             .map(|sent| ComparedSides::new(sides, sent))

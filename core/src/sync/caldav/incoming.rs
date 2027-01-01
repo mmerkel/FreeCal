@@ -73,7 +73,8 @@ fn changes(
 /// Brings `changes` into the Calendar `calendar_id` in `snapshot_writer`,
 /// as [`keep_and_take_in`] does it, and records its new sync token with
 /// them. The Calendar's Unconfirmed Sent Changes go: the server holds what was
-/// sent, as the plan of each UID fetched found, or something else, which is now known.
+/// sent, as the plan of each UID fetched found, or something else, which is now
+/// known.
 fn incoming_sync(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,

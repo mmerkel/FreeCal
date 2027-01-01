@@ -119,8 +119,8 @@ pub(crate) struct CalendarSyncResult {
 /// makes a Snapshot only where the server stored another form of what it was
 /// sent: an Incoming Sync Snapshot ([`caldav::sender`]).
 ///
-/// While the Calendar has Unconfirmed Sent Changes, an Incoming Sync goes before the
-/// Outgoing Sync too, and nothing is sent if it fails: it finds whether the
+/// While the Calendar has Unconfirmed Sent Changes, an Incoming Sync goes before
+/// the Outgoing Sync too, and nothing is sent if it fails: it finds whether the
 /// server took what was sent, so that what the user changed since is sent on
 /// the new ETags in the same sync, and the Outgoing Sync's own record
 /// replaces none still needed (ADR 0019).
@@ -280,10 +280,9 @@ fn run_incoming_sync(
 /// what the server holds now of each of these UIDs, one content for each
 /// Occurrence in the one form of its recurrence IDs (ADR 0022), none for a
 /// UID it holds no more. Compares them with the user's current versions, the
-/// server's marks and the Unconfirmed Sent Changes, read in the Database Transaction
-/// of `snapshot_writer`, and writes what the [`IncomingSyncPlan`] says in the
-/// same one (ADR 0019,
-/// "The invariant").
+/// server's marks and the Unconfirmed Sent Changes, read in the Database
+/// Transaction of `snapshot_writer`, and writes what the [`IncomingSyncPlan`]
+/// says in the same one (ADR 0019, "The invariant").
 fn take_in(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
@@ -378,8 +377,8 @@ impl SendFailure {
 
 /// The Sync Engine's Write Permission (ADR 0015), which the writes of the
 /// Server Objects, of the Ignored Resources, of a new Send Failure and of the
-/// Unconfirmed Sent Changes take. Its field is private to this module, so that nothing
-/// else can make one.
+/// Unconfirmed Sent Changes take. Its field is private to this module, so that
+/// nothing else can make one.
 pub(crate) struct SyncEngineWritePermission(());
 
 /// The [`SyncEngineWritePermission`] the Sync Engine's writes pass.

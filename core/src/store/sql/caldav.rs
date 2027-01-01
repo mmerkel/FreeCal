@@ -169,8 +169,7 @@ impl DatabaseTransaction<'_> {
         Ok(())
     }
 
-    /// Removes every Unconfirmed Sent Change of the Calendar
-    /// `calendar_id`.
+    /// Removes every Unconfirmed Sent Change of the Calendar `calendar_id`.
     pub(crate) fn delete_unconfirmed_sent_changes(
         &self,
         _: &SyncEngineWritePermission,

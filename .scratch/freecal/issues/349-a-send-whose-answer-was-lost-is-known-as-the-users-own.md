@@ -77,3 +77,12 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
   - **Still marked (new term, code only):** `all_recorded`, `SENT_ENTRY_VERSIONS`, `sent_pinned_zones`, `Tried::Unconfirmed` and the others of the two comments above that don't carry the term.
   - Builds on: none. Switched-off tests: none. Follow-up tickets: none.
   - Conformance Breaches: none
+- 2027-01-01: Review of 99208d4..64a9b70, the rename alone. Both axes were checked in one session, without sub-agents, in proportion to a rename.
+  - **Checked:** with the new names put back to the old ones, the Rust code other than comments is the same, but for the wrapping and two tests' names. The old term is left only in ticket comments and in the glossary's "Avoid" line. `GLOSSARY.md`, ADRs 0019 and 0023 and the code agree on what the record holds, who writes it and when it goes.
+  - **Fixed:** two comments and a sentence of ADR 0019, "An Outgoing Sync", still said that what was "answered" loses its record, in the sense of the old name. That wasn't true: a 5xx is an answer too, and keeps it. They now say what the server took, or what is known. The rule itself is as decided.
+  - **Fixed:** the glossary let the record go with the next Incoming Sync; it is the next one that succeeds, as a failing one keeps it. Its line in "Outgoing Sync" stands where it belongs in time, before the requests.
+  - **Fixed:** comments the longer name had left badly wrapped.
+  - **Declined:** removing "Unanswered Send" from the glossary's "Avoid" line. It leads from the old ticket comments (18, 185, 193) to the term. Strongest con: the old name stays in one document.
+  - **Decision of the rename (one record per Calendar and UID), still for review:** as built; it agrees with the code. It is wording, so no `Stop:`. Decision 4 (late writes) is open with the user, untouched.
+  - New terms: none. Follow-up tickets: none.
+  - Conformance Breaches: none

@@ -1003,9 +1003,9 @@ impl Store {
     }
 
     /// The Unconfirmed Sent Change of the UID `uid` in the Calendar
-    /// `calendar_id`: the Entry Versions sent, in the order of their
-    /// Event Entries, an empty list where its deletion was; none where every
-    /// send of it was answered.
+    /// `calendar_id`: the Entry Versions sent, in the order of their Event
+    /// Entries, an empty list where its deletion was; none where the UID has
+    /// no such record.
     pub(crate) fn unconfirmed_sent_change(
         &self,
         calendar_id: CalendarId,
