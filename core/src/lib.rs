@@ -330,17 +330,15 @@ impl Core {
     }
 
     /// Syncs a server Account on demand: each Calendar's Unsent Changes are
-    /// sent first (see [`Core::sync_calendar`]), then each
-    /// Calendar gets what changed on its server since its last sync,
-    /// fetching only that where the server can tell (see
-    /// [`Remote::changes`]). Each Calendar's
-    /// Incoming Sync is one Snapshot of the origin Incoming Sync, in
-    /// Read-only Calendars too, and sends one "Occurrences changed" once
-    /// committed; an Incoming Sync that changes nothing makes no Snapshot.
-    /// Sending makes one before it where the server stored another form of
-    /// what it was sent.
-    /// A Calendar that hasn't finished a sync gets its First Sync, a Full
-    /// Fetch. A Calendar syncing now is synced again once that sync ended; one removed
+    /// sent first (see [`Core::sync_calendar`]), then each Calendar gets what
+    /// changed on its server since its last sync, fetching only that where the
+    /// server can tell (see [`Remote::changes`]). Each Calendar's Incoming Sync
+    /// is one Snapshot of the origin Incoming Sync, in Read-only Calendars too,
+    /// and sends one "Occurrences changed" once committed; an Incoming Sync
+    /// that changes nothing makes no Snapshot. Sending makes one before it
+    /// where the server stored another form of what it was sent. A Calendar
+    /// that hasn't finished a sync gets its First Sync, a Full Fetch. A
+    /// Calendar syncing now is synced again once that sync ended; one removed
     /// meanwhile is left out.
     ///
     /// The Account's Sync Status and each Calendar's say Syncing while they
@@ -429,11 +427,11 @@ impl Core {
     /// through its server `remote`, in the Account's Running Sync
     /// `account_sync`, started as `start` says, and ends that. A Calendar
     /// syncing now is synced again once that sync ended, its Sync Record kept:
-    /// whether it is paused is read from that. A failure about
-    /// the whole Account stops it: the Calendars it didn't reach keep their
-    /// Sync Status as it was before, and the next sync reaches them. Each
-    /// Calendar's sync and the Account's end as [`Core::sync_account`] says;
-    /// the first error is returned.
+    /// whether it is paused is read from that. A failure about the whole
+    /// Account stops it: the Calendars it didn't reach keep their Sync Status
+    /// as it was before, and the next sync reaches them. Each Calendar's sync
+    /// and the Account's end as [`Core::sync_account`] says; the first error is
+    /// returned.
     fn sync_calendars(
         &self,
         id: AccountId,

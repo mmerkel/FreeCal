@@ -248,15 +248,15 @@ fn remove_at(
 
 /// Decides which of `candidates`, the fetched resources holding `uid` in the
 /// Calendar `calendar_id`, keeps the UID, an Ambiguous UID when they are
-/// several or a Server Object holds it already, keeps it, makes the others
-/// Ignored Resources holding `uid` (ADR 0015), and returns the Events of the
-/// one that keeps it; none where a Server Object that is no candidate does, as
-/// the server's Events are then those with the server's mark. The Server Object keeping
-/// `uid` keeps it as long as it holds it: when it is a candidate, it keeps it,
-/// and when it is unchanged, no candidate does. With no Server Object keeping
-/// `uid`, as when it went in this Incoming Sync, removed, moved to another
-/// address or holding something else now, the first candidate by the
-/// [`fixed_order`] keeps it.
+/// several or a Server Object holds it already. Records that one, makes the
+/// others Ignored Resources holding `uid` (ADR 0015), and returns the Events of
+/// the one that keeps it; none where a Server Object that is no candidate does,
+/// as the server's Events are then those with the server's mark. The Server
+/// Object keeping `uid` keeps it as long as it holds it: when it is a
+/// candidate, it keeps it, and when it is unchanged, no candidate does. With no
+/// Server Object keeping `uid`, as when it went in this Incoming Sync, removed,
+/// moved to another address or holding something else now, the first candidate
+/// by the [`fixed_order`] keeps it.
 fn keep<'a>(
     snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,

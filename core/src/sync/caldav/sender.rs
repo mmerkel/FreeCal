@@ -1,17 +1,15 @@
-//! The CalDAV Sender: the Outgoing Sync of a CalDAV Calendar, which sends
-//! what differs between the two Current-Version Marks (ADR 0019, "What to
-//! send"). CalDAV sends one resource per UID (RFC 4791 §4.1), so
-//! what differs of a UID is sent together, whatever Events they are of
-//! (ADR 0022). For each UID, the Sender asks whether it
-//! has Events and a CalDAV Server Object, found by Calendar and UID:
-//! Events and a Server Object are an update, Events alone a create and
-//! a Server Object alone a delete. What
-//! it sends is written from the Events' Entry Versions alone, their Managed
-//! Fields and Unimplemented Fields (ADR 0017), whether the resource exists
-//! on the server or not. Each
-//! write is conditional, so that it never writes over a version FreeCal
-//! hasn't read: an update or a delete on the ETag the CalDAV table holds,
-//! and a create on nothing being at its address.
+//! The CalDAV Sender: the Outgoing Sync of a CalDAV Calendar, which sends what
+//! differs between the two Current-Version Marks (ADR 0019, "What to send").
+//! CalDAV sends one resource per UID (RFC 4791 §4.1), so what differs of a UID
+//! is sent together, whatever Events they are of (ADR 0022). For each UID, the
+//! Sender asks whether it has Events and a CalDAV Server Object, found by
+//! Calendar and UID: Events and a Server Object are an update, Events alone a
+//! create and a Server Object alone a delete. What it sends is written from the
+//! Events' Entry Versions alone, their Managed Fields and Unimplemented Fields
+//! (ADR 0017), whether the resource exists on the server or not. Each write is
+//! conditional, so that it never writes over a version FreeCal hasn't read: an
+//! update or a delete on the ETag the CalDAV table holds, and a create on
+//! nothing being at its address.
 //!
 //! Past the Mass-Change Guard's thresholds it sends nothing, and the Calendar
 //! is Paused, unless the user chose "Send" ([`mass_change_guard::check`]).
@@ -288,12 +286,12 @@ impl<'a> ToSend<'a> {
         )
     }
 
-    /// Sends the UID's Events as one CalDAV resource, written from their
-    /// Entry Versions ([`write_resource`]), or deletes the Server Object when
-    /// it has no Events. An update or a delete waits while
-    /// FreeCal holds no ETag of the Server Object (ADR 0015's amendment),
-    /// and so does a UID whose resource can't be written, a problem of its
-    /// Events, written to the Log. A request that failed is an error.
+    /// Sends the UID's Events as one CalDAV resource, written from their Entry
+    /// Versions ([`write_resource`]), or deletes the Server Object when it has
+    /// no Events. An update or a delete waits while FreeCal holds no ETag of
+    /// the Server Object (ADR 0015's amendment), and so does a UID whose
+    /// resource can't be written, a problem of its Events, written to the Log.
+    /// A request that failed is an error.
     fn send(&self, remote: &dyn Remote, now: DateTime<Utc>) -> Result<Tried> {
         let contents = self.events.contents();
         let written = if contents.is_empty() {
@@ -360,19 +358,18 @@ impl<'a> ToSend<'a> {
     }
 
     /// Records `tried` in the closing Database Transaction
-    /// `database_transaction`: of a UID the server took, the CalDAV table's
-    /// row and the server's Current-Version Marks together, so that the table
-    /// never holds the ETag of a version without those marks, or the other way
-    /// round; of any other why it wasn't sent, its Send Failure. The UID's
-    /// Unconfirmed Sent Change goes, unless it is [`Tried::Unconfirmed`]. A Server
-    /// Object written without an ETag is fetched by the next Incoming Sync (ADR
-    /// 0015), unless it was read back; so are the Ignored Resources holding the
-    /// UID of a deleted one, one of which takes it over
-    /// ([`deleted_by_sender`]). A Server Object created at the address where
-    /// another UID's is still kept, which the server must have deleted since,
-    /// isn't recorded, as if FreeCal had stopped here, so its Unconfirmed Sent
-    /// Change stays: the next Incoming Sync finds its ETag changed and takes in
-    /// both UIDs.
+    /// `database_transaction`: of a UID the server took, the CalDAV table's row
+    /// and the server's Current-Version Marks together, so that the table never
+    /// holds the ETag of a version without those marks, or the other way round;
+    /// of any other why it wasn't sent, its Send Failure. The UID's Unconfirmed
+    /// Sent Change goes, unless it is [`Tried::Unconfirmed`]. A Server Object
+    /// written without an ETag is fetched by the next Incoming Sync (ADR 0015),
+    /// unless it was read back; so are the Ignored Resources holding the UID of
+    /// a deleted one, one of which takes it over ([`deleted_by_sender`]). A
+    /// Server Object created at the address where another UID's is still kept,
+    /// which the server must have deleted since, isn't recorded, as if FreeCal
+    /// had stopped here, so its Unconfirmed Sent Change stays: the next
+    /// Incoming Sync finds its ETag changed and takes in both UIDs.
     fn record(&self, database_transaction: &DatabaseTransaction, tried: &Tried) -> Result<()> {
         let (calendar_id, uid) = (self.calendar_id, self.events.uid());
         match tried {
@@ -384,33 +381,24 @@ impl<'a> ToSend<'a> {
                 keep_object(database_transaction, calendar_id, object, uid, false)?;
             }
             Tried::Deleted => deleted_by_sender(database_transaction, calendar_id, uid)?,
-            Tried::NotSent(send_failure) => {
-                self.remove_unconfirmed_sent_change(database_transaction)?;
-                return (send_failure.iter())
-                    .try_for_each(|why| self.record_send_failure(database_transaction, why));
-            }
-            Tried::Unconfirmed(send_failure) => {
-                return (send_failure.iter())
-                    .try_for_each(|why| self.record_send_failure(database_transaction, why));
+            Tried::NotSent(send_failure) | Tried::Unconfirmed(send_failure) => {
+                if let Some(why) = send_failure {
+                    database_transaction.set_send_failure(
+                        WRITE_PERMISSION,
+                        calendar_id,
+                        uid,
+                        &why.stored(),
+                    )?;
+                }
+                return match tried {
+                    Tried::Unconfirmed(_) => Ok(()),
+                    _ => self.remove_unconfirmed_sent_change(database_transaction),
+                };
             }
         }
         self.remove_unconfirmed_sent_change(database_transaction)?;
         let sent = self.events.current_versions();
         server_took(database_transaction, calendar_id, uid, sent)
-    }
-
-    /// (new term, code only) Keeps `send_failure` as the UID's.
-    fn record_send_failure(
-        &self,
-        database_transaction: &DatabaseTransaction,
-        send_failure: &SendFailure,
-    ) -> Result<()> {
-        database_transaction.set_send_failure(
-            WRITE_PERMISSION,
-            self.calendar_id,
-            self.events.uid(),
-            &send_failure.stored(),
-        )
     }
 
     /// The Log line for a UID whose resource couldn't be built, because of

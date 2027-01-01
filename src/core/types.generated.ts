@@ -515,16 +515,16 @@ export type ScopeChoice = { "scope": "this" } | { "scope": "thisAndFollowing" } 
 export type ScopeExceptions = { stay: number, dropped: number, cancelledBack: number, };
 
 /**
- * Why the Sender's last try to send the Unsent Changes of a UID didn't
- * send them (a Send Failure), kept by Calendar and UID until a send
- * succeeds or the UID differs no more from what the server has, for "Not yet
- * synced: …" with its reason (spec: "Event details"). It covers only what is
- * about the UID itself. What is about its Account or Calendar is that one's
- * Sync Status instead, and stores none: the Account Offline, the Calendar's
- * Sync Error (the server refusing writes), its being Paused or its First
- * Sync, not finished yet; one from an earlier try stays. A UID never tried
- * has none. A change made after the try shows it too, until the next try. The Local
- * Store keeps it as its JSON.
+ * Why the Sender's last try to send the Unsent Changes of a UID didn't send
+ * them (a Send Failure), kept by Calendar and UID until a send succeeds or the
+ * UID differs no more from what the server has, for "Not yet synced: …" with
+ * its reason (spec: "Event details"). It covers only what is about the UID
+ * itself. What is about its Account or Calendar is that one's Sync Status
+ * instead, and stores none: the Account Offline, the Calendar's Sync Error
+ * (the server refusing writes), its being Paused or its First Sync, not
+ * finished yet; one from an earlier try stays. A UID never tried has none. A
+ * change made after the try shows it too, until the next try. The Local Store
+ * keeps it as its JSON.
  */
 export type SendFailure = { "kind": "serverChanged" } | { "kind": "addressTaken" } | { "kind": "waitingForServerVersion" } | { "kind": "unbuildable" } | { "kind": "failed", error: ErrorCode, };
 

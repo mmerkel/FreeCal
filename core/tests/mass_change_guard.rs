@@ -12,10 +12,10 @@ use freecal_core::{
     CoreError, EventDraft, ExistingEvents, OverallState, ServerChanges, Signal, StartedBy,
     SyncOutcome, SyncStatus, SyncStatuses,
 };
-use support::radicale::{NewCalendar, Radicale, RewritingProxy};
+use support::radicale::{Radicale, RewritingProxy};
 use support::{
     OnServer, calendar, calendar_sync_status, ctrl_z, dentist, draft, event, ics, import, redo,
-    reference, write_files,
+    reference,
 };
 
 /// The title and UID of the Event number `number`.
@@ -57,32 +57,23 @@ fn paused(to_change: u32, to_delete: u32) -> SyncStatus {
 impl OnServer {
     /// A writable Calendar with `count` Events on the server.
     fn holding(count: usize) -> Self {
-        let files: Vec<(String, Vec<u8>)> = (0..count)
-            .map(|number| (title(number), ics(&vevent(number, &title(number)))))
+        Self::with_numbered(count, Self::with_files)
+    }
+
+    /// (new term, code only) A writable Calendar with the Events numbered from
+    /// 0 up to `count` on the server, which `arrange` puts there.
+    fn with_numbered(count: usize, arrange: impl FnOnce(&[(&str, Vec<u8>)]) -> Self) -> Self {
+        let titles: Vec<String> = (0..count).map(title).collect();
+        let files: Vec<(&str, Vec<u8>)> = (titles.iter().enumerate())
+            .map(|(number, title)| (title.as_str(), ics(&vevent(number, title))))
             .collect();
-        let files: Vec<(&str, Vec<u8>)> = (files.iter())
-            .map(|(name, ics)| (name.as_str(), ics.clone()))
-            .collect();
-        Self::arranged(
-            Radicale::shared().user(),
-            NewCalendar::default(),
-            Radicale::create_calendar,
-            None,
-            write_files(&files),
-        )
-        .writable()
+        arrange(&files).writable()
     }
 
     /// A writable Calendar with 11 Events on the server, reached through
     /// `proxy`, each renamed since and so paused.
     fn paused_through(proxy: &RewritingProxy) -> Self {
-        let files: Vec<(String, Vec<u8>)> = (0..11)
-            .map(|number| (title(number), ics(&vevent(number, &title(number)))))
-            .collect();
-        let files: Vec<(&str, Vec<u8>)> = (files.iter())
-            .map(|(name, ics)| (name.as_str(), ics.clone()))
-            .collect();
-        let on_server = Self::through(proxy, &files).writable();
+        let on_server = Self::with_numbered(11, |files| Self::through(proxy, files));
         on_server.rename_all(0..11);
         assert_eq!(on_server.synced(), paused(11, 0));
         on_server

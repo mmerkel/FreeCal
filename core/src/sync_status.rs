@@ -4,11 +4,11 @@
 //! indicator and the tray show. The Local Account and its Calendars have
 //! none.
 //!
-//! Only the Running Syncs live in memory, as [`RunningSyncs`]. How each
-//! one's last sync ended is its [`SyncRecord`], which only the Local Store
-//! keeps, so that a relaunch shows it until the next sync, and removing an
-//! Account or Calendar removes it. The Sync Records are read, the Unsent
-//! Changes counted in one Local Store read whenever a [`SyncStatusReport`] is made.
+//! Only the Running Syncs live in memory, as [`RunningSyncs`]. How each one's
+//! last sync ended is its [`SyncRecord`], which only the Local Store keeps, so
+//! that a relaunch shows it until the next sync, and removing an Account or
+//! Calendar removes it. The Sync Records are read and the Unsent Changes
+//! counted in one Local Store read, whenever a [`SyncStatusReport`] is made.
 //!
 //! [`SyncStatusKeeper`] is the only code that touches the Running Syncs,
 //! writes a Sync Record or sends "Sync status changed".

@@ -1,19 +1,18 @@
 //! The Sync Engine: it exchanges a Calendar's changes with its server, by
-//! Incoming Syncs and Outgoing Syncs, and is the only code that writes
-//! the Server Objects and Ignored Resources: it is a Guard, and the Local
-//! Store's writes of them take a [`SyncEngineWritePermission`], which only
-//! this module can make. Each Provider's part lives in a module of its own, CalDAV's in
+//! Incoming Syncs and Outgoing Syncs, and is the only code that writes the
+//! Server Objects and Ignored Resources: it is a Guard, and the Local Store's
+//! writes of them take a [`SyncEngineWritePermission`], which only this module
+//! can make. Each Provider's part lives in a module of its own, CalDAV's in
 //! [`caldav`] (ADR 0015); this module holds what every Provider and both
 //! directions share: the entry that syncs a Calendar both ways and picks the
 //! Provider's Sync Engine ([`sync_calendar`]), how a sync came to be started
-//! ([`SyncStart`]), the [`Recorder`] it makes
-//! Snapshots through, which Calendars have a sync activity now
-//! ([`SyncActivities`]), the writing of what was fetched ([`take_in`]), and
-//! the Write Permission. Which Event Entry an incoming Exception is, the same for
-//! every Provider, is in `matching`, and what an Incoming Sync writes of what
-//! it fetched is decided in [`plan`]. A Calendar's
-//! Events with one UID belong to the UID's Corresponding Server Object,
-//! and only that Server Object writes them (ADR 0015).
+//! ([`SyncStart`]), the [`Recorder`] it makes Snapshots through, which
+//! Calendars have a sync activity now ([`SyncActivities`]), the writing of what
+//! was fetched ([`take_in`]), and the Write Permission. Which Event Entry an
+//! incoming Exception is, the same for every Provider, is in `matching`, and
+//! what an Incoming Sync writes of what it fetched is decided in [`plan`]. A
+//! Calendar's Events with one UID belong to the UID's Corresponding Server
+//! Object, and only that Server Object writes them (ADR 0015).
 
 pub(crate) mod caldav;
 mod matching;
@@ -362,16 +361,16 @@ fn read_server_read_only(
     Ok(server_read_only)
 }
 
-/// Why the Sender's last try to send the Unsent Changes of a UID didn't
-/// send them (a Send Failure), kept by Calendar and UID until a send
-/// succeeds or the UID differs no more from what the server has, for "Not yet
-/// synced: …" with its reason (spec: "Event details"). It covers only what is
-/// about the UID itself. What is about its Account or Calendar is that one's
-/// Sync Status instead, and stores none: the Account Offline, the Calendar's
-/// Sync Error (the server refusing writes), its being Paused or its First
-/// Sync, not finished yet; one from an earlier try stays. A UID never tried
-/// has none. A change made after the try shows it too, until the next try. The Local
-/// Store keeps it as its JSON.
+/// Why the Sender's last try to send the Unsent Changes of a UID didn't send
+/// them (a Send Failure), kept by Calendar and UID until a send succeeds or the
+/// UID differs no more from what the server has, for "Not yet synced: …" with
+/// its reason (spec: "Event details"). It covers only what is about the UID
+/// itself. What is about its Account or Calendar is that one's Sync Status
+/// instead, and stores none: the Account Offline, the Calendar's Sync Error
+/// (the server refusing writes), its being Paused or its First Sync, not
+/// finished yet; one from an earlier try stays. A UID never tried has none. A
+/// change made after the try shows it too, until the next try. The Local Store
+/// keeps it as its JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
