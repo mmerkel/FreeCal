@@ -7,13 +7,15 @@
 //! makes a Snapshot through the [`SnapshotWriter`]. On an Event Entry's row
 //! it also keeps the server's Current-Version Mark, which an Incoming Sync
 //! moves with what it takes in ([`IncomingSyncWriter`]), also where that makes
-//! no Snapshot, and an Outgoing Sync to what was sent ([`server_took`]).
+//! no Snapshot, and an Outgoing Sync to what was sent ([`server_took`]). What
+//! differs between the two marks is read in [`unsent`].
 //! Every write of an Event runs as one step through a [`SnapshotWriter`]
 //! ([`write_snapshot`]), which makes one Snapshot.
 
 mod event_history;
 mod incoming;
 mod undo;
+mod unsent;
 mod versions;
 
 pub(crate) use event_history::event_history;
@@ -24,6 +26,7 @@ pub use event_history::{
 pub(crate) use incoming::IncomingSyncWriter;
 pub use undo::{BlockedReason, ChangedIn, NamedChange, UndoReply, Undone};
 pub(crate) use undo::{ctrl_z, redo};
+pub(crate) use unsent::{UnsentChanges, has_unsent_changes, uids_to_send};
 
 use std::collections::BTreeMap;
 
@@ -225,8 +228,7 @@ impl ContentAfterwards {
 /// Entry Version it brings back (ADR 0023), as [`Self::bring_back`] asserts. A
 /// step writes each Event once: ending a Version Span that began with the
 /// same Snapshot is refused by the Local Store. Each write of an Event checks
-/// that its Calendar may be written, and, until ticket 192, adds the Unsent
-/// Changes.
+/// that its Calendar may be written.
 pub(crate) struct SnapshotWriter<'a> {
     database_transaction: DatabaseTransaction<'a>,
     origin: SnapshotOrigin,
@@ -271,7 +273,8 @@ pub(crate) enum SnapshotRead {
 /// Runs `change` in one Database Transaction as one Snapshot of `origin`,
 /// made at `made_at` (Unix seconds), handed the Snapshot `read` its caller
 /// read at ([`SnapshotWriter::read`]). If it fails, nothing it did is kept;
-/// a step that changes nothing makes no Snapshot.
+/// a step that changes nothing makes no Snapshot. A UID that differs no more
+/// from what the server has loses its Send Failure.
 pub(crate) fn write_snapshot<T>(
     store: &Store,
     origin: SnapshotOrigin,
@@ -299,6 +302,7 @@ pub(crate) fn write_snapshot<T>(
         calendars,
         ..
     } = snapshot_writer;
+    database_transaction.delete_settled_send_failures(WRITE_PERMISSION)?;
     database_transaction.commit()?;
     Ok(Written { calendars, value })
 }
@@ -365,7 +369,7 @@ impl<'a> SnapshotWriter<'a> {
         };
         let event_entry = self.event_entry_to_add_to(*calendar_id, uid, &content.fields)?;
         self.open_new_version(event_entry, &content)?;
-        self.changed(event_entry, event.calendar_id)?;
+        self.calendar_changed(event.calendar_id);
         Ok(event_entry)
     }
 
@@ -403,7 +407,7 @@ impl<'a> SnapshotWriter<'a> {
             if current.is_some() {
                 let snapshot = self.snapshot()?;
                 versions::end(self.sql(), id, snapshot)?;
-                self.changed(id, calendar_id)?;
+                self.calendar_changed(calendar_id);
             }
             opened.extend((afterwards.as_ref()).map(|afterwards| (id, calendar_id, afterwards)));
         }
@@ -415,7 +419,7 @@ impl<'a> SnapshotWriter<'a> {
                 } => self.bring_back(id, *version, &content.fields)?,
                 ContentAfterwards::New(content) => self.open_new_version(id, content)?,
             }
-            self.changed(id, calendar_id)?;
+            self.calendar_changed(calendar_id);
         }
         Ok(())
     }
@@ -560,24 +564,6 @@ impl<'a> SnapshotWriter<'a> {
         }
     }
 
-    /// Notes that a Version Span of `event_entry`, of the Calendar
-    /// `calendar_id`, began or ended: the Calendar changed, and, for every
-    /// origin but an Incoming Sync, whose changes are what the server holds,
-    /// the Event Entry is an Unsent Change in a server Calendar (ADR 0015):
-    /// a write into a Read-only one was refused already. The Unsent Changes
-    /// go with ticket 192.
-    fn changed(&mut self, event_entry: EventEntryId, calendar_id: CalendarId) -> Result<()> {
-        self.calendar_changed(calendar_id);
-        if !self.origin.is_incoming_sync() {
-            self.database_transaction.add_unsent_change(
-                WRITE_PERMISSION,
-                event_entry,
-                self.made_at,
-            )?;
-        }
-        Ok(())
-    }
-
     /// The Snapshot this writer makes, written with its first change.
     fn snapshot(&mut self) -> Result<SnapshotId> {
         if let Some(snapshot) = self.snapshot {
@@ -650,8 +636,9 @@ pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> 
 /// of the UID `uid` in the Calendar `calendar_id` as they were sent, none for a
 /// delete: the server's Current-Version Marks of the UID move to them, also
 /// where the user changed the Events since. No Snapshot is made, as the
-/// Calendar History holds what was sent already. Called per sent UID until
-/// ticket 192.
+/// Calendar History holds what was sent already. The UID's Send Failure goes,
+/// as its last try was no failure. Called for each UID sent in the one closing
+/// Database Transaction of an Outgoing Sync.
 pub(crate) fn server_took(
     database_transaction: &DatabaseTransaction,
     calendar_id: CalendarId,
@@ -659,7 +646,8 @@ pub(crate) fn server_took(
     sent: &CurrentVersions,
 ) -> Result<()> {
     let sql = database_transaction.history_sql(WRITE_PERMISSION);
-    versions::move_server_marks(sql, calendar_id, uid, sent.iter())
+    versions::move_server_marks(sql, calendar_id, uid, sent.iter())?;
+    database_transaction.delete_send_failure(WRITE_PERMISSION, calendar_id, uid)
 }
 
 /// The Log line of [`recompute_instants`]: the time zone rules the Local

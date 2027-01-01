@@ -169,19 +169,14 @@ const INVARIANTS: &[Invariant] = &[
     },
     // (new term, code only)
     Invariant {
-        name: "what_differs_is_unsent",
-        rule: "An Event Entry of a server Calendar whose current Entry Version isn't the \
-               one with the server's Current-Version Mark, a missing mark or a deleted \
-               Event included, is an Unsent Change, until ticket 192 reads what differs \
-               from the marks alone (ADR 0023, \"Two Current-Version Marks\").",
-        query: "SELECT 'event_entry ' || event_entry.id FROM event_entry \
-                JOIN calendar ON calendar.id = event_entry.calendar_id \
-                LEFT JOIN current_entry_version AS current \
-                  ON current.event_entry = event_entry.id \
-                WHERE calendar.url IS NOT NULL \
-                  AND event_entry.server_version IS NOT current.id \
-                  AND NOT EXISTS (SELECT 1 FROM unsent_change \
-                    WHERE unsent_change.event_entry = event_entry.id)",
+        name: "send_failure_is_of_what_differs",
+        rule: "A Send Failure's Calendar and UID have an Unsent Change, an Event Entry that \
+               differs between the two Current-Version Marks (ticket 192): one left behind \
+               would show on the UID's next change.",
+        query: "SELECT 'send_failure ' || send_failure.rowid FROM send_failure \
+                WHERE NOT EXISTS (SELECT 1 FROM differing_event_entry AS differing \
+                    WHERE differing.calendar_id = send_failure.calendar_id \
+                      AND differing.uid = send_failure.uid)",
     },
 ];
 
@@ -1064,48 +1059,25 @@ mod tests {
         assert_eq!(found_of(&sql, "server_object_has_server_marks"), [""; 0]);
     }
 
-    /// Ticket 188: a current Event without the server's mark, and a deleted
-    /// one with it, are reported in a server Calendar, unless they are
-    /// Unsent Changes; a Local Calendar has neither.
+    /// Ticket 192: a Send Failure of a UID that doesn't differ is reported,
+    /// one of a UID that differs isn't. The dentist's server's mark is on an ended
+    /// Entry Version that holds the same as the current one.
     #[test]
-    fn a_server_mark_that_differs_without_an_unsent_change_is_reported() {
+    fn a_send_failure_of_what_doesnt_differ_is_reported() {
         let sql = keeping_every_invariant();
-        insert(&sql, "gone", 1, Some(2));
         insert(&sql, "lunch", 2, None);
-        let entries: Vec<i64> = sql
-            .prepare("SELECT id FROM event_entry ORDER BY id")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .map(rusqlite::Result::unwrap)
-            .collect();
-        let [dentist, gone, lunch] = entries[..] else {
-            panic!("three Event Entries: {entries:?}");
-        };
-        sql.execute(
-            "UPDATE event_entry SET server_version = 3 WHERE id = ?1",
-            [gone],
+        sql.execute_batch(
+            "UPDATE calendar SET url = '/work/' WHERE id = 1;
+             UPDATE event_entry SET server_version = 1 WHERE uid = 'dentist';
+             INSERT INTO send_failure (calendar_id, uid, send_failure)
+               VALUES (1, 'lunch', '{}'), (1, 'dentist', '{}'), (1, 'gone', '{}');",
         )
         .unwrap();
-        assert_eq!(found_of(&sql, "what_differs_is_unsent"), [""; 0]);
 
-        sql.execute("UPDATE calendar SET url = '/work/' WHERE id = 1", [])
-            .unwrap();
         assert_eq!(
-            found_of(&sql, "what_differs_is_unsent"),
-            [
-                format!("event_entry {dentist}"),
-                format!("event_entry {gone}"),
-                format!("event_entry {lunch}")
-            ]
+            found_of(&sql, "send_failure_is_of_what_differs"),
+            ["send_failure 2", "send_failure 3"]
         );
-
-        sql.execute_batch(&format!(
-            "UPDATE event_entry SET server_version = 2 WHERE id = {dentist};
-             INSERT INTO unsent_change (event_entry, since) VALUES ({gone}, 0), ({lunch}, 0);"
-        ))
-        .unwrap();
-        assert_eq!(found_of(&sql, "what_differs_is_unsent"), [""; 0]);
     }
 
     /// Two Version Spans of one Event Entry that share a stretch of the

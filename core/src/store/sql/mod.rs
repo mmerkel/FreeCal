@@ -8,7 +8,7 @@
 //! Sync Engine's, and [`unguarded`] for the Unguarded Writes.
 //!
 //! Writing the tables a Guard holds, `entry_version`, `snapshot`,
-//! `caldav_server_object`, `caldav_ignored_resource` and `unsent_change`,
+//! `caldav_server_object`, `caldav_ignored_resource` and `send_failure`,
 //! takes that Guard's Write Permission ([`HistoryWritePermission`],
 //! [`SyncEngineWritePermission`]), which only
 //! its module can make: so the compiler keeps everything else from writing
@@ -30,12 +30,10 @@ use chrono_tz::Tz;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{OptionalExtension, Row, params};
 
-use super::{
-    EntryVersionId, EventEntryId, KeptUnsentChange, RangeEvent, Store, UidEvent, WriteOrder,
-};
+use super::{EntryVersionId, EventEntryId, RangeEvent, Store, UidEvent, WriteOrder};
 use crate::comparison::EntryVersionContent;
 use crate::event::{
-    EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, StoredRange,
+    EventFields, EventSchedule, EventTimes, EventTimesText, RecurrenceId, StoredRange, UnsentChange,
 };
 use crate::guests;
 use crate::history::{SnapshotId, SnapshotOrigin};
@@ -852,8 +850,8 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT calendar.id, calendar.last_sync_at, calendar.last_sync_outcome, \
                  calendar.last_synced_at, calendar.account_id, \
-                 (SELECT COUNT(*) FROM unsent_change JOIN event_entry ON event_entry.id = unsent_change.event_entry \
-                   WHERE event_entry.calendar_id = calendar.id), \
+                 (SELECT COUNT(*) FROM differing_event_entry AS differing \
+                   WHERE differing.calendar_id = calendar.id), \
                  calendar.synced \
              FROM calendar JOIN account ON account.id = calendar.account_id \
              WHERE account.provider != 'local' ORDER BY calendar.id",
@@ -1221,14 +1219,14 @@ impl Store {
     }
 
     /// The UIDs the Unsent Changes of a Calendar are about, each once, in
-    /// the order their first Unsent Change was added.
+    /// the order of their first differing Event Entries: the Event Entries
+    /// whose two Current-Version Marks differ (ADR 0019).
     pub(crate) fn unsent_uids(&self, calendar_id: CalendarId) -> Result<Vec<String>> {
         let uids = self
             .conn
             .prepare(
-                "SELECT uid, MIN(event_entry.id) \
-                 FROM unsent_change JOIN event_entry ON event_entry.id = unsent_change.event_entry \
-                 WHERE calendar_id = ?1 GROUP BY uid ORDER BY MIN(unsent_change.rowid)",
+                "SELECT uid, MIN(id) FROM differing_event_entry \
+                 WHERE calendar_id = ?1 GROUP BY uid ORDER BY MIN(id)",
             )?
             .query_map([calendar_id.0], |row| {
                 let at = StoredRow::in_calendar("event_entry", computed(row, 1)?, calendar_id.0);
@@ -1238,54 +1236,95 @@ impl Store {
         Ok(uids)
     }
 
-    /// The Unsent Changes of the Events of the UID `uid` in a Calendar, each
-    /// with the recurrence ID of its Event's current Entry Version, as the
-    /// Local Store keeps them, untrusted, in the order they were added. One
-    /// of a deleted Event Entry isn't among them: no Event shows it, and an
-    /// Exception made again for its Occurrence has its own.
+    /// (new term, code only) Whether a Calendar has an Unsent Change.
+    pub(crate) fn has_unsent_changes(&self, calendar_id: CalendarId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM differing_event_entry WHERE calendar_id = ?1)",
+            [calendar_id.0],
+            |row| computed(row, 0),
+        )?)
+    }
+
+    /// (new term, code only) The Event Entries of the UID `uid` in a Calendar
+    /// that differ between the two Current-Version Marks, deleted ones too.
+    pub(crate) fn differing_event_entries(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+    ) -> Result<Vec<EventEntryId>> {
+        let differing = self
+            .conn
+            .prepare_cached(
+                "SELECT id FROM differing_event_entry \
+                 WHERE calendar_id = ?1 AND uid = ?2 ORDER BY id",
+            )?
+            .query_map(params![calendar_id.0, uid], |row| {
+                row_id(row, 0).map(EventEntryId)
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(differing)
+    }
+
+    /// The Unsent Changes of the current Events of the UID `uid` in a
+    /// Calendar, in the order of their Event Entries, each since the Snapshot
+    /// its current Entry Version became current with, and with the UID's Send
+    /// Failure, if any. One whose Snapshot was dropped counts since the oldest
+    /// kept, which is later than the truth (until ticket 185 decides). One of
+    /// a deleted Event isn't among them, as no Event shows it.
     pub(crate) fn unsent_changes_of(
         &self,
         calendar_id: CalendarId,
         uid: &str,
-    ) -> Result<Vec<KeptUnsentChange>> {
-        let kept = self
+    ) -> Result<Vec<(EventEntryId, UnsentChange)>> {
+        let waiting: Vec<(EventEntryId, DateTime<Utc>)> = self
             .conn
             .prepare_cached(
-                "SELECT recurrence_id, since, send_failure, unsent_change.rowid, version.id \
-                 FROM unsent_change JOIN current_entry_version AS version \
-                   ON version.event_entry = unsent_change.event_entry \
-                 WHERE calendar_id = ?1 AND uid = ?2 ORDER BY unsent_change.rowid",
+                "SELECT differing.id, snapshot.id, snapshot.made_at \
+                 FROM differing_event_entry AS differing LEFT JOIN snapshot \
+                   ON snapshot.id = coalesce(differing.\"begin\", (SELECT MIN(id) FROM snapshot)) \
+                 WHERE differing.calendar_id = ?1 AND differing.uid = ?2 \
+                   AND differing.entry_version IS NOT NULL \
+                 ORDER BY differing.id",
             )?
             .query_map(params![calendar_id.0, uid], |row| {
-                let at = StoredRow::in_calendar("unsent_change", row_id(row, 3)?, calendar_id.0);
-                let version =
-                    StoredRow::in_calendar("entry_version", row_id(row, 4)?, calendar_id.0);
-                Ok(KeptUnsentChange {
-                    recurrence_id: stored(row, 0, version),
-                    since: stored_instant(row, 1, at)
-                        .unwrap_or_else(|| malfunction(at, column_name(row, 1))),
-                    send_failure: stored(row, 2, at),
-                })
+                let at = StoredRow::of("snapshot", row_id(row, 1)?);
+                let since =
+                    stored_instant(row, 2, at).unwrap_or_else(|| malfunction(at, "made_at"));
+                Ok((EventEntryId(row_id(row, 0)?), since))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(kept)
+        if waiting.is_empty() {
+            return Ok(Vec::new());
+        }
+        let send_failure = self.send_failure(calendar_id, uid)?;
+        Ok((waiting.into_iter())
+            .map(|(event_entry, since)| {
+                let unsent_change = UnsentChange {
+                    since,
+                    send_failure: send_failure.clone(),
+                };
+                (event_entry, unsent_change)
+            })
+            .collect())
     }
 
-    /// The Send Failure of each Unsent Change of a Calendar, as the Local
-    /// Store keeps it, untrusted, with its UID, in the order they were
-    /// added.
-    #[cfg(test)]
-    pub fn send_failures(&self, calendar_id: CalendarId) -> Result<Vec<(String, Option<String>)>> {
-        let failures = self
+    /// (new term, code only) The Send Failure of the UID `uid` in a Calendar,
+    /// none when its last try didn't fail by itself, or there was none.
+    pub(crate) fn send_failure(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+    ) -> Result<Option<SendFailure>> {
+        Ok(self
             .conn
-            .prepare(
-                "SELECT uid, send_failure \
-                 FROM unsent_change JOIN event_entry ON event_entry.id = unsent_change.event_entry \
-                 WHERE calendar_id = ?1 ORDER BY unsent_change.rowid",
+            .prepare_cached(
+                "SELECT send_failure, rowid FROM send_failure WHERE calendar_id = ?1 AND uid = ?2",
             )?
-            .query_map([calendar_id.0], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(failures)
+            .query_row(params![calendar_id.0, uid], |row| {
+                let at = StoredRow::in_calendar("send_failure", row_id(row, 1)?, calendar_id.0);
+                Ok(stored(row, 0, at))
+            })
+            .optional()?)
     }
 
     /// The Calendars of an Account.
@@ -1418,6 +1457,8 @@ fn shown_events_sql() -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use rusqlite::Connection;
 
     use super::{
@@ -1663,29 +1704,56 @@ mod tests {
              INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
              VALUES (7, 3, 2)",
         );
-        d.store
-            .connection()
-            .execute(
-                "INSERT INTO unsent_change (event_entry, since) VALUES (3, 0)",
-                [],
-            )
-            .unwrap();
         let at = StoredRow::in_calendar("event_entry", 3, d.calendar.0);
         let expected = malfunction_line(at, "uid");
         (d, expected)
     }
 
     /// A recurrence ID that doesn't read stops each reader at the Entry
-    /// Version's row, which holds it, not at the Event Entry or the Unsent
-    /// Change read with it (tickets 270, decision 5, and 277).
+    /// Version's row, which holds it, not at the Event Entry read with it
+    /// (tickets 270, decision 5, and 277).
     #[test]
     fn every_reader_of_a_recurrence_id_names_the_entry_versions_row() {
         let (d, expected) = with_a_recurrence_id_that_doesnt_read();
 
         let stop = stop_of(|| drop(d.store.events_with_uid(d.calendar, "u")));
         assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(d.store.unsent_changes_of(d.calendar, "u")));
-        assert_eq!(stop, expected);
+    }
+
+    /// Ticket 192: two Entry Versions differ when any column of what they
+    /// hold does, so the view `differing_event_entry` compares them all.
+    #[test]
+    fn what_differs_is_told_by_every_column_of_an_entry_version() {
+        let d = damaged("");
+        let connection = d.store.connection();
+        let columns: Vec<String> = connection
+            .prepare("SELECT name FROM pragma_table_info('entry_version')")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let view: String = connection
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE name = 'differing_event_entry'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let (_, compared) = view.split_once("NOT EXISTS").unwrap();
+        let compared_of = |side: &str| -> Vec<String> {
+            (compared.split(|c: char| !(c.is_alphanumeric() || "._".contains(c))))
+                .filter_map(|word| word.strip_prefix(side))
+                .filter(|column| *column != "id")
+                .map(str::to_owned)
+                .collect()
+        };
+
+        let held: BTreeSet<String> = (columns.into_iter())
+            .filter(|column| !["id", "event_entry"].contains(&column.as_str()))
+            .collect();
+        assert_eq!(compared_of("ours."), compared_of("theirs."));
+        assert_eq!(BTreeSet::from_iter(compared_of("ours.")), held);
     }
 
     /// As above, for the readers of the past.
@@ -1698,7 +1766,7 @@ mod tests {
     }
 
     /// A Local Store with a current Exception whose recurrence ID doesn't
-    /// read, an Unsent Change; and the line its readers stop FreeCal with.
+    /// read; and the line its readers stop FreeCal with.
     fn with_a_recurrence_id_that_doesnt_read() -> (Damaged, String) {
         let d = damaged(
             "INSERT INTO snapshot (id, made_at, origin) VALUES (1, 0, 'incoming_sync'); \
@@ -1708,8 +1776,7 @@ mod tests {
                  location, description, unimplemented, recurrence_id) \
              VALUES (7, 3, '', 1, '2026-01-01', '2026-01-02', '', '', '[]', 'not a time'); \
              INSERT INTO entry_version_span (entry_version, event_entry, \"begin\") \
-             VALUES (7, 3, 1); \
-             INSERT INTO unsent_change (event_entry, since) VALUES (3, 0)",
+             VALUES (7, 3, 1)",
         );
         let at = StoredRow::in_calendar("entry_version", 7, d.calendar.0);
         (d, malfunction_line(at, "recurrence_id"))

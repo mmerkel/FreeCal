@@ -6,9 +6,11 @@
 
 mod support;
 
-use freecal_core::{EventDraft, EventEntryId, ScopeChoice, StartedBy};
+use freecal_core::{EventDraft, EventEntryId, ScopeChoice, SendFailure, StartedBy};
 use support::radicale::{Radicale, RewritingProxy};
-use support::{OnServer, dentist, draft, ics, newest_snapshot, reference, reschedule_all, timed};
+use support::{
+    OnServer, ctrl_z, dentist, draft, ics, newest_snapshot, on, reference, reschedule_all, timed,
+};
 
 impl OnServer {
     /// Renames the Event titled `title` to `new_title`.
@@ -173,7 +175,7 @@ fn after_a_send_the_marks_are_on_the_versions_sent() {
     sent(2);
     on_server.delete("Standup moved");
     sent(1);
-    support::ctrl_z(&on_server.core);
+    ctrl_z(&on_server.core);
     sent(2);
 }
 
@@ -308,7 +310,188 @@ fn an_exception_deleted_here_goes_on_while_it_has_the_servers_mark() {
     on_server.assert_marked_as_on_the_server();
 }
 
+/// Ticket 192 (ADR 0019): a change taken back before a sync leaves nothing to
+/// send, by an Undo, which brings back the version the server holds, or by
+/// the user's own edit, which writes the same content anew.
+#[test]
+fn a_change_taken_back_before_a_sync_sends_nothing() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server =
+        OnServer::through(&proxy, &[("standup", titled("standup", "Standup"))]).writable();
+    let unsent = |title: &str| {
+        let waits = on_server.event(title).unsent_change.is_some();
+        let since = on(&on_server.core, "2026-10-05").unsent_since;
+        assert_eq!(since.is_some(), waits);
+        (waits, on_server.unsent(on_server.work))
+    };
+
+    on_server.rename("Standup", "Standup moved");
+    assert_eq!(unsent("Standup moved"), (true, 1));
+    ctrl_z(&on_server.core);
+    assert_eq!(unsent("Standup"), (false, 0));
+    on_server.sync();
+
+    on_server.rename("Standup", "Standup moved");
+    on_server.rename("Standup moved", "Standup");
+    assert_eq!(unsent("Standup"), (false, 0));
+    on_server.sync();
+
+    on_server.create_dentist();
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    on_server.delete("Dentist");
+    assert_eq!(on_server.unsent(on_server.work), 0);
+    on_server.sync();
+
+    assert_eq!(proxy.requests_holding("BEGIN:VEVENT"), 0);
+}
+
+/// Ticket 192: of two UIDs, one isn't sent, as FreeCal has no ETag to send
+/// it on. Only the other's marks move; the one not sent says why until it is
+/// sent.
+#[test]
+fn after_a_partial_send_only_the_marks_of_what_was_sent_moved() {
+    let on_server = OnServer::with(&[
+        ("standup", titled("standup", "Standup")),
+        ("review", titled("review", "Review")),
+    ])
+    .writable();
+    on_server.rename("Standup", "Standup moved");
+    on_server.rename("Review", "Review moved");
+    on_server
+        .harness
+        .arrange_local_store("UPDATE caldav_server_object SET etag = NULL WHERE uid = 'standup'");
+
+    on_server.sync();
+
+    assert_eq!(on_server.differing(), ["standup"]);
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    on_server.assert_marked_as_on_the_server();
+    let failure = on_server.event("Standup moved").unsent_change.unwrap();
+    assert_eq!(
+        failure.send_failure,
+        Some(SendFailure::WaitingForServerVersion)
+    );
+    assert_eq!(on_server.event("Review moved").unsent_change, None);
+
+    on_server.sync();
+
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.assert_marked_as_on_the_server();
+    on_server.rename("Standup moved", "Standup again");
+    let unsent = on_server.event("Standup again").unsent_change.unwrap();
+    assert_eq!(unsent.send_failure, None, "the last try sent it");
+}
+
+/// Ticket 192: a change made while the answer to the send is on its way is
+/// sent by the next Outgoing Sync, on the ETag the first got.
+#[test]
+fn a_change_made_while_the_requests_run_is_sent_by_the_next_outgoing_sync() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server =
+        OnServer::through(&proxy, &[("standup", titled("standup", "Standup"))]).writable();
+    on_server.rename("Standup", "Standup sent");
+    let held = proxy.hold_answer("SUMMARY:Standup sent");
+
+    std::thread::scope(|scope| {
+        let syncing = scope.spawn(|| on_server.sync());
+        held.wait();
+        on_server.rename("Standup sent", "Standup meanwhile");
+        on_server.create_dentist();
+        drop(held);
+        syncing.join().unwrap();
+    });
+
+    assert!(on_server.on_the_server("standup").contains("Standup sent"));
+    assert_eq!(on_server.unsent(on_server.work), 2);
+    on_server.assert_marked_as_on_the_server();
+
+    on_server.sync();
+
+    let sent = on_server.on_the_server("standup");
+    assert!(sent.contains("Standup meanwhile"), "{sent}");
+    assert_eq!(on_server.unsent(on_server.work), 0);
+    on_server.assert_marked_as_on_the_server();
+}
+
+/// Ticket 192 (ADR 0019, "An Outgoing Sync"): FreeCal stops after the
+/// server took an update, a create and a delete, and before the closing
+/// Database Transaction. All three still show as unsent, and the next
+/// Incoming Sync finds them on the server, without a Snapshot.
+#[test]
+fn a_stop_before_the_closing_transaction_is_repaired_by_the_next_incoming_sync() {
+    let on_server = OnServer::with(&[
+        ("standup", titled("standup", "Standup")),
+        ("gone", titled("gone", "Gone")),
+    ])
+    .writable();
+    on_server.rename("Standup", "Standup moved");
+    on_server.delete("Gone");
+    on_server.create_dentist();
+    let unsent = on_server.differing();
+    on_server.harness.arrange_local_store(
+        "CREATE TABLE entries_before AS SELECT id, server_version FROM event_entry; \
+         CREATE TABLE objects_before AS SELECT * FROM caldav_server_object; \
+         CREATE TABLE calendars_before AS SELECT id, sync_token FROM calendar",
+    );
+    on_server.sync();
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.harness.arrange_local_store(
+        "UPDATE event_entry SET server_version = before.server_version \
+         FROM entries_before AS before WHERE before.id = event_entry.id; \
+         DELETE FROM caldav_server_object; \
+         INSERT INTO caldav_server_object SELECT * FROM objects_before; \
+         UPDATE calendar SET sync_token = before.sync_token \
+         FROM calendars_before AS before WHERE before.id = calendar.id; \
+         DROP TABLE entries_before; DROP TABLE objects_before; DROP TABLE calendars_before",
+    );
+    assert_eq!(on_server.differing(), unsent);
+    assert_eq!(on_server.unsent(on_server.work), 3);
+    let before = newest_snapshot(&on_server.harness);
+
+    on_server.sync_incoming_only();
+
+    assert_eq!(newest_snapshot(&on_server.harness), before);
+    assert_eq!(on_server.unsent(on_server.work), 0);
+    assert_eq!(on_server.titles(), ["Standup moved", "Dentist"]);
+    on_server.assert_marked_as_on_the_server();
+}
+
+/// Ticket 192: an Exception deleted and another made on its Occurrence
+/// before the sync are sent as one replacement, and the mark moves from the
+/// first to the second.
+#[test]
+fn an_exception_deleted_and_made_again_is_sent_as_one_replacement() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(&proxy, &[("weekly", weekly(&[12]))]).writable();
+    let [first, second] = on_server.delete_and_make_again();
+    let marked = |event_entry: EventEntryId| on_server.has_server_mark(event_entry);
+    assert_eq!([marked(first), marked(second)], [true, false]);
+
+    on_server.sync();
+
+    assert_eq!(proxy.requests_holding("BEGIN:VEVENT"), 1);
+    let sent = on_server.on_the_server("weekly");
+    assert_eq!(sent.matches("RECURRENCE-ID").count(), 1, "{sent}");
+    assert!(sent.contains("SUMMARY:Made again"), "{sent}");
+    assert_eq!([marked(first), marked(second)], [false, true]);
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.assert_marked_as_on_the_server();
+}
+
 impl OnServer {
+    /// Creates the Dentist.
+    fn create_dentist(&self) {
+        self.core.create_event(dentist(self.work)).unwrap();
+    }
+
+    /// Whether the Event Entry has the server's Current-Version Mark.
+    fn has_server_mark(&self, event_entry: EventEntryId) -> bool {
+        self.harness.read_local_store(&format!(
+            "SELECT server_version IS NOT NULL FROM event_entry WHERE id = {}",
+            support::number(event_entry)
+        ))[0]
+    }
+
     fn event_entry(&self, title: &str) -> EventEntryId {
         self.event(title).reference.identity.event
     }
@@ -403,12 +586,7 @@ fn an_exception_made_again_stays_its_event_entry_after_a_send_whose_answer_was_l
     let proxy = RewritingProxy::passthrough(Radicale::shared());
     let on_server = OnServer::through(&proxy, &[("weekly", weekly(&[12]))]).writable();
     let [first, second] = on_server.delete_and_make_again();
-    let marked = |event_entry: EventEntryId| {
-        on_server.harness.read_local_store::<bool>(&format!(
-            "SELECT server_version IS NOT NULL FROM event_entry WHERE id = {}",
-            support::number(event_entry)
-        ))
-    };
+    let marked = |event_entry: EventEntryId| on_server.has_server_mark(event_entry);
 
     proxy.lose_answers_of_writes();
     let lost = on_server
@@ -416,12 +594,12 @@ fn an_exception_made_again_stays_its_event_entry_after_a_send_whose_answer_was_l
         .sync_account(on_server.account, StartedBy::FreeCal);
     assert!(lost.is_err(), "the answer is lost");
     proxy.come_back();
-    assert_eq!([marked(first), marked(second)], [[true], [false]]);
+    assert_eq!([marked(first), marked(second)], [true, false]);
 
     on_server.sync_incoming_only();
 
     assert_eq!(on_server.event_entry("Made again"), second);
-    assert_eq!([marked(first), marked(second)], [[false], [true]]);
+    assert_eq!([marked(first), marked(second)], [false, true]);
     assert_eq!(on_server.differing(), [""; 0]);
     on_server.assert_marked_as_on_the_server();
 }

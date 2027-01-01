@@ -22,14 +22,12 @@ use std::cell::Cell;
 use std::ops::Deref;
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::comparison::EntryVersionContent;
-use crate::event::{EventFields, RecurrenceId};
+use crate::event::EventFields;
 use crate::history::HistoryWritePermission;
-use crate::sync::SendFailure;
 use crate::{CalendarId, Result};
 
 pub struct Store {
@@ -102,15 +100,6 @@ pub struct RangeEvent {
     pub start_utc: i64,
     /// Whether the Events of its UID have guests (see [`crate::guests`]).
     pub has_guests: bool,
-}
-
-/// An Unsent Change as the Local Store keeps it, read untrusted: the
-/// recurrence ID of the Event it is about, from its current Entry Version,
-/// since when it waits, and its Send Failure as kept, JSON not read yet.
-pub struct KeptUnsentChange {
-    pub recurrence_id: Option<RecurrenceId>,
-    pub since: DateTime<Utc>,
-    pub send_failure: Option<SendFailure>,
 }
 
 /// An Event with its Calendar and UID, as one of its Entry Versions holds

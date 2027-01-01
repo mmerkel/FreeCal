@@ -105,8 +105,11 @@ fn an_occurrence_says_since_when_it_has_unsent_changes() {
         )
         .unwrap();
 
-    // Each Event counts once, since its first change.
-    assert_eq!(on_server.dentist().unsent_since, Some(at(LAUNCH)));
+    // Since its latest change, whose Snapshot began the current version.
+    assert_eq!(
+        on_server.dentist().unsent_since,
+        Some(at("2026-10-03T12:01:00+02:00"))
+    );
 
     on_server.core.set_network_available(true);
     on_server.core.run_scheduled_syncs();
@@ -240,15 +243,17 @@ fn an_event_says_since_when_it_has_unsent_changes_and_why_the_last_send_failed()
 fn a_stored_unsent_change_that_cant_be_read_stops_freecal() {
     // A stop leaves the core it happened in unusable, as FreeCal ends.
     for (damage, field) in [
-        ("send_failure = '{\"kind\":\"failed\"}'", "send_failure"),
-        ("since = 'soon'", "since"),
+        (
+            "INSERT INTO send_failure \
+             SELECT calendar_id, uid, '{\"kind\":\"failed\"}' FROM differing_event_entry",
+            "send_failure",
+        ),
+        ("UPDATE snapshot SET made_at = 99999999999999", "made_at"),
     ] {
         let on_server = OnServer::launched_writable();
         on_server.core.set_network_available(false);
         on_server.create_dentist();
-        on_server
-            .harness
-            .arrange_local_store(&format!("UPDATE unsent_change SET {damage}"));
+        on_server.harness.arrange_local_store(damage);
 
         assert_malfunction(&panic_message(|| on_server.dentist()), field);
     }

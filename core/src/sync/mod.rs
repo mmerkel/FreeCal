@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::comparison::EntryVersionContent;
 use crate::event::Source;
-use crate::history::{IncomingSyncWriter, SnapshotOrigin, SnapshotWriter};
+use crate::history::{IncomingSyncWriter, SnapshotOrigin, SnapshotWriter, has_unsent_changes};
 use crate::remote::Remote;
 use crate::store::{CalendarToSync, Store};
 use crate::sync_status::{StartedBy, about_account};
@@ -148,10 +148,10 @@ fn sync_both_ways(
         // meet a UID the server holds.
         Ok(())
     } else if server_read_only {
-        if store.lock().unwrap().unsent_uids(calendar_id)?.is_empty() {
-            Ok(())
-        } else {
+        if has_unsent_changes(&store.lock().unwrap(), calendar_id)? {
             Err(CoreError::WritesRefused)
+        } else {
+            Ok(())
         }
     } else {
         let now = clock.now().with_timezone(&Utc);
@@ -235,14 +235,14 @@ fn read_server_read_only(
 }
 
 /// Why the Sender's last try to send the Unsent Changes of a UID didn't
-/// send them (new term: Send Failure), kept with them until a send
-/// succeeds, for "Not yet synced: …" with its reason (spec: "Event details"). It
-/// covers only what is about the UID itself. What is about
-/// its Account or Calendar is that one's Sync Status instead, and stores
-/// none: the Account Offline, the Calendar's Sync Error (the server
-/// refusing writes, a paused Calendar) or its First Sync unfinished. An
-/// Unsent Change never tried has none either. The Local Store keeps it as
-/// its JSON.
+/// send them (new term: Send Failure), kept by Calendar and UID until a send
+/// succeeds or the UID differs no more from what the server has, for "Not yet
+/// synced: …" with its reason (spec: "Event details"). It covers only what is
+/// about the UID itself. What is about its Account or Calendar is that one's
+/// Sync Status instead, and stores none: the Account Offline, the Calendar's
+/// Sync Error (the server refusing writes, a paused Calendar) or its First
+/// Sync unfinished. An Unsent Change never tried has none either. The Local
+/// Store keeps it as its JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -291,3 +291,32 @@ pub(crate) struct SyncEngineWritePermission(());
 
 /// The [`SyncEngineWritePermission`] the Sync Engine's writes pass.
 const WRITE_PERMISSION: &SyncEngineWritePermission = &SyncEngineWritePermission(());
+
+#[cfg(test)]
+mod tests {
+    use super::{ErrorCode, SendFailure};
+
+    #[test]
+    fn a_stored_send_failure_is_read_back_untrusted() {
+        let failure = SendFailure::Failed {
+            error: ErrorCode::ServerRefused {
+                status: 500,
+                message: "No".to_owned(),
+            },
+        };
+        assert_eq!(SendFailure::from_stored(&failure.stored()), Some(failure));
+        assert_eq!(
+            SendFailure::from_stored(
+                r#"{"kind":"failed","error":{"code":"serverRefused","status":500,"message":"a\nb"}}"#
+            ),
+            Some(SendFailure::Failed {
+                error: ErrorCode::ServerRefused {
+                    status: 500,
+                    message: "a b".to_owned()
+                }
+            })
+        );
+        assert_eq!(SendFailure::from_stored("{\"kind\":\"other\"}"), None);
+        assert_eq!(SendFailure::from_stored("not json"), None);
+    }
+}

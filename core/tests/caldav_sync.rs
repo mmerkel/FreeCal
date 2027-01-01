@@ -333,7 +333,6 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
     };
     let synced = OnServer::writable_with(&[("weekly", weekly("Moved", ":20261012T080000Z"))]);
     let id = synced.event("Moved").reference.identity.event;
-    let count = |sql: &str| synced.harness.read_local_store::<i64>(sql)[0];
 
     synced.put(
         "weekly",
@@ -341,7 +340,7 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
     );
 
     assert_eq!(synced.sync(), None, "no Snapshot");
-    assert_eq!(count("SELECT COUNT(*) FROM unsent_change"), 0);
+    assert_eq!(synced.unsent(synced.work), 0);
     assert_eq!(synced.event("Moved").reference.identity.event, id);
 
     synced.put(
@@ -352,7 +351,7 @@ fn a_sync_compares_a_recurrence_id_the_server_spells_in_another_zone_in_its_one_
 
     assert_eq!(synced.titles(), ["Weekly", "Moved again", "Weekly"]);
     assert_eq!(synced.event("Moved again").reference.identity.event, id);
-    assert_eq!(count("SELECT COUNT(*) FROM unsent_change"), 0);
+    assert_eq!(synced.unsent(synced.work), 0);
 }
 
 /// ADR 0023: an Exception stays the same Event Entry when a change to its

@@ -5,7 +5,9 @@
 
 mod support;
 
-use freecal_core::{BlockedReason, EventDraft, Scope, Signal, SnapshotId, StartedBy, UndoReply};
+use freecal_core::{
+    BlockedReason, EventDraft, Scope, SendFailure, Signal, SnapshotId, StartedBy, UndoReply,
+};
 use support::radicale::{Radicale, RewritingProxy};
 use support::{
     OnServer, blocked, choice, ctrl_z, draft, ics, newest_snapshot, on, reference, timed,
@@ -475,18 +477,20 @@ fn an_unsent_change_that_stays_keeps_its_time_and_reason() {
     on_server.rename_on("2026-10-12", Scope::This, "Twelve here");
     on_server.rename_on("2026-10-19", Scope::This, "Nineteen here");
     on_server.harness.arrange_local_store(
-        "UPDATE unsent_change SET since = 7, send_failure = '{\"kind\":\"serverChanged\"}'",
+        "INSERT INTO send_failure SELECT DISTINCT calendar_id, uid, '{\"kind\":\"serverChanged\"}' \
+         FROM differing_event_entry",
     );
+    let waiting = on_server.event("Nineteen here").unsent_change;
+    on_server.harness.clock.set("2026-10-03T12:10:00+02:00");
     let there = weekly_ics("Weekly", &[(12, "Twelve there"), (19, "Nineteen")]);
     on_server.put("weekly", there);
 
     on_server.take_in();
 
-    let unsent = on_server.harness.read_local_store::<String>(
-        "SELECT title || ' ' || since || ' ' || send_failure FROM unsent_change \
-         JOIN current_entry_version USING (event_entry)",
-    );
-    assert_eq!(unsent, ["Nineteen here 7 {\"kind\":\"serverChanged\"}"]);
+    let failure = waiting.as_ref().unwrap().send_failure.clone();
+    assert_eq!(failure, Some(SendFailure::ServerChanged));
+    assert_eq!(on_server.event("Nineteen here").unsent_change, waiting);
+    assert_eq!(on_server.event("Twelve there").unsent_change, None);
 }
 
 /// An Undo waits to be sent like any change, and doesn't hold back what the

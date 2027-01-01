@@ -354,26 +354,6 @@ fn a_write_answered_without_an_etag_leaves_the_incoming_sync_to_fetch_the_server
     assert_eq!(on_server.unsent(on_server.work), 0);
 }
 
-/// An Unsent Change about an Event created and deleted before a sync
-/// matches neither Events nor a Server Object, so it is dropped.
-#[test]
-fn an_unsent_change_matching_nothing_is_dropped() {
-    let on_server = OnServer::writable_with(&[]);
-    let created = on_server
-        .core
-        .create_event(dentist(on_server.work))
-        .unwrap();
-    on_server
-        .core
-        .delete_event(&reference(&on_server.core, created))
-        .unwrap();
-    assert_eq!(on_server.unsent(on_server.work), 1);
-
-    on_server.sync();
-
-    assert_eq!(on_server.unsent(on_server.work), 0);
-}
-
 #[test]
 fn unsent_changes_made_before_the_user_marked_the_calendar_read_only_are_sent() {
     let on_server = OnServer::writable_with(&[("standup", standup("Standup"))]);
@@ -926,12 +906,7 @@ mod recurrence {
         });
 
         assert_malfunction(&stopped, "recurrence_id");
-        assert_eq!(
-            on_server
-                .harness
-                .read_local_store::<i64>("SELECT count(*) FROM unsent_change"),
-            [1]
-        );
+        assert_eq!(on_server.differing().len(), 1);
         assert!(!on_server.on_the_server("yoga").contains("Yoga late"));
     }
 

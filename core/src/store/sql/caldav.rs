@@ -5,8 +5,7 @@
 //! but for [`Store::has_guests`]: each write takes a
 //! [`SyncEngineWritePermission`], which only [`crate::sync`] can make, and is
 //! a method of a [`DatabaseTransaction`], and the reads are methods of
-//! [`Store`]. The CalDAV Sender's writes of the Unsent Changes sit here too
-//! until ticket 192.
+//! [`Store`]. The CalDAV Sender's write of a Send Failure sits here too.
 
 use std::collections::HashMap;
 
@@ -100,25 +99,11 @@ impl Store {
 }
 
 impl DatabaseTransaction<'_> {
-    /// Removes the Unsent Changes of the UID `uid` in a Calendar, whatever
-    /// their recurrence IDs, as they were sent.
-    pub(crate) fn delete_unsent_changes(
-        &self,
-        _: &SyncEngineWritePermission,
-        calendar_id: CalendarId,
-        uid: &str,
-    ) -> Result<()> {
-        self.tx.execute(
-            "DELETE FROM unsent_change \
-             WHERE event_entry IN (SELECT id FROM event_entry WHERE calendar_id = ?1 AND uid = ?2)",
-            params![calendar_id.0, uid],
-        )?;
-        Ok(())
-    }
-
-    /// Keeps `send_failure`, a Send Failure as the Local Store keeps it,
-    /// with the Unsent Changes of the UID `uid` in a Calendar, whatever
-    /// their recurrence IDs, in place of any they had.
+    /// Keeps `send_failure`, why the last try to send the UID `uid` of a
+    /// Calendar didn't, as the Local Store keeps it, in place of any it had;
+    /// not for a UID that differs no more, as when the user took their change
+    /// back while it was being sent. The Calendar History removes it once the
+    /// UID is sent or differs no more.
     pub(crate) fn set_send_failure(
         &self,
         _: &SyncEngineWritePermission,
@@ -127,8 +112,10 @@ impl DatabaseTransaction<'_> {
         send_failure: &str,
     ) -> Result<()> {
         self.tx.execute(
-            "UPDATE unsent_change SET send_failure = ?3 \
-             WHERE event_entry IN (SELECT id FROM event_entry WHERE calendar_id = ?1 AND uid = ?2)",
+            "INSERT INTO send_failure (calendar_id, uid, send_failure) \
+             SELECT ?1, ?2, ?3 WHERE EXISTS \
+               (SELECT 1 FROM differing_event_entry WHERE calendar_id = ?1 AND uid = ?2) \
+             ON CONFLICT (calendar_id, uid) DO UPDATE SET send_failure = excluded.send_failure",
             params![calendar_id.0, uid, send_failure],
         )?;
         Ok(())

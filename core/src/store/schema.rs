@@ -51,7 +51,7 @@ const MIGRATIONS: &[&str] = &[
     // (ADR 0007). AUTOINCREMENT keeps a row ID from being given out again.
     //
     // Every table is `STRICT`, so a value of the wrong type is refused when
-    // written, but until ticket 192 replaces it `unsent_change`.
+    // written.
     // The flags of `calendar`, `event_entry`, `entry_version`,
     // `derived_utc_instants` and `app_state` are 0 or 1 and an Account's
     // `provider` is one FreeCal has (`Provider`), by their `CHECK`s (all
@@ -104,10 +104,9 @@ const MIGRATIONS: &[&str] = &[
     // are stored in their one form, given when they come in, and compared
     // as text, in SQL as in Rust (ADR 0022).
     //
-    // An Unsent Change is an Event in a server Calendar that FreeCal
-    // changed since, to be sent, and `since` when it was first changed
-    // (Unix seconds). Every change but an Incoming Sync adds the Event it
-    // changed, both Events of a move; each is there once (ADR 0015).
+    // No table holds the Unsent Changes: one is an Event Entry of a server
+    // Calendar whose two Current-Version Marks differ, a row of the view
+    // `differing_event_entry` (ADR 0019, \"What to send\").
     //
     // Ticket 15: a server Account's or Calendar's Sync Record, so that a
     // relaunch shows how its last sync ended until it syncs again: when its
@@ -119,10 +118,11 @@ const MIGRATIONS: &[&str] = &[
     // they are compared in; none for the Local Account. Untrusted when
     // read.
     //
-    // Ticket 124: an Unsent Change's Send Failure, why the Sender's last
-    // try didn't send it, as the JSON of `SendFailure`; none before a try,
-    // or when a try failed for a reason its Account or Calendar shows.
-    // Untrusted when read.
+    // A row of `send_failure` is the Send Failure of a Calendar and UID with
+    // Unsent Changes: why the Sender's last try didn't send them, as the
+    // JSON of `SendFailure`; none before a try, or when a try failed for a
+    // reason its Account or Calendar shows. Untrusted when read. That its UID
+    // still differs is the Store Check's (`send_failure_is_of_what_differs`).
     //
     // Ticket 13: whether closing the window keeps FreeCal running in the
     // background where a tray exists, and whether it starts at login. Both
@@ -195,11 +195,15 @@ const MIGRATIONS: &[&str] = &[
         WHEN EXISTS (SELECT 1 FROM caldav_ignored_resource
             WHERE calendar_id = NEW.calendar_id AND href = NEW.href)
         BEGIN SELECT RAISE(ABORT, 'an href is kept and ignored'); END;
-    CREATE TABLE unsent_change (
-        event_entry INTEGER NOT NULL UNIQUE REFERENCES event_entry (id) ON DELETE CASCADE,
-        since INTEGER NOT NULL,
-        send_failure TEXT
-    );
+    -- The one thing about an Unsent Change the marks don't say: why its
+    -- last send failed, one per Calendar and UID, as CalDAV sends one
+    -- resource per UID.
+    CREATE TABLE send_failure (
+        calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
+        uid TEXT NOT NULL,
+        send_failure TEXT NOT NULL,
+        PRIMARY KEY (calendar_id, uid)
+    ) STRICT;
     CREATE TABLE snapshot (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         made_at INTEGER NOT NULL,
@@ -464,6 +468,32 @@ const MIGRATIONS: &[&str] = &[
         JOIN entry_version ON entry_version.id = open.entry_version
         JOIN event_entry ON event_entry.id = open.event_entry
         WHERE open.\"end\" IS NULL;
+    -- ADR 0019, \"What to send\": the Event Entries of server Calendars whose
+    -- user's Current-Version Mark, `entry_version`, differs from the
+    -- server's, or is there on one side only; `entry_version` and `begin`,
+    -- of the open Version Span, are empty for a deleted Event. The same row
+    -- is equal; different rows are compared by what they hold, each column
+    -- in the one form FreeCal writes (ADR 0023). A column added to
+    -- `entry_version` joins the comparison.
+    CREATE VIEW differing_event_entry AS
+        SELECT event_entry.id, event_entry.calendar_id, event_entry.uid,
+            open.entry_version, open.\"begin\"
+        FROM event_entry
+        JOIN calendar ON calendar.id = event_entry.calendar_id AND calendar.url IS NOT NULL
+        LEFT JOIN entry_version_span AS open
+            ON open.event_entry = event_entry.id AND open.\"end\" IS NULL
+        WHERE event_entry.server_version IS NOT open.entry_version
+            AND NOT EXISTS (
+                SELECT 1 FROM entry_version AS ours JOIN entry_version AS theirs
+                WHERE ours.id = open.entry_version AND theirs.id = event_entry.server_version
+                    AND (ours.title, ours.all_day, ours.start_at, ours.end_at,
+                        ours.start_zone, ours.end_zone, ours.location, ours.description,
+                        ours.description_html, ours.zone_pinned, ours.rrule, ours.exdates,
+                        ours.recurrence_id, ours.unimplemented)
+                    IS (theirs.title, theirs.all_day, theirs.start_at, theirs.end_at,
+                        theirs.start_zone, theirs.end_zone, theirs.location, theirs.description,
+                        theirs.description_html, theirs.zone_pinned, theirs.rrule, theirs.exdates,
+                        theirs.recurrence_id, theirs.unimplemented));
     CREATE TABLE app_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         view TEXT NOT NULL DEFAULT 'month',

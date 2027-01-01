@@ -29,12 +29,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::Meanwhile;
 use crate::comparison::EntryVersionContent;
-use crate::history::{SnapshotId, SnapshotWriter};
+use crate::history::{SnapshotId, SnapshotWriter, UnsentChanges};
 use crate::ical::managed_text;
 use crate::ical::read::looks_like_html;
 use crate::store::{
-    CurrentVersions, DatabaseTransaction, EventEntryId, KeptUnsentChange, RangeEvent, Store,
-    StoredEvent, UidEvent, WriteOrder,
+    CurrentVersions, DatabaseTransaction, EventEntryId, RangeEvent, Store, StoredEvent, UidEvent,
+    WriteOrder,
 };
 use crate::sync::SendFailure;
 use crate::{CalendarId, CoreError, ImportedEvent, Result, StructuredText};
@@ -168,8 +168,8 @@ pub enum Apart {
 }
 
 /// The Unsent Change of an Event as the window gets it: since when it
-/// waits, and why the Sender's last try to send it failed. A change made
-/// after that try, or a Send Failure that can't be read, has none.
+/// waits, the Event's latest change, and why the Sender's last try to send
+/// its UID failed, none before a try.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -178,25 +178,6 @@ pub struct UnsentChange {
     #[cfg_attr(test, ts(type = "string"))]
     pub since: DateTime<Utc>,
     pub send_failure: Option<SendFailure>,
-}
-
-impl UnsentChange {
-    /// The Unsent Change of the Event that is the Exception `exception`,
-    /// or none, for one that isn't an Exception. It is found among `kept`,
-    /// the Unsent Changes of its Calendar and UID, by its recurrence ID
-    /// (ADR 0022). A `since` that can't be
-    /// read counts as the Unix epoch, so that the change still shows, as
-    /// one that waited long.
-    fn of_event(kept: &[KeptUnsentChange], exception: Option<&Exception>) -> Option<Self> {
-        let key = exception.map(|exception| &exception.recurrence_id);
-        let found = kept
-            .iter()
-            .find(|kept| kept.recurrence_id.as_ref() == key)?;
-        Some(Self {
-            since: found.since,
-            send_failure: found.send_failure.clone(),
-        })
-    }
 }
 
 /// One dated appearance of an Event in the grid. A single Event has exactly
@@ -409,6 +390,16 @@ impl Loaded {
     pub fn of_uid(source: &impl Source, calendar_id: CalendarId, uid: &str) -> Result<Self> {
         let events = source.events_with_uid(calendar_id, uid)?;
         Ok(Self::sorted(calendar_id, uid.to_owned(), events))
+    }
+
+    pub fn uid(&self) -> &str {
+        &self.uid
+    }
+
+    /// The current Entry Versions of its Events, from the read that gave
+    /// [`Self::contents`].
+    pub fn current_versions(&self) -> &CurrentVersions {
+        &self.versions
     }
 
     /// (new term, code only) Whether there are Events and every one is an
@@ -1263,11 +1254,14 @@ impl Opened {
         })
     }
 
-    /// The opened Event's Unsent Change, as `store` keeps it
-    /// ([`UnsentChange::of_event`]).
+    /// The opened Event's Unsent Change, as `store` has it now.
     pub fn unsent_change(&self, store: &Store) -> Result<Option<UnsentChange>> {
-        let kept = store.unsent_changes_of(self.loaded.calendar_id, &self.loaded.uid)?;
-        Ok(UnsentChange::of_event(&kept, self.exception()))
+        let Loaded {
+            calendar_id, uid, ..
+        } = &self.loaded;
+        let mut unsent = UnsentChanges::default();
+        let unsent_change = unsent.of(store, *calendar_id, uid, self.event_entry())?;
+        Ok(unsent_change.cloned())
     }
 
     /// Deletes the Event, and with a Recurring Event or one of its
@@ -1367,17 +1361,13 @@ pub(crate) fn occurrences(
     let mut slots = HashMap::new();
     // The Unsent Changes of each UID, read once, only for the UIDs shown,
     // so that one that doesn't read fails only the ranges that show it.
-    let mut unsent = HashMap::new();
+    let mut unsent = UnsentChanges::default();
     for event in store.shown_events_in(&range)? {
         let written = event.write_order;
-        let kept = match unsent.entry((event.calendar_id, event.uid.clone())) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => {
-                entry.insert(store.unsent_changes_of(event.calendar_id, &event.uid)?)
-            }
-        };
-        let kept: &[KeptUnsentChange] = kept;
-        let (kind, unsent_since) = if event.fields.recurrence_id.is_some() {
+        let unsent_since = unsent
+            .of(store, event.calendar_id, &event.uid, event.event_entry)?
+            .map(|unsent_change| unsent_change.since);
+        let kind = if event.fields.recurrence_id.is_some() {
             let with_uid = with_uid_of(&mut loaded, store, &event)?;
             // The UID's Entries are read under the same lock on the Local
             // Store as the range (`Core::store`), and every one with a
@@ -1388,14 +1378,10 @@ pub(crate) fn occurrences(
             let named = slots
                 .entry((event.calendar_id, event.uid.clone()))
                 .or_insert_with(|| with_uid.slots_of(&with_uid.exceptions));
-            (
-                with_uid.kind_among(own, named),
-                UnsentChange::of_event(kept, Some(own)),
-            )
+            with_uid.kind_among(own, named)
         } else {
-            (OccurrenceKind::Single, UnsentChange::of_event(kept, None))
+            OccurrenceKind::Single
         };
-        let unsent_since = unsent_since.map(|unsent| unsent.since);
         let expanded = match event.fields.rule() {
             None => None,
             Some(_) => {

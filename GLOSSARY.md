@@ -25,7 +25,7 @@ A Calendar that a server Account offers but that the user hasn't added to FreeCa
 _Avoid_: Subscribe/unsubscribe (for adding or removing; a Subscribed Calendar is something else), unsubscribed calendar, hidden calendar (a hidden Calendar is added and syncs, just not shown)
 
 **Read-only Calendar**:
-A Calendar marked read-only in FreeCal, by the user or, when it is added, by FreeCal because its server doesn't allow changes. The user can't change its Events in FreeCal. It has no Unsent Change and no open Conflict: setting the mark drops the one and ends the other with the server's version, after a confirmation that counts them. A Calendar whose server refuses changes but that isn't marked is writable, and its changes wait under a Sync Error. Every other Calendar is writable.
+A Calendar marked read-only in FreeCal, by the user or, when it is added, by FreeCal because its server doesn't allow changes. The user can't change its Events in FreeCal. It has no Unsent Change and no open Conflict: setting the mark puts the server's version in place of the user's where they differ and ends the open Conflicts with it, after a confirmation that counts them. A Calendar whose server refuses changes but that isn't marked is writable, and its changes wait under a Sync Error. Every other Calendar is writable.
 _Avoid_: Locked, view-only, subscribed calendar (a Subscribed Calendar is only one kind)
 
 **Subscribed Calendar**:
@@ -101,7 +101,7 @@ The Events a server holds for one Calendar and UID, the Recurring Event with its
 _Avoid_: Remote version, their version, server copy
 
 **User's Version**:
-The Events FreeCal holds for one Calendar and UID, with the changes not sent yet, whether from an edit, an import or an undo. In a Conflict it stands against the Server Version, shown as "Your version".
+The Events FreeCal holds for one Calendar and UID, with the Unsent Changes, whether from an edit, an import or an undo. In a Conflict it stands against the Server Version, shown as "Your version".
 _Avoid_: Local version (Local is for Local Accounts and Calendars), mine, client version
 
 **Last Agreed Version**:
@@ -117,7 +117,7 @@ The end of a Conflict left open for 90 days, when its Incoming Sync Snapshot is 
 _Avoid_: Timeout, automatic resolution (a Resolution is the user's)
 
 **Unsent Change**:
-A change to an Event in a writable server Calendar that FreeCal has made in the Local Store but not yet sent to the server: the user's current version of the Event differs from the one the server holds. Each counts once per Event, however often it changed meanwhile. Until the code follows ADR 0019, they are stored as a list until a send succeeds.
+A change to an Event in a writable server Calendar that FreeCal has made in the Local Store but not yet sent to the server: the user's current version of the Event differs from the one the server holds. Each counts once per Event, however often it changed meanwhile, and a change taken back, by an Undo or by hand, is none. No list of them is kept: they are what differs between the two Current-Version Marks.
 _Avoid_: Pending change, queued change, outbox entry
 
 **Sync Error**:
@@ -371,7 +371,7 @@ The resources the CalDAV table keeps and the Ignored Resources of a Calendar, by
 _Avoid_: Known set, known objects
 
 **Combined Event Key**:
-A Calendar, a UID and a recurrence ID, equal when all three are. The core and the window name Events by their Event Entry's ID and Occurrences by their Occurrence Identity, and the Snapshot Writer adds an Event that isn't an Exception to the Event Entry of its Calendar and UID, an Exception to a new one. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID. The Sender merges the Combined Event Keys of a Calendar and UID where a Server Object holds a whole UID, as on CalDAV.
+A Calendar, a UID and a recurrence ID, equal when all three are. The core and the window name Events by their Event Entry's ID and Occurrences by their Occurrence Identity, and the Snapshot Writer adds an Event that isn't an Exception to the Event Entry of its Calendar and UID, an Exception to a new one. It is no identity: an Exception's recurrence ID can change its form, and a deleted Exception and a new one can share it. An Unsent Change is about the Event Entry, by its ID.
 _Avoid_: Key (on its own), Event Key (on its own), Event Key in Calendar, Event ID (that is the Event Entry's ID)
 
 **Recurrence ID**:
@@ -397,7 +397,7 @@ One SQLite transaction on the Local Store, committed all or nothing. Every write
 _Avoid_: Transaction (on its own), db transaction
 
 **Write Permission**:
-A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Entry Versions, Snapshots, Unsent Changes, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Server Objects and the Ignored Resources. Goes when the code follows ADR 0023.
+A value that only one module can make and that every write to the tables it guards takes, so the compiler keeps other code from writing them. The Calendar History's covers Events, Entry Versions, Snapshots, Conflicts and deleting Calendars and accounts; the Sync Engine's covers the Server Objects, the Ignored Resources and why a send failed. Goes when the code follows ADR 0023.
 _Avoid_: Token, Journaled, owner
 
 **Guard**:
@@ -417,16 +417,12 @@ The Sync Engine bringing in what the server changed in one Calendar: it compares
 _Avoid_: Sync (on its own, for this direction), pull, fetch
 
 **Outgoing Sync**:
-The Sync Engine sending a Calendar's Unsent Changes through its Sender; each one that succeeds changes the Server Object's stored ETag, or adds or removes the Server Object.
+The Sync Engine sending a Calendar's Unsent Changes, as they are when it begins, through its Sender. Once the requests are done, one Database Transaction records what the server took: the Server Objects' new ETags, and the server's Current-Version Marks on the Entry Versions sent. It makes no Snapshot.
 _Avoid_: Send (on its own), push, upload
 
 **Sender**:
-The code that sends the Unsent Changes, deciding between create, update and delete by whether the UID they are about has Events and a Corresponding Server Object. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs, built from the user's Entry Versions alone. Until the code follows ADR 0019; then it sends the Events whose user's current version differs from the one with the server's mark, and reads no Unsent Changes.
+The code that sends the Unsent Changes, deciding between create, update and delete by whether the UID they are about has Events and a Corresponding Server Object. On CalDAV it sends per Calendar and UID, one resource for all its Unsent Changes, whatever their recurrence IDs, built from the user's Entry Versions alone.
 _Avoid_: Uploader, pusher, outbox
-
-**Sent Event Rows**:
-The current Entry Versions of one Calendar and UID as the Sender read them to send them, each by its row ID, which never changes. A send that succeeds removes the UID's Unsent Changes only while its current Entry Versions still are the Sent Event Rows, so that a change made while it ran is sent next time. Goes when the code follows ADR 0019.
-_Avoid_: Snapshot (a Snapshot is a state in the Calendar History), sent version
 
 **Sync Scheduler**:
 The code that decides when FreeCal syncs: Polls, syncs on window focus, on waking from sleep and after local edits, sync now, and the system's network status. It only decides; the syncs run one Account after another on one thread.

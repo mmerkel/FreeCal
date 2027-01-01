@@ -509,14 +509,14 @@ export type ScopeExceptions = { stay: number, dropped: number, cancelledBack: nu
 
 /**
  * Why the Sender's last try to send the Unsent Changes of a UID didn't
- * send them (new term: Send Failure), kept with them until a send
- * succeeds, for "Not yet synced: …" with its reason (spec: "Event details"). It
- * covers only what is about the UID itself. What is about
- * its Account or Calendar is that one's Sync Status instead, and stores
- * none: the Account Offline, the Calendar's Sync Error (the server
- * refusing writes, a paused Calendar) or its First Sync unfinished. An
- * Unsent Change never tried has none either. The Local Store keeps it as
- * its JSON.
+ * send them (new term: Send Failure), kept by Calendar and UID until a send
+ * succeeds or the UID differs no more from what the server has, for "Not yet
+ * synced: …" with its reason (spec: "Event details"). It covers only what is
+ * about the UID itself. What is about its Account or Calendar is that one's
+ * Sync Status instead, and stores none: the Account Offline, the Calendar's
+ * Sync Error (the server refusing writes, a paused Calendar) or its First
+ * Sync unfinished. An Unsent Change never tried has none either. The Local
+ * Store keeps it as its JSON.
  */
 export type SendFailure = { "kind": "serverChanged" } | { "kind": "addressTaken" } | { "kind": "waitingForServerVersion" } | { "kind": "unbuildable" } | { "kind": "failed", error: ErrorCode, };
 
@@ -657,8 +657,8 @@ export type Undone = { takenBack: SnapshotId, namedChange: NamedChange, title: s
 
 /**
  * The Unsent Change of an Event as the window gets it: since when it
- * waits, and why the Sender's last try to send it failed. A change made
- * after that try, or a Send Failure that can't be read, has none.
+ * waits, the Event's latest change, and why the Sender's last try to send
+ * its UID failed, none before a try.
  */
 export type UnsentChange = {
 /**

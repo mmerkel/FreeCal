@@ -639,7 +639,7 @@ impl Core {
         // Sending makes no Snapshot, but it changes what the
         // window shows of the Events it sends: their Unsent Changes go, or
         // get a Send Failure.
-        let had_unsent = !self.store().unsent_uids(calendar.0)?.is_empty();
+        let had_unsent = history::has_unsent_changes(&self.store(), calendar.0)?;
         let record: sync::Recorder =
             &|origin, change| self.write_snapshot(origin, SnapshotRead::NothingReadBefore, change);
         let synced = sync::sync_calendar(

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{ContentAfterwards, ContentsAfterwards, SnapshotWriter, WRITE_PERMISSION, versions};
+use super::{ContentAfterwards, ContentsAfterwards, SnapshotWriter, versions};
 use crate::Result;
 use crate::event::Source;
 use crate::store::StoredEvent;
@@ -30,15 +30,16 @@ impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
 
     /// Writes `plan`: of each of its UIDs the contents, which begin with the
     /// Incoming Sync Snapshot, and the server's marks, on each content written
-    /// and where the plan says. Then it resets the Calendar's Unsent Changes
-    /// to what differs (until ticket 192), and the Calendar counts as
-    /// changed where that changed any, as the window shows them. A plan that
-    /// writes no content makes no Snapshot.
+    /// and where the plan says. The Calendar counts as changed also where that
+    /// only began or ended an Unsent Change, as the window shows those. A
+    /// plan that writes no content makes no Snapshot.
     pub(crate) fn write(self, plan: &IncomingSyncPlan) -> Result<()> {
         let snapshot_writer = self.0;
         let calendar_id = plan.calendar_id();
         for uid_plan in plan.uids() {
             let uid = uid_plan.uid();
+            let differed =
+                (snapshot_writer.database_transaction).differing_event_entries(calendar_id, uid)?;
             let contents: ContentsAfterwards = (uid_plan.contents().iter())
                 .map(|(&event_entry, content)| {
                     (event_entry, content.clone().map(ContentAfterwards::New))
@@ -61,18 +62,14 @@ impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
                 .chain(uid_plan.marks())
                 .map(|event| (event.event_entry, event.id));
             versions::move_server_marks(snapshot_writer.sql(), calendar_id, uid, marked)?;
-        }
-        let reset = (snapshot_writer.database_transaction).reset_unsent_changes(
-            WRITE_PERMISSION,
-            calendar_id,
-            plan.uids().iter().map(|uid_plan| uid_plan.uid()),
-            snapshot_writer.made_at,
-        )?;
-        // For an Unsent Change the user made while the sync ran and this
-        // ended without a Snapshot: `Core::sync_calendar` sends the Signal
-        // only for those there were when the sync began.
-        if reset {
-            snapshot_writer.calendar_changed(calendar_id);
+            // For an Unsent Change the user made while the sync ran and this
+            // ended without a Snapshot: `Core::sync_calendar` sends the Signal
+            // only for those there were when the sync began.
+            let differing =
+                (snapshot_writer.database_transaction).differing_event_entries(calendar_id, uid)?;
+            if differing != differed {
+                snapshot_writer.calendar_changed(calendar_id);
+            }
         }
         Ok(())
     }
