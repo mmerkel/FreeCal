@@ -77,3 +77,4 @@ Spec: US-62, US-63, US-72, US-131; "Sync engine"; "Local Store". ADR 0019 ("What
   - Switched off: none. Follow-up tickets: none.
   - Conformance Breaches: none added or ended by the review.
 - 2027-01-01, the user: **closing Database Transaction** approved for the glossary.
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included.

@@ -68,3 +68,4 @@ Spec: "Event details"; "Untrusted content". ADR 0017 ("The round-trip check"). L
   - **Follow-up ticket:** 354, the other Log lines of a resource without an ETag repeat at every sync; they did before this ticket.
   - Conformance Breaches: ended by the build, which said none: a `TZID` written without the `VTIMEZONE` kept for it, where the `TZID` is escaped.
 - 2027-01-01, the user: **Round-Trip Loss**, **round-trip check** and **lost time zone** approved for the glossary.
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included.

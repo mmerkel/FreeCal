@@ -92,7 +92,7 @@ The order of the rows is the order of work. Each ticket has the line `**Version:
 | 197 | The round-trip check at fetch |
 | 218 | An edited description drops its HTML |
 | 18 | Reduced: quitting with unsent changes, without Conflicts as a reason |
-| 353 | A resource the server leaves out of an answer isn't lost silently (to be triaged) |
+| 353 | A resource the server leaves out of an answer isn't lost silently |
 
 **Then a first try against Posteo and Infomaniak**, each with a test calendar, so that surprises show early. No file with real guests is imported there before the check of the user's Google exports (ticket 336, its first two boxes); **ask the user for those `.ics` files when part B is done**.
 

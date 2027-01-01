@@ -11,9 +11,9 @@
   - the Calendar has another Sync Error;
   - otherwise "not sent yet", or "still sending" while its sync runs.
   The line of a paused Calendar reads: “Work”: paused, needs your attention. The dialog ends with (texts agreed 2027-01-01):
-  - no paused Calendar: "They’ll be sent the next time FreeCal starts.", as today;
+  - no paused Calendar: "FreeCal will try to send them the next time it starts." (changed 2027-01-01);
   - only paused ones: "They’ll be sent only after you click the pause mark beside the calendar and choose “Send”.";
-  - both: "Changes in a paused calendar are sent only after you click the pause mark beside it and choose “Send”. The others will be sent the next time FreeCal starts."
+  - both: "Changes in a paused calendar are sent only after you click the pause mark beside it and choose “Send”. FreeCal will try to send the others the next time it starts." (changed 2027-01-01)
   "Waiting for approval" is no reason any more: a paused Calendar is one.
 - **The numbers:** the dialog and "Sending 2 changes…" name Calendars, or Events as the core counts them from the marks (192).
 
@@ -21,7 +21,7 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 
 **Blocked by:** 192, 201
 
-**Status:** done
+**Status:** ready-for-agent
 
 **Effort:** M
 
@@ -38,6 +38,7 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 - [x] The quit flow, its attempt to send and its dialog, the Unsent Mark and the sidebar's count also count a change taken back after a send whose answer was lost (349), which the server may still hold: an Event Entry counts once, if the user's version differs from the one with the server's mark or from the one last sent without confirmation; an unchanged Exception sent along doesn't count. What to send stays what differs between the marks
 - [x] Logout and system shutdown never wait for this and never show the dialog; what is unsent stays in the Local Store
 - [x] Core tests for the send-before-quit attempt with a controllable clock; component tests against the fake core for the dialog, Cancel and Quit anyway
+- [ ] The quit dialog no longer promises that the changes will be sent at the next start: its two texts read as above
 
 ## Comments
 - 2026-10-24: Start with a grilling on whether ADR 0010's structure is right for recording changes not yet sent: a pending mark on objects, rows without an object (not created yet) and objects without rows (deletes not sent), instead of the "queue" this ticket's wording assumes. Also: order of replay, and what the user sees as "not yet sent".
@@ -109,3 +110,5 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
   - **Near misses:** with a Calendar the server refuses writes to, "The others will be sent the next time FreeCal starts." is untrue, seen in the real window; the text is agreed, so it stays. No decision stops the run: 18 is the part's last ticket.
   - **New terms (new term), code only,** beside the ticket's: `UnsentAtQuit.paused`. "What to send", the heading of ADR 0019, is used as a concept in comments and isn't in `GLOSSARY.md`: possibly glossary.
   - **Conformance Breaches:** none. **Switched-off tests:** none. **Follow-up tickets:** 356 (unassigned).
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included.
+- 2027-01-01, the user, on the dialog's text: ok to "FreeCal will try to send them the next time it starts.", and likewise where a paused Calendar is listed too (new box), as the old text is untrue where the server refuses the changes. Strongest con, accepted: it is less reassuring.

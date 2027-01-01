@@ -47,3 +47,4 @@ Spec: "Untrusted content"; "Sync engine". ADRs 0017 ("Part of the version"). Lay
   - **New terms,** still for approval: code only, `belongs_to`. The review adds none.
   - **Follow-up tickets:** 355 (unassigned), the series takes an Exception's unchanged description with its formatting.
   - Conformance Breaches: none
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included.

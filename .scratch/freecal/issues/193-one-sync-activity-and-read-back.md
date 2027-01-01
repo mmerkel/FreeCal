@@ -68,3 +68,5 @@ Spec: "Sync engine". ADRs 0023 ("Who may write"), 0019 ("An Outgoing Sync"). Lay
   - **Follow-up tickets:** 351 (a Calendar's ID is never given out again), 352 (the Accounts sync side by side), both unassigned; a comment on 194.
   - Conformance Breaches: none
 - 2027-01-01, the user: **sync activity**, **read-back** approved for the glossary.
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included.
+- 2027-01-01, the user, on decision 2: ok, a read-back that fails about one request is only a Log line, and ADR 0019, "An Outgoing Sync", now says so. Strongest con, accepted: if the Incoming Sync right after fails too, the Sync Error names only the second failure.

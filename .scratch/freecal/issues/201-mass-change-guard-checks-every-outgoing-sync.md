@@ -28,6 +28,7 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 - [x] Tests through the core interface against Radicale, test-first: the exact boundaries of both thresholds; changes and deletes counted, creations not; an import past the thresholds sent without a pause; its Undo paused; a redo of that Undo paused; an import the server's side has reached, then edited, counts; "Send" sends and the next Outgoing Sync is checked again; a pause ended because the user undid enough; an Incoming Sync taken in while paused; a large Incoming Sync not checked; a Server Event Replacement isn't counted (old 152's test, moved here)
 - [ ] "Send" approves only the numbers shown: where the number to change or the number to delete has grown since, nothing is sent and the Calendar stays Paused with the new numbers, which the window's dialog shows; where they are the same or smaller, it sends. Tests through the core interface and of the component
 - [ ] Event Entries an import deleted count (the Exceptions its version of a Recurring Event lacks); what an import changed still doesn't. Tested both ways; ADR 0019 ("The Mass-Change Guard") and the spec say it
+- [ ] `ServerChanges` is renamed to `ChangesToServer` (code only), in the generated TypeScript types too: the changes an Outgoing Sync would make on the server, not changes found there
 
 ## Comments
 
@@ -74,3 +75,4 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 - 2027-01-01, the user, on decision 4: "Send" approves the numbers shown, as recommended (new box). Alternative: as built, whatever differs when it sends. Strongest con, accepted: who goes on editing meanwhile may have to press "Send" twice.
 - 2027-01-01, the user, on decision 6: what an import deleted counts, as recommended (new box). Alternatives: not counted, as built; or named in the import preview. Strongest con, accepted: a large import that was meant may pause the Calendar.
 - 2027-01-01, the user, on the new terms: "pause mark" is approved for the glossary.
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included. `ServerChanges` becomes `ChangesToServer` (new box).

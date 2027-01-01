@@ -102,3 +102,4 @@ Spec: US-5, US-152; "Signals"; "Sync engine"; "Choosing server Calendars". ADRs 
   - **Tests:** `a_listing_cut_short_takes_no_event_for_gone` and `a_fetch_that_fails_after_the_listing_takes_no_event_for_gone` (`caldav_first_sync.rs`); `a_resource_without_events_is_fetched_once_and_writes_no_log_line` (`caldav_sync.rs`), rewritten, told by sync token, ETags and Full Fetch: unchanged, changed, turned into an Event and back, and gone. Switched-off tests: none turned off or on.
   - **Follow-up tickets:** none.
   - Conformance Breaches: none
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included. Decisions 1 and 2 of the last review came after the report and are still for review.

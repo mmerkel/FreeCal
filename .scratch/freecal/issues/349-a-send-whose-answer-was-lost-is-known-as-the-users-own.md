@@ -86,3 +86,4 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
   - **Decision of the rename (one record per Calendar and UID), still for review:** as built; it agrees with the code. It is wording, so no `Stop:`. Decision 4 (late writes) is open with the user, untouched.
   - New terms: none. Follow-up tickets: none.
   - Conformance Breaches: none
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included. Decision 4 (late writes) isn't among them: it is still being discussed.

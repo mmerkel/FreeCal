@@ -67,3 +67,4 @@ Spec: US-98; the status indicator under the frontend; "Untrusted content". ADR 0
   - Stop: none. Near misses: none.
   - **Conformance Breaches:** none
   - Follow-up tickets: none. 227, decision 3, is of the same kind and still for review: a "Sync now" that fails to start is only a Log line.
+- 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included.
