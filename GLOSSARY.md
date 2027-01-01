@@ -117,7 +117,7 @@ The end of a Conflict left open for 90 days, when its Incoming Sync Snapshot is 
 _Avoid_: Timeout, automatic resolution (a Resolution is the user's)
 
 **Unsent Change**:
-A change to an Event in a writable server Calendar that FreeCal has made in the Local Store but not yet sent to the server: the user's current version of the Event differs from the one the server holds. Each counts once per Event, however often it changed meanwhile, and a change taken back, by an Undo or by hand, is none. No list of them is kept: they are what differs between the two Current-Version Marks.
+A change to an Event in a writable server Calendar that FreeCal has made in the Local Store but not yet sent to the server: the user's current version of the Event differs from the one the server holds. Each counts once per Event, however often it changed meanwhile, and a change taken back, by an Undo or by hand, is none, unless it was sent and the answer lost: the server may hold it, so it counts until the next sync has looked. No list of them is kept: they are what differs between the two Current-Version Marks, or from the version of an Unconfirmed Sent Change.
 _Avoid_: Pending change, queued change, outbox entry
 
 **Sync Error**:
@@ -193,7 +193,7 @@ The coloured badge showing a status (`src-tauri/icons/src/mark-<status>.svg`): t
 _Avoid_: Badge, overlay, status icon
 
 **Unsent Mark**:
-The hourglass on an Event, and on its Calendar's line in the sidebar, while the user's version of the Event differs from the server's.
+The hourglass on an Event, and on its Calendar's line in the sidebar, while the Event has an Unsent Change.
 _Avoid_: Pending icon, dashed outline, unsent count
 
 **Entry Version Span**, or **Version Span** for short:

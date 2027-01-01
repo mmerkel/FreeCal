@@ -1,10 +1,13 @@
-//! What differs between the two Current-Version Marks of a server Calendar (ADR
-//! 0019, "What to send"): its Unsent Changes, which no list keeps. The Sender,
-//! the Mass-Change Guard, the Unsent Mark and the Sync Engine's check of a
-//! Server read-only Calendar ask this module. All else that asks what differs,
-//! such as the count in a Calendar's Sync Status
-//! ([`Store::server_calendar_states`]) and the writes of the Send Failures,
-//! asks the same view of the schema, `differing_event_entry`.
+//! What a server Calendar has to send and its Unsent Changes, which no list
+//! keeps (ADR 0019, "What to send"). What to send is what differs between the
+//! two Current-Version Marks, the schema's view `differing_event_entry`: the
+//! Sender, the Mass-Change Guard and the Sync Engine's check of a Server
+//! read-only Calendar ask this module for it, and the writes of the Send
+//! Failures ask the view. The Unsent Changes, as the user sees them, are that
+//! and what the user changed since a send whose answer was lost, the view
+//! `unsent_event_entry`: the Unsent Mark asks this module for them, and the
+//! count in a Calendar's Sync Status, which the quit flow reads, the view
+//! ([`Store::server_calendar_states`]).
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -16,20 +19,20 @@ use crate::store::{EventEntryId, Store};
 use crate::{CalendarId, Result};
 
 /// (new term, code only) The Events, as they are now, of each UID of the
-/// Calendar `calendar_id` with an Unsent Change: one without Events was
+/// Calendar `calendar_id` with something to send: one without Events was
 /// deleted. They come in the order of their first differing Event Entries.
 /// What an Outgoing Sync sends, and what the server holds once it took it
 /// ([`super::server_took`]).
 pub(crate) fn events_to_send(store: &Store, calendar_id: CalendarId) -> Result<Vec<Loaded>> {
-    (store.unsent_uids(calendar_id)?.iter())
+    (store.uids_to_send(calendar_id)?.iter())
         .map(|uid| Loaded::of_uid(store, calendar_id, uid))
         .collect()
 }
 
-/// (new term, code only) Whether the Calendar `calendar_id` has an Unsent
-/// Change, a deleted Event's too.
-pub(crate) fn has_unsent_changes(store: &Store, calendar_id: CalendarId) -> Result<bool> {
-    store.has_unsent_changes(calendar_id)
+/// (new term, code only) Whether the Calendar `calendar_id` has something to
+/// send, a deleted Event's too.
+pub(crate) fn has_something_to_send(store: &Store, calendar_id: CalendarId) -> Result<bool> {
+    store.has_something_to_send(calendar_id)
 }
 
 /// (new term, code only) What the Mass-Change Guard counts of the Calendar
@@ -51,7 +54,8 @@ pub(crate) struct UnsentChanges(HashMap<(CalendarId, String), HashMap<EventEntry
 
 impl UnsentChanges {
     /// The Unsent Change of the Event `event_entry`, of the UID `uid` in the
-    /// Calendar `calendar_id`, none when the server has its current version.
+    /// Calendar `calendar_id`, none when the server surely has its current
+    /// version.
     pub(crate) fn of(
         &mut self,
         store: &Store,

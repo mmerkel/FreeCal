@@ -673,7 +673,7 @@ impl Core {
         // window shows of the Events it sends: their Unsent Changes go, or
         // get a Send Failure. So does one the sync itself finds still to
         // be sent, as the server took what was sent before it.
-        let may_send = history::has_unsent_changes(&self.store(), calendar_id)?
+        let may_send = history::has_something_to_send(&self.store(), calendar_id)?
             || self.store().has_unconfirmed_sent_changes(calendar_id)?;
         let record: sync::Recorder =
             &|origin, change| self.write_snapshot(origin, SnapshotRead::NothingReadBefore, change);
@@ -688,7 +688,7 @@ impl Core {
             });
         }
         let held_back = synced.outcome?;
-        if synced.send_next && history::has_unsent_changes(&self.store(), calendar_id)? {
+        if synced.send_next && history::has_something_to_send(&self.store(), calendar_id)? {
             self.ask_for_sync(|scheduler| {
                 scheduler.ask_calendar(id, calendar_id, StartedBy::FreeCal);
             });

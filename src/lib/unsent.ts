@@ -62,19 +62,20 @@ function reasonOf(status: SyncStatus | undefined): string | undefined {
  * Why the Unsent Changes of `calendar` wait, as its Account's and its own
  * Sync Status say: the Account Offline or with a Sync Error, or the Calendar
  * paused, also while it syncs or beside a Sync Error, or with a Sync Error
- * alone. The Account's comes first.
- * Undefined when none says.
+ * alone. The Account's comes first. That the Calendar is paused reads as
+ * `paused` says. Undefined when none says.
  */
 export function heldBackBy(
   statuses: SyncStatuses | undefined,
   calendar: Calendar | undefined,
+  paused: MessageKey = 'unsent.paused',
 ): string | undefined {
   if (!statuses || !calendar) return undefined;
   const account = statuses.accounts.find((status) => status.accountId === calendar.accountId);
   const own = statuses.calendars.find((status) => status.calendarId === calendar.id);
   return (
     reasonOf(account?.report.status) ??
-    (heldBack(own?.report) ? t('unsent.paused') : reasonOf(own?.report.status))
+    (heldBack(own?.report) ? t(paused) : reasonOf(own?.report.status))
   );
 }
 
@@ -117,6 +118,11 @@ export interface UnsentAtQuit {
   calendar: Calendar;
   count: number;
   reason: string;
+  /**
+   * Whether the Calendar is paused, so that the next start won't send its
+   * changes either, whichever reason is given.
+   */
+  paused: boolean;
 }
 
 /**
@@ -130,9 +136,9 @@ export function unsentAtQuit(statuses: SyncStatuses, calendars: Calendar[]): Uns
     const calendar = calendars.find((calendar) => calendar.id === status.calendarId);
     if (count === 0 || !calendar) return [];
     const reason =
-      heldBackBy(statuses, calendar) ??
+      heldBackBy(statuses, calendar, 'quit.paused') ??
       t(status.report.status.kind === 'syncing' ? 'unsent.stillSending' : 'unsent.notSent');
-    return [{ calendar, count, reason }];
+    return [{ calendar, count, reason, paused: heldBack(status.report) !== undefined }];
   });
 }
 

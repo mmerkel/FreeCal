@@ -7,12 +7,12 @@
 mod support;
 
 use freecal_core::{
-    BlockedReason, EventDraft, EventEntryId, ExistingEvents, ScopeChoice, SendFailure, Signal,
-    StartedBy,
+    BlockedReason, EventDraft, EventEntryId, ExistingEvents, Scope, ScopeChoice, SendFailure,
+    Signal, StartedBy,
 };
 use support::radicale::{Radicale, RewritingProxy};
 use support::{
-    OnServer, blocked, ctrl_z, dentist, draft, ics, import, newest_snapshot, on, reference,
+    OnServer, blocked, choice, ctrl_z, dentist, draft, ics, import, newest_snapshot, on, reference,
     reschedule_all, timed,
 };
 
@@ -918,6 +918,106 @@ fn an_edit_of_a_recurring_event_with_an_exception_undone_after_its_answer_was_lo
 
     let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
     on_server.sync_keeping(&titles);
+}
+
+/// Ticket 18: a change taken back after a send whose answer was lost differs
+/// no more between the marks, but the server may hold it, so the Unsent Mark
+/// and the sidebar's count show it until the next sync.
+#[test]
+fn an_edit_undone_after_its_answer_was_lost_counts_as_unsent_until_the_next_sync() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+    assert_eq!(on_server.unsent(on_server.work), 1, "not taken back yet");
+
+    ctrl_z(&on_server.core);
+
+    assert_eq!(on_server.differing(), [""; 0]);
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    assert!(on_server.event("Standup").unsent_change.is_some());
+    assert!(on(&on_server.core, "2026-10-05").unsent_since.is_some());
+
+    on_server.sync_keeping(&["Standup"]);
+
+    assert_eq!(on_server.event("Standup").unsent_change, None);
+    assert_eq!(on(&on_server.core, "2026-10-05").unsent_since, None);
+}
+
+/// Ticket 18: an edit back by hand makes another Entry Version than the one
+/// with the server's mark, and a further edit differs from both.
+#[test]
+fn an_event_edited_after_its_answer_was_lost_counts_as_unsent_once() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+
+    on_server.rename("Sent", "Newer");
+    assert_eq!(on_server.unsent(on_server.work), 1);
+
+    on_server.rename("Newer", "Standup");
+    assert_eq!(on_server.unsent(on_server.work), 1);
+}
+
+/// Ticket 18: no Event shows a create that was taken back, but the server may
+/// hold it, so the Calendar counts it.
+#[test]
+fn creates_and_deletions_taken_back_after_a_lost_answer_count_as_unsent() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.create_dentist();
+    on_server.sync_losing_the_answers(&proxy);
+    on_server.delete("Dentist");
+
+    assert_eq!(on_server.differing(), [""; 0]);
+    assert_eq!(on_server.unsent(on_server.work), 1);
+
+    on_server.sync_keeping(&["Standup"]);
+    on_server.delete("Standup");
+    on_server.sync_losing_the_answers(&proxy);
+    ctrl_z(&on_server.core);
+
+    assert_eq!(on_server.differing(), [""; 0]);
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    assert!(on_server.event("Standup").unsent_change.is_some());
+}
+
+/// Ticket 18: the record names the Exceptions sent along too, of which one the
+/// user never changed is no Unsent Change.
+#[test]
+fn an_unchanged_exception_sent_along_doesnt_count_as_unsent() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(&proxy, &[("weekly", weekly(&[12]))]).writable();
+    let weekly = on_server.event("Weekly");
+    on_server
+        .core
+        .edit_occurrence(
+            &weekly.reference,
+            choice(
+                &on_server.core,
+                &weekly.reference.identity,
+                Scope::All,
+                false,
+            ),
+            EventDraft {
+                // The Exception has a title of its own, which it keeps.
+                title: "Sent".to_owned(),
+                repeat: weekly.repeat,
+                ..draft(on_server.work, "", weekly.shown_times)
+            },
+        )
+        .unwrap();
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    on_server.sync_losing_the_answers(&proxy);
+    assert_eq!(on_server.unconfirmed_sent_changes(), 2);
+    assert_eq!(on_server.unsent(on_server.work), 1);
+
+    ctrl_z(&on_server.core);
+
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    assert!(on(&on_server.core, "2026-10-05").unsent_since.is_some());
+    assert_eq!(on(&on_server.core, "2026-10-12").unsent_since, None);
 }
 
 /// An Event without a time zone that was sent is read back in the zone it was

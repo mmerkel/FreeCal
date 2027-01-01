@@ -724,7 +724,7 @@ mod tests {
         let calendar = calendar_to_sync(calendar_id);
         let sent = send_to(server, store, &calendar);
         let store = store.lock().unwrap();
-        let unsent = store.unsent_uids(calendar_id).unwrap();
+        let unsent = store.uids_to_send(calendar_id).unwrap();
         let failures = (unsent.iter())
             .map(|uid| store.send_failure(calendar_id, uid).unwrap())
             .collect();
@@ -906,7 +906,7 @@ mod tests {
         assert!(matches!(sent, Err(CoreError::ServerUnreachable { .. })));
         assert_eq!(answers.get(), 2, "the third isn't tried");
         let store = store.lock().unwrap();
-        assert_eq!(store.unsent_uids(calendar_id).unwrap(), ["lunch", "yoga"]);
+        assert_eq!(store.uids_to_send(calendar_id).unwrap(), ["lunch", "yoga"]);
         assert_eq!(failures, [None, None]);
         let held = store.server_object(calendar_id, "dentist").unwrap();
         assert!(held.is_some());
@@ -952,7 +952,7 @@ mod tests {
         ));
         assert!(matches!(failures[..], [Some(SendFailure::Failed { .. })]));
         let store = store.lock().unwrap();
-        assert_eq!(store.unsent_uids(calendar_id).unwrap(), ["dentist"]);
+        assert_eq!(store.uids_to_send(calendar_id).unwrap(), ["dentist"]);
         let held = |uid| store.server_object(calendar_id, uid).unwrap().is_some();
         assert_eq!([held("dentist"), held("lunch")], [false, true]);
     }
@@ -1050,7 +1050,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(held.href, "/user/work/dentist.ics");
-        assert_eq!(store.unsent_uids(calendar_id).unwrap(), ["dentist"]);
+        assert_eq!(store.uids_to_send(calendar_id).unwrap(), ["dentist"]);
         // Ticket 188: the server holds the version sent, not the current one.
         let marked: String = store
             .connection()

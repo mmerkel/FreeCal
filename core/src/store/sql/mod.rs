@@ -873,9 +873,10 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT calendar.id, calendar.last_sync_at, calendar.last_sync_outcome, \
                  calendar.last_synced_at, calendar.account_id, \
-                 (SELECT COUNT(*) FROM differing_event_entry AS differing \
-                   WHERE differing.calendar_id = calendar.id) \
+                 coalesce(unsent.changes, 0) \
              FROM calendar JOIN account ON account.id = calendar.account_id \
+             LEFT JOIN (SELECT calendar_id, COUNT(*) AS changes FROM unsent_event_entry \
+                 GROUP BY calendar_id) AS unsent ON unsent.calendar_id = calendar.id \
              WHERE account.provider != 'local' ORDER BY calendar.id",
         )?;
         let states = stmt
@@ -1303,10 +1304,11 @@ impl Store {
             .optional()?)
     }
 
-    /// The UIDs the Unsent Changes of a Calendar are about, each once, in
-    /// the order of their first differing Event Entries: the Event Entries
+    /// (new term, code only) The UIDs of a Calendar with something to send,
+    /// each once, in the order of their first differing Event Entries: the
+    /// Event Entries
     /// whose two Current-Version Marks differ (ADR 0019).
-    pub(crate) fn unsent_uids(&self, calendar_id: CalendarId) -> Result<Vec<String>> {
+    pub(crate) fn uids_to_send(&self, calendar_id: CalendarId) -> Result<Vec<String>> {
         let uids = self
             .conn
             .prepare(
@@ -1321,8 +1323,9 @@ impl Store {
         Ok(uids)
     }
 
-    /// (new term, code only) Whether a Calendar has an Unsent Change.
-    pub(crate) fn has_unsent_changes(&self, calendar_id: CalendarId) -> Result<bool> {
+    /// (new term, code only) Whether a Calendar has something to send: an
+    /// Event Entry that differs between the two Current-Version Marks.
+    pub(crate) fn has_something_to_send(&self, calendar_id: CalendarId) -> Result<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM differing_event_entry WHERE calendar_id = ?1)",
             [calendar_id.0],
@@ -1389,7 +1392,9 @@ impl Store {
     }
 
     /// The Unsent Changes of the current Events of the UID `uid` in a
-    /// Calendar, in the order of their Event Entries, each since the Snapshot
+    /// Calendar, those taken back after a send whose answer was lost too
+    /// (the view `unsent_event_entry`), in the order of their Event Entries,
+    /// each since the Snapshot
     /// its current Entry Version became current with, and with the UID's Send
     /// Failure, if any. One whose Snapshot was dropped counts since the oldest
     /// kept, which is later than the truth (until ticket 185 decides). One of
@@ -1402,12 +1407,12 @@ impl Store {
         let waiting: Vec<(EventEntryId, DateTime<Utc>)> = self
             .conn
             .prepare_cached(
-                "SELECT differing.id, snapshot.id, snapshot.made_at \
-                 FROM differing_event_entry AS differing LEFT JOIN snapshot \
-                   ON snapshot.id = coalesce(differing.\"begin\", (SELECT MIN(id) FROM snapshot)) \
-                 WHERE differing.calendar_id = ?1 AND differing.uid = ?2 \
-                   AND differing.entry_version IS NOT NULL \
-                 ORDER BY differing.id",
+                "SELECT unsent.id, snapshot.id, snapshot.made_at \
+                 FROM unsent_event_entry AS unsent LEFT JOIN snapshot \
+                   ON snapshot.id = coalesce(unsent.\"begin\", (SELECT MIN(id) FROM snapshot)) \
+                 WHERE unsent.calendar_id = ?1 AND unsent.uid = ?2 \
+                   AND unsent.entry_version IS NOT NULL \
+                 ORDER BY unsent.id",
             )?
             .query_map(params![calendar_id.0, uid], |row| {
                 let at = StoredRow::of("snapshot", row_id(row, 1)?);
@@ -1807,7 +1812,7 @@ mod tests {
 
         let stop = stop_of(|| drop(d.store.event_uids(d.calendar)));
         assert_eq!(stop, expected);
-        let stop = stop_of(|| drop(d.store.unsent_uids(d.calendar)));
+        let stop = stop_of(|| drop(d.store.uids_to_send(d.calendar)));
         assert_eq!(stop, expected);
         let stop = stop_of(|| drop(current_entry_versions_by_uid(d.store.connection())));
         assert_eq!(stop, expected);
@@ -1854,7 +1859,7 @@ mod tests {
     }
 
     /// Ticket 192: two Entry Versions differ when any column of what they
-    /// hold does, so the view `differing_event_entry` compares them all.
+    /// hold does, so the view `equal_entry_version` compares them all.
     #[test]
     fn what_differs_is_told_by_every_column_of_an_entry_version() {
         let d = damaged("");
@@ -1868,12 +1873,12 @@ mod tests {
             .unwrap();
         let view: String = connection
             .query_row(
-                "SELECT sql FROM sqlite_schema WHERE name = 'differing_event_entry'",
+                "SELECT sql FROM sqlite_schema WHERE name = 'equal_entry_version'",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        let (_, compared) = view.split_once("NOT EXISTS").unwrap();
+        let (_, compared) = view.split_once("WHERE").unwrap();
         let compared_of = |side: &str| -> Vec<String> {
             (compared.split(|c: char| !(c.is_alphanumeric() || "._".contains(c))))
                 .filter_map(|word| word.strip_prefix(side))

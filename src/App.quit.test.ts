@@ -129,6 +129,72 @@ test('an Offline Account’s changes say so', async () => {
   expect(within(asking).getByRole('listitem')).toHaveTextContent('“⁨Team⁩”: offline');
 });
 
+const paused: SyncStatus = { kind: 'paused', changes: { toChange: 0, toDelete: 11 } };
+
+const pausedOnly =
+  'They’ll be sent only after you click the pause mark beside the calendar and choose “Send”.';
+
+/** The quit dialog's lines and its last sentence, with `left` still unsent. */
+async function askedWith(left: SyncStatuses) {
+  const { core, user } = await showWith(left);
+  core.answer('sendBeforeQuit', left);
+  await chooseQuit(user);
+  const asking = await screen.findByRole('alertdialog');
+  return {
+    lines: within(asking)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+    last: [...asking.querySelectorAll('p')].at(-1)?.textContent,
+  };
+}
+
+test('a paused Calendar’s changes need attention and aren’t promised for the next start', async () => {
+  const { lines, last } = await askedWith(statuses(11, 0, { kind: 'synced' }, paused));
+
+  expect(lines).toEqual(['“⁨Team⁩”: paused, needs your attention']);
+  expect(last).toBe(pausedOnly);
+});
+
+test('with a paused Calendar among others, the last sentence tells them apart', async () => {
+  const { lines, last } = await askedWith(statuses(11, 1, { kind: 'synced' }, paused));
+
+  expect(lines).toEqual(['“⁨Team⁩”: paused, needs your attention', '“⁨Family⁩”: not sent yet']);
+  expect(last).toBe(
+    'Changes in a paused calendar are sent only after you click the pause mark beside it and choose “Send”. The others will be sent the next time FreeCal starts.',
+  );
+});
+
+test('a paused Calendar of an Offline Account isn’t promised for the next start either', async () => {
+  const { lines, last } = await askedWith(statuses(11, 0, { kind: 'offline' }, paused));
+
+  expect(lines).toEqual(['“⁨Team⁩”: offline']);
+  expect(last).toBe(pausedOnly);
+});
+
+test('a paused Calendar whose last sync failed still counts as paused', async () => {
+  const left = statuses(11);
+  const error = { code: 'writesRefused' } as const;
+  left.calendars[0].report = {
+    status: { kind: 'syncError', error },
+    lastSync: {
+      at: '2026-10-03T10:00:00Z',
+      outcome: { kind: 'syncError', error, heldBack: { toChange: 0, toDelete: 11 } },
+    },
+    unsentChanges: 11,
+  };
+
+  const { lines, last } = await askedWith(left);
+
+  expect(lines).toEqual(['“⁨Team⁩”: paused, needs your attention']);
+  expect(last).toBe(pausedOnly);
+});
+
+test('a paused Calendar with nothing unsent doesn’t change the last sentence', async () => {
+  const { last } = await askedWith(statuses(0, 1, { kind: 'synced' }, paused));
+
+  expect(last).toBe('They’ll be sent the next time FreeCal starts.');
+});
+
 test('a hostile Calendar name in the quit dialog stays text', async () => {
   const hostileCalendar = { ...team, name: hostile.calendarName };
   const offline = statuses(1, 0, { kind: 'offline' });

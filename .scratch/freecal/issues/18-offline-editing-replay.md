@@ -21,7 +21,7 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 
 **Blocked by:** 192, 201
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -33,9 +33,9 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 - [x] The sidebar shows the unsent count per Account and Calendar when not zero
 - [x] An Occurrence with unsent changes gets a dashed outline once the change has waited more than a few seconds, or immediately when its Account is Offline (component test)
 - [x] Event details show "Not yet synced: <reason>"
-- [ ] Quitting with unsent changes (Quit in the main menu, Quit in the tray menu, or closing the window when that quits FreeCal) first tries to send them for a few seconds under the "Working…" dialog, then quits if that worked
-- [ ] If changes are still unsent, a modal dialog lists the Calendars with the reason for each (Offline, Sync Error, paused, not sent yet) and says they'll be sent at the next start, or that they need attention for a paused Calendar. "Cancel" has initial focus; "Quit anyway" quits
-- [ ] The quit flow, its attempt to send and its dialog, the Unsent Mark and the sidebar's count also count a change taken back after a send whose answer was lost (349), which the server may still hold: an Event Entry counts once, if the user's version differs from the one with the server's mark or from the one last sent without confirmation; an unchanged Exception sent along doesn't count. What to send stays what differs between the marks
+- [x] Quitting with unsent changes (Quit in the main menu, Quit in the tray menu, or closing the window when that quits FreeCal) first tries to send them for a few seconds under the "Working…" dialog, then quits if that worked
+- [x] If changes are still unsent, a modal dialog lists the Calendars with the reason for each (Offline, Sync Error, paused, not sent yet) and says they'll be sent at the next start, or that they need attention for a paused Calendar. "Cancel" has initial focus; "Quit anyway" quits
+- [x] The quit flow, its attempt to send and its dialog, the Unsent Mark and the sidebar's count also count a change taken back after a send whose answer was lost (349), which the server may still hold: an Event Entry counts once, if the user's version differs from the one with the server's mark or from the one last sent without confirmation; an unchanged Exception sent along doesn't count. What to send stays what differs between the marks
 - [x] Logout and system shutdown never wait for this and never show the dialog; what is unsent stays in the Local Store
 - [x] Core tests for the send-before-quit attempt with a controllable clock; component tests against the fake core for the dialog, Cancel and Quit anyway
 
@@ -72,3 +72,19 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 - 2027-01-01, from the review of 349, decision for review: after a send whose answer was lost, an edit the user takes back differs no more between the marks, though the server may hold it. So quitting then gives no warning and doesn't try to send, and the user's other devices show the edit until FreeCal runs again. Proposed: the quit flow also counts a Calendar with an Unanswered Send (`Store::has_unanswered_sends`) as having unsent changes. Strongest con: "unsent" is then no longer only what differs between the marks (ADR 0019, "What to send").
 - 2027-01-01, the user, on decision 7 of 349: the quit flow counts it as unsent, as proposed above. Still open with the user: whether the Unsent Mark and the sidebar's count do too, and the name of the Unanswered Send. Proposed by the coordinator, open with them: an Event Entry counts once, if the user's version differs from the one with the server's mark or from the one in the record, so an unchanged Exception sent along doesn't count.
 - 2027-01-01, the user: the Unsent Mark and the sidebar's count count it too, by the rule in the box. Strongest con: an Event changed back shows the hourglass until the next sync, though it looks as before. The record is now called Unconfirmed Sent Change (349 renames it).
+- 2027-01-01 (/implement-ticket, run of part B, 192 to 18): Started from commit 1b3d5fcc564776fffe1fe5a6307234b5b4b92277. All boxes done.
+  - **A change taken back after a lost answer** counts as an Unsent Change. The schema has a view of the Unsent Changes as the user sees them (`unsent_event_entry`): the Event Entries that differ between the marks, and those whose user's version differs from the one their Unconfirmed Sent Change names, each once. The sidebar's count, the Unsent Mark, the reason in the details, the quit flow and the shell's check for the tray's Quit and the window's close read it. What to send stays `differing_event_entry`, which the Sender, the Mass-Change Guard, the check of a Server read-only Calendar, the Send Failures and the Store Check read. The sending needed no change: the sync `send_before_quit` asks for settles the Unconfirmed Sent Change by an Incoming Sync first, after which what the server holds differs between the marks and is sent. Tests: `core/tests/server_mark.rs`, `core/tests/offline_editing.rs`.
+  - **The quit dialog** names a paused Calendar and ends with the three agreed texts (`unsentAtQuit`, `src/lib/unsent.ts`; `QuitDialog.svelte`). Tests: `src/App.quit.test.ts`.
+  - **The tray's Quit** counts the Unsent Changes first: with some it shows the window and asks it to quit, with none FreeCal quits at once (`quit_from_tray`, `quitting`, `src-tauri/src/main.rs`). Where FreeCal couldn't start, or has no window, it quits at once. The choice is unit-tested; showing the window was tried in the real app only.
+  - **Tried in the real window** (FreeCal Dev on a private display and bus, a Radicale, a stand-in for the desktop's tray): the tray's Quit from the background with nothing unsent (quits, window stays hidden), Offline (window, dialog, "Cancel" focused, window stays open after it), with a paused Calendar (its line and last sentence), and with a slow server ("Working…", "Sending 10 changes…", then it quits with all sent). Not tried there: both kinds of Calendar together, a Sync Error, a lost answer, a real desktop's tray.
+  - **Decisions, for review:**
+    1. The dialog's last sentence goes by which Calendars are paused, not by the reason in their line: a paused Calendar of an Offline Account reads "offline", and the end still says that its changes are sent only after "Send". Alternative: go by the line. Strongest con: the end then speaks of a paused calendar that no line names.
+    2. The Unsent Changes the user sees are a view of their own beside what is to be sent. Alternative: widen `differing_event_entry`. Strongest con: two near-alike views, of which a new reader can pick the wrong one; the names and the comment above them say which is which.
+    3. What asks for the things to send is renamed, so that "unsent" means only what the user sees: `uids_to_send` (was `unsent_uids`), `has_something_to_send` (was `has_unsent_changes`). Strongest con: the older tickets' comments name the old ones.
+    4. With the window shown and nothing unsent, the tray's Quit quits without going through the window, as closing it does; before, it went through the window. Strongest con: an open editor's draft gets no say; the window's quit flow gives it none either.
+  - **Builds on:** 349, decision 7 as answered; 192, decisions 1 and 2; 201, decisions 1 (as reviewed) and 2; 203, decision 6.
+  - **Near misses:**
+    - Where the server refuses writes, "They’ll be sent the next time FreeCal starts." is untrue as well; the text is agreed, so it stays.
+    - Should the system fail to show the window for the tray's Quit, that is only in the Log, and the quit dialog waits in a hidden window; choosing Quit again tries to show it again.
+  - **New terms (new term), all code only:** the views `unsent_event_entry` and `equal_entry_version`; `uids_to_send`; `has_something_to_send`; `quitting` and `quit_from_tray` in the shell.
+  - **Conformance Breaches:** none. **Switched-off tests:** none. **Follow-up tickets:** none.

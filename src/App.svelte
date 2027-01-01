@@ -99,8 +99,8 @@
 
   $effect(() => model.start());
 
-  // Closing the window while Unsent Changes wait quits as Quit in the main
-  // menu does.
+  // The tray's Quit, and closing the window, while Unsent Changes wait quit
+  // as Quit in the main menu does.
   $effect(() => dialogs.followQuitAsked());
 
   /**

@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::comparison::EntryVersionContent;
 use crate::event::Source;
-use crate::history::{IncomingSyncWriter, SnapshotOrigin, SnapshotWriter, has_unsent_changes};
+use crate::history::{IncomingSyncWriter, SnapshotOrigin, SnapshotWriter, has_something_to_send};
 use crate::mass_change_guard::{self, ServerChanges};
 use crate::remote::Remote;
 use crate::store::{CalendarToSync, Store};
@@ -232,7 +232,7 @@ fn sync_both_ways(
     let sent = if first_sync {
         Ok(None)
     } else if server_read_only {
-        if has_unsent_changes(&store.lock().unwrap(), calendar_id)? {
+        if has_something_to_send(&store.lock().unwrap(), calendar_id)? {
             Err(CoreError::WritesRefused)
         } else {
             Ok(None)

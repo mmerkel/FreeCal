@@ -102,9 +102,10 @@ export interface CoreApi {
    */
   sendBeforeQuit(): Promise<SyncStatuses>;
   /**
-   * Calls `onAsked` each time closing the window would quit while Unsent
-   * Changes wait: the shell keeps the window open for the window to quit as
-   * Quit in the main menu does. Resolves to a function that stops it.
+   * Calls `onAsked` each time Quit in the tray, or closing the window where
+   * that quits, is chosen while Unsent Changes wait: the shell shows the
+   * window, or keeps it open, for the window to quit as Quit in the main
+   * menu does. Resolves to a function that stops it.
    */
   onQuitAsked(onAsked: () => void): Promise<() => void>;
   /** Creates a Calendar in the Local Account. `colour` is `#rrggbb`. */

@@ -609,7 +609,8 @@ export class WindowDialogs {
   }
 
   /**
-   * Quit, from the main menu or the window's close (spec: "Quitting").
+   * Quit, from the main menu, the tray or the window's close (spec:
+   * "Quitting").
    * With Unsent Changes waiting, it first tries to send them for a few
    * seconds under "Working…", and quits if that sent them all; otherwise
    * the quit dialog asks, listing the Calendars whose changes still wait
@@ -633,9 +634,10 @@ export class WindowDialogs {
   }
 
   /**
-   * Follows the window's close, which quits as Quit does while Unsent
-   * Changes wait; returns how to stop. Should the window fail to follow it,
-   * the close may do nothing, so the window says so (ADR 0021, case 1).
+   * Follows the tray's Quit and the window's close, which quit as Quit in
+   * the main menu does while Unsent Changes wait; returns how to stop.
+   * Should the window fail to follow them, they may do nothing, so the
+   * window says so (ADR 0021, case 1).
    */
   followQuitAsked(): () => void {
     const stopping = this.#core.onQuitAsked(() => void this.quit());

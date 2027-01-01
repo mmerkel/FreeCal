@@ -17,7 +17,8 @@ use freecal_core::{
 };
 use support::radicale::{Radicale, RewritingProxy};
 use support::{
-    OnServer, assert_malfunction, dentist, details, draft, ics, on, panic_message, timed, utc, yoga,
+    OnServer, assert_malfunction, ctrl_z, dentist, details, draft, ics, on, panic_message, timed,
+    utc, yoga,
 };
 
 /// When the harness clock starts, 12:00 in Berlin.
@@ -305,6 +306,36 @@ mod sending_before_quit {
 
         assert_eq!(OnServer::unsent_after(&statuses), 0);
         assert_eq!(on_server.radicale.event_names(&on_server.url).len(), 1);
+    }
+
+    /// The server holds an edit the user has taken back, its answer lost: the
+    /// Calendar still has an Unsent Change, so quitting takes the edit back
+    /// there too.
+    #[test]
+    fn it_sends_a_change_taken_back_after_its_answer_was_lost() {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = OnServer::through(&proxy, &[]).writable();
+        on_server.core.run_scheduled_syncs();
+        on_server.create_dentist();
+        proxy.lose_answers_of_writes();
+        on_server.core.run_scheduled_syncs();
+        proxy.come_back();
+        assert_eq!(on_server.radicale.event_names(&on_server.url).len(), 1);
+        ctrl_z(&on_server.core);
+
+        let statuses = std::thread::scope(|scope| {
+            let quitting = scope.spawn(|| on_server.core.send_before_quit().unwrap());
+            on_server.core.wait_for_sync_request(Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(200));
+            let waited = !quitting.is_finished();
+            on_server.core.run_scheduled_syncs();
+            let statuses = quitting.join().unwrap();
+            assert!(waited, "nothing counted as unsent");
+            statuses
+        });
+
+        assert_eq!(OnServer::unsent_after(&statuses), 0);
+        assert!(on_server.radicale.event_names(&on_server.url).is_empty());
     }
 
     #[test]

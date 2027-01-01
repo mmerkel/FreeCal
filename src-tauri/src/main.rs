@@ -37,7 +37,8 @@ use tauri_plugin_opener::OpenerExt;
 const SIGNAL_EVENT: &str = "freecal://signal";
 
 /// The Tauri event that asks the frontend to quit as Quit in the main menu
-/// does, when closing the window would quit with Unsent Changes waiting.
+/// does, when the tray's Quit or closing the window would quit with Unsent
+/// Changes waiting.
 const QUIT_ASKED_EVENT: &str = "freecal://quit-asked";
 
 /// How often the core checks whether the local date changed. A sleep of the
@@ -671,7 +672,17 @@ fn closing(
         Closing::Quit
     } else if run_in_background && tray_present() {
         Closing::ToBackground
-    } else if unsent_changes_wait() {
+    } else {
+        quitting(false, unsent_changes_wait)
+    }
+}
+
+/// (new term, code only) How FreeCal quits, as the tray's Quit asks and a
+/// close that doesn't keep it running: through the window, which tries to
+/// send the Unsent Changes first, when some wait, else at once. Always at once
+/// where there is `no_window_to_ask`.
+fn quitting(no_window_to_ask: bool, unsent_changes_wait: impl FnOnce() -> bool) -> Closing {
+    if !no_window_to_ask && unsent_changes_wait() {
         Closing::AskToQuit
     } else {
         Closing::Quit
@@ -717,7 +728,7 @@ fn tray_present(app: &AppHandle) -> bool {
 }
 
 /// Whether some Unsent Changes wait. When they can't be counted, none do,
-/// and closing quits without trying to send them; that is logged, and they
+/// and FreeCal quits without trying to send them; that is logged, and they
 /// stay in the Local Store for the next start, which sends them unless the
 /// Mass-Change Guard holds them back.
 fn unsent_changes_wait(core: &Core) -> bool {
@@ -728,7 +739,7 @@ fn unsent_changes_wait(core: &Core) -> bool {
             .any(|account| account.report.unsent_changes > 0),
         Err(error) => {
             log::warn!(
-                "Couldn't count the Unsent Changes, so closing doesn't wait for them: {error}"
+                "Couldn't count the Unsent Changes, so quitting doesn't wait for them: {error}"
             );
             false
         }
@@ -742,27 +753,30 @@ fn on_tray_choice(app: &AppHandle, choice: tray::TrayChoice) {
         // As the window's Sync now for all. The icon is only there with a
         // Core: a failed start shows none.
         tray::TrayChoice::SyncNow => app.state::<Core>().sync_now(None),
-        // As Quit in the main menu, in the window, which comes to the front
-        // for it; with the window hidden in the background, FreeCal quits at
-        // once and the Unsent Changes stay in the Local Store.
+        // On a thread of its own, since counting the Unsent Changes waits
+        // for a sync that writes.
         tray::TrayChoice::Quit => {
-            // A window that can't tell is taken as hidden: FreeCal quits at
-            // once, as the user asked.
-            let window_shown = main_window(app).is_some_and(|window| {
-                window.is_visible().unwrap_or_else(|error| {
-                    log::warn!(
-                        "Couldn't tell whether the window is shown, quitting at once: {error}"
-                    );
-                    false
-                })
-            });
-            if window_shown && !app.state::<StartupFailed>().0.load(Ordering::SeqCst) {
-                open_main_window(app);
-                ask_to_quit(app);
-            } else {
-                app.exit(0);
-            }
+            let app = app.clone();
+            std::thread::spawn(move || quit_from_tray(&app));
         }
+    }
+}
+
+/// Quit in the tray menu (spec: "Quitting"): with Unsent Changes waiting, as
+/// Quit in the main menu, in the window, which comes to the front for it at
+/// once, also from the background; with none, FreeCal quits and a hidden
+/// window stays hidden.
+fn quit_from_tray(app: &AppHandle) {
+    let no_window_to_ask =
+        app.state::<StartupFailed>().0.load(Ordering::SeqCst) || main_window(app).is_none();
+    match quitting(no_window_to_ask, || {
+        unsent_changes_wait(&app.state::<Core>())
+    }) {
+        Closing::AskToQuit => {
+            open_main_window(app);
+            ask_to_quit(app);
+        }
+        Closing::Quit | Closing::ToBackground => app.exit(0),
     }
 }
 
@@ -1230,6 +1244,19 @@ mod tests {
 
         assert_eq!(closed, Closing::Quit);
         assert_eq!(closing_with(false, true, true), Closing::AskToQuit);
+    }
+
+    #[test]
+    fn the_trays_quit_goes_through_the_window_only_with_unsent_changes() {
+        assert_eq!(quitting(false, || true), Closing::AskToQuit);
+        assert_eq!(quitting(false, || false), Closing::Quit);
+    }
+
+    #[test]
+    fn with_no_window_to_ask_the_trays_quit_quits_at_once() {
+        let quit = quitting(true, || panic!("counted the Unsent Changes"));
+
+        assert_eq!(quit, Closing::Quit);
     }
 
     #[test]

@@ -105,9 +105,11 @@ const MIGRATIONS: &[&str] = &[
     // IDs are stored in their one form, given when they come in, and compared
     // as text, in SQL as in Rust (ADR 0022).
     //
-    // No table holds the Unsent Changes: one is an Event Entry of a server
-    // Calendar whose two Current-Version Marks differ, a row of the view
-    // `differing_event_entry` (ADR 0019, "What to send").
+    // No table holds the Unsent Changes: one is a row of the view
+    // `unsent_event_entry`, an Event Entry of a server Calendar whose two
+    // Current-Version Marks differ, a row of the view `differing_event_entry`
+    // (ADR 0019, "What to send"), or whose user's version differs from the one
+    // its Unconfirmed Sent Change names.
     //
     // Ticket 15: a server Account's or Calendar's Sync Record, so that a
     // relaunch shows how its last sync ended until it syncs again: when its
@@ -487,13 +489,25 @@ const MIGRATIONS: &[&str] = &[
         JOIN entry_version ON entry_version.id = open.entry_version
         JOIN event_entry ON event_entry.id = open.event_entry
         WHERE open.\"end\" IS NULL;
+    -- The pairs of Entry Versions that hold the same, each column in the one
+    -- form FreeCal writes (ADR 0023): the one comparison of the two views
+    -- below, which name both. A column added to `entry_version` joins it.
+    CREATE VIEW equal_entry_version AS
+        SELECT ours.id AS ours, theirs.id AS theirs
+        FROM entry_version AS ours JOIN entry_version AS theirs
+        WHERE (ours.title, ours.all_day, ours.start_at, ours.end_at,
+                ours.start_zone, ours.end_zone, ours.location, ours.description,
+                ours.description_html, ours.zone_pinned, ours.rrule, ours.exdates,
+                ours.recurrence_id, ours.unimplemented)
+            IS (theirs.title, theirs.all_day, theirs.start_at, theirs.end_at,
+                theirs.start_zone, theirs.end_zone, theirs.location, theirs.description,
+                theirs.description_html, theirs.zone_pinned, theirs.rrule, theirs.exdates,
+                theirs.recurrence_id, theirs.unimplemented);
     -- ADR 0019, \"What to send\": the Event Entries of server Calendars whose
     -- user's Current-Version Mark, `entry_version`, differs from the
     -- server's, or is there on one side only; `entry_version` and `begin`,
     -- of the open Version Span, are empty for a deleted Event. The same row
-    -- is equal; different rows are compared by what they hold, each column
-    -- in the one form FreeCal writes (ADR 0023). A column added to
-    -- `entry_version` joins the comparison.
+    -- is equal; different rows are compared by `equal_entry_version`.
     CREATE VIEW differing_event_entry AS
         SELECT event_entry.id, event_entry.calendar_id, event_entry.uid,
             open.entry_version, open.\"begin\"
@@ -502,17 +516,25 @@ const MIGRATIONS: &[&str] = &[
         LEFT JOIN entry_version_span AS open
             ON open.event_entry = event_entry.id AND open.\"end\" IS NULL
         WHERE event_entry.server_version IS NOT open.entry_version
-            AND NOT EXISTS (
-                SELECT 1 FROM entry_version AS ours JOIN entry_version AS theirs
-                WHERE ours.id = open.entry_version AND theirs.id = event_entry.server_version
-                    AND (ours.title, ours.all_day, ours.start_at, ours.end_at,
-                        ours.start_zone, ours.end_zone, ours.location, ours.description,
-                        ours.description_html, ours.zone_pinned, ours.rrule, ours.exdates,
-                        ours.recurrence_id, ours.unimplemented)
-                    IS (theirs.title, theirs.all_day, theirs.start_at, theirs.end_at,
-                        theirs.start_zone, theirs.end_zone, theirs.location, theirs.description,
-                        theirs.description_html, theirs.zone_pinned, theirs.rrule, theirs.exdates,
-                        theirs.recurrence_id, theirs.unimplemented));
+            AND NOT EXISTS (SELECT 1 FROM equal_entry_version
+                WHERE ours = open.entry_version AND theirs = event_entry.server_version);
+    -- ADR 0019, \"What to send\": the Unsent Changes as the user sees them,
+    -- each Event Entry once: what differs between the marks, and what differs
+    -- from the version its Unconfirmed Sent Change names, which the server may
+    -- hold. What to send is `differing_event_entry` alone. The `CROSS JOIN`
+    -- has SQLite begin with the records, as there are hardly ever any.
+    CREATE VIEW unsent_event_entry AS
+        SELECT id, calendar_id, uid, entry_version, \"begin\" FROM differing_event_entry
+        UNION
+        SELECT event_entry.id, event_entry.calendar_id, event_entry.uid,
+            open.entry_version, open.\"begin\"
+        FROM unconfirmed_sent_change AS sent
+        CROSS JOIN event_entry ON event_entry.id = sent.event_entry
+        LEFT JOIN entry_version_span AS open
+            ON open.event_entry = event_entry.id AND open.\"end\" IS NULL
+        WHERE sent.entry_version IS NOT open.entry_version
+            AND NOT EXISTS (SELECT 1 FROM equal_entry_version
+                WHERE ours = open.entry_version AND theirs = sent.entry_version);
     CREATE TABLE app_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         view TEXT NOT NULL DEFAULT 'month',
