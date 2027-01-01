@@ -3,7 +3,7 @@ name: tickets-pdf
 description: Render the local tickets as a PDF overview with a dependency graph, effort, the critical path and what's ready to start. Use when asked for a ticket overview, a dependency graph of the tickets, remaining effort, or tickets.pdf, and after any change to a local ticket's Status, Blocked by, Effort or Version, or to the set of tickets.
 ---
 
-`tickets_pdf.py` reads `.scratch/<feature>/issues/*.md` (format in `docs/agents/issue-tracker.md`) and writes the PDF: a summary page with the tickets ready to start, an A3 dependency graph and a table of every ticket. It needs Graphviz (`dot`) and Chrome or Chromium. Run from the repo root.
+`tickets_pdf.py` reads `.scratch/<feature>/issues/*.md` (format in `docs/agents/issue-tracker.md`) and writes the PDF: a summary page with the tickets ready to start, an A3 dependency graph of the open tickets of the version under work (the lowest with an open ticket) and a table of every ticket. It needs Graphviz (`dot`) and Chrome or Chromium. Run from the repo root.
 
 1. Build it:
 

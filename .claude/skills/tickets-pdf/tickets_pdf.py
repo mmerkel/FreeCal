@@ -161,8 +161,12 @@ def short(s, n=30):
         ls = [ls[0], textwrap.shorten(" ".join(ls[1:]), n, placeholder="…")]
     return "<br/>".join(html.escape(l) for l in ls)
 
-# Done and wontfix tickets are left out of the graph and the unlinked chips; the table still lists them.
-shown = set(open_)
+# The graph and the unlinked chips show the open tickets of the version under work, the lowest with
+# an open ticket, or every open ticket where none has a version; the table lists all. No blocker is of
+# a later version, so the longest chain to one of these tickets has no ticket of a later version.
+graph_version = min((t["version"] for t in open_.values() if t["version"] and t["version"] != "unassigned"), key=order, default=None)
+shown = {n for n, t in open_.items() if graph_version in (None, t["version"])}
+graph_crit = max((chain(n) for n in shown), key=lambda c: c[0])[1]
 linked = {n for n in shown if any(d in shown for d in active[n]["deps"]) or any(b in shown for b in blocks[n])}
 isolated = [n for n in active if n in shown and n not in linked]
 
@@ -174,8 +178,8 @@ for n, t in active.items():
         continue
     fill, line, font = COL.get(t["status"], ("#fff", "#000", "#000"))
     ready_now = n in open_ and ready(t)
-    pen = 2.6 if n in crit_set else 1.2
-    if n in crit_set:
+    pen = 2.6 if n in graph_crit else 1.2
+    if n in graph_crit:
         line = "#dc2626"
     label = f"<<b>{n}</b>  <font point-size='8'>[{t['effort']}]</font><br/>{short(t['title'])}>"
     style = "rounded,filled" + (",dashed" if n in open_ and not ready_now else "")
@@ -184,7 +188,7 @@ for n, t in active.items():
     for d in t["deps"]:
         if n not in linked or d not in linked:
             continue
-        attr = ' [color="#dc2626" penwidth=2]' if d in crit_set and n in crit_set and crit[1].index(n) == crit[1].index(d) + 1 else ""
+        attr = ' [color="#dc2626" penwidth=2]' if (d, n) in zip(graph_crit, graph_crit[1:]) else ""
         lines.append(f'"{d}" -> "{n}"{attr};')
 lines.append("}")
 svg = subprocess.run(["dot", "-Tsvg"], input="\n".join(lines), capture_output=True, text=True, check=True).stdout
@@ -222,6 +226,9 @@ crit_txt = " → ".join(f"{n} [{active[n]['effort']}]" for n in crit[1])
 
 iso_html = " ".join(
     f'<span class="chip {active[n]["status"]}"><b>{n}</b> [{active[n]["effort"]}] {html.escape(active[n]["title"])}</span>' for n in isolated)
+
+graph_title = f"Dependency graph of {graph_version}" if graph_version else "Dependency graph"
+graph_left_out = "done and wontfix tickets" + (" and those of other versions" if graph_version else "")
 
 split_nums = [n for n, t in tickets.items() if t["split"]]
 split_txt = f"Split tickets ({', '.join(split_nums)}) are left out; a ticket blocked by one of them counts as blocked by its parts." if split_nums else ""
@@ -274,10 +281,10 @@ tr.dim td {{ color: #8a8a8a; }} tr.crit td:first-child {{ color: #dc2626; }}
 <p style="margin-top:0">Open tickets whose blockers are all done, sorted by how many open tickets they eventually unblock.</p>
 <table><tr><th>#</th><th>Ticket</th><th>Status</th><th>Effort</th><th>Version</th><th>Unblocks (transitively)</th></tr>{front_rows}</table>
 
-<div class="graph"><h2 style="margin-top:0">Dependency graph</h2>
-<div class="legend">Arrow = "must come before"; done and wontfix tickets are left out.<i style="background:#dbeafe;border-color:#2563eb"></i>ready for agent<i style="background:#fde7c7;border-color:#d97706"></i>ready for human<i style="background:#f3e8ff;border-color:#9333ea"></i>needs triage<i style="background:#fff;border-color:#555;border-style:dashed"></i>open but blocked<i style="background:#fff;border-color:#dc2626;border-width:2.5px"></i>critical path · [S/M/L/XL] effort</div>
+<div class="graph"><h2 style="margin-top:0">{graph_title}</h2>
+<div class="legend">Arrow = "must come before"; {graph_left_out} are left out.<i style="background:#dbeafe;border-color:#2563eb"></i>ready for agent<i style="background:#fde7c7;border-color:#d97706"></i>ready for human<i style="background:#f3e8ff;border-color:#9333ea"></i>needs triage<i style="background:#fff;border-color:#555;border-style:dashed"></i>open but blocked<i style="background:#fff;border-color:#dc2626;border-width:2.5px"></i>longest chain in this graph · [S/M/L/XL] effort</div>
 <div class="svg">{svg}</div>
-<div class="iso"><b>No dependencies either way:</b> {iso_html}</div></div>
+<div class="iso"><b>No dependencies on or from another ticket shown:</b> {iso_html or "–"}</div></div>
 
 <h2>All tickets</h2>
 <p style="margin-top:0">Blockers in <b>bold</b> are not done yet. Red numbers are on the critical path.</p>
