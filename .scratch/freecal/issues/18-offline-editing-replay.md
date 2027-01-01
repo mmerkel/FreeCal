@@ -21,7 +21,7 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 
 **Blocked by:** 192, 201
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
@@ -34,11 +34,11 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 - [x] An Occurrence with unsent changes gets a dashed outline once the change has waited more than a few seconds, or immediately when its Account is Offline (component test)
 - [x] Event details show "Not yet synced: <reason>"
 - [x] Quitting with unsent changes (Quit in the main menu, Quit in the tray menu, or closing the window when that quits FreeCal) first tries to send them for a few seconds under the "Working…" dialog, then quits if that worked
-- [x] If changes are still unsent, a modal dialog lists the Calendars with the reason for each (Offline, Sync Error, paused, not sent yet) and says they'll be sent at the next start, or that they need attention for a paused Calendar. "Cancel" has initial focus; "Quit anyway" quits
+- [x] If changes are still unsent, a modal dialog lists the Calendars with the reason for each (Offline, Sync Error, paused, not sent yet) and says that FreeCal will try to send them at the next start, or that they need attention for a paused Calendar. "Cancel" has initial focus; "Quit anyway" quits
 - [x] The quit flow, its attempt to send and its dialog, the Unsent Mark and the sidebar's count also count a change taken back after a send whose answer was lost (349), which the server may still hold: an Event Entry counts once, if the user's version differs from the one with the server's mark or from the one last sent without confirmation; an unchanged Exception sent along doesn't count. What to send stays what differs between the marks
 - [x] Logout and system shutdown never wait for this and never show the dialog; what is unsent stays in the Local Store
 - [x] Core tests for the send-before-quit attempt with a controllable clock; component tests against the fake core for the dialog, Cancel and Quit anyway
-- [ ] The quit dialog no longer promises that the changes will be sent at the next start: its two texts read as above
+- [x] The quit dialog no longer promises that the changes will be sent at the next start: its two texts read as above
 
 ## Comments
 - 2026-10-24: Start with a grilling on whether ADR 0010's structure is right for recording changes not yet sent: a pending mark on objects, rows without an object (not created yet) and objects without rows (deletes not sent), instead of the "queue" this ticket's wording assumes. Also: order of replay, and what the user sees as "not yet sent".
@@ -112,3 +112,9 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
   - **Conformance Breaches:** none. **Switched-off tests:** none. **Follow-up tickets:** 356 (unassigned).
 - 2027-01-01, the user, on the decisions the part's report listed to keep as built: ok, they stay, the internal ones and the code names of the comments above included.
 - 2027-01-01, the user, on the dialog's text: ok to "FreeCal will try to send them the next time it starts.", and likewise where a paused Calendar is listed too (new box), as the old text is untrue where the server refuses the changes. Strongest con, accepted: it is less reassuring.
+- 2027-01-02 (/implement-ticket, run of part B, 192 to 18): Started from commit 67d0a92. The open box is done, and with it the ticket.
+  - **The quit dialog's two texts** read as agreed (`quit.later`, `quit.laterSomePaused`, `src/i18n/en.ts`); the one for paused Calendars only is unchanged. Tests: `src/App.quit.test.ts`, changed first and seen failing. Not tried in the real window, as only the words differ.
+  - **Rule replaced:** "the next start sends them" became "FreeCal will try to send them". It now holds in the spec ("Quitting", for logout and shutdown too), in the comments of the dialog, of `UnsentAtQuit.paused` and of `unsent_changes_wait` (`src-tauri/src/main.rs`), in a test's comment (`core/tests/server_mark.rs`), and in box 8 above, whose wording follows. Older comments here and in 203 quote the old texts and stay as history.
+  - **Near misses of 2027-01-01 ended:** the two that called these texts untrue where the server refuses writes.
+  - **Decisions, for review:** none. **Builds on:** none. **Near misses:** none. **New terms:** none.
+  - **Conformance Breaches:** none. **Switched-off tests:** none. **Follow-up tickets:** none.

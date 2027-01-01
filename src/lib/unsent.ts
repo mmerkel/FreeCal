@@ -119,8 +119,8 @@ export interface UnsentAtQuit {
   count: number;
   reason: string;
   /**
-   * Whether the Calendar is paused, so that the next start won't send its
-   * changes either, whichever reason is given.
+   * Whether the Calendar is paused, so that the next start won't try to
+   * send its changes, whichever reason is given.
    */
   paused: boolean;
 }

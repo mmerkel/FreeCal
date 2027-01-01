@@ -1,9 +1,9 @@
 <!--
   Asks before quitting with Unsent Changes still waiting, once the try to
   send them failed (spec: "Quitting"): how many wait, each Calendar with
-  why, and that they'll be sent at the next start, or for a paused Calendar
-  only once the user chooses "Send". "Cancel", which Escape also means, has
-  the focus; "Quit anyway" quits.
+  why, and that FreeCal will try to send them at the next start, or for a
+  paused Calendar that they're sent only once the user chooses "Send".
+  "Cancel", which Escape also means, has the focus; "Quit anyway" quits.
 -->
 <script lang="ts">
   import { t, tCount } from '../i18n';

@@ -112,7 +112,7 @@ test('changes still unsent are listed with why, with Cancel focused', async () =
     '“⁨Team⁩”: the server doesn’t allow changes to this calendar',
     '“⁨Family⁩”: not sent yet',
   ]);
-  expect(asking).toHaveTextContent('They’ll be sent the next time FreeCal starts.');
+  expect(asking).toHaveTextContent('FreeCal will try to send them the next time it starts.');
   expect(within(asking).getByRole('button', { name: 'Cancel' })).toHaveFocus();
   expect(core.callsOf('quit')).toEqual([]);
 });
@@ -148,7 +148,7 @@ async function askedWith(left: SyncStatuses) {
   };
 }
 
-test('a paused Calendar’s changes need attention and aren’t promised for the next start', async () => {
+test('a paused Calendar’s changes need attention and wait for “Send”, not the next start', async () => {
   const { lines, last } = await askedWith(statuses(11, 0, { kind: 'synced' }, paused));
 
   expect(lines).toEqual(['“⁨Team⁩”: paused, needs your attention']);
@@ -160,11 +160,11 @@ test('with a paused Calendar among others, the last sentence tells them apart', 
 
   expect(lines).toEqual(['“⁨Team⁩”: paused, needs your attention', '“⁨Family⁩”: not sent yet']);
   expect(last).toBe(
-    'Changes in a paused calendar are sent only after you click the pause mark beside it and choose “Send”. The others will be sent the next time FreeCal starts.',
+    'Changes in a paused calendar are sent only after you click the pause mark beside it and choose “Send”. FreeCal will try to send the others the next time it starts.',
   );
 });
 
-test('a paused Calendar of an Offline Account isn’t promised for the next start either', async () => {
+test('a paused Calendar of an Offline Account waits for “Send” too', async () => {
   const { lines, last } = await askedWith(statuses(11, 0, { kind: 'offline' }, paused));
 
   expect(lines).toEqual(['“⁨Team⁩”: offline']);
@@ -192,7 +192,7 @@ test('a paused Calendar whose last sync failed still counts as paused', async ()
 test('a paused Calendar with nothing unsent doesn’t change the last sentence', async () => {
   const { last } = await askedWith(statuses(0, 1, { kind: 'synced' }, paused));
 
-  expect(last).toBe('They’ll be sent the next time FreeCal starts.');
+  expect(last).toBe('FreeCal will try to send them the next time it starts.');
 });
 
 test('a hostile Calendar name in the quit dialog stays text', async () => {

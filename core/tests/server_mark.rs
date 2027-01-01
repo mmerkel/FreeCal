@@ -1079,7 +1079,7 @@ fn an_edit_undone_after_its_answer_was_lost_counts_as_unsent_until_the_next_sync
 
 /// Ticket 18: where the user may no longer change the Calendar, the sync that
 /// finds the server holding the edit taken back says so at once, so the quit
-/// dialog doesn't promise it for the next start.
+/// dialog gives that as the reason.
 #[test]
 fn an_edit_undone_after_its_answer_was_lost_is_refused_by_a_server_read_only_calendar() {
     let proxy = RewritingProxy::passthrough(Radicale::shared());

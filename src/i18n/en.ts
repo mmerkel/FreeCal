@@ -426,11 +426,11 @@ export const en = {
   'quit.body.other': '{count} changes haven’t reached the server yet:',
   'quit.calendar': '“\u2068{calendar}\u2069”: {reason}',
   'quit.paused': 'paused, needs your attention',
-  'quit.later': 'They’ll be sent the next time FreeCal starts.',
+  'quit.later': 'FreeCal will try to send them the next time it starts.',
   'quit.laterPaused':
     'They’ll be sent only after you click the pause mark beside the calendar and choose “Send”.',
   'quit.laterSomePaused':
-    'Changes in a paused calendar are sent only after you click the pause mark beside it and choose “Send”. The others will be sent the next time FreeCal starts.',
+    'Changes in a paused calendar are sent only after you click the pause mark beside it and choose “Send”. FreeCal will try to send the others the next time it starts.',
   'quit.anyway': 'Quit anyway',
   'toast.dismiss': 'Dismiss',
   'link.openTitle': 'Open this link?',
