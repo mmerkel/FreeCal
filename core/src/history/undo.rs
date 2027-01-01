@@ -1,5 +1,5 @@
 //! Undo and redo (ADR 0020, "An Undo", "A redo"): a Snapshot that takes
-//! back one earlier Snapshot, a step, whole, and records it in `undoes`:
+//! back one earlier Snapshot, an Undo Step, whole, and records it in `undoes`:
 //! each Event the step changed gets back the very Entry Versions it had
 //! just before the step. And which step Ctrl+Z and redo take back next: they
 //! scan the line, the [`UndoHistory`].
@@ -266,8 +266,8 @@ type EventOf = (CalendarId, String);
 /// Snapshot that isn't an Incoming Sync Snapshot, in the line's order, the
 /// order of their IDs, not by when each was made: with the computer's clock
 /// set back between two, taking back the older one first would find its
-/// Event changed by the other. Undos are its back steps, every other
-/// Snapshot in it is a forward step.
+/// Event changed by the other. Undos are its Back Undo Steps, every other
+/// Snapshot in it is a Forward Undo Step.
 struct UndoHistory {
     steps: BTreeMap<SnapshotId, StoredSnapshot>,
     /// The Snapshots taken back: those an Undo or a redo names in `undoes`.
@@ -290,7 +290,7 @@ impl UndoHistory {
     }
 
     /// The steps Ctrl+Z may take back, newest first across all Calendars:
-    /// the forward steps not taken back.
+    /// the Forward Undo Steps not taken back.
     fn ctrl_z_candidates(&self) -> impl Iterator<Item = &StoredSnapshot> {
         self.steps
             .values()

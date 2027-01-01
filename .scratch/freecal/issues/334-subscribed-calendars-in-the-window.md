@@ -30,3 +30,4 @@ Release: `release-0.1.md`, "What 0.1 includes". `GLOSSARY.md`, "Subscribed Calen
 
 - 2026-12-31: written in session 3 of `.scratch/release-0.1-work-plan.md`.
 - 2027-01-01, the user: `http://` addresses are fine, but the window warns that for a secret address https is advised. In the text and a box; the warning's wording is proposed, for the user to agree.
+- 2027-01-01, the user, on the wording of the warning for `http://`: OK.

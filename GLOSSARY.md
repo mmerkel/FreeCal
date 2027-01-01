@@ -142,6 +142,10 @@ _Avoid_: Reverting Undo, revert (Revert Change is an action of its own), rollbac
 What Ctrl+Z and Ctrl+Shift+Z step through, read from the Calendar History, newest first across all Calendars, passing over what the server brought in: Ctrl+Z takes back the newest of the user's own steps not yet taken back (a change, an import, a restore, a redo); Ctrl+Shift+Z takes back the newest Undo not yet taken back, until the user's next change. Ctrl+Z right after a redo takes back that redo. Steps only in Calendars marked read-only aren't in it until the mark goes. A restart doesn't reset it.
 _Avoid_: Session Undo, undo stack, History (on its own: an Event's History)
 
+**Undo Step**, or **step** where nothing else could be meant:
+The one earlier Snapshot that an Undo or a redo takes back, whole. It is blocked when it can't be taken back now: nothing is written, a toast says why, and it stays the next one. It is passed over while all its Events are in Read-only Calendars: Ctrl+Z goes on to the next older one.
+_Avoid_: Undo entry, undo action
+
 **Restore Version**:
 The action in An Event's History that makes one of its earlier versions current again, whole, the Recurring Event with all its Exceptions, in the Calendar it is in now, over every later change without asking. It is a change of the user's, sent like any and taken back by Ctrl+Z. It also restores the user's version of an Event in Conflict, or the version before a Server Event Merge.
 _Avoid_: Undo this Event, rollback, restore mine
@@ -479,6 +483,14 @@ _Avoid_: Stale write, edit conflict
 **Window Shown**:
 Whether the window has been shown since FreeCal started. Once it has, the shell no longer shows the window by itself when the frontend is slow to start, since the user may have closed it to the tray.
 _Avoid_: Shown once, first show
+
+**Forward Undo Step**:
+An Undo Step that Ctrl+Z may take back: a change of the user's own, an import, a restore or a redo.
+_Avoid_: Forward step
+
+**Back Undo Step**:
+An Undo as an Undo Step, which a redo may take back.
+_Avoid_: Back step, backward step
 
 **App ID**:
 The reverse-domain name the desktop knows an app by. FreeCal and FreeCal Dev each have their own.

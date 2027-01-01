@@ -60,3 +60,5 @@ Spec: US-146; "Calendar History". ADRs 0020, 0023. Layout: "Tables (end state)" 
   - Conformance Breaches: none.
 - 2026-12-31, the user, on decision 5: keep as built, an action only in a Read-only Calendar still ends redo. ADR 0020, "Ctrl+Z and redo scan the line", says so now. No code changes.
 - 2027-01-01, the user, on decisions 1, 3, 4 and 6: OK as built. ADR 0023, "Who may write", now names the trigger. 2 is still open: the user asked for more explanation. The code-only terms are approved; **forward step** and **back step** are approved in meaning, their names still open for a prefix "Undo" (329).
+- 2027-01-01, the user, on decision 2: OK as built, after more explanation. ADR 0020 says so now; no code changes.
+- 2027-01-01, the user, on the terms: **Forward Undo Step** and **Back Undo Step** instead of "forward step" and "back step". In `GLOSSARY.md` (Internals), ADR 0020 and the comments in `core/src/history/`; the code name `is_forward_step` stays.
