@@ -6,8 +6,12 @@
 
 mod support;
 
-use freecal_core::{ErrorCode, EventDraft, ScopeChoice, StartedBy};
-use support::{Harness, OnServer, add_account, dentist, draft, ics, newest_snapshot, reference};
+use freecal_core::{ErrorCode, EventDraft, EventEntryId, ScopeChoice, StartedBy};
+use support::radicale::{NewCalendar, Radicale, RewritingProxy};
+use support::{
+    Harness, OnServer, add_account, dentist, draft, ics, newest_snapshot, put_events, reference,
+    reschedule_all, timed,
+};
 
 /// The content of an Entry Version with its UID, as one line.
 const CONTENT: &str = "json_array(event_entry.uid, title, all_day, start_at, end_at, \
@@ -369,5 +373,102 @@ fn an_exception_deleted_here_goes_on_while_it_has_the_servers_mark() {
     on_server.put("weekly", weekly(&[12, 19]));
     on_server.sync_incoming_only();
     assert_ne!(event_entry(), first);
+    on_server.assert_marked_as_on_the_server();
+}
+
+impl OnServer {
+    fn event_entry(&self, title: &str) -> EventEntryId {
+        self.event(title).reference.identity.event
+    }
+
+    /// Deletes the Exception titled "Moved 12" of [`weekly`] and makes another
+    /// of its Occurrence, titled "Made again": the Recurring Event is moved
+    /// by an hour, which drops the Exception, and back. Gives back the two.
+    fn delete_and_make_again(&self) -> [EventEntryId; 2] {
+        let first = self.event_entry("Moved 12");
+        let weekly = self.event_entry("Weekly");
+        for (start, end) in [("11:00", "12:00"), ("10:00", "11:00")] {
+            let times = timed(
+                &format!("2026-10-05T{start}:00"),
+                &format!("2026-10-05T{end}:00"),
+            );
+            reschedule_all(&self.core, weekly, times).unwrap();
+        }
+        let occurrence = support::on(&self.core, "2026-10-12");
+        assert_eq!(occurrence.title, "Weekly", "the Exception is deleted");
+        self.core
+            .edit_occurrence(
+                &occurrence.reference,
+                ScopeChoice::This,
+                EventDraft {
+                    repeat: self.event("Weekly").repeat,
+                    ..draft(self.work, "Made again", occurrence.shown_times)
+                },
+            )
+            .unwrap();
+        let second = self.event_entry("Made again");
+        assert_ne!(second, first);
+        [first, second]
+    }
+}
+
+/// Ticket 282 (ADR 0019): an Exception deleted and made again here, and the
+/// Server Object changed meanwhile, whether the Exception is unchanged on the
+/// server or changed: it goes on in the first's Event Entry.
+#[test]
+fn an_exception_deleted_and_made_again_here_goes_on_in_the_first_ones_event_entry() {
+    let changed = || {
+        let text = String::from_utf8(weekly(&[12])).unwrap();
+        text.replace("Moved 12", "Changed 12").into_bytes()
+    };
+    for (on_the_server, title) in [(weekly(&[12, 19]), "Moved 12"), (changed(), "Changed 12")] {
+        let on_server = OnServer::with(&[("weekly", weekly(&[12]))]).writable();
+        let [first, _] = on_server.delete_and_make_again();
+
+        on_server.put("weekly", on_the_server);
+        on_server.sync_incoming_only();
+
+        assert_eq!(on_server.event_entry(title), first);
+        assert!(!on_server.titles().contains(&"Made again".to_owned()));
+        on_server.assert_marked_as_on_the_server();
+    }
+}
+
+/// Ticket 282 (ADR 0019, step 1): the send of an Exception deleted and made
+/// again here reaches the server, but its answer is lost. The next Incoming
+/// Sync finds the user's own content: it stays their Event Entry, and the
+/// server's mark moves to it from the first's.
+#[test]
+fn an_exception_made_again_stays_its_event_entry_after_a_send_whose_answer_was_lost() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::arranged(
+        Radicale::shared().user(),
+        NewCalendar::default(),
+        Radicale::create_calendar,
+        Some(&proxy.url),
+        put_events(&[("weekly", weekly(&[12]))]),
+    )
+    .writable();
+    let [first, second] = on_server.delete_and_make_again();
+    let marked = |event_entry: EventEntryId| {
+        on_server.harness.read_local_store::<bool>(&format!(
+            "SELECT server_version IS NOT NULL FROM event_entry WHERE id = {}",
+            support::number(event_entry)
+        ))
+    };
+
+    proxy.lose_answers_of_writes();
+    let lost = on_server
+        .core
+        .sync_account(on_server.account, StartedBy::FreeCal);
+    assert!(lost.is_err(), "the answer is lost");
+    proxy.come_back();
+    assert_eq!([marked(first), marked(second)], [[true], [false]]);
+
+    on_server.sync_incoming_only();
+
+    assert_eq!(on_server.event_entry("Made again"), second);
+    assert_eq!([marked(first), marked(second)], [[false], [true]]);
+    assert_eq!(on_server.differing(), [""; 0]);
     on_server.assert_marked_as_on_the_server();
 }

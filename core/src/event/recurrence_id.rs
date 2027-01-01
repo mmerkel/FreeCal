@@ -166,8 +166,9 @@ impl RecurrenceId {
     /// does, and tells whether it is the first of that form: the smallest
     /// of `ids` that takes it, in the order of recurrence IDs, so that two
     /// that take one form, as on one day beside an all-day start, keep one
-    /// winner whatever their order. For an import; an Incoming Sync goes by
-    /// Event Entry instead (ADR 0019, `sync/matching.rs`). Of two
+    /// winner whatever their order. For an import and the user's change of
+    /// timing; an Incoming Sync goes by Event Entry instead (ADR 0019,
+    /// `sync/matching.rs`). Of two
     /// equal ones, the one asked about first is first. Asked about another,
     /// it is first where none of `ids` takes its form.
     pub(crate) fn conforming_first_wins<'s>(

@@ -492,7 +492,8 @@ fn an_exception_changed_on_the_server_keeps_its_event_entry_in_another_zone() {
 
 /// Ticket 282 (ADR 0019): of two Exceptions on one day of a series the server
 /// made all-day, the one that named an Occurrence of the rule goes on, though
-/// the other is the older Event Entry.
+/// the other is the older Event Entry. Where the server's text has two for
+/// that day too, their order doesn't change that.
 #[test]
 fn of_two_exceptions_on_one_day_made_all_day_the_one_of_the_rule_goes_on() {
     let timed = series(
@@ -502,18 +503,21 @@ fn of_two_exceptions_on_one_day_made_all_day_the_one_of_the_rule_goes_on() {
             ("Of the rule", ":20261012T080000Z"),
         ],
     );
-    let synced = OnServer::with(&[("series", timed)]);
-    let event_entry = |title| synced.event(title).reference.identity.event;
-    let of_the_rule = event_entry("Of the rule");
+    let date = ";VALUE=DATE:20261012";
+    for exceptions in [
+        &[("Changed", date)][..],
+        &[("Changed", date), ("Also changed", date)],
+        &[("Also changed", date), ("Changed", date)],
+    ] {
+        let synced = OnServer::with_files(&[("series", timed.clone())]);
+        let event_entry = |title| synced.event(title).reference.identity.event;
+        let of_the_rule = event_entry("Of the rule");
 
-    let all_day = series(
-        "DTSTART;VALUE=DATE:20261005",
-        &[("Changed", ";VALUE=DATE:20261012")],
-    );
-    synced.put("series", all_day);
-    synced.sync();
+        synced.write("series", series("DTSTART;VALUE=DATE:20261005", exceptions));
+        synced.sync();
 
-    assert_eq!(event_entry("Changed"), of_the_rule);
+        assert_eq!(event_entry(exceptions[0].0), of_the_rule);
+    }
 }
 
 /// A weekly Recurring Event with the line `start`, and Exceptions by their

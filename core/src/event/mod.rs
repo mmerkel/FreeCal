@@ -1,10 +1,11 @@
 //! Events as the core loads and changes them. An Event is loaded as one
 //! value, [`Loaded`], with the other Events of its Calendar that share its
 //! UID: a Recurring Event comes with its rule and its Exceptions. The
-//! operations that need them all live here, so that only this module pairs
-//! Exceptions with their Occurrences, putting recurrence IDs into their one
-//! form beside the Event that isn't an Exception and comparing their texts
-//! (ADR 0022).
+//! operations that need them all live here: this module pairs Exceptions with
+//! their Occurrences, putting recurrence IDs into their one form beside the
+//! Event that isn't an Exception and comparing their texts (ADR 0022). Which
+//! Event Entry an Exception is that an Incoming Sync fetched is told by
+//! `sync/matching.rs` instead (ADR 0019).
 //! Every change the user makes to an Event goes through it: one that
 //! doesn't repeat is changed as one Occurrence alone would be (`scope.rs`).
 //!

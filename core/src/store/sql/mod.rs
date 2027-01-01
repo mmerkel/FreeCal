@@ -970,9 +970,9 @@ impl Store {
     }
 
     /// (new term, code only) The Entry Versions of the UID `uid` in the
-    /// Calendar `calendar_id` with the server's Current-Version Mark: what
-    /// the server held when it was last asked or written to, also of an Event
-    /// the user deleted or changed since. In the order of their Event
+    /// Calendar `calendar_id` with the server's Current-Version Mark:
+    /// what FreeCal last read from the server or wrote to it, also of an
+    /// Event the user deleted or changed since. In the order of their Event
     /// Entries.
     pub(crate) fn versions_with_server_mark(
         &self,
@@ -1367,8 +1367,9 @@ impl FromSql for SidebarWidth {
     }
 }
 
-/// The query of [`Store::current_version_of`], which an Undo's write runs
-/// for every Event Entry it writes (`SnapshotWriter::write_contents`).
+/// The query of [`Store::current_version_of`], which every write of
+/// an Event Entry runs (`SnapshotWriter::write_contents`), for an Undo and an
+/// Incoming Sync several times each.
 fn current_version_of_sql() -> String {
     format!(
         "SELECT {UID_EVENT}, {EVENT_FIELDS}, unimplemented FROM current_entry_version \

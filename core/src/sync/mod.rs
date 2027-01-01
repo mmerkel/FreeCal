@@ -6,7 +6,8 @@
 //! [`caldav`] (ADR 0015); this module holds what every Provider and both
 //! directions share: the entry that syncs a Calendar both ways and picks the
 //! Provider's Sync Engine ([`sync_calendar`]), the [`Recorder`] it makes
-//! Snapshots through, and the Write Permission. A Calendar's
+//! Snapshots through, and the Write Permission. Which Event Entry an incoming
+//! Exception is, the same for every Provider, is in `matching`. A Calendar's
 //! Events with one UID belong to the UID's Corresponding Server Object,
 //! and only that Server Object writes them (ADR 0015).
 

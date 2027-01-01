@@ -9,7 +9,7 @@ use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, EventSchedule, RecurrenceId, rule};
 use crate::store::EventEntryId;
 
-/// An Entry Version of one side, by its Event Entry.
+/// (new term, code only) An Entry Version of one side, by its Event Entry.
 type Stored<'a> = (EventEntryId, &'a EntryVersionContent);
 
 /// (new term, code only) The Event Entry each incoming Exception of one UID
@@ -60,8 +60,8 @@ pub(crate) fn match_exceptions(
     matched
 }
 
-/// Whether `stored`, an Exception of `occurrence`, has the content `incoming`
-/// once its recurrence ID has the incoming form.
+/// (new term, code only) Whether `stored`, an Exception of `occurrence`, has
+/// the content `incoming` once its recurrence ID has the incoming form.
 fn holds(
     stored: &EntryVersionContent,
     occurrence: &RecurrenceId,
@@ -72,8 +72,8 @@ fn holds(
     stored.canonical() == incoming.canonical()
 }
 
-/// The fields of the Event among `contents`, those of one UID, that isn't an
-/// Exception.
+/// (new term, code only) The fields of the Event among `contents`, those of
+/// one UID, that isn't an Exception.
 fn not_exception<'a>(
     contents: impl IntoIterator<Item = &'a EntryVersionContent>,
 ) -> Option<&'a EventFields> {
@@ -82,11 +82,12 @@ fn not_exception<'a>(
         .find(|fields| fields.recurrence_id.is_none())
 }
 
-/// The Exceptions of `side`, one side's Entry Versions of a UID, by the
-/// Occurrence each names in the form `schedule` gives it, that of the incoming
-/// Event that isn't an Exception. Where several name one, as two on one day
-/// once the server made the Recurring Event all-day, those that named an
-/// Occurrence of `side`'s own rule go first, then the older Event Entry.
+/// (new term, code only) The Exceptions of `side`, one side's Entry Versions
+/// of a UID, by the Occurrence each names in the form `schedule` gives it,
+/// that of the incoming Event that isn't an Exception. Where several name one,
+/// as two on one day once the server made the Recurring Event all-day, those
+/// that named an Occurrence of `side`'s own rule go first, then the older
+/// Event Entry. A cancelled Occurrence is none, as for the Occurrence Kind.
 fn by_occurrence<'a>(
     side: &[Stored<'a>],
     schedule: Option<&EventSchedule>,
@@ -103,13 +104,15 @@ fn by_occurrence<'a>(
     let conforming = RecurrenceId::conforming_among(&ids, schedule);
     let recurring = not_exception(side.iter().map(|(_, content)| *content))
         .filter(|fields| fields.rule().is_some());
-    let given = (recurring.map(|recurring| {
+    let of_the_rule = (recurring.map(|recurring| {
         let originals = ids.iter().map(|id| id.original_start(recurring.times()));
         rule::occurrences_at(recurring, originals)
     }))
     .unwrap_or_default();
     let named_one = |id: &RecurrenceId| {
-        recurring.is_some_and(|recurring| given.contains_key(&id.original_start(recurring.times())))
+        recurring.is_some_and(|recurring| {
+            of_the_rule.contains_key(&id.original_start(recurring.times()))
+        })
     };
     let mut by_occurrence: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for (id, event) in exceptions {

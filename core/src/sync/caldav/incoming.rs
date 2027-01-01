@@ -327,10 +327,10 @@ fn propagate(
     let current = snapshot_writer.events_with_uid(calendar_id, uid)?;
     let marked =
         (snapshot_writer.database_transaction()).versions_with_server_mark(calendar_id, uid)?;
-    let [marked, held] = [&marked, &current].map(|side| {
+    let [marked_side, current_side] = [&marked, &current].map(|side| {
         (side.iter().map(|event| (event.event_entry, &event.content))).collect::<Vec<_>>()
     });
-    let matched = match_exceptions(&marked, &held, &incoming);
+    let matched = match_exceptions(&marked_side, &current_side, &incoming);
     let not_exception = (current.iter())
         .find(|event| event.content.fields.recurrence_id.is_none())
         .map(|event| event.event_entry);

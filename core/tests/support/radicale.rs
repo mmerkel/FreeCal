@@ -522,12 +522,16 @@ pub fn closed_port_url() -> String {
 /// each connection unanswered, as a server that can't be reached. After
 /// [`RewritingProxy::drop_etags_of_writes`] it answers a `PUT` without the
 /// ETag, as RFC 4791 §5.3.4 lets a server that changed the text it stored.
+/// Between [`RewritingProxy::lose_answers_of_writes`] and
+/// [`RewritingProxy::come_back`] it passes a `PUT` on and closes the
+/// connection unanswered, as one that breaks once the server has written.
 pub struct RewritingProxy {
     pub url: String,
     bodies: Arc<Mutex<Vec<String>>>,
     rewriting: Arc<AtomicBool>,
     away: Arc<AtomicBool>,
     etagless_writes: Arc<AtomicBool>,
+    lost_answers: Arc<AtomicBool>,
 }
 
 impl RewritingProxy {
@@ -549,6 +553,8 @@ impl RewritingProxy {
         let gone = away.clone();
         let etagless_writes = Arc::new(AtomicBool::new(false));
         let without_etags = etagless_writes.clone();
+        let lost_answers = Arc::new(AtomicBool::new(false));
+        let loses = lost_answers.clone();
         let (marker, replacement, proxy) = (marker.to_owned(), replacement.to_owned(), url.clone());
         std::thread::spawn(move || {
             // A fresh connection for each request: Radicale may close an
@@ -584,6 +590,9 @@ impl RewritingProxy {
                     }
                 }
                 let mut response = agent.run(request.body(body).unwrap()).unwrap();
+                if method == "PUT" && loses.load(Ordering::SeqCst) {
+                    continue;
+                }
                 let mut answer = response.body_mut().read_to_string().unwrap_or_default();
                 if rewrites.load(Ordering::SeqCst) {
                     answer = answer.replace(&marker, &replacement);
@@ -613,6 +622,7 @@ impl RewritingProxy {
             rewriting,
             away,
             etagless_writes,
+            lost_answers,
         }
     }
 
@@ -626,9 +636,15 @@ impl RewritingProxy {
         self.away.store(true, Ordering::SeqCst);
     }
 
-    /// Passes requests through again.
+    /// Passes each `PUT` on and its answer not back from now on.
+    pub fn lose_answers_of_writes(&self) {
+        self.lost_answers.store(true, Ordering::SeqCst);
+    }
+
+    /// Passes requests and answers through again.
     pub fn come_back(&self) {
         self.away.store(false, Ordering::SeqCst);
+        self.lost_answers.store(false, Ordering::SeqCst);
     }
 
     /// Passes answers back unchanged from now on.
