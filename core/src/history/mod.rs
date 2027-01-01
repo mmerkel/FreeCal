@@ -552,6 +552,14 @@ impl<'a> SnapshotWriter<'a> {
             .ok_or(CoreError::EventNotFound)
     }
 
+    /// (new term, code only) Notes that what the window shows of the Calendar
+    /// `calendar_id` changed, so that the Signal for it is sent.
+    fn calendar_changed(&mut self, calendar_id: CalendarId) {
+        if !self.calendars.contains(&calendar_id) {
+            self.calendars.push(calendar_id);
+        }
+    }
+
     /// Notes that a Version Span of `event_entry`, of the Calendar
     /// `calendar_id`, began or ended: the Calendar changed, and, for every
     /// origin but an Incoming Sync, whose changes are what the server holds,
@@ -559,9 +567,7 @@ impl<'a> SnapshotWriter<'a> {
     /// a write into a Read-only one was refused already. The Unsent Changes
     /// go with ticket 192.
     fn changed(&mut self, event_entry: EventEntryId, calendar_id: CalendarId) -> Result<()> {
-        if !self.calendars.contains(&calendar_id) {
-            self.calendars.push(calendar_id);
-        }
+        self.calendar_changed(calendar_id);
         if !self.origin.is_incoming_sync() {
             self.database_transaction.add_unsent_change(
                 WRITE_PERMISSION,

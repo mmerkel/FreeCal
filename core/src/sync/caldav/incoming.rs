@@ -1,9 +1,10 @@
 //! The CalDAV Incoming Sync: what changed in a Calendar on its server, asked
 //! for before its Snapshot is begun ([`changes`]), then, in one Database
-//! Transaction, written to the CalDAV table and taken in as one Snapshot by the
-//! Incoming Sync Plan ([`sync::take_in`]). Fetched resources are matched with
-//! the Known Server Resources by address, and a CalDAV Server Object is its
-//! Calendar and UID: an Ambiguous UID is kept by one at a time (ADR 0015).
+//! Transaction, written to the CalDAV table and taken in as one Snapshot, or
+//! one for each page of a First Sync until ticket 194, by the Incoming Sync
+//! Plan ([`sync::take_in`]). Fetched resources are matched with the Known
+//! Server Resources by address, and a CalDAV Server Object is its Calendar and
+//! UID: an Ambiguous UID is kept by one at a time (ADR 0015).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -246,7 +247,7 @@ fn remove_at(
 /// several or a Server Object holds it already, keeps it, makes the others
 /// Ignored Resources holding `uid` (ADR 0015), and returns the Events of the
 /// one that keeps it; none where a Server Object that is no candidate does, as
-/// the server's Events are then those FreeCal has. The Server Object keeping
+/// the server's Events are then those with the server's mark. The Server Object keeping
 /// `uid` keeps it as long as it holds it: when it is a candidate, it keeps it,
 /// and when it is unchanged, no candidate does. With no Server Object keeping
 /// `uid`, as when it went in this Incoming Sync, removed, moved to another

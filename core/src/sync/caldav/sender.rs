@@ -14,7 +14,8 @@
 //! and a create on nothing being at its address. A success updates the table,
 //! moves the server's Current-Version Marks to the Entry Versions sent and
 //! removes the UID's Unsent Changes; a server change met while sending
-//! leaves them in place, for the Incoming Sync to find (ADR 0014). The
+//! leaves them in place, for the Incoming Sync to compare with what the
+//! server holds, which may replace them (ADRs 0019 and 0027). The
 //! Sender makes no Snapshot: the Calendar History holds every change since
 //! it was made.
 

@@ -198,8 +198,7 @@ fn sync_both_ways(
 /// UID it holds no more. Compares them with the user's current versions and
 /// the server's marks, read in the Database Transaction of `snapshot_writer`,
 /// and writes what the [`IncomingSyncPlan`] says in the same one (ADR 0019,
-/// "The invariant"). Called once per Snapshot, as its writer resets the
-/// Calendar's Unsent Changes.
+/// "The invariant").
 fn take_in(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,

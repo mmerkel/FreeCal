@@ -16,7 +16,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::time::Duration;
 
 use base64::Engine;
 use quick_xml::Writer;
@@ -525,6 +526,8 @@ pub fn closed_port_url() -> String {
 /// Between [`RewritingProxy::lose_answers_of_writes`] and
 /// [`RewritingProxy::come_back`] it passes a `PUT` on and closes the
 /// connection unanswered, as one that breaks once the server has written.
+/// [`RewritingProxy::hold_answer`] has it keep one answer back, as a slow
+/// server's.
 pub struct RewritingProxy {
     pub url: String,
     bodies: Arc<Mutex<Vec<String>>>,
@@ -532,6 +535,32 @@ pub struct RewritingProxy {
     away: Arc<AtomicBool>,
     etagless_writes: Arc<AtomicBool>,
     lost_answers: Arc<AtomicBool>,
+    to_hold: Arc<Mutex<Option<ToHold>>>,
+}
+
+/// The answer a [`RewritingProxy`] is to keep back: the next to a request
+/// whose body holds `text`.
+struct ToHold {
+    text: String,
+    reached: mpsc::Sender<()>,
+    released: mpsc::Receiver<()>,
+}
+
+/// An answer a [`RewritingProxy`] keeps back until this is dropped, and every
+/// later request with it.
+pub struct HeldAnswer {
+    reached: mpsc::Receiver<()>,
+    _release: mpsc::Sender<()>,
+}
+
+impl HeldAnswer {
+    /// Waits until the proxy has the answer, so what the server holds since
+    /// isn't in it.
+    pub fn wait(&self) {
+        (self.reached)
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the request whose answer is held");
+    }
 }
 
 impl RewritingProxy {
@@ -555,6 +584,8 @@ impl RewritingProxy {
         let without_etags = etagless_writes.clone();
         let lost_answers = Arc::new(AtomicBool::new(false));
         let loses = lost_answers.clone();
+        let to_hold = Arc::new(Mutex::new(None::<ToHold>));
+        let holds = to_hold.clone();
         let (marker, replacement, proxy) = (marker.to_owned(), replacement.to_owned(), url.clone());
         std::thread::spawn(move || {
             // A fresh connection for each request: Radicale may close an
@@ -572,10 +603,9 @@ impl RewritingProxy {
                     continue;
                 }
                 let (request_line, headers, body) = read_whole_request(&mut stream);
-                recorded
-                    .lock()
-                    .unwrap()
-                    .push(String::from_utf8_lossy(&body).into_owned());
+                let text = String::from_utf8_lossy(&body).into_owned();
+                let held = (holds.lock().unwrap()).take_if(|held| text.contains(&held.text));
+                recorded.lock().unwrap().push(text);
                 let mut parts = request_line.split(' ');
                 let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
                 let drop_etag = method == "PUT" && without_etags.load(Ordering::SeqCst);
@@ -612,6 +642,11 @@ impl RewritingProxy {
                     "Content-Length: {}\r\nConnection: close\r\n\r\n",
                     answer.len()
                 ));
+                if let Some(held) = held {
+                    held.reached.send(()).expect("the test holds the answer");
+                    // Released by the drop of the other end.
+                    assert!(held.released.recv().is_err());
+                }
                 reply(&mut stream, head.as_bytes());
                 reply(&mut stream, answer.as_bytes());
             }
@@ -623,6 +658,22 @@ impl RewritingProxy {
             away,
             etagless_writes,
             lost_answers,
+            to_hold,
+        }
+    }
+
+    /// Keeps back the answer to the next request whose body holds `text`.
+    pub fn hold_answer(&self, text: &str) -> HeldAnswer {
+        let (reached, when_reached) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        *self.to_hold.lock().unwrap() = Some(ToHold {
+            text: text.to_owned(),
+            reached,
+            released,
+        });
+        HeldAnswer {
+            reached: when_reached,
+            _release: release,
         }
     }
 

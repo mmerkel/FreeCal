@@ -41,11 +41,11 @@ core/src/
                             finish_calendar_sync stay, as they write the Sync Record
   event/                    propagate_to_events went in 282; pair_with_server, ServerPairing went in 187
   sync/
-    mod.rs                  one sync activity per Calendar (193)
+    mod.rs                  one sync activity per Calendar (193); `take_in`: reads the sides, plans,
+                            writes, for every Provider and for the read-back of 193 (changed in
+                            ticket 189: not in caldav/incoming.rs)
     matching.rs             which Event Entry an incoming Exception is, pure (282)
     plan.rs                 IncomingSyncPlan, pure (189)
-    mod.rs                  `take_in`: reads the sides, plans, writes, for every Provider and for
-                            the read-back of 193 (changed in ticket 189: not in caldav/incoming.rs)
     caldav/incoming.rs      fetch, then plan, then write (189); the Full Fetch (194)
     caldav/sender.rs        the Outgoing Sync: writes from Entry Versions (187), from the marks (192),
                             reads back (193), asks the Mass-Change Guard (201)

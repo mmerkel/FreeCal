@@ -21,7 +21,7 @@ Spec: "Sync engine". ADRs 0023 ("Who may write"), 0019 ("An Outgoing Sync"). Lay
 
 **Version:** 0.1
 
-**Switched-off tests:** turns on and rewrites `core/tests/caldav_send.rs`'s `a_write_answered_without_an_etag_*`, switched off by 189 with "until ticket 193".
+**Switched-off tests:** none. `core/tests/caldav_send.rs`'s `a_write_answered_without_an_etag_*` is on, as it passes after 189 (its review); rewritten here for the read-back.
 
 - [ ] An Incoming Sync and an Outgoing Sync of one Calendar never overlap, whoever starts them (test with a held request)
 - [ ] A write answered without an ETag is read back; the stored ETag is the read-back's
@@ -32,7 +32,7 @@ Spec: "Sync engine". ADRs 0023 ("Who may write"), 0019 ("An Outgoing Sync"). Lay
 - [ ] A change made while the Outgoing Sync ran is compared with the sent version as Base: sent next where the server stored that one unchanged, replaced by the server's form where it rewrote it
 - [ ] Someone else's change found in the read-back is in the same Incoming Sync Snapshot
 - [ ] A stop inside the closing Database Transaction leaves nothing of it written, and the next Incoming Sync fetches the resource again
-- [ ] The test above on again; the Store Check passes after every scenario
+- [ ] The test above rewritten; the Store Check passes after every scenario
 
 ## Comments
 

@@ -236,7 +236,7 @@ A Full Fetch run because a Calendar's last Full Fetch is more than a week old, t
 _Avoid_: Resync, consistency check, audit
 
 **Server Event Replacement**:
-What an Incoming Sync Snapshot does to one Event that both sides changed differently: the Server Version takes the place of the User's Version whole, nothing of the two combined, and nothing of the User's Version is sent. Where either side changed the Recurring Event itself, its Excluded Dates included, that is the Recurring Event with every Exception; where only Exceptions changed, it is only each Exception that both changed. The User's Version ends and stays in the Event's History. Until Server Event Merges and Conflicts are built, it also replaces what could be combined, and no Conflict is recorded (ADR 0027).
+What an Incoming Sync Snapshot does to one Event that both sides changed differently: the Server Version takes the place of the User's Version whole, nothing of the two combined, and nothing of the User's Version is sent. Where either side changed the Recurring Event itself, its Excluded Dates included, that is the Recurring Event with every Exception; where only Exceptions changed, it is only each Exception that both changed, unless an Event Entry would then be needed for two Occurrences. The User's Version ends and stays in the Event's History. Until Server Event Merges and Conflicts are built, it also replaces what could be combined, and no Conflict is recorded (ADR 0027).
 _Avoid_: Override (an Exception's name elsewhere), merge, auto-merge, resolution (the Resolution is the user's)
 
 **Conflict Event Entry**:

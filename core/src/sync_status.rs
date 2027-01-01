@@ -166,7 +166,7 @@ pub struct CalendarSyncStatus {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum OverallState {
-    /// An Event is in Conflict. Conflicts come with ticket 20.
+    /// An Event is in Conflict. Conflicts come with ticket 190.
     Conflict,
     /// An Account or Calendar has a Sync Error.
     SyncError,

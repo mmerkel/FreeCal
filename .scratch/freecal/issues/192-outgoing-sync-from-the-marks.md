@@ -21,7 +21,7 @@ Spec: US-62, US-63, US-72, US-131; "Sync engine"; "Local Store". ADR 0019 ("What
 
 **Version:** 0.1
 
-**Switched-off tests:** turns on and rewrites the tests of `core/tests/caldav_send.rs` that 189 switched off with "until ticket 192" (`an_edit_is_not_written_over_a_newer_*`, `an_update…`, `a_delete_without_a_stored_etag_waits`); `a_write_answered_without_an_etag_*` stays off until 193. **Rewritten:** `core/tests/offline_editing.rs`; the tests in `sync/caldav/sender.rs` on resource naming and refusals. **Deleted tests:** the Unsent Changes and Sent Event Rows group of `caldav_send.rs`; the stored send-failure tests of `sender.rs`.
+**Switched-off tests:** none. The ETag group of `core/tests/caldav_send.rs` (`an_edit_is_not_written_over_a_newer_*`, `an_update…`, `a_delete_without_a_stored_etag_waits`, `a_write_answered_without_an_etag_*`) is on, as it passes after 189 (its review), and stays green here; rewritten only where what it arranges is gone. **Rewritten:** `core/tests/offline_editing.rs`; the tests in `sync/caldav/sender.rs` on resource naming and refusals. **Deleted tests:** the Unsent Changes and Sent Event Rows group of `caldav_send.rs`; the stored send-failure tests of `sender.rs`.
 
 - [ ] The Sender reads what to send from the two marks; `unsent_change` and the Sent Event Rows are gone from the code and the schema
 - [ ] One closing Database Transaction per Outgoing Sync records the ETags and the server's marks of what was sent
@@ -30,7 +30,7 @@ Spec: US-62, US-63, US-72, US-131; "Sync engine"; "Local Store". ADR 0019 ("What
 - [ ] An edit and its Undo before any sync send nothing; an edit and an edit back by hand to the server's content send nothing and show no Unsent Mark
 - [ ] A stop between the requests and the closing Database Transaction is repaired by the next Incoming Sync
 - [ ] The Unsent Mark's data, the quit warning and the reason a send failed read as before through the core interface; `src/App.quit.test.ts` passes unchanged
-- [ ] The tests above on again, rewritten or deleted; the Store Check passes after every scenario
+- [ ] The tests above green, rewritten or deleted; the Store Check passes after every scenario
 - [ ] `GLOSSARY.md` follows: Unsent Change, Outgoing Sync, Sender, Combined Event Key, Read-only Calendar and User's Version where they speak of a kept list; Sent Event Rows goes
 - [ ] An Exception deleted and another made on its Occurrence before the sync are sent as one replacement; the server's mark then is on the second and no longer on the first
 

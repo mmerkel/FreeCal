@@ -8,8 +8,10 @@ mod support;
 use freecal_core::{
     BlockedReason, EventDraft, Scope, ScopeChoice, Signal, SnapshotId, StartedBy, UndoReply,
 };
+use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
-    OnServer, blocked, choice, ctrl_z, draft, ics, newest_snapshot, on, reference, timed,
+    OnServer, blocked, choice, ctrl_z, draft, ics, newest_snapshot, on, put_events, reference,
+    timed,
 };
 
 impl OnServer {
@@ -85,6 +87,20 @@ impl OnServer {
         self.core
             .sync_account(self.account, StartedBy::FreeCal)
             .unwrap();
+    }
+
+    /// Syncs, and runs `meanwhile` once the server answered with the changed
+    /// resources, before FreeCal has the answer.
+    fn during_a_fetch<T>(&self, proxy: &RewritingProxy, meanwhile: impl FnOnce() -> T) -> T {
+        let held = proxy.hold_answer("calendar-multiget");
+        std::thread::scope(|scope| {
+            let syncing = scope.spawn(|| self.sync());
+            held.wait();
+            let done = meanwhile();
+            drop(held);
+            syncing.join().unwrap();
+            done
+        })
     }
 
     /// The Calendar's titles, in the alphabet's order.
@@ -178,6 +194,26 @@ fn with_standup() -> OnServer {
     OnServer::with(&[("standup", titled("standup", "Standup"))]).writable()
 }
 
+/// Events titled `titles`, writable, and the proxy FreeCal reaches the server
+/// through.
+fn through_a_proxy(titles: &[&str]) -> (OnServer, RewritingProxy) {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let events: Vec<_> = (titles.iter())
+        .map(|title| (title.to_lowercase(), title))
+        .collect();
+    let events: Vec<_> = (events.iter())
+        .map(|(name, title)| (name.as_str(), titled(name, title)))
+        .collect();
+    let on_server = OnServer::arranged(
+        Radicale::shared().user(),
+        NewCalendar::default(),
+        Radicale::create_calendar,
+        Some(&proxy.url),
+        put_events(&events),
+    );
+    (on_server.writable(), proxy)
+}
+
 #[test]
 fn what_the_server_alone_changed_is_taken_in() {
     let on_server = OnServer::with(&[
@@ -193,6 +229,11 @@ fn what_the_server_alone_changed_is_taken_in() {
 
     assert_eq!(on_server.spans("begin", snapshot), 2);
     assert_eq!(on_server.spans("end", snapshot), 2);
+    let recorded = on_server.harness.read_local_store::<i64>(&format!(
+        "SELECT COUNT(*) FROM incoming_entry_version WHERE snapshot = {}",
+        snapshot.0
+    ));
+    assert_eq!(recorded, [2], "each version taken in");
     on_server.assert_follows_the_server(&["Created there", "Edited there"]);
 }
 
@@ -265,6 +306,24 @@ fn an_event_created_on_both_sides_is_the_servers() {
     on_server.assert_follows_the_server(&["Standup there"]);
 }
 
+/// As above with one content: the server's mark goes on the user's row.
+#[test]
+fn an_event_created_alike_on_both_sides_makes_no_snapshot() {
+    let on_server = OnServer::with(&[]).writable();
+    support::import(
+        &on_server.core,
+        on_server.work,
+        titled("standup", "Standup"),
+        freecal_core::ExistingEvents::Update,
+    );
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    on_server.put("standup", titled("standup", "Standup"));
+
+    assert_eq!(on_server.take_in(), None);
+
+    on_server.assert_follows_the_server(&["Standup"]);
+}
+
 #[test]
 fn an_event_deleted_on_both_sides_makes_no_snapshot() {
     let on_server = with_standup();
@@ -300,6 +359,45 @@ fn unsent_changes_that_end_without_a_snapshot_send_the_signal() {
     assert_eq!(on_server.unsent(on_server.work), 0);
     assert_eq!(on_server.take_in(), None);
     assert_eq!(signals(), []);
+}
+
+/// An Unsent Change made while an Incoming Sync fetches, which the sync ends
+/// without a Snapshot, as it is what the server holds: the window is told.
+#[test]
+fn a_change_made_during_an_incoming_sync_that_it_ends_sends_the_signal() {
+    let (on_server, proxy) = through_a_proxy(&["Standup"]);
+    on_server.put("standup", titled("standup", "Standup moved"));
+
+    let made = on_server.during_a_fetch(&proxy, || {
+        on_server.rename("Standup", "Standup moved");
+        assert_eq!(on_server.unsent(on_server.work), 1);
+        on_server.harness.signals.clear();
+        newest_snapshot(&on_server.harness)
+    });
+
+    assert_eq!(newest_snapshot(&on_server.harness), made);
+    let changed = Signal::OccurrencesChanged {
+        calendar_ids: vec![on_server.work],
+    };
+    let received = on_server.harness.signals.received_but_sync_status();
+    assert_eq!(received, [changed]);
+    on_server.assert_follows_the_server(&["Standup moved"]);
+}
+
+/// The user's side is read once the server's is fetched, so what the user
+/// changes meanwhile is kept, or replaced, as if changed before the sync.
+#[test]
+fn changes_made_during_an_incoming_sync_are_compared_like_earlier_ones() {
+    let (on_server, proxy) = through_a_proxy(&["Lunch", "Standup"]);
+    on_server.put("lunch", titled("lunch", "Lunch there"));
+
+    on_server.during_a_fetch(&proxy, || {
+        on_server.rename("Lunch", "Lunch here");
+        on_server.rename("Standup", "Standup here");
+        on_server.create("Created here");
+    });
+
+    on_server.assert_still_to_be_sent(&["Standup here", "Lunch there", "Created here"], 2);
 }
 
 /// A property FreeCal doesn't show counts like any field: changed there

@@ -8,7 +8,7 @@ use crate::event::Source;
 use crate::store::StoredEvent;
 use crate::sync::plan::IncomingSyncPlan;
 
-/// (new term) The one way an Incoming Sync writes Entry Versions, in the
+/// (new term, glossary) Writes the Entry Versions of an Incoming Sync, in the
 /// Database Transaction of its caller's [`SnapshotWriter`]. It writes an
 /// [`IncomingSyncPlan`] whole and has no operation that moves the server's
 /// marks alone (ADR 0019, "The invariant").
@@ -66,10 +66,11 @@ impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
             plan.uids().iter().map(|uid_plan| uid_plan.uid()),
             snapshot_writer.made_at,
         )?;
-        // The sync sends the Signal for the Unsent Changes it began with; this
-        // is for one made since, which has no Snapshot here either.
-        if reset && !snapshot_writer.calendars.contains(&calendar_id) {
-            snapshot_writer.calendars.push(calendar_id);
+        // For an Unsent Change the user made while the sync ran and this
+        // ended without a Snapshot: `Core::sync_calendar` sends the Signal
+        // only for those there were when the sync began.
+        if reset {
+            snapshot_writer.calendar_changed(calendar_id);
         }
         Ok(())
     }

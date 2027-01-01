@@ -971,9 +971,10 @@ impl Store {
 
     /// (new term, code only) The Entry Versions of the UID `uid` in the
     /// Calendar `calendar_id` with the server's Current-Version Mark:
-    /// what FreeCal last read from the server or wrote to it, also of an
-    /// Event the user deleted or changed since. In the order of their Event
-    /// Entries.
+    /// what the server held when FreeCal last read from it or wrote to it, as
+    /// the version read, the one sent, or the user's with the same content.
+    /// Also of an Event the user deleted or changed since. In the order of
+    /// their Event Entries.
     pub(crate) fn versions_with_server_mark(
         &self,
         calendar_id: CalendarId,

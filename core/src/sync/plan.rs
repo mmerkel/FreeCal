@@ -27,9 +27,9 @@ pub(crate) struct UidSides {
     pub(crate) theirs: Vec<EntryVersionContent>,
 }
 
-/// (new term) What one Incoming Sync will write of the UIDs it fetched in
-/// one Calendar. Only this module makes one, so that what is written and the
-/// server's Current-Version Marks that move with it are decided together.
+/// What one Incoming Sync will write of the UIDs it fetched in one Calendar.
+/// Its fields are private, so that this module alone decides what is written
+/// and the server's Current-Version Marks that move with it, together.
 /// Without a field for the CalDAV resources: their ETags are the Provider's,
 /// written in the same Database Transaction.
 pub(crate) struct IncomingSyncPlan<'a> {
@@ -116,15 +116,11 @@ impl<'a> UidPlan<'a> {
     }
 }
 
-/// An Occurrence as the comparison names it: none for the Event that isn't
-/// an Exception.
-type Key = Option<RecurrenceId>;
-
-/// (new term, code only) One side's versions by their Occurrences, each
-/// Exception's recurrence ID in the form the server's Events give it, several
-/// where that form gives two one Occurrence, the one that counts first
-/// ([`by_occurrence`]).
-struct StoredSide<'a>(BTreeMap<Key, Vec<(&'a UidEvent, EntryVersionContent)>>);
+/// (new term, code only) One side's versions by their Occurrences, keyed as
+/// in [`UidVersions`], each Exception's recurrence ID in the form the server's
+/// Events give it, several where that form gives two one Occurrence, the one
+/// that counts first ([`by_occurrence`]).
+struct StoredSide<'a>(BTreeMap<Option<RecurrenceId>, Vec<(&'a UidEvent, EntryVersionContent)>>);
 
 impl<'a> StoredSide<'a> {
     fn new(side: &'a [UidEvent], schedule: Option<&EventSchedule>) -> Self {
@@ -138,14 +134,15 @@ impl<'a> StoredSide<'a> {
             content.fields.recurrence_id = Some(occurrence.clone());
             (event, content)
         };
-        let mut by_key: BTreeMap<Key, Vec<_>> = (by_occurrence(&stored(side), schedule).iter())
-            .map(|(occurrence, versions)| {
-                let versions = (versions.iter())
-                    .map(|&(event_entry, _)| in_form(occurrence, event_entry))
-                    .collect();
-                (Some(occurrence.clone()), versions)
-            })
-            .collect();
+        let mut by_key: BTreeMap<Option<RecurrenceId>, Vec<_>> =
+            (by_occurrence(&stored(side), schedule).iter())
+                .map(|(occurrence, versions)| {
+                    let versions = (versions.iter())
+                        .map(|&(event_entry, _)| in_form(occurrence, event_entry))
+                        .collect();
+                    (Some(occurrence.clone()), versions)
+                })
+                .collect();
         let not_exception = (side.iter())
             .find(|event| event.content.fields.recurrence_id.is_none())
             .map(|event| vec![(event, event.content.clone())]);
@@ -154,12 +151,12 @@ impl<'a> StoredSide<'a> {
     }
 
     /// The versions of an Occurrence, the one that counts first.
-    fn at(&self, key: &Key) -> &[(&'a UidEvent, EntryVersionContent)] {
+    fn at(&self, key: &Option<RecurrenceId>) -> &[(&'a UidEvent, EntryVersionContent)] {
         self.0.get(key).map_or(&[], Vec::as_slice)
     }
 
     /// The version of an Occurrence that takes part in the comparison.
-    fn first(&self, key: &Key) -> Option<&'a UidEvent> {
+    fn first(&self, key: &Option<RecurrenceId>) -> Option<&'a UidEvent> {
         self.at(key).first().map(|&(event, _)| event)
     }
 
@@ -170,7 +167,7 @@ impl<'a> StoredSide<'a> {
     }
 
     /// The canonical form of an Event Entry's version, with the Occurrence.
-    fn forms(&self) -> BTreeMap<EventEntryId, (&Key, String)> {
+    fn forms(&self) -> BTreeMap<EventEntryId, (&Option<RecurrenceId>, String)> {
         (self.0.iter())
             .flat_map(|(key, versions)| {
                 (versions.iter())
@@ -181,7 +178,7 @@ impl<'a> StoredSide<'a> {
 
     /// The canonical forms of an Occurrence's versions, sorted, so whatever
     /// Event Entries they have.
-    fn contents_at(&self, key: &Key) -> Vec<String> {
+    fn contents_at(&self, key: &Option<RecurrenceId>) -> Vec<String> {
         let mut contents: Vec<_> = (self.at(key).iter())
             .map(|(_, content)| content.canonical())
             .collect();
@@ -203,9 +200,9 @@ struct ComparedSides<'a> {
     uid: &'a str,
     base: StoredSide<'a>,
     ours: StoredSide<'a>,
-    theirs: BTreeMap<Key, &'a EntryVersionContent>,
+    theirs: BTreeMap<Option<RecurrenceId>, &'a EntryVersionContent>,
     /// None for an Event that is a new Event Entry, as far as the sides tell.
-    event_entries: BTreeMap<Key, EventEntryId>,
+    event_entries: BTreeMap<Option<RecurrenceId>, EventEntryId>,
 }
 
 impl<'a> ComparedSides<'a> {
@@ -216,15 +213,20 @@ impl<'a> ComparedSides<'a> {
             ours,
             theirs,
         } = sides;
-        let theirs_by_key: BTreeMap<Key, &EntryVersionContent> = (theirs.iter())
+        let theirs_by_key: BTreeMap<Option<RecurrenceId>, &EntryVersionContent> = (theirs.iter())
             .map(|content| (content.fields.recurrence_id.clone(), content))
             .collect();
+        assert_eq!(
+            theirs_by_key.len(),
+            theirs.len(),
+            "the server's Events are one for each Occurrence"
+        );
         let schedule = (theirs_by_key.get(&None)).map(|content| &content.fields.schedule);
         let (base_side, ours_side) = (
             StoredSide::new(base, schedule),
             StoredSide::new(ours, schedule),
         );
-        let mut event_entries: BTreeMap<Key, EventEntryId> =
+        let mut event_entries: BTreeMap<Option<RecurrenceId>, EventEntryId> =
             (match_exceptions(&stored(base), &stored(ours), theirs).into_iter())
                 .map(|(occurrence, event_entry)| (Some(occurrence), event_entry))
                 .collect();
@@ -247,7 +249,10 @@ impl<'a> ComparedSides<'a> {
 
     /// The plan that decides each Occurrence by its own outcome; none where
     /// the whole UID follows the server.
-    fn decided(&self, outcomes: &BTreeMap<Key, OccurrenceOutcome>) -> Option<UidPlan<'a>> {
+    fn decided(
+        &self,
+        outcomes: &BTreeMap<Option<RecurrenceId>, OccurrenceOutcome>,
+    ) -> Option<UidPlan<'a>> {
         // What FreeCal could combine is replaced too in 0.1 (ADR 0027).
         let follows = |outcome: &OccurrenceOutcome| match outcome {
             OccurrenceOutcome::Theirs
@@ -299,14 +304,15 @@ impl<'a> ComparedSides<'a> {
     /// marks; none where one Event Entry would be needed for both.
     fn plan(
         &self,
-        followed: &BTreeSet<&Key>,
+        followed: &BTreeSet<&Option<RecurrenceId>>,
         mut marks: BTreeMap<EventEntryId, &'a UidEvent>,
     ) -> Option<UidPlan<'a>> {
-        let ours: BTreeMap<EventEntryId, (&Key, &'a UidEvent)> = (self.ours.0.iter())
-            .flat_map(|(key, versions)| {
-                (versions.iter()).map(move |&(event, _)| (event.event_entry, (key, event)))
-            })
-            .collect();
+        let ours: BTreeMap<EventEntryId, (&Option<RecurrenceId>, &'a UidEvent)> =
+            (self.ours.0.iter())
+                .flat_map(|(key, versions)| {
+                    (versions.iter()).map(move |&(event, _)| (event.event_entry, (key, event)))
+                })
+                .collect();
         let mut contents: BTreeMap<EventEntryId, Option<EntryVersionContent>> = (ours.iter())
             .filter(|(_, (key, _))| followed.contains(key))
             .map(|(&event_entry, _)| (event_entry, None))
@@ -363,7 +369,9 @@ impl<'a> ComparedSides<'a> {
         (contents.keys())
             .filter(|event_entry| {
                 let (before, after) = (base.get(event_entry), ours.get(event_entry));
-                let form = |version: Option<&(&Key, String)>| version.map(|(_, form)| form.clone());
+                let form = |version: Option<&(&Option<RecurrenceId>, String)>| {
+                    version.map(|(_, form)| form.clone())
+                };
                 form(before) != form(after)
                     && form(after) != taken.get(event_entry).cloned()
                     && (before.iter().chain(after.iter()))
@@ -948,5 +956,55 @@ mod tests {
             ..Planned::default()
         };
         assert_eq!(plan, expected);
+    }
+
+    /// As above where the user's changes alone moved an Event Entry to the
+    /// Occurrence of another: both would keep the server's mark on it. That
+    /// the user's deletion is replaced isn't in the plan, as the Event comes
+    /// back as a new Event Entry; no change in FreeCal leads here.
+    #[test]
+    fn an_event_entry_marked_for_two_occurrences_replaces_the_whole_uid() {
+        let plan = planned(
+            with_exceptions("S", &[(2, "A", MONDAY), (3, "A", TUESDAY)]),
+            with_exceptions("S", &[(2, "A", TUESDAY)]),
+            vec![series("S"), exception("A", MONDAY), exception("A", TUESDAY)],
+        );
+        let expected = Planned {
+            added: vec!["A".to_owned()],
+            marks: vec![marked(1), users(2)],
+            ..Planned::default()
+        };
+        assert_eq!(plan, expected);
+    }
+
+    /// The Recurring Event's own Event Entry counts as changed where the
+    /// server alone dropped or added it and kept the Exceptions.
+    #[test]
+    fn a_recurring_event_dropped_or_added_by_the_server_alone_replaces_the_whole_uid() {
+        let alone = |title| vec![(2, exception(title, MONDAY))];
+        let dropped = planned(
+            with_exceptions("S", &[(2, "A", MONDAY)]),
+            with_exceptions("S", &[(2, "Mine", MONDAY)]),
+            vec![exception("A", MONDAY)],
+        );
+        let expected = Planned {
+            contents: vec![(1, None), (2, Some("A".to_owned()))],
+            replaced: vec![2],
+            ..Planned::default()
+        };
+        assert_eq!(dropped, expected);
+
+        let added = planned(
+            alone("A"),
+            alone("Mine"),
+            vec![series("S"), exception("A", MONDAY)],
+        );
+        let expected = Planned {
+            contents: writes(&[(2, "A")]),
+            added: vec!["S".to_owned()],
+            replaced: vec![2],
+            ..Planned::default()
+        };
+        assert_eq!(added, expected);
     }
 }
