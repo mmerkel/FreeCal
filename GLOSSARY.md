@@ -363,11 +363,11 @@ What an iCalendar text holds outside its Events, directly in its `VCALENDAR`, su
 _Avoid_: Calendar properties, header
 
 **Ignored Resource**:
-A CalDAV resource the Sync Engine fetched but doesn't keep in the CalDAV table, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that only a Full Fetch fetches it again before it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It has no Events and no Entry Versions.
+A CalDAV resource the Sync Engine fetched but doesn't keep in the CalDAV table, such as one holding several UIDs, one without Events (only tasks) or one it couldn't read. It is remembered with its ETag, so that only a Full Fetch fetches it again before it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It has no Events and no Entry Versions.
 _Avoid_: Skipped object, rejected resource
 
 **Forget an Ignored Resource**:
-Remove an Ignored Resource from the Sync Engine's memory, as an Incoming Sync finds it gone from the server, kept in the CalDAV table now, or holding nothing FreeCal keeps.
+Remove an Ignored Resource from the Sync Engine's memory, as an Incoming Sync finds it gone from the server or kept in the CalDAV table now.
 _Avoid_: Unignore, release
 
 **Ambiguous UID**:

@@ -498,6 +498,76 @@ fn a_server_without_sync_tokens_is_asked_only_for_what_its_etags_say_changed() {
     assert_eq!(proxy.requests_holding("sync-collection"), 0);
 }
 
+/// What a whole listing doesn't name is gone from the server, so one that isn't
+/// whole makes the sync fail: cut off, without the Calendar itself, or said by
+/// the server to be cut short (507).
+#[test]
+fn a_listing_cut_short_takes_no_event_for_gone() {
+    let response = |href: &str, kind: &str, status: &str| {
+        format!(
+            "<response><href>{href}</href><propstat><prop><resourcetype>{kind}</resourcetype>\
+             </prop><status>HTTP/1.1 200 OK</status></propstat></response>{status}"
+        )
+    };
+    let multistatus = |inner: &str| {
+        format!(
+            "<multistatus xmlns=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\">\
+             {inner}</multistatus>"
+        )
+    };
+    let calendar = response("./", "<collection/><C:calendar/>", "");
+    let too_long = "<response><href>./</href>\
+                    <status>HTTP/1.1 507 Insufficient Storage</status></response>";
+    let whole = multistatus(&calendar);
+    let answers = [
+        String::new(),
+        whole.replace("</multistatus>", ""),
+        multistatus(""),
+        multistatus(&response("inner/", "<collection/>", "")),
+        multistatus(&response("./", "<collection/><C:calendar/>", too_long)),
+    ];
+    let proxy = RewritingProxy::without_sync_tokens(Radicale::shared());
+    let times = ("DTSTART:20261005T070000Z", "DTEND:20261005T073000Z");
+    let standup = ics(&event("standup", times.0, times.1));
+    let on_server = OnServer::through(&proxy, &[("standup", standup)]);
+    let sync = || (on_server.core).sync_account(on_server.account, StartedBy::FreeCal);
+
+    for answer in &answers {
+        proxy.answer_instead("sync-token", answer);
+
+        let synced = sync();
+
+        assert!(synced.is_err(), "{answer}");
+        assert_eq!(on_server.titles(), ["standup"], "{answer}");
+    }
+
+    // Whole and without a member: the Event is gone.
+    proxy.answer_instead("sync-token", &whole);
+    sync().unwrap();
+    assert_eq!(on_server.titles(), Vec::<String>::new());
+
+    proxy.answer_again();
+    sync().unwrap();
+    assert_eq!(on_server.titles(), ["standup"]);
+}
+
+/// The listing says that an Event went, but the fetch of another fails.
+#[test]
+fn a_fetch_that_fails_after_the_listing_takes_no_event_for_gone() {
+    let proxy = RewritingProxy::without_sync_tokens(Radicale::shared());
+    let times = ("DTSTART:20261005T070000Z", "DTEND:20261005T073000Z");
+    let at_seven = |uid| ics(&event(uid, times.0, times.1));
+    let on_server = OnServer::through(&proxy, &[("standup", at_seven("standup"))]);
+    on_server.delete_on_the_server("standup");
+    on_server.put("review", at_seven("review"));
+    proxy.overload("calendar-multiget");
+
+    let synced = (on_server.core).sync_account(on_server.account, StartedBy::FreeCal);
+
+    assert!(synced.is_err());
+    assert_eq!(on_server.titles(), ["standup"]);
+}
+
 #[test]
 fn an_overloaded_server_isnt_asked_for_a_full_fetch() {
     let standup = event(

@@ -1318,11 +1318,13 @@ mod server_objects {
         assert!(line.ends_with(expected), "{line}");
     }
 
-    /// A server without sync tokens gives a resource holding only tasks again
-    /// at every Incoming Sync. The Log says nothing of it (ADR 0017), neither
-    /// what it holds at the calendar level nor its RFC violations.
+    /// A resource holding only tasks is remembered with its ETag, so a server
+    /// without sync tokens is asked for it again only once it changed, or in a
+    /// Full Fetch. The Log says nothing of it (ADR 0017), neither that it is
+    /// ignored, nor what it holds at the calendar level, nor its RFC
+    /// violations.
     #[test]
-    fn a_resource_without_events_writes_no_log_line_at_any_sync() {
+    fn a_resource_without_events_is_fetched_once_and_writes_no_log_line() {
         let tasks = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n\
                      CALSCALE:JULIAN\r\nCOLOR:red\r\nBEGIN:VTODO\r\nUID:todo\r\n\
                      DTSTAMP:20261001T000000Z\r\nSUMMARY:Todo\r\nEND:VTODO\r\n\
@@ -1335,12 +1337,22 @@ mod server_objects {
         captured_log::start();
 
         let synced = OnServer::files_through(&proxy, &files);
-        for _ in 0..2 {
-            synced.next_sync(ToldBy::ETags);
+        let sync = |told_by| {
+            synced.next_sync(told_by);
             let fetches = proxy.requests_holding("todo.ics");
             synced.sync();
-            let fetches = proxy.requests_holding("todo.ics") - fetches;
-            assert_eq!(fetches, 1, "the tasks are fetched again");
+            proxy.requests_holding("todo.ics") - fetches
+        };
+        for told_by in ToldBy::ALL {
+            let again = usize::from(told_by == ToldBy::FullFetch);
+            assert_eq!(sync(told_by), again, "{told_by:?}");
+        }
+        for told_by in ToldBy::ALL {
+            synced.write(
+                "todo",
+                tasks.replace("Todo", &format!("{told_by:?}")).into_bytes(),
+            );
+            assert_eq!(sync(told_by), 1, "changed, {told_by:?}");
         }
 
         assert_eq!(synced.titles(), ["Standup"]);
@@ -1348,6 +1360,19 @@ mod server_objects {
             .filter(|(_, line)| line.contains("todo.ics"))
             .collect();
         assert_eq!(lines, []);
+
+        for told_by in ToldBy::ALL {
+            synced.write("todo", titled("todo", "Now an Event", "20261006"));
+            assert_eq!(sync(told_by), 1, "{told_by:?}");
+            assert_eq!(synced.titles(), ["Standup", "Now an Event"], "{told_by:?}");
+            synced.write("todo", tasks.as_bytes().to_vec());
+            assert_eq!(sync(told_by), 1, "{told_by:?}");
+            assert_eq!(synced.titles(), ["Standup"], "{told_by:?}");
+        }
+        synced.delete_on_the_server("todo");
+        for told_by in ToldBy::ALL {
+            assert_eq!(sync(told_by), 0, "gone, {told_by:?}");
+        }
     }
 
     /// A Full Fetch reads every Server Object again, but the Log line of one

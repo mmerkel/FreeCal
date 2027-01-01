@@ -14,8 +14,8 @@ use chrono_tz::Tz;
 
 use super::{
     CheckedResource, Holds, Ignored, KnownServerResource, ResourceVersion, fixed_order,
-    forget_ignored, ignore, ignored_to_fetch, keep_object, read_caldav_resource, remove_object,
-    unreadable,
+    forget_ignored, ignore, ignore_without_events, ignored_to_fetch, keep_object,
+    read_caldav_resource, remove_object, unreadable,
 };
 use crate::event;
 use crate::history::{SnapshotOrigin, SnapshotWriter};
@@ -120,11 +120,11 @@ impl Candidate<'_> {
 /// The resources holding one UID, an Ambiguous UID when there are several,
 /// compete to keep it as [`keep`] decides; the one keeping it is the UID's
 /// Server Object, whose Events are what the server holds of the UID, and the
-/// others are Ignored Resources. A resource holding nothing FreeCal keeps isn't
-/// kept; one holding several UIDs, which RFC 4791 §4.1 forbids, or an Event
-/// that doesn't repeat with Exceptions, which RFC 5545 forbids, is an Ignored
-/// Resource ([`ignore`]), and an Ignored Resource that now holds nothing, or is
-/// removed, is forgotten. One FreeCal can't read loses its ETag, so that it is
+/// others are Ignored Resources. One holding several UIDs, which RFC 4791 §4.1
+/// forbids, or an Event that doesn't repeat with Exceptions, which RFC 5545
+/// forbids, is an Ignored Resource ([`ignore`]), and so is one without Events
+/// ([`ignore_without_events`]). An Ignored Resource that is removed is
+/// forgotten. One FreeCal can't read loses its ETag, so that it is
 /// fetched again ([`unreadable`]): a Server Object keeps its UID and the Events
 /// of its last readable version, an Ignored Resource its UID, and a new one
 /// becomes an Ignored Resource. A Server Object holds its whole UID, so its
@@ -178,7 +178,9 @@ pub(super) fn keep_and_take_in(
         })?);
         match holds {
             Holds::Unreadable => unreadable(snapshot_writer, calendar_id, href)?,
-            Holds::NoEvents => forget_ignored(snapshot_writer, calendar_id, href)?,
+            Holds::NoEvents => {
+                ignore_without_events(snapshot_writer, calendar_id, &ResourceVersion::of(object))?;
+            }
             Holds::SeveralUids(uids) => {
                 ignore(
                     snapshot_writer,

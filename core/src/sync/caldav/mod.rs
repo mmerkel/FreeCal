@@ -6,7 +6,8 @@
 //! ([`Holds::keeps`]) and the Ignored Resources fetched again for a
 //! takeover ([`ignored_to_fetch`]), the CalDAV resources it doesn't keep,
 //! the Ignored Resources: remembering them and their Log lines
-//! ([`ignore`]), and the resources it can't read ([`unreadable`]).
+//! ([`ignore`], [`ignore_without_events`]), and the resources it can't read
+//! ([`unreadable`]).
 
 pub(crate) mod incoming;
 pub(crate) mod sender;
@@ -61,7 +62,8 @@ pub(crate) struct KnownServerResource {
     pub etag: Option<String>,
     /// The UID it holds as FreeCal last read it: the one a Server Object
     /// keeps, or the one an Ignored Resource holds that a Server Object
-    /// keeps; none for an Ignored Resource holding several or not read.
+    /// keeps; none for an Ignored Resource holding several or no Events, or
+    /// not read.
     pub uid: Option<String>,
     /// Whether it is an Ignored Resource.
     pub ignored: bool,
@@ -115,7 +117,7 @@ fn fixed_order(href: &str, only_exceptions: bool) -> (bool, &str) {
 enum Holds {
     /// FreeCal can't read it.
     Unreadable,
-    /// No Events: nothing FreeCal keeps.
+    /// No Events, such as only tasks: an Ignored Resource.
     NoEvents,
     /// Events of several UIDs, in the order of its Events, which RFC 4791
     /// §4.1 forbids: an Ignored Resource.
@@ -203,8 +205,7 @@ impl CheckedResource {
 /// an ETag, where they are known of ([`losses_known`], with the UIDs `marked`);
 /// and nothing of one without Events, such as one holding only tasks: it gets
 /// no row in the CalDAV table ([`Holds::NoEvents`]), so FreeCal never writes it
-/// and nothing of it is lost, and each Incoming Sync that lists the whole
-/// Calendar fetches it again (ADR 0017).
+/// and nothing of it is lost (ADR 0017).
 fn read_caldav_resource(
     calendar_id: CalendarId,
     CheckedResource { object, losses }: &CheckedResource,
@@ -414,9 +415,24 @@ fn ignore(
     Ok(())
 }
 
+/// (new term, code only) Remembers `object`, a CalDAV resource of a Calendar
+/// without Events, such as one holding only tasks, as an Ignored Resource, as
+/// [`ignore`] does, so that a server without sync tokens isn't asked for it at
+/// every Incoming Sync (ADR 0019). It breaks no rule and FreeCal loses nothing
+/// of it, so there is nothing to write to the Log (ADR 0017).
+fn ignore_without_events(
+    snapshot_writer: &SnapshotWriter,
+    calendar_id: CalendarId,
+    object: &ResourceVersion,
+) -> Result<()> {
+    (snapshot_writer.database_transaction())
+        .ignore_resource(WRITE_PERMISSION, calendar_id, object, None)
+        .map(drop)
+}
+
 /// Forgets the Ignored Resource at `href` in a Calendar, if there is one,
-/// as an Incoming Sync finds it gone from the server or no longer breaking
-/// a rule. Keeping a resource forgets it too ([`keep_object`]).
+/// as an Incoming Sync finds it gone from the server. Keeping a resource
+/// forgets it too ([`keep_object`]).
 fn forget_ignored(
     snapshot_writer: &SnapshotWriter,
     calendar_id: CalendarId,

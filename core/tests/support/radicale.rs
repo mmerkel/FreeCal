@@ -540,6 +540,7 @@ pub struct RewritingProxy {
     lost_answers: Arc<AtomicBool>,
     refused_writes: Arc<AtomicBool>,
     overloaded: Arc<Mutex<Option<String>>>,
+    instead: Arc<Mutex<Option<(String, String)>>>,
     to_hold: Arc<Mutex<Option<ToHold>>>,
     stored_form: Arc<Mutex<Option<(String, String)>>>,
 }
@@ -599,6 +600,8 @@ impl RewritingProxy {
         let refuses = refused_writes.clone();
         let overloaded = Arc::new(Mutex::new(None::<String>));
         let overloads = overloaded.clone();
+        let instead = Arc::new(Mutex::new(None::<(String, String)>));
+        let answers_instead = instead.clone();
         let to_hold = Arc::new(Mutex::new(None::<ToHold>));
         let holds = to_hold.clone();
         let stored_form = Arc::new(Mutex::new(None::<(String, String)>));
@@ -623,7 +626,19 @@ impl RewritingProxy {
                 let held = (holds.lock().unwrap()).take_if(|held| text.contains(&held.text));
                 let overload = (overloads.lock().unwrap().as_ref())
                     .is_some_and(|overloaded| text.contains(overloaded));
+                let instead = (answers_instead.lock().unwrap().clone())
+                    .filter(|(asked, _)| text.contains(asked));
                 recorded.lock().unwrap().push(text);
+                if let Some((_, answer)) = instead {
+                    let head = format!(
+                        "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n",
+                        answer.len()
+                    );
+                    reply(&mut stream, head.as_bytes());
+                    reply(&mut stream, answer.as_bytes());
+                    return;
+                }
                 if overload {
                     reply(
                         &mut stream,
@@ -709,9 +724,21 @@ impl RewritingProxy {
             lost_answers,
             refused_writes,
             overloaded,
+            instead,
             to_hold,
             stored_form,
         }
+    }
+
+    /// (new term, code only) Answers each request whose body holds `text` with
+    /// the `multistatus` text `answer` from now on, without passing it on.
+    pub fn answer_instead(&self, text: &str, answer: &str) {
+        *self.instead.lock().unwrap() = Some((text.to_owned(), answer.to_owned()));
+    }
+
+    /// Passes the requests of [`Self::answer_instead`] on again.
+    pub fn answer_again(&self) {
+        *self.instead.lock().unwrap() = None;
     }
 
     /// Answers each request whose body holds `text` with 503 (Service

@@ -138,9 +138,8 @@ pub(crate) struct CalendarSyncResult {
 /// nothing tells what changed ([`Remote::changes`]). Sending first gets the
 /// user's changes to the server soonest, and the Incoming Sync right after
 /// finds what failed a precondition. The price: a server change since the last
-/// sync makes a
-/// write fail its precondition, a request in vain, where an Incoming Sync
-/// first would have read the new version beforehand. A failure of the
+/// sync makes a write fail its precondition, a request in vain, where an
+/// Incoming Sync first would have read the new version beforehand. A failure of the
 /// Outgoing Sync about the whole Account (see [`about_account`]) stops the
 /// sync; any other still lets the Incoming Sync run, and is the outcome
 /// once it ran, so that the Calendar shows a Sync Error. The Outgoing Sync

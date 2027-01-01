@@ -93,9 +93,9 @@ const MIGRATIONS: &[&str] = &[
     // Events with one UID find their Corresponding Server Object by it. An
     // Ignored Resource is a CalDAV resource the Sync Engine fetched and
     // doesn't keep, with the ETag it had, so that only a Full Fetch fetches
-    // it again before it changes, and the UID that a kept resource already holds;
-    // none for one holding several UIDs or not read. An href is never both
-    // kept and ignored, which the triggers enforce. A Server Object or
+    // it again before it changes, and the UID that a kept resource already
+    // holds; none for one holding several UIDs, no Events, or not read. An
+    // href is never both kept and ignored, which the triggers enforce. A Server Object or
     // Ignored Resource without an ETag is fetched on every Incoming Sync:
     // FreeCal couldn't read the server's version, so that the Server
     // Object's Events are those of the last one it could, or the server gave

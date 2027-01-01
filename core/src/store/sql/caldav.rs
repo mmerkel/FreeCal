@@ -347,10 +347,10 @@ impl DatabaseTransaction<'_> {
 
     /// Remembers the CalDAV resource `object` of a Calendar as an Ignored
     /// Resource with its ETag and `uid`, the UID it holds that a Server
-    /// Object keeps, none if it holds several, or updates both of the one
-    /// at its address. No Server Object may be at its address. Returns
-    /// whether it changed: it is new, or was remembered with another ETag
-    /// or none.
+    /// Object keeps, none if it holds several or no Events, or updates both
+    /// of the one at its address. No Server Object may be at its address.
+    /// Returns whether it changed: it is new, or was remembered with another
+    /// ETag or none.
     pub(crate) fn ignore_resource(
         &self,
         _: &SyncEngineWritePermission,

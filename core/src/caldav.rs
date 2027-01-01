@@ -618,12 +618,14 @@ impl Client {
 
     /// Lists the whole Calendar at `calendar`: its members with their
     /// ETags, its sync token and its time zone, `display` if it has none.
+    /// Fails on an answer that isn't the whole listing ([`check_whole`]).
     fn listing(&self, calendar: &Url, display: Tz) -> Result<Listing> {
         let (answer, calendar) = self.propfind(
             calendar,
             Depth::One,
             &[RESOURCETYPE, GETETAG, CALENDAR_TIMEZONE, SYNC_TOKEN],
         )?;
+        check_whole(&answer)?;
         let members = answer
             .children(DAV, "response")
             .filter_map(|response| {
@@ -984,9 +986,6 @@ fn follow_href(base: &Url, href: &str) -> Option<Url> {
 /// ([`answered_href`]).
 fn available_calendar(home: &Url, response: &Element) -> Result<Option<AvailableCalendar>> {
     let url = answered_href(home, response)?;
-    let is_calendar = response
-        .found(RESOURCETYPE)
-        .is_some_and(|kind| kind.child(CALDAV, "calendar").is_some());
     // Without the property, a Calendar takes every kind of entry.
     let takes_events = response
         .found(SUPPORTED_CALENDAR_COMPONENT_SET)
@@ -997,7 +996,7 @@ fn available_calendar(home: &Url, response: &Element) -> Result<Option<Available
                     .is_some_and(|name| name.eq_ignore_ascii_case("VEVENT"))
             })
         });
-    if !is_calendar || !takes_events {
+    if !is_calendar(response) || !takes_events {
         return Ok(None);
     }
     let name = response
@@ -1039,6 +1038,35 @@ fn may_change_events(privileges: &Element) -> bool {
         || ["bind", "unbind", "write-content"]
             .iter()
             .all(|name| held.contains(name))
+}
+
+/// (new term, code only) Refuses an answer to a `PROPFIND` of a Calendar and
+/// its members that shows it isn't whole, as a member it leaves out counts as
+/// gone from the server: one with a 507 (Insufficient Storage), by which a
+/// server says that it cut a listing short, or without the Calendar itself,
+/// which every such answer holds (RFC 4918 §9.1). That one leaves out a member
+/// and says nothing of it can't be told.
+fn check_whole(answer: &Element) -> Result<()> {
+    let cut_short = answer.children(DAV, "response").any(|response| {
+        (response.child(DAV, "status")).is_some_and(|status| status_code(status) == Some("507"))
+    });
+    if cut_short {
+        return Err(CoreError::ServerRefused {
+            status: 507,
+            message: String::new(),
+        });
+    }
+    // By its type, as `available_calendar` found it: the server may spell its
+    // address another way, and no Calendar holds another (RFC 4791 §4.2).
+    let holds_calendar = (answer.children(DAV, "response")).any(is_calendar);
+    holds_calendar
+        .then_some(())
+        .ok_or(CoreError::NotCalDavServer)
+}
+
+/// (new term, code only) Whether a `response` describes a Calendar.
+fn is_calendar(response: &Element) -> bool {
+    (response.found(RESOURCETYPE)).is_some_and(|kind| kind.child(CALDAV, "calendar").is_some())
 }
 
 /// The path of the member of the Calendar at `calendar` that a `response`
