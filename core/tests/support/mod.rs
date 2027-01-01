@@ -899,6 +899,13 @@ impl OnServer {
         titles(&self.core, self.work)
     }
 
+    /// The Calendar's titles, in the alphabet's order.
+    pub fn sorted_titles(&self) -> Vec<String> {
+        let mut titles = self.titles();
+        titles.sort();
+        titles
+    }
+
     /// The Unsent Changes of the Calendar `id`.
     pub fn unsent(&self, id: CalendarId) -> u32 {
         calendar_sync_status(&self.core, id).report.unsent_changes

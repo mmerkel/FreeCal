@@ -117,12 +117,6 @@ mod left_out_of_an_answer {
                 .pop()
         }
 
-        fn sorted_titles(&self) -> Vec<String> {
-            let mut titles = self.titles();
-            titles.sort();
-            titles
-        }
-
         /// A sync whose answer leaves out the resource `name` fails as the
         /// Calendar's, and keeps its sync token, its Events and Snapshots.
         fn sync_leaving_out(&self, proxy: &RewritingProxy, name: &str) {
@@ -221,6 +215,54 @@ mod left_out_of_an_answer {
             on_server.sync();
 
             assert_eq!(on_server.titles(), ["Standup B"], "{told_by:?}");
+        }
+    }
+
+    /// As one deleted on the server between the listing and the fetch is.
+    #[test]
+    fn a_resource_asked_for_by_a_takeover_and_reported_gone_takes_nothing_over() {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = OnServer::files_through(&proxy, &two_standups());
+        on_server.delete_on_the_server("a-standup");
+        proxy.answer_instead(
+            "calendar-multiget",
+            "<multistatus xmlns=\"DAV:\"><response><href>b-standup.ics</href>\
+             <status>HTTP/1.1 404 Not Found</status></response></multistatus>",
+        );
+
+        on_server.sync();
+
+        assert_eq!(on_server.titles(), Vec::<String>::new());
+        assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
+    }
+
+    /// The listing names the resource `a%40b.ics`, the answer `a@b.ics`: it is
+    /// kept at the listing's address, so that the next one finds it there.
+    #[test]
+    fn a_resource_answered_in_another_form_of_its_address_is_kept_once() {
+        for told_by in ToldBy::ALL {
+            let proxy = RewritingProxy::passthrough(Radicale::shared());
+            let on_server = OnServer::files_through(&proxy, &[]);
+            on_server.write("a@b", titled("standup", "Standup", "20261005"));
+            let calendar_data =
+                String::from_utf8(titled("standup", "Standup", "20261005")).unwrap();
+            let answer = format!(
+                "<multistatus xmlns=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\"><response>\
+                 <href>a@b.ics</href><propstat><prop><getetag>{}</getetag>\
+                 <C:calendar-data>{calendar_data}</C:calendar-data></prop>\
+                 <status>HTTP/1.1 200 OK</status></propstat></response></multistatus>",
+                on_server.etag("a%40b"),
+            );
+            proxy.answer_instead("calendar-multiget", &answer);
+
+            on_server.sync();
+
+            let href = on_server.href("Standup");
+            assert!(href.ends_with("/a%40b.ics"), "{href}");
+            on_server.next_sync(told_by);
+            assert_eq!(on_server.sync(), None, "{told_by:?}");
+            assert_eq!(on_server.titles(), ["Standup"]);
+            assert_eq!(on_server.href("Standup"), href);
         }
     }
 

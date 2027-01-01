@@ -76,7 +76,8 @@ pub(crate) struct KnownServerResource {
 /// Object among `asked` keeps, whether or not it still keeps it once fetched.
 /// Which resource keeps the UID is decided inside the Snapshot Writer;
 /// fetching them in the same request needs no second one, at the price of
-/// fetching them when the Server Object still keeps its UID.
+/// fetching them when the Server Object still keeps its UID, and of failing
+/// with them where the answer leaves one out.
 fn ignored_to_fetch(known: &HashMap<String, KnownServerResource>, asked: &[String]) -> Vec<String> {
     let asked_set: HashSet<&str> = asked.iter().map(String::as_str).collect();
     let kept: HashSet<&str> = asked

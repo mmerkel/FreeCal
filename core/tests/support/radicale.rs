@@ -531,6 +531,8 @@ pub fn closed_port_url() -> String {
 /// server's, and [`RewritingProxy::overload`] has it refuse some requests. After
 /// [`RewritingProxy::store_another_form`] it changes the text
 /// of a `PUT`, as a server that stores another form of what it gets.
+/// [`RewritingProxy::answer_instead`] has it give an answer of the test's, and
+/// [`RewritingProxy::leave_out`] has it leave a resource out of its answers.
 pub struct RewritingProxy {
     pub url: String,
     bodies: Arc<Mutex<Vec<String>>>,
@@ -756,7 +758,8 @@ impl RewritingProxy {
         *self.left_out.lock().unwrap() = Some(name.to_owned());
     }
 
-    /// Passes on all of each answer again after [`Self::leave_out`].
+    /// (new term, code only) Passes on all of each answer again after
+    /// [`Self::leave_out`].
     pub fn leave_out_nothing(&self) {
         *self.left_out.lock().unwrap() = None;
     }

@@ -303,6 +303,30 @@ fn an_interrupted_first_sync_leaves_nothing_and_runs_again_from_the_beginning() 
     assert!(calendar_sync_status(&large.core, work.id).has_synced);
 }
 
+/// Ticket 353: each page has to answer for what it was asked for.
+#[test]
+fn a_resource_left_out_of_the_second_page_fails_the_first_sync() {
+    let large = Large::new();
+    let work = large.add();
+
+    large.sync_with_the_first_page_held(|_first| {
+        let name = (0..Large::EVENTS)
+            .map(|index| format!("event-{index:03}"))
+            .find(|name| large.proxy.requests_holding(&format!("{name}.ics")) == 0)
+            .expect("one on the second page");
+        large.proxy.leave_out(&name);
+    });
+
+    assert_eq!(
+        calendar_sync_status(&large.core, work.id).report.status,
+        SyncStatus::SyncError {
+            error: ErrorCode::ResourceLeftOut
+        }
+    );
+    assert_eq!(large.entry_versions(), [0]);
+    assert_eq!(large.sync_token(), [None]);
+}
+
 #[test]
 fn an_event_created_while_its_calendar_loads_is_sent_after_the_first_sync() {
     let large = Large::new();

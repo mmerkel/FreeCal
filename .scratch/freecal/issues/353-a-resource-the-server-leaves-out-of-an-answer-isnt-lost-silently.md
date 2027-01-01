@@ -35,3 +35,29 @@ Spec: "Sync engine". ADRs 0019, 0021.
   - **Tests:** `left_out_of_an_answer` (`core/tests/caldav_sync.rs`), the first and third by sync token, ETags and Full Fetch; `a_read_back_that_leaves_out_what_was_sent_deletes_nothing` (`core/tests/server_mark.rs`). Each failed before the change. Switched-off tests: none turned off or on.
   - **Follow-up tickets:** none.
   - Conformance Breaches: none
+- 2027-01-02: Review of 7badc85..a264416.
+  - **Fixed**
+    - Decision 3, changed: a resource answered in another form of its address is now the one asked for. Comparing whole URLs already evened out a full URL against a path, the case of the host, the default port, dot segments, and unencoded blanks and umlauts, but not `%40` and `@`, `%2f` and `%2F`, or `%7E` and `~`. The last two RFC 3986 calls equal (§6.2.2), the first not (§2.2), though servers mix them. So the same URL is matched first; then, among the addresses still unanswered, one whose path is the same decoded part by part (`name_as_asked`, `core/src/caldav.rs`), unless several would fit. `%2F` and `/`, `%2540` and `%40`, `+` and `%20` stay different, and so do two resources a server lists as `a%40b` and `a@b`.
+    - With it, a fetched resource is kept at the address it was asked for by, the listing's, no longer the answer's: with the answer's, the next whole listing would have found it gone and new, at every sync. Requests go to the address the listing or the write gave, never a decoded one.
+    - A resource the answer reports with an error status other than 404 (403, 507, 5xx) still fails the sync, as it must: now as "the server refused (status …)", no longer as "there is no CalDAV server at that address", as a cut listing does.
+    - Tests added: a resource of a second page left out fails the whole First Sync; one a takeover asks for, reported as gone, takes nothing over.
+    - The ADR sentence "being left out never means gone" says now that it is about the answer to the fetch, as in a whole listing it does mean gone. Comments of `ignored_to_fetch` and `RewritingProxy` completed; the thrice-written `sorted_titles` of the tests is one.
+    - "Where the changed rule applies", how each place follows: `multiget` is the one place that asks and checks; `changes` and `fetch` pass its error on, page by page; the Incoming Sync writes only after every page; the read-back makes a Log line of it. A whole listing keeps its own rule (`check_whole`, 194). An answer to `sync-collection` isn't checked: it lists only changes, so what it leaves out can't be told.
+  - **Checked, no finding**
+    - Deleted on the server between the listing and the fetch: reported with 404, it is gone, or no news if FreeCal didn't hold it. Left out without a word, that one sync fails, and the next listing no longer names it.
+    - Several requests: each page is checked by itself, and nothing is stored before the last one.
+    - RFC 4791 §7.9: the answer MUST hold a `response` for each address asked for, and report an error with its status. So a server that leaves one out breaks the RFC.
+  - **Declined**
+    - A resource given without `calendar-data` and without an error status stays `NotCalDavServer`: RFC 4791 knows no such answer. Strongest con: the Sync Error's text doesn't fit.
+    - The name `ResourceLeftOut` beside the writer's `LeftOut`: "Resource" tells them apart. Strongest con: the one is the server's doing, the other FreeCal's.
+    - The same address in another form from one listing to the next, or a `sync-collection` answer against the stored one, still counts as another resource: outside this ticket, and a server builds both by the same rule. Strongest con: that is likely, not proven.
+  - **Decisions, after the review**
+    1. Kept, for review.
+    2. Kept, for review.
+    3. Replaced as above, for review. Alternative: only what RFC 3986 calls equal. Strongest con: a server that holds both `a@b` and `a%40b` and answers for the one not asked for would have it stored in the other's place.
+    4. Kept: RFC 4918 §14.24 settles it.
+    5. A resource reported with an error status other than 404 fails the whole Calendar's sync, as before the ticket. Alternative: sync the others and ask for that one again. Strongest con: one resource the server can't read (403, 500) keeps the whole Calendar in a Sync Error, as accepted for one left out.
+  - Stop: none. Near misses: none; no later ticket of the part builds on them.
+  - **New terms (code only):** `name_as_asked`, which gives each address of an answer the form it was asked for in; `decoded_path`, an address's path decoded part by part, to compare with.
+  - **Follow-up tickets:** 358 (several resources reported as removed in one `response` of a `sync-collection` answer), unassigned.
+  - Conformance Breaches: none

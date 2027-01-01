@@ -1486,12 +1486,7 @@ fn a_read_back_that_leaves_out_what_was_sent_deletes_nothing() {
         2,
         "the read-back and the Incoming Sync after it"
     );
-    let titles = || {
-        let mut titles = on_server.titles();
-        titles.sort();
-        titles
-    };
-    assert_eq!(titles(), ["Review sent", "Standup sent"]);
+    assert_eq!(on_server.sorted_titles(), ["Review sent", "Standup sent"]);
     assert_eq!(newest_snapshot(&on_server.harness), before);
     for title in ["Review sent", "Standup sent"] {
         assert_eq!(on_server.held(title).unwrap().etag, None, "{title}");
@@ -1501,7 +1496,7 @@ fn a_read_back_that_leaves_out_what_was_sent_deletes_nothing() {
     proxy.leave_out_nothing();
     on_server.sync();
 
-    assert_eq!(titles(), ["Review sent", "Standup sent"]);
+    assert_eq!(on_server.sorted_titles(), ["Review sent", "Standup sent"]);
     assert_eq!(on_server.origins_since(before), ["incoming_sync"]);
     on_server.assert_marked_as_on_the_server();
 }

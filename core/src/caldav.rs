@@ -491,28 +491,17 @@ impl Client {
     pub fn fetch(&self, calendar: &str, hrefs: &[String], display: Tz) -> Result<Fetched> {
         let calendar = stored_url(&self.url, calendar)?;
         let (zone, calendar) = self.zone_of(&calendar, display)?;
-        // The server may spell an address another way than it did before.
-        let asked: HashMap<Url, &String> = (hrefs.iter())
-            .map(|href| Ok((member_url(&calendar, href)?, href)))
-            .collect::<Result<_>>()?;
-        let as_asked = |href: &str| {
-            (asked.get(&member_url(&calendar, href)?))
-                .map(|href| (*href).clone())
-                .ok_or(CoreError::NotCalDavServer)
-        };
         let (objects, gone) = self.multiget_all(&calendar, hrefs, &|| Ok(()))?;
+        let asked: HashSet<&String> = hrefs.iter().collect();
+        if (objects.iter().map(|object| &object.href))
+            .chain(&gone)
+            .any(|href| !asked.contains(href))
+        {
+            return Err(CoreError::NotCalDavServer);
+        }
         Ok(Fetched {
-            objects: (objects.into_iter())
-                .map(|object| {
-                    Ok(ServerObject {
-                        href: as_asked(&object.href)?,
-                        ..object
-                    })
-                })
-                .collect::<Result<_>>()?,
-            gone: (gone.iter())
-                .map(|href| as_asked(href))
-                .collect::<Result<_>>()?,
+            objects,
+            gone,
             zone,
         })
     }
@@ -677,8 +666,8 @@ impl Client {
     }
 
     /// The objects at `hrefs` in the Calendar at `calendar`, fetched with
-    /// `calendar-multiget` (RFC 4791), as received, and the addresses, as the
-    /// server gives them, of those gone. Fails with
+    /// `calendar-multiget` (RFC 4791), and the addresses of those gone, each
+    /// named as in `hrefs` ([`name_as_asked`]). Fails with
     /// [`CoreError::ResourceLeftOut`] where the answer says nothing of one: it
     /// needn't be gone, as when a server cuts a long answer short.
     fn multiget(
@@ -700,15 +689,8 @@ impl Client {
                 None => gone.extend(response.children(DAV, "href").map(|href| href.text.clone())),
             }
         }
-        let answered: HashSet<Url> = (objects.iter().map(|object| &object.href))
-            .chain(&gone)
-            .map(|href| member_url(calendar, href))
-            .collect::<Result<_>>()?;
-        for href in hrefs {
-            if !answered.contains(&member_url(calendar, href)?) {
-                return Err(CoreError::ResourceLeftOut(href.clone()));
-            }
-        }
+        let answered = (objects.iter_mut().map(|object| &mut object.href)).chain(&mut gone);
+        name_as_asked(calendar, hrefs, answered)?;
         Ok((objects, gone))
     }
 
@@ -838,26 +820,90 @@ fn calendar_zone(answer: &Element, display: Tz) -> Result<Tz> {
 /// The object a `response` of a `calendar-multiget` of the Calendar at
 /// `calendar` holds, its href as the server gave it; none if it is gone
 /// since it was listed or written (status 404).
-/// Any other response without the object's data, or without an href of
-/// the Calendar's server FreeCal follows ([`member_url`]), is the server
-/// answering not as a CalDAV server.
+/// Any other error status is the server refusing it. A response without the
+/// object's data or a status that says why, or without an href of the
+/// Calendar's server FreeCal follows ([`member_url`]), is the server answering
+/// not as a CalDAV server.
 fn fetched(calendar: &Url, response: &Element) -> Result<Option<ServerObject>> {
     let href = response_href(response)?;
     member_url(calendar, href)?;
-    match response.found(CALENDAR_DATA) {
-        Some(data) => Ok(Some(ServerObject {
+    if let Some(data) = response.found(CALENDAR_DATA) {
+        return Ok(Some(ServerObject {
             href: href.to_owned(),
             etag: etag(response),
             data: data.text.clone(),
-        })),
-        None if response
-            .child(DAV, "status")
-            .is_some_and(|status| status_code(status) == Some("404")) =>
-        {
-            Ok(None)
-        }
-        None => Err(CoreError::NotCalDavServer),
+        }));
     }
+    let status = (response.child(DAV, "status"))
+        .and_then(status_code)
+        .and_then(|code| code.parse().ok());
+    match status {
+        Some(404) => Ok(None),
+        Some(status @ 400..=599) => Err(CoreError::ServerRefused {
+            status,
+            message: String::new(),
+        }),
+        _ => Err(CoreError::NotCalDavServer),
+    }
+}
+
+/// (new term, code only) Gives each address of `answered`, as an answer from
+/// the Calendar at `calendar` names it, the form it was asked for in, by
+/// `asked`: a server may name a resource in another form than its listing does,
+/// and the same resource must not be stored at two addresses. The same URL is
+/// the same resource. Beside those, two that differ only in what they
+/// percent-encode ([`decoded_path`]) are, unless several left unanswered would
+/// fit. One not asked for stays as it is. Fails with
+/// [`CoreError::ResourceLeftOut`] for the first of `asked` not answered.
+fn name_as_asked<'a>(
+    calendar: &Url,
+    asked: &[String],
+    answered: impl Iterator<Item = &'a mut String>,
+) -> Result<()> {
+    let urls: Vec<Url> = (asked.iter())
+        .map(|href| member_url(calendar, href))
+        .collect::<Result<_>>()?;
+    let as_asked: HashMap<&Url, &String> = urls.iter().zip(asked).collect();
+    let mut unanswered: HashSet<&Url> = urls.iter().collect();
+    let mut others = Vec::new();
+    for href in answered {
+        let url = member_url(calendar, href)?;
+        match as_asked.get(&url) {
+            Some(asked) => {
+                unanswered.remove(&url);
+                href.clone_from(asked);
+            }
+            None => others.push((url, href)),
+        }
+    }
+    let mut by_decoded_path: HashMap<_, Vec<&Url>> = HashMap::new();
+    for url in &unanswered {
+        by_decoded_path
+            .entry(decoded_path(url))
+            .or_default()
+            .push(url);
+    }
+    for (url, href) in others {
+        if let Some([asked]) = by_decoded_path.get(&decoded_path(&url)).map(Vec::as_slice) {
+            unanswered.remove(asked);
+            href.clone_from(as_asked[asked]);
+        }
+    }
+    match (urls.iter().zip(asked)).find(|(url, _)| unanswered.contains(url)) {
+        Some((_, href)) => Err(CoreError::ResourceLeftOut(href.clone())),
+        None => Ok(()),
+    }
+}
+
+/// (new term, code only) The parts of `url`'s path, decoded, with its query:
+/// equal for `%40` and `@` and for `%2f` and `%2F`, but not for `%2F` and `/`.
+/// RFC 3986 (§2.2) lets a server tell `%40` from `@`, so equal ones are only
+/// likely the same resource.
+fn decoded_path(url: &Url) -> (Vec<Vec<u8>>, Option<&str>) {
+    let parts = (url.path().split('/'))
+        .map(|part| percent_decode_str(part).collect())
+        .collect();
+    (parts, url.query())
 }
 
 /// The ETag a `response` gives, if any.
@@ -2034,6 +2080,72 @@ mod tests {
                 "{unreadable}"
             );
         }
+        for status in [403, 503, 507] {
+            let refused = one_response(&format!(
+                "<href>/alice/work/a.ics</href><status>HTTP/1.1 {status} No</status>"
+            ));
+            assert!(matches!(
+                fetched(&calendar, first(&refused)),
+                Err(CoreError::ServerRefused { status: told, .. }) if told == status
+            ));
+        }
+    }
+
+    /// What [`name_as_asked`] makes of `answered`, or the address left out.
+    fn named(asked: &[&str], answered: &[&str]) -> std::result::Result<Vec<String>, String> {
+        let calendar = Url::parse("https://dav.example.org/alice/work/").unwrap();
+        let owned = |hrefs: &[&str]| hrefs.iter().map(|&href| href.to_owned()).collect();
+        let (asked, mut answered): (Vec<String>, Vec<String>) = (owned(asked), owned(answered));
+        match name_as_asked(&calendar, &asked, answered.iter_mut()) {
+            Ok(()) => Ok(answered),
+            Err(CoreError::ResourceLeftOut(href)) => Err(href),
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+
+    #[test]
+    fn a_resource_answered_in_another_form_of_its_address_is_the_one_asked_for() {
+        for (asked, answered) in [
+            ("/alice/work/a%40b.ics", "/alice/work/a@b.ics"),
+            ("/alice/work/a@b.ics", "/alice/work/a%40b.ics"),
+            ("/alice/work/a%2Fb.ics", "/alice/work/a%2fb.ics"),
+            ("/alice/work/%61~.ics", "/alice/work/a%7E.ics"),
+            ("/alice/work/a%20b.ics", "/alice/work/a b.ics"),
+            ("/alice/work/%C3%BC.ics", "/alice/work/ü.ics"),
+            (
+                "/alice/work/a.ics",
+                "https://DAV.example.org:443/alice/work/a.ics",
+            ),
+        ] {
+            assert_eq!(named(&[asked], &[answered]).unwrap(), [asked]);
+        }
+    }
+
+    #[test]
+    fn a_resource_at_another_address_isnt_the_one_asked_for() {
+        for (asked, answered) in [
+            ("/alice/work/a%2Fb.ics", "/alice/work/a/b.ics"),
+            ("/alice/work/a%2540b.ics", "/alice/work/a%40b.ics"),
+            ("/alice/work/a+b.ics", "/alice/work/a%20b.ics"),
+            ("/alice/work/a%3Fb.ics", "/alice/work/a?b.ics"),
+            ("/alice/work/a.ics", "/alice/work/A.ics"),
+        ] {
+            assert_eq!(named(&[asked], &[answered]), Err(asked.to_owned()));
+        }
+    }
+
+    /// A server may tell two forms apart: each answer is then the resource
+    /// at just that address, and one that could be either is none of them.
+    #[test]
+    fn two_resources_whose_addresses_differ_in_what_is_encoded_stay_two() {
+        let both = ["/alice/work/a%40b.ics", "/alice/work/a@b.ics"];
+        let swapped = [both[1], both[0]];
+        assert_eq!(named(&both, &swapped).unwrap(), swapped);
+        assert_eq!(named(&both, &both[..1]), Err(both[1].to_owned()));
+        assert_eq!(
+            named(&both, &["/alice/work/%61@b.ics"]),
+            Err(both[0].to_owned())
+        );
     }
 
     /// A stored href is read by the rule of the answer it came from: one

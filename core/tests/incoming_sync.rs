@@ -90,13 +90,6 @@ impl OnServer {
         })
     }
 
-    /// The Calendar's titles, in the alphabet's order.
-    fn sorted_titles(&self) -> Vec<String> {
-        let mut titles = self.titles();
-        titles.sort();
-        titles
-    }
-
     /// Asserts that the Calendar holds `titles`, sorted, all as on the server, and
     /// that the next sync sends nothing and makes no Snapshot.
     fn assert_follows_the_server(&self, titles: &[&str]) {
