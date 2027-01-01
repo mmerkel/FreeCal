@@ -1,7 +1,8 @@
 //! The CalDAV Sender (ticket 127): every sync of an Account sends the
 //! Unsent Changes of its writable CalDAV Calendars, with conditional
 //! requests, before their Incoming Syncs. A change is sent right after it
-//! is made, and a server refusing writes is a Sync Error of the Calendar
+//! is made, unless the Mass-Change Guard holds it back
+//! (`mass_change_guard.rs`), and a server refusing writes is a Sync Error of the Calendar
 //! (ticket 124). Tested against Radicale.
 
 mod support;

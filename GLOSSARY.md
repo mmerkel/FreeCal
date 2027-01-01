@@ -437,7 +437,7 @@ The regular sync of every server Account, every 5 minutes while the window is op
 _Avoid_: Refresh, periodic sync, tick
 
 **Sync Outcome**:
-How a finished sync ended: Synced, Offline or Sync Error.
+How a finished sync ended: Synced, Offline, Paused or Sync Error.
 _Avoid_: Sync result, Sync Status (it can also be Syncing)
 
 **Running Sync**:
@@ -457,7 +457,7 @@ The frontend module that holds what the window shows (the Accounts and Calendars
 _Avoid_: Store (on its own: the Local Store), app state, view model
 
 **Window Dialogs**:
-The frontend module that holds what is open over the calendar grid, one at a time, and the steps between them: an Event's details and editor, the recurrence scope question, the Field Group Comparison and the Event Comparison List, import, notices, settings and About, with the message at the bottom of the window.
+The frontend module that holds what is open over the calendar grid, one at a time, and the steps between them: an Event's details and editor, the recurrence scope question, the Field Group Comparison and the Event Comparison List, import, sending what a paused Calendar holds back, notices, settings and About, with the message at the bottom of the window.
 _Avoid_: Modal manager, dialog stack, overlays
 
 **Scope Prompt**:

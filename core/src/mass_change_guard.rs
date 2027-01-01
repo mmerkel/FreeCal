@@ -31,19 +31,19 @@ pub(crate) fn check(store: &Store, calendar_id: CalendarId) -> Result<Option<Ser
     Ok(exceeded(counted, on_server as usize).then_some(changes))
 }
 
-/// More changed Events than this in a Calendar can be unusually many.
+/// More changed and deleted Event Entries than this can be unusually many.
 const EVENTS: usize = 10;
 
-/// More than this share of a Calendar's Events, in percent, can be
-/// unusually many.
+/// More than this share of the Event Entries the server holds of a Calendar,
+/// in percent, can be unusually many.
 const PERCENT: usize = 5;
 
-/// Whether changing or deleting `changed` Events of a Calendar of which the
-/// server holds `calendar_events` is past the thresholds: more than 10 Events, and more
-/// than 5% of the Calendar, so that a small Calendar isn't guarded at every
+/// Whether changing or deleting `counted` Event Entries of a Calendar of which
+/// the server holds `on_server` is past the thresholds: more than 10, and more
+/// than 5% of what it holds, so that a small Calendar isn't guarded at every
 /// change and a large one still is past 10.
-fn exceeded(changed: usize, calendar_events: usize) -> bool {
-    changed > EVENTS && changed * 100 > calendar_events * PERCENT
+fn exceeded(counted: usize, on_server: usize) -> bool {
+    counted > EVENTS && counted * 100 > on_server * PERCENT
 }
 
 #[cfg(test)]

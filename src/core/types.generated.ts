@@ -618,7 +618,7 @@ text: string, };
 /**
  * How a sync ended. The Local Store keeps it as its JSON.
  */
-export type SyncOutcome = { "kind": "synced" } | { "kind": "offline" } | { "kind": "paused", changes: ServerChanges, } | { "kind": "syncError", error: ErrorCode, };
+export type SyncOutcome = { "kind": "synced" } | { "kind": "offline" } | { "kind": "paused", changes: ServerChanges, } | { "kind": "syncError", error: ErrorCode, heldBack: ServerChanges | null, };
 
 /**
  * The Sync Status of one server Account or Calendar.

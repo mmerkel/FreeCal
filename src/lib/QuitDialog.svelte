@@ -1,7 +1,8 @@
 <!--
   Asks before quitting with Unsent Changes still waiting, once the try to
   send them failed (spec: "Quitting"): how many wait, each Calendar with
-  why, and that they'll be sent at the next start. "Cancel", which Escape
+  why, and that they'll be sent at the next start
+  (not so for a paused Calendar, whose text is ticket 18's). "Cancel", which Escape
   also means, has the focus; "Quit anyway" quits.
 -->
 <script lang="ts">

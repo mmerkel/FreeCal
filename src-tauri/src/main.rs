@@ -718,7 +718,8 @@ fn tray_present(app: &AppHandle) -> bool {
 
 /// Whether some Unsent Changes wait. When they can't be counted, none do,
 /// and closing quits without trying to send them; that is logged, and they
-/// stay in the Local Store to be sent at the next start.
+/// stay in the Local Store for the next start, which sends them unless the
+/// Mass-Change Guard holds them back.
 fn unsent_changes_wait(core: &Core) -> bool {
     match core.sync_statuses() {
         Ok(statuses) => statuses

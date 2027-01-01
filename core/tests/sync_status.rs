@@ -387,7 +387,8 @@ fn an_error_response_is_a_sync_error_of_the_calendar_where_it_happened() {
             error: match home.status {
                 SyncStatus::SyncError { error } => error,
                 _ => unreachable!(),
-            }
+            },
+            held_back: None,
         })
     );
     assert_eq!(
@@ -549,6 +550,7 @@ fn a_stored_sync_error_is_made_plain_again() {
         outcome:
             SyncOutcome::SyncError {
                 error: ErrorCode::ServerRefused { message, .. },
+                ..
             },
         ..
     }) = server.calendar_status(server.home).last_sync
@@ -579,7 +581,8 @@ fn a_stored_redirect_address_is_read_without_the_login_inside_it() {
         Some(SyncOutcome::SyncError {
             error: ErrorCode::RedirectedElsewhere {
                 url: "https://dav.example.org/".to_owned()
-            }
+            },
+            held_back: None,
         })
     );
 }

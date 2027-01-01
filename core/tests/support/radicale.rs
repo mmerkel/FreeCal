@@ -762,6 +762,7 @@ impl RewritingProxy {
     pub fn come_back(&self) {
         self.away.store(false, Ordering::SeqCst);
         self.lost_answers.store(false, Ordering::SeqCst);
+        *self.overloaded.lock().unwrap() = None;
     }
 
     /// Passes answers back unchanged from now on.

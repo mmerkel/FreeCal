@@ -89,12 +89,16 @@ export class SyncingDelay {
 
 /**
  * (new term, code only) What the Mass-Change Guard holds back in the Calendar
- * with `report`, undefined when it isn't paused. While a paused Calendar syncs
- * that is what it held back last, so that the pause mark stays.
+ * with `report`, undefined when it isn't paused. While a paused Calendar syncs,
+ * and where its sync then failed, that is what the last sync found, so that the
+ * pause mark stays.
  */
 export function heldBack(report: SyncStatusReport | undefined): ServerChanges | undefined {
-  const state = report?.status.kind === 'syncing' ? report.lastSync?.outcome : report?.status;
-  return state?.kind === 'paused' ? state.changes : undefined;
+  if (report?.status.kind === 'paused') return report.status.changes;
+  if (report?.status.kind !== 'syncing' && report?.status.kind !== 'syncError') return undefined;
+  const outcome = report.lastSync?.outcome;
+  if (outcome?.kind === 'paused') return outcome.changes;
+  return outcome?.kind === 'syncError' ? (outcome.heldBack ?? undefined) : undefined;
 }
 
 /** What the Mass-Change Guard holds back, `changes`, in a sentence. */

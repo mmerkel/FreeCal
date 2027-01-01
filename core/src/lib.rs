@@ -355,7 +355,8 @@ impl Core {
     /// Account, which has no Sync Status.
     ///
     /// A Calendar whose Outgoing Sync the Mass-Change Guard holds back is
-    /// Paused, which is no failure; its Incoming Sync runs as ever.
+    /// Paused, which is no failure; its Incoming Sync runs as ever. Where that
+    /// fails, its Sync Error keeps what is held back.
     ///
     /// A sync the user starts looks for permissions the server granted
     /// again, as [`sync::sync_calendar`] says.
@@ -460,6 +461,11 @@ impl Core {
                 }
                 Err(error) => _ = failed.get_or_insert(error),
             }
+        }
+        // A "Send" refused made no request, so the Account wasn't synced either.
+        if matches!(failed, Some(CoreError::CalendarNotPaused)) {
+            drop(account_sync);
+            return Err(CoreError::CalendarNotPaused);
         }
         let stopped = about_account.is_some();
         let ended = account_sync.end(about_account.map_or(Ok(None), Err));
@@ -601,7 +607,8 @@ impl Core {
     /// Takes in the system's network status, as the shell reads it. When
     /// the network goes away, every server Account not syncing right now is
     /// Offline without trying, and nothing syncs until it returns. Its
-    /// return syncs every server Account at once, which sends what waited.
+    /// return syncs every server Account at once, which sends what waited, but
+    /// for what the Mass-Change Guard holds back.
     /// Otherwise whether an Account is Offline is decided by its requests.
     pub fn set_network_available(&self, available: bool) {
         let went_away = self.ask_for_sync(|scheduler| scheduler.set_network_available(available));
@@ -1225,7 +1232,8 @@ impl Core {
     /// Sends "Sync status changed" for those of `calendars` that are a
     /// server Account's, and for their Accounts, as their Unsent Changes may
     /// have changed, and asks for a sync of those Calendars alone, which
-    /// sends the change right after it. A sync of a Calendar runs both
+    /// sends the change right after it, unless the Mass-Change Guard holds it
+    /// back. A sync of a Calendar runs both
     /// ways, so its Incoming Sync also brings in at once what the change's
     /// send leaves to it, such as a UID handed on after a delete. Nothing
     /// is asked for a Calendar whose Account is Offline: a Poll, or the

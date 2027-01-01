@@ -669,6 +669,19 @@ export const samples = {
         "code": "serverRefused",
         "status": 403,
         "message": "Forbidden"
+      },
+      "heldBack": null
+    },
+    {
+      "kind": "syncError",
+      "error": {
+        "code": "serverRefused",
+        "status": 403,
+        "message": "Forbidden"
+      },
+      "heldBack": {
+        "toChange": 30,
+        "toDelete": 120
       }
     }
   ],

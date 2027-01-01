@@ -5,7 +5,8 @@
 //! this module can make. Each Provider's part lives in a module of its own, CalDAV's in
 //! [`caldav`] (ADR 0015); this module holds what every Provider and both
 //! directions share: the entry that syncs a Calendar both ways and picks the
-//! Provider's Sync Engine ([`sync_calendar`]), the [`Recorder`] it makes
+//! Provider's Sync Engine ([`sync_calendar`]), how a sync came to be started
+//! ([`SyncStart`]), the [`Recorder`] it makes
 //! Snapshots through, which Calendars have a sync activity now
 //! ([`SyncActivities`]), the writing of what was fetched ([`take_in`]), and
 //! the Write Permission. Which Event Entry an incoming Exception is, the same for
@@ -86,7 +87,7 @@ impl Drop for SyncActivity<'_> {
 }
 
 /// (new term, code only) How a sync came to be started, which decides what it
-/// does beside syncing.
+/// does beside syncing and whether the Mass-Change Guard checks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SyncStart {
     pub started_by: StartedBy,
@@ -113,7 +114,8 @@ pub(crate) struct CalendarSyncResult {
     /// How the sync ended: with what the Mass-Change Guard held back, which
     /// pauses the Calendar, or none. When the Outgoing Sync failed or was held
     /// back but the Incoming Sync ran, its Snapshot is committed but the failure
-    /// or what was held back is returned.
+    /// or what was held back is returned. A failure doesn't say what was held
+    /// back: that is counted anew as the Running Sync ends.
     pub outcome: Result<Option<ServerChanges>>,
     /// Whether the Calendar's Server read-only changed, which "Calendars
     /// changed" tells.

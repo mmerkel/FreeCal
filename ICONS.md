@@ -55,7 +55,7 @@ To change the app icon sizes, change `APP_SIZES` in `generate.sh` and the lists 
 
 - Use a square `viewBox` and a transparent background.
 - Give `tray-base.svg` and each mark a plain number as `width` on `<svg>` (e.g. `width="512"`, no unit): the script sizes the mark by it.
-- A mark's coloured shape holds a white (or, on amber, dark) glyph, so it reads on light and dark panels alike. Conflict is a triangle, and Sync Error and Paused are discs, so they differ by shape and not only by colour.
+- A mark's coloured shape holds a white (or, on amber, dark) glyph, so it reads on light and dark panels alike. Conflict is a triangle, and Sync Error and Paused are discs, told apart by their glyphs (an exclamation mark, two bars), so no two differ only by colour.
 - Convert any text to paths. The renderer loads system fonts for `<text>`, so the result would depend on the machine that runs the script.
 - Check that the app icon still reads at 32×32, and the tray icons at 16×16. Fine detail disappears at small sizes.
 - Tray icons must work on light and dark panels (ticket 67).

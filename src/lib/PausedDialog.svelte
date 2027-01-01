@@ -12,16 +12,22 @@
   interface Props {
     /** The Calendar's name. */
     name: string;
+    /** What it held back as the dialog opened. */
     changes: ServerChanges;
+    /** What it holds back now, undefined once it isn't paused: the last numbers stay. */
+    now: ServerChanges | undefined;
     oncancel: () => void;
     onsend: () => void;
   }
 
-  let { name, changes, oncancel, onsend }: Props = $props();
+  let { name, changes, now, oncancel, onsend }: Props = $props();
+
+  let last: ServerChanges | undefined;
+  const shown = $derived((last = now ?? last ?? changes));
 </script>
 
 <Dialog title={t('paused.title', { name })} role="alertdialog" onclose={oncancel}>
-  <p>{pausedText(changes)}</p>
+  <p>{pausedText(shown)}</p>
   <p>{t('paused.undoInstead')}</p>
   {#snippet actions()}
     <button type="button" class="button outline" data-initial-focus onclick={oncancel}>

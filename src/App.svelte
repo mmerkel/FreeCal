@@ -292,7 +292,8 @@
     {@const { calendar, changes } = dialogs.open}
     <PausedDialog
       name={calendar.name}
-      changes={model.heldBackIn(calendar.id) ?? changes}
+      {changes}
+      now={model.heldBackIn(calendar.id)}
       oncancel={() => dialogs.close()}
       onsend={() => void dialogs.sendPaused()}
     />

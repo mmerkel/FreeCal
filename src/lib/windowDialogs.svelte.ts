@@ -105,7 +105,7 @@ interface Toast {
 /**
  * What is open over the calendar grid, one at a time, and the steps between
  * them: an Event's details and editor, the Scope Prompt, import from asking
- * for the file to its outcome, notices, settings and About, with the message
+ * for the file to its outcome, sending what a paused Calendar holds back, notices, settings and About, with the message
  * at the bottom of the window and the modal "Working…". It writes through
  * the core and tells the Window Model which Event's details are open and
  * which read the editor started from; the Window Model never knows about it.
@@ -672,9 +672,9 @@ export class WindowDialogs {
 
   /**
    * "Send" in the dialog of a paused Calendar: closes it and sends what the
-   * Calendar holds back. The Sync Status shows how the sync goes, so a refusal,
-   * the Calendar being no longer paused, only reads that again; any other
-   * failure, which may have kept the sync from starting, is a Log line too.
+   * Calendar holds back. A refusal, the Calendar being no longer paused, only
+   * reads the Sync Status again; any other failure the toast says too, as one
+   * that kept the sync from starting is in no Sync Status (ADR 0021).
    */
   async sendPaused() {
     const open = this.#open;
@@ -684,7 +684,7 @@ export class WindowDialogs {
       await this.#core.sendPaused(open.calendar.id);
     } catch (error) {
       if (!isErrorCode(error, 'calendarNotPaused')) {
-        logFailure(this.#core, 'Sending a paused calendar failed')(error);
+        this.#showProblem(t('paused.sendFailed', { error: errorText(error) }));
       }
       await this.#model.rereadSyncStatuses();
     }

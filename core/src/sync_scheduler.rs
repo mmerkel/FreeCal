@@ -156,7 +156,7 @@ impl SyncScheduler {
     /// Takes in the system's network status. Returns whether the network
     /// went away, so that every server Account is to be marked Offline. Its
     /// return asks for a sync of every server Account, which sends what
-    /// waited.
+    /// waited, but for what the Mass-Change Guard holds back.
     pub fn set_network_available(&mut self, available: bool) -> bool {
         let was = std::mem::replace(&mut self.network_available, available);
         if available && !was {

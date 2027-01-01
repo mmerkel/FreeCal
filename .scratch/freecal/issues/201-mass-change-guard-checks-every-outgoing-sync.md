@@ -48,3 +48,24 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
   - **Layout plan, changed:** 193's and 201's lines.
   - **Conformance Breaches:** none
   - **Tests:** `core/tests/mass_change_guard.rs`. Switched-off tests: none. Follow-up tickets: none; a comment on 11.
+- 2027-01-01: Review of 23f05c6..59d1f42, in the run of part B, 192 to 18, together with 203.
+  - **Fixed:**
+    - Decision 1 is changed: where the Incoming Sync of a paused Calendar failed, or a "Send" did, the pause mark, the numbers and "Send" were gone for as long as it kept failing, against "always visible" (203). Nothing could be sent unasked meanwhile, as every Outgoing Sync counts afresh and only "Send" approves. Now the Sync Outcome Sync Error keeps what is held back beside the error, counted anew as the sync ends; the Sync Status stays the Sync Error, which ranks above Paused overall, and "Send" works. None is kept where the server takes no writes. No column was added. Strongest con: where both hold, the Calendar's small line says only the Sync Error, and the mark says the pause.
+    - A "Send" refused after it waited for another sync gave the Account a successful sync "now" without a request. It leaves the Account's Sync Status as it was.
+    - Tests added: both points above, a "Send" the server fails is offered again, Paused above Offline and below Sync Error, and the Signal with Paused as a sync ends. The test at 5% now proves that nothing was sent, and the one of a second "Send" waits for a Signal, not 200 ms.
+    - Comments the ticket made untrue or incomplete (the guard's thresholds, `StartedBy`, `SyncStart`, what is sent "right after" a change or at the network's return, the start that sends what waited), and `GLOSSARY.md`, "Sync Outcome", which lacked Paused.
+  - **Decisions, for review:**
+    - Decision 3 (Syncing overall while a sync the user started runs) stays open. It departs from the order in the spec and of 2027-01-01, but Offline does the same since 15. Alternative: Paused throughout. Strongest con of leaving it: a paused Calendar isn't seen in the status indicator while "Sync now" runs.
+    - Decision 4 ("Send" runs at once) agrees with 193, decision 1: it waits for the sync running on the Calendar, and is refused if that ended the pause. But the approval covers what differs when it sends, as the ticket says, which can be more than the dialog showed. Alternative: pass the numbers shown, and stay paused where they have grown. Strongest con of leaving it: a fault or a large change in the seconds between is sent unasked.
+    - Decision 6 (what an import deleted isn't counted) is what this ticket says ("such a Snapshot"). The spec and ADR 0019 speak only of a current version that began with an import, which a deleted Event doesn't have. Alternatives: count them; or name them in the import preview, which counts new and existing Events but no Exceptions it removes. Strongest con of leaving it: those deletions are sent though no preview named them; they are only named after the import.
+    - Decisions 2, 5 and 7 stay as built; nothing found against them.
+  - **Declined:**
+    - An enum in place of `SyncStart`'s two flags, and a type for the count `server_changes` returns beside the changes: each has one or two users. Strongest con: "approved" with "at launch" can be written.
+    - Refusing by type that an Account ends Paused: an Account's end has one caller, which passes none. Strongest con: only that caller holds it.
+    - Other names for `ServerChanges`, `approved`, and `heldBack` beside `heldBackBy`: they are listed for approval. Strongest con: `ServerChanges` can be read as what the server changed.
+    - `Store::server_changes` with the origin as a parameter: 11 adds the restore's.
+    - `offline()` and `paused()` as one function: two short lines each.
+  - **New terms, code only:** `held_back`/`holds_back` and `still_held_back` in `core/src/sync_status.rs`, what the guard holds back after a sync, also a failed one; `approved`; `looks_for_grants`; and those of the build. Terms awaiting approval are unchanged otherwise.
+  - Stop: none. Near misses: none; no later ticket of the part builds on an open decision (18 reads that a Calendar is paused, by `heldBack`).
+  - **Conformance Breaches:** none
+  - Follow-up tickets: none.

@@ -270,7 +270,7 @@ test('a Calendar that hasn’t finished a sync says so, whatever its Sync Status
 
   notSynced(
     { kind: 'syncError', error: refused },
-    { at: noon.at, outcome: { kind: 'syncError', error: refused } },
+    { at: noon.at, outcome: { kind: 'syncError', error: refused, heldBack: null } },
   );
   await vi.waitFor(() =>
     expect(team()).toHaveAccessibleDescription(/^Sync error: .*404.* · not loaded yet /),
@@ -404,6 +404,30 @@ test('the pause mark stays while the paused Calendar syncs, and goes once it isn
   await vi.waitFor(() => expect(pauseMark()).not.toBeInTheDocument());
 });
 
+test('the pause mark and its “Send” stay beside a Sync Error of the paused Calendar', async () => {
+  const user = userEvent.setup();
+  const { core, team: id, reportCalendar } = await withPausedCalendar();
+  const error = { code: 'serverRefused', status: 503, message: 'Busy' } as const;
+
+  reportCalendar(id, {
+    status: { kind: 'syncError', error },
+    lastSync: { at: noon.at, outcome: { kind: 'syncError', error, heldBack } },
+    unsentChanges: 150,
+  });
+  await vi.waitFor(() => expect(team()).toHaveAccessibleDescription(/^Sync error: /));
+  await user.click(pauseMark()!);
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await settled();
+  expect(core.callsOf('sendPaused')).toEqual([[id]]);
+
+  reportCalendar(id, {
+    status: { kind: 'syncError', error },
+    lastSync: { at: noon.at, outcome: { kind: 'syncError', error, heldBack: null } },
+    unsentChanges: 0,
+  });
+  await vi.waitFor(() => expect(pauseMark()).not.toBeInTheDocument());
+});
+
 test('the pause mark opens the dialog, where Cancel has the focus and sends nothing', async () => {
   const user = userEvent.setup();
   const { core, team: id, reportCalendar } = await withPausedCalendar();
@@ -424,6 +448,11 @@ test('the pause mark opens the dialog, where Cancel has the focus and sends noth
     expect(dialog).toHaveTextContent('Paused: 121 events would be deleted on the server.'),
   );
 
+  // The pause ending meanwhile leaves the last ones.
+  reportCalendar(id, report({ kind: 'synced' }));
+  await vi.waitFor(() => expect(pauseMark()).not.toBeInTheDocument());
+  expect(dialog).toHaveTextContent('Paused: 121 events would be deleted on the server.');
+
   await user.click(cancel);
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   expect(core.callsOf('sendPaused')).toEqual([]);
@@ -442,14 +471,11 @@ test('“Send” sends the changes of that Calendar and closes the dialog', asyn
 });
 
 test.each([
-  { code: 'calendarNotPaused', logged: [] },
-  {
-    code: 'localStoreFailed',
-    logged: [['Sending a paused calendar failed: {"code":"localStoreFailed"}']],
-  },
+  { code: 'calendarNotPaused', says: undefined },
+  { code: 'localStoreFailed', says: /^The changes couldn’t be sent: / },
 ] as const)(
-  'after a “Send” failing with $code the Sync Status is read again, and nothing more shows',
-  async ({ code, logged }) => {
+  'after a “Send” failing with $code the Sync Status is read again, and only a refusal shows nothing more',
+  async ({ code, says }) => {
     const user = userEvent.setup();
     const { core } = await withPausedCalendar();
     core.answer('sendPaused', failure({ code }));
@@ -460,8 +486,9 @@ test.each([
     await settled();
 
     expect(core.callsOf('syncStatuses')).toHaveLength(before + 1);
-    expect(core.callsOf('logWindowFailure')).toEqual(logged);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(core.callsOf('logWindowFailure')).toEqual([]);
+    if (says) expect(screen.getByText(says)).toBeInTheDocument();
+    else expect(screen.queryByText(/couldn’t be sent/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   },
 );

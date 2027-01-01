@@ -55,3 +55,15 @@ Spec: US-98; the status indicator under the frontend; "Untrusted content". ADR 0
   - **Looked at in the real window** (Radicale, a Recurring Event with 11 Exceptions deleted): the mark, "Paused", the indicator, the dialog, and "Send", after which the server no longer had the Event.
   - **Conformance Breaches:** none
   - Switched-off tests: none. Follow-up tickets: none; 23 is amended.
+- 2027-01-01: Review of 23f05c6..59d1f42, in the run of part B, 192 to 18, together with 201.
+  - **Fixed:**
+    - Decision 4 is changed (ADR 0021: a Log line only where a failure can't be shown). A "Send" that fails, other than by the refusal, shows a message at the bottom of the window: "The changes couldn’t be sent: {error}" (new text, for approval). Before, a failure of the Local Store before the sync started was only in the Log. Strongest con: Offline or a Sync Error is then said twice, by the message and by the Sync Status.
+    - The pause mark and "Send" stay beside a Sync Error of the Calendar (201, decision 1).
+    - The dialog went back to the numbers it opened with once the pause ended; it keeps the last ones, as decision 3 says.
+    - `ICONS.md` claimed that all discs differ by shape; the lists of what the Window Dialogs hold name this dialog (`GLOSSARY.md`).
+  - **Decisions, for review:** 1, 2, 3, 5 and 6 stay as built. Decision 6's untrue line in the quit dialog is settled by 18's texts of 2027-01-01.
+  - **Declined:** the quit dialog's text now (18 has it); a token for the mark's 14 px, which one rule uses.
+  - **New terms:** "pause mark", the Status Mark of a paused Calendar as a button (glossary, or "the Paused Status Mark" instead); code only: `heldBackIn`, `pausedText`, `PausedDialog`, `reviewPaused`, and those of the build.
+  - Stop: none. Near misses: none.
+  - **Conformance Breaches:** none
+  - Follow-up tickets: none. 227, decision 3, is of the same kind and still for review: a "Sync now" that fails to start is only a Log line.

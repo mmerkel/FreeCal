@@ -131,6 +131,7 @@ export const en = {
   'paused.title': 'Send the changes to “\u2068{name}\u2069”?',
   'paused.undoInstead': 'If you didn’t mean this, cancel and undo the changes.',
   'paused.send': 'Send',
+  'paused.sendFailed': 'The changes couldn’t be sent: {error}',
   'calendar.readOnly': 'Read-only',
   'calendar.serverReadOnly': 'The server doesn’t allow changes to this calendar.',
   'calendar.remove': 'Remove from FreeCal',

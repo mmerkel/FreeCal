@@ -63,6 +63,16 @@ test('a paused Calendar is the reason before an older Send Failure, also while i
   const syncing = statuses(synced, { kind: 'syncing', byUser: true });
   syncing.calendars[0].report.lastSync = { at: since, outcome };
   expect(notYetSyncedText(changedOnServer, syncing, work)).toBe(text);
+
+  const error = { code: 'writesRefused' } as const;
+  const failed = statuses(synced, { kind: 'syncError', error });
+  const heldBack = outcome.changes;
+  failed.calendars[0].report.lastSync = {
+    at: since,
+    outcome: { kind: 'syncError', error, heldBack },
+  };
+  expect(notYetSyncedText(changedOnServer, failed, work)).toBe(text);
+
   expect(notYetSyncedText(changedOnServer, statuses({ kind: 'offline' }, outcome), work)).toBe(
     'Not yet synced: offline',
   );

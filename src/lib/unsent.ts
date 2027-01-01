@@ -61,7 +61,8 @@ function reasonOf(status: SyncStatus | undefined): string | undefined {
 /**
  * Why the Unsent Changes of `calendar` wait, as its Account's and its own
  * Sync Status say: the Account Offline or with a Sync Error, or the Calendar
- * paused, also while it syncs, or with a Sync Error. The Account's comes first.
+ * paused, also while it syncs or beside a Sync Error, or with a Sync Error
+ * alone. The Account's comes first.
  * Undefined when none says.
  */
 export function heldBackBy(

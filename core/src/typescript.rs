@@ -544,7 +544,14 @@ fn samples_file() -> (String, Vec<String>) {
             SyncOutcome::Synced,
             SyncOutcome::Offline,
             SyncOutcome::Paused { changes: held_back },
-            SyncOutcome::SyncError { error: refused },
+            SyncOutcome::SyncError {
+                error: refused.clone(),
+                held_back: None,
+            },
+            SyncOutcome::SyncError {
+                error: refused,
+                held_back: Some(held_back),
+            },
         ]),
         samples(&[finished]),
         samples(&[report]),
