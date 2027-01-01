@@ -4,13 +4,17 @@
 
 - **What "unsent" is now:** a Calendar has unsent changes while its user's side differs from what the server holds, read from the Current-Version Marks (ticket 192). Nothing is queued. The ticked boxes below were built on `unsent_change` and are history; ticket 192 changes what they read, and later ticket 202 what they show.
 - **Sending before quit** (`Core::send_before_quit`) runs an Outgoing Sync of each Calendar that has unsent changes and waits for those, or 5 seconds on the core's clock. It keeps this form on ticket 192's Outgoing Sync.
-- **Quit in the tray menu** goes through the window's quit flow (`WindowDialogs::quit`, `src/lib/windowDialogs.svelte.ts`), as closing the window does through the "quit asked" event. Ticket 139 still lists "tray Quit in the background quits at once" for review; this box follows the spec unless that review decides otherwise.
+- **Quit in the tray menu** goes through the window's quit flow (`WindowDialogs::quit`, `src/lib/windowDialogs.svelte.ts`), as closing the window does through the "quit asked" event. With unsent changes, the tray's Quit shows a hidden window right away, with the "Working…" dialog and "Sending 2 changes…" as it is; with none, FreeCal quits at once and the window stays hidden. After "Cancel" in the quit dialog the window stays open (decided 2027-01-01).
 - **The dialog's reasons** are read from derived state, one per Calendar that still has unsent changes, the first that applies:
   - its Account is Offline, or has a Sync Error;
-  - the Calendar is paused by the Mass-Change Guard (ticket 201's kind of Sync Error): needs attention;
+  - the Calendar is paused by the Mass-Change Guard (ticket 201's Sync Status Paused): needs attention;
   - the Calendar has another Sync Error;
   - otherwise "not sent yet", or "still sending" while its sync runs.
-  The dialog says the changes will be sent at the next start, or, for a paused Calendar, that they need the user's attention. "Waiting for approval" is no reason any more: a paused Calendar is one.
+  The line of a paused Calendar reads: “Work”: paused, needs your attention. The dialog ends with (texts agreed 2027-01-01):
+  - no paused Calendar: "They’ll be sent the next time FreeCal starts.", as today;
+  - only paused ones: "They’ll be sent only after you click the pause mark beside the calendar and choose “Send”.";
+  - both: "Changes in a paused calendar are sent only after you click the pause mark beside it and choose “Send”. The others will be sent the next time FreeCal starts."
+  "Waiting for approval" is no reason any more: a paused Calendar is one.
 - **The numbers:** the dialog and "Sending 2 changes…" name Calendars, or Events as the core counts them from the marks (192).
 
 Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
@@ -63,3 +67,4 @@ Spec: US-131; "Quitting"; "Sync engine" (the Mass-Change Guard). ADR 0019.
 - 2026-11-22: Reworded from the grilling on critique 2 (ADRs 0018 to 0020 rewritten): a Conflict no longer stops a Calendar from sending.
 - 2026-11-28: References in the body renumbered for the redesign (new tickets 173 to 214). Comments above this one cite the old numbers; `redesign-plan.md`, "Old tickets in scope", maps them.
 - 2026-12-31 (session 3 of the 0.1 plan): reduced for 0.1: a Conflict is no reason for unsent changes, as the server's version wins and nothing stays open (ADR 0027), so 190 no longer blocks this.
+- 2027-01-01, the user, before the run of part B, 192 to 18: the tray's Quit tries to send first, in the window shown right away; the texts for a paused Calendar as above. Alternatives: trying unseen and showing the window only if something is left, or after a second. Strongest con, accepted: where sending takes a moment, the window flashes up. This settles the tray Quit's point in 139.

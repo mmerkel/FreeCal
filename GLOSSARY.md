@@ -121,11 +121,11 @@ A change to an Event in a writable server Calendar that FreeCal has made in the 
 _Avoid_: Pending change, queued change, outbox entry
 
 **Sync Error**:
-A problem that stops an Account or Calendar from syncing and isn't about a specific Event's content, such as an expired login, a server refusing a request or refusing all changes to a Calendar (writes refused), or a Calendar paused by the Mass-Change Guard. Being offline is not a Sync Error.
+A problem that stops an Account or Calendar from syncing and isn't about a specific Event's content, such as an expired login, a server refusing a request or refusing all changes to a Calendar (writes refused). Being offline is not a Sync Error, nor is a Calendar being Paused.
 _Avoid_: Sync failure, error state
 
 **Sync Status**:
-The current sync state of one server Account or one of its Calendars (the Local Account and its Calendars have none): Syncing, Synced, Offline (its server can't be reached at the network level) or Sync Error. A Calendar paused by the Mass-Change Guard has a Sync Error.
+The current sync state of one server Account or one of its Calendars (the Local Account and its Calendars have none): Syncing, Synced, Offline (its server can't be reached at the network level), Paused (only a Calendar: the Mass-Change Guard holds its changes back until the user decides) or Sync Error.
 _Avoid_: Connection state, health
 
 ## Safety
