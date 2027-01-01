@@ -137,6 +137,8 @@ pub(crate) trait Remote {
     /// without an ETag is fetched on every Incoming Sync, listed as changed or
     /// not. A Known Server Resource that is gone is among the removed. Those
     /// that `fetch_too` asks for are fetched with the rest, changed or not.
+    /// One asked for that the server neither gives nor says is gone fails it all
+    /// ([`crate::CoreError::ResourceLeftOut`]), so that the old token stays.
     /// `still_wanted` can end it between two pages. Floating times are pinned to
     /// the zone in [`Changes`] (ADR 0007): the Calendar's own time zone if the
     /// server gives one, otherwise `display`. The new token is as of before
@@ -154,7 +156,8 @@ pub(crate) trait Remote {
 
     /// Fetches the Server Objects at `hrefs` in the Calendar at `calendar`,
     /// addresses as the server gave them. Their floating times are pinned to
-    /// the Calendar's zone, otherwise to `display`.
+    /// the Calendar's zone, otherwise to `display`. One the server neither gives
+    /// nor says is gone fails it all, as in [`Remote::changes`].
     fn fetch(&self, calendar: &str, hrefs: &[String], display: Tz) -> Result<Fetched>;
 
     /// Writes `data` as the Server Object at `href` in the Calendar at

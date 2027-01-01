@@ -1458,6 +1458,54 @@ fn a_read_back_that_fails_is_left_to_the_next_incoming_sync() {
     }
 }
 
+/// Ticket 353: a resource the answer to the read-back leaves out isn't gone.
+/// The read-back counts as failed, so that it is kept without an ETag and the
+/// Incoming Sync right after asks for it again, with what was sent as the base.
+#[test]
+fn a_read_back_that_leaves_out_what_was_sent_deletes_nothing() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = OnServer::through(
+        &proxy,
+        &[
+            ("standup", titled("standup", "Standup")),
+            ("review", titled("review", "Review")),
+        ],
+    )
+    .writable();
+    proxy.store_another_form("X-CUSTOM", "X-STORED");
+    on_server.rename("Standup", "Standup sent");
+    on_server.rename("Review", "Review sent");
+    let before = newest_snapshot(&on_server.harness);
+    let fetches = proxy.requests_holding("calendar-multiget");
+    proxy.leave_out("review");
+
+    on_server.sync_failing();
+
+    assert_eq!(
+        proxy.requests_holding("calendar-multiget") - fetches,
+        2,
+        "the read-back and the Incoming Sync after it"
+    );
+    let titles = || {
+        let mut titles = on_server.titles();
+        titles.sort();
+        titles
+    };
+    assert_eq!(titles(), ["Review sent", "Standup sent"]);
+    assert_eq!(newest_snapshot(&on_server.harness), before);
+    for title in ["Review sent", "Standup sent"] {
+        assert_eq!(on_server.held(title).unwrap().etag, None, "{title}");
+    }
+    assert_eq!(on_server.unsent(on_server.work), 0);
+
+    proxy.leave_out_nothing();
+    on_server.sync();
+
+    assert_eq!(titles(), ["Review sent", "Standup sent"]);
+    assert_eq!(on_server.origins_since(before), ["incoming_sync"]);
+    on_server.assert_marked_as_on_the_server();
+}
+
 /// Removing a Calendar doesn't wait for its sync activity.
 #[test]
 fn a_calendar_removed_while_a_write_ran_ends_its_sync_without_an_error() {

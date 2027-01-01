@@ -541,6 +541,7 @@ pub struct RewritingProxy {
     refused_writes: Arc<AtomicBool>,
     overloaded: Arc<Mutex<Option<String>>>,
     instead: Arc<Mutex<Option<(String, String)>>>,
+    left_out: Arc<Mutex<Option<String>>>,
     to_hold: Arc<Mutex<Option<ToHold>>>,
     stored_form: Arc<Mutex<Option<(String, String)>>>,
 }
@@ -602,6 +603,8 @@ impl RewritingProxy {
         let overloads = overloaded.clone();
         let instead = Arc::new(Mutex::new(None::<(String, String)>));
         let answers_instead = instead.clone();
+        let left_out = Arc::new(Mutex::new(None::<String>));
+        let leaves_out = left_out.clone();
         let to_hold = Arc::new(Mutex::new(None::<ToHold>));
         let holds = to_hold.clone();
         let stored_form = Arc::new(Mutex::new(None::<(String, String)>));
@@ -628,6 +631,8 @@ impl RewritingProxy {
                     .is_some_and(|overloaded| text.contains(overloaded));
                 let instead = (answers_instead.lock().unwrap().clone())
                     .filter(|(asked, _)| text.contains(asked));
+                let left_out = (leaves_out.lock().unwrap().clone())
+                    .filter(|_| text.contains("calendar-multiget"));
                 recorded.lock().unwrap().push(text);
                 if let Some((_, answer)) = instead {
                     let head = format!(
@@ -684,6 +689,9 @@ impl RewritingProxy {
                 if rewrites.load(Ordering::SeqCst) {
                     answer = answer.replace(&marker, &replacement);
                 }
+                if let Some(name) = left_out {
+                    answer = without_response(&answer, &name);
+                }
                 let mut head = format!("HTTP/1.1 {}\r\n", response.status());
                 for (name, value) in response.headers() {
                     if ["content-length", "transfer-encoding", "connection"]
@@ -725,6 +733,7 @@ impl RewritingProxy {
             refused_writes,
             overloaded,
             instead,
+            left_out,
             to_hold,
             stored_form,
         }
@@ -739,6 +748,17 @@ impl RewritingProxy {
     /// Passes the requests of [`Self::answer_instead`] on again.
     pub fn answer_again(&self) {
         *self.instead.lock().unwrap() = None;
+    }
+
+    /// (new term, code only) Leaves the resource `name` out of each answer to
+    /// a `calendar-multiget` from now on, without a word.
+    pub fn leave_out(&self, name: &str) {
+        *self.left_out.lock().unwrap() = Some(name.to_owned());
+    }
+
+    /// Passes on all of each answer again after [`Self::leave_out`].
+    pub fn leave_out_nothing(&self) {
+        *self.left_out.lock().unwrap() = None;
     }
 
     /// Answers each request whose body holds `text` with 503 (Service
@@ -812,6 +832,18 @@ impl RewritingProxy {
         let bodies = self.bodies.lock().unwrap();
         bodies.iter().filter(|body| body.contains(text)).count()
     }
+}
+
+/// The `multistatus` text `answer` without the `response` about the resource
+/// `name`, if it holds one.
+fn without_response(answer: &str, name: &str) -> String {
+    let end = "</response>";
+    (answer.split_inclusive(end))
+        .map(|part| match part.find("<response>") {
+            Some(start) if part.contains(&format!("/{name}.ics</href>")) => &part[..start],
+            _ => part,
+        })
+        .collect()
 }
 
 /// Writes `bytes` to the client.

@@ -70,6 +70,7 @@ const errorMessages: Record<WordedCode, MessageKey> = {
   serverUnreachable: 'error.serverUnreachable',
   secureConnectionFailed: 'error.secureConnectionFailed',
   notCalDavServer: 'error.notCalDavServer',
+  resourceLeftOut: 'error.resourceLeftOut',
   serverRefused: 'error.serverRefused',
   writesRefused: 'error.writesRefused',
   keyringUnavailable: 'error.keyringUnavailable',

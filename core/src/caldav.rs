@@ -367,7 +367,8 @@ impl Client {
     /// known, as in a First Sync, that fetches every member, so it is a Full
     /// Fetch. So is a sync whose token the server refuses, or where no Known
     /// Server Resource has an ETag: every member listed is fetched, whatever
-    /// its ETag. One the server then says it doesn't hold is gone too.
+    /// its ETag. One the server then says it doesn't hold is gone too; one it
+    /// says nothing of fails it all ([`Client::multiget`]).
     pub fn changes(
         &self,
         calendar: &str,
@@ -485,7 +486,8 @@ impl Client {
     }
 
     /// What the Calendar at `calendar` holds at `hrefs`, addresses as the server
-    /// gave them, with its `calendar-timezone`, otherwise `display`.
+    /// gave them, with its `calendar-timezone`, otherwise `display`. An address
+    /// the server says nothing of fails it all ([`Client::multiget`]).
     pub fn fetch(&self, calendar: &str, hrefs: &[String], display: Tz) -> Result<Fetched> {
         let calendar = stored_url(&self.url, calendar)?;
         let (zone, calendar) = self.zone_of(&calendar, display)?;
@@ -676,7 +678,9 @@ impl Client {
 
     /// The objects at `hrefs` in the Calendar at `calendar`, fetched with
     /// `calendar-multiget` (RFC 4791), as received, and the addresses, as the
-    /// server gives them, of those gone.
+    /// server gives them, of those gone. Fails with
+    /// [`CoreError::ResourceLeftOut`] where the answer says nothing of one: it
+    /// needn't be gone, as when a server cuts a long answer short.
     fn multiget(
         &self,
         calendar: &Url,
@@ -692,7 +696,17 @@ impl Client {
         for response in answer.children(DAV, "response") {
             match fetched(calendar, response)? {
                 Some(object) => objects.push(object),
-                None => gone.push(response_href(response)?.to_owned()),
+                // One response may name several (RFC 4918 §14.24).
+                None => gone.extend(response.children(DAV, "href").map(|href| href.text.clone())),
+            }
+        }
+        let answered: HashSet<Url> = (objects.iter().map(|object| &object.href))
+            .chain(&gone)
+            .map(|href| member_url(calendar, href))
+            .collect::<Result<_>>()?;
+        for href in hrefs {
+            if !answered.contains(&member_url(calendar, href)?) {
+                return Err(CoreError::ResourceLeftOut(href.clone()));
             }
         }
         Ok((objects, gone))

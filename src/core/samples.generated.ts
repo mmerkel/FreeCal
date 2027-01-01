@@ -1300,6 +1300,9 @@ export const samples = {
       "code": "notCalDavServer"
     },
     {
+      "code": "resourceLeftOut"
+    },
+    {
       "code": "serverRefused",
       "status": 403,
       "message": "Access to the requested resource forbidden."

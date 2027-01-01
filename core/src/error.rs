@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::logged::logged;
 use crate::{AccountId, CalendarId, KeyringError};
 
 /// What changed since a read, for a change refused as a Stale Edit
@@ -110,6 +111,10 @@ pub enum CoreError {
     SecureConnectionFailed(String),
     #[error("the server answered, but not as a CalDAV server")]
     NotCalDavServer,
+    /// (new term, code only) The server's answer neither holds the resource at
+    /// this address, untrusted, that FreeCal asked for, nor says it is gone.
+    #[error("the server's answer leaves out the resource {} FreeCal asked for", logged(.0))]
+    ResourceLeftOut(String),
     /// `message` is the server's own text, untrusted, made plain by
     /// [`crate::caldav`].
     #[error("the server refused with status {status}: {message:?}")]
@@ -192,6 +197,7 @@ impl CoreError {
             CoreError::ServerUnreachable { .. } => ErrorCode::ServerUnreachable,
             CoreError::SecureConnectionFailed(_) => ErrorCode::SecureConnectionFailed,
             CoreError::NotCalDavServer => ErrorCode::NotCalDavServer,
+            CoreError::ResourceLeftOut(_) => ErrorCode::ResourceLeftOut,
             CoreError::ServerRefused { status, message } => ErrorCode::ServerRefused {
                 status: *status,
                 message: message.clone(),
@@ -285,6 +291,9 @@ pub enum ErrorCode {
     SecureConnectionFailed,
     /// The server answered, but not as a CalDAV server.
     NotCalDavServer,
+    /// The server's answer left out a resource FreeCal asked for, without
+    /// saying that it is gone.
+    ResourceLeftOut,
     /// The server answered with an error `status`. `message` is the
     /// server's own text, untrusted and only ever shown as text: plain, on
     /// one line, at most 200 characters, empty unless the server sent plain
@@ -390,6 +399,7 @@ impl ErrorCode {
             ErrorCode::ServerUnreachable,
             ErrorCode::SecureConnectionFailed,
             ErrorCode::NotCalDavServer,
+            ErrorCode::ResourceLeftOut,
             ErrorCode::ServerRefused {
                 status: 403,
                 message: "Access to the requested resource forbidden.".to_owned(),
@@ -414,5 +424,22 @@ impl ErrorCode {
 impl From<CoreError> for ErrorCode {
     fn from(error: CoreError) -> Self {
         error.code()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A failed sync writes it to the Log.
+    #[test]
+    fn a_resource_left_out_names_its_address_in_one_short_line() {
+        let href = format!("/work/a\nERROR forged{}", "x".repeat(500));
+
+        let line = CoreError::ResourceLeftOut(href).to_string();
+
+        assert!(line.contains(r#""/work/a\nERROR forgedxx"#), "{line}");
+        assert!(!line.contains('\n'));
+        assert!(line.len() < 300);
     }
 }

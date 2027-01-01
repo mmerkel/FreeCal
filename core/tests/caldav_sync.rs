@@ -3,8 +3,8 @@ mod support;
 use support::reference;
 
 use freecal_core::{
-    Apart, CalendarId, ErrorCode, EventDraft, ExistingEvents, OccurrenceKind, Signal, SnapshotId,
-    StartedBy, SyncStatus,
+    Apart, CalendarId, CoreError, ErrorCode, EventDraft, ExistingEvents, OccurrenceKind, Signal,
+    SnapshotId, StartedBy, SyncStatus,
 };
 use support::radicale::{NewCalendar, Radicale, RewritingProxy};
 use support::{
@@ -102,6 +102,152 @@ impl OnServer {
         vec![Signal::OccurrencesChanged {
             calendar_ids: vec![self.work],
         }]
+    }
+}
+
+/// Ticket 353: what the answer to a `calendar-multiget` neither holds nor
+/// reports as gone.
+mod left_out_of_an_answer {
+    use super::*;
+
+    impl OnServer {
+        fn sync_token(&self) -> Option<String> {
+            self.harness
+                .read_local_store("SELECT sync_token FROM calendar WHERE sync_token IS NOT NULL")
+                .pop()
+        }
+
+        fn sorted_titles(&self) -> Vec<String> {
+            let mut titles = self.titles();
+            titles.sort();
+            titles
+        }
+
+        /// A sync whose answer leaves out the resource `name` fails as the
+        /// Calendar's, and keeps its sync token, its Events and Snapshots.
+        fn sync_leaving_out(&self, proxy: &RewritingProxy, name: &str) {
+            let held = || {
+                (
+                    self.sync_token(),
+                    self.sorted_titles(),
+                    newest_snapshot(&self.harness),
+                )
+            };
+            let before = held();
+            proxy.leave_out(name);
+
+            let synced = self.core.sync_account(self.account, StartedBy::FreeCal);
+
+            assert!(
+                matches!(&synced, Err(CoreError::ResourceLeftOut(href)) if href.contains(name)),
+                "{synced:?}"
+            );
+            assert_eq!(
+                self.status(self.work),
+                SyncStatus::SyncError {
+                    error: ErrorCode::ResourceLeftOut
+                }
+            );
+            assert_eq!(held(), before);
+            proxy.leave_out_nothing();
+        }
+    }
+
+    /// One changed and one new, and another changed that the answer holds.
+    #[test]
+    fn a_listed_resource_fails_the_sync_and_comes_with_the_next_whole_answer() {
+        for told_by in ToldBy::ALL {
+            let proxy = RewritingProxy::passthrough(Radicale::shared());
+            let on_server = OnServer::files_through(
+                &proxy,
+                &[
+                    ("standup", titled("standup", "Standup", "20261005")),
+                    ("review", titled("review", "Review", "20261006")),
+                ],
+            );
+            on_server.next_sync(told_by);
+            on_server.write("standup", titled("standup", "Standup moved", "20261005"));
+            on_server.write("review", titled("review", "Review moved", "20261006"));
+            on_server.write("lunch", titled("lunch", "Lunch", "20261007"));
+
+            on_server.sync_leaving_out(&proxy, "review");
+            on_server.sync_leaving_out(&proxy, "lunch");
+            on_server.sync();
+
+            assert_eq!(
+                on_server.sorted_titles(),
+                ["Lunch", "Review moved", "Standup moved"],
+                "{told_by:?}"
+            );
+            assert_eq!(on_server.status(on_server.work), SyncStatus::Synced);
+        }
+    }
+
+    /// Asked for though nothing listed it.
+    #[test]
+    fn a_resource_held_without_an_etag_fails_the_sync_and_isnt_gone() {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = OnServer::files_through(
+            &proxy,
+            &[
+                ("standup", titled("standup", "Standup", "20261005")),
+                ("review", titled("review", "Review", "20261006")),
+            ],
+        );
+        on_server.harness.arrange_local_store(
+            "UPDATE caldav_server_object SET etag = NULL WHERE uid = 'review'",
+        );
+
+        on_server.sync_leaving_out(&proxy, "review");
+        assert_eq!(on_server.held_etag("Review"), None);
+        on_server.sync();
+
+        assert_eq!(on_server.sorted_titles(), ["Review", "Standup"]);
+        assert!(on_server.held_etag("Review").is_some());
+    }
+
+    /// Left out, the Ignored Resource would take nothing over, and the Event
+    /// would go.
+    #[test]
+    fn a_resource_asked_for_by_a_takeover_fails_the_sync() {
+        for told_by in ToldBy::ALL {
+            let proxy = RewritingProxy::passthrough(Radicale::shared());
+            let on_server = OnServer::files_through(&proxy, &two_standups());
+            on_server.next_sync(told_by);
+            on_server.delete_on_the_server("a-standup");
+
+            on_server.sync_leaving_out(&proxy, "b-standup");
+            assert_eq!(on_server.titles(), ["Standup A"], "{told_by:?}");
+            on_server.sync();
+
+            assert_eq!(on_server.titles(), ["Standup B"], "{told_by:?}");
+        }
+    }
+
+    /// A server may report several in one `response` (RFC 4918 §14.24).
+    #[test]
+    fn each_resource_reported_gone_in_one_response_is_gone() {
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        let on_server = OnServer::files_through(
+            &proxy,
+            &[
+                ("standup", titled("standup", "Standup", "20261005")),
+                ("review", titled("review", "Review", "20261006")),
+            ],
+        );
+        on_server
+            .harness
+            .arrange_local_store("UPDATE caldav_server_object SET etag = NULL");
+        proxy.answer_instead(
+            "calendar-multiget",
+            "<multistatus xmlns=\"DAV:\"><response><href>review.ics</href>\
+             <href>standup.ics</href><status>HTTP/1.1 404 Not Found</status>\
+             </response></multistatus>",
+        );
+
+        on_server.sync();
+
+        assert_eq!(on_server.titles(), Vec::<String>::new());
     }
 }
 

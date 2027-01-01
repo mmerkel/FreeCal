@@ -472,6 +472,7 @@ export const en = {
   'error.serverUnreachable': 'the server couldn’t be reached',
   'error.secureConnectionFailed': 'no secure connection to the server could be made',
   'error.notCalDavServer': 'there is no CalDAV server at that address',
+  'error.resourceLeftOut': 'the server left out an event FreeCal asked for',
   'error.serverRefused': 'the server refused (status {status}): “\u2068{message}\u2069”',
   'error.serverRefusedWithoutText': 'the server refused (status {status})',
   'error.writesRefused': 'the server doesn’t allow changes to this calendar',
