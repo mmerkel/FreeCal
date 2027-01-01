@@ -10,7 +10,7 @@ Spec: "Sync engine"; "Quitting". ADR 0019.
 
 **Effort:** M
 
-**Version:** unassigned
+**Version:** 0.4
 
 - [ ] While a sync of one Account waits for its server, an edit in another Account's Calendar is sent (test with a held request)
 - [ ] The same when FreeCal quits: it returns once the other Account's changes are sent
@@ -20,3 +20,4 @@ Spec: "Sync engine"; "Quitting". ADR 0019.
 ## Comments
 
 - 2027-01-01: From the review of 193, decision 1. Strongest con: several syncs at once, which the Sync Status, the Signals and the tests have so far met only while a Calendar is being added, for a wait that is short but for First Syncs and slow servers. Within one Account the wait stays.
+- 2027-01-01, the user: into 0.4.

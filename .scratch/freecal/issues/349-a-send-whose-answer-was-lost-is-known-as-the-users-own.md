@@ -15,7 +15,7 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
 
 **Blocked by:** 192
 
-**Status:** done
+**Status:** ready-for-agent
 
 **Effort:** M
 
@@ -26,6 +26,7 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
 - [x] Someone else's change after the lost answer: the server's version wins as today
 - [x] An edit whose answer was lost, with no change since: the sides agree, and no Snapshot is made
 - [x] The Store Check passes after every scenario, a stop between the request and the closing Database Transaction included
+- [ ] "Unanswered Send" is renamed to **Unconfirmed Sent Change** in the code, the schema and every document that uses it but older ticket comments, and `GLOSSARY.md` has the term, with a line in "Outgoing Sync"
 
 ## Comments
 
@@ -65,3 +66,6 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
   - Near miss: decision 1, the order of the syncs while a Calendar has a record: 193 builds on it, but it is one condition in `sync_calendar`, so changing it later stays small.
   - Follow-up tickets: none; a comment on 18.
   - Conformance Breaches: none
+- 2027-01-01, the user, on the new term: **Unconfirmed Sent Change** (glossary) instead of Unanswered Send, as the pairing with Unsent Change matters most. Strongest con: the record covers all that was sent of a UID, unchanged Exceptions and deletions too, and the write may never have arrived. Code names follow it (`unconfirmed_sent_change`). To build after 194, whose build was under way.
+- 2027-01-01, the user, on decision 7: the quit flow counts it, and so do the Unsent Mark and the sidebar's count (18), removing a Calendar or an Account (209) and setting the read-only mark (200). What to send and the Mass-Change Guard (201) stay as they are, as an Incoming Sync goes first.
+- 2027-01-01, decision 4 (late writes) is being discussed with the user.
