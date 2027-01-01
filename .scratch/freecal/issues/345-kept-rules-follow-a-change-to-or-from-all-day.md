@@ -24,3 +24,4 @@ Spec: "Untrusted content". ADRs 0007, 0017.
 ## Comments
 
 - 2027-01-01: From the review of 186. Strongest con: code for a rare case, an Event whose rule FreeCal can't expand and whose kind the user changes, on top of 186's for floating times.
+- 2027-01-01: ticket 350 (0.4) is about the same Events: a hint that they repeat, and the rule adopted where an edit makes it readable. This ticket's change of form comes before that question.

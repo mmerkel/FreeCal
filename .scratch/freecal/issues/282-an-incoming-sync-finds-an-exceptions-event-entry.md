@@ -58,3 +58,4 @@ ADRs 0019, 0022, 0023. Layout: "By ticket", 282.
   - **New terms** (code only), for approval: `match_exceptions`, `versions_with_server_mark`, `contents_of_uid`, `latest_in_form`, and, not listed by the build, `Stored`, `by_occurrence`, `holds`, `not_exception` (`sync/matching.rs`).
   - **Follow-up ticket:** none new. Of two Exceptions for one Occurrence from the server, the one not taken is dropped silently, and the next send of the UID removes it from the server too; older than this ticket. Ticket 348, written during this review, covers the choice and a Log line; the loss by the next send is now a comment there.
   - **Switched-off tests:** none. **Conformance Breaches:** none added or ended.
+- 2027-01-01, the user, on decision 1: approved, with the new terms; ADR 0019 is amended. Decision 2 is ticket 348.

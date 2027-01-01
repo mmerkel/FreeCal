@@ -12,7 +12,7 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
 
 **Blocked by:** none
 
-**Status:** done
+**Status:** ready-for-agent
 
 **Effort:** S
 
@@ -24,6 +24,8 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
 - [x] The writer writes no calendar level from the tree; an `ical:VCALENDAR` entry is `LeftOut::Misplaced`
 - [x] `calendar_level_holders` and the writer's `calendar_level` are gone; the Property Rules say the new rule
 - [x] The round-trip check passes on every text in `server_texts.rs`; every test that passed before passes or is rewritten to the new rule
+- [ ] A `CALSCALE` other than `GREGORIAN` is reported as an RFC violation alone, not also in the list of what was left out (decision 2)
+- [ ] A CalDAV resource that holds no Events, such as one with only tasks, writes no Log line about what it holds, neither what was left out nor RFC violations; tested with a server that gives no sync token (decision 4)
 
 ## Comments
 
@@ -60,3 +62,5 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
   - New terms. Code only: `UnknownZone` (new term), the `VTIMEZONE`s of one `TZID` FreeCal doesn't know; `Holds::of` (new term), what a CalDAV resource holds, without writing to the Log; and, missing from the list above, `calendar_level_only`, `log_left_out_of_calendar_level`, `left_out_of_calendar_level_line` and `LOGGED_NAMES` (new terms), the Property Rule of those two components, the Log line, its text and its limit of names. Glossary: **Calendar level** (new term), what a `VCALENDAR` holds outside its Events; the ADRs and tickets use it, but `GLOSSARY.md` lacks it.
   - Switched-off tests: none off or on.
   - Conformance Breaches: ended, besides "An export of a whole Calendar": a task or other component beside the Events of a CalDAV resource (RFC 4791) and a `CALSCALE` other than `GREGORIAN` are no longer written from the tree; neither was listed. None added.
+- 2027-01-01, the user, on decision 4: agreed, no Log line for a resource without Events. On decision 2: the RFC violation alone, its alternative. Both are the two open boxes. Decisions 1 and 3: approved, with the code-only terms.
+- 2027-01-01, the user, on the glossary term: **iCal calendar level**; now in `GLOSSARY.md`.

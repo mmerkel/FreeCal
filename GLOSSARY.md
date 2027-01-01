@@ -338,6 +338,14 @@ _Avoid_: Calendar object resource, CalDAV event
 A Server Object of a Google Calendar: one Google event resource, a single Event, a Recurring Event or one Exception, kept as the JSON received. Until the code follows ADR 0017; then it is kept as the Entry Versions read from it, with no JSON.
 _Avoid_: Google event (on its own)
 
+**CalDAV table**:
+The table of the CalDAV resources the Sync Engine keeps, one row per CalDAV Server Object: its Calendar, UID, href and ETag. It holds no text and no Event content.
+_Avoid_: Mirror, resource table
+
+**iCal calendar level**:
+What an iCalendar text holds outside its Events, directly in its `VCALENDAR`, such as the calendar's name or the definitions of time zones. FreeCal keeps nothing of it but the definition of a time zone it doesn't know. "Calendar level" for short where the sentence is about such a text.
+_Avoid_: Calendar properties, header
+
 **Ignored Resource**:
 A CalDAV resource the Sync Engine fetched but doesn't keep in the CalDAV table, such as one holding several UIDs or one it couldn't read. It is remembered with its ETag, so that it isn't fetched again until it changes; one it couldn't read is remembered without, so that it is fetched on every Incoming Sync until it reads. It has no Events and no Entry Versions.
 _Avoid_: Skipped object, rejected resource
@@ -349,6 +357,14 @@ _Avoid_: Unignore, release
 **Ambiguous UID**:
 A UID that more than one CalDAV resource of a Calendar holds, which RFC 4791 §4.1 forbids. One of them keeps the UID: it is kept in the CalDAV table, as the UID's Corresponding Server Object, and the others are Ignored Resources. The first by a fixed order keeps it among new ones; once kept, it keeps it for as long as it holds it, and when it stops, an Ignored Resource holding the UID takes over (ADR 0015). A resource holding several UIDs makes none of them ambiguous, as it is ignored for that.
 _Avoid_: Duplicate UID, shared UID
+
+**Incoming Sync Plan**:
+What one Incoming Sync will write for the UIDs it fetched, decided before anything is written: which of the server's versions become current, which of the user's versions they replace, and where the server's marks go.
+_Avoid_: Sync plan (on its own), diff
+
+**Incoming Sync Writer**:
+The part of the Calendar History that writes an Incoming Sync Plan: the Entry Versions taken in and the server's marks, as one Incoming Sync Snapshot, or the marks alone where no Event changes.
+_Avoid_: Importer, Snapshot Writer (which makes any Snapshot)
 
 **Known Server Resources**:
 The resources the CalDAV table keeps and the Ignored Resources of a Calendar, by address, with their ETags: what an Incoming Sync compares the server's listing with, so that it fetches only what changed and finds what went.

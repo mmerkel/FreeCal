@@ -60,3 +60,4 @@ Release: `release-0.1.md`, "B. Sync". ADR 0021; "Untrusted content" in the spec.
   - New terms, all code only: `ServerUrlWithLogin` (new term), as above; `AuthorizedAgent` (new term), what sends requests with an Account's username and password, only to addresses that may get them; `check_address` (new term), the rule for which addresses those are; "a login inside an address" (new term, `has_login`), the username or password in a URL itself, not the Account's; "this computer itself" (new term, `on_this_computer`), the hosts `localhost`, `127.0.0.1` and `::1`; `told_redirect` (new term), a refused redirect's address as the user is told it.
   - Follow-up tickets: none. Switched-off tests: none off or on.
   - Conformance Breaches: none.
+- 2027-01-01, the user, on decisions 1 to 5: approved, with the new terms.

@@ -83,3 +83,4 @@ Spec: "Local Store"; "Sync engine"; "Moves across Accounts"; "Untrusted content"
   - **Follow-up:** 346, Version `unassigned`. Comments on 197 (its check should report the lost `TZID`) and 263.
   - **New terms** the comment above doesn't list: **CalDAV table** (new term, glossary): the table of the kept resources, each with its Calendar, UID, href and ETag; `GLOSSARY.md` and ADR 0019 use it without an entry. Code only: `HAS_GUESTS_SQL`, `Floating::holds`, `floated` (new terms), and in tests `HeldObject`, `held_object` (new terms).
   - **Switched-off tests:** none. **Conformance Breaches:** none added or ended.
+- 2027-01-01, the user, on decisions 1 to 4 and 8: approved, with the new terms; **CalDAV table** is in `GLOSSARY.md`. 346 takes up decisions 2 and 3.

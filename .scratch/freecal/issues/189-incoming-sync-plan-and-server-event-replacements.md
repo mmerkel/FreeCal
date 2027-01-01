@@ -77,3 +77,4 @@ Spec: US-73 to US-76; "Sync engine"; "Calendar History". ADRs 0017 ("Part of the
   - Near miss: decision 6, as decision 5.
   - **New terms,** besides the build's: code only, `SnapshotWriter::calendar_changed`; in tests, `HeldAnswer` and `RewritingProxy::hold_answer`. `Key` is gone.
   - Conformance Breaches: none
+- 2027-01-01, the user, on decisions 2 to 8: approved, with the new terms; **Incoming Sync Plan** and **Incoming Sync Writer** are in `GLOSSARY.md`, ADRs 0019 and 0027 are amended. Decision 1 stays open: the user asked for more on it. Decision 4's case is noted in 198.
