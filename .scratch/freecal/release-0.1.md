@@ -84,12 +84,14 @@ The order of the rows is the order of work. Each ticket has the line `**Version:
 | 282 | An Incoming Sync finds an Exception's Event Entry |
 | 189 | The comparison with the server's marks; the server's version wins |
 | 192 | An Outgoing Sync sends what differs between the marks |
+| 349 | A send whose answer was lost is known as the user's own |
 | 193 | One sync activity per Calendar, and the read-back |
 | 194 | The First Sync is a Full Fetch |
 | 201 | The Mass-Change Guard |
 | 203 | Reduced: only "Send" on a paused Calendar, built together with 201 |
 | 197 | The round-trip check at fetch |
 | 218 | An edited description drops its HTML |
+| 345 | A rule FreeCal can't expand follows a change to or from all-day |
 | 18 | Reduced: quitting with unsent changes, without Conflicts as a reason |
 
 **Then a first try against Posteo and Infomaniak**, each with a test calendar, so that surprises show early. No file with real guests is imported there before the check of the user's Google exports (ticket 336, its first two boxes); **ask the user for those `.ics` files when part B is done**.

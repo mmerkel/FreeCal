@@ -7,17 +7,19 @@
 
 Before its requests, an Outgoing Sync records which Entry Versions it is about to send (none for a deletion). Its closing Database Transaction (192) removes the record of what was answered. An Incoming Sync that fetches a UID with such a record, and finds that the server holds what was sent, compares with the sent versions as `Base`; the user's later change is then the only one and is sent. If the server holds anything else, the record says nothing and the comparison is as today. Either way the record goes with that Incoming Sync.
 
+**Where it is kept:** a table of its own in the Local Store, one row per Event Entry being sent, naming the Entry Version sent, empty for a deletion. It is a reference only, without content, and the table is normally empty. The Entry Version it names must belong to its Event Entry and stays while it is named, as with the server's Current-Version Mark (ADR 0023). ADRs 0019 and 0023 follow.
+
 Strongest alternative: let the Incoming Sync look for the fetched content among the Event's older Entry Versions, with nothing stored. Its con: a change on the server back to an older content, made by someone else, would be taken for the user's own send and be overwritten.
 
 Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The invariant"), 0021, 0027.
 
 **Blocked by:** 192
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Effort:** M
 
-**Version:** unassigned
+**Version:** 0.1
 
 - [ ] Each against Radicale through `RewritingProxy`, the answer to the write lost after the server stored it: an edit then undone, an edit then edited back by hand, and an Event created then deleted are as the user left them after the next sync, here and on the server
 - [ ] An edit whose answer was lost, then edited further: the newer edit is sent, with no Server Event Replacement
@@ -28,3 +30,4 @@ Spec: "Sync engine"; "Calendar History". ADRs 0019 ("An Outgoing Sync", "The inv
 ## Comments
 
 - 2027-01-01: From the review of 189. Strongest con: one more stored state of the sync, and a write to the Local Store before each Outgoing Sync, for a case that needs a lost answer and a change of the user's before the next sync. To decide at triage: whether 0.1 needs it, as the change that comes back is silent there (ADR 0021). Nothing is lost for good: the user's state stays in the Event's History.
+- 2027-01-01, the user: into 0.1, with the state kept as described above. The user wrote "before 192"; the coordinator had proposed after it, as the closing Database Transaction is 192's. **The order is open**; until the user settles it, the ticket stays blocked by 192.
