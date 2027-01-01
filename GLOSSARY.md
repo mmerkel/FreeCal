@@ -331,7 +331,7 @@ What a server stores as one piece and FreeCal writes back: one CalDAV resource a
 _Avoid_: Resource (on its own), remote event, original server data
 
 **CalDAV Server Object**:
-A Server Object of a CalDAV Calendar: one resource, holding the components of exactly one UID, kept as the Entry Versions read from it, with no text; the CalDAV table holds where it is and its ETag. It is the Server Object of its Calendar and UID, whichever href holds it, so a move to another href doesn't make it another one.
+A Server Object of a CalDAV Calendar: one resource, holding the components of exactly one UID, kept as the Entry Versions read from it, with no text; the CalDAV table holds where it is, its ETag and a mark if FreeCal couldn't read everything of it (ADR 0017). It is the Server Object of its Calendar and UID, whichever href holds it, so a move to another href doesn't make it another one.
 _Avoid_: Calendar object resource, CalDAV event
 
 **Google Server Object**:
@@ -339,7 +339,7 @@ A Server Object of a Google Calendar: one Google event resource, a single Event,
 _Avoid_: Google event (on its own)
 
 **CalDAV table**:
-The table of the CalDAV resources the Sync Engine keeps, one row per CalDAV Server Object: its Calendar, UID, href and ETag. It holds no text and no Event content.
+The table of the CalDAV resources the Sync Engine keeps, one row per CalDAV Server Object: its Calendar, UID, href, ETag and a mark if FreeCal couldn't read everything of it (ADR 0017). It holds no text and no Event content.
 _Avoid_: Mirror, resource table
 
 **iCal calendar level**:

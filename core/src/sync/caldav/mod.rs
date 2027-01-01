@@ -13,6 +13,8 @@ pub(crate) mod sender;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use chrono_tz::Tz;
+
 use super::WRITE_PERMISSION;
 
 use crate::history::SnapshotWriter;
@@ -27,7 +29,7 @@ use crate::{CalendarId, ImportedEvent, Result};
 
 /// (new term, code only) Which version of a CalDAV resource the server holds,
 /// as FreeCal last knew it: all that the Local Store keeps of the resource
-/// but its UID (ADR 0019).
+/// but its UID and the mark of a Round-Trip Loss (ADR 0019).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResourceVersion {
     /// The resource's address on the server, as the server gave it.
@@ -122,20 +124,16 @@ enum Holds {
     /// which RFC 5545 forbids: an Ignored Resource (ADR 0022).
     ExceptionsOfASingleEvent(String),
     /// The Events of one UID, never none, Exceptions as Events of their
-    /// own, not yet paired with their Recurring Events, and whether it has a
-    /// Round-Trip Loss ([`roundtrip::losses`]).
+    /// own, not yet paired with their Recurring Events.
     OneUid {
         uid: String,
         events: Vec<ImportedEvent>,
-        round_trip_loss: bool,
     },
 }
 
 impl Holds {
-    /// What a CalDAV resource with the text `text` holds, which reads as
-    /// `read`; and the names of its Round-Trip Losses, as
-    /// [`roundtrip::losses`] gives them, where it holds one UID.
-    fn of(text: &str, read: ReadFile) -> (Self, BTreeSet<String>) {
+    /// What a CalDAV resource holds whose text reads as `read`.
+    fn of(read: ReadFile) -> Self {
         let single = read.events.iter().any(|event| event.rule().is_none());
         let has_exceptions = !read.exceptions.is_empty();
         let events: Vec<ImportedEvent> = read.events.into_iter().chain(read.exceptions).collect();
@@ -145,22 +143,12 @@ impl Holds {
                 uids.push(event.uid.clone());
             }
         }
-        let holds = match <[String; 1]>::try_from(uids) {
+        match <[String; 1]>::try_from(uids) {
             Ok([uid]) if single && has_exceptions => Holds::ExceptionsOfASingleEvent(uid),
-            Ok([uid]) => {
-                let losses = roundtrip::losses(text, &uid, &events);
-                let round_trip_loss = !losses.is_empty();
-                let holds = Holds::OneUid {
-                    uid,
-                    events,
-                    round_trip_loss,
-                };
-                return (holds, losses);
-            }
+            Ok([uid]) => Holds::OneUid { uid, events },
             Err(uids) if uids.is_empty() => Holds::NoEvents,
             Err(uids) => Holds::SeveralUids(uids),
-        };
-        (holds, BTreeSet::new())
+        }
     }
 
     /// Whether a Server Object keeping `uid`, an Ambiguous UID or not, still
@@ -176,38 +164,83 @@ impl Holds {
     }
 }
 
-/// What `object`, a CalDAV resource of the Calendar `calendar_id`, holds, its
+/// (new term, code only) A CalDAV resource as fetched, with the Round-Trip
+/// Losses of its text ([`roundtrip::losses`]): none where it doesn't hold the
+/// Events of one UID.
+pub(super) struct CheckedResource {
+    object: ServerObject,
+    losses: BTreeSet<String>,
+}
+
+impl CheckedResource {
+    /// Checks `fetched`, before the Database Transaction that takes them in:
+    /// the check takes longer than the rest of the reading, and every read
+    /// and change of the user waits for the Local Store meanwhile. Floating
+    /// times are read in `zone` for it, whatever their Pinned Zone, as the
+    /// check compares two texts read in one zone.
+    fn all(fetched: Vec<ServerObject>, zone: Tz) -> Vec<Self> {
+        let pinning = PinningZones::to(zone);
+        let check = |object: ServerObject| {
+            let read = read_events(&object.href, object.data.as_bytes(), &pinning);
+            let losses = match read.map(Holds::of) {
+                Ok(Holds::OneUid { uid, events }) => roundtrip::losses(&object.data, &uid, &events),
+                _ => BTreeSet::new(),
+            };
+            Self { object, losses }
+        };
+        fetched.into_iter().map(check).collect()
+    }
+}
+
+/// What `resource`, a CalDAV resource of the Calendar `calendar_id`, holds, its
 /// Events read as the file import reads files ([`read_events`]), those that
 /// aren't Exceptions first, with floating times pinned by `pinning`. Writes to
 /// the Log what the reader reports and its Round-Trip Losses
 /// ([`round_trip_loss_line`]), so it is called once per fetched resource;
-/// nothing of the version `held_etag` names, the one FreeCal holds already, as
-/// a Full Fetch fetches it again though it was read, or is what FreeCal sent;
+/// nothing of the version FreeCal holds already, by the ETag of `known`, the
+/// Known Server Resource at its address, as a Full Fetch fetches it again
+/// though it was read, or is what FreeCal sent; no losses again of one without
+/// an ETag, where they are known of ([`losses_known`], with the UIDs `marked`);
 /// and nothing of one without Events, such as one holding only tasks: it gets
 /// no row in the CalDAV table ([`Holds::NoEvents`]), so FreeCal never writes it
 /// and nothing of it is lost, and a Full Fetch fetches it each time (ADR 0017).
 fn read_caldav_resource(
     calendar_id: CalendarId,
-    object: &ServerObject,
-    held_etag: Option<&str>,
+    CheckedResource { object, losses }: &CheckedResource,
+    known: Option<&KnownServerResource>,
+    marked: &BTreeSet<String>,
     pinning: &PinningZones,
 ) -> Holds {
     let Ok(read) = read_events(&object.href, object.data.as_bytes(), pinning) else {
         return Holds::Unreadable;
     };
-    let held = held_etag.is_some() && object.etag.as_deref() == held_etag;
+    let held = object.etag.is_some() && known.is_some_and(|known| known.etag == object.etag);
     if !held && (!read.events.is_empty() || !read.exceptions.is_empty()) {
         log_violations(&object.href, &read.violations);
         log_left_out_of_calendar_level(&object.href, &read.left_out_of_calendar_level);
     }
-    let (holds, losses) = Holds::of(&object.data, read);
-    if !held && !losses.is_empty() {
+    if !held && !losses.is_empty() && !losses_known(object, known, marked) {
         log::warn!(
             "{}",
-            round_trip_loss_line(calendar_id, &object.href, &losses)
+            round_trip_loss_line(calendar_id, &object.href, losses)
         );
     }
-    holds
+    Holds::of(read)
+}
+
+/// (new term, code only) Whether the Round-Trip Losses of `object`, which has
+/// some, were written to the Log at an earlier fetch though it has no ETag to
+/// tell its version by, so that a server without ETags doesn't repeat the line
+/// at every Poll (ADR 0021, "Once per finding"): `known`, the Known Server
+/// Resource at its address, is the Server Object of one of the UIDs `marked`
+/// with a loss, or an Ignored Resource FreeCal has read.
+fn losses_known(
+    object: &ServerObject,
+    known: Option<&KnownServerResource>,
+    marked: &BTreeSet<String>,
+) -> bool {
+    let known_uid = known.and_then(|known| Some((known.ignored, known.uid.as_ref()?)));
+    object.etag.is_none() && known_uid.is_some_and(|(ignored, uid)| ignored || marked.contains(uid))
 }
 
 /// (new term, code only) The most Round-Trip Losses a Log line lists.
@@ -273,12 +306,12 @@ fn ignored_line(calendar_id: CalendarId, href: &str, why: Ignored) -> String {
 }
 
 /// (new term, code only) Keeps `object`, which the server holds now, as the
-/// version of the CalDAV Server Object of a Calendar and the UID `uid`,
-/// address included (ADR 0019), in `database_transaction`: an Incoming
-/// Sync's, or the Sender's after the server took a write; with whether it has a
-/// Round-Trip Loss, as the Event's details say: never after a write, as the
-/// server then holds what FreeCal wrote. An Ignored Resource at its address is
-/// forgotten in the same Database Transaction.
+/// version of the CalDAV Server Object of a Calendar and the UID `uid`, address
+/// included (ADR 0019), in `database_transaction`: an Incoming Sync's, or the
+/// Sender's after the server took a write; with whether it has a Round-Trip
+/// Loss, as the Event's details say: the Sender says it has none, as the server
+/// then holds what FreeCal wrote, until a read-back finds another. An Ignored
+/// Resource at its address is forgotten in the same Database Transaction.
 fn keep_object(
     database_transaction: &DatabaseTransaction,
     calendar_id: CalendarId,
@@ -414,7 +447,11 @@ mod tests {
                 etag: None,
                 data: format!("BEGIN:VCALENDAR\r\n{body}END:VCALENDAR\r\n"),
             };
-            read_caldav_resource(CalendarId(7), &object, None, &PinningZones::to(Tz::UTC))
+            let [resource] = &CheckedResource::all(vec![object], Tz::UTC)[..] else {
+                unreachable!("one resource")
+            };
+            let pinning = PinningZones::to(Tz::UTC);
+            read_caldav_resource(CalendarId(7), resource, None, &BTreeSet::new(), &pinning)
         };
         let event = |uid: &str, extra: &str| {
             format!(
@@ -424,7 +461,7 @@ mod tests {
         let weekly = event("weekly", "RRULE:FREQ=WEEKLY\r\n");
         let moved = event("weekly", "RECURRENCE-ID:20261012T070000Z\r\n");
 
-        let Holds::OneUid { uid, events, .. } = holds(&format!("{moved}{weekly}")) else {
+        let Holds::OneUid { uid, events } = holds(&format!("{moved}{weekly}")) else {
             panic!("one UID");
         };
         assert_eq!(uid, "weekly");

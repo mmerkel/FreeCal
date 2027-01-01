@@ -98,8 +98,9 @@ impl Store {
             .optional()?)
     }
 
-    /// Whether the CalDAV Server Object of the UID `uid` in a Calendar has
-    /// the mark of a Round-Trip Loss; not without a Server Object.
+    /// (new term, code only) Whether the CalDAV Server Object of the UID `uid`
+    /// in a Calendar has the mark of a Round-Trip Loss; not without a Server
+    /// Object.
     pub fn round_trip_loss(&self, calendar_id: CalendarId, uid: &str) -> Result<bool> {
         Ok(self
             .conn

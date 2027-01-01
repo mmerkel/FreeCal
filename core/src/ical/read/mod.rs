@@ -65,7 +65,8 @@ use crate::{CoreError, Result};
 /// ([`UNREADABLE_RULE`]). Each breaks an RFC FreeCal writes to or is from
 /// the calendar level; what the writer sets fresh is replaced, not
 /// dropped. The round-trip check ([`super::roundtrip`]) accepts these as
-/// missing, by the same rules; the tests read the list.
+/// missing, by the same rules, but for a lost time zone and the `VTIMEZONE` of
+/// one FreeCal doesn't know; the tests read the list.
 #[cfg_attr(
     not(test),
     expect(
@@ -366,10 +367,7 @@ pub(super) fn unescaped(value: &str) -> String {
 }
 
 /// The first property `name` of `component`, whatever the case of names.
-pub(super) fn first_named<'c>(
-    component: &'c Parsed<'_>,
-    name: &str,
-) -> Option<&'c ParsedProperty<'c>> {
+fn first_named<'c>(component: &'c Parsed<'_>, name: &str) -> Option<&'c ParsedProperty<'c>> {
     component
         .properties
         .iter()

@@ -98,7 +98,7 @@ pub(crate) enum UnimplementedValue {
 }
 
 /// An iCalendar property inside a component of the tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct Property {
     pub(crate) name: String,
     pub(crate) parameters: Vec<Parameter>,
@@ -106,7 +106,7 @@ pub(crate) struct Property {
 }
 
 /// An iCalendar component inside a component of the tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct Component {
     pub(crate) name: String,
     pub(crate) properties: Vec<Property>,
@@ -114,7 +114,7 @@ pub(crate) struct Component {
 }
 
 /// An iCalendar parameter, with its values unquoted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct Parameter {
     pub(crate) name: String,
     pub(crate) values: Vec<String>,

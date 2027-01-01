@@ -1199,8 +1199,8 @@ impl Core {
     }
 
     /// Runs `change` as one Snapshot of `origin`, handed the Snapshot `read`
-    /// its caller read at, and sends "Occurrences changed" for the
-    /// Calendars it changed Events in.
+    /// its caller read at, and sends "Occurrences changed" for the Calendars of
+    /// which it changed what the window shows.
     fn write_snapshot<T>(
         &self,
         origin: SnapshotOrigin,
@@ -1212,11 +1212,12 @@ impl Core {
         Ok(self.signal(written, origin))
     }
 
-    /// Sends "Occurrences changed" for the Calendars of a Snapshot just
-    /// made, once the Store lock is released. A change of `origin`
-    /// other than a sync can add or end Unsent Changes, so it also sends "Sync
-    /// status changed" for those of its Calendars that are a server
-    /// Account's, and their Accounts; a sync sends its own as it ends.
+    /// Sends "Occurrences changed" for the Calendars of which a Snapshot just
+    /// made, or a change without one, changed what the window shows, once the
+    /// Store lock is released. A change of `origin` other than a sync can add
+    /// or end Unsent Changes, so it also sends "Sync status changed" for those
+    /// of its Calendars that are a server Account's, and their Accounts; a sync
+    /// sends its own as it ends.
     fn signal<T>(&self, written: history::Written<T>, origin: SnapshotOrigin) -> T {
         if !written.calendars.is_empty() {
             if !origin.is_incoming_sync() {

@@ -43,7 +43,7 @@ use chrono_tz::Tz;
 use sha2::{Digest, Sha256};
 
 use super::incoming::keep_and_take_in;
-use super::{ResourceVersion, deleted_by_sender, ignored_to_fetch, keep_object};
+use super::{CheckedResource, ResourceVersion, deleted_by_sender, ignored_to_fetch, keep_object};
 use crate::event::Loaded;
 use crate::history::{SnapshotOrigin, events_to_send, server_took};
 use crate::ical::write::{LeftOut, write_resource};
@@ -140,6 +140,10 @@ pub(crate) fn send(
             ),
         }
     }
+    let read = read.map(|read| {
+        let objects = CheckedResource::all(read.objects, read.zone);
+        (objects, read.gone, read.zone)
+    });
     let recorded = record(SnapshotOrigin::IncomingSync, &mut |snapshot_writer| {
         let database_transaction = snapshot_writer.database_transaction();
         for untried in &uids[tried.len()..] {
@@ -149,11 +153,9 @@ pub(crate) fn send(
             .try_for_each(|(to_send, became)| to_send.record(database_transaction, became))?;
         // The server's marks are on what was sent now, the base of this.
         match &read {
-            Some(Fetched {
-                objects,
-                gone,
-                zone,
-            }) => keep_and_take_in(snapshot_writer, calendar_id, objects, gone, *zone),
+            Some((objects, gone, zone)) => {
+                keep_and_take_in(snapshot_writer, calendar_id, objects, gone, *zone)
+            }
             None => Ok(()),
         }
     });

@@ -1055,6 +1055,34 @@ mod round_trip {
         }
     }
 
+    /// A line that isn't a property, as a badly folded description leaves one:
+    /// the piece of the text before its colon isn't shown as a name.
+    #[test]
+    fn a_line_that_isnt_a_property_marks_the_event_and_stays_out_of_the_log() {
+        let proxy = RewritingProxy::new(Radicale::shared(), "X-MARK:1", "SECRET_ANNA:1");
+        let marked = ics(
+            "BEGIN:VEVENT\nUID:a\nSUMMARY:Lossy\nDTSTART:20261005T090000Z\n\
+             DTEND:20261005T100000Z\nX-MARK:1\nEND:VEVENT\n",
+        );
+        captured_log::start();
+
+        let on_server = OnServer::through(&proxy, &[("a", marked)]);
+
+        assert!(on_server.event("Lossy").round_trip_loss);
+        let lines = loss_lines();
+        let [(_, line)] = &lines[..] else {
+            panic!("{lines:?}");
+        };
+        assert!(
+            line.ends_with(r#"holds: "VEVENT.(invalid name)""#),
+            "{line}"
+        );
+        // The libraries' `debug` and `trace` lines never reach the Log.
+        let mut kept = captured_log::lines();
+        kept.retain(|(level, line)| *level <= log::Level::Info && line.contains("ANNA"));
+        assert_eq!(kept, []);
+    }
+
     #[test]
     fn a_resource_written_back_whole_has_no_log_line_and_no_mark() {
         captured_log::start();
@@ -1077,6 +1105,23 @@ mod round_trip {
 
         assert!(synced.event("Lossy").round_trip_loss);
         assert_eq!(loss_lines(), []);
+    }
+
+    /// Without an ETag nothing tells that it is the version FreeCal holds, but
+    /// that it has the mark already.
+    #[test]
+    fn a_server_without_etags_has_one_log_line_and_not_one_at_each_sync() {
+        let proxy = RewritingProxy::new(Radicale::shared(), "getetag>", "x-none>");
+        captured_log::start();
+        let on_server = OnServer::through(&proxy, &[("a", in_an_unknown_zone("Lossy"))]);
+        let held = on_server.held("Lossy").expect("an object");
+        assert_eq!(held.etag, None);
+        assert_eq!(loss_lines().len(), 1);
+
+        on_server.sync();
+
+        assert!(on_server.event("Lossy").round_trip_loss);
+        assert_eq!(loss_lines().len(), 1);
     }
 
     /// Only the mark changes, which the details show, so the window hears of it

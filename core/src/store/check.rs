@@ -1025,10 +1025,10 @@ mod tests {
         let sql = keeping_every_invariant();
         sql.execute_batch(
             "UPDATE event_entry SET server_version = 2;
-             INSERT INTO caldav_server_object (id, calendar_id, href, etag, uid) VALUES
-               (1, 1, '/dentist.ics', '\"1\"', 'dentist'),
-               (2, 1, '/lunch.ics', '\"1\"', 'lunch'),
-               (3, 2, '/dentist.ics', NULL, 'dentist');",
+             INSERT INTO caldav_server_object (id, calendar_id, href, etag, uid, round_trip_loss) VALUES
+               (1, 1, '/dentist.ics', '\"1\"', 'dentist', 0),
+               (2, 1, '/lunch.ics', '\"1\"', 'lunch', 0),
+               (3, 2, '/dentist.ics', NULL, 'dentist', 0);",
         )
         .unwrap();
 
@@ -1048,8 +1048,8 @@ mod tests {
         sql.execute_batch(
             "UPDATE event_entry SET server_version =
                (SELECT max(id) FROM entry_version WHERE event_entry = event_entry.id);
-             INSERT INTO caldav_server_object (calendar_id, href, uid)
-               VALUES (1, '/dentist.ics', 'dentist');",
+             INSERT INTO caldav_server_object (calendar_id, href, uid, round_trip_loss)
+               VALUES (1, '/dentist.ics', 'dentist', 0);",
         )
         .unwrap();
 

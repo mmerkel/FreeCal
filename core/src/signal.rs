@@ -16,8 +16,9 @@ pub enum Signal {
     /// recoloured, shown or hidden, or their writability changed. The
     /// frontend reads them again.
     CalendarsChanged,
-    /// A change Signal: the Events of these Calendars changed, for any
-    /// reason. The frontend reads the visible range again.
+    /// A change Signal: the Events of these Calendars changed, for any reason,
+    /// or the mark of a Round-Trip Loss their details show. The frontend reads
+    /// the visible range again.
     #[serde(rename_all = "camelCase")]
     OccurrencesChanged { calendar_ids: Vec<CalendarId> },
     /// A status Signal: the local date changed, at midnight or on waking up

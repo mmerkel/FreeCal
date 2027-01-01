@@ -73,7 +73,7 @@ pub(crate) fn write_resource(
     now: DateTime<Utc>,
 ) -> Result<Written> {
     let events = in_writer_order(events);
-    let written = write_without_read_back(uid, &events, now)?;
+    let written = write_without_read_back(uid, &events, now, Vtimezones::All)?;
     // A release build returns what was left out, which the sender writes to
     // the Log (ADR 0021).
     if cfg!(debug_assertions) {
@@ -157,12 +157,26 @@ fn floated(time: Time) -> Time {
     }
 }
 
-/// The text of `events`, in the writer's order ([`in_writer_order`]),
-/// without the read-back.
+/// (new term, code only) Which `VTIMEZONE`s the writer writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Vtimezones {
+    /// Those of every `TZID` used: fresh where FreeCal knows the zone,
+    /// otherwise the one kept.
+    All,
+    /// The kept ones alone, as the round-trip check doesn't compare the fresh
+    /// ones: each takes milliseconds to build and stays in memory
+    /// ([`vtimezone`]), and hostile text can name one zone in any number of
+    /// ways.
+    Kept,
+}
+
+/// The text of `events`, in the writer's order ([`in_writer_order`]), with
+/// `vtimezones`, without the read-back.
 fn write_without_read_back(
     uid: &str,
     events: &[&EntryVersionContent],
     now: DateTime<Utc>,
+    vtimezones: Vtimezones,
 ) -> Result<Written> {
     let recurring = schedule_of(events);
     let floating = Floating::of(events);
@@ -178,8 +192,10 @@ fn write_without_read_back(
     out.begin("VCALENDAR");
     out.line("VERSION", &[], "2.0");
     out.line("PRODID", &[], PRODID);
-    for (tzid, zone, from) in &vevents.zones {
-        vtimezone(tzid, *zone, *from, &mut out);
+    if vtimezones == Vtimezones::All {
+        for (tzid, zone, from) in &vevents.zones {
+            vtimezone(tzid, *zone, *from, &mut out);
+        }
     }
     for kept in kept_vtimezones(events, &vevents.zones, &mut out) {
         out.tree_component(&kept);
@@ -207,7 +223,8 @@ fn read_written(events: &[&EntryVersionContent], written: &Written) -> Result<Re
 }
 
 /// (new term, code only) The text of `events` of the UID `uid`, one per
-/// Occurrence, as [`write_resource`] writes it at `now`, and what the reader
+/// Occurrence, as [`write_resource`] writes it at `now`, but for the
+/// `VTIMEZONE`s it writes fresh ([`Vtimezones::Kept`]), and what the reader
 /// reads from it, for the round-trip check ([`super::roundtrip`]), which
 /// reports a difference where the read-back panics on it.
 pub(super) fn write_and_read(
@@ -216,7 +233,7 @@ pub(super) fn write_and_read(
     now: DateTime<Utc>,
 ) -> Result<(String, ReadFile)> {
     let events = in_writer_order(&events.iter().collect::<Vec<_>>());
-    let written = write_without_read_back(uid, &events, now)?;
+    let written = write_without_read_back(uid, &events, now, Vtimezones::Kept)?;
     let read = read_written(&events, &written)?;
     Ok((written.text, read))
 }
@@ -241,7 +258,7 @@ pub(crate) fn read_back_differences(
     now: DateTime<Utc>,
 ) -> Option<String> {
     let events = in_writer_order(events);
-    match write_without_read_back(uid, &events, now) {
+    match write_without_read_back(uid, &events, now, Vtimezones::All) {
         Ok(written) => first_difference(uid, &events, &written),
         // Its error may name a value, which the Store Check never shows.
         Err(_) => Some("the writer refuses it".to_owned()),

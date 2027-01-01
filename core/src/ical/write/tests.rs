@@ -40,7 +40,7 @@ fn stored(text: &str) -> (String, Vec<(EventFields, UnimplementedFields)>) {
 fn unchecked_write(uid: &str, events: &[(&EventFields, &UnimplementedFields)]) -> Written {
     let events = contents(events.iter().copied());
     let events = in_writer_order(&events.iter().collect::<Vec<_>>());
-    write_without_read_back(uid, &events, now()).unwrap()
+    write_without_read_back(uid, &events, now(), Vtimezones::All).unwrap()
 }
 
 /// `events`, each as fields and tree, as the writer takes them.
@@ -1155,7 +1155,8 @@ fn whatever_doesnt_read_back_is_reported() {
                     .collect();
                 let contents = contents(events.iter().zip(&trees));
                 let contents = in_writer_order(&contents.iter().collect::<Vec<_>>());
-                let written = write_without_read_back("a", &contents, now()).unwrap();
+                let written =
+                    write_without_read_back("a", &contents, now(), Vtimezones::All).unwrap();
                 if written.left_out.is_empty() {
                     read_back("a", &contents, &written);
                 }

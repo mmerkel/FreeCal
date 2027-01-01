@@ -13,8 +13,9 @@ use std::sync::Mutex;
 use chrono_tz::Tz;
 
 use super::{
-    Holds, Ignored, KnownServerResource, ResourceVersion, fixed_order, forget_ignored, ignore,
-    ignored_to_fetch, keep_object, read_caldav_resource, remove_object, unreadable,
+    CheckedResource, Holds, Ignored, KnownServerResource, ResourceVersion, fixed_order,
+    forget_ignored, ignore, ignored_to_fetch, keep_object, read_caldav_resource, remove_object,
+    unreadable,
 };
 use crate::event;
 use crate::history::{SnapshotOrigin, SnapshotWriter};
@@ -43,9 +44,10 @@ pub(crate) fn sync(
         Some(_) => Ok(()),
         None => Err(CoreError::CalendarNotFound(calendar.id)),
     };
-    let changes = changes(remote, &known, &calendar.url, token, display, &still_wanted)?;
+    let mut changes = changes(remote, &known, &calendar.url, token, display, &still_wanted)?;
+    let changed = CheckedResource::all(std::mem::take(&mut changes.changed), changes.zone);
     record(SnapshotOrigin::IncomingSync, &mut |snapshot_writer| {
-        incoming_sync(snapshot_writer, calendar.id, &changes)
+        incoming_sync(snapshot_writer, calendar.id, &changes, &changed)
     })
 }
 
@@ -70,20 +72,21 @@ fn changes(
     remote.changes(url, token, &versions, display, &fetch_too, still_wanted)
 }
 
-/// Brings `changes` into the Calendar `calendar_id` in `snapshot_writer`,
-/// as [`keep_and_take_in`] does it, and records its new sync token with
-/// them. The Calendar's Unconfirmed Sent Changes go: the server holds what was
-/// sent, as the plan of each UID fetched found, or something else, which is now
-/// known.
+/// Brings `changes`, whose resources fetched are `changed`, into the Calendar
+/// `calendar_id` in `snapshot_writer`, as [`keep_and_take_in`] does it, and
+/// records its new sync token with them. The Calendar's Unconfirmed Sent
+/// Changes go: the server holds what was sent, as the plan of each UID fetched
+/// found, or something else, which is now known.
 fn incoming_sync(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
     changes: &Changes,
+    changed: &[CheckedResource],
 ) -> Result<()> {
     keep_and_take_in(
         snapshot_writer,
         calendar_id,
-        &changes.changed,
+        changed,
         &changes.removed,
         changes.zone,
     )?;
@@ -132,7 +135,7 @@ impl Candidate<'_> {
 pub(super) fn keep_and_take_in(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
-    fetched: &[ServerObject],
+    fetched: &[CheckedResource],
     removed: &[String],
     zone: Tz,
 ) -> Result<()> {
@@ -157,21 +160,18 @@ pub(super) fn keep_and_take_in(
     pinned.extend((snapshot_writer.database_transaction()).sent_pinned_zones(calendar_id)?);
     pinned.extend((snapshot_writer.database_transaction()).pinned_zones(calendar_id)?);
     let pinning = PinningZones::new(pinned, zone);
-    let read: Vec<(&ServerObject, Holds)> = fetched
+    let read: Vec<(&CheckedResource, Holds)> = fetched
         .iter()
-        .map(|object| {
-            let held_etag = known
-                .get(&object.href)
-                .and_then(|held| held.etag.as_deref());
-            (
-                object,
-                read_caldav_resource(calendar_id, object, held_etag, &pinning),
-            )
+        .map(|resource| {
+            let known = known.get(&resource.object.href);
+            let holds =
+                read_caldav_resource(calendar_id, resource, known, &losses_before, &pinning);
+            (resource, holds)
         })
         .collect();
     let mut by_uid: Vec<(&str, Vec<Candidate>)> = Vec::new();
     let mut place_of_uid: HashMap<&str, usize> = HashMap::new();
-    for (object, holds) in &read {
+    for (CheckedResource { object, losses }, holds) in &read {
         let href = &object.href;
         lost.extend(remove_at(snapshot_writer, calendar_id, href, |uid| {
             !holds.keeps(uid)
@@ -195,15 +195,11 @@ pub(super) fn keep_and_take_in(
                     Ignored::ExceptionsOfASingleEvent { uid },
                 )?;
             }
-            Holds::OneUid {
-                uid,
-                events,
-                round_trip_loss,
-            } => {
+            Holds::OneUid { uid, events } => {
                 let candidate = Candidate {
                     object,
                     events,
-                    round_trip_loss: *round_trip_loss,
+                    round_trip_loss: !losses.is_empty(),
                 };
                 let place = *place_of_uid.entry(uid).or_insert_with(|| {
                     by_uid.push((uid, Vec::new()));

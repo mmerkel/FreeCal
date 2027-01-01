@@ -100,10 +100,9 @@ const MIGRATIONS: &[&str] = &[
     // FreeCal couldn't read the server's version, so that the Server
     // Object's Events are those of the last one it could, or the server gave
     // none. `round_trip_loss` is the mark of a Round-Trip Loss in the version
-    // whose Events FreeCal has, written with the ETag; only the details read
-    // it.
-    // Recurrence IDs
-    // are stored in their one form, given when they come in, and compared
+    // whose Events FreeCal has, written with the ETag. It changes what the
+    // details show and what goes to the Log, not what is done. Recurrence
+    // IDs are stored in their one form, given when they come in, and compared
     // as text, in SQL as in Rust (ADR 0022).
     //
     // No table holds the Unsent Changes: one is an Event Entry of a server
@@ -174,7 +173,7 @@ const MIGRATIONS: &[&str] = &[
         href TEXT NOT NULL,
         etag TEXT,
         uid TEXT NOT NULL,
-        round_trip_loss INTEGER NOT NULL DEFAULT 0 CHECK (round_trip_loss IN (0, 1))
+        round_trip_loss INTEGER NOT NULL CHECK (round_trip_loss IN (0, 1))
     ) STRICT;
     -- ADR 0019, \"One CalDAV resource per href and per UID\": a Calendar
     -- holds each href once, and each UID.
@@ -583,16 +582,16 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
         conn.execute_batch(
-            "INSERT INTO caldav_server_object (calendar_id, href, uid) \
-             VALUES (1, '/kept.ics', 'kept');
+            "INSERT INTO caldav_server_object (calendar_id, href, uid, round_trip_loss) \
+             VALUES (1, '/kept.ics', 'kept', 0);
              INSERT INTO caldav_ignored_resource (calendar_id, href) VALUES (1, '/ignored.ics');",
         )
         .unwrap();
 
         for refused in [
             "INSERT INTO caldav_ignored_resource (calendar_id, href) VALUES (1, '/kept.ics')",
-            "INSERT INTO caldav_server_object (calendar_id, href, uid) \
-             VALUES (1, '/ignored.ics', 'ignored')",
+            "INSERT INTO caldav_server_object (calendar_id, href, uid, round_trip_loss) \
+             VALUES (1, '/ignored.ics', 'ignored', 0)",
             "UPDATE caldav_server_object SET href = '/ignored.ics'",
         ] {
             assert!(conn.execute(refused, []).is_err(), "{refused}");

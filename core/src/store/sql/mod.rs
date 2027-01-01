@@ -1737,8 +1737,8 @@ mod tests {
         let calendar = store.writable_server_calendar();
         let conn = store.connection();
         conn.execute(
-            "INSERT INTO caldav_server_object (calendar_id, href, etag, uid) \
-             VALUES (?1, '/cal/u.ics', '\"1\"', 'u')",
+            "INSERT INTO caldav_server_object (calendar_id, href, etag, uid, round_trip_loss) \
+             VALUES (?1, '/cal/u.ics', '\"1\"', 'u', 0)",
             [calendar.0],
         )
         .unwrap();

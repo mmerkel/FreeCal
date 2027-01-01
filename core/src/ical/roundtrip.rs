@@ -22,7 +22,8 @@
 //!   FreeCal doesn't know that the written Events still use, and a lost time
 //!   zone ([`zone_lost`]).
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::Hash;
 
 use chrono::DateTime;
 use icalendar::parser::Component as Parsed;
@@ -32,23 +33,24 @@ use super::read::{
     unquoted,
 };
 use super::write::write_and_read;
-use super::{Field, ManagedField, PropertyRule};
+use super::{Field, ManagedField, PropertyRule, is_name};
 use crate::ImportedEvent;
 use crate::event::contents_of_uid;
 use crate::unimplemented::{Component, Parameter, Property};
 
-/// The Round-Trip Losses of the CalDAV resource `text`, of which the reader
-/// took `events`, all of the UID `uid`, with those of each kind in the order
-/// of the text, Exceptions and others: the parts of it that the writer
-/// wouldn't write back, each by its path, such as `VEVENT.X-A`,
-/// `VEVENT.DTSTART;TZID` or `VEVENT.VALARM.ACTION`. The names are untrusted;
-/// no value is in it.
+/// (new term, code only) The Round-Trip Losses of the CalDAV resource `text`,
+/// of which the reader took `events`, all of the UID `uid`, with those of each
+/// kind in the order of the text, Exceptions and others: the parts of it that
+/// the writer wouldn't write back, each by its path, such as `VEVENT.X-A`,
+/// `VEVENT.DTSTART;TZID` or `VEVENT.VALARM.ACTION`. The names are untrusted; no
+/// value is in it, nor a name that isn't one ([`shown`]).
 pub(crate) fn losses(text: &str, uid: &str, events: &[ImportedEvent]) -> BTreeSet<String> {
     compare(text, uid, events).unwrap_or_else(|| BTreeSet::from(["VEVENT".to_owned()]))
 }
 
-/// [`losses`]; none where the writer refuses `events`, or a text doesn't
-/// read, so that nothing of it would be written.
+/// (new term, code only) [`losses`]; none where the writer refuses `events`, a
+/// text doesn't read, or one has another number of `VEVENT`s than was read from
+/// it, so that what would be written of it can't be told.
 fn compare(text: &str, uid: &str, events: &[ImportedEvent]) -> Option<BTreeSet<String>> {
     // Any time does: what the writer stamps isn't compared.
     let now = DateTime::UNIX_EPOCH;
@@ -57,12 +59,13 @@ fn compare(text: &str, uid: &str, events: &[ImportedEvent]) -> Option<BTreeSet<S
     let written = Resource::parsed(&written)?;
     let read_back: Vec<ImportedEvent> =
         (read_back.events.into_iter().chain(read_back.exceptions)).collect();
-    let written_vevents = written.paired(&read_back)?;
+    let mut written_vevents = BTreeMap::new();
+    for pair @ (_, event) in written.paired(&read_back)? {
+        (written_vevents.entry(event.recurrence_id.as_ref())).or_insert(pair);
+    }
     let mut losses = Losses::default();
     for (vevent, event) in original.paired(events)? {
-        let same_occurrence = (written_vevents.iter())
-            .find(|(_, written)| written.recurrence_id == event.recurrence_id);
-        match same_occurrence {
+        match written_vevents.get(&event.recurrence_id.as_ref()) {
             Some(&(written, read_back)) => losses.of_vevent(vevent, event, written, read_back),
             None => losses.add("VEVENT".to_owned()),
         }
@@ -134,7 +137,7 @@ impl Resource {
             (events.iter().rev()).partition(|event| event.recurrence_id.is_some());
         let pairs: Option<Vec<_>> = (self.vevents.iter())
             .map(|vevent| {
-                let of_kind = match vevent.copies("RECURRENCE-ID").next() {
+                let of_kind = match vevent.copies("RECURRENCE-ID").first() {
                     Some(_) => &mut exceptions,
                     None => &mut others,
                 };
@@ -147,13 +150,49 @@ impl Resource {
 
 impl Vevent {
     /// The properties named `name`, in the order of the text.
-    fn copies<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Property> {
+    fn copies(&self, name: &str) -> &[Property] {
         named(&self.component.properties, name)
     }
 }
 
-fn named<'a>(properties: &'a [Property], name: &'a str) -> impl Iterator<Item = &'a Property> {
-    properties.iter().filter(move |has| has.name == name)
+/// Those of `properties` named `name`, which are sorted by name, as
+/// [`whole`] sorts them.
+fn named<'a>(properties: &'a [Property], name: &str) -> &'a [Property] {
+    let start = properties.partition_point(|has| has.name.as_str() < name);
+    let end = properties.partition_point(|has| has.name.as_str() <= name);
+    &properties[start..end]
+}
+
+/// The name `name` as a path shows it: one that isn't an iCalendar name can
+/// be a piece of a value, such as the next line of a description folded
+/// without its space, so it isn't shown.
+fn shown(name: &str) -> &str {
+    if is_name(name) {
+        name
+    } else {
+        "(invalid name)"
+    }
+}
+
+/// (new term, code only) The places of the parts of a text, by what they are
+/// searched by, so that hostile text with many of one name takes no quadratic
+/// time.
+struct Places<K>(HashMap<K, Vec<usize>>);
+
+impl<K: Eq + Hash> Places<K> {
+    fn of(parts: impl Iterator<Item = K>) -> Self {
+        let mut places: HashMap<K, Vec<usize>> = HashMap::new();
+        for (at, part) in parts.enumerate() {
+            places.entry(part).or_default().push(at);
+        }
+        Self(places)
+    }
+
+    /// The first place of `part` from `from` on.
+    fn next(&self, part: &K, from: usize) -> Option<usize> {
+        let places = self.0.get(part)?;
+        places.get(places.partition_point(|at| *at < from)).copied()
+    }
 }
 
 /// The component `parsed` with all it holds, what has a name that isn't one
@@ -239,12 +278,12 @@ fn same(field: ManagedField, a: &ImportedEvent, b: &ImportedEvent) -> bool {
     }
 }
 
-/// Whether `property`, of the times of a `VEVENT` that gives the `TZID`s
-/// `unknown_tzids` FreeCal doesn't know, loses its time zone, written as
-/// `written`: it gives one FreeCal doesn't know, or one that isn't written, as
-/// where the other end floats. The Event is then at another time for other
-/// apps, whatever the Property Rules leave out. A date has no zone, nor what is
-/// written as one.
+/// (new term, code only) Whether `property`, of the times of a `VEVENT` that
+/// gives the `TZID`s `unknown_tzids` FreeCal doesn't know, loses its time zone,
+/// written as `written`: it gives one FreeCal doesn't know, or one that isn't
+/// written, as where the other end floats. The Event is then at another time
+/// for other apps, whatever the Property Rules leave out. A date has no zone,
+/// nor what is written as one.
 fn zone_lost(
     property: &Property,
     unknown_tzids: &HashSet<String>,
@@ -255,6 +294,9 @@ fn zone_lost(
             .map(str::trim)
             .any(|value| value.contains(['T', 't']) && value.ends_with(['Z', 'z']) == utc)
     };
+    if written.is_some_and(|written| !times(written, false) && !times(written, true)) {
+        return false;
+    }
     let tzid_of_a_wall_time = tzid(property).filter(|_| times(property, false));
     if tzid_of_a_wall_time
         .as_ref()
@@ -266,7 +308,7 @@ fn zone_lost(
     zoned && written.is_some_and(|written| times(written, false) && tzid(written).is_none())
 }
 
-/// The Round-Trip Losses found so far, by path.
+/// (new term, code only) The Round-Trip Losses found so far, by path.
 #[derive(Default)]
 struct Losses(BTreeSet<String>);
 
@@ -284,6 +326,22 @@ impl Losses {
         written: &Vevent,
         read_back: &ImportedEvent,
     ) {
+        // Compared once for each Managed Field: an `EXDATE` can have thousands
+        // of copies.
+        let mut compared: Vec<(ManagedField, bool)> = Vec::new();
+        let mut reads_the_same = |field| {
+            let known = compared.iter().find(|(compared, _)| *compared == field);
+            known.map(|(_, same)| *same).unwrap_or_else(|| {
+                let same = same(field, event, read_back);
+                compared.push((field, same));
+                same
+            })
+        };
+        let written_parameters: HashSet<(&str, &Parameter)> = (written.component.properties.iter())
+            .flat_map(|property| {
+                (property.parameters.iter()).map(|has| (property.name.as_str(), has))
+            })
+            .collect();
         let mut seen: HashSet<&str> = HashSet::new();
         // By name, those to find as they are, without what the rules leave out.
         let mut kept: BTreeMap<&str, Vec<Property>> = BTreeMap::new();
@@ -308,8 +366,10 @@ impl Losses {
                 continue;
             }
             match managed_field(property, event) {
-                Some(field) if same(field, event, read_back) => {
-                    self.of_managed(property, &vevent.unknown_tzids, written);
+                Some(field) if reads_the_same(field) => {
+                    let first = written.copies(name).first();
+                    let unknown_tzids = &vevent.unknown_tzids;
+                    self.of_managed(property, unknown_tzids, &written_parameters, first);
                 }
                 _ => {
                     let mut property = property.clone();
@@ -320,32 +380,33 @@ impl Losses {
             }
         }
         for (name, kept) in kept {
-            let written: Vec<&Property> = written.copies(name).collect();
-            self.of_properties("VEVENT", kept.iter(), &written);
+            self.of_properties("VEVENT", &kept, written.copies(name));
         }
         let components = (vevent.component.components.iter())
             .filter(|component| PropertyRule::never_in_event(&component.name).is_none());
         self.of_components("VEVENT", components, &written.component.components);
     }
 
-    /// Adds what of `property`, whose Managed Field `written` gives, isn't
-    /// written: its parameters, which any copy may hold, and its time zone.
+    /// Adds what of `property`, whose Managed Field is written, isn't: its
+    /// parameters, which any copy may hold, so they are looked for in those of
+    /// the whole `VEVENT`, `written_parameters`, by property name; and its time
+    /// zone, by the first copy written, `written`.
     fn of_managed(
         &mut self,
         property: &Property,
         unknown_tzids: &HashSet<String>,
-        written: &Vevent,
+        written_parameters: &HashSet<(&str, &Parameter)>,
+        written: Option<&Property>,
     ) {
         let name = &property.name;
         for parameter in &property.parameters {
             let dropped = PropertyRule::of_parameter(name, &parameter.name)
                 .is_some_and(PropertyRule::drops_all);
-            let mut copies = written.copies(name);
-            if !dropped && !copies.any(|written| written.parameters.contains(parameter)) {
-                self.add(format!("VEVENT.{name};{}", parameter.name));
+            if !dropped && !written_parameters.contains(&(name.as_str(), parameter)) {
+                self.add(format!("VEVENT.{name};{}", shown(&parameter.name)));
             }
         }
-        if zone_lost(property, unknown_tzids, written.copies(name).next()) {
+        if zone_lost(property, unknown_tzids, written) {
             self.add(match tzid(property) {
                 Some(_) => format!("VEVENT.{name};TZID"),
                 // A UTC time.
@@ -356,31 +417,27 @@ impl Losses {
 
     /// Adds what of `properties`, all of one name in the component at
     /// `path`, isn't in `written`, those of that name, in their order.
-    fn of_properties<'a>(
-        &mut self,
-        path: &str,
-        properties: impl Iterator<Item = &'a Property>,
-        written: &[&Property],
-    ) {
-        let mut left = written;
+    fn of_properties(&mut self, path: &str, properties: &[Property], written: &[Property]) {
+        let exact = Places::of(written.iter());
+        let of_value = Places::of(written.iter().map(|property| property.value.as_str()));
+        let mut from = 0;
         for property in properties {
-            let name = &property.name;
-            let exact = left.iter().position(|written| *written == property);
-            let of_value = || (left.iter()).position(|written| written.value == property.value);
-            let Some(at) = exact.or_else(of_value) else {
+            let name = shown(&property.name);
+            let at = (exact.next(&property, from))
+                .or_else(|| of_value.next(&property.value.as_str(), from));
+            let Some(at) = at else {
                 self.add(format!("{path}.{name}"));
                 continue;
             };
-            let written = left[at];
-            left = &left[at + 1..];
+            from = at + 1;
+            let mut left: HashMap<&Parameter, usize> = HashMap::new();
+            for parameter in &written[at].parameters {
+                *left.entry(parameter).or_default() += 1;
+            }
             for parameter in &property.parameters {
-                let copies = |of: &Property| {
-                    (of.parameters.iter())
-                        .filter(|has| *has == parameter)
-                        .count()
-                };
-                if copies(written) < copies(property) {
-                    self.add(format!("{path}.{name};{}", parameter.name));
+                match left.get_mut(parameter) {
+                    Some(copies) if *copies > 0 => *copies -= 1,
+                    _ => self.add(format!("{path}.{name};{}", shown(&parameter.name))),
                 }
             }
         }
@@ -400,7 +457,7 @@ impl Losses {
             by_name.entry(&component.name).or_default().push(component);
         }
         for (name, components) in by_name {
-            let path = format!("{path}.{name}");
+            let path = format!("{path}.{}", shown(name));
             let written: Vec<&Component> = (written.iter())
                 .filter(|written| written.name == name)
                 .collect();
@@ -410,14 +467,12 @@ impl Losses {
                 }
                 continue;
             }
-            let mut left = written.iter();
+            let places = Places::of(written.into_iter());
+            let mut from = 0;
             for component in components {
-                // A search from the last one found on, kept where it finds none.
-                let mut after = left.clone();
-                if after.any(|written| *written == component) {
-                    left = after;
-                } else {
-                    self.add(path.clone());
+                match places.next(&component, from) {
+                    Some(at) => from = at + 1,
+                    None => self.add(path.clone()),
                 }
             }
         }
@@ -430,8 +485,8 @@ impl Losses {
             .map(|property| property.name.as_str())
             .collect();
         for name in names {
-            let written: Vec<&Property> = named(&written.properties, name).collect();
-            self.of_properties(path, named(&component.properties, name), &written);
+            let written = named(&written.properties, name);
+            self.of_properties(path, named(&component.properties, name), written);
         }
         self.of_components(path, component.components.iter(), &written.components);
     }
@@ -689,8 +744,13 @@ mod tests {
                 "DTSTART:20261012T090000\r\nDTEND:20261012T100000Z\r\n",
                 &["VEVENT.DTEND"],
             ),
-            // A date has none to lose.
+            // A date has none to lose, nor what is written as one.
             ("DTSTART;VALUE=DATE;TZID=Nowhere:20261012\r\n", &[]),
+            (
+                "DTSTART;VALUE=DATE:20261012\r\nRRULE:FREQ=DAILY\r\n\
+                 EXDATE;TZID=Nowhere:20261013T000000\r\n",
+                &[],
+            ),
         ] {
             let text = vevent(&format!("UID:a\r\n{STAMP}{times}"));
             assert_eq!(lost(&text), paths, "{times}");
@@ -722,9 +782,50 @@ mod tests {
     #[test]
     fn a_name_that_isnt_one_is_lost() {
         assert_eq!(
-            lost(&berlin("X_A:1\r\nX-B;X_C=1:1\r\n")),
-            ["VEVENT.X-B;X_C", "VEVENT.X_A"]
+            lost(&berlin("X_A:1\r\nX-B;X_C=1:1\r\nSUMMARY;X_D=1:a\r\n")),
+            [
+                "VEVENT.(invalid name)",
+                "VEVENT.SUMMARY;(invalid name)",
+                "VEVENT.X-B;(invalid name)"
+            ]
         );
+        assert_eq!(
+            lost(&berlin(
+                "BEGIN:VALARM\r\nX_A:1\r\nEND:VALARM\r\nBEGIN:X_B\r\nX-A:1\r\nEND:X_B\r\n"
+            )),
+            ["VEVENT.(invalid name)", "VEVENT.VALARM.(invalid name)"]
+        );
+    }
+
+    /// The parser takes the second line of a description, folded without its
+    /// space, as a property named by the whole line.
+    #[test]
+    fn a_piece_of_a_value_taken_for_a_name_isnt_shown() {
+        assert_eq!(
+            lost(&berlin("DESCRIPTION:With\r\nMüller,Anna\r\n")),
+            ["VEVENT.(invalid name)"]
+        );
+    }
+
+    /// Each of these took minutes in a debug build when the check compared
+    /// every copy with every other, or built a `VTIMEZONE` for each name of a
+    /// zone.
+    #[test]
+    fn many_parts_of_one_name_take_no_quadratic_time() {
+        let many = |line: &dyn Fn(usize) -> String| (0..5_000).map(line).collect::<String>();
+        let day = |n: usize| {
+            let first = chrono::NaiveDate::from_ymd_opt(2026, 10, 13).unwrap();
+            (first + chrono::Days::new(n as u64)).format("%Y%m%d")
+        };
+        let excluded = many(&|n| format!("EXDATE;TZID=Europe/Berlin:{}T090000\r\n", day(n)));
+        let zones = many(&|n| format!("X-A;TZID=/{n}/Europe/Berlin:00010101T000000\r\n"));
+        let parameters = format!("X-A{}:1\r\n", many(&|_| ";P=1".to_owned()));
+        let started = std::time::Instant::now();
+        for lines in [format!("RRULE:FREQ=DAILY\r\n{excluded}"), zones, parameters] {
+            assert_eq!(lost(&berlin(&lines)), [""; 0]);
+        }
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}");
     }
 
     #[test]
