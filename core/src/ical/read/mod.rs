@@ -22,9 +22,9 @@
 //! What a text holds at the calendar level, outside its Events, describes
 //! the calendar it came from and isn't kept, but for the `VTIMEZONE` of a
 //! `TZID` FreeCal doesn't know, an Unimplemented Field `ical:VTIMEZONE` on
-//! each Event whose tree uses that `TZID`. The names of what is left out
-//! come back with what the reader read
-//! ([`ReadFile::left_out_of_calendar_level`]).
+//! each Event whose tree uses that `TZID`. Which names of what is left out
+//! come back with what the reader read is said at
+//! [`ReadFile::left_out_of_calendar_level`].
 //!
 //! The text is untrusted (spec: "Untrusted content"): it is parsed by the
 //! `icalendar` library, and one it can't read is refused whole. The RFC
@@ -94,8 +94,9 @@ pub(crate) struct ReadFile {
     /// at the calendar level, for the caller's Log. Not in it: what the
     /// writer sets fresh, `METHOD`, a `CALSCALE:GREGORIAN`, an
     /// `X-WR-TIMEZONE` whose zone the times were read in, and what is
-    /// reported as an RFC violation instead: any other `CALSCALE`, and a
-    /// `VTIMEZONE` without a `TZID`. Untrusted content.
+    /// reported as an RFC violation instead: any other `CALSCALE`, a
+    /// `VTIMEZONE` without a `TZID`, and what has a name that isn't one
+    /// ([`RfcViolation::NotAName`]). Untrusted content.
     pub(crate) left_out_of_calendar_level: BTreeSet<String>,
 }
 

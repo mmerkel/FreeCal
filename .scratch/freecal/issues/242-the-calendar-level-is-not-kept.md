@@ -72,3 +72,16 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
   - Builds on: none.
   - New terms: none. Switched-off tests: none off or on. Layout plan: no change.
   - Conformance Breaches: none.
+- 2027-01-01: Review of d7889dd..f1264c4, the two reopened boxes. Both hold; the new test fails with the lines written as before.
+  - Decision 5, for review, confirmed, code left: no loss is untold. To FreeCal a resource that now holds only tasks is a removed one (`keep_and_take_in`, `core/src/sync/caldav/incoming.rs`): its Events leave the window and the Incoming Sync's Snapshot in the Calendar History has the deletion, as when another client deletes an Event, which writes no Log line either. Where the user had an Unsent Change to one, it is a Server Event Replacement, which ticket 332 shows with a toast and a mark; until then it is silent, as for every such deletion. A `VEVENT` that doesn't read is no such case: the resource then counts as unreadable, keeps its Events and has its own Log line. The tasks are safe from a send: a change goes out on the old ETag and is refused, and a later create must find its address empty. Strongest con: that the resource is still there, holding tasks, is said nowhere.
+  - Fixed: ADR 0021's exception for the calendar level didn't know of resources without Events; it names them now, as ADR 0017 does.
+  - Fixed: ADR 0017's new sentence stood before an older sentence's date, and its "neither" named nothing near it.
+  - Fixed: the comment on what the names leave out (`ReadFile::left_out_of_calendar_level`) lacked what has a name that isn't one; the reader's module comment said that every name comes back.
+  - Fixed: the comment that FreeCal never writes a resource without Events now says why (no row in the CalDAV table); the test checks that the tasks themselves are fetched again, not only that something is.
+  - Declined: asking "no Events" in one place only, as `read_caldav_resource` and `Holds::of` both do. They agree, and the first needs the reports before the second takes the text's content. Con: a change to one can miss the other.
+  - Declined: a line for a `VEVENT` inside another component or under a misspelt name, which reads as no Events. No client is known to write one. Con: that resource is now silent.
+  - "What it reports" and the second box above say "one Log line per text"; decision 4 replaces that for a CalDAV resource without Events.
+  - Rules from changed decisions: the three callers of the reader are the import's preview, which keeps its lines; the Incoming Sync, First Sync included, which follows the new rule; and the writer's reading back, which logs nothing. Ticket 197 would have brought the violations of such a resource back, and reported a `CALSCALE` twice: a note there.
+  - No `Stop:` and no `Near miss:`: no later ticket builds on decision 5.
+  - Follow-up tickets: none. New terms: none. Switched-off tests: none off or on. Layout plan: no change.
+  - Conformance Breaches: none.

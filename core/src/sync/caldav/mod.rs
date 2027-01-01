@@ -165,9 +165,10 @@ impl Holds {
 /// import reads files ([`read_events`]), those that aren't Exceptions
 /// first, with floating times pinned by `pinning`. Writes to the Log what
 /// the reader reports, so it is called once per fetched resource; nothing
-/// of one without Events, such as one holding only tasks: FreeCal never
-/// writes it, so nothing of it is lost, and a server without sync tokens
-/// gives it again at every Incoming Sync.
+/// of one without Events, such as one holding only tasks: it gets no row in
+/// the CalDAV table ([`Holds::NoEvents`]), so FreeCal never writes it and
+/// nothing of it is lost, and a server without sync tokens gives it again
+/// at every Incoming Sync (ADR 0017).
 fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds {
     let Ok(read) = read_events(&object.href, object.data.as_bytes(), pinning) else {
         return Holds::Unreadable;

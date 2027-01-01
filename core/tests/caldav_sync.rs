@@ -1179,9 +1179,8 @@ mod server_objects {
     }
 
     /// A server without sync tokens gives a resource holding only tasks again
-    /// at every Incoming Sync. FreeCal never writes it, so nothing of it is
-    /// lost, and the Log says nothing of it, neither what is outside its
-    /// Events nor its RFC violations.
+    /// at every Incoming Sync. The Log says nothing of it (ADR 0017), neither
+    /// what it holds at the calendar level nor its RFC violations.
     #[test]
     fn a_resource_without_events_writes_no_log_line_at_any_sync() {
         let tasks = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n\
@@ -1198,10 +1197,10 @@ mod server_objects {
         let synced = OnServer::files_through(&proxy, &files);
         for _ in 0..2 {
             synced.without_sync_tokens();
-            let multigets = proxy.requests_holding("calendar-multiget");
+            let fetches = proxy.requests_holding("todo.ics");
             synced.sync();
-            let multigets = proxy.requests_holding("calendar-multiget") - multigets;
-            assert_eq!(multigets, 1, "the tasks are fetched again");
+            let fetches = proxy.requests_holding("todo.ics") - fetches;
+            assert_eq!(fetches, 1, "the tasks are fetched again");
         }
 
         assert_eq!(synced.titles(), ["Standup"]);
