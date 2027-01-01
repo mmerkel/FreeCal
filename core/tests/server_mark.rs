@@ -7,8 +7,8 @@
 mod support;
 
 use freecal_core::{
-    BlockedReason, EventDraft, EventEntryId, ExistingEvents, Scope, ScopeChoice, SendFailure,
-    Signal, StartedBy,
+    BlockedReason, ErrorCode, EventDraft, EventEntryId, ExistingEvents, Scope, ScopeChoice,
+    SendFailure, Signal, StartedBy, SyncStatus,
 };
 use support::radicale::{Radicale, RewritingProxy};
 use support::{
@@ -942,6 +942,28 @@ fn an_edit_undone_after_its_answer_was_lost_counts_as_unsent_until_the_next_sync
 
     assert_eq!(on_server.event("Standup").unsent_change, None);
     assert_eq!(on(&on_server.core, "2026-10-05").unsent_since, None);
+}
+
+/// Ticket 18: where the user may no longer change the Calendar, the sync that
+/// finds the server holding the edit taken back says so at once, so the quit
+/// dialog doesn't promise it for the next start.
+#[test]
+fn an_edit_undone_after_its_answer_was_lost_is_refused_by_a_server_read_only_calendar() {
+    let proxy = RewritingProxy::passthrough(Radicale::shared());
+    let on_server = with_standup(&proxy);
+    on_server.rename("Standup", "Sent");
+    on_server.sync_losing_the_answers(&proxy);
+    ctrl_z(&on_server.core);
+
+    on_server.sync_incoming_only();
+
+    assert_eq!(on_server.unsent(on_server.work), 1);
+    assert_eq!(
+        on_server.status(on_server.work),
+        SyncStatus::SyncError {
+            error: ErrorCode::WritesRefused
+        }
+    );
 }
 
 /// Ticket 18: an edit back by hand makes another Entry Version than the one

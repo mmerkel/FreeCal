@@ -942,14 +942,14 @@ impl OnServer {
         )
     }
 
-    /// Syncs with the Calendar's Unsent Changes, if any, staying unsent, as
-    /// its server takes no writes meanwhile: only the Incoming Sync does
-    /// something.
+    /// Syncs while the Calendar's server takes no writes: only the Incoming
+    /// Sync does something, and the sync fails where a change is still
+    /// unsent after it.
     pub fn sync_incoming_only(&self) {
         self.harness
             .arrange_local_store("UPDATE calendar SET server_read_only = 1 WHERE url IS NOT NULL");
-        let unsent = self.unsent(self.work) > 0;
         let synced = self.core.sync_account(self.account, StartedBy::FreeCal);
+        let unsent = self.unsent(self.work) > 0;
         let refused = synced.err().map(|error| error.code());
         assert_eq!(refused, unsent.then_some(ErrorCode::WritesRefused));
         self.harness

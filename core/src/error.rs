@@ -116,7 +116,7 @@ pub enum CoreError {
     ServerRefused { status: u16, message: String },
     /// The server doesn't let the user change a Calendar's Events: it
     /// refused a write for want of privileges, or reports the Calendar
-    /// read-only while Unsent Changes of it wait.
+    /// read-only while it has something to send.
     #[error("the server doesn't allow changes to the Calendar")]
     WritesRefused,
     /// "Send" on a Calendar the Mass-Change Guard doesn't pause, or no longer.
@@ -294,7 +294,7 @@ pub enum ErrorCode {
         message: String,
     },
     /// The server doesn't let the user change a Calendar's Events, though
-    /// Unsent Changes of it wait: it refused a write, or reports the
+    /// it has something to send: it refused a write, or reports the
     /// Calendar read-only.
     WritesRefused,
     /// "Send" on a Calendar that isn't paused, or no longer.

@@ -248,6 +248,6 @@ test('a close the window can’t follow says so', async () => {
   await showApp(core);
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Closing the window may not quit FreeCal: the window couldn’t be shown. Quit from the menu instead.',
+    'Closing the window, or Quit in the tray, may not quit FreeCal: the window couldn’t be shown. Use Quit in the main menu instead.',
   );
 });

@@ -31,7 +31,7 @@ impl<'w, 'a> IncomingSyncWriter<'w, 'a> {
     /// Writes `plan`: of each of its UIDs the contents, which begin with the
     /// Incoming Sync Snapshot, and the server's marks, on each content written
     /// and where the plan says. The Calendar counts as changed also where that
-    /// only began or ended an Unsent Change, as the window shows those. A
+    /// only moved the server's marks, as the window shows Unsent Changes. A
     /// plan that writes no content makes no Snapshot.
     pub(crate) fn write(self, plan: &IncomingSyncPlan) -> Result<()> {
         let snapshot_writer = self.0;

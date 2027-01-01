@@ -540,8 +540,8 @@ impl Core {
     /// Tries to send every Unsent Change before FreeCal quits (spec:
     /// "Quitting"): asks for a sync of each Calendar that has some, as a
     /// change does, and waits until those syncs ran or 5 seconds passed on
-    /// the core's clock, whichever comes first. With no network, or nothing
-    /// to send, it returns at once. Returns the Sync Statuses as they are
+    /// the core's clock, whichever comes first. With no network, or no
+    /// Unsent Changes, it returns at once. Returns the Sync Statuses as they are
     /// then, whose Unsent Changes are those still waiting, and whose Sync
     /// Statuses say why. A sync still running when it gives up goes on;
     /// what it doesn't send stays in the Local Store for the next launch.
@@ -654,7 +654,7 @@ impl Core {
     /// as the Sync Engine decides ([`sync::sync_calendar`]), and sends
     /// "Calendars changed" when that changed its Server read-only, even when
     /// the sync failed. Where what is unsent waits only for the next sync, as
-    /// after a First Sync, it asks for that if the Calendar has Unsent Changes.
+    /// after a First Sync, it asks for that if the Calendar has something to send.
     /// One the user chose "Send" for is refused where the Calendar is no longer
     /// paused. Returns what the Mass-Change Guard held back, or how the sync
     /// failed.

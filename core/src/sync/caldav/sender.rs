@@ -1,7 +1,7 @@
 //! The CalDAV Sender: the Outgoing Sync of a CalDAV Calendar, which sends
-//! its Unsent Changes, what differs between the two Current-Version Marks
-//! (ADR 0019). CalDAV sends one resource per UID (RFC 4791 §4.1), so the
-//! Unsent Changes of a UID are sent together, whatever Events they are of
+//! what differs between the two Current-Version Marks (ADR 0019, "What to
+//! send"). CalDAV sends one resource per UID (RFC 4791 §4.1), so
+//! what differs of a UID is sent together, whatever Events they are of
 //! (ADR 0022). For each UID, the Sender asks whether it
 //! has Events and a CalDAV Server Object, found by Calendar and UID:
 //! Events and a Server Object are an update, Events alone a create and
@@ -55,7 +55,7 @@ use crate::sync::{Recorder, SendFailure, WRITE_PERMISSION};
 use crate::sync_status::about_account;
 use crate::{CalendarId, CoreError, Result};
 
-/// Sends the Unsent Changes of the CalDAV Calendar `calendar` through its
+/// Sends what there is to send of the CalDAV Calendar `calendar` through its
 /// Account's server `remote`, UID by UID, writing them with `now` as their
 /// time of revision, reads back those the server took without an ETag
 /// ([`read_back`]), `display` the zone of floating times where the Calendar has
@@ -220,7 +220,7 @@ fn surely_not_taken(error: &CoreError) -> bool {
     }
 }
 
-/// A UID with Unsent Changes of the CalDAV Calendar `calendar_id` at `url`,
+/// A UID with something to send of the CalDAV Calendar `calendar_id` at `url`,
 /// as it was when the Outgoing Sync began.
 struct ToSend<'a> {
     calendar_id: CalendarId,
@@ -246,7 +246,7 @@ enum Tried {
 }
 
 impl<'a> ToSend<'a> {
-    /// (new term, code only) Each UID with Unsent Changes of the Calendar
+    /// (new term, code only) Each UID with something to send of the Calendar
     /// `calendar_id` at `url`, recorded as its Unconfirmed Sent Change.
     fn all_recorded(store: &Store, calendar_id: CalendarId, url: &'a str) -> Result<Vec<Self>> {
         let uids: Vec<Self> = (events_to_send(store, calendar_id)?.into_iter())

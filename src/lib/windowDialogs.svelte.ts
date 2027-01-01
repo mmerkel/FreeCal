@@ -138,7 +138,7 @@ export class WindowDialogs {
    * send them, while the quit dialog asks whether to quit anyway.
    */
   #quitting = $state<UnsentAtQuit[]>();
-  /** Why quitting failed, or why closing the window may not quit, if so. */
+  /** Why quitting failed, or why the tray's Quit or closing the window may not quit, if so. */
   #quitFailure = $state<string>();
   /** The last Undo or redo asked for, which the next one waits for. */
   #taking: Promise<void> = Promise.resolve();
@@ -209,7 +209,7 @@ export class WindowDialogs {
   get quitting() {
     return this.#quitting;
   }
-  /** Why quitting failed, or why closing the window may not quit, if so. */
+  /** Why quitting failed, or why the tray's Quit or closing the window may not quit, if so. */
   get quitFailure() {
     return this.#quitFailure;
   }

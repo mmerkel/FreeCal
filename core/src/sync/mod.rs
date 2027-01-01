@@ -120,7 +120,7 @@ pub(crate) struct CalendarSyncResult {
     /// Whether the Calendar's Server read-only changed, which "Calendars
     /// changed" tells.
     pub server_read_only_changed: bool,
-    /// (new term, code only) Whether Unsent Changes the Calendar has now wait
+    /// (new term, code only) Whether what the Calendar has to send now waits
     /// only for its next sync: after a First Sync, which sends nothing, or where
     /// the Incoming Sync took so much of what the Mass-Change Guard held back
     /// that the rest may be sent.
@@ -157,15 +157,15 @@ pub(crate) struct CalendarSyncResult {
 /// the new ETags in the same sync, and the Outgoing Sync's own record
 /// replaces none still needed (ADR 0019).
 ///
-/// A Server read-only Calendar sends nothing: its Unsent Changes fail with
-/// [`CoreError::WritesRefused`] without a request, the Calendar's Sync
-/// Error, as the server would refuse them. The user's Read-only mark holds
-/// none back: it only stops new changes, so those made before it are sent
-/// (ticket 130). A First Sync, the sync of a Calendar that hasn't finished one
-/// yet, is the Incoming Sync alone: what the user changed meanwhile goes with the
-/// sync the core asks for right after it, as FreeCal may not know the
-/// Calendar's Server Objects yet, so that a create could meet a UID the server
-/// holds.
+/// A Server read-only Calendar sends nothing: where something is left to send
+/// after its Incoming Sync, the sync fails with [`CoreError::WritesRefused`]
+/// without a request, the Calendar's Sync Error, as the server would refuse it.
+/// The user's Read-only mark holds none back: it only stops new changes, so
+/// those made before it are sent (ticket 130). A First Sync, the sync of a
+/// Calendar that hasn't finished one yet, is the Incoming Sync alone: what the
+/// user changed meanwhile goes with the sync the core asks for right after it,
+/// as FreeCal may not know the Calendar's Server Objects yet, so that a create
+/// could meet a UID the server holds.
 ///
 /// Whether the server lets the user change the Calendar, Server read-only,
 /// is read when it is added, and again only when FreeCal has a reason to
@@ -229,14 +229,8 @@ fn sync_both_ways(
             &mut result.server_read_only_changed,
         )?;
     }
-    let sent = if first_sync {
+    let sent = if first_sync || server_read_only {
         Ok(None)
-    } else if server_read_only {
-        if has_something_to_send(&store.lock().unwrap(), calendar_id)? {
-            Err(CoreError::WritesRefused)
-        } else {
-            Ok(None)
-        }
     } else {
         if store
             .lock()
@@ -286,6 +280,14 @@ fn sync_both_ways(
         return sent;
     }
     run_incoming_sync(remote, store, calendar, clock, record)?;
+    // Asked only now, as the Incoming Sync may find that the server holds a
+    // change taken back after a send whose answer was lost.
+    if server_read_only
+        && !first_sync
+        && has_something_to_send(&store.lock().unwrap(), calendar_id)?
+    {
+        return Err(CoreError::WritesRefused);
+    }
     if let Ok(Some(_)) = sent {
         // What the server's versions replaced isn't held back any more.
         let held_back = mass_change_guard::check(&store.lock().unwrap(), calendar_id)?;

@@ -198,7 +198,7 @@ export class FakeCore {
     for (const onSignal of [...this.subscribers]) onSignal(signal);
   }
 
-  /** Asks the window to quit, as the shell does when it is closed while Unsent Changes wait. */
+  /** Asks the window to quit, as the shell does for the tray's Quit and a close while Unsent Changes wait. */
   askToQuit() {
     for (const onAsked of [...this.quitAsked]) onAsked();
   }

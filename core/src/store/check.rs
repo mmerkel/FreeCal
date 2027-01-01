@@ -170,7 +170,7 @@ const INVARIANTS: &[Invariant] = &[
     // (new term, code only)
     Invariant {
         name: "send_failure_is_of_what_differs",
-        rule: "A Send Failure's Calendar and UID have an Unsent Change, an Event Entry that \
+        rule: "A Send Failure's Calendar and UID have something to send, an Event Entry that \
                differs between the two Current-Version Marks (ADR 0023, \"Where the \
                invariants are recorded\"): one left behind would show on the UID's \
                next change.",

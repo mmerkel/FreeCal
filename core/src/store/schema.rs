@@ -207,7 +207,7 @@ const MIGRATIONS: &[&str] = &[
         WHEN EXISTS (SELECT 1 FROM caldav_ignored_resource
             WHERE calendar_id = NEW.calendar_id AND href = NEW.href)
         BEGIN SELECT RAISE(ABORT, 'an href is kept and ignored'); END;
-    -- The one thing about an Unsent Change the marks don't say: why its
+    -- What the marks don't say of what there is to send: why its
     -- last send failed, one per Calendar and UID, as CalDAV sends one
     -- resource per UID.
     CREATE TABLE send_failure (
@@ -521,15 +521,14 @@ const MIGRATIONS: &[&str] = &[
     -- ADR 0019, \"What to send\": the Unsent Changes as the user sees them,
     -- each Event Entry once: what differs between the marks, and what differs
     -- from the version its Unconfirmed Sent Change names, which the server may
-    -- hold. What to send is `differing_event_entry` alone. The `CROSS JOIN`
-    -- has SQLite begin with the records, as there are hardly ever any.
+    -- hold. What to send is `differing_event_entry` alone.
     CREATE VIEW unsent_event_entry AS
         SELECT id, calendar_id, uid, entry_version, \"begin\" FROM differing_event_entry
         UNION
         SELECT event_entry.id, event_entry.calendar_id, event_entry.uid,
             open.entry_version, open.\"begin\"
         FROM unconfirmed_sent_change AS sent
-        CROSS JOIN event_entry ON event_entry.id = sent.event_entry
+        JOIN event_entry ON event_entry.id = sent.event_entry
         LEFT JOIN entry_version_span AS open
             ON open.event_entry = event_entry.id AND open.\"end\" IS NULL
         WHERE sent.entry_version IS NOT open.entry_version

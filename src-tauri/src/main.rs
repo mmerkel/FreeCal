@@ -646,7 +646,7 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
-/// What closing the window does.
+/// What closing the window, or Quit in the tray menu, does.
 #[derive(Debug, PartialEq)]
 enum Closing {
     /// The window goes and FreeCal keeps running in the background, in the
@@ -762,21 +762,23 @@ fn on_tray_choice(app: &AppHandle, choice: tray::TrayChoice) {
     }
 }
 
-/// Quit in the tray menu (spec: "Quitting"): with Unsent Changes waiting, as
-/// Quit in the main menu, in the window, which comes to the front for it at
-/// once, also from the background; with none, FreeCal quits and a hidden
-/// window stays hidden.
+/// (new term, code only) Quit in the tray menu (spec: "Quitting"): with Unsent
+/// Changes waiting, as Quit in the main menu, in the window, which comes to the
+/// front for it at once, also from the background; with none, FreeCal quits and a hidden
+/// window stays hidden. Where the window can't be shown, FreeCal quits at
+/// once, as the user asked, rather than ask in a window nobody sees: the
+/// Unsent Changes stay in the Local Store (ADR 0021).
 fn quit_from_tray(app: &AppHandle) {
     let no_window_to_ask =
         app.state::<StartupFailed>().0.load(Ordering::SeqCst) || main_window(app).is_none();
     match quitting(no_window_to_ask, || {
         unsent_changes_wait(&app.state::<Core>())
     }) {
-        Closing::AskToQuit => {
+        Closing::AskToQuit if show_main_window(app) => {
             open_main_window(app);
             ask_to_quit(app);
         }
-        Closing::Quit | Closing::ToBackground => app.exit(0),
+        Closing::AskToQuit | Closing::Quit | Closing::ToBackground => app.exit(0),
     }
 }
 
