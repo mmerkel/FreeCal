@@ -142,6 +142,31 @@ const INVARIANTS: &[Invariant] = &[
                 WHERE recurrence_id IS NOT NULL \
                 GROUP BY calendar_id, uid, recurrence_id HAVING count(*) > 1",
     },
+    // (new term, code only)
+    Invariant {
+        name: "server_object_has_marks",
+        rule: "A CalDAV Server Object, and so every stored ETag, belongs to a UID with an \
+               Entry Version carrying the server's Current-Version Mark (ADR 0023, \
+               \"Where the invariants are recorded\").",
+        query: "SELECT 'caldav_server_object ' || object.id FROM caldav_server_object AS object \
+                WHERE NOT EXISTS (SELECT 1 FROM event_entry \
+                    WHERE event_entry.calendar_id = object.calendar_id \
+                      AND event_entry.uid = object.uid \
+                      AND server_version IS NOT NULL)",
+    },
+    // (new term, code only)
+    Invariant {
+        name: "marks_have_a_server_object",
+        rule: "An Entry Version with the server's Current-Version Mark belongs to a CalDAV \
+               Server Object, which has its ETag unless the server gave none or FreeCal \
+               can't read the resource any more (ADR 0023, \"Where the invariants are \
+               recorded\").",
+        query: "SELECT 'event_entry ' || event_entry.id FROM event_entry \
+                WHERE server_version IS NOT NULL \
+                  AND NOT EXISTS (SELECT 1 FROM caldav_server_object AS object \
+                    WHERE object.calendar_id = event_entry.calendar_id \
+                      AND object.uid = event_entry.uid)",
+    },
 ];
 
 /// A violation the Store Check found: the invariant's name and rule, and
@@ -981,6 +1006,48 @@ mod tests {
             found_of(&sql, "instants_all_day_of_their_version"),
             ["event_entry 1"]
         );
+    }
+
+    /// Ticket 188: a Server Object whose UID has no Entry Version with the
+    /// server's mark, as it belongs to another UID's or another Calendar's.
+    #[test]
+    fn a_server_object_without_marks_is_reported() {
+        let sql = keeping_every_invariant();
+        sql.execute_batch(
+            "UPDATE event_entry SET server_version = 2;
+             INSERT INTO caldav_server_object (id, calendar_id, href, etag, uid) VALUES
+               (1, 1, '/dentist.ics', '\"1\"', 'dentist'),
+               (2, 1, '/lunch.ics', '\"1\"', 'lunch'),
+               (3, 2, '/dentist.ics', NULL, 'dentist');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            found_of(&sql, "server_object_has_marks"),
+            ["caldav_server_object 2", "caldav_server_object 3"]
+        );
+        assert_eq!(found_of(&sql, "marks_have_a_server_object"), [""; 0]);
+    }
+
+    /// Ticket 188: an Entry Version with the server's mark whose UID has no
+    /// Server Object, as in a Local Calendar. One without an ETag will do.
+    #[test]
+    fn a_mark_without_a_server_object_is_reported() {
+        let sql = keeping_every_invariant();
+        insert(&sql, "lunch", 2, None);
+        sql.execute_batch(
+            "UPDATE event_entry SET server_version =
+               (SELECT max(id) FROM entry_version WHERE event_entry = event_entry.id);
+             INSERT INTO caldav_server_object (calendar_id, href, uid)
+               VALUES (1, '/dentist.ics', 'dentist');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            found_of(&sql, "marks_have_a_server_object"),
+            ["event_entry 3"]
+        );
+        assert_eq!(found_of(&sql, "server_object_has_marks"), [""; 0]);
     }
 
     /// Two Version Spans of one Event Entry that share a stretch of the

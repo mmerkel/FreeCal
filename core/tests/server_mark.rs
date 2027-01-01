@@ -1,0 +1,254 @@
+//! The server's Current-Version Mark (ticket 188, ADR 0023): which Entry
+//! Versions FreeCal records as what the server holds, after Incoming Syncs
+//! and after sends. Tested against Radicale, by what a second FreeCal
+//! reads from it. The core interface doesn't show the marks, so the tests
+//! read them in the Local Store.
+
+mod support;
+
+use freecal_core::{ErrorCode, EventDraft, StartedBy};
+use support::{Harness, OnServer, add_account, dentist, draft, ics, newest_snapshot, reference};
+
+/// The content of an Entry Version with its UID, as one line.
+const CONTENT: &str = "json_array(event_entry.uid, title, all_day, start_at, end_at, \
+     start_zone, end_zone, location, description, description_html, zone_pinned, rrule, \
+     exdates, recurrence_id, unimplemented)";
+
+impl OnServer {
+    /// The content of the Entry Versions with the server's mark.
+    fn marked(&self) -> Vec<String> {
+        self.harness.read_local_store(&format!(
+            "SELECT {CONTENT} AS content FROM event_entry \
+             JOIN entry_version ON entry_version.id = event_entry.server_version \
+             ORDER BY content"
+        ))
+    }
+
+    /// Asserts that the Entry Versions with the server's mark read as the
+    /// server's resources do: as the Events a second FreeCal has after its
+    /// First Sync of the Calendar.
+    fn assert_marked_as_on_the_server(&self) {
+        let harness = Harness::new();
+        let core = harness.open_without_starting_calendars();
+        let account = add_account(&core, self.radicale, &self.user);
+        core.add_calendars(account, std::slice::from_ref(&self.url))
+            .unwrap();
+        let on_server = harness.read_local_store::<String>(&format!(
+            "SELECT {CONTENT} AS content FROM event_entry \
+             JOIN entry_version ON entry_version.event_entry = event_entry.id \
+             WHERE entry_version.id IN (SELECT id FROM current_entry_version) \
+             ORDER BY content"
+        ));
+        assert_eq!(self.marked(), on_server);
+    }
+
+    /// The UIDs with an Event whose server's mark isn't on its current Entry
+    /// Version, or on one where it has none.
+    fn differing(&self) -> Vec<String> {
+        self.harness.read_local_store(
+            "SELECT DISTINCT event_entry.uid FROM event_entry \
+             LEFT JOIN current_entry_version AS current ON current.event_entry = event_entry.id \
+             WHERE event_entry.server_version IS NOT current.id ORDER BY 1",
+        )
+    }
+
+    fn put(&self, name: &str, ics: Vec<u8>) {
+        self.radicale.put_event(&self.user, &self.url, name, ics);
+    }
+
+    /// Renames the Event titled `title` to `new_title`.
+    fn rename(&self, title: &str, new_title: &str) {
+        let event = self.event(title);
+        self.core
+            .edit_event(
+                &reference(&self.core, event.reference.identity.event),
+                EventDraft {
+                    title: new_title.to_owned(),
+                    ..draft(self.work, "", event.shown_times)
+                },
+            )
+            .unwrap();
+    }
+
+    fn delete(&self, title: &str) {
+        self.core
+            .delete_event(&self.event(title).reference)
+            .unwrap();
+    }
+
+    fn sync(&self) {
+        self.core
+            .sync_account(self.account, StartedBy::FreeCal)
+            .unwrap();
+    }
+
+    /// Syncs with the Calendar's Unsent Changes staying unsent, as its
+    /// server takes no writes: only the Incoming Sync does something.
+    fn sync_incoming_only(&self) {
+        self.harness
+            .arrange_local_store("UPDATE calendar SET server_read_only = 1 WHERE url IS NOT NULL");
+        let refused = self.core.sync_account(self.account, StartedBy::FreeCal);
+        assert_eq!(refused.unwrap_err().code(), ErrorCode::WritesRefused);
+    }
+}
+
+/// An Event with the UID `uid`, with a property FreeCal doesn't show.
+fn titled(uid: &str, title: &str) -> Vec<u8> {
+    ics(&format!(
+        "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{title}\nDTSTART:20261005T070000Z\n\
+         DTEND:20261005T073000Z\nX-CUSTOM;X-PARAM=1:kept as it is\nEND:VEVENT\n"
+    ))
+}
+
+/// A Recurring Event with Exceptions of its Occurrences on `days` of
+/// October 2026.
+fn weekly(days: &[u32]) -> Vec<u8> {
+    let exceptions: String = (days.iter())
+        .map(|day| {
+            format!(
+                "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Moved {day}\n\
+                 RECURRENCE-ID:202610{day:02}T080000Z\nDTSTART:202610{day:02}T090000Z\n\
+                 DTEND:202610{day:02}T100000Z\nEND:VEVENT\n"
+            )
+        })
+        .collect();
+    ics(&format!(
+        "BEGIN:VEVENT\nUID:weekly\nSUMMARY:Weekly\nDTSTART:20261005T080000Z\n\
+         DTEND:20261005T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n{exceptions}"
+    ))
+}
+
+#[test]
+fn after_an_incoming_sync_the_marked_versions_read_as_the_servers_resources() {
+    let on_server = OnServer::with(&[
+        ("standup", titled("standup", "Standup")),
+        ("gone", titled("gone", "Gone")),
+        ("weekly", weekly(&[12])),
+    ]);
+    assert_eq!(on_server.marked().len(), 4, "the First Sync's");
+    on_server.assert_marked_as_on_the_server();
+
+    on_server.put("standup", titled("standup", "Standup moved"));
+    on_server.put("new", titled("new", "New"));
+    on_server.put("weekly", weekly(&[19]));
+    on_server
+        .radicale
+        .delete_event(&on_server.user, &on_server.url, "gone");
+    on_server.sync();
+
+    assert_eq!(on_server.marked().len(), 4);
+    on_server.assert_marked_as_on_the_server();
+    assert_eq!(on_server.differing(), [""; 0]);
+}
+
+/// An Unsent Change leaves the mark on the version the server holds, and
+/// so does an Incoming Sync that fetches other Events, or deletes them.
+#[test]
+fn with_unsent_changes_the_marked_versions_read_as_the_servers_resources() {
+    let on_server = OnServer::with(&[
+        ("edited", titled("edited", "Edited")),
+        ("deleted", titled("deleted", "Deleted")),
+        ("gone", titled("gone", "Gone")),
+        ("standup", titled("standup", "Standup")),
+    ])
+    .writable();
+    on_server.rename("Edited", "Edited by the user");
+    on_server.delete("Deleted");
+    on_server.delete("Gone");
+    on_server
+        .core
+        .create_event(dentist(on_server.work))
+        .unwrap();
+    on_server.assert_marked_as_on_the_server();
+
+    on_server.put("standup", titled("standup", "Standup moved"));
+    on_server
+        .radicale
+        .delete_event(&on_server.user, &on_server.url, "gone");
+    on_server.sync_incoming_only();
+
+    assert_eq!(on_server.marked().len(), 3);
+    on_server.assert_marked_as_on_the_server();
+    let differing = on_server.differing();
+    assert_eq!(differing.len(), 3, "{differing:?}");
+    for uid in ["edited", "deleted"] {
+        assert!(differing.contains(&uid.to_owned()), "{differing:?}");
+    }
+}
+
+/// Both sides having changed an Event to the same content, the Incoming
+/// Sync makes no Snapshot, and its mark moves to the user's version: one
+/// Entry Version, named by both marks.
+#[test]
+fn a_version_both_sides_reached_gets_the_mark_without_a_snapshot() {
+    let on_server = OnServer::with(&[("standup", titled("standup", "Standup"))]).writable();
+    on_server.rename("Standup", "Standup moved");
+    assert_eq!(on_server.differing(), ["standup"]);
+    let before = newest_snapshot(&on_server.harness);
+    on_server.put("standup", titled("standup", "Standup moved"));
+
+    on_server.sync_incoming_only();
+
+    assert_eq!(newest_snapshot(&on_server.harness), before);
+    assert_eq!(on_server.differing(), [""; 0]);
+    on_server.assert_marked_as_on_the_server();
+}
+
+/// A kept resource FreeCal can't read any more keeps its marks and loses
+/// its ETag.
+#[test]
+fn a_resource_that_becomes_unreadable_keeps_its_marks() {
+    let on_server = OnServer::with(&[("standup", titled("standup", "Standup"))]);
+    let marked = on_server.marked();
+    let unreadable = String::from_utf8(titled("standup", "Standup moved"))
+        .unwrap()
+        .replace("DTSTART:", "DTSTART;TZID=Europe/Berlin:");
+    on_server
+        .radicale
+        .write_event_file(&on_server.url, "standup", unreadable.into_bytes());
+
+    on_server.sync();
+
+    assert_eq!(on_server.held("Standup").expect("kept").etag, None);
+    assert_eq!(on_server.marked(), marked);
+}
+
+#[test]
+fn after_a_send_the_marks_are_on_the_versions_sent() {
+    let on_server = OnServer::with(&[("standup", titled("standup", "Standup"))]).writable();
+    let sent = |marked: usize| {
+        assert_ne!(on_server.differing(), [""; 0]);
+        let before = newest_snapshot(&on_server.harness);
+        on_server.sync();
+        assert_eq!(on_server.unsent(on_server.work), 0);
+        assert_eq!(newest_snapshot(&on_server.harness), before);
+        assert_eq!(on_server.differing(), [""; 0]);
+        assert_eq!(on_server.marked().len(), marked);
+        on_server.assert_marked_as_on_the_server();
+    };
+
+    on_server.rename("Standup", "Standup moved");
+    sent(1);
+    on_server
+        .core
+        .create_event(dentist(on_server.work))
+        .unwrap();
+    sent(2);
+    on_server.delete("Standup moved");
+    sent(1);
+    support::ctrl_z(&on_server.core);
+    sent(2);
+}
+
+/// A refused write moves no mark.
+#[test]
+fn a_change_the_server_refuses_leaves_the_marks() {
+    let on_server = OnServer::with(&[("standup", titled("standup", "Standup"))]).writable();
+    let marked = on_server.marked();
+    on_server.rename("Standup", "Standup moved");
+
+    on_server.sync_incoming_only();
+
+    assert_eq!(on_server.marked(), marked);
+    assert_eq!(on_server.differing(), ["standup"]);
+}

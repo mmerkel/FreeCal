@@ -28,7 +28,10 @@ const MIGRATIONS: &[&str] = &[
     // An Event Entry is a row of `event_entry` (ADR 0023, "Event Entries,
     // Entry Versions and Version Spans"): its Calendar and UID and whether it
     // is an Exception, none of which ever changes, with an ID that stays for
-    // its whole life and, by AUTOINCREMENT, is never given out again. An
+    // its whole life and, by AUTOINCREMENT, is never given out again, and
+    // the server's Current-Version Mark, `server_version`: the Entry Version
+    // the server holds as far as FreeCal knows, empty where it holds none,
+    // as in a Local Calendar. An
     // Exception has the UID of its Recurring Event. The recurrence ID of the
     // Occurrence it changed is each Entry Version's own, as it changes form
     // with the Recurring Event's start (ADR 0022).
@@ -279,7 +282,14 @@ const MIGRATIONS: &[&str] = &[
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         calendar_id INTEGER NOT NULL REFERENCES calendar (id) ON DELETE CASCADE,
         uid TEXT NOT NULL,
-        is_exception INTEGER NOT NULL CHECK (is_exception IN (0, 1))
+        is_exception INTEGER NOT NULL CHECK (is_exception IN (0, 1)),
+        server_version INTEGER,
+        -- ADR 0023, \"Where the invariants are recorded\": the server's
+        -- Current-Version Mark names an Entry Version of its own Event
+        -- Entry, which stays while it does. Deferred, as the two rows refer
+        -- to each other, and go together with their Calendar.
+        FOREIGN KEY (id, server_version) REFERENCES entry_version (event_entry, id)
+            DEFERRABLE INITIALLY DEFERRED
     ) STRICT;
     -- ADR 0023, \"Where the invariants are recorded\": one Event Entry per
     -- Calendar and UID that isn't an Exception, a deleted one included, so
@@ -288,11 +298,13 @@ const MIGRATIONS: &[&str] = &[
         WHERE NOT is_exception;
     CREATE INDEX event_entry_uid ON event_entry (calendar_id, uid);
     -- ADR 0023, \"Event Entries, Entry Versions and Version Spans\": nothing
-    -- of an Event Entry ever changes.
+    -- of an Event Entry changes but the server's Current-Version Mark.
     CREATE TRIGGER event_entry_never_changes
         BEFORE UPDATE ON event_entry
+        WHEN NEW.id IS NOT OLD.id OR NEW.calendar_id IS NOT OLD.calendar_id
+            OR NEW.uid IS NOT OLD.uid OR NEW.is_exception IS NOT OLD.is_exception
     BEGIN
-        SELECT RAISE(ABORT, 'an Event Entry never changes');
+        SELECT RAISE(ABORT, 'an Event Entry changes only in its server''s mark');
     END;
     CREATE TABLE entry_version (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -318,8 +330,9 @@ const MIGRATIONS: &[&str] = &[
             ELSE start_zone IS NOT NULL AND end_zone IS NOT NULL END)
     ) STRICT;
     -- ADR 0023, \"Event Entries, Entry Versions and Version Spans\": a
-    -- Version Span names an Entry Version of its own Event Entry, by the
-    -- composite foreign key to this index.
+    -- Version Span names an Entry Version of its own Event Entry, and so
+    -- does the server's Current-Version Mark, by the composite foreign keys
+    -- to this index.
     CREATE UNIQUE INDEX entry_version_of_event_entry ON entry_version (id, event_entry);
     CREATE INDEX entry_version_event_entry ON entry_version (event_entry);
     -- ADR 0023, \"Who may write\": an Entry Version never changes.
@@ -1161,7 +1174,8 @@ mod tests {
 
     /// Tickets 270 and 277 (ADR 0023, "Event Entries, Entry Versions and
     /// Version Spans"): a Calendar has one Event Entry per UID that isn't an
-    /// Exception and any number that are, and an Event Entry never changes.
+    /// Exception and any number that are, and nothing of an Event Entry
+    /// changes but the server's mark (ticket 188).
     #[test]
     fn an_event_entry_that_isnt_an_exception_is_unique_and_none_ever_changes() {
         let conn = Connection::open_in_memory().unwrap();
@@ -1186,5 +1200,55 @@ mod tests {
         ] {
             assert!(conn.execute(refused, []).is_err(), "{refused}");
         }
+    }
+
+    /// Ticket 188 (ADR 0023, "Where the invariants are recorded"): the
+    /// server's Current-Version Mark moves between the Entry Versions of its
+    /// own Event Entry and to empty. It keeps the one it names: a delete of
+    /// it is refused at commit, and so is a mark naming another's or none.
+    #[test]
+    fn the_servers_mark_names_a_kept_entry_version_of_its_own_event_entry() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&conn).unwrap();
+        let calendar: i64 = conn
+            .query_row("SELECT min(id) FROM calendar", [], |row| row.get(0))
+            .unwrap();
+        let version = |id: i64, event_entry: i64| {
+            format!(
+                "INSERT INTO entry_version (id, event_entry, title, all_day, start_at, end_at, \
+                 start_zone, end_zone, location, description, unimplemented) \
+                 VALUES ({id}, {event_entry}, '', 0, '2026-10-05T10:00:00', \
+                 '2026-10-05T11:00:00', 'Europe/Berlin', 'Europe/Berlin', '', '', '[]');"
+            )
+        };
+        conn.execute_batch(&format!(
+            "INSERT INTO event_entry (id, calendar_id, uid, is_exception) \
+             VALUES (1, {calendar}, 'u', 0), (2, {calendar}, 'v', 0); {} {} {}",
+            version(11, 1),
+            version(12, 1),
+            version(21, 2),
+        ))
+        .unwrap();
+        let commit = |sql: &str| {
+            let transaction = conn.unchecked_transaction().unwrap();
+            transaction.execute_batch(sql).unwrap();
+            transaction.commit()
+        };
+
+        commit("UPDATE event_entry SET server_version = 11 WHERE id = 1").unwrap();
+        commit("UPDATE event_entry SET server_version = 12 WHERE id = 1").unwrap();
+        for refused in [
+            "DELETE FROM entry_version WHERE id = 12",
+            "UPDATE event_entry SET server_version = 21 WHERE id = 1",
+            "UPDATE event_entry SET server_version = 99 WHERE id = 1",
+        ] {
+            assert!(commit(refused).is_err(), "{refused}");
+        }
+        commit("DELETE FROM entry_version WHERE id = 11").unwrap();
+        commit("UPDATE event_entry SET server_version = NULL WHERE id = 1").unwrap();
+        commit("DELETE FROM entry_version WHERE id = 12").unwrap();
+        commit("UPDATE event_entry SET server_version = 21 WHERE id = 2").unwrap();
+        commit("DELETE FROM event_entry WHERE id = 2").unwrap();
     }
 }

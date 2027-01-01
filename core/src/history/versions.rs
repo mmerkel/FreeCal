@@ -1,14 +1,15 @@
 //! The SQL of the tables `event_entry`, `entry_version`, `entry_version_span`,
 //! `incoming_entry_version`, `snapshot` and `derived_utc_instants`, which only the
-//! [`SnapshotWriter`](super::SnapshotWriter) and
-//! [`super::recompute_instants`] call (ADR 0023, "Who may write").
+//! [`SnapshotWriter`](super::SnapshotWriter),
+//! [`super::recompute_instants`] and [`super::server_took`] call (ADR 0023,
+//! "Who may write").
 
 use rusqlite::{Transaction, params};
 
 use super::{SnapshotId, SnapshotOrigin};
 use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, EventTimesText, RecurrenceId, RepeatRule, rule};
-use crate::store::{EntryVersionId, EventEntryId};
+use crate::store::{CurrentVersions, EntryVersionId, EventEntryId};
 use crate::{CalendarId, CoreError, Result};
 
 /// Inserts a Snapshot of `origin` made at `made_at`, the next in the line,
@@ -218,6 +219,28 @@ pub(super) fn write_instants(
         written, 1,
         "the recompute writes only derived UTC instants it read"
     );
+    Ok(())
+}
+
+/// (new term, code only) Moves the server's Current-Version Marks of the UID `uid` in the
+/// Calendar `calendar_id` to `versions`, what the server holds of it: an
+/// Event Entry of the UID not among them has none after.
+pub(super) fn move_server_marks(
+    sql: &Transaction,
+    calendar_id: CalendarId,
+    uid: &str,
+    versions: &CurrentVersions,
+) -> Result<()> {
+    sql.prepare_cached(
+        "UPDATE event_entry SET server_version = NULL \
+         WHERE calendar_id = ?1 AND uid = ?2 AND server_version IS NOT NULL",
+    )?
+    .execute(params![calendar_id.0, uid])?;
+    let mut mark =
+        sql.prepare_cached("UPDATE event_entry SET server_version = ?2 WHERE id = ?1")?;
+    for (event_entry, version) in versions.iter() {
+        mark.execute(params![event_entry.0, version.0])?;
+    }
     Ok(())
 }
 

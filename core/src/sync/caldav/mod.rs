@@ -175,8 +175,9 @@ fn read_caldav_resource(object: &ServerObject, pinning: &PinningZones) -> Holds 
     Holds::of(read)
 }
 
-/// Deletes the Events of `uid` in the Calendar `calendar_id` if no
-/// CalDAV Server Object holds it any more, as an Incoming Sync found the
+/// Deletes the Events of `uid` in the Calendar `calendar_id`, and the
+/// server's Current-Version Marks with them, if no CalDAV Server Object
+/// holds it any more, as an Incoming Sync found the
 /// one keeping it gone and none taking over.
 fn delete_if_unkept(
     snapshot_writer: &mut SnapshotWriter,
@@ -190,7 +191,8 @@ fn delete_if_unkept(
     {
         return Ok(());
     }
-    Loaded::of_uid(snapshot_writer, calendar_id, uid)?.delete_all(snapshot_writer)
+    Loaded::of_uid(snapshot_writer, calendar_id, uid)?.delete_all(snapshot_writer)?;
+    snapshot_writer.server_holds_current(calendar_id, uid)
 }
 
 /// The most UIDs a Log line of [`ignore`] lists.

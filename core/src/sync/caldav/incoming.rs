@@ -306,6 +306,7 @@ fn keep(
         uid,
     )?;
     event::propagate_to_events(snapshot_writer, calendar_id, uid, events)?;
+    snapshot_writer.server_holds_current(calendar_id, uid)?;
     ignore_others(snapshot_writer, calendar_id, uid, candidates, &object.href)
 }
 

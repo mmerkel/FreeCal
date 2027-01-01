@@ -4,7 +4,10 @@
 //! tables `event_entry`, `entry_version`, `entry_version_span`,
 //! `incoming_entry_version` and `snapshot` (ADR 0023, "Who may write"):
 //! their SQL lives in [`versions`], which only this module calls, through
-//! the [`SnapshotWriter`].
+//! the [`SnapshotWriter`]. On an Event Entry's row it also keeps the server's
+//! Current-Version Mark, which moves without a Snapshot: with what an
+//! Incoming Sync took in ([`SnapshotWriter::server_holds_current`]) and with
+//! what was sent ([`server_took`]).
 //! Every write of an Event runs as one step through a [`SnapshotWriter`]
 //! ([`write_snapshot`]), which makes one Snapshot.
 
@@ -28,7 +31,8 @@ use crate::comparison::EntryVersionContent;
 use crate::event::{EventFields, Source, rule};
 use crate::logged::logged;
 use crate::store::{
-    DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent, UidEvent,
+    CurrentVersions, DatabaseTransaction, EntryVersionId, EventEntryId, Store, StoredEvent,
+    UidEvent,
 };
 use crate::{AccountId, CalendarId, CoreError, Result};
 
@@ -337,6 +341,25 @@ impl<'a> SnapshotWriter<'a> {
         self.database_transaction.set_synced(calendar_id, token)
     }
 
+    /// (new term, code only) Records, with an Incoming Sync, that the server
+    /// holds the Events of `uid` in the Calendar `calendar_id` as they are
+    /// now: the server's Current-Version Marks of the UID move to its current
+    /// Entry Versions, and go where it has none. Called once the user's side
+    /// was made equal to what the server holds. Makes no Snapshot by itself.
+    /// Goes with ticket 189, whose writer moves the marks itself.
+    ///
+    /// # Panics
+    ///
+    /// Panics in a Snapshot that isn't an Incoming Sync's.
+    pub(crate) fn server_holds_current(&self, calendar_id: CalendarId, uid: &str) -> Result<()> {
+        assert!(
+            self.origin.is_incoming_sync(),
+            "only an Incoming Sync records what the server holds"
+        );
+        let current = CurrentVersions::of(&self.events_with_uid(calendar_id, uid)?);
+        versions::move_server_marks(self.sql(), calendar_id, uid, &current)
+    }
+
     /// Adds an Event with the UID `uid`. One that isn't an Exception is a
     /// version of the Event Entry of its Calendar and UID where there is one,
     /// as of an Event deleted before. An Exception is always a new Event
@@ -628,6 +651,23 @@ pub(crate) fn recompute_instants(database_transaction: &DatabaseTransaction) -> 
         log::info!("{}", instants_recomputed(&recorded, changed));
     }
     database_transaction.set_time_zone_rules(TIME_ZONE_RULES)
+}
+
+/// (new term, code only) Records, in the Database Transaction
+/// `database_transaction` that stores their new ETag, that the server took
+/// `sent`, the Entry Versions of the UID `uid` in the Calendar `calendar_id`
+/// as they were sent, none for a delete: the server's Current-Version Marks
+/// of the UID move to them, also where the user changed the Events since. No
+/// Snapshot is made, as the Calendar History holds what was sent already.
+/// Called per sent UID until ticket 192.
+pub(crate) fn server_took(
+    database_transaction: &DatabaseTransaction,
+    calendar_id: CalendarId,
+    uid: &str,
+    sent: &CurrentVersions,
+) -> Result<()> {
+    let sql = database_transaction.history_sql(WRITE_PERMISSION);
+    versions::move_server_marks(sql, calendar_id, uid, sent)
 }
 
 /// The Log line of [`recompute_instants`]: the time zone rules the Local

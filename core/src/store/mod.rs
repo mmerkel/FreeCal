@@ -134,6 +134,11 @@ impl CurrentVersions {
         )
     }
 
+    /// Each Event Entry with its current Entry Version.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (EventEntryId, EntryVersionId)> + '_ {
+        self.0.iter().copied()
+    }
+
     /// Whether `version`, an Entry Version read of one of their Event
     /// Entries, is still that Event Entry's current one.
     pub(crate) fn holds(&self, version: &UidEvent) -> bool {

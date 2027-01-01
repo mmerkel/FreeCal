@@ -11,8 +11,9 @@
 //! one changed back to what the server holds, until ticket 192. Each
 //! write is conditional, so that it never writes over a version FreeCal
 //! hasn't read: an update or a delete on the ETag the CalDAV table holds,
-//! and a create on nothing being at its address. A success updates the table
-//! and removes the UID's Unsent Changes; a server change met while sending
+//! and a create on nothing being at its address. A success updates the table,
+//! moves the server's Current-Version Marks to the Entry Versions sent and
+//! removes the UID's Unsent Changes; a server change met while sending
 //! leaves them in place, for the Incoming Sync to find (ADR 0014). The
 //! Sender makes no Snapshot: the Calendar History holds every change since
 //! it was made.
@@ -24,6 +25,7 @@ use sha2::{Digest, Sha256};
 
 use super::{ResourceVersion, deleted_by_sender, keep_object};
 use crate::event::Loaded;
+use crate::history::server_took;
 use crate::ical::write::{LeftOut, write_resource};
 use crate::logged::logged;
 use crate::remote::{Precondition, Remote, WriteOutcome};
@@ -301,11 +303,19 @@ fn sending(store: &Store, calendar_id: CalendarId, uid: &str) -> Result<SentEven
 }
 
 /// Records that the Sender sent `sent`, with the writes of the CalDAV table in the
-/// Database Transaction `database_transaction`: the Unsent Changes of its
-/// Calendar and UID go, whatever their recurrence IDs, unless its current
-/// Entry Versions changed since they were read, as a change made while they
-/// were sent is sent with the next Outgoing Sync.
+/// Database Transaction `database_transaction`: the server's Current-Version
+/// Marks of its Calendar and UID move to the Entry Versions sent, until
+/// ticket 192 per sent UID ([`server_took`]). Its Unsent Changes go, whatever
+/// their recurrence IDs, unless its current Entry Versions changed since they
+/// were read, as a change made while they were sent is sent with the next
+/// Outgoing Sync.
 fn sent(database_transaction: &DatabaseTransaction, sent: &SentEventRows) -> Result<()> {
+    server_took(
+        database_transaction,
+        sent.calendar_id,
+        &sent.uid,
+        &sent.versions,
+    )?;
     let current = sending(database_transaction, sent.calendar_id, &sent.uid)?;
     if current.versions != sent.versions {
         return Ok(());
@@ -750,5 +760,16 @@ mod tests {
             .unwrap();
         assert_eq!(held.href, "/user/work/dentist.ics");
         assert_eq!(store.unsent_uids(calendar_id).unwrap(), ["dentist"]);
+        // Ticket 188: the server holds the version sent, not the current one.
+        let marked: String = store
+            .connection()
+            .query_row(
+                "SELECT title FROM event_entry \
+                 JOIN entry_version ON entry_version.id = server_version",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(marked, "Dentist");
     }
 }
