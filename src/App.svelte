@@ -32,6 +32,7 @@
   import { WindowDialogs } from './lib/windowDialogs.svelte';
   import { WindowModel } from './lib/windowModel.svelte';
   import WorkingDialog from './lib/WorkingDialog.svelte';
+  import PausedDialog from './lib/PausedDialog.svelte';
   import QuitDialog from './lib/QuitDialog.svelte';
   import { offlineAccounts } from './lib/unsent';
 
@@ -176,6 +177,7 @@
         calendars={directory.calendars}
         syncStatuses={model.syncStatuses}
         {overallText}
+        onreviewpaused={(calendar) => dialogs.reviewPaused(calendar)}
       />
     </SidebarPane>
     <main class="grid">
@@ -285,6 +287,14 @@
       failure={dialogs.importFailure}
       onimport={(calendarId, existing) => dialogs.runImport(calendarId, existing)}
       oncancel={() => dialogs.cancelImport()}
+    />
+  {:else if dialogs.open?.kind === 'reviewingPaused'}
+    {@const { calendar, changes } = dialogs.open}
+    <PausedDialog
+      name={calendar.name}
+      changes={model.heldBackIn(calendar.id) ?? changes}
+      oncancel={() => dialogs.close()}
+      onsend={() => void dialogs.sendPaused()}
     />
   {:else if dialogs.open?.kind === 'notice'}
     <Dialog title={dialogs.open.title} onclose={() => dialogs.close()}>

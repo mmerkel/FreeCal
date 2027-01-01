@@ -14,18 +14,18 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 
 **Blocked by:** 192
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** M
 
 **Version:** 0.1
 
-- [ ] Every Outgoing Sync is checked before its first request; Incoming Syncs aren't
-- [ ] Changes and deletes on the server count; creations don't; an Event last changed by an import the server's side hasn't reached doesn't, nor one a Backup restore changed or deleted (once 11 makes restores)
-- [ ] Past the thresholds nothing is sent and the Calendar's Sync Status is Paused, with the numbers; the overall status is Paused unless there is a Sync Error; an unsent Event's reason says paused
-- [ ] A paused Calendar takes in Incoming Syncs and is sent again by itself once under the thresholds
-- [ ] "Send" runs one Outgoing Sync unchecked, stores nothing, and is refused on a Calendar that isn't paused
-- [ ] Tests through the core interface against Radicale, test-first: the exact boundaries of both thresholds; changes and deletes counted, creations not; an import past the thresholds sent without a pause; its Undo paused; a redo of that Undo paused; an import the server's side has reached, then edited, counts; "Send" sends and the next Outgoing Sync is checked again; a pause ended because the user undid enough; an Incoming Sync taken in while paused; a large Incoming Sync not checked; a Server Event Replacement isn't counted (old 152's test, moved here)
+- [x] Every Outgoing Sync is checked before its first request; Incoming Syncs aren't
+- [x] Changes and deletes on the server count; creations don't; an Event last changed by an import the server's side hasn't reached doesn't, nor one a Backup restore changed or deleted (once 11 makes restores)
+- [x] Past the thresholds nothing is sent and the Calendar's Sync Status is Paused, with the numbers; the overall status is Paused unless there is a Sync Error; an unsent Event's reason says paused
+- [x] A paused Calendar takes in Incoming Syncs and is sent again by itself once under the thresholds
+- [x] "Send" runs one Outgoing Sync unchecked, stores nothing, and is refused on a Calendar that isn't paused
+- [x] Tests through the core interface against Radicale, test-first: the exact boundaries of both thresholds; changes and deletes counted, creations not; an import past the thresholds sent without a pause; its Undo paused; a redo of that Undo paused; an import the server's side has reached, then edited, counts; "Send" sends and the next Outgoing Sync is checked again; a pause ended because the user undid enough; an Incoming Sync taken in while paused; a large Incoming Sync not checked; a Server Event Replacement isn't counted (old 152's test, moved here)
 
 ## Comments
 
@@ -33,3 +33,18 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 - 2026-12-31 (session 3 of the 0.1 plan): the cases of tickets not in 0.1 (314, 191, 198) are left to them; the restore's case is tested by 11, which is built after this.
 - 2027-01-01, the user, before the run of part B, 192 to 18: each Event Entry counts, so a Recurring Event with 11 Exceptions counts as 12, as Unsent Changes are counted. Alternative: one per Recurring Event with its Exceptions. Strongest con, accepted: deleting one such Recurring Event can pause a small Calendar. Both thresholds are "more than", as `exceeded` has them: exactly 10, or exactly 5%, doesn't pause.
 - 2027-01-01, the user: Paused is a Sync Status of its own, not a kind of Sync Error, as nothing failed. The overall status is the first that applies of Conflict (not in 0.1), Sync Error, Paused, Offline, Syncing, Synced. Alternative: a kind of Sync Error shown differently, an exception in the sidebar, the status indicator, the tray and 202. `GLOSSARY.md`, ADR 0019 and the spec are amended.
+- 2027-01-01 (build, in the run of part B, 192 to 18): Started from commit 23f05c68534f1befe7969d5ad0aaf5ccf619246c. Built with 203 in one commit, as the window's types are checked for every Sync Status, so that 201 alone would need a text 203 deletes again. The boxes are done but for the Backup restore's case, which the box and the ticket leave to 11.
+  - **Decisions, for review** (the user was away):
+    1. Paused is stored as how the Calendar's last sync ended (its Sync Record), with the numbers. An Incoming Sync that fails for the Calendar itself makes that a Sync Error, which hides the pause until the next sync. Alternative: a column of its own. Strongest con: the mark and "Send" are gone for that time, though nothing is sent meanwhile.
+    2. An unsent Event's reason "its calendar is paused" comes from the Calendar's Sync Status, as Offline and writes refused do, not from a Send Failure kept per Event. Alternative: a kind of Send Failure. Strongest con: the ticket calls the reason an interface type, and the core interface doesn't say it on the Event itself.
+    3. While a sync the user started runs, the overall status says Syncing, as it does over Offline, so "Send" and "Sync now" are seen to work; in every other sync it stays Paused. Alternative: always Paused. Strongest con: it departs for a moment from the order decided on 2027-01-01.
+    4. "Send" runs at once, not through the Sync Scheduler, and the Incoming Sync follows as in every sync. Alternative: ask the Sync Scheduler, which would have to hold the approval. Strongest con: where the server can't be reached the approval is gone, and the user presses again.
+    5. After the Incoming Sync a held-back Calendar is counted again, as the server's versions may have replaced some of the changes: its numbers are right at once, and where the rest is under the thresholds the pause ends and the core asks for the sync that sends it. Alternative: count once. Strongest con: one more count for each sync of a paused Calendar.
+    6. What an import deleted isn't counted either (the Exceptions its version of a Recurring Event lacks), as the ticket says of "such a Snapshot". Strongest con: an import that drops many Exceptions sends those deletions unasked.
+    7. A paused sync doesn't count as the last successful sync, so "last sync" grows older while a Calendar is paused. Alternative: count it, as the Incoming Sync worked. Strongest con: the time then suggests the server's changes don't arrive either.
+  - **Builds on:** 192, decisions 1 and 2 (the one view of what differs); 193, decision 1 (a sync waits for the one running on its Calendar); 194, decision 2 as settled in its review (the core asks for another sync where what is unsent waits only for that).
+  - **Near misses:** none seen.
+  - **New terms, all code only:** `ServerChanges`, how many Event Entries an Outgoing Sync would change and delete on the server; `SyncStart`, how a sync came to be started (by whom, at launch, approved by "Send"); `send_next`, whether what is unsent waits only for the next sync (was `first_sync` of the Calendar Sync Result); `server_changes` and `check`, the count and the guard's question; `account_of_paused`; `send_paused` with the error `CalendarNotPaused`.
+  - **Layout plan, changed:** 193's and 201's lines.
+  - **Conformance Breaches:** none
+  - **Tests:** `core/tests/mass_change_guard.rs`. Switched-off tests: none. Follow-up tickets: none; a comment on 11.

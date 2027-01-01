@@ -37,6 +37,7 @@ use crate::event::{
 };
 use crate::guests;
 use crate::history::{SnapshotId, SnapshotOrigin};
+use crate::mass_change_guard::ServerChanges;
 use crate::read_only::ReadOnly;
 use crate::sync::SendFailure;
 use crate::sync_status::{SyncOutcome, SyncRecord};
@@ -1327,6 +1328,44 @@ impl Store {
             [calendar_id.0],
             |row| computed(row, 0),
         )?)
+    }
+
+    /// (new term, code only) How many Event Entries the server holds of a
+    /// Calendar that an Outgoing Sync would change and delete there, but those
+    /// whose last change on the user's side a Snapshot of the origin `approved`
+    /// made, and how many the server holds in all. That Snapshot is the one
+    /// the current Entry Version became current with, or for a deleted Event
+    /// the one its last Version Span ended with; where it was dropped, the
+    /// Event Entry counts.
+    pub(crate) fn server_changes(
+        &self,
+        calendar_id: CalendarId,
+        approved: SnapshotOrigin,
+    ) -> Result<(ServerChanges, u32)> {
+        let (origin, _) = approved.stored_as();
+        let changes = self.conn.query_row(
+            "SELECT COUNT(differing.entry_version), COUNT(*) - COUNT(differing.entry_version), \
+                 (SELECT COUNT(*) FROM event_entry \
+                   WHERE calendar_id = ?1 AND server_version IS NOT NULL) \
+             FROM differing_event_entry AS differing \
+             JOIN event_entry ON event_entry.id = differing.id \
+             LEFT JOIN snapshot ON snapshot.id = CASE \
+                 WHEN differing.entry_version IS NULL \
+                 THEN (SELECT MAX(\"end\") FROM entry_version_span \
+                       WHERE event_entry = differing.id) \
+                 ELSE differing.\"begin\" END \
+             WHERE differing.calendar_id = ?1 AND event_entry.server_version IS NOT NULL \
+               AND snapshot.origin IS NOT ?2",
+            params![calendar_id.0, origin],
+            |row| {
+                let changes = ServerChanges {
+                    to_change: computed(row, 0)?,
+                    to_delete: computed(row, 1)?,
+                };
+                Ok((changes, computed(row, 2)?))
+            },
+        )?;
+        Ok(changes)
     }
 
     /// (new term, code only) The Event Entries of the UID `uid` in a Calendar

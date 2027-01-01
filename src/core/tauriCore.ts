@@ -30,6 +30,7 @@ export const tauriCore: CoreApi = {
   listCalendars: () => invoke('list_calendars'),
   syncStatuses: () => invoke('sync_statuses'),
   syncNow: (accountId) => invoke('sync_now', { accountId }),
+  sendPaused: (id) => invoke('send_paused', { id }),
   sendBeforeQuit: () => invoke('send_before_quit'),
   onQuitAsked: (onAsked) => listen(QUIT_ASKED_EVENT, () => onAsked()),
   createCalendar: (accountId, name, colour) =>

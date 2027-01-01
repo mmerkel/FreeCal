@@ -119,6 +119,9 @@ pub enum CoreError {
     /// read-only while Unsent Changes of it wait.
     #[error("the server doesn't allow changes to the Calendar")]
     WritesRefused,
+    /// "Send" on a Calendar the Mass-Change Guard doesn't pause, or no longer.
+    #[error("the Calendar isn't paused")]
+    CalendarNotPaused,
     #[error("the system keyring couldn't be used: {0}")]
     KeyringUnavailable(KeyringError),
     #[error("the system keyring has no password for the Account")]
@@ -194,6 +197,7 @@ impl CoreError {
                 message: message.clone(),
             },
             CoreError::WritesRefused => ErrorCode::WritesRefused,
+            CoreError::CalendarNotPaused => ErrorCode::CalendarNotPaused,
             CoreError::KeyringUnavailable(_) => ErrorCode::KeyringUnavailable,
             CoreError::PasswordNotInKeyring => ErrorCode::PasswordNotInKeyring,
             CoreError::RedirectedElsewhere(url) => ErrorCode::RedirectedElsewhere {
@@ -293,6 +297,8 @@ pub enum ErrorCode {
     /// Unsent Changes of it wait: it refused a write, or reports the
     /// Calendar read-only.
     WritesRefused,
+    /// "Send" on a Calendar that isn't paused, or no longer.
+    CalendarNotPaused,
     /// There is no working system keyring to keep a password in, or it
     /// stayed locked.
     KeyringUnavailable,
@@ -389,6 +395,7 @@ impl ErrorCode {
                 message: "Access to the requested resource forbidden.".to_owned(),
             },
             ErrorCode::WritesRefused,
+            ErrorCode::CalendarNotPaused,
             ErrorCode::KeyringUnavailable,
             ErrorCode::PasswordNotInKeyring,
             ErrorCode::RedirectedElsewhere {

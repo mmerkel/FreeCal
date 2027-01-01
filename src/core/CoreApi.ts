@@ -89,6 +89,13 @@ export interface CoreApi {
    */
   syncNow(accountId: AccountId | null): Promise<void>;
   /**
+   * "Send" on the paused Calendar `id`: syncs it, as started by the user,
+   * without asking the Mass-Change Guard, and resolves once that ended. Rejects
+   * with `calendarNotPaused` where it isn't paused any more, and with the
+   * failure of the sync, which "Sync status changed" tells too.
+   */
+  sendPaused(id: CalendarId): Promise<void>;
+  /**
    * Tries to send every Unsent Change before quitting, for at most a few
    * seconds, and resolves to the Sync Statuses then: their Unsent Changes
    * are those still waiting, and their states say why.

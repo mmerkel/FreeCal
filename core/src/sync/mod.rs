@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::comparison::EntryVersionContent;
 use crate::event::Source;
 use crate::history::{IncomingSyncWriter, SnapshotOrigin, SnapshotWriter, has_unsent_changes};
+use crate::mass_change_guard::{self, ServerChanges};
 use crate::remote::Remote;
 use crate::store::{CalendarToSync, Store};
 use crate::sync_status::{StartedBy, about_account};
@@ -84,24 +85,49 @@ impl Drop for SyncActivity<'_> {
     }
 }
 
+/// (new term, code only) How a sync came to be started, which decides what it
+/// does beside syncing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SyncStart {
+    pub started_by: StartedBy,
+    /// Whether it is the launch sync.
+    pub at_launch: bool,
+    /// Whether the user chose "Send" on the paused Calendar it syncs, so that
+    /// its one Outgoing Sync isn't checked by the Mass-Change Guard. Nothing
+    /// stores it, so the next one is checked again (ADR 0019).
+    pub approved: bool,
+}
+
+impl SyncStart {
+    /// Whether the sync looks for permissions the server granted again.
+    fn looks_for_grants(self) -> bool {
+        self.at_launch || self.started_by == StartedBy::User
+    }
+}
+
 /// What syncing a Calendar both ways ([`sync_calendar`]) came to, from
 /// which the core sends its Signals (new term: Calendar Sync Result).
 /// Server read-only may have changed and the sync still failed, as when the
 /// server refused a write.
 pub(crate) struct CalendarSyncResult {
-    /// How the sync ended. When the Outgoing Sync failed but the Incoming
-    /// Sync ran, its Snapshot is committed but the failure is returned.
-    pub outcome: Result<()>,
+    /// How the sync ended: with what the Mass-Change Guard held back, which
+    /// pauses the Calendar, or none. When the Outgoing Sync failed or was held
+    /// back but the Incoming Sync ran, its Snapshot is committed but the failure
+    /// or what was held back is returned.
+    pub outcome: Result<Option<ServerChanges>>,
     /// Whether the Calendar's Server read-only changed, which "Calendars
     /// changed" tells.
     pub server_read_only_changed: bool,
-    /// Whether it was a First Sync, which sends nothing.
-    pub first_sync: bool,
+    /// (new term, code only) Whether Unsent Changes the Calendar has now wait
+    /// only for its next sync: after a First Sync, which sends nothing, or where
+    /// the Incoming Sync took so much of what the Mass-Change Guard held back
+    /// that the rest may be sent.
+    pub send_next: bool,
 }
 
 /// Syncs the Calendar of `activity` both ways through its Account's server
-/// `remote`, by the Sync Engine of the Account's Provider, in a sync started by
-/// `started_by`, the launch sync when `at_launch`. Snapshots are made through
+/// `remote`, by the Sync Engine of the Account's Provider, in a sync started as
+/// `start` says. Snapshots are made through
 /// `record`; `clock` gives the time of revision of what the Outgoing Sync
 /// writes, and the Display Time Zone, where floating times without a zone
 /// of the Calendar's show.
@@ -118,6 +144,10 @@ pub(crate) struct CalendarSyncResult {
 /// once it ran, so that the Calendar shows a Sync Error. The Outgoing Sync
 /// makes a Snapshot only where the server stored another form of what it was
 /// sent: an Incoming Sync Snapshot ([`caldav::sender`]).
+///
+/// Past the Mass-Change Guard's thresholds the Outgoing Sync sends nothing,
+/// unless `start` says the user chose "Send"; the Incoming Sync runs as ever,
+/// unchecked (ADR 0019).
 ///
 /// While the Calendar has Unconfirmed Sent Changes, an Incoming Sync goes before
 /// the Outgoing Sync too, and nothing is sent if it fails: it finds whether the
@@ -151,53 +181,45 @@ pub(crate) fn sync_calendar(
     remote: &dyn Remote,
     store: &Mutex<Store>,
     activity: &SyncActivity,
-    started_by: StartedBy,
-    at_launch: bool,
+    start: SyncStart,
     clock: &dyn Clock,
     record: Recorder,
 ) -> CalendarSyncResult {
     let mut result = CalendarSyncResult {
-        outcome: Ok(()),
+        outcome: Ok(None),
         server_read_only_changed: false,
-        first_sync: false,
+        send_next: false,
     };
-    result.outcome = sync_both_ways(
-        remote,
-        store,
-        activity,
-        at_launch || started_by == StartedBy::User,
-        clock,
-        record,
-        &mut result,
-    );
+    result.outcome = sync_both_ways(remote, store, activity, start, clock, record, &mut result);
     result
 }
 
-/// The body of [`sync_calendar`], which looks for grants when
-/// `look_for_grants` and returns the outcome. Sets the rest of `result`, even
-/// when the sync then fails: whether a reading changed Server read-only, and
-/// whether it is a First Sync. How far the Calendar is synced is read here, as
-/// the sync waited for may have moved it.
+/// The body of [`sync_calendar`], which returns the outcome. Sets the rest of
+/// `result`, even when the sync then fails: whether a reading changed Server
+/// read-only, and whether what is unsent waits only for the next sync. How far
+/// the Calendar is synced is read here, as the sync waited for may have moved
+/// it.
 fn sync_both_ways(
     remote: &dyn Remote,
     store: &Mutex<Store>,
     activity: &SyncActivity,
-    look_for_grants: bool,
+    start: SyncStart,
     clock: &dyn Clock,
     record: Recorder,
     result: &mut CalendarSyncResult,
-) -> Result<()> {
+) -> Result<Option<ServerChanges>> {
     let calendar_id = activity.calendar_id;
     let calendar = &(store.lock().unwrap().calendar_to_sync(calendar_id)?)
         .ok_or(CoreError::CalendarNotFound(calendar_id))?;
-    result.first_sync = !calendar.has_synced;
+    let first_sync = !calendar.has_synced;
+    result.send_next = first_sync;
     let mut server_read_only = store
         .lock()
         .unwrap()
         .read_only(calendar_id)?
         .server_read_only();
     // A First Sync sends nothing, so a grant changes nothing yet.
-    if server_read_only && look_for_grants && calendar.has_synced {
+    if server_read_only && start.looks_for_grants() && calendar.has_synced {
         server_read_only = read_server_read_only(
             remote,
             store,
@@ -205,13 +227,13 @@ fn sync_both_ways(
             &mut result.server_read_only_changed,
         )?;
     }
-    let sent = if result.first_sync {
-        Ok(())
+    let sent = if first_sync {
+        Ok(None)
     } else if server_read_only {
         if has_unsent_changes(&store.lock().unwrap(), calendar_id)? {
             Err(CoreError::WritesRefused)
         } else {
-            Ok(())
+            Ok(None)
         }
     } else {
         if store
@@ -224,9 +246,15 @@ fn sync_both_ways(
         let now = clock.now().with_timezone(&Utc);
         let sent = match remote.provider() {
             Provider::Local => unreachable!("the Local Provider has no server"),
-            Provider::CalDav => {
-                caldav::sender::send(remote, store, calendar, now, clock.time_zone(), record)
-            }
+            Provider::CalDav => caldav::sender::send(
+                remote,
+                store,
+                calendar,
+                now,
+                clock.time_zone(),
+                record,
+                start.approved,
+            ),
         };
         match sent {
             // Refused by the server: has a permission been revoked?
@@ -256,6 +284,12 @@ fn sync_both_ways(
         return sent;
     }
     run_incoming_sync(remote, store, calendar, clock, record)?;
+    if let Ok(Some(_)) = sent {
+        // What the server's versions replaced isn't held back any more.
+        let held_back = mass_change_guard::check(&store.lock().unwrap(), calendar_id)?;
+        result.send_next = held_back.is_none();
+        return Ok(held_back);
+    }
     sent
 }
 
@@ -330,9 +364,9 @@ fn read_server_read_only(
 /// synced: …" with its reason (spec: "Event details"). It covers only what is
 /// about the UID itself. What is about its Account or Calendar is that one's
 /// Sync Status instead, and stores none: the Account Offline, the Calendar's
-/// Sync Error (the server refusing writes, a paused Calendar) or its First
-/// Sync, not finished yet; one from an earlier try stays. A UID never tried has none. A
-/// change made after the try shows it too, until the next try. The Local
+/// Sync Error (the server refusing writes), its being Paused or its First
+/// Sync, not finished yet; one from an earlier try stays. A UID never tried
+/// has none. A change made after the try shows it too, until the next try. The Local
 /// Store keeps it as its JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

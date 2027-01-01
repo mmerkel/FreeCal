@@ -11,6 +11,8 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Unplug from '@lucide/svelte/icons/unplug';
+  // The Status Mark of the status indicator and the tray icon (ICONS.md).
+  import pausedMark from '../../src-tauri/icons/src/mark-paused.svg';
   import type { CoreApi } from '../core/CoreApi';
   import type {
     Account,
@@ -29,6 +31,7 @@
   import ManageCalendarsDialog from './ManageCalendarsDialog.svelte';
   import Menu from './Menu.svelte';
   import { newCalendarColour, SWATCHES } from './palette';
+  import { heldBack, pausedText } from './syncDisplay.svelte';
   import { fromServer } from './windowModel.svelte';
 
   interface Props {
@@ -39,9 +42,11 @@
     syncStatuses?: SyncStatuses;
     /** What the status indicator says, once read. */
     overallText?: string;
+    /** The user clicked the pause mark of the paused Calendar `calendar`. */
+    onreviewpaused: (calendar: Calendar) => void;
   }
 
-  let { core, accounts, calendars, syncStatuses, overallText }: Props = $props();
+  let { core, accounts, calendars, syncStatuses, overallText, onreviewpaused }: Props = $props();
 
   /** What the user is in the middle of, if anything. Only one at a time. */
   type Editing =
@@ -83,6 +88,8 @@
         return t('sync.syncing');
       case 'offline':
         return t('sync.offline');
+      case 'paused':
+        return t('sync.paused');
       case 'syncError':
         return t('sync.error', { error: errorText(status.error) });
       default:
@@ -363,6 +370,7 @@
             {@const lockId = `sidebar-lock-${calendar.id}`}
             {@const status = calendarSyncStatus(calendar)}
             {@const syncState = calendarSyncText(status)}
+            {@const held = heldBack(status?.report)}
             {@const unsent = status?.report.unsentChanges ?? 0}
             {@const unsentText = tCount('calendar.unsent', unsent)}
             {@const stateId = `sidebar-state-${calendar.id}`}
@@ -430,6 +438,19 @@
                     </span>
                   {/if}
                 </button>
+                {#if held}
+                  {@const pausedTooltip = t('paused.tooltip', { paused: pausedText(held) })}
+                  <button
+                    type="button"
+                    class="icon-button"
+                    aria-label={pausedTooltip}
+                    title={pausedTooltip}
+                    {...menuOpeners(calendar)}
+                    onclick={() => onreviewpaused(calendar)}
+                  >
+                    <img class="paused-mark" src={pausedMark} alt="" />
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="icon-button more"
@@ -807,6 +828,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .paused-mark {
+    width: 14px;
+    height: 14px;
   }
 
   /* Opacity, not visibility, so that the button stays reachable by keyboard

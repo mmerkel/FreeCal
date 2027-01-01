@@ -21,7 +21,6 @@ mod ical;
 mod import;
 mod keyring;
 mod logged;
-#[cfg_attr(not(test), expect(dead_code, reason = "unused until ticket 201"))]
 mod mass_change_guard;
 mod read_only;
 mod remote;
@@ -68,6 +67,7 @@ pub use import::{
 pub use keyring::{Keyring, KeyringError};
 use logged::WindowLogLines;
 pub use logged::{panic_line, panic_text};
+pub use mass_change_guard::ServerChanges;
 pub use settings::{Appearance, Settings, SettingsUpdate};
 pub use sidebar::SidebarState;
 pub use signal::{Signal, SignalSink};
@@ -87,6 +87,7 @@ use ical::read::PinningZones;
 use remote::Remote;
 use store::{DatabaseTransaction, Store};
 pub use store::{EventEntryId, StoreCheckViolation, check_local_store};
+use sync::{SyncActivity, SyncStart};
 use sync_scheduler::SyncScheduler;
 use sync_status::{RunningSync, RunningSyncs, SyncStatusKeeper};
 
@@ -353,29 +354,55 @@ impl Core {
     /// is returned. Returns each Calendar synced. None for the Local
     /// Account, which has no Sync Status.
     ///
+    /// A Calendar whose Outgoing Sync the Mass-Change Guard holds back is
+    /// Paused, which is no failure; its Incoming Sync runs as ever.
+    ///
     /// A sync the user starts looks for permissions the server granted
     /// again, as [`sync::sync_calendar`] says.
     pub fn sync_account(&self, id: AccountId, started_by: StartedBy) -> Result<Vec<CalendarId>> {
-        self.sync_account_calendars(id, None, started_by, false)
+        let start = SyncStart {
+            started_by,
+            at_launch: false,
+            approved: false,
+        };
+        self.sync_account_calendars(id, None, start)
     }
 
-    /// [`Core::sync_account`] for only the Calendars `only` of the Account,
-    /// or all of them when none is given, within the launch sync when
-    /// `at_launch`. A sync the user starts and the launch sync look for
-    /// permissions granted again (ticket 130). The Account's Sync Status
-    /// says Syncing while they sync, and ends as for a sync of all of them.
+    /// "Send" on the Calendar `id`, which the Mass-Change Guard pauses: syncs
+    /// it, started by the user, with its one Outgoing Sync unchecked, which
+    /// sends what differs at that moment, and returns once it ended. The next
+    /// Outgoing Sync is checked again, as nothing stores the user's choice. A
+    /// failure of the sync is its Sync Status too, as [`Core::sync_account`]
+    /// says. Refused with [`CoreError::CalendarNotPaused`] on a Calendar that
+    /// isn't paused, or no longer once the syncs running before it ended, and
+    /// then sends nothing.
+    pub fn send_paused(&self, id: CalendarId) -> Result<()> {
+        let account_id = self.sync_status().account_of_paused(id)?;
+        let start = SyncStart {
+            started_by: StartedBy::User,
+            at_launch: false,
+            approved: true,
+        };
+        self.sync_account_calendars(account_id, Some(&BTreeSet::from([id])), start)
+            .map(drop)
+    }
+
+    /// [`Core::sync_account`] for only the Calendars `only` of the Account, or
+    /// all of them when none is given, started as `start` says. A sync the user
+    /// starts and the launch sync look for permissions granted again (ticket
+    /// 130). The Account's Sync Status says Syncing while they sync, and ends
+    /// as for a sync of all of them.
     fn sync_account_calendars(
         &self,
         id: AccountId,
         only: Option<&BTreeSet<CalendarId>>,
-        started_by: StartedBy,
-        at_launch: bool,
+        start: SyncStart,
     ) -> Result<Vec<CalendarId>> {
         let account = self.store().find_account(id)?;
         if account.ok_or(CoreError::AccountNotFound(id))?.provider == Provider::Local {
             return Ok(Vec::new());
         }
-        let account_sync = self.sync_status().start_account(id, started_by);
+        let account_sync = self.sync_status().start_account(id, start.started_by);
         let to_sync = self.remote(id).and_then(|remote| {
             let calendars = self.store().server_calendars(id)?;
             Ok(remote.map(|remote| (remote, calendars)))
@@ -384,8 +411,7 @@ impl Core {
             Ok(Some((remote, calendars))) => self.sync_calendars(
                 id,
                 account_sync,
-                started_by,
-                at_launch,
+                start,
                 remote.as_ref(),
                 calendars
                     .into_iter()
@@ -394,15 +420,15 @@ impl Core {
             ),
             // No server to sync with, or a failure about the Account before
             // any Calendar.
-            other => account_sync.end(other.map(drop)).map(|_| Vec::new()),
+            other => account_sync.end(other.map(|_| None)).map(|_| Vec::new()),
         }
     }
 
     /// Syncs the Calendars `calendars` of the server Account `id`, in order,
     /// through its server `remote`, in the Account's Running Sync
-    /// `account_sync`, started by `started_by`, within the launch sync when
-    /// `at_launch`, and ends that. A Calendar syncing now is synced again once
-    /// that sync ended. A failure about
+    /// `account_sync`, started as `start` says, and ends that. A Calendar
+    /// syncing now is synced again once that sync ended, its Sync Record kept:
+    /// whether it is paused is read from that. A failure about
     /// the whole Account stops it: the Calendars it didn't reach keep their
     /// Sync Status as it was before, and the next sync reaches them. Each
     /// Calendar's sync and the Account's end as [`Core::sync_account`] says;
@@ -411,8 +437,7 @@ impl Core {
         &self,
         id: AccountId,
         account_sync: RunningSync,
-        started_by: StartedBy,
-        at_launch: bool,
+        start: SyncStart,
         remote: &dyn Remote,
         calendars: Vec<CalendarId>,
     ) -> Result<Vec<CalendarId>> {
@@ -420,10 +445,15 @@ impl Core {
         let mut failed = None;
         let mut about_account = None;
         for calendar_id in calendars {
-            let calendar_sync = self.sync_status().start_calendar(calendar_id, started_by);
-            let synced_now = self.sync_calendar(id, remote, calendar_id, started_by, at_launch);
+            let calendar_sync = self
+                .sync_status()
+                .start_calendar(calendar_id, start.started_by);
+            // Held until the Sync Record is kept.
+            let activity = self.sync_activities.begin(calendar_id);
+            let synced_now = self.sync_calendar(id, remote, calendar_id, &activity, start);
             match calendar_sync.end(synced_now) {
-                Ok(changed) => synced.extend(changed),
+                Ok(true) => synced.push(calendar_id),
+                Ok(false) => {}
                 Err(error) if sync_status::about_account(&error) => {
                     about_account = Some(error);
                     break;
@@ -432,7 +462,7 @@ impl Core {
             }
         }
         let stopped = about_account.is_some();
-        let ended = account_sync.end(about_account.map_or(Ok(()), Err));
+        let ended = account_sync.end(about_account.map_or(Ok(None), Err));
         match failed {
             Some(error) if !stopped => Err(error),
             _ => ended.map(|_| synced),
@@ -475,8 +505,11 @@ impl Core {
             let synced = self.sync_account_calendars(
                 id,
                 due.calendars_of(id),
-                due.started_by(id),
-                due.at_launch(),
+                SyncStart {
+                    started_by: due.started_by(id),
+                    at_launch: due.at_launch(),
+                    approved: false,
+                },
             );
             match synced {
                 Ok(_)
@@ -609,23 +642,26 @@ impl Core {
         }
     }
 
-    /// Syncs `calendar` both ways through the server `remote` of its Account
-    /// `id`, in a sync started by `started_by`, the launch sync when
-    /// `at_launch`, as the Sync Engine decides ([`sync::sync_calendar`]), and sends
+    /// Syncs the Calendar `calendar_id` of `activity` both ways through the
+    /// server `remote` of its Account `id`, in a sync started as `start` says,
+    /// as the Sync Engine decides ([`sync::sync_calendar`]), and sends
     /// "Calendars changed" when that changed its Server read-only, even when
-    /// the sync failed. After a First Sync, which sends nothing, it asks for
-    /// another sync if the Calendar has Unsent Changes. Waits first for a sync
-    /// of the Calendar that is running ([`sync::SyncActivities`]). Returns the
-    /// Calendar, or how the sync failed.
+    /// the sync failed. Where what is unsent waits only for the next sync, as
+    /// after a First Sync, it asks for that if the Calendar has Unsent Changes.
+    /// One the user chose "Send" for is refused where the Calendar is no longer
+    /// paused. Returns what the Mass-Change Guard held back, or how the sync
+    /// failed.
     fn sync_calendar(
         &self,
         id: AccountId,
         remote: &dyn Remote,
         calendar_id: CalendarId,
-        started_by: StartedBy,
-        at_launch: bool,
-    ) -> Result<CalendarId> {
-        let activity = self.sync_activities.begin(calendar_id);
+        activity: &SyncActivity,
+        start: SyncStart,
+    ) -> Result<Option<ServerChanges>> {
+        if start.approved {
+            self.sync_status().account_of_paused(calendar_id)?;
+        }
         // Sending itself makes no Snapshot, but it changes what the
         // window shows of the Events it sends: their Unsent Changes go, or
         // get a Send Failure. So does one the sync itself finds still to
@@ -634,15 +670,8 @@ impl Core {
             || self.store().has_unconfirmed_sent_changes(calendar_id)?;
         let record: sync::Recorder =
             &|origin, change| self.write_snapshot(origin, SnapshotRead::NothingReadBefore, change);
-        let synced = sync::sync_calendar(
-            remote,
-            &self.store,
-            &activity,
-            started_by,
-            at_launch,
-            &*self.clock,
-            record,
-        );
+        let synced =
+            sync::sync_calendar(remote, &self.store, activity, start, &*self.clock, record);
         if synced.server_read_only_changed {
             self.signals.send(Signal::CalendarsChanged);
         }
@@ -651,13 +680,13 @@ impl Core {
                 calendar_ids: vec![calendar_id],
             });
         }
-        synced.outcome?;
-        if synced.first_sync && history::has_unsent_changes(&self.store(), calendar_id)? {
+        let held_back = synced.outcome?;
+        if synced.send_next && history::has_unsent_changes(&self.store(), calendar_id)? {
             self.ask_for_sync(|scheduler| {
                 scheduler.ask_calendar(id, calendar_id, StartedBy::FreeCal);
             });
         }
-        Ok(calendar_id)
+        Ok(held_back)
     }
 
     /// Every Calendar a server Account's server offers now, added or not;

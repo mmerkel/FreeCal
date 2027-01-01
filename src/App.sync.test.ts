@@ -355,3 +355,129 @@ test('“Sync now” in an Account’s menu syncs that Account', async () => {
 
   expect(core.callsOf('syncNow')).toEqual([[account]]);
 });
+
+const heldBack = { toChange: 30, toDelete: 120 };
+const paused = { kind: 'paused', changes: heldBack } as const;
+const pausedSentence = 'Paused: 30 events would be changed and 120 deleted on the server.';
+
+/** The pause mark of the Calendar "Team", if it shows. */
+function pauseMark() {
+  return accountSection().queryByRole('button', { name: /^Paused: / });
+}
+
+/** {@link withServer} showing "Team" paused. */
+async function withPausedCalendar() {
+  const server = withServer();
+  await showApp(server.core);
+  server.setOverall({ state: { kind: 'paused' }, lastSync: noon.at });
+  server.reportCalendar(server.team, report(paused, 150));
+  await vi.waitFor(() => expect(pauseMark()).toBeInTheDocument());
+  return server;
+}
+
+test('a paused Calendar has the word and a pause mark beside its switch, and the indicator says so', async () => {
+  await withPausedCalendar();
+
+  expect(statusText()).toBe('Paused · last sync 3 minutes ago');
+  expect(team()).toHaveAccessibleDescription(/^Paused /);
+  expect(pauseMark()).toHaveAttribute('title', `${pausedSentence} Click to review.`);
+  expect(team()).not.toContainElement(pauseMark());
+  expect(accountSection().getAllByRole('button').indexOf(pauseMark()!)).toBeLessThan(
+    accountSection()
+      .getAllByRole('button')
+      .indexOf(accountSection().getByRole('button', { name: /^Options for .*Team/ })),
+  );
+});
+
+test('the pause mark stays while the paused Calendar syncs, and goes once it isn’t paused', async () => {
+  const { team: id, reportCalendar } = await withPausedCalendar();
+
+  reportCalendar(id, {
+    status: { kind: 'syncing', byUser: true },
+    lastSync: { at: noon.at, outcome: paused },
+    unsentChanges: 150,
+  });
+  await vi.waitFor(() => expect(team()).toHaveAccessibleDescription(/^Syncing…/));
+  expect(pauseMark()).toBeInTheDocument();
+
+  reportCalendar(id, report({ kind: 'synced' }));
+  await vi.waitFor(() => expect(pauseMark()).not.toBeInTheDocument());
+});
+
+test('the pause mark opens the dialog, where Cancel has the focus and sends nothing', async () => {
+  const user = userEvent.setup();
+  const { core, team: id, reportCalendar } = await withPausedCalendar();
+
+  await user.click(pauseMark()!);
+
+  const dialog = screen.getByRole('alertdialog', {
+    name: 'Send the changes to “\u2068Team\u2069”?',
+  });
+  expect(dialog).toHaveTextContent(pausedSentence);
+  expect(dialog).toHaveTextContent('If you didn’t mean this, cancel and undo the changes.');
+  const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+  expect(cancel).toHaveFocus();
+
+  // A sync meanwhile brings the numbers up to date.
+  reportCalendar(id, report({ kind: 'paused', changes: { toChange: 0, toDelete: 121 } }, 121));
+  await vi.waitFor(() =>
+    expect(dialog).toHaveTextContent('Paused: 121 events would be deleted on the server.'),
+  );
+
+  await user.click(cancel);
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(core.callsOf('sendPaused')).toEqual([]);
+});
+
+test('“Send” sends the changes of that Calendar and closes the dialog', async () => {
+  const user = userEvent.setup();
+  const { core, team: id } = await withPausedCalendar();
+
+  await user.click(pauseMark()!);
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await settled();
+
+  expect(core.callsOf('sendPaused')).toEqual([[id]]);
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
+test.each([
+  { code: 'calendarNotPaused', logged: [] },
+  {
+    code: 'localStoreFailed',
+    logged: [['Sending a paused calendar failed: {"code":"localStoreFailed"}']],
+  },
+] as const)(
+  'after a “Send” failing with $code the Sync Status is read again, and nothing more shows',
+  async ({ code, logged }) => {
+    const user = userEvent.setup();
+    const { core } = await withPausedCalendar();
+    core.answer('sendPaused', failure({ code }));
+    await user.click(pauseMark()!);
+    const before = core.callsOf('syncStatuses').length;
+
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await settled();
+
+    expect(core.callsOf('syncStatuses')).toHaveLength(before + 1);
+    expect(core.callsOf('logWindowFailure')).toEqual(logged);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  },
+);
+
+test('a hostile Calendar name is only text in the dialog of a paused Calendar', async () => {
+  const user = userEvent.setup();
+  const name = '<img src=x onerror=alert(1)>';
+  const { core } = await withPausedCalendar();
+  const [shown] = await core.listCalendars();
+  core.answer('listCalendars', [{ ...shown, name }]);
+  core.emit({ kind: 'calendarsChanged' });
+  await vi.waitFor(() => expect(screen.getByRole('switch', { name })).toBeInTheDocument());
+
+  await user.click(pauseMark()!);
+
+  const dialog = screen.getByRole('alertdialog');
+  expect(dialog).toHaveTextContent(name);
+  expect(dialog.querySelector('img')).toBeNull();
+});

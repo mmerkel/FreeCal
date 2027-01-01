@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { SyncStatuses } from '../core/types';
 import { accountId, calendarId } from '../test/ids';
-import { overallSyncText, SYNCING_DELAY_MS, SyncingDelay, timeAgo } from './syncDisplay.svelte';
+import {
+  overallSyncText,
+  pausedText,
+  SYNCING_DELAY_MS,
+  SyncingDelay,
+  timeAgo,
+} from './syncDisplay.svelte';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -129,9 +135,23 @@ test('the status text says Synced with the time ago, other states the last sync'
   expect(overallSyncText({ state: { kind: 'syncError' }, lastSync }, now)).toBe(
     'Sync error · last sync 3 minutes ago',
   );
+  expect(overallSyncText({ state: { kind: 'paused' }, lastSync }, now)).toBe(
+    'Paused · last sync 3 minutes ago',
+  );
   expect(overallSyncText({ state: { kind: 'conflict' }, lastSync }, now)).toBe(
     'Conflict · last sync 3 minutes ago',
   );
+});
+
+test.each([
+  [0, 120, 'Paused: 120 events would be deleted on the server.'],
+  [0, 1, 'Paused: 1 event would be deleted on the server.'],
+  [30, 0, 'Paused: 30 events would be changed on the server.'],
+  [1, 0, 'Paused: 1 event would be changed on the server.'],
+  [30, 120, 'Paused: 30 events would be changed and 120 deleted on the server.'],
+  [1, 11, 'Paused: 1 event would be changed and 11 deleted on the server.'],
+])('with %i to change and %i to delete a paused Calendar says so', (toChange, toDelete, text) => {
+  expect(pausedText({ toChange, toDelete })).toBe(text);
 });
 
 test('under a minute the status text says the state alone', () => {

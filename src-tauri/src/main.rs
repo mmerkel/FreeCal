@@ -308,6 +308,12 @@ fn sync_now(core: State<Core>, account_id: Option<i64>) {
     core.sync_now(account_id.map(AccountId));
 }
 
+/// "Send" on the paused Calendar `id` (see [`Core::send_paused`]).
+#[tauri::command]
+async fn send_paused(app: AppHandle, id: i64) -> CommandResult<()> {
+    off_the_ui_thread(app, move |core| core.send_paused(CalendarId(id))).await
+}
+
 #[tauri::command]
 fn create_calendar(
     core: State<Core>,
@@ -1085,6 +1091,7 @@ fn main() {
             sync_statuses,
             send_before_quit,
             sync_now,
+            send_paused,
             create_calendar,
             rename_calendar,
             recolour_calendar,

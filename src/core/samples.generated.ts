@@ -616,6 +616,12 @@ export const samples = {
       "hasSynced": false
     }
   ],
+  ServerChanges: [
+    {
+      "toChange": 30,
+      "toDelete": 120
+    }
+  ],
   SyncStatus: [
     {
       "kind": "syncing",
@@ -626,6 +632,13 @@ export const samples = {
     },
     {
       "kind": "offline"
+    },
+    {
+      "kind": "paused",
+      "changes": {
+        "toChange": 30,
+        "toDelete": 120
+      }
     },
     {
       "kind": "syncError",
@@ -642,6 +655,13 @@ export const samples = {
     },
     {
       "kind": "offline"
+    },
+    {
+      "kind": "paused",
+      "changes": {
+        "toChange": 30,
+        "toDelete": 120
+      }
     },
     {
       "kind": "syncError",
@@ -712,6 +732,9 @@ export const samples = {
     },
     {
       "kind": "syncError"
+    },
+    {
+      "kind": "paused"
     },
     {
       "kind": "offline"
@@ -1269,6 +1292,9 @@ export const samples = {
       "code": "writesRefused"
     },
     {
+      "code": "calendarNotPaused"
+    },
+    {
       "code": "keyringUnavailable"
     },
     {
@@ -1334,6 +1360,7 @@ type Samples = {
   StructuredText: Unbranded<T.StructuredText>[];
   Piece: Unbranded<T.Piece>[];
   Signal: Unbranded<T.Signal>[];
+  ServerChanges: Unbranded<T.ServerChanges>[];
   SyncStatus: Unbranded<T.SyncStatus>[];
   SyncOutcome: Unbranded<T.SyncOutcome>[];
   FinishedSync: Unbranded<T.FinishedSync>[];

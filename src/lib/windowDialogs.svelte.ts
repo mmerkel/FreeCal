@@ -3,6 +3,7 @@ import {
   isErrorCode,
   type Calendar,
   type CalendarId,
+  type ServerChanges,
   type EventDraft,
   type ExceptionCounts,
   type ScopeChoice,
@@ -51,6 +52,8 @@ type Open =
     }
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
+  /** Asks whether to send what the Mass-Change Guard held back in `calendar`, `changes` on opening. */
+  | { kind: 'reviewingPaused'; calendar: Calendar; changes: ServerChanges }
   | { kind: 'notice'; title: string; body: string }
   | { kind: 'settings' }
   | { kind: 'about' };
@@ -659,6 +662,32 @@ export class WindowDialogs {
     this.#core
       .quit()
       .catch((error) => (this.#quitFailure = t('app.quitFailed', { error: errorText(error) })));
+  }
+
+  /** Opens the dialog of the paused Calendar `calendar`, unless it is no longer paused. */
+  reviewPaused(calendar: Calendar) {
+    const changes = this.#model.heldBackIn(calendar.id);
+    if (changes) this.#show({ kind: 'reviewingPaused', calendar, changes });
+  }
+
+  /**
+   * "Send" in the dialog of a paused Calendar: closes it and sends what the
+   * Calendar holds back. The Sync Status shows how the sync goes, so a refusal,
+   * the Calendar being no longer paused, only reads that again; any other
+   * failure, which may have kept the sync from starting, is a Log line too.
+   */
+  async sendPaused() {
+    const open = this.#open;
+    if (open?.kind !== 'reviewingPaused') return;
+    this.close();
+    try {
+      await this.#core.sendPaused(open.calendar.id);
+    } catch (error) {
+      if (!isErrorCode(error, 'calendarNotPaused')) {
+        logFailure(this.#core, 'Sending a paused calendar failed')(error);
+      }
+      await this.#model.rereadSyncStatuses();
+    }
   }
 
   /** Closes what is open over the grid. */

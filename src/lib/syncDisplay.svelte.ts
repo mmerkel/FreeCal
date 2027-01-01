@@ -1,11 +1,12 @@
 import type {
   OverallState,
   OverallStatus,
+  ServerChanges,
   SyncStatus,
   SyncStatusReport,
   SyncStatuses,
 } from '../core/types';
-import { LOCALE, t, type MessageKey } from '../i18n';
+import { LOCALE, t, tCount, type MessageKey } from '../i18n';
 
 /**
  * How long a sync FreeCal started itself runs before the window shows it as
@@ -86,10 +87,28 @@ export class SyncingDelay {
   }
 }
 
+/**
+ * (new term, code only) What the Mass-Change Guard holds back in the Calendar
+ * with `report`, undefined when it isn't paused. While a paused Calendar syncs
+ * that is what it held back last, so that the pause mark stays.
+ */
+export function heldBack(report: SyncStatusReport | undefined): ServerChanges | undefined {
+  const state = report?.status.kind === 'syncing' ? report.lastSync?.outcome : report?.status;
+  return state?.kind === 'paused' ? state.changes : undefined;
+}
+
+/** What the Mass-Change Guard holds back, `changes`, in a sentence. */
+export function pausedText({ toChange, toDelete }: ServerChanges): string {
+  if (toChange === 0) return tCount('paused.toDelete', toDelete);
+  if (toDelete === 0) return tCount('paused.toChange', toChange);
+  return tCount('paused.both', toChange, { deleted: String(toDelete) });
+}
+
 /** Each overall state in words. */
 const overallStateLabels: Record<OverallState['kind'], MessageKey> = {
   conflict: 'sync.conflict',
   syncError: 'sync.errorShort',
+  paused: 'sync.paused',
   offline: 'sync.offline',
   syncing: 'sync.syncing',
   synced: 'sync.synced',

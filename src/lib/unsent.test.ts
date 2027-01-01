@@ -54,6 +54,20 @@ test('the Account’s reason comes first, then the Calendar’s, then the Send F
   );
 });
 
+test('a paused Calendar is the reason before an older Send Failure, also while it syncs', () => {
+  const outcome = { kind: 'paused', changes: { toChange: 11, toDelete: 0 } } as const;
+  const text = 'Not yet synced: its calendar is paused';
+
+  expect(notYetSyncedText(changedOnServer, statuses(synced, outcome), work)).toBe(text);
+
+  const syncing = statuses(synced, { kind: 'syncing', byUser: true });
+  syncing.calendars[0].report.lastSync = { at: since, outcome };
+  expect(notYetSyncedText(changedOnServer, syncing, work)).toBe(text);
+  expect(notYetSyncedText(changedOnServer, statuses({ kind: 'offline' }, outcome), work)).toBe(
+    'Not yet synced: offline',
+  );
+});
+
 test('a hostile server message in a Send Failure stays text', () => {
   const refused: UnsentChange = {
     since,

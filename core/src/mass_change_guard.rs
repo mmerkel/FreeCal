@@ -1,6 +1,35 @@
-//! The Mass-Change Guard's thresholds (spec: "Sync"; ADR 0009): the one
-//! rule for how many changed Events of a Calendar are unusually many.
-//! Ticket 201's sync pauses past them.
+//! The Mass-Change Guard (spec: "Sync engine"; ADR 0019, "The Mass-Change
+//! Guard"): the one rule for how many Events an Outgoing Sync may change or
+//! delete on the server without asking the user. The Sender asks [`check`]
+//! before its first request, and past the thresholds sends nothing, which
+//! pauses the Calendar.
+
+use serde::{Deserialize, Serialize};
+
+use crate::history::server_changes;
+use crate::store::Store;
+use crate::{CalendarId, Result};
+
+/// (new term, code only) What an Outgoing Sync would change and delete of what
+/// the server holds of a Calendar, as the Mass-Change Guard counts it: each
+/// Event Entry as one, a Recurring Event and each of its Exceptions on its own.
+/// What it would create, and what an import changed or deleted last, isn't
+/// counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ServerChanges {
+    pub to_change: u32,
+    pub to_delete: u32,
+}
+
+/// What an Outgoing Sync of the Calendar `calendar_id` would change and delete
+/// on the server, when that is past the thresholds; none when it may send.
+pub(crate) fn check(store: &Store, calendar_id: CalendarId) -> Result<Option<ServerChanges>> {
+    let (changes, on_server) = server_changes(store, calendar_id)?;
+    let counted = changes.to_change as usize + changes.to_delete as usize;
+    Ok(exceeded(counted, on_server as usize).then_some(changes))
+}
 
 /// More changed Events than this in a Calendar can be unusually many.
 const EVENTS: usize = 10;
@@ -9,11 +38,11 @@ const EVENTS: usize = 10;
 /// unusually many.
 const PERCENT: usize = 5;
 
-/// Whether changing `changed` Events of a Calendar that has
-/// `calendar_events` is past the thresholds: more than 10 Events, and more
+/// Whether changing or deleting `changed` Events of a Calendar of which the
+/// server holds `calendar_events` is past the thresholds: more than 10 Events, and more
 /// than 5% of the Calendar, so that a small Calendar isn't guarded at every
 /// change and a large one still is past 10.
-pub(crate) fn exceeded(changed: usize, calendar_events: usize) -> bool {
+fn exceeded(changed: usize, calendar_events: usize) -> bool {
     changed > EVENTS && changed * 100 > calendar_events * PERCENT
 }
 

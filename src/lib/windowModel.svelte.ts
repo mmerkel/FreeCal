@@ -4,6 +4,7 @@ import { isErrorCode } from '../core/types';
 import type {
   Account,
   Calendar,
+  CalendarId,
   ErrorCode,
   Occurrence,
   OccurrenceDetails,
@@ -13,6 +14,7 @@ import type {
   SettingsUpdate,
   SidebarState,
   Signal,
+  ServerChanges,
   SyncStatuses,
 } from '../core/types';
 import { errorText, startupText, t } from '../i18n';
@@ -21,7 +23,7 @@ import { NewestRead } from './newestRead';
 import { sameIdentity } from './occurrenceIdentity';
 import { logFailure } from './logFailure';
 import { DEFAULT_SETTINGS } from './settings';
-import { SyncingDelay } from './syncDisplay.svelte';
+import { heldBack, SyncingDelay } from './syncDisplay.svelte';
 import type { VisibleRange } from './shownTimes';
 
 /**
@@ -438,6 +440,20 @@ export class WindowModel {
         this.#readFailure = undefined;
       },
     );
+  }
+
+  /**
+   * What the Mass-Change Guard holds back in the Calendar `id`, undefined when
+   * it isn't paused (see {@link heldBack}).
+   */
+  heldBackIn(id: CalendarId): ServerChanges | undefined {
+    const calendar = this.#syncStatuses?.calendars.find((status) => status.calendarId === id);
+    return heldBack(calendar?.report);
+  }
+
+  /** Reads the Sync Statuses again, where the core said they aren't what the window shows. */
+  async rereadSyncStatuses() {
+    await this.#readSyncStatuses().catch(this.#reportRead);
   }
 
   #readSyncStatuses() {

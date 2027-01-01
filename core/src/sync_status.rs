@@ -19,6 +19,7 @@ use std::sync::{Mutex, MutexGuard};
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::mass_change_guard::ServerChanges;
 use crate::store::{ServerCalendarState, Store};
 use crate::{AccountId, CalendarId, Clock, CoreError, ErrorCode, Result, Signal, SignalSink};
 
@@ -48,6 +49,12 @@ pub enum SyncStatus {
     /// Its server can't be reached at the network level. Only an Account
     /// is Offline: its Calendars keep their own Sync Status meanwhile.
     Offline,
+    /// The Mass-Change Guard holds back what an Outgoing Sync would send,
+    /// `changes`, until the user chooses "Send" or undoes enough of it. Only a
+    /// Calendar is Paused. While it syncs, its last sync says so still.
+    Paused {
+        changes: ServerChanges,
+    },
     /// A problem stopped it from syncing; `error` says which, for the
     /// frontend to put into words.
     SyncError {
@@ -62,7 +69,13 @@ pub enum SyncStatus {
 pub enum SyncOutcome {
     Synced,
     Offline,
-    SyncError { error: ErrorCode },
+    /// The Mass-Change Guard held back `changes`, and the Incoming Sync ran.
+    Paused {
+        changes: ServerChanges,
+    },
+    SyncError {
+        error: ErrorCode,
+    },
 }
 
 impl From<SyncOutcome> for SyncStatus {
@@ -70,6 +83,7 @@ impl From<SyncOutcome> for SyncStatus {
         match outcome {
             SyncOutcome::Synced => SyncStatus::Synced,
             SyncOutcome::Offline => SyncStatus::Offline,
+            SyncOutcome::Paused { changes } => SyncStatus::Paused { changes },
             SyncOutcome::SyncError { error } => SyncStatus::SyncError { error },
         }
     }
@@ -168,6 +182,8 @@ pub enum OverallState {
     Conflict,
     /// An Account or Calendar has a Sync Error.
     SyncError,
+    /// The Mass-Change Guard pauses a Calendar.
+    Paused,
     /// There is a server Account, and every server Account is Offline.
     Offline,
     /// A sync runs; `by_user` when the user started one of those running.
@@ -299,6 +315,13 @@ impl SyncState<'_> {
         last_offline && (self.running.syncs == 0 || !self.running.by_user)
     }
 
+    /// Whether it is Paused, or still taken as Paused while FreeCal syncs it by
+    /// itself, as [`Self::offline`] does.
+    fn paused(&self) -> bool {
+        let last_paused = matches!(self.record.last, Some((_, SyncOutcome::Paused { .. })));
+        last_paused && (self.running.syncs == 0 || !self.running.by_user)
+    }
+
     fn status(&self) -> SyncStatus {
         if self.running.syncs > 0 {
             return SyncStatus::Syncing {
@@ -428,6 +451,20 @@ impl<'a> SyncStatusKeeper<'a> {
             .filter(|calendar| !offline.contains(&calendar.account_id))
             .map(|calendar| (calendar.account_id, calendar.calendar_id))
             .collect()
+    }
+
+    /// (new term, code only) The Account of the server Calendar `id`, which the
+    /// Mass-Change Guard pauses, as its last sync ended; fails for any other
+    /// Calendar.
+    pub fn account_of_paused(&self, id: CalendarId) -> Result<AccountId> {
+        let states = self.store.lock().unwrap().server_calendar_states()?;
+        (states.into_iter())
+            .find(|calendar| {
+                calendar.calendar_id == id
+                    && matches!(calendar.record.last, Some((_, SyncOutcome::Paused { .. })))
+            })
+            .map(|calendar| calendar.account_id)
+            .ok_or(CoreError::CalendarNotPaused)
     }
 
     /// The Sync Status of every server Account and Calendar, with the
@@ -592,6 +629,8 @@ impl Current {
             .any(|status| matches!(status, SyncStatus::SyncError { .. }))
         {
             OverallState::SyncError
+        } else if all_states().any(|state| state.paused()) {
+            OverallState::Paused
         } else if !account_states.is_empty() && account_states.iter().all(SyncState::offline) {
             OverallState::Offline
         } else if syncing_by(true) {
@@ -621,30 +660,37 @@ pub(crate) struct RunningSync<'a> {
 }
 
 impl RunningSync<'_> {
-    /// Ends the sync with its `result`, keeps the Sync Record and sends the
-    /// new Sync Status.
+    /// Ends the sync with its `result`, what the Mass-Change Guard held back of
+    /// a Calendar or none, keeps the Sync Record and sends the new Sync Status.
+    /// Returns whether what it synced is still there.
     ///
     /// A failure ends it with a Sync Error, or Offline when its server
     /// couldn't be reached at the network level, and is returned. For a
     /// Calendar, a failure about the whole Account (see [`about_account`])
     /// leaves its Sync Status as before the sync, and is returned for the
-    /// Account's; its removal meanwhile is no failure and gives none.
+    /// Account's; so does a "Send" refused as the Calendar isn't paused; its
+    /// removal meanwhile is no failure and gives false.
     /// Failing to keep the Sync Record of a sync that succeeded is
     /// returned. One removed meanwhile keeps nothing and sends nothing.
-    pub fn end<T>(mut self, result: Result<T>) -> Result<Option<T>> {
+    pub fn end(mut self, result: Result<Option<ServerChanges>>) -> Result<bool> {
         self.ended = true;
         let syncing = self.syncing;
         let (outcome, result) = match (syncing, result) {
             (Syncing::Calendar(id), Err(CoreError::CalendarNotFound(removed))) if removed == id => {
-                (None, Ok(None))
+                (None, Ok(false))
             }
-            (Syncing::Calendar(_), Err(error)) if about_account(&error) => (None, Err(error)),
+            (Syncing::Calendar(_), Err(error))
+                if about_account(&error) || matches!(error, CoreError::CalendarNotPaused) =>
+            {
+                (None, Err(error))
+            }
             (_, Err(error)) => (Some(SyncOutcome::of_failure(&error)), Err(error)),
-            (_, Ok(value)) => (Some(SyncOutcome::Synced), Ok(Some(value))),
+            (_, Ok(None)) => (Some(SyncOutcome::Synced), Ok(true)),
+            (_, Ok(Some(changes))) => (Some(SyncOutcome::Paused { changes }), Ok(true)),
         };
         let kept = self.finish(outcome);
         self.keeper.send_about(syncing);
-        result.and_then(|value| kept.map(|()| value))
+        result.and_then(|there| kept.map(|()| there))
     }
 
     /// Ends one of the running syncs, with `outcome`, or as before the sync

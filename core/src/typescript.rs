@@ -25,8 +25,8 @@ use crate::{
     SidebarState, Signal, StructuredText, TakenFields, UnsentChange, View, WiderChoice,
 };
 use crate::{
-    AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus, SyncOutcome,
-    SyncStatus, SyncStatusReport, SyncStatuses,
+    AccountSyncStatus, CalendarSyncStatus, FinishedSync, OverallState, OverallStatus,
+    ServerChanges, SyncOutcome, SyncStatus, SyncStatusReport, SyncStatuses,
 };
 use crate::{BlockedReason, ChangedIn, NamedChange, UndoReply};
 use crate::{EventHistoryChange, EventHistoryLine, FieldGroupChange, ScheduleShown, ShownGroup};
@@ -142,6 +142,10 @@ fn samples_file() -> (String, Vec<String>) {
     let finished = FinishedSync {
         at: date(5).and_hms_opt(7, 30, 0).unwrap().and_utc(),
         outcome: SyncOutcome::Synced,
+    };
+    let held_back = ServerChanges {
+        to_change: 30,
+        to_delete: 120,
     };
     let report = SyncStatusReport {
         status: SyncStatus::Syncing { by_user: true },
@@ -526,10 +530,12 @@ fn samples_file() -> (String, Vec<String>) {
             Signal::AccountSyncStatusChanged(account_status.clone()),
             Signal::CalendarSyncStatusChanged(calendar_status.clone()),
         ]),
+        samples(&[held_back]),
         samples(&[
             SyncStatus::Syncing { by_user: false },
             SyncStatus::Synced,
             SyncStatus::Offline,
+            SyncStatus::Paused { changes: held_back },
             SyncStatus::SyncError {
                 error: refused.clone(),
             },
@@ -537,6 +543,7 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[
             SyncOutcome::Synced,
             SyncOutcome::Offline,
+            SyncOutcome::Paused { changes: held_back },
             SyncOutcome::SyncError { error: refused },
         ]),
         samples(&[finished]),
@@ -546,6 +553,7 @@ fn samples_file() -> (String, Vec<String>) {
         samples(&[
             OverallState::Conflict,
             OverallState::SyncError,
+            OverallState::Paused,
             OverallState::Offline,
             OverallState::Syncing { by_user: true },
             OverallState::Synced,

@@ -112,7 +112,7 @@ export type Colour = string;
  * Most codes stand for a [`CoreError`]; the last ones are failures of the
  * shell's own commands.
  */
-export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "changedSinceRead", meanwhile: Meanwhile, } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "dayOnlyFromFirst" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "serverUrlWithLogin" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
+export type ErrorCode = { "code": "localStoreFailed" } | { "code": "dataDirectoryFailed" } | { "code": "localStoreInUse" } | { "code": "accountNotFound" } | { "code": "calendarNotFound" } | { "code": "calendarReadOnly" } | { "code": "eventHasGuests" } | { "code": "eventNotFound" } | { "code": "changedSinceRead", meanwhile: Meanwhile, } | { "code": "endBeforeStart" } | { "code": "invalidRepeat" } | { "code": "occurrenceNotFound" } | { "code": "dayOnlyFromFirst" } | { "code": "emptyCalendarName" } | { "code": "invalidColour" } | { "code": "localAccountCannotBeRemoved" } | { "code": "newerLocalStore" } | { "code": "invalidSidebarWidth" } | { "code": "importUnreadable", file: string, } | { "code": "importNotCalendar", file: string, } | { "code": "importZipWithoutCalendars", file: string, } | { "code": "importTooLarge", file: string, } | { "code": "notLocalAccount" } | { "code": "notLocalCalendar" } | { "code": "notServerCalendar" } | { "code": "calendarNotAvailable" } | { "code": "invalidServerUrl" } | { "code": "serverUrlWithLogin" } | { "code": "wrongCredentials" } | { "code": "serverUnreachable" } | { "code": "secureConnectionFailed" } | { "code": "notCalDavServer" } | { "code": "serverRefused", status: number, message: string, } | { "code": "writesRefused" } | { "code": "calendarNotPaused" } | { "code": "keyringUnavailable" } | { "code": "passwordNotInKeyring" } | { "code": "redirectedElsewhere", url: string, } | { "code": "noFileToImport" } | { "code": "linkNotAllowed" } | { "code": "linkNotOpened" } | { "code": "windowNotShown" } | { "code": "startAtLoginRefused" } | { "code": "startAtLoginFailed" };
 
 /**
  * What the user gives an Event when creating or editing it.
@@ -401,7 +401,7 @@ export type OccurrenceReference = { identity: OccurrenceIdentity, snapshot: Snap
  * The most important state of all server Accounts and Calendars, as the
  * status indicator and the tray show it (spec: "Overall status").
  */
-export type OverallState = { "kind": "conflict" } | { "kind": "syncError" } | { "kind": "offline" } | { "kind": "syncing", byUser: boolean, } | { "kind": "synced" };
+export type OverallState = { "kind": "conflict" } | { "kind": "syncError" } | { "kind": "paused" } | { "kind": "offline" } | { "kind": "syncing", byUser: boolean, } | { "kind": "synced" };
 
 export type OverallStatus = { state: OverallState,
 /**
@@ -515,12 +515,21 @@ export type ScopeExceptions = { stay: number, dropped: number, cancelledBack: nu
  * synced: …" with its reason (spec: "Event details"). It covers only what is
  * about the UID itself. What is about its Account or Calendar is that one's
  * Sync Status instead, and stores none: the Account Offline, the Calendar's
- * Sync Error (the server refusing writes, a paused Calendar) or its First
- * Sync, not finished yet; one from an earlier try stays. A UID never tried has none. A
- * change made after the try shows it too, until the next try. The Local
+ * Sync Error (the server refusing writes), its being Paused or its First
+ * Sync, not finished yet; one from an earlier try stays. A UID never tried
+ * has none. A change made after the try shows it too, until the next try. The Local
  * Store keeps it as its JSON.
  */
 export type SendFailure = { "kind": "serverChanged" } | { "kind": "addressTaken" } | { "kind": "waitingForServerVersion" } | { "kind": "unbuildable" } | { "kind": "failed", error: ErrorCode, };
+
+/**
+ * (new term, code only) What an Outgoing Sync would change and delete of what
+ * the server holds of a Calendar, as the Mass-Change Guard counts it: each
+ * Event Entry as one, a Recurring Event and each of its Exceptions on its own.
+ * What it would create, and what an import changed or deleted last, isn't
+ * counted.
+ */
+export type ServerChanges = { toChange: number, toDelete: number, };
 
 /**
  * A server Account's server and the username it logs in with. Its
@@ -609,12 +618,12 @@ text: string, };
 /**
  * How a sync ended. The Local Store keeps it as its JSON.
  */
-export type SyncOutcome = { "kind": "synced" } | { "kind": "offline" } | { "kind": "syncError", error: ErrorCode, };
+export type SyncOutcome = { "kind": "synced" } | { "kind": "offline" } | { "kind": "paused", changes: ServerChanges, } | { "kind": "syncError", error: ErrorCode, };
 
 /**
  * The Sync Status of one server Account or Calendar.
  */
-export type SyncStatus = { "kind": "syncing", byUser: boolean, } | { "kind": "synced" } | { "kind": "offline" } | { "kind": "syncError", error: ErrorCode, };
+export type SyncStatus = { "kind": "syncing", byUser: boolean, } | { "kind": "synced" } | { "kind": "offline" } | { "kind": "paused", changes: ServerChanges, } | { "kind": "syncError", error: ErrorCode, };
 
 /**
  * What "Sync status changed" says about one server Account or Calendar

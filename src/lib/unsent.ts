@@ -8,6 +8,7 @@ import type {
   UnsentChange,
 } from '../core/types';
 import { errorText, t, type MessageKey } from '../i18n';
+import { heldBack } from './syncDisplay.svelte';
 
 /**
  * How long after an Event's latest Unsent Change its Occurrence gets the dashed
@@ -60,7 +61,8 @@ function reasonOf(status: SyncStatus | undefined): string | undefined {
 /**
  * Why the Unsent Changes of `calendar` wait, as its Account's and its own
  * Sync Status say: the Account Offline or with a Sync Error, or the Calendar
- * with a Sync Error. The Account's comes first. Undefined when none says.
+ * paused, also while it syncs, or with a Sync Error. The Account's comes first.
+ * Undefined when none says.
  */
 export function heldBackBy(
   statuses: SyncStatuses | undefined,
@@ -69,7 +71,10 @@ export function heldBackBy(
   if (!statuses || !calendar) return undefined;
   const account = statuses.accounts.find((status) => status.accountId === calendar.accountId);
   const own = statuses.calendars.find((status) => status.calendarId === calendar.id);
-  return reasonOf(account?.report.status) ?? reasonOf(own?.report.status);
+  return (
+    reasonOf(account?.report.status) ??
+    (heldBack(own?.report) ? t('unsent.paused') : reasonOf(own?.report.status))
+  );
 }
 
 const sendFailureMessages: Record<Exclude<SendFailure['kind'], 'failed'>, MessageKey> = {

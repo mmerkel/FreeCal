@@ -17,7 +17,7 @@ src-tauri/icons/
   app-dev/, tray-dev/     generated: the same in FreeCal Dev's colours
 ```
 
-The Status Marks are named after the overall status they show: `mark-synced.svg` (Online and synced), `mark-syncing.svg`, `mark-offline.svg`, `mark-sync-error.svg` and `mark-conflict.svg`. Each is drawn on `tray-base.svg` and becomes `tray/<status>.png`, e.g. `tray/sync-error.png`, and `tray-dev/<status>.png`. The window's status indicator shows the same mark files (`src/lib/Toolbar.svelte`), so the window and the tray can't drift apart.
+The Status Marks are named after the overall status they show: `mark-synced.svg` (Online and synced), `mark-syncing.svg`, `mark-offline.svg`, `mark-paused.svg` (ticket 203), `mark-sync-error.svg` and `mark-conflict.svg`. Each is drawn on `tray-base.svg` and becomes `tray/<status>.png`, e.g. `tray/sync-error.png`, and `tray-dev/<status>.png`. The window's status indicator shows the same mark files (`src/lib/Toolbar.svelte`), and the sidebar shows the Paused one on a paused Calendar's line (`src/lib/Sidebar.svelte`), so the window and the tray can't drift apart.
 
 **FreeCal Dev**, a build from the repository (ADR 0005), has the same drawings with a purple sheet and a white star. `generate.sh` replaces the two colours of `app.svg` and `tray-base.svg` itself, so there is no second set of SVGs; it fails if one of them no longer has the colours it replaces. Purple, as every Status Mark stands out on it: on orange-red the red Sync Error was hard to see at tray size.
 
@@ -55,7 +55,7 @@ To change the app icon sizes, change `APP_SIZES` in `generate.sh` and the lists 
 
 - Use a square `viewBox` and a transparent background.
 - Give `tray-base.svg` and each mark a plain number as `width` on `<svg>` (e.g. `width="512"`, no unit): the script sizes the mark by it.
-- A mark's coloured shape holds a white (or, on amber, dark) glyph, so it reads on light and dark panels alike. Conflict is a triangle and Sync Error a disc, so they differ by shape and not only by colour.
+- A mark's coloured shape holds a white (or, on amber, dark) glyph, so it reads on light and dark panels alike. Conflict is a triangle, and Sync Error and Paused are discs, so they differ by shape and not only by colour.
 - Convert any text to paths. The renderer loads system fonts for `<text>`, so the result would depend on the machine that runs the script.
 - Check that the app icon still reads at 32×32, and the tray icons at 16×16. Fine detail disappears at small sizes.
 - Tray icons must work on light and dark panels (ticket 67).

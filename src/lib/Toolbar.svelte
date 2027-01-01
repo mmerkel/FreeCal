@@ -18,6 +18,7 @@
   // The Status Marks, the same files the tray icons are made from (ICONS.md).
   import conflictMark from '../../src-tauri/icons/src/mark-conflict.svg';
   import offlineMark from '../../src-tauri/icons/src/mark-offline.svg';
+  import pausedMark from '../../src-tauri/icons/src/mark-paused.svg';
   import syncErrorMark from '../../src-tauri/icons/src/mark-sync-error.svg';
   import syncedMark from '../../src-tauri/icons/src/mark-synced.svg';
   import syncingMark from '../../src-tauri/icons/src/mark-syncing.svg';
@@ -88,6 +89,7 @@
   const statusMarks: Record<OverallState['kind'], string> = {
     conflict: conflictMark,
     syncError: syncErrorMark,
+    paused: pausedMark,
     offline: offlineMark,
     syncing: syncingMark,
     synced: syncedMark,
