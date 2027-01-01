@@ -41,5 +41,7 @@ Release: `release-0.1.md`, "The manual test"; US-94 to US-97. ADRs 0019, 0026, 0
   - Events 3480 / 1421, Exceptions 234 / 62.
   - With guests other than the user: 1 / 0, past, the user the organizer. With the user as the only guest and no organizer: 1 / 0, past. With someone else as organizer: none. **Decided by the user:** the work export is imported from a copy without that Event's guests and organizer, marked "MODIFIED" in its file name; the user has its place. An export made anew has them again.
   - Unknown `TZID`s, floating times, Occurrences with two Exceptions: none, so 346 and 348 stay in 0.4.
-  - Repeat Rules: all of ordinary form; still to be run through FreeCal's own reader (350).
-  - Exceptions whose Recurring Event isn't in the file: 0 / 5, past, left from an import into Google in 2017; how FreeCal imports them is still to be looked at.
+  - Repeat Rules FreeCal can't expand: 2 / 1. In each the `UNTIL` lies before the Event's own start, so it happens once, as FreeCal shows it; 350 stays in 0.4.
+  - Exceptions whose Recurring Event isn't in the file: 0 / 5, past, left from an import into Google in 2017. Each is imported as an Event of its own and shown on its date.
+  - Both files (the work one as the copy) imported into throwaway Local Stores through the core interface: 3480 / 1426 Events, none left out.
+- 2027-01-01 (coordinator): the second and third box stay unticked until the user has seen that nothing is left to settle before the import.

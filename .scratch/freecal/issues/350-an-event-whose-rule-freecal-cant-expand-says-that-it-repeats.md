@@ -30,3 +30,4 @@ Spec: "Recurrence"; "Event details". ADRs 0017, 0021.
 ## Comments
 
 - 2027-01-01, the user, on decision 8 of ticket 186: agreed to the hint, to keeping the rule and to adopting it, with "Remove the repeat"; for 0.4, unless the check of their Google exports (336) finds such Events; then whether it moves into 0.1 is decided with the user before the import.
+- 2027-01-01: the user's Google exports hold three such Events (336), all of one kind: the rule's `UNTIL` lies before the Event's own start, so it happens once and nothing is hidden. The hint would be untrue there. To settle at triage: show none for such a rule.
