@@ -398,6 +398,111 @@ fn named(core: &Core, name: &str) -> CalendarId {
         .id
 }
 
+/// A weekly "Standup" of six Occurrences and an Exception on 2026-10-12 at
+/// 15:00, each with a description and its HTML: the Exception's `own`, or
+/// the Recurring Event's.
+fn described(own: &str) -> (Harness, Core, CalendarId) {
+    let description =
+        |text: &str| format!("DESCRIPTION:{text}\nX-ALT-DESC;FMTTYPE=text/html:<p>{text}</p>\n");
+    imported(ics(&format!(
+        "BEGIN:VEVENT\nUID:standup\nDTSTAMP:20260101T000000Z\nSUMMARY:Standup\n\
+         DTSTART:20261005T070000Z\nDTEND:20261005T073000Z\nRRULE:FREQ=WEEKLY;COUNT=6\n\
+         {}X-A:1\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:standup\nDTSTAMP:20260101T000000Z\nSUMMARY:Standup\n\
+         RECURRENCE-ID:20261012T070000Z\nDTSTART:20261012T130000Z\n\
+         DTEND:20261012T133000Z\n{}X-A:2\nEND:VEVENT\n",
+        description("Agenda"),
+        description(own),
+    )))
+}
+
+/// Gives the Occurrence on `date` the title and description in `scope`.
+fn describe(core: &Core, home: CalendarId, date: &str, scope: Scope, text: (&str, &str)) {
+    let occurrence = on(core, date);
+    let identity = &occurrence.reference.identity;
+    let scope = choice(core, identity, scope, false);
+    let changed = EventDraft {
+        description: text.1.into(),
+        repeat: details(core, id_on(core, "2026-10-05")).repeat,
+        ..draft(home, text.0, occurrence.shown_times)
+    };
+    core.edit_occurrence(&occurrence.reference, scope, changed)
+        .unwrap();
+}
+
+/// Ticket 218: an edited description drops its HTML, which Outlook and
+/// Thunderbird would go on showing in its place.
+#[test]
+fn a_description_edited_in_any_scope_drops_its_html() {
+    const AGENDA: &str = "ical:X-ALT-DESC=<p>Agenda</p>";
+    const OWN: &str = "ical:X-ALT-DESC=<p>Own</p>";
+    let edited = ("Standup", "New agenda");
+    // The Occurrence changed, the scope, the Exception's description, and
+    // the HTML afterwards of the Recurring Event, the Exception and the
+    // Occurrence on 2026-10-19.
+    type Html = Option<&'static str>;
+    let cases: [(&str, Scope, &str, [Html; 3]); 5] = [
+        (
+            "2026-10-19",
+            Scope::This,
+            "Agenda",
+            [Some(AGENDA), Some(AGENDA), None],
+        ),
+        (
+            "2026-10-12",
+            Scope::This,
+            "Own",
+            [Some(AGENDA), None, Some(AGENDA)],
+        ),
+        (
+            "2026-10-19",
+            Scope::ThisAndFollowing,
+            "Agenda",
+            [Some(AGENDA), Some(AGENDA), None],
+        ),
+        ("2026-10-05", Scope::All, "Agenda", [None, None, None]),
+        ("2026-10-05", Scope::All, "Own", [None, Some(OWN), None]),
+    ];
+    let html = |harness: &Harness, core: &Core| {
+        ["2026-10-05", "2026-10-12", "2026-10-19"].map(|date| {
+            let mut tree = tree(harness, id_on(core, date));
+            tree.retain(|field| field.starts_with("ical:X-ALT-DESC"));
+            tree.pop()
+        })
+    };
+    for (date, scope, own, expected) in cases {
+        let (harness, core, home) = described(own);
+        let before = html(&harness, &core);
+        assert!(before.iter().all(Option::is_some), "{before:?}");
+
+        describe(&core, home, date, scope, edited);
+
+        let after = html(&harness, &core);
+        assert_eq!(
+            after.each_ref().map(Option::as_deref),
+            expected,
+            "{date}, {scope:?}, {own}"
+        );
+        ctrl_z(&core);
+        assert_eq!(html(&harness, &core), before, "{date}, {scope:?}, {own}");
+    }
+}
+
+#[test]
+fn another_title_in_any_scope_keeps_the_descriptions_html() {
+    for scope in [Scope::This, Scope::ThisAndFollowing, Scope::All] {
+        let (harness, core, home) = described("Agenda");
+
+        describe(&core, home, "2026-10-19", scope, ("Retro", "Agenda"));
+
+        for date in ["2026-10-05", "2026-10-12", "2026-10-19"] {
+            let tree = tree(&harness, id_on(&core, date));
+            let html = "ical:X-ALT-DESC=<p>Agenda</p>".to_owned();
+            assert!(tree.contains(&html), "{date}, {scope:?}: {tree:?}");
+        }
+    }
+}
+
 /// Between two CalDAV Calendars, into a Local Calendar and out of it again.
 #[test]
 fn a_move_to_another_calendar_carries_them() {

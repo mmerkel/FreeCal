@@ -509,10 +509,12 @@ fn the_html_description_goes_with_the_description() {
     let base = with(event(), html_description("<p>Bring a mat</p>"));
     // One side edits the description, which drops its HTML; the other
     // adds an alarm.
-    let ours = content(EventFields {
+    let edit = EventFields {
         description: "Bring a towel".to_owned(),
         ..fields()
-    });
+    };
+    let ours = base.edited("u", edit.clone());
+    assert_eq!(ours.canonical(), content(edit).canonical());
     let theirs = with(base.clone(), alarm("-PT5M"));
     let combined = combination(single(Some(base), Some(ours), Some(theirs)));
     assert_eq!(combined.fields.description, "Bring a towel");

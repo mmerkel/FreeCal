@@ -1169,6 +1169,36 @@ mod what_freecal_doesnt_show {
         assert_eq!(but_title_and_stamps(&after), but_title_and_stamps(&before));
     }
 
+    /// Ticket 218: clients such as Outlook and Thunderbird would go on
+    /// showing the HTML in place of the edited description.
+    #[test]
+    fn the_html_description_goes_with_an_edit_of_the_description_alone() {
+        let html = "X-ALT-DESC;FMTTYPE=text/html:<p>Bring a mat</p>";
+        let described = workshop(&format!("DESCRIPTION:Bring a mat\n{html}\n"));
+        let on_server = OnServer::writable_with(&[("workshop", described)]);
+        let edit = |title: &str, description: &str| {
+            let event = on_server.on("2026-10-05");
+            let edited = EventDraft {
+                location: "Library".to_owned(),
+                description: description.to_owned(),
+                ..draft(on_server.work, title, event.shown_times)
+            };
+            (on_server.core)
+                .edit_event(&event.reference, edited)
+                .unwrap();
+            on_server.sync();
+            on_server.on_the_server("workshop")
+        };
+
+        let renamed = edit("Workshop II", "Bring a mat");
+        assert_has(&renamed, &["SUMMARY:Workshop II", html]);
+
+        let described = edit("Workshop II", "Bring a towel");
+        assert_has(&described, &["DESCRIPTION:Bring a towel"]);
+        assert_has(&described, &UNSHOWN);
+        assert!(!described.contains("X-ALT-DESC"), "{described}");
+    }
+
     #[test]
     fn moves_with_its_event_to_another_calendar() {
         let on_server = OnServer::writable_with(&[("workshop", workshop(""))]);

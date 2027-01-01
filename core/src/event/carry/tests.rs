@@ -74,29 +74,33 @@ fn later(fields: &mut EventFields) {
 const FLOATING: &str = "DTSTART:20261005T090000\r\nDTEND:20261005T100000\r\n";
 
 #[test]
-fn an_edit_drops_only_what_is_under_the_names_of_the_fields_it_changed() {
+fn an_edit_drops_only_what_belongs_to_the_fields_it_changed() {
     let was = content(
         "DTSTART;X-P=1:20261005T070000Z\r\nDTEND;X-P=1:20261005T080000Z\r\n\
          SUMMARY;X-P=1:Dentist\r\nLOCATION;X-P=1:Room 4\r\nDESCRIPTION;X-P=1:Bring it\r\n\
          RRULE;X-P=1:FREQ=DAILY;COUNT=3\r\nEXDATE;X-P=1:20261006T070000Z\r\n\
+         X-ALT-DESC;FMTTYPE=text/html:<p>Bring it</p>\r\n\
          ATTENDEE:mailto:bob@example.com\r\nX-A:1\r\n\
          BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Dentist\r\nTRIGGER:-PT5M\r\n\
          END:VALARM\r\n",
     );
     let all = tree(&was);
-    assert_eq!(all.len(), 10, "{all:?}");
+    assert_eq!(all.len(), 11, "{all:?}");
     type Change = fn(&mut EventFields);
     let edits: [(Change, &[&str]); 7] = [
         (|_| (), &[]),
         (|fields| fields.title = "Doctor".into(), &["SUMMARY"]),
         (|fields| fields.location = "Room 5".into(), &["LOCATION"]),
-        (|fields| fields.description = "".into(), &["DESCRIPTION"]),
+        (
+            |fields| fields.description = "".into(),
+            &["DESCRIPTION", "X-ALT-DESC"],
+        ),
         (
             |fields| {
                 fields.description = "<b>Bring it</b>".into();
                 fields.description_html = true;
             },
-            &["DESCRIPTION"],
+            &["DESCRIPTION", "X-ALT-DESC"],
         ),
         (
             |fields| {
@@ -117,9 +121,8 @@ fn an_edit_drops_only_what_is_under_the_names_of_the_fields_it_changed() {
     for (change, dropped) in edits {
         let left: Vec<&String> = (all.iter())
             .filter(|field| {
-                !dropped
-                    .iter()
-                    .any(|name| **field == format!("{name} parameters"))
+                let name = field.split([' ', ';', ':']).next().unwrap();
+                !dropped.contains(&name)
             })
             .collect();
         assert_eq!(left.len() + dropped.len(), all.len());

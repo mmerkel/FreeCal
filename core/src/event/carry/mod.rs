@@ -1,7 +1,8 @@
 //! How a change made in FreeCal carries the Unimplemented Fields from one
 //! Entry Version to the next (ADR 0017, "Part of the version"): all of them,
-//! but for those under the name of a managed property the change gives
-//! another value, as they described the value before, and those that no
+//! but for those that belong to a Managed Field the change gives another
+//! value, as they described the value before (the parameters of its
+//! property, or a description's HTML, `X-ALT-DESC`), and those that no
 //! longer fit the Event ([`UnimplementedFields::fitting`]). An edit, in
 //! whatever scope, goes through [`EntryVersionContent::edited`], a new
 //! Exception first through [`EntryVersionContent::occurrence`].
@@ -26,18 +27,18 @@ use crate::unimplemented::{
 
 impl EntryVersionContent {
     /// (new term) The content an edit makes of this, its Managed Fields
-    /// being `fields` afterwards. Of the Unimplemented Fields, those under
-    /// the name of a managed property whose value changed go, and those that
-    /// then fit no property of it ([`UnimplementedFields::fitting`]). A
-    /// pinned Event's floating times get the zone it was pinned to where
-    /// `fields` is no longer pinned, whatever zone the edit chose; one that
-    /// doesn't read stays as it is, with a Log line that names the Event by
-    /// its UID `uid`.
+    /// being `fields` afterwards. Of the Unimplemented Fields, those that
+    /// belong to a Managed Field whose value changed go ([`belongs_to`]),
+    /// and those that then fit no property of it
+    /// ([`UnimplementedFields::fitting`]). A pinned Event's floating times
+    /// get the zone it was pinned to where `fields` is no longer pinned,
+    /// whatever zone the edit chose; one that doesn't read stays as it is,
+    /// with a Log line that names the Event by its UID `uid`.
     pub(crate) fn edited(&self, uid: &str, fields: EventFields) -> Self {
         let was = &self.fields;
         let changed = |field| changed(field, was, &fields);
         let mut unimplemented = (self.unimplemented)
-            .without(|held| matches!(read_into(held), Some(field) if changed(field)));
+            .without(|held| matches!(belongs_to(held), Some(field) if changed(field)));
         if let Some(zone) = was.pinned_zone().filter(|_| !fields.zone_pinned) {
             let (given, unread) = unimplemented.given_zone(zone);
             if !unread.is_empty() {
@@ -61,7 +62,7 @@ impl EntryVersionContent {
         let of_rule = [ManagedField::Rule, ManagedField::ExcludedDates];
         let fields = self.fields.occurrence(recurrence_id, times);
         let unimplemented = (self.unimplemented)
-            .without(|held| read_into(held).is_some_and(|field| of_rule.contains(&field)))
+            .without(|held| belongs_to(held).is_some_and(|field| of_rule.contains(&field)))
             .without_unused_zones();
         Self {
             fields,
@@ -70,19 +71,19 @@ impl EntryVersionContent {
     }
 }
 
-/// The Managed Field the reader reads the property of the Unimplemented
-/// Field `held` into, if any. A component is no property, whatever its name.
-fn read_into(held: &UnimplementedField) -> Option<ManagedField> {
+/// (new term, code only) The Managed Field whose value the Unimplemented
+/// Field `held` describes, if any: the one the reader reads its property
+/// into, or keeps the property with, as it does `X-ALT-DESC` with the
+/// description. A component is no property, whatever its name.
+fn belongs_to(held: &UnimplementedField) -> Option<ManagedField> {
     // No failure: a component, or a name of another format or of no managed
     // property, describes no Managed Field.
     if matches!(held.value, UnimplementedValue::Component(_)) {
         return None;
     }
     let rule = PropertyRule::of_unimplemented_field(held.ical_name()?)?;
-    match rule.field? {
-        Field::Read(field) => Some(field),
-        Field::KeptWith(_) => None,
-    }
+    let (Field::Read(field) | Field::KeptWith(field)) = rule.field?;
+    Some(field)
 }
 
 /// Whether the value of the managed property of `field` differs between
@@ -151,7 +152,7 @@ impl UnimplementedFields {
         let own = |tree: &Self| {
             tree.without(|field| {
                 matches!(
-                    read_into(field),
+                    belongs_to(field),
                     Some(
                         ManagedField::Rule
                             | ManagedField::ExcludedDates
@@ -177,14 +178,14 @@ impl UnimplementedFields {
         let rule_reads = !is_exception
             && schedule.rule().is_none()
             && (self.fields().iter()).any(|field| {
-                read_into(field) == Some(ManagedField::Rule)
+                belongs_to(field) == Some(ManagedField::Rule)
                     && reads_as_rule_at(field, schedule.times())
             });
         if rule_reads {
             log::warn!("{}", dropped_rule_line(uid));
         }
         let none_excluded = schedule.excluded().next().is_none();
-        self.without(|field| match read_into(field) {
+        self.without(|field| match belongs_to(field) {
             Some(ManagedField::RecurrenceId) => !is_exception,
             Some(ManagedField::Rule) => rule_reads,
             Some(ManagedField::ExcludedDates) => {

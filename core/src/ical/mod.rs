@@ -36,7 +36,8 @@ pub(crate) enum Field {
     /// The reader reads the property into the Managed Field.
     Read(ManagedField),
     /// The tree keeps it, and the Event Comparison takes it with the
-    /// Managed Field.
+    /// Managed Field. An edit that changes the Managed Field drops it, but
+    /// for a component (`event/carry`).
     KeptWith(ManagedField),
 }
 
