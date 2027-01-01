@@ -11,6 +11,7 @@
 //! and only that Server Object writes them (ADR 0015).
 
 pub(crate) mod caldav;
+mod matching;
 
 use std::sync::Mutex;
 

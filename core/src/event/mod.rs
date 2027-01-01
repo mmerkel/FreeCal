@@ -383,9 +383,6 @@ struct Pairing<'a, 'b> {
     /// Each incoming Event, the latest of several for one Occurrence, with
     /// the stored Event for the same Occurrence.
     paired: Vec<Paired<'a, 'b>>,
-    /// The stored Event that isn't an Exception, by its Event Entry and
-    /// fields, when no incoming Event paired with it.
-    event_left: Option<(EventEntryId, &'a EventFields)>,
     /// The stored Exceptions no incoming Event paired with, each with the
     /// Occurrence it names, its recurrence ID in the form [`Loaded::pair`]
     /// gave it. One whose form an earlier one took
@@ -408,8 +405,7 @@ pub(crate) struct ExceptionsLost {
 }
 
 impl Loaded {
-    /// The Events of a Calendar with the UID `uid`, as an Incoming Sync or an
-    /// import finds them.
+    /// The current Events of a Calendar with the UID `uid`.
     pub fn of_uid(source: &impl Source, calendar_id: CalendarId, uid: &str) -> Result<Self> {
         let events = source.events_with_uid(calendar_id, uid)?;
         Ok(Self::sorted(calendar_id, uid.to_owned(), events))
@@ -627,14 +623,7 @@ impl Loaded {
             .into_iter())
         .map(|(stored, form, first)| (form, first, stored))
         .collect();
-        let incoming: Vec<&ImportedEvent> = incoming.into_iter().collect();
-        let ids: Vec<&RecurrenceId> = (incoming.iter())
-            .filter_map(|incoming| incoming.recurrence_id.as_ref())
-            .collect();
-        let conforming = RecurrenceId::conforming_among(&ids, schedule);
-        let incoming = (incoming.into_iter())
-            .map(|incoming| (incoming.recurrence_id.as_ref().map(&conforming), incoming));
-        let paired = latest(incoming)
+        let paired = latest_in_form(incoming, schedule)
             .into_iter()
             .map(|(occurrence, incoming)| {
                 let stored = match &occurrence {
@@ -651,7 +640,6 @@ impl Loaded {
             .collect();
         Pairing {
             paired,
-            event_left: event,
             exceptions_left: (exceptions.into_iter())
                 .map(|(form, _, stored)| (form, stored))
                 .collect(),
@@ -686,7 +674,7 @@ impl Loaded {
     /// Schedule `schedule` of the Event that isn't an Exception gives it
     /// (ADR 0022), and whether it is the first of that form: not one whose
     /// form an earlier one took, as two on one day take one date when an
-    /// import or a server makes a timed start all-day. The Occurrence such
+    /// import makes a timed start all-day. The Occurrence such
     /// a one names is the earlier one's.
     fn conformed_exceptions<'a>(
         exceptions: impl IntoIterator<Item = &'a Exception>,
@@ -1480,34 +1468,37 @@ fn with_uid_of<'a>(
     })
 }
 
-/// Makes `events`, the Events of the UID `uid` that its Corresponding
-/// Server Object in the Calendar `calendar_id` holds now (at least one),
-/// the UID's Events, and changes no other Event (ADR 0015). Each one it
-/// holds replaces the stored Event for the same Occurrence ([`Loaded::pair`]),
-/// its recurrence ID in the form the Event that isn't an Exception the
-/// Server Object holds gives it, or without one when it holds none (ADR
-/// 0022), or is added; the UID's other Events are deleted.
-pub(crate) fn propagate_to_events(
-    snapshot_writer: &mut SnapshotWriter,
-    calendar_id: CalendarId,
-    uid: &str,
-    events: &[ImportedEvent],
-) -> Result<()> {
-    let loaded = Loaded::of_uid(snapshot_writer, calendar_id, uid)?;
-    // A Server Object holds its whole UID (RFC 4791, 4.1): the Event that
-    // isn't an Exception it has, if any, gives the form.
-    let start = events
-        .iter()
+/// (new term, code only) The content of `events`, every Event of one UID that
+/// a Server Object holds: one for each Occurrence ([`latest_in_form`]), its
+/// recurrence ID in the form the one that isn't an Exception gives it, or
+/// without one where there is none (ADR 0022), as a Server Object holds its
+/// whole UID (RFC 4791, 4.1).
+pub(crate) fn contents_of_uid(events: &[ImportedEvent]) -> Vec<EntryVersionContent> {
+    let schedule = (events.iter())
         .find(|event| event.recurrence_id.is_none())
         .map(|event| &event.schedule);
-    let pairing = loaded.pair(events, start);
-    loaded.write_paired(snapshot_writer, &pairing.paired)?;
-    let event_left = pairing.event_left.map(|(event_entry, _)| event_entry);
-    let exceptions_left = (pairing.exceptions_left.iter()).map(|(_, stored)| stored.event_entry);
-    for event_entry in event_left.into_iter().chain(exceptions_left) {
-        snapshot_writer.delete(event_entry)?;
-    }
-    Ok(())
+    (latest_in_form(events, schedule).into_iter())
+        .map(|(recurrence_id, event)| content_over(event, recurrence_id))
+        .collect()
+}
+
+/// (new term, code only) Of `incoming`, new versions of Events with one UID,
+/// the latest for each Occurrence ([`latest`]), with its recurrence ID in the
+/// form the Event Schedule `schedule` of the Event that isn't an Exception
+/// gives it, or without one when there is none (ADR 0022).
+fn latest_in_form<'a>(
+    incoming: impl IntoIterator<Item = &'a ImportedEvent>,
+    schedule: Option<&EventSchedule>,
+) -> Vec<(Option<RecurrenceId>, &'a ImportedEvent)> {
+    let incoming: Vec<&ImportedEvent> = incoming.into_iter().collect();
+    let ids: Vec<&RecurrenceId> = (incoming.iter())
+        .filter_map(|incoming| incoming.recurrence_id.as_ref())
+        .collect();
+    let conforming = RecurrenceId::conforming_among(&ids, schedule);
+    latest(
+        (incoming.into_iter())
+            .map(|incoming| (incoming.recurrence_id.as_ref().map(&conforming), incoming)),
+    )
 }
 
 /// Of `versions`, each with the Occurrence it is for, the latest for each

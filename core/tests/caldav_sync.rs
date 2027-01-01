@@ -468,6 +468,71 @@ fn an_exception_deleted_and_made_again_on_the_server_is_another_event_entry() {
     assert_ne!(event_entry("Moved anew"), first);
 }
 
+/// Ticket 282 (ADR 0019): an Exception changed on the server stays the same
+/// Event Entry, also when its Recurring Event changed its zone.
+#[test]
+fn an_exception_changed_on_the_server_keeps_its_event_entry_in_another_zone() {
+    let utc = |title| series("DTSTART:20261005T080000Z", &[(title, ":20261012T080000Z")]);
+    let synced = OnServer::with(&[("series", utc("Moved"))]);
+    let event_entry = |title| synced.event(title).reference.identity.event;
+    let first = event_entry("Moved");
+
+    synced.put("series", utc("Changed"));
+    synced.sync();
+    assert_eq!(event_entry("Changed"), first);
+
+    let berlin = series(
+        "DTSTART;TZID=Europe/Berlin:20261005T100000",
+        &[("In Berlin", ";TZID=Europe/Berlin:20261012T100000")],
+    );
+    synced.put("series", berlin);
+    synced.sync();
+    assert_eq!(event_entry("In Berlin"), first);
+}
+
+/// Ticket 282 (ADR 0019): of two Exceptions on one day of a series the server
+/// made all-day, the one that named an Occurrence of the rule goes on, though
+/// the other is the older Event Entry.
+#[test]
+fn of_two_exceptions_on_one_day_made_all_day_the_one_of_the_rule_goes_on() {
+    let timed = series(
+        "DTSTART:20261005T080000Z",
+        &[
+            ("Of no Occurrence", ":20261012T070000Z"),
+            ("Of the rule", ":20261012T080000Z"),
+        ],
+    );
+    let synced = OnServer::with(&[("series", timed)]);
+    let event_entry = |title| synced.event(title).reference.identity.event;
+    let of_the_rule = event_entry("Of the rule");
+
+    let all_day = series(
+        "DTSTART;VALUE=DATE:20261005",
+        &[("Changed", ";VALUE=DATE:20261012")],
+    );
+    synced.put("series", all_day);
+    synced.sync();
+
+    assert_eq!(event_entry("Changed"), of_the_rule);
+}
+
+/// A weekly Recurring Event with the line `start`, and Exceptions by their
+/// title and what follows `RECURRENCE-ID`.
+fn series(start: &str, exceptions: &[(&str, &str)]) -> Vec<u8> {
+    let exceptions: String = (exceptions.iter())
+        .map(|(title, recurrence_id)| {
+            format!(
+                "BEGIN:VEVENT\nUID:series\nSUMMARY:{title}\nRECURRENCE-ID{recurrence_id}\n\
+                 DTSTART:20261012T090000Z\nDTEND:20261012T100000Z\nEND:VEVENT\n"
+            )
+        })
+        .collect();
+    ics(&format!(
+        "BEGIN:VEVENT\nUID:series\nSUMMARY:Series\n{start}\n\
+         RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n{exceptions}"
+    ))
+}
+
 /// ADR 0023, "Snapshots": Propagating a changed Server Object is one
 /// Snapshot that replaces its Entry Version; a sync that changes nothing
 /// makes none.

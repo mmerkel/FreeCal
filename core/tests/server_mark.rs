@@ -339,3 +339,35 @@ fn a_send_moves_the_marks_of_a_recurring_event_and_its_exceptions() {
     assert_eq!(on_server.differing(), [""; 0]);
     on_server.assert_marked_as_on_the_server();
 }
+
+/// Ticket 282 (ADR 0019): an Exception deleted here and changed on the server
+/// goes on in its Event Entry; deleted on both sides and back on the server,
+/// it is a new one.
+#[test]
+fn an_exception_deleted_here_goes_on_while_it_has_the_servers_mark() {
+    let on_server = OnServer::with(&[("weekly", weekly(&[12]))]).writable();
+    let event_entry = || on_server.event("Moved 12").reference.identity.event;
+    let delete = || {
+        on_server
+            .core
+            .delete_occurrence(&on_server.event("Moved 12").reference)
+            .unwrap();
+    };
+    let first = event_entry();
+
+    delete();
+    on_server.put("weekly", weekly(&[12, 19]));
+    on_server.sync_incoming_only();
+    assert_eq!(event_entry(), first);
+
+    on_server
+        .harness
+        .arrange_local_store("UPDATE calendar SET server_read_only = 0");
+    delete();
+    on_server.put("weekly", weekly(&[19]));
+    on_server.sync_incoming_only();
+    on_server.put("weekly", weekly(&[12, 19]));
+    on_server.sync_incoming_only();
+    assert_ne!(event_entry(), first);
+    on_server.assert_marked_as_on_the_server();
+}

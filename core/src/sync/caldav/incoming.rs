@@ -15,13 +15,13 @@ use super::{
     forget_ignored, ignore, ignored_to_fetch, keep_object, read_caldav_resource, remove_object,
     unreadable,
 };
-use crate::event::{self, Loaded};
-use crate::history::SnapshotOrigin;
-use crate::history::SnapshotWriter;
+use crate::event::{self, Loaded, Source};
+use crate::history::{ContentAfterwards, ContentsAfterwards, SnapshotOrigin, SnapshotWriter};
 use crate::ical::read::PinningZones;
 use crate::remote::{Changes, KnownVersions, Remote, ServerObject};
-use crate::store::{CalendarToSync, Store};
+use crate::store::{CalendarToSync, Store, StoredEvent};
 use crate::sync::Recorder;
+use crate::sync::matching::match_exceptions;
 use crate::{CalendarId, ImportedEvent, Result};
 
 /// Runs the CalDAV Incoming Sync of `calendar`, as
@@ -138,17 +138,17 @@ impl Candidate<'_> {
 /// table first, and the UID's Events with it unless a resource takes over. The
 /// resources holding one UID, an Ambiguous UID when there are several, compete
 /// to keep it as [`keep`] decides; the one keeping it is the UID's Server
-/// Object, and propagated to the UID's Events as [`event::propagate_to_events`]
-/// writes them, and the others are Ignored Resources. A resource holding
-/// nothing FreeCal keeps isn't kept; one holding several UIDs, which RFC 4791
-/// §4.1 forbids, or an Event that doesn't repeat with Exceptions, which RFC
-/// 5545 forbids, is an Ignored Resource ([`ignore`]), and an Ignored Resource
-/// that now holds nothing, or is removed, is forgotten. One FreeCal can't read
-/// loses its ETag, so that it is fetched again ([`unreadable`]): a Server
-/// Object keeps its UID and the Events of its last readable version, an Ignored
-/// Resource its UID, and a new one becomes an Ignored Resource. A Server Object
-/// holds its whole UID, so its Exceptions take the form of the Recurring Event
-/// it holds, or none without one (ADR 0022).
+/// Object, and propagated to the UID's Events ([`propagate`]), and the others
+/// are Ignored Resources. A resource holding nothing FreeCal keeps isn't kept;
+/// one holding several UIDs, which RFC 4791 §4.1 forbids, or an Event that
+/// doesn't repeat with Exceptions, which RFC 5545 forbids, is an Ignored
+/// Resource ([`ignore`]), and an Ignored Resource that now holds nothing, or is
+/// removed, is forgotten. One FreeCal can't read loses its ETag, so that it is
+/// fetched again ([`unreadable`]): a Server Object keeps its UID and the Events
+/// of its last readable version, an Ignored Resource its UID, and a new one
+/// becomes an Ignored Resource. A Server Object holds its whole UID, so its
+/// Exceptions take the form of the Recurring Event it holds, or none without
+/// one (ADR 0022).
 fn keep_and_propagate(
     snapshot_writer: &mut SnapshotWriter,
     calendar_id: CalendarId,
@@ -306,9 +306,61 @@ fn keep(
         &ResourceVersion::of(object),
         uid,
     )?;
-    event::propagate_to_events(snapshot_writer, calendar_id, uid, events)?;
+    propagate(snapshot_writer, calendar_id, uid, events)?;
     snapshot_writer.server_holds_current(calendar_id, uid)?;
     ignore_others(snapshot_writer, calendar_id, uid, candidates, &object.href)
+}
+
+/// Makes `events`, the Events of the UID `uid` that its Corresponding Server
+/// Object in the Calendar `calendar_id` holds now (at least one), the UID's
+/// Events, and changes no other Event (ADR 0015). Each Exception goes on in
+/// the Event Entry [`match_exceptions`] finds, one the user deleted too, or
+/// is a new one; the Event that isn't an Exception has the one of its UID. The
+/// UID's other Events are deleted.
+fn propagate(
+    snapshot_writer: &mut SnapshotWriter,
+    calendar_id: CalendarId,
+    uid: &str,
+    events: &[ImportedEvent],
+) -> Result<()> {
+    let incoming = event::contents_of_uid(events);
+    let current = snapshot_writer.events_with_uid(calendar_id, uid)?;
+    let marked =
+        (snapshot_writer.database_transaction()).versions_with_server_mark(calendar_id, uid)?;
+    let [marked, held] = [&marked, &current].map(|side| {
+        (side.iter().map(|event| (event.event_entry, &event.content))).collect::<Vec<_>>()
+    });
+    let matched = match_exceptions(&marked, &held, &incoming);
+    let not_exception = (current.iter())
+        .find(|event| event.content.fields.recurrence_id.is_none())
+        .map(|event| event.event_entry);
+    let mut afterwards: ContentsAfterwards =
+        (current.iter().map(|event| (event.event_entry, None))).collect();
+    let mut added = Vec::new();
+    for content in incoming {
+        let event_entry = match &content.fields.recurrence_id {
+            None => not_exception,
+            Some(occurrence) => matched.get(occurrence).copied(),
+        };
+        match event_entry {
+            Some(event_entry) => {
+                afterwards.insert(event_entry, Some(ContentAfterwards::New(content)));
+            }
+            None => added.push(content),
+        }
+    }
+    // Those deleted end before one added takes their Occurrence.
+    snapshot_writer.write_contents(&afterwards)?;
+    for content in added {
+        snapshot_writer.create(
+            uid,
+            &StoredEvent {
+                calendar_id,
+                content,
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// Makes each of `candidates` but the one at `kept_by`, which keeps `uid`,

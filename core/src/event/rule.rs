@@ -286,7 +286,7 @@ pub(crate) fn occurrence_content(
 /// Of the original starts `wanted`, each at which the rule of a Recurring
 /// Event gives an Occurrence that isn't cancelled, with that Occurrence's
 /// time. The rule is walked once for all of them (ticket 268).
-pub(super) fn occurrences_at(
+pub(crate) fn occurrences_at(
     fields: &EventFields,
     wanted: impl IntoIterator<Item = NaiveDateTime>,
 ) -> BTreeMap<NaiveDateTime, EventTimes> {

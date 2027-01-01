@@ -969,6 +969,28 @@ impl Store {
         Ok(events)
     }
 
+    /// (new term, code only) The Entry Versions of the UID `uid` in the
+    /// Calendar `calendar_id` with the server's Current-Version Mark: what
+    /// the server held when it was last asked or written to, also of an Event
+    /// the user deleted or changed since. In the order of their Event
+    /// Entries.
+    pub(crate) fn versions_with_server_mark(
+        &self,
+        calendar_id: CalendarId,
+        uid: &str,
+    ) -> Result<Vec<UidEvent>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {UID_EVENT}, {EVENT_FIELDS}, unimplemented FROM \
+               (SELECT entry_version.*, calendar_id, uid FROM event_entry \
+                JOIN entry_version ON entry_version.id = event_entry.server_version) \
+             WHERE calendar_id = ?1 AND uid = ?2 ORDER BY event_entry"
+        ))?;
+        let versions = stmt
+            .query_map(params![calendar_id.0, uid], uid_event)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(versions)
+    }
+
     /// The UIDs of a Calendar's Events.
     pub fn event_uids(&self, calendar_id: CalendarId) -> Result<HashSet<String>> {
         let mut stmt = self.conn.prepare(
