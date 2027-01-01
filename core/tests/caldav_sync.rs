@@ -1178,6 +1178,39 @@ mod server_objects {
         assert!(line.ends_with(expected), "{line}");
     }
 
+    /// A server without sync tokens gives a resource holding only tasks again
+    /// at every Incoming Sync. FreeCal never writes it, so nothing of it is
+    /// lost, and the Log says nothing of it, neither what is outside its
+    /// Events nor its RFC violations.
+    #[test]
+    fn a_resource_without_events_writes_no_log_line_at_any_sync() {
+        let tasks = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n\
+                     CALSCALE:JULIAN\r\nCOLOR:red\r\nBEGIN:VTODO\r\nUID:todo\r\n\
+                     DTSTAMP:20261001T000000Z\r\nSUMMARY:Todo\r\nEND:VTODO\r\n\
+                     END:VCALENDAR\r\n";
+        let files = [
+            ("todo", tasks.as_bytes().to_vec()),
+            ("standup", standup("Standup")),
+        ];
+        let proxy = RewritingProxy::passthrough(Radicale::shared());
+        captured_log::start();
+
+        let synced = OnServer::files_through(&proxy, &files);
+        for _ in 0..2 {
+            synced.without_sync_tokens();
+            let multigets = proxy.requests_holding("calendar-multiget");
+            synced.sync();
+            let multigets = proxy.requests_holding("calendar-multiget") - multigets;
+            assert_eq!(multigets, 1, "the tasks are fetched again");
+        }
+
+        assert_eq!(synced.titles(), ["Standup"]);
+        let lines: Vec<_> = (captured_log::lines().into_iter())
+            .filter(|(_, line)| line.contains("todo.ics"))
+            .collect();
+        assert_eq!(lines, []);
+    }
+
     /// A Server Object of an earlier page is read again when a resource of a
     /// later page holds its UID, but its Log line was written on its own.
     #[test]

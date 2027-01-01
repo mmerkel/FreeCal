@@ -93,8 +93,9 @@ pub(crate) struct ReadFile {
     /// The names, without values, of the properties and components left out
     /// at the calendar level, for the caller's Log. Not in it: what the
     /// writer sets fresh, `METHOD`, a `CALSCALE:GREGORIAN`, an
-    /// `X-WR-TIMEZONE` whose zone the times were read in, and a `VTIMEZONE`
-    /// without a `TZID`, an RFC violation. Untrusted content.
+    /// `X-WR-TIMEZONE` whose zone the times were read in, and what is
+    /// reported as an RFC violation instead: any other `CALSCALE`, and a
+    /// `VTIMEZONE` without a `TZID`. Untrusted content.
     pub(crate) left_out_of_calendar_level: BTreeSet<String>,
 }
 
@@ -409,8 +410,9 @@ fn read_roots(roots: &[Parsed<'_>], pinning: &PinningZones) -> Option<ReadFile> 
             }
             if property.name == "CALSCALE" {
                 read.violations.push(RfcViolation::CalscaleNotGregorian);
+            } else {
+                read.left_out_of_calendar_level.insert(property.name);
             }
-            read.left_out_of_calendar_level.insert(property.name);
         }
         for component in &root.components {
             if is(&component.name, "VEVENT") {

@@ -316,23 +316,19 @@ fn left_out_of_calendar_level(text: &str) -> (Vec<String>, Vec<RfcViolation>) {
     )
 }
 
-/// RFC 5545 defines no `CALSCALE` but `GREGORIAN`.
+/// RFC 5545 defines no `CALSCALE` but `GREGORIAN`. Another is reported
+/// once, as the violation, not by name too.
 #[test]
-fn a_calscale_other_than_gregorian_is_left_out_and_a_violation() {
-    for (calscale, left_out, violations) in [
-        ("GREGORIAN", vec![], vec![]),
-        ("gregorian", vec![], vec![]),
-        (
-            "JULIAN",
-            vec!["CALSCALE"],
-            vec![RfcViolation::CalscaleNotGregorian],
-        ),
+fn a_calscale_other_than_gregorian_is_a_violation_alone() {
+    for (calscale, violations) in [
+        ("GREGORIAN", vec![]),
+        ("gregorian", vec![]),
+        ("JULIAN", vec![RfcViolation::CalscaleNotGregorian]),
     ] {
         let text = vevent("").replace("PRODID", &format!("CALSCALE:{calscale}\r\nPRODID"));
-        let left_out = left_out.into_iter().map(str::to_owned).collect();
         assert_eq!(
             left_out_of_calendar_level(&text),
-            (left_out, violations),
+            (vec![], violations),
             "{calscale}"
         );
     }
@@ -342,19 +338,15 @@ fn a_calscale_other_than_gregorian_is_left_out_and_a_violation() {
 #[test]
 fn a_second_calscale_is_a_violation() {
     let repeated = RfcViolation::Repeated("VCALENDAR.CALSCALE");
-    for (second, left_out, violations) in [
-        ("GREGORIAN", vec![], vec![repeated]),
-        (
-            "JULIAN",
-            vec!["CALSCALE".to_owned()],
-            vec![repeated, RfcViolation::CalscaleNotGregorian],
-        ),
+    for (second, violations) in [
+        ("GREGORIAN", vec![repeated]),
+        ("JULIAN", vec![repeated, RfcViolation::CalscaleNotGregorian]),
     ] {
         let calscales = format!("CALSCALE:GREGORIAN\r\nCALSCALE:{second}\r\nPRODID");
         let text = vevent("").replace("PRODID", &calscales);
         assert_eq!(
             left_out_of_calendar_level(&text),
-            (left_out, violations),
+            (vec![], violations),
             "{second}"
         );
     }

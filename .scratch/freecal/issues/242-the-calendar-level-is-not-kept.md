@@ -12,7 +12,7 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Effort:** S
 
@@ -24,8 +24,8 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
 - [x] The writer writes no calendar level from the tree; an `ical:VCALENDAR` entry is `LeftOut::Misplaced`
 - [x] `calendar_level_holders` and the writer's `calendar_level` are gone; the Property Rules say the new rule
 - [x] The round-trip check passes on every text in `server_texts.rs`; every test that passed before passes or is rewritten to the new rule
-- [ ] A `CALSCALE` other than `GREGORIAN` is reported as an RFC violation alone, not also in the list of what was left out (decision 2)
-- [ ] A CalDAV resource that holds no Events, such as one with only tasks, writes no Log line about what it holds, neither what was left out nor RFC violations; tested with a server that gives no sync token (decision 4)
+- [x] A `CALSCALE` other than `GREGORIAN` is reported as an RFC violation alone, not also in the list of what was left out (decision 2)
+- [x] A CalDAV resource that holds no Events, such as one with only tasks, writes no Log line about what it holds, neither what was left out nor RFC violations; tested with a server that gives no sync token (decision 4)
 
 ## Comments
 
@@ -64,3 +64,11 @@ Spec: "Untrusted content"; "Import/export". ADR 0017; ADR 0021 (case 3, and the 
   - Conformance Breaches: ended, besides "An export of a whole Calendar": a task or other component beside the Events of a CalDAV resource (RFC 4791) and a `CALSCALE` other than `GREGORIAN` are no longer written from the tree; neither was listed. None added.
 - 2027-01-01, the user, on decision 4: agreed, no Log line for a resource without Events. On decision 2: the RFC violation alone, its alternative. Both are the two open boxes. Decisions 1 and 3: approved, with the code-only terms.
 - 2027-01-01, the user, on the glossary term: **iCal calendar level**; now in `GLOSSARY.md`.
+- 2027-01-01: Started from commit d7889dd.
+- 2027-01-01 (the two open boxes, built by `/implement-ticket` in a `/run-part` run, the user not in the loop):
+  - Built: a `CALSCALE` other than `GREGORIAN` is reported as the RFC violation alone (`read_roots`, `core/src/ical/read/mod.rs`). Of a CalDAV resource without Events the Incoming Sync writes neither Log line (`read_caldav_resource`, `core/src/sync/caldav/mod.rs`). A test syncs such a resource three times from Radicale, the last two without a sync token, and checks that it is fetched again and never named in the Log. What a resource with Events writes is otherwise unchanged, and so is the import: a file with only tasks still writes its lines, as the user reads it once.
+  - Rules from changed decisions: the Log lines of what the reader reports are written in two places only. The Incoming Sync follows the new rule; the import's preview keeps its lines, as the box names CalDAV resources. ADR 0017 ("What the reader can't represent exactly") says both new rules.
+  - Decision 5, for review: a resource that held Events and now holds only tasks writes no line either. Alternative: a line when it stops holding Events. Con: that its Events left the Calendar is seen only in the Calendar History.
+  - Builds on: none.
+  - New terms: none. Switched-off tests: none off or on. Layout plan: no change.
+  - Conformance Breaches: none.
