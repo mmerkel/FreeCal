@@ -18,3 +18,4 @@ Spec: "Sync engine". ADRs 0019, 0021.
 ## Comments
 
 - 2027-01-02: From the review of 353. Strongest con: RFC 6578 asks for a `response` for each removed resource, and no server is known to do otherwise, so it may never matter.
+- 2027-01-02, the user: no version for now, as no server is known to report removed resources this way.

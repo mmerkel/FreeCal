@@ -14,7 +14,7 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 
 **Blocked by:** 192
 
-**Status:** done
+**Status:** ready-for-agent
 
 **Effort:** M
 
@@ -29,6 +29,7 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 - [x] "Send" approves only the numbers shown: where the number to change or the number to delete has grown since, nothing is sent and the Calendar stays Paused with the new numbers, which the window's dialog shows; where they are the same or smaller, it sends. Tests through the core interface and of the component
 - [x] Event Entries an import deleted count (the Exceptions its version of a Recurring Event lacks); what an import changed still doesn't. Tested both ways; ADR 0019 ("The Mass-Change Guard") and the spec say it
 - [x] `ServerChanges` is renamed to `ChangesToServer` (code only), in the generated TypeScript types too: the changes an Outgoing Sync would make on the server, not changes found there
+- [ ] Where "Send" sent nothing because a number has grown, the paused dialog that opens again begins with the line "Nothing was sent, as there are more changes now than you were shown."; opened any other way it doesn't have the line. A test of the component for both
 
 ## Comments
 
@@ -106,3 +107,8 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
   - Stop: none. Near misses: none; no later ticket of the part builds on these decisions.
   - **Conformance Breaches:** none
   - Switched-off tests: none. Follow-up tickets: none.
+- 2027-01-02, the user, on the last review's decisions:
+  - On decision 1: the line is added where the dialog opens again, and only there (the new box). Strongest con, accepted: one more text for a rare case.
+  - On decision 2: kept. Under the thresholds "Send" sends though a number has grown, as ADR 0019 and the spec say. Strongest con, accepted: a deletion the user wasn't shown can go out.
+  - On decision 3: kept. The numbers approved are those shown at the click. Strongest con, accepted: they may have changed right before it.
+  - On decision 4 and the names used only in the code: kept as listed.

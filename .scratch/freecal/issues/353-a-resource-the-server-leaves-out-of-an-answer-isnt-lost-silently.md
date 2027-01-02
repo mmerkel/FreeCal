@@ -61,3 +61,4 @@ Spec: "Sync engine". ADRs 0019, 0021.
   - **New terms (code only):** `name_as_asked`, which gives each address of an answer the form it was asked for in; `decoded_path`, an address's path decoded part by part, to compare with.
   - **Follow-up tickets:** 358 (several resources reported as removed in one `response` of a `sync-collection` answer), unassigned.
   - Conformance Breaches: none
+- 2027-01-02, the user, on the decisions after the review: 1, 2, 3 and 5 are kept as built, with the error text "the server left out an event FreeCal asked for"; so are the names used only in the code.
