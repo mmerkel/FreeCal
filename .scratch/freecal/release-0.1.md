@@ -170,6 +170,7 @@ A test that can't pass until a later ticket is switched off, naming that ticket,
 2. Move the user's own calendars to Posteo or Infomaniak, and the phone with them. Subscribe to those that stay on Google.
 3. Mark the calendars read-only in FreeCal for a day or two. Allow writing once everything displays correctly.
 4. Use FreeCal daily for a week. What turns up becomes 0.1.1. If all went well, its package is built without the Store Check (347).
+5. Write `release-0.2.md` with Claude, in a short grilling: Google or not, what the week showed, the triage of 322, 323 and 338, and 12 and 141 split. It takes over the 0.2 line below and the rules of "How it is built" that still hold.
 
 ## Later versions
 
