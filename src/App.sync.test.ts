@@ -359,7 +359,7 @@ test('“Sync now” in an Account’s menu syncs that Account', async () => {
 const heldBack = { toChange: 30, toDelete: 120 };
 const paused = { kind: 'paused', changes: heldBack } as const;
 const pausedSentence = 'Paused: 30 events would be changed and 120 deleted on the server.';
-const nothingSent = 'Nothing was sent, as there are more changes now than you were shown.';
+const nothingSent = 'Nothing was sent, as the numbers have changed.';
 
 /** The pause mark of the Calendar "Team", if it shows. */
 function pauseMark() {

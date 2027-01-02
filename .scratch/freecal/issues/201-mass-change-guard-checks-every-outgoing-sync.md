@@ -29,7 +29,7 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
 - [x] "Send" approves only the numbers shown: where the number to change or the number to delete has grown since, nothing is sent and the Calendar stays Paused with the new numbers, which the window's dialog shows; where they are the same or smaller, it sends. Tests through the core interface and of the component
 - [x] Event Entries an import deleted count (the Exceptions its version of a Recurring Event lacks); what an import changed still doesn't. Tested both ways; ADR 0019 ("The Mass-Change Guard") and the spec say it
 - [x] `ServerChanges` is renamed to `ChangesToServer` (code only), in the generated TypeScript types too: the changes an Outgoing Sync would make on the server, not changes found there
-- [x] Where "Send" sent nothing because a number has grown, the paused dialog that opens again begins with the line "Nothing was sent, as there are more changes now than you were shown."; opened any other way it doesn't have the line. A test of the component for both
+- [x] Where "Send" sent nothing because a number has grown, the paused dialog that opens again begins with the line "Nothing was sent, as the numbers have changed."; opened any other way it doesn't have the line. A test of the component for both
 
 ## Comments
 
@@ -136,3 +136,4 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
   - Stop: none. Near misses: none; both decisions are one text or one condition in the window.
   - **Conformance Breaches:** none
   - Switched-off tests: none. Follow-up tickets: none. The code commits since eab6e3d need no more simplifying, so the release document's table says `ef5c20b`.
+- 2027-01-02, the user, on the decisions of the last review (of `ef5c20b`): the line is now "Nothing was sent, as the numbers have changed.", as the first wording was untrue where one number had grown and the other fallen by more, or where a sync lowered them while the dialog is open. So the line stays while the dialog is open. Strongest con, accepted: it no longer says that a number has grown. Changed in the box, the spec, the text and its test by the run's coordinator.
