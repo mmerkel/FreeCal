@@ -1,11 +1,6 @@
 Human adds items here. Remove when a ticket was created or otherwise the work is finished.
 
 # Global
-- [ ] ideas:
-  - [ ] in v 2.0
-    - [ ] shared calendars - something can be done in the app? Or it has to be done per web?
-    - [ ] attachments in caldav in extra table indexed by hash
-    - [ ] WebDAV/Google drive etc accounts associated to calendars for attachments - attention to shared calendars
 - [ ] caldav sync:
     - [ ] I would like to understand the different authentication methods, and what was built in and why
 - [ ] frontend:
@@ -22,3 +17,8 @@ Human adds items here. Remove when a ticket was created or otherwise the work is
     - [ ] frontend bug: there is a weird vertical line appearing on the "week" button when changing from the month to the week view using "w" on the keyboard.
     - [ ] restore window size (and status - minimized/maximized etc) on app restart - what is the best solution?  doing it from the app side or let the window manager do it?
     - [ ] greying out in the scope dialog does only affect the checkbox, but not the text next to it - but it should.  Same for the radio buttons.
+- [ ] ideas:
+  - [ ] in v 2.0
+    - [ ] shared calendars - something can be done in the app? Or it has to be done per web?
+    - [ ] attachments in caldav in extra table indexed by hash
+    - [ ] WebDAV/Google drive etc accounts associated to calendars for attachments - attention to shared calendars
