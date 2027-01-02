@@ -145,7 +145,7 @@ Rules for the tickets above, kept from the redesign plan (whole: `git show desig
 |---|---|---|---|
 | A | `42b5fe6` (where the redesign's last `/simplify` ended) | `/simplify` | `d1ecfa3` |
 | B, 343 to 189 | `5e8f358` | `/simplify` | `dd6b753` |
-| B, 192 to 18 | `ce5f248` (so that `/simplify` covers 242's second build) | `/simplify`, then `/improve-codebase-architecture` over all of B | `eab6e3d` |
+| B, 192 to 18 | `ce5f248` (so that `/simplify` covers 242's second build) | `/simplify`, then `/improve-codebase-architecture` over all of B | `ef5c20b` |
 | C and D | | `/simplify`, then `/improve-codebase-architecture` | |
 
 The first ticket of a part writes its start commit here, and its `/simplify` the last commit it covered.

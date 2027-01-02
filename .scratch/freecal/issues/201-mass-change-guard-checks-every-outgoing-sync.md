@@ -123,3 +123,16 @@ Spec: US-98; the Mass-Change Guard under "Sync engine"; "Backups"; "Signals"; "C
   - **Layout plan:** unchanged, as no module, type or seam it names changed.
   - **Conformance Breaches:** none
   - Switched-off tests: none.
+- 2027-01-02: Review of c377203..ef5c20b (the one box opened again), in the run of part B, 192 to 18. Standards and spec were read by the reviewer itself, without sub-agents, as the diff is small.
+  - **Fixed:** the Window Dialogs opened the paused dialog through two methods of the same name, one only passing "no line" to the other. It is one now (`reviewPaused`). Nothing changes for the user.
+  - **Checked by reading the code, nothing found:**
+    - Two paused Calendars: whether the line shows is kept with the open dialog, which names its Calendar, so it can't show for the other one. Where the other Calendar's dialog is open when "Send" ends, that one stays, without the line.
+    - The quit dialog, opened by the tray's Quit over the dialog with the line, leaves that one as it is below.
+  - **Decisions, for review:**
+    1. The build's decision 1, the line stays while the dialog is open: kept. Only a sync can lower the numbers meanwhile, as the window takes no Undo while a dialog is open (the build's "or an Undo" was wrong). Alternative: the line goes once neither number is above those approved. Strongest con of keeping it: "more changes now" can then stand above numbers that are no longer more.
+    2. The agreed text can be untrue as soon as the dialog opens again: "Send" is held back where one of the two numbers has grown, also where the other fell by more. The dialog's own test has such a case: 30 changed and 120 deleted were shown, then 121 deleted, so 121 in all after 150, under "there are more changes now". The text stays, as the user set it. Proposed: "Nothing was sent, as the changes are no longer those you were shown.", which is true there and in decision 1's case too. Strongest con of the proposal: it no longer says that there are more, the usual case. Strongest con of leaving it: a false sentence in a rare case, in a dialog about numbers.
+  - **Declined:** saying "Nothing was sent" also where the dialog doesn't open again, as something else is open by then (another dialog, this Calendar's own opened by the pause mark, the quit dialog). The box gives the line only to the dialog that opens again. Strongest con: there only the pause mark, still showing, tells that "Send" sent nothing.
+  - **New terms, code only:** `nothingSent` (new term), as the build lists it. None added.
+  - Stop: none. Near misses: none; both decisions are one text or one condition in the window.
+  - **Conformance Breaches:** none
+  - Switched-off tests: none. Follow-up tickets: none. The code commits since eab6e3d need no more simplifying, so the release document's table says `ef5c20b`.

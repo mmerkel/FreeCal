@@ -673,13 +673,11 @@ export class WindowDialogs {
       .catch((error) => (this.#quitFailure = t('app.quitFailed', { error: errorText(error) })));
   }
 
-  /** Opens the dialog of the paused Calendar `calendar`, unless it is no longer paused. */
-  reviewPaused(calendar: Calendar) {
-    this.#reviewPaused(calendar, false);
-  }
-
-  /** {@link reviewPaused}, `nothingSent` after a "Send" that sent nothing. */
-  #reviewPaused(calendar: Calendar, nothingSent: boolean) {
+  /**
+   * Opens the dialog of the paused Calendar `calendar`, unless it is no longer
+   * paused: with `nothingSent` again, after a "Send" that sent nothing.
+   */
+  reviewPaused(calendar: Calendar, nothingSent = false) {
     const changes = this.#model.heldBackIn(calendar.id);
     if (changes) this.#show({ kind: 'reviewingPaused', calendar, changes, nothingSent });
   }
@@ -701,7 +699,7 @@ export class WindowDialogs {
       const heldBack = await this.#core.sendPaused(open.calendar.id, shown);
       if (!heldBack) return;
       await this.#model.rereadSyncStatuses();
-      if (!this.isOpen) this.#reviewPaused(open.calendar, true);
+      if (!this.isOpen) this.reviewPaused(open.calendar, true);
     } catch (error) {
       if (!isErrorCode(error, 'calendarNotPaused')) {
         this.#showProblem(t('paused.sendFailed', { error: errorText(error) }));
