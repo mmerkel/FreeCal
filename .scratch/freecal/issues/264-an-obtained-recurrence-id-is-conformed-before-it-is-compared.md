@@ -18,7 +18,7 @@ Spec: "Recurrence"; "Untrusted content". ADR 0021, ADR 0022. Layout: "By phase",
 
 **Effort:** M
 
-**Version:** unassigned
+**Version:** 0.2
 
 - [ ] An Entry Version stored with a recurrence ID that isn't in its one form (written with an Unguarded Write) stops FreeCal when the writer builds its resource, and nothing is sent (test written first and failing)
 - [ ] Comparing an `ObtainedRecurrenceId`, or putting one into `EventFields`, doesn't compile (a `compile_fail` doctest)
@@ -29,3 +29,4 @@ Spec: "Recurrence"; "Untrusted content". ADR 0021, ADR 0022. Layout: "By phase",
 
 - 2026-12-09: the user approved `ObtainedRecurrenceId` (code only).
 - 2026-12-15 (with the user, from the discussion of 277): from 277 a recurrence ID is on the Entry Version, and a trigger refuses a second current Exception on one Occurrence. The check before each commit stays for the form, which the trigger can't ask.
+- 2027-01-02, with the user (architecture review before part C): into 0.2, before 210. Since 361, `ImportedEvent` is in `core/src/ical/read/` and recurrence IDs from a text get their form in `SettledUid`, so that is where an `ObtainedRecurrenceId` ends, in place of `Loaded::pair` and `single_beside`.

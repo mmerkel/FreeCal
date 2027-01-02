@@ -6,13 +6,13 @@
 - **An Outgoing Sync** sends what differs between the Current-Version Marks (192), through 201's Mass-Change Guard. Every update and delete is conditional on the stored ETag; the closing Database Transaction records the outcome as for CalDAV, and a created resource gets its `google_server_object` row from the answer.
 - **The server's form:** Google answers a write with the resource as it stored it. That answer takes 193's path: compared in the closing Database Transaction through 189's plan and writer, with the sent versions as `Base`, and an Incoming Sync Snapshot where it differs. No read-back is needed.
 - **Conflicts, Undo and the Mass-Change Guard** need no Google code; they are tested against the fake Google server all the same.
-- **The interface the two Providers' Sync Engines share** is designed here, now that both read and write; record it in `redesign-layout.md`.
+- **The interface the two Providers' Sync Engines share** is designed here, now that both read and write; record it in the spec's "Provider interface". 364's `AccountServer` and 365's `core/src/sync/outgoing.rs` are its start; whether the loop over the UIDs to send is shared too is decided here.
 - **Writability:** 212's blanket read-only mark goes; a Calendar is marked when added only if Google doesn't let the user change it (200's rule), and removing the mark asks Google.
 - **An Exception without its Recurring Event** (Google can't create one without the Recurring Event's resource), imported or moved into a Google Calendar: decided here, for example sent as a single Event; the choice goes into this ticket's text.
 
 Spec: US-93; "Sync engine"; "Writability"; "Untrusted content". ADRs 0017, 0018 ("Who may write"), 0019 ("An Outgoing Sync"), 0020. Layout: "By phase", "P5 and P6".
 
-**Blocked by:** 193, 201, 212
+**Blocked by:** 193, 201, 212, 365
 
 **Status:** ready-for-agent
 

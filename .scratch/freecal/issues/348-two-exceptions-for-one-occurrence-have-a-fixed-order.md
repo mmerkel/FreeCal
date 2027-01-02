@@ -25,3 +25,4 @@ Spec: "Untrusted content". ADRs 0021, 0022.
 
 - 2027-01-01, the user, on decision 2 of ticket 282: this is an issue, to be dealt with in 0.4, unless the check of their Google exports (336) finds any; then whether it moves into 0.1 is decided with the user before the import.
 - 2027-01-01, from the review of 282: the next send of the UID writes the Server Object from the Local Store, so it removes the Exception not taken from the server too. To decide at triage whether a Log line is enough for that (ADR 0021: never the answer where data would be lost).
+- 2027-01-02, with the user (architecture review before part C): since 361 the choice is made in one place, `SettledUid` (`core/src/event/settled.rs`), for Events and Exceptions, and it already writes the Log line for the version not taken. What is left here is the fixed order among equals and the question of the comment above.

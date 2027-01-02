@@ -14,7 +14,7 @@
 
 Release: `release-0.1.md`, "What 0.1 includes"; "Untrusted content"; "Sync engine". ADRs 0019, 0021, 0023, 0027.
 
-**Blocked by:** 194, 243
+**Blocked by:** 194, 243, 361, 363, 364
 
 **Status:** ready-for-agent
 
@@ -35,3 +35,4 @@ Release: `release-0.1.md`, "What 0.1 includes"; "Untrusted content"; "Sync engin
 
 - 2026-12-31: written in session 3 of `.scratch/release-0.1-work-plan.md`.
 - 2027-01-01, the user: `http://` addresses stay allowed here, though CalDAV Accounts refuse them (343); the window warns (334). No change to this ticket.
+- 2027-01-02, with the user (architecture review before part C): the feed is an `AccountServer` without the sending part (364), fetches through `core/src/http.rs` by the rules for a secret address (363), whose small test server it uses, and settles each UID through `SettledUid` (361), so an Event in several versions follows the import's rule.

@@ -1,5 +1,7 @@
 # 265: An Exception from a file or a server is a type of its own
 
+> After 361, read this with its last comment: `ImportedEvent` has no `exceptions` any more, and only the separate types are left to build.
+
 **What to build:** from the discussion of the third P2 `/simplify` (on `2c8fc00..b7ee055`), with the user on 2026-12-09. One type, `ImportedEvent` (`core/src/import/mod.rs`), stands for an Event that isn't an Exception (no recurrence ID, its Exceptions in `exceptions`), for an Exception of a Recurring Event in the same text (a recurrence ID, no `exceptions`), and for an Exception without its Recurring Event (the same). Only comments and runtime branches hold those rules:
 
 - `Loaded::take` (`core/src/event/mod.rs`) writes an incoming Event and its `exceptions`, one level deep. Exceptions nested in an Exception would be lost without a word (ADR 0021).
@@ -25,12 +27,13 @@ Spec: "Recurrence"; "Untrusted content". ADR 0021, ADR 0022. Layout: "By phase",
 
 **Effort:** M
 
-**Version:** unassigned
+**Version:** 0.2
 
-- [ ] An `ImportedException` without a recurrence ID, an `ImportedException` with Exceptions, and an `ImportedEvent` with a recurrence ID don't compile (`compile_fail` doctests)
+- [ ] An `ImportedException` without a recurrence ID and an `ImportedEvent` with one don't compile (`compile_fail` doctests)
 - [ ] `run` (`import/mod.rs`) has no `match` on a recurrence ID; an import of a Recurring Event with Exceptions, of Exceptions without their Recurring Event, and of an Exception beside a stored Event that doesn't repeat keep passing their tests unchanged
 - [ ] An Incoming Sync of a resource with a Recurring Event and its Exceptions keeps passing its tests unchanged
 
 ## Comments
 
 - 2026-12-09: the user approved `ImportedException` and `ImportedFields` (code only).
+- 2027-01-02, with the user (architecture review before part C): into 0.2, before 210, which gets this as a blocker so that Google's reader is written with the final types. 361 already makes the reader's Events of a UID flat and moves versions, form and split into `SettledUid`. What is left: `ImportedFields`, `ImportedException` with its `ObtainedRecurrenceId`, and `SettledUid` taking the two types; `ImportedEvent` gets no list of Exceptions.

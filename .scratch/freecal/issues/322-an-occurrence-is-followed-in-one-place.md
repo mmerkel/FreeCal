@@ -19,7 +19,7 @@ The window keeps its bare identities until 323: it hands the details' reference 
 
 Spec: "Creating and editing Events". ADRs 0020, 0021, 0022, 0025. Layout: "By phase", 321.
 
-**Blocked by:** 321
+**Blocked by:** 321, 265
 
 **Status:** needs-triage
 

@@ -100,6 +100,8 @@ The order of the rows is the order of work. Each ticket has the line `**Version:
 
 | Ticket | What 0.1 builds |
 |---|---|
+| 359 | The layout plan's lasting parts move to the ADRs, the spec and the glossary; its file goes |
+| 360 | The toast, and Undo and redo, leave Window Dialogs. With 362 the first to drop if 0.1 takes too long |
 | 332 | The toast and the permanent mark for a change replaced by the server |
 | 207 | Reduced: the Calendar History window, to view only. If 0.1 takes too long, this is the first to be postponed, as the mark also shows in the Event's History |
 
@@ -107,7 +109,11 @@ The order of the rows is the order of work. Each ticket has the line `**Version:
 
 | Ticket | What 0.1 builds |
 |---|---|
+| 361 | One module settles what a file or a server holds of a UID |
+| 362 | One definition of "the same Entry Version" |
 | 11 | Reduced: Backups, one Calendar restored at a time |
+| 363 | HTTP is a module of its own |
+| 364 | The Provider is chosen once |
 | 333 | Subscribed Calendars: fetching and storing |
 | 334 | Subscribed Calendars in the window |
 | 335 | One source for the version (ADR 0026) |
@@ -137,7 +143,7 @@ Rules for the tickets above, kept from the redesign plan (whole: `git show desig
 - **One ticket at a time,** on `main`, in the order above; no parallel worktrees. One session builds a ticket, a fresh one reviews it, fixes what it finds and writes follow-up tickets as `needs-triage`.
 - **Ticket size:** one layer, about 20k tokens to orient and 80k to work, a diff of about 300 to 600 lines; Effort S or M.
 - **Ticket text:** the outcome, the boxes, and the tests it switches off or on. ADRs, spec and layout plan are cited, not repeated. A decision in none of them is in the ticket's text, not only in a comment.
-- **The sync tickets' target** (modules, types, tables, seams) is `redesign-layout.md`, deleted once phase B is reviewed.
+- **The sync tickets' target** (modules, types, tables, seams) is `redesign-layout.md`, until 359 moves what lasts of it and deletes it.
 - **Between tickets a feature may be missing,** as no real Local Store exists before the tag.
 - **After each part below:** `/simplify` on its commits, told what later tickets still need or delete. A part too large for one review is cut.
 
@@ -167,7 +173,7 @@ A test that can't pass until a later ticket is switched off, naming that ticket,
 
 ## Later versions
 
-- **0.2:** Google (27, 208, 210 to 214, with the export, 09, which 214 needs) and reminders (12, 141) (Google is reconsidered if the user's calendars have all moved to CalDAV); the relaxed Undo rule for a server that rewrites an Event after receiving it (338); tickets 322 and 323, after the open question of `later/occurrence-following-discussion.md` is decided.
+- **0.2:** first 263, 264 and 265 (Exceptions from a file or a server), which stay in 0.2 even without Google; Google (27, 208, 210 to 214, with the export, 09, which 214 needs, and 365 before 213) and reminders (12, 141) (Google is reconsidered if the user's calendars have all moved to CalDAV); the relaxed Undo rule for a server that rewrites an Event after receiving it (338); tickets 322 and 323, after the open question of `later/occurrence-following-discussion.md` is decided.
 - **0.3:** the remaining Divergence work of ADR 0024, decided separately for each of the three kinds after some weeks of use; Restore Version and Revert Change (314, 340); dropping old history (185); the Status Marks (202), which the Conflict list needs. To be discussed with the user before the Undo's part (ticket 313) is built: a move whose other Calendar was removed, which blocks Ctrl+Z for good in 0.1.
 - **0.4:** feeds that change their Event IDs at every download (337); perhaps the time zone a pinned Event came with (346), a fixed order for two Exceptions of one Occurrence (348), the hint on an Event whose rule FreeCal can't expand (350), that rule following a change to or from all-day (345), the Accounts syncing side by side (352), Log lines that repeat on a server without ETags (354), and asking about an open draft when quitting (356, unassigned until decided), all to be triaged.
 - **Before 1.0, unassigned:** attendees, time zone settings, Floating Events. Also unassigned, taken out of tickets reduced for 0.1: 339 (the window's part of refused writes), 341 (several Calendars restored at once), 342 (`.rpm` and AppImage). And 357 (a write the server finishes late), to be triaged.

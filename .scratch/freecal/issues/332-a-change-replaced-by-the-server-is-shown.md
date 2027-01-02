@@ -31,3 +31,4 @@ Release: `release-0.1.md`, "What 0.1 includes", "Texts"; US-83. ADRs 0027, 0019,
 
 - 2026-12-31: written in session 3 of `.scratch/release-0.1-work-plan.md`.
 - 2026-12-31: the user approved the table name `server_event_replacement` (code only) and the toast's own place and its stay over a restart.
+- 2027-01-02, with the user (architecture review before part C): the number of changes replaced and their title are data of the core, so the Window Model reads them, and dismissing is a write to the core; they don't go through `WindowToast` (360), which holds only messages the window itself has. Stacking the two toasts is this ticket's.

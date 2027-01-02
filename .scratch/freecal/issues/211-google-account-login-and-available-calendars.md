@@ -4,7 +4,7 @@
 
 - **Login:** the system browser, a loopback redirect and PKCE. The tokens go to the keyring (`core/src/keyring.rs`) and nowhere else; the access token is renewed with the refresh token when it runs out. A login that can't be renewed is a Sync Error on the Account; asking to log in again is 214's.
 - **Discovery:** the Account's calendar list becomes Available Calendars, each with its name and colour (untrusted text) and whether the server lets the user change it. Calendars that appear on the server later stay Available Calendars.
-- **Where:** the Account and its HTTP client in the core's `google/` (210 starts it; this ticket adds its part to `redesign-layout.md`'s module tree); the loopback listener and opening the browser in the shell (`src-tauri/`) if the core can't do them.
+- **Where:** the Account and its HTTP client in the core's `google/` (210 starts it); the loopback listener and opening the browser in the shell (`src-tauri/`) if the core can't do them.
 - **In the window:** the dialog that adds an Account offers Google beside CalDAV; "Manage Calendars…" on the Account's line lists the Available Calendars as for CalDAV, which until 212 can't be added.
 - **Removing the Account** removes its tokens from the keyring, and its Calendars once 212 has added any.
 - **The fake Google server:** a test HTTP server mimicking Google's token endpoint and calendar list, exercising the real Google code; 212 extends it with events.

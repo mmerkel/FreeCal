@@ -21,3 +21,4 @@ Spec: "Sync engine"; "Quitting". ADR 0019.
 
 - 2027-01-01: From the review of 193, decision 1. Strongest con: several syncs at once, which the Sync Status, the Signals and the tests have met only while a Calendar was being added, until ticket 194, for a wait that is short but for First Syncs and slow servers. Within one Account the wait stays.
 - 2027-01-01, the user: into 0.4.
+- 2027-01-02, with the user (architecture review before part C): this ticket rewrites how `Core` runs the syncs (`sync_account_calendars`, `sync_calendars`, `run_syncs`, `send_before_quit`, `core/src/lib.rs`). Decide first whether that becomes a module of its own behind the core interface. Not worth it before, as it would need nearly all that `Core` holds and hide little; the threads may change that.
