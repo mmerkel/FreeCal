@@ -53,7 +53,13 @@ type Open =
   | { kind: 'creating'; draft: EventDraft }
   | { kind: 'importing'; file: string; calendarId: CalendarId }
   /** Asks whether to send what the Mass-Change Guard held back in `calendar`, `changes` on opening. */
-  | { kind: 'reviewingPaused'; calendar: Calendar; changes: ChangesToServer }
+  | {
+      kind: 'reviewingPaused';
+      calendar: Calendar;
+      changes: ChangesToServer;
+      /** Whether it opened again after a "Send" that sent nothing, as a number had grown. */
+      nothingSent: boolean;
+    }
   | { kind: 'notice'; title: string; body: string }
   | { kind: 'settings' }
   | { kind: 'about' };
@@ -669,18 +675,23 @@ export class WindowDialogs {
 
   /** Opens the dialog of the paused Calendar `calendar`, unless it is no longer paused. */
   reviewPaused(calendar: Calendar) {
+    this.#reviewPaused(calendar, false);
+  }
+
+  /** {@link reviewPaused}, `nothingSent` after a "Send" that sent nothing. */
+  #reviewPaused(calendar: Calendar, nothingSent: boolean) {
     const changes = this.#model.heldBackIn(calendar.id);
-    if (changes) this.#show({ kind: 'reviewingPaused', calendar, changes });
+    if (changes) this.#show({ kind: 'reviewingPaused', calendar, changes, nothingSent });
   }
 
   /**
    * "Send" in the dialog of a paused Calendar, for the numbers `shown` there:
    * closes it and sends what the Calendar holds back. Where that is more by
-   * then, nothing was sent, and the dialog opens again with the new numbers,
-   * unless something else is open, the quit dialog too: the pause mark has
-   * them as well. A refusal, the Calendar being no longer paused, only reads
-   * the Sync Status again; any other failure the toast says too, as one that
-   * kept the sync from starting is in no Sync Status (ADR 0021).
+   * then, nothing was sent, and the dialog opens again, saying so, with the
+   * new numbers, unless something else is open, the quit dialog too: the pause
+   * mark has them as well. A refusal, the Calendar being no longer paused,
+   * only reads the Sync Status again; any other failure the toast says too, as
+   * one that kept the sync from starting is in no Sync Status (ADR 0021).
    */
   async sendPaused(shown: ChangesToServer) {
     const open = this.#open;
@@ -690,7 +701,7 @@ export class WindowDialogs {
       const heldBack = await this.#core.sendPaused(open.calendar.id, shown);
       if (!heldBack) return;
       await this.#model.rereadSyncStatuses();
-      if (!this.isOpen) this.reviewPaused(open.calendar);
+      if (!this.isOpen) this.#reviewPaused(open.calendar, true);
     } catch (error) {
       if (!isErrorCode(error, 'calendarNotPaused')) {
         this.#showProblem(t('paused.sendFailed', { error: errorText(error) }));

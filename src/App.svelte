@@ -289,11 +289,12 @@
       oncancel={() => dialogs.cancelImport()}
     />
   {:else if dialogs.open?.kind === 'reviewingPaused'}
-    {@const { calendar, changes } = dialogs.open}
+    {@const { calendar, changes, nothingSent } = dialogs.open}
     <PausedDialog
       name={calendar.name}
       {changes}
       now={model.heldBackIn(calendar.id)}
+      {nothingSent}
       oncancel={() => dialogs.close()}
       onsend={(shown) => void dialogs.sendPaused(shown)}
     />

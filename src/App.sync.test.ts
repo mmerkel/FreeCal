@@ -359,6 +359,7 @@ test('“Sync now” in an Account’s menu syncs that Account', async () => {
 const heldBack = { toChange: 30, toDelete: 120 };
 const paused = { kind: 'paused', changes: heldBack } as const;
 const pausedSentence = 'Paused: 30 events would be changed and 120 deleted on the server.';
+const nothingSent = 'Nothing was sent, as there are more changes now than you were shown.';
 
 /** The pause mark of the Calendar "Team", if it shows. */
 function pauseMark() {
@@ -438,6 +439,7 @@ test('the pause mark opens the dialog, where Cancel has the focus and sends noth
     name: 'Send the changes to “\u2068Team\u2069”?',
   });
   expect(dialog).toHaveTextContent(pausedSentence);
+  expect(dialog).not.toHaveTextContent(nothingSent);
   expect(dialog).toHaveTextContent('If you didn’t mean this, cancel and undo the changes.');
   const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
   expect(cancel).toHaveFocus();
@@ -470,7 +472,7 @@ test('“Send” sends the changes of that Calendar and closes the dialog', asyn
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 });
 
-test('where more would change than the dialog showed, “Send” opens it again with the new numbers, for the next one', async () => {
+test('where more would change than the dialog showed, “Send” opens it again, saying that nothing was sent, with the new numbers for the next one', async () => {
   const user = userEvent.setup();
   const { core, team: id, reportCalendar } = await withPausedCalendar();
   const grown = { toChange: 0, toDelete: 121 };
@@ -485,7 +487,9 @@ test('where more would change than the dialog showed, “Send” opens it again 
   await settled();
 
   const dialog = screen.getByRole('alertdialog');
-  expect(dialog).toHaveTextContent('Paused: 121 events would be deleted on the server.');
+  expect(dialog).toHaveTextContent(
+    `${nothingSent} Paused: 121 events would be deleted on the server.`,
+  );
   expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
 
   // "Send" means the numbers that show then, not those the dialog opened with.
@@ -502,6 +506,24 @@ test('where more would change than the dialog showed, “Send” opens it again 
     [id, evenMore],
   ]);
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
+test('the dialog opened by the pause mark after it had opened again doesn’t say that nothing was sent', async () => {
+  const user = userEvent.setup();
+  const { core, team: id, reportCalendar } = await withPausedCalendar();
+  const grown = { toChange: 0, toDelete: 121 };
+  await user.click(pauseMark()!);
+  const sending = core.pending('sendPaused');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  reportCalendar(id, report({ kind: 'paused', changes: grown }, 121));
+  sending.resolve(grown);
+  await settled();
+  expect(screen.getByRole('alertdialog')).toHaveTextContent(nothingSent);
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  await user.click(pauseMark()!);
+
+  expect(screen.getByRole('alertdialog')).not.toHaveTextContent(nothingSent);
 });
 
 test('what the user opened while “Send” ran stays open where the Calendar holds back more by then', async () => {

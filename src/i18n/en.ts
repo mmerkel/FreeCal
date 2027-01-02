@@ -129,6 +129,7 @@ export const en = {
     'Paused: {count} events would be changed and {deleted} deleted on the server.',
   'paused.tooltip': '{paused} Click to review.',
   'paused.title': 'Send the changes to “\u2068{name}\u2069”?',
+  'paused.nothingSent': 'Nothing was sent, as there are more changes now than you were shown.',
   'paused.undoInstead': 'If you didn’t mean this, cancel and undo the changes.',
   'paused.send': 'Send',
   'paused.sendFailed': 'The changes couldn’t be sent: {error}',
