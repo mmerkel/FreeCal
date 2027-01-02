@@ -1,0 +1,13 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//FreeCal//First try//EN
+BEGIN:VEVENT
+UID:first-try-guest-infomaniak@freecal.invalid
+DTSTAMP:20270102T120000Z
+DTSTART:20270511T090000Z
+DTEND:20270511T100000Z
+SUMMARY:Invitation test infomaniak
+ORGANIZER:mailto:account@example.org
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:guest@example.org
+END:VEVENT
+END:VCALENDAR
